@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # prmp M0 hardware test: HDMI audio path, multichannel, and CEC behaviour.
 #
-# Run on the Raspberry Pi 5 (Raspberry Pi OS, 64-bit) as a user in the
-# groups audio + video, from an SSH session (not on the TV console):
+# Run on the Raspberry Pi 5 as a user in the groups audio + video, from an
+# SSH session (not on the TV console).
 #
-#   sudo apt install v4l-utils alsa-utils edid-decode
+# Packages:
+#   Alpine:              doas apk add bash alsa-utils alsa-lib v4l-utils
+#                        (cec-ctl: if missing, `apk search cmd:cec-ctl`; edid-decode optional)
+#   Raspberry Pi OS:     sudo apt install v4l-utils alsa-utils edid-decode
+#
 #   bash audio-path-test.sh A      # Pi -> TV HDMI (current setup)
 #   bash audio-path-test.sh B      # Pi -> soundbar HDMI IN, soundbar OUT -> TV
 #
@@ -37,8 +41,26 @@ section "System info (setup $SETUP)"
 uname -a; cat /etc/os-release | head -3
 grep -o 'video=[^ ]*\|drm.edid_firmware=[^ ]*' /proc/cmdline || echo "no forced video/edid on cmdline"
 ls /dev/cec* 2>/dev/null; echo "Using CEC device: $CEC"
+cat /proc/asound/cards
+ls /usr/share/alsa/cards/vc4-hdmi.conf || echo "WARNING: alsa-lib card config vc4-hdmi.conf missing; hdmi: device unavailable"
+echo "Selected HDMI audio device: $(hdmi_dev "$(hdmi_card)")"
 
-hdmi_card() { aplay -l | awk -F'[ :]' '/vc4hdmi/ {print $2; exit}'; }
+# The Pi 5 has two HDMI ports (ALSA cards vc4hdmi0/vc4hdmi1). Pick the one whose
+# ELD reports a connected sink, else the first one.
+hdmi_card() {
+  local d id first=""
+  for d in /proc/asound/card[0-9]*; do
+    id=$(cat "$d/id" 2>/dev/null); case "$id" in vc4hdmi*) ;; *) continue;; esac
+    [ -n "$first" ] || first=$id
+    if grep -qE 'monitor_present[[:space:]]+1' "$d"/eld* 2>/dev/null; then echo "$id"; return; fi
+  done
+  echo "$first"
+}
+# vc4-hdmi's raw hw: device accepts only IEC958_SUBFRAME_LE samples, so plain PCM
+# to hw:N,0 fails with "Setting of hwparams failed: Invalid argument".
+# alsa-lib's card config (cards/vc4-hdmi.conf) provides the "hdmi:" device, which
+# wraps it in the iec958 plugin and accepts normal S16/S32 PCM.
+hdmi_dev() { echo "hdmi:CARD=$1,DEV=0"; }
 snapshot() { # snapshot <label>: connector, EDID, ELD, CEC topology
   local L="$1"
   echo "--- snapshot: $L"
@@ -55,13 +77,13 @@ snapshot() { # snapshot <label>: connector, EDID, ELD, CEC topology
 
 play_stereo() {
   local card; card=$(hdmi_card); [ -n "$card" ] || { echo "no vc4hdmi ALSA card"; return; }
-  echo "Playing stereo pink noise L/R on hw:$card,0 for ~8 s"
-  timeout 12 speaker-test -D "hw:$card,0" -c 2 -r 48000 -F S32_LE -t pink -l 1 2>&1 | tail -3
+  echo "Playing stereo pink noise L/R on $(hdmi_dev "$card") for ~8 s"
+  timeout 12 speaker-test -D "$(hdmi_dev "$card")" -c 2 -r 48000 -t pink -l 1 2>&1 | tail -3
 }
 play_51() {
   local card; card=$(hdmi_card); [ -n "$card" ] || return
-  echo "Playing 6-channel test (FL FR FC LFE RL RR announced by voice) on hw:$card,0"
-  timeout 40 speaker-test -D "hw:$card,0" -c 6 -r 48000 -F S32_LE -t wav -l 1 2>&1 | tail -8
+  echo "Playing 6-channel test (FL FR FC LFE RL RR announced by voice) on $(hdmi_dev "$card")"
+  timeout 40 speaker-test -D "$(hdmi_dev "$card")" -c 6 -r 48000 -t wav -l 1 2>&1 | tail -8
 }
 
 section "1. Baseline: TV on, input switched to the Pi"

@@ -41,7 +41,7 @@ in [`tests/audio-path-test.sh`](tests/audio-path-test.sh); items marked
 
 | Role        | Device                                                     |
 |-------------|------------------------------------------------------------|
-| Player      | Raspberry Pi 5, Raspberry Pi OS Lite 64-bit (Bookworm or later) |
+| Player      | Raspberry Pi 5, Alpine Linux aarch64 (kernel 6.18 rpi), Ethernet |
 | Library     | USB SSD, mounted read-only for the player                  |
 | Display/hub | Samsung QE65S90C (eARC on one HDMI port)                   |
 | Speakers    | Samsung HW-Q800B (5.1.2), connected to the TV only, via eARC |
@@ -94,9 +94,14 @@ can be accepted, because the player handles it:
   1080p mode, and scans out a single black dumb buffer. This removes the
   console, the cursor and any boot messages. Later this surface could show
   "now playing" or a pairing QR code (§5.3), off by default.
-- Audio goes directly to ALSA `hw:CARD=vc4hdmi0` (or `vc4hdmi1`). PipeWire and
-  PulseAudio are not used, for bit-exact output and full control of the channel
-  map.
+- Audio goes directly to ALSA on the vc4hdmi card of the connected port
+  (`vc4hdmi0` or `vc4hdmi1`). PipeWire and PulseAudio are not used, for
+  bit-exact output and full control of the channel map. The raw `hw:` device of
+  vc4-hdmi accepts only `IEC958_SUBFRAME_LE` samples, so `prmp-audio` packs
+  IEC 60958 subframes itself (preambles, channel-status block with sample rate
+  and channel count, validity/parity bits). This keeps multichannel LPCM and
+  bitstream (IEC 61937) output under our control. alsa-lib's `hdmi:` device
+  (iec958 plugin) is the fallback.
 
 ### 2.4 Multichannel output and upmix
 
@@ -147,7 +152,7 @@ Cargo workspace `player/` with crates:
 
 | Crate          | Responsibility |
 |----------------|----------------|
-| `prmpd`        | Binary: config, service wiring, systemd notify |
+| `prmpd`        | Binary: config, service wiring, self-sandboxing (Landlock/seccomp) |
 | `prmp-api`     | HTTP/WebSocket API, TLS, auth, pairing, rate limits |
 | `prmp-core`    | Queue, playlists, favourites, persistent state, event bus |
 | `prmp-library` | Scanner, tag parsing, SQLite index, covers |
@@ -330,12 +335,13 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
 
 - A dedicated `prmp` user, in the groups `audio`, `video` (DRM, CEC) and
   `render`.
-- systemd sandboxing: `ProtectSystem=strict`, `ProtectHome=yes`,
-  `ReadOnlyPaths=/srv/music`, `ReadWritePaths=/var/lib/prmp`,
-  `NoNewPrivileges`, `PrivateTmp`, `RestrictAddressFamilies=AF_INET AF_INET6
-  AF_UNIX AF_NETLINK`, `SystemCallFilter=@system-service`,
-  `CapabilityBoundingSet=` (empty), `DeviceAllow` limited to `/dev/snd/*`,
-  `/dev/cec*` and `/dev/dri/*`.
+- Alpine uses OpenRC, not systemd. The OpenRC service runs `prmpd` as the
+  unprivileged user (`command_user`, no capabilities). The process itself drops
+  further privileges at start-up: Landlock (read-only on the library, read-write
+  only on `/var/lib/prmp`, device access only to `/dev/snd/*`, `/dev/cec*`,
+  `/dev/dri/*`), a seccomp syscall allow-list, and `PR_SET_NO_NEW_PRIVS`. This
+  works the same under any init system. A systemd unit with the equivalent
+  sandboxing options can be shipped for other distributions.
 - The library is mounted read-only (`ro,nosuid,nodev,noexec`).
 - Parsers are written in Rust; image decoding runs with size and pixel limits.
   The tag and Ogg parsers get `cargo fuzz` targets.
@@ -376,7 +382,7 @@ prmp/
 ├── player/          Rust workspace (prmpd, prmpctl, crates)
 ├── android/         Gradle project
 ├── docs/            DESIGN.md, api/openapi.yaml, tests/, ADRs
-├── deploy/          systemd unit, nftables snippet, EDID, config example
+├── deploy/          OpenRC service (+ systemd unit), nftables snippet, EDID, config example
 ├── .github/workflows/  CI: Rust (fmt, clippy, test, audit, deny, aarch64 cross build),
 │                       Android (lint, unit tests, assembleDebug)
 └── LICENSE          MIT
@@ -405,6 +411,4 @@ prmp/
 
 - Results of the M0 tests (B passthrough, multichannel over eARC, CEC
   re-wake after auto-standby).
-- Pi on Ethernet or Wi-Fi? (Ethernet is recommended; it affects which interface
-  is bound by default.)
 - OpenScenicRide workflow details (see §7).
