@@ -1,6 +1,5 @@
 package io.github.hofheinz.prmp.ui.pairing
 
-import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,10 +42,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.data.LocalNetwork
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
 import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.data.PairingInfo
 
@@ -65,33 +65,35 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
         }
     }
 
-    val scanFailed = stringResource(R.string.pair_scan_failed)
     val notPrmp = stringResource(R.string.pair_scan_not_prmp)
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    // Android 17+: ask for local network access before talking to the player.
+    var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val askNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        afterPermission?.invoke()
+        afterPermission = null
+    }
+    fun withNetwork(action: () -> Unit) {
+        if (LocalNetwork.missing(ctx)) {
+            afterPermission = action
+            askNetwork.launch(LocalNetwork.PERMISSION)
+        } else {
+            action()
+        }
+    }
     fun scan() {
         scanError = null
-        // Everything around the Play services scanner is guarded: it runs in
-        // another process and its results arrive after our activity resumed.
-        try {
-            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-            GmsBarcodeScanning.getClient(ctx, options).startScan()
-                .addOnSuccessListener { code ->
-                    try {
-                        val info = code?.rawValue?.let(PairingInfo::parse)
-                        if (info == null) scanError = notPrmp else vm.pairWith(info)
-                    } catch (e: Exception) {
-                        Log.e("prmp", "handling the scanned code failed", e)
-                        vm.scanFailed(scanFailed)
-                    }
-                }
-                .addOnCanceledListener { }
-                .addOnFailureListener { e ->
-                    Log.w("prmp", "scanner failed", e)
-                    scanError = scanFailed
-                }
-        } catch (e: Exception) {
-            Log.e("prmp", "cannot start the scanner", e)
-            scanError = scanFailed
-        }
+        withNetwork { scanning = true }
+    }
+    if (scanning) {
+        QrScannerDialog(
+            onResult = { text ->
+                scanning = false
+                val info = PairingInfo.parse(text)
+                if (info == null) scanError = notPrmp else vm.pairWith(info)
+            },
+            onDismiss = { scanning = false },
+        )
     }
 
     Column(
@@ -151,7 +153,7 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedButton(onClick = vm::startManual, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { withNetwork(vm::startManual) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.pair_connect))
                 }
             }

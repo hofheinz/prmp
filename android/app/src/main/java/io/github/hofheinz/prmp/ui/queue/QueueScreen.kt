@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VerticalAlignBottom
@@ -42,6 +43,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.QueueEntry
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.data.SwipeAction
 import io.github.hofheinz.prmp.data.TapAction
 import io.github.hofheinz.prmp.ui.LocalNavigator
@@ -51,6 +53,7 @@ import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.components.SwipeRow
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
+import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.reorderable
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +69,7 @@ fun QueueScreen() {
     val current = snap?.status?.current?.itemId ?: queue?.currentItem
     val shuffled = queue?.playOrder != null
     val list = rememberLazyListState()
+    val longDrag = prefs.queueLongPress == QueueLongPress.REORDER
 
     // Local copy in play order, reordered while dragging.
     var entries by remember { mutableStateOf(emptyList<QueueEntry>()) }
@@ -156,7 +160,7 @@ fun QueueScreen() {
                         prefs.swipeStartToEnd,
                         prefs.swipeEndToStart,
                         onAction = { swipe(e, it) },
-                        modifier = Modifier.reorderable(reorder, e.id).animateItem(),
+                        modifier = Modifier.reorderable(reorder, e.id, longPress = longDrag).animateItem(),
                     ) {
                         val t = e.track
                         if (t == null) {
@@ -176,9 +180,20 @@ fun QueueScreen() {
                                 tap = TapAction.PLAY_FROM_HERE,
                                 queueActions = false,
                                 colors = colors,
+                                longPress = TapAction.SHOW_MENU,
+                                longPressEnabled = !longDrag,
+                                onLongClick = prefs.queueLongPress.asSwipe()?.let { a -> { swipe(e, a) } },
                                 trailing = {
                                     if (isCurrent) {
                                         Icon(Icons.Filled.GraphicEq, stringResource(R.string.queue_current), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
+                                    }
+                                    if (!longDrag) {
+                                        Icon(
+                                            Icons.Filled.DragHandle,
+                                            stringResource(R.string.action_drag),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.dragHandle(reorder, e.id).padding(horizontal = 8.dp, vertical = 12.dp),
+                                        )
                                     }
                                 },
                                 menuExtra = { dismiss ->

@@ -67,6 +67,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import androidx.compose.material.icons.filled.DragHandle
+import io.github.hofheinz.prmp.ui.components.dragHandle
+import io.github.hofheinz.prmp.data.TapAction
+import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.FavKind
@@ -362,6 +366,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
         }
     }
 
+    val longDrag = prefs.queueLongPress == QueueLongPress.REORDER
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
@@ -405,7 +410,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
                         prefs.swipeStartToEnd,
                         prefs.swipeEndToStart,
                         onAction = { swipe(e, it) },
-                        modifier = Modifier.reorderable(reorder, e.index).animateItem(),
+                        modifier = Modifier.reorderable(reorder, e.index, longPress = longDrag).animateItem(),
                     ) {
                         val t = e.track
                         if (t == null) {
@@ -422,6 +427,21 @@ fun PlaylistScreen(onBack: () -> Unit) {
                                 t,
                                 onPlayFromHere = { vm.queue(AddMode.REPLACE, e.index) },
                                 supporting = listOf(t.artist, t.album).filter { it.isNotEmpty() }.joinToString(" · "),
+                                longPress = TapAction.SHOW_MENU,
+                                longPressEnabled = !longDrag,
+                                onLongClick = prefs.queueLongPress.asSwipe()?.let { a -> { swipe(e, a) } },
+                                trailing = if (longDrag) {
+                                    null
+                                } else {
+                                    {
+                                        Icon(
+                                            Icons.Filled.DragHandle,
+                                            stringResource(R.string.action_drag),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.dragHandle(reorder, e.index).padding(horizontal = 8.dp, vertical = 12.dp),
+                                        )
+                                    }
+                                },
                                 menuExtra = { dismiss ->
                                     MenuItem(R.string.action_play_from_here, Icons.Filled.PlayArrow) { dismiss(); vm.queue(AddMode.REPLACE, e.index) }
                                     MenuItem(R.string.action_move_to_end, Icons.Filled.VerticalAlignBottom) { dismiss(); vm.move(e.index, entries.size - 1) }

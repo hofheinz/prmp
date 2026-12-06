@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -205,6 +206,11 @@ fun TrackRow(
     menuExtra: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     tap: TapAction? = null,
     queueActions: Boolean = true,
+    /** Long-press action; null: the library setting. */
+    longPress: TapAction? = null,
+    /** Replaces the long-press action (queue and playlists). */
+    onLongClick: (() -> Unit)? = null,
+    longPressEnabled: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val repo = ctx.app.repository
@@ -213,14 +219,24 @@ fun TrackRow(
     var menu by remember { mutableStateOf(false) }
     val next = stringResource(R.string.msg_play_next)
     val added = stringResource(R.string.msg_added)
-    val onTap: () -> Unit = {
-        when (tap ?: prefs.tap) {
+    fun run(a: TapAction) {
+        when (a) {
             TapAction.PLAY_FROM_HERE -> onPlayFromHere()
             TapAction.PLAY_NOW -> repo.playNow(listOf(t.id))
             TapAction.PLAY_NEXT -> repo.enqueue(listOf(t.id), AddMode.NEXT, next)
             TapAction.ADD_TO_QUEUE -> repo.enqueue(listOf(t.id), AddMode.END, added)
             TapAction.SHOW_MENU -> menu = true
             TapAction.SHOW_INFO -> nav.trackInfo(t.id)
+            TapAction.ADD_TO_PLAYLIST -> nav.addToPlaylist(PlaylistSource(tracks = listOf(t.id)))
+            TapAction.FAVORITE -> repo.setFavorite(FavKind.TRACK, t.id.toString(), t.favoriteKey, !repo.isFavorite(FavKind.TRACK, t.favoriteKey))
+        }
+    }
+    val onTap: () -> Unit = { run(tap ?: prefs.tap) }
+    val onLong: (() -> Unit)? = when {
+        !longPressEnabled -> null
+        onLongClick != null -> onLongClick
+        else -> {
+            { run(longPress ?: prefs.longPress) }
         }
     }
     ListItem(
@@ -249,6 +265,20 @@ fun TrackRow(
             }
         },
         colors = colors,
-        modifier = modifier.fillMaxWidth().clickable(onClick = onTap),
+        modifier = modifier.fillMaxWidth().combinedClickable(onLongClick = onLong, onClick = onTap),
     )
+}
+
+/** Runs a tap/long-press action on an album (library grids). */
+fun runAlbumAction(a: TapAction, album: Album, repo: PlayerRepository, nav: Navigator, next: String, added: String, open: () -> Unit, menu: () -> Unit) {
+    when (a) {
+        TapAction.PLAY_FROM_HERE -> repo.playAlbum(album.id)
+        TapAction.PLAY_NOW -> repo.playAlbumNow(album.id)
+        TapAction.PLAY_NEXT -> repo.enqueueAlbum(album.id, AddMode.NEXT, next)
+        TapAction.ADD_TO_QUEUE -> repo.enqueueAlbum(album.id, AddMode.END, added)
+        TapAction.SHOW_MENU -> menu()
+        TapAction.SHOW_INFO -> open()
+        TapAction.ADD_TO_PLAYLIST -> nav.addToPlaylist(PlaylistSource(album = album.id))
+        TapAction.FAVORITE -> repo.setFavorite(FavKind.ALBUM, album.id, album.favoriteKey, !repo.isFavorite(FavKind.ALBUM, album.favoriteKey))
+    }
 }

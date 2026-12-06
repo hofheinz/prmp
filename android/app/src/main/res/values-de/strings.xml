@@ -87,6 +87,16 @@
     <string name="pair_fp_match">Stimmt überein</string>
     <string name="pair_fp_no_match">Stimmt nicht überein</string>
 
+    <string name="scan_hint">Die Kamera auf den QR-Code richten, den prmpctl pair zeigt.</string>
+    <string name="scan_permission">Zum Scannen des Kopplungs-QR-Codes wird die Kamera benötigt.</string>
+    <string name="scan_permission_denied">Der Kamerazugriff wurde verweigert. Erlauben Sie ihn oder geben Sie den Code von Hand ein.</string>
+    <string name="scan_allow_camera">Kamera erlauben</string>
+    <string name="scan_camera_error">Die Kamera konnte nicht gestartet werden: %1$s</string>
+    <string name="pair_error_local_network">prmp darf das lokale Netzwerk nicht verwenden. Erlauben Sie in den Systemeinstellungen den Zugriff auf „Geräte in der Nähe“ bzw. das lokale Netzwerk für prmp.</string>
+    <string name="pair_error_detail">Details: %1$s</string>
+    <string name="banner_local_network">prmp braucht Zugriff auf das lokale Netzwerk, um den Player zu erreichen.</string>
+    <string name="action_allow">Erlauben</string>
+
     <!-- Now playing -->
     <string name="now_nothing">Es läuft nichts.\nWählen Sie etwas in der Bibliothek.</string>
     <string name="takeover_title">Der Fernseher wird verwendet</string>
@@ -258,6 +268,10 @@
     <string name="notice_tv_standby_stopped">Der Fernseher ging aus: gestoppt</string>
     <string name="notice_tv_standby_rewaking">Der Fernseher ging in den automatischen Standby: wird wieder eingeschaltet</string>
     <string name="notice_tv_standby_rewake_failed">Der Fernseher ließ sich nicht wieder einschalten</string>
+    <string name="settings_long_press">Langes Drücken auf Titel oder Album</string>
+    <string name="settings_queue_long_press">Langes Drücken in Warteschlange und Playlists</string>
+    <string name="long_press_reorder">Ziehen zum Verschieben</string>
+    <string name="action_drag">Zum Verschieben ziehen</string>
     <string name="settings_tap">Tippen auf einen Titel</string>
     <string name="settings_swipe_right">Wischen nach rechts in Warteschlange und Playlists</string>
     <string name="settings_swipe_left">Wischen nach links in Warteschlange und Playlists</string>

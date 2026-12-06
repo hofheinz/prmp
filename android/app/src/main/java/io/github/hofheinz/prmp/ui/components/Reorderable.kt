@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.components
 
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -85,16 +86,21 @@ fun rememberReorderState(list: LazyListState, onSwap: (Any, Any) -> Unit, onDrop
     return state
 }
 
-/** Makes the item with [key] draggable after a long press, and draws it while dragged. */
+/**
+ * Draws the item with [key] while it is dragged, and with [longPress] makes
+ * the whole item draggable after a long press. Otherwise put [dragHandle]
+ * on a handle inside the item.
+ */
 @Composable
-fun Modifier.reorderable(state: ReorderState, key: Any, enabled: Boolean = true): Modifier {
-    if (!enabled) return this
+fun Modifier.reorderable(state: ReorderState, key: Any, longPress: Boolean = true): Modifier {
     val haptics = LocalHapticFeedback.current
     val dragging = state.dragged == key
-    return this
+    val drawn = this
         .zIndex(if (dragging) 1f else 0f)
         .graphicsLayer { translationY = if (dragging) state.offset else 0f }
         .then(if (dragging) Modifier.shadow(8.dp) else Modifier)
+    if (!longPress) return drawn
+    return drawn
         .pointerInput(state, key) {
             detectDragGesturesAfterLongPress(
                 onDragStart = {
@@ -109,4 +115,24 @@ fun Modifier.reorderable(state: ReorderState, key: Any, enabled: Boolean = true)
                 onDragCancel = state::end,
             )
         }
+}
+
+/** A drag handle: dragging it moves the item with [key] at once. */
+@Composable
+fun Modifier.dragHandle(state: ReorderState, key: Any): Modifier {
+    val haptics = LocalHapticFeedback.current
+    return pointerInput(state, key) {
+        detectDragGestures(
+            onDragStart = {
+                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                state.start(key)
+            },
+            onDrag = { change, amount ->
+                change.consume()
+                state.drag(amount.y)
+            },
+            onDragEnd = state::end,
+            onDragCancel = state::end,
+        )
+    }
 }

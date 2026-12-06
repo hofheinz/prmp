@@ -29,6 +29,11 @@ the one `prmpctl` prints.)
   "show the menu" or "show info". Every track's ⋮ menu has all of these,
   plus *Add to playlist…*, favourites, info, album and artist. Long-press an
   album cover for its menu.
+- **Long press** (*Settings → Behaviour*): on tracks and albums in the
+  library it opens the menu by default, or plays, queues, adds to a
+  playlist, favourites or shows info. In the queue and playlists a long
+  press drags the entry by default; choose another action, and a drag
+  handle (≡) appears at the end of each entry instead.
 - **Queue and playlists**: swipe an entry right or left (configurable:
   remove, play now, play next, move to the end, favourite, info);
   long-press and drag to reorder. The queue's top bar saves it as a playlist.
@@ -54,6 +59,11 @@ the one `prmpctl` prints.)
 - **Languages**: English and German, following the system language; on
   Android 13+ it can also be set for the app alone (*System settings →
   Apps → prmp → Language*).
+- **Pairing**: the QR scanner is part of the app (it asks for camera
+  access once). If the player cannot be reached, the message now names
+  the reason (timeout, refused, blocked); on Android 17 and later, prmp
+  needs the *local network* ("Nearby devices") permission, which it asks
+  for.
 - If the app crashed, it shows the error report on the next start, which you
   can share.
 

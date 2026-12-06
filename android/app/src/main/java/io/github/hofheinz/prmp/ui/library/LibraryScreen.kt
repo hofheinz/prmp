@@ -50,6 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.runAlbumAction
+import androidx.compose.ui.platform.LocalContext
 import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.rememberMusicBrainzOpener
 import io.github.hofheinz.prmp.api.Album
@@ -134,6 +138,12 @@ fun AlbumGrid(
     onAlbum: (String) -> Unit,
     showArtist: Boolean = true,
 ) {
+    val ctx = LocalContext.current
+    val repo = ctx.app.repository
+    val nav = LocalNavigator.current
+    val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
+    val next = stringResource(R.string.msg_play_next)
+    val added = stringResource(R.string.msg_added)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
         contentPadding = PaddingValues(12.dp),
@@ -142,8 +152,11 @@ fun AlbumGrid(
         itemsIndexed(albums.items, key = { _, a -> a.id }) { i, a ->
             if (i >= albums.items.size - 40) loadMore()
             var menu by remember { mutableStateOf(false) }
-            // Tap opens the album, a long press shows its menu.
-            Column(Modifier.padding(6.dp).combinedClickable(onLongClick = { menu = true }) { onAlbum(a.id) }) {
+            // Tap opens the album; a long press does what the settings say (default: its menu).
+            val onLong = {
+                runAlbumAction(prefs.longPress, a, repo, nav, next, added, open = { onAlbum(a.id) }, menu = { menu = true })
+            }
+            Column(Modifier.padding(6.dp).combinedClickable(onLongClick = onLong) { onAlbum(a.id) }) {
                 AlbumMenu(a, menu) { menu = false }
                 Cover(a.id, 256, Modifier.fillMaxWidth())
                 Text(a.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

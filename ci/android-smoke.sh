@@ -20,6 +20,7 @@ for _ in $(seq 60); do
 done
 adb install -r "$apk"
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
+adb shell pm grant $pkg android.permission.CAMERA || true
 # Tap a button by its text (from a uiautomator dump).
 tap() {
 	adb shell uiautomator dump /sdcard/ui.xml >/dev/null
@@ -37,14 +38,17 @@ PY
 	[ -n "$xy" ] || { echo "No \"$1\" on screen"; return 1; }
 	adb shell input tap $xy
 }
-# The QR scanner (Play services) must not crash the app, whether or not the
-# scanner module is available on the emulator.
+# The in-app QR scanner (CameraX + ZXing) opens with the emulator's
+# virtual camera and closes again without a crash.
 adb logcat -c
 adb shell am start -W -n $pkg/.MainActivity
 sleep 3
 tap "Scan QR code"
 sleep 10
 adb exec-out screencap -p > "$out/scanner.png"
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-scanner.xml" >/dev/null
+grep -q "Point the camera" "$out/ui-scanner.xml" || echo "warning: scanner hint not shown (camera unavailable?)"
+grep -o 'text="The camera could not be started[^"]*"' "$out/ui-scanner.xml" || true
 adb shell input keyevent KEYCODE_BACK
 sleep 3
 adb logcat -d > "$out/logcat-scanner.txt"

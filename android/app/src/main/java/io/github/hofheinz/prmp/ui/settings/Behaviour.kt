@@ -55,6 +55,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.NowButton
 import io.github.hofheinz.prmp.data.NowLayout
+import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.data.SwipeAction
 import io.github.hofheinz.prmp.data.TapAction
 import io.github.hofheinz.prmp.ui.components.label
@@ -68,6 +69,19 @@ fun TapAction.label(): Int = when (this) {
     TapAction.ADD_TO_QUEUE -> R.string.action_add_to_queue
     TapAction.SHOW_MENU -> R.string.tap_menu
     TapAction.SHOW_INFO -> R.string.action_info
+    TapAction.ADD_TO_PLAYLIST -> R.string.action_add_to_playlist
+    TapAction.FAVORITE -> R.string.action_toggle_favorite
+}
+
+fun QueueLongPress.label(): Int = when (this) {
+    QueueLongPress.REORDER -> R.string.long_press_reorder
+    QueueLongPress.SHOW_MENU -> R.string.tap_menu
+    QueueLongPress.PLAY_NOW -> R.string.action_play_this
+    QueueLongPress.PLAY_NEXT -> R.string.action_play_next
+    QueueLongPress.MOVE_TO_END -> R.string.action_move_to_end
+    QueueLongPress.REMOVE -> R.string.action_remove
+    QueueLongPress.FAVORITE -> R.string.action_toggle_favorite
+    QueueLongPress.SHOW_INFO -> R.string.action_info
 }
 
 fun NowButton.label(): Int = when (this) {
@@ -109,6 +123,16 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         modifier = Modifier.clickable { dialog = "tap" },
     )
     ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_long_press)) },
+        supportingContent = { Text(stringResource(p.longPress.label())) },
+        modifier = Modifier.clickable { dialog = "long" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_queue_long_press)) },
+        supportingContent = { Text(stringResource(p.queueLongPress.label())) },
+        modifier = Modifier.clickable { dialog = "queueLong" },
+    )
+    ListItem(
         headlineContent = { Text(stringResource(R.string.settings_swipe_right)) },
         supportingContent = { Text(stringResource(p.swipeStartToEnd.label())) },
         modifier = Modifier.clickable { dialog = "right" },
@@ -139,6 +163,12 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
     when (dialog) {
         "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(tap = v) }
+        }
+        "long" -> Choice(R.string.settings_long_press, TapAction.entries, p.longPress, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(longPress = v) }
+        }
+        "queueLong" -> Choice(R.string.settings_queue_long_press, QueueLongPress.entries, p.queueLongPress, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(queueLongPress = v) }
         }
         "right" -> Choice(R.string.settings_swipe_right, SwipeAction.entries, p.swipeStartToEnd, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeStartToEnd = v) }

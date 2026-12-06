@@ -52,6 +52,9 @@ import androidx.navigation.compose.rememberNavController
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Connection
+import io.github.hofheinz.prmp.data.LocalNetwork
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import io.github.hofheinz.prmp.data.UiEvent
 import io.github.hofheinz.prmp.ui.components.MiniPlayer
 import io.github.hofheinz.prmp.ui.components.rememberPosition
@@ -122,6 +125,15 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         }
     }
 
+    // Android 17+: without local network access the player cannot be reached.
+    val ctx = LocalContext.current
+    var networkMissing by remember { mutableStateOf(LocalNetwork.missing(ctx)) }
+    val askNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        networkMissing = !ok
+        if (ok) repo.reconnect()
+    }
+    LaunchedEffect(Unit) { if (networkMissing) askNetwork.launch(LocalNetwork.PERMISSION) }
+
     LaunchedEffect(Unit) {
         repo.events.collect { ev ->
             when (ev) {
@@ -155,6 +167,10 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(padding)) {
                 when {
                     unauthorized -> Banner(stringResource(R.string.banner_unauthorized), stringResource(R.string.action_pair_again), onPairAgain)
+                    networkMissing -> Banner(
+                        stringResource(R.string.banner_local_network),
+                        stringResource(R.string.action_allow),
+                    ) { askNetwork.launch(LocalNetwork.PERMISSION) }
                     connection != Connection.CONNECTED -> Banner(
                         stringResource(R.string.banner_disconnected, server?.host.orEmpty()),
                         stringResource(R.string.action_retry),

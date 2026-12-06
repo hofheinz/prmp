@@ -514,6 +514,67 @@ prmp/
    panel, two-column albums), German translation with per-app language,
    lint in CI.
 
+7. **M6 – lyrics** (planned, §8.1).
+8. **M7 – smart shuffle** (planned, §8.2; details to be discussed once a
+   prototype exists).
+
+### 8.1 Lyrics (M6, proposal)
+
+Sources, in this order:
+
+1. **Local**: a `LYRICS`/`UNSYNCEDLYRICS` Vorbis comment in the Opus file, or
+   an `.lrc` file next to it. The player serves them
+   (`GET /library/tracks/{id}/lyrics`); no network, no privacy cost.
+2. **LRCLIB** (`lrclib.net`), optional and off by default, queried from the
+   *app* (the player stays offline). It is free, needs no API key, and
+   returns plain and time-synced (LRC) lyrics for artist, title, album and
+   duration (`GET /api/get?artist_name=…&track_name=…&album_name=…&duration=…`,
+   with `/api/search` as a fallback). The content is community-contributed.
+   Alternatives were considered and rejected: the Musixmatch API (needs a
+   key, commercial terms, only partial lyrics on the free tier) and Genius
+   (its API has no lyrics text; scraping breaks its terms).
+
+Privacy: a lookup tells LRCLIB the artist and title. So lookups happen only
+when lyrics are opened (no background prefetching unless enabled), and every
+result, "not found" included, is cached for good. The cache can also be
+handed to the player (`PUT /library/tracks/{id}/lyrics`, stored in
+`state.db`), so other devices and the TV never need to look the track up
+again; the player itself still never goes online. The cache can be cleared
+in the app. Lyrics are only displayed, never exported or shared.
+
+Display: a "Lyrics" screen and Now-playing button. With synced lyrics the
+current line is highlighted and follows the playback position (which the
+app already interpolates), and tapping a line seeks there. Showing lyrics on
+the TV (rendering text into the DRM buffer of `prmp-display`, e.g. with
+`ab_glyph`) can come later.
+
+### 8.2 Smart shuffle (M7, proposal)
+
+- **Data stays on the device**: the app records play events from the
+  status stream (track started, how much of it played, skipped, finished,
+  favourite changes) in a local database in its private storage. It is
+  never sent to the player or anywhere else. It can be exported to a file
+  (JSON/CSV, through the system file picker) and deleted.
+- Limitation: the app sees only what is played while it is connected
+  (normally the case, thanks to the media session during playback). Plays
+  from other devices or while the app is closed are missed; a small
+  in-memory "recent plays" list on the player could close the gap, if
+  wanted.
+- **Scoring** (a first idea): per track, exponentially decaying counts
+  (half-life about 30 days) of finished plays minus skips, aggregated over
+  track, album, artist, genre and decade; a bonus for favourites; a novelty
+  bonus for tracks not played for a long time or never; a penalty for
+  recent plays. Tracks are drawn by weighted random choice, with an
+  "adventurousness" setting (the temperature), and the same artist is kept
+  apart by a few tracks.
+- **Queue**: "Smart shuffle" fills the queue with N tracks and can top it
+  up when it runs low.
+- **Explanations**: each suggested track can show why it was picked, in
+  plain words ("Artist X: 12 of 14 plays finished, +0.8"; "not played for 3
+  months, +0.3"; "skipped twice last week, −0.4"). An overview page shows
+  the current preferences (top artists, genres and decades with their
+  weights), and the settings that shape them.
+
 ## 9. Open questions
 
 - Does the CEC re-wake work after the TV's 4-hour *auto*-standby (§2.2)? This

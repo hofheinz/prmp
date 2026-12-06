@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.app
@@ -73,7 +74,7 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                 _state.update { it.copy(busy = false, confirmFingerprint = fp) }
             } catch (e: IOException) {
                 Log.w(TAG, "probe ${info.host}:${info.port} failed", e)
-                _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unreachable, info.host, info.port)) }
+                _state.update { it.copy(busy = false, error = unreachable(info, e)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -114,7 +115,7 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                 val msg = if (e is javax.net.ssl.SSLException || e.cause is java.security.cert.CertificateException) {
                     ctx.getString(R.string.pair_error_certificate)
                 } else {
-                    ctx.getString(R.string.pair_error_unreachable, info.host, info.port)
+                    unreachable(info, e)
                 }
                 _state.update { it.copy(busy = false, error = msg) }
             } catch (e: CancellationException) {
@@ -124,6 +125,15 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                 _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unexpected, e.toString())) }
             }
         }
+    }
+
+    private fun unreachable(info: PairingInfo, e: Throwable): String {
+        val base = if (LocalNetwork.missing(ctx)) {
+            ctx.getString(R.string.pair_error_local_network)
+        } else {
+            ctx.getString(R.string.pair_error_unreachable, info.host, info.port)
+        }
+        return base + "\n" + ctx.getString(R.string.pair_error_detail, LocalNetwork.describe(e))
     }
 
     fun scanFailed(message: String) = _state.update { it.copy(busy = false, error = message) }

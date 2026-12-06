@@ -89,6 +89,16 @@
     <string name="pair_fp_match">It matches</string>
     <string name="pair_fp_no_match">It does not match</string>
 
+    <string name="scan_hint">Point the camera at the QR code shown by prmpctl pair.</string>
+    <string name="scan_permission">The camera is needed to scan the pairing QR code.</string>
+    <string name="scan_permission_denied">Camera access was refused. Allow it, or enter the code manually.</string>
+    <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_camera_error">The camera could not be started: %1$s</string>
+    <string name="pair_error_local_network">prmp is not allowed to use the local network. Allow “Nearby devices” / local network access for prmp in the system settings.</string>
+    <string name="pair_error_detail">Details: %1$s</string>
+    <string name="banner_local_network">prmp needs local network access to reach the player.</string>
+    <string name="action_allow">Allow</string>
+
     <!-- Now playing -->
     <string name="now_nothing">Nothing is playing.\nPick something in the library.</string>
     <string name="takeover_title">TV is in use</string>
@@ -260,6 +270,10 @@
     <string name="notice_tv_standby_stopped">The TV switched off: stopped</string>
     <string name="notice_tv_standby_rewaking">The TV went to automatic standby: waking it again</string>
     <string name="notice_tv_standby_rewake_failed">Could not wake the TV again</string>
+    <string name="settings_long_press">Long-pressing a track or album</string>
+    <string name="settings_queue_long_press">Long-pressing in the queue and playlists</string>
+    <string name="long_press_reorder">Drag to reorder</string>
+    <string name="action_drag">Drag to move</string>
     <string name="settings_tap">Tapping a track</string>
     <string name="settings_swipe_right">Swiping right in the queue and playlists</string>
     <string name="settings_swipe_left">Swiping left in the queue and playlists</string>

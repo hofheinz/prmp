@@ -17,6 +17,33 @@ enum class TapAction {
     ADD_TO_QUEUE,
     SHOW_MENU,
     SHOW_INFO,
+    ADD_TO_PLAYLIST,
+    FAVORITE,
+}
+
+/** Long press on an entry in the queue or a playlist. */
+enum class QueueLongPress {
+    /** Long press and drag to move the entry (default). */
+    REORDER,
+    SHOW_MENU,
+    PLAY_NOW,
+    PLAY_NEXT,
+    MOVE_TO_END,
+    REMOVE,
+    FAVORITE,
+    SHOW_INFO,
+    ;
+
+    /** The same action as a swipe, if there is one. */
+    fun asSwipe(): SwipeAction? = when (this) {
+        PLAY_NOW -> SwipeAction.PLAY_NOW
+        PLAY_NEXT -> SwipeAction.PLAY_NEXT
+        MOVE_TO_END -> SwipeAction.MOVE_TO_END
+        REMOVE -> SwipeAction.REMOVE
+        FAVORITE -> SwipeAction.FAVORITE
+        SHOW_INFO -> SwipeAction.SHOW_INFO
+        REORDER, SHOW_MENU -> null
+    }
 }
 
 /** What swiping a queue or playlist entry does. */
@@ -38,6 +65,9 @@ data class NowLayout(val buttons: List<NowButton>, val details: Boolean) {
 
 data class UiPrefs(
     val tap: TapAction = TapAction.PLAY_FROM_HERE,
+    /** Long press on a track or album in the library, search, favourites. */
+    val longPress: TapAction = TapAction.SHOW_MENU,
+    val queueLongPress: QueueLongPress = QueueLongPress.REORDER,
     /** Swipe towards the end (right in left-to-right languages). */
     val swipeStartToEnd: SwipeAction = SwipeAction.PLAY_NEXT,
     /** Swipe towards the start (left in left-to-right languages). */
@@ -64,6 +94,8 @@ class UiSettings(context: Context) {
             ?.mapNotNull { v -> NowButton.entries.firstOrNull { it.name == v } }?.distinct()
         return UiPrefs(
             tap = enumOf("tap", d.tap),
+            longPress = enumOf("long_press", d.longPress),
+            queueLongPress = enumOf("queue_long_press", d.queueLongPress),
             swipeStartToEnd = enumOf("swipe_start_to_end", d.swipeStartToEnd),
             swipeEndToStart = enumOf("swipe_end_to_start", d.swipeEndToStart),
             now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
@@ -77,6 +109,8 @@ class UiSettings(context: Context) {
         _state.value = p
         prefs.edit {
             putString("tap", p.tap.name)
+            putString("long_press", p.longPress.name)
+            putString("queue_long_press", p.queueLongPress.name)
             putString("swipe_start_to_end", p.swipeStartToEnd.name)
             putString("swipe_end_to_start", p.swipeEndToStart.name)
             putString("now_buttons", p.now.buttons.joinToString(",") { it.name })
