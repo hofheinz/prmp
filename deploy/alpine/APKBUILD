@@ -1,5 +1,3 @@
-# Contributor: The prmp authors
-# Maintainer: The prmp authors
 #
 # Built from the repository with `make apk` (top-level Makefile), which
 # creates the source tarball and sets pkgver from player/Cargo.toml.
