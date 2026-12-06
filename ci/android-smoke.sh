@@ -92,4 +92,20 @@ if grep -q "FATAL EXCEPTION" "$out/logcat-screens.txt"; then
 	echo "App crashed on a screen:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-screens.txt"; exit 1
 fi
 adb shell pidof $pkg >/dev/null || { echo "App died while visiting screens"; exit 1; }
-echo "Smoke test passed: app paired and shows the main screen."
+# Smart shuffle: from the (empty) queue, fill it, then the other tabs.
+tap Queue && sleep 2
+tap "Smart shuffle" && sleep 2
+tap "Replace the queue and play" && sleep 5
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-smart.xml" >/dev/null
+adb exec-out screencap -p > "$out/smart.png"
+tap Preferences && sleep 2
+tap History && sleep 2
+adb shell input keyevent KEYCODE_BACK && sleep 2
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-queue.xml" >/dev/null
+grep -q 'text="Queue"' "$out/ui-queue.xml" || { echo "Not back on the queue screen"; exit 1; }
+grep -q "The queue is empty." "$out/ui-queue.xml" && { echo "Smart shuffle did not fill the queue"; tail -30 "$w/prmpd.log"; exit 1; }
+adb logcat -d > "$out/logcat-smart.txt"
+if grep -q "FATAL EXCEPTION" "$out/logcat-smart.txt"; then
+	echo "App crashed in smart shuffle:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-smart.txt"; exit 1
+fi
+echo "Smoke test passed: app paired, shows the main screen, smart shuffle fills the queue."

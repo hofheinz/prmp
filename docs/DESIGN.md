@@ -331,6 +331,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/library/search?q=` | Search |
 | `GET/PUT/DELETE /api/v1/library/tracks/{id}/lyrics` | Lyrics from the library (`.lrc`, tags) or the shared cache; store/forget a looked-up result (`text` null = none found) |
 | `DELETE /api/v1/lyrics` | Clear the lyrics cache |
+| `GET /api/v1/library/catalog[?version=]` | Compact listing of all tracks for the app's smart shuffle (§8.2); `{"unchanged": true}` if the given version is current |
 | `GET /api/v1/library/mbid/{mbid}` | Albums (release or release group), tracks (recording) and the artist tagged with a MusicBrainz ID |
 | `GET /api/v1/covers/{id}?size=256` | Cover art |
 | `GET/POST /api/v1/playlists`, `GET/PUT/DELETE /api/v1/playlists/{id}` | List, create (from tracks, an album or the queue), get (entries resolved), rename, delete |
@@ -519,8 +520,9 @@ prmp/
 7. **M6 – lyrics** (implemented, §8.1): lyrics from `.lrc` files and tags,
    optional LRCLIB lookups cached on the device and the player, a lyrics
    screen that follows synced lyrics. TV display is still open.
-8. **M7 – smart shuffle** (planned, §8.2; details to be discussed once a
-   prototype exists).
+8. **M7 – smart shuffle** (prototype, §8.2; to be tuned together): play
+   history on the device, explainable scoring, queue fill and top-up,
+   preferences overview, export.
 
 ### 8.1 Lyrics (M6)
 
@@ -561,7 +563,48 @@ app already interpolates), and tapping a line seeks there. Showing lyrics on
 the TV (rendering text into the DRM buffer of `prmp-display`, e.g. with
 `ab_glyph`) can come later.
 
-### 8.2 Smart shuffle (M7, proposal)
+### 8.2 Smart shuffle (M7, prototype)
+
+**Implemented (prototype).** What follows is the original proposal; the
+prototype implements it as below, and the numbers are meant to be tuned.
+
+- **Catalogue**: `GET /library/catalog` lists every track compactly
+  (`[id, key, title, artist, album, genre, year, duration_s]`, strings in
+  tables; about 60 bytes per track). The app caches it by `version`
+  (`?version=` returns `{"unchanged": true}` while current). The player
+  learns nothing about what is liked: it only receives track IDs to queue.
+- **Recording** (`smart/PlayTracker.kt`): from every status event the app
+  adds up the actual playing time of the current queue item (seeks and
+  pauses do not count). When the item changes, the play is *finished*
+  (reached the last 4 s or ≥ 85 % heard), *skipped* (< 40 % heard) or
+  *partial*. Under 1 s, or after the app was away longer than the rest of
+  the track, nothing is recorded. Plays are stored with names, album ID,
+  genre and year in `history.db` (app-private, excluded from backups and
+  device transfer). Export: JSON or CSV through the system file picker.
+- **Scoring** (`smart/Scoring.kt`): signals +1 / +0.3 / −1, decayed with a
+  30-day half-life; per track, album, artist, genre and decade the
+  preference is (pos − neg) / (pos + neg + 1.5), so a few plays only move
+  it a little. Score = 1.0·track + 0.9·artist + 0.6·album + 0.5·genre +
+  0.3·decade + favourites (track 1.0, artist 0.7, album 0.5) + 0.6·
+  adventurousness for unplayed tracks + 0.25 if not played for 90 days −
+  2.5·e^(−days/2) since the last play − 0.6·e^(−hours/4) since the artist
+  was last heard.
+- **Drawing**: weighted sampling without replacement (exponential race),
+  weight e^(score/T) with T = 0.25 + 1.25·adventurousness; tracks already
+  in the queue are left out, and the same artist is kept three tracks
+  apart (relaxed only when there are too few artists).
+- **App**: *Queue → ✨* or *Settings → Smart shuffle*: fill (replace and
+  play, or append; 10–100 tracks), "keep the queue going" (adds ten when two
+  are left), the reasons for each pick, a preferences overview (preferred
+  and most-skipped artists, albums, genres, decades, tracks with their
+  weights, plus the formula in words), the recent plays, export and delete.
+  Track info shows how smart shuffle would score that track now.
+- **Open for discussion**: the weights and thresholds; whether skips right
+  after a manual queue jump should count; plays from other devices (the
+  player could keep a short "recently played" list); whether to learn time
+  of day; "more like this" seeds (an album, an artist).
+
+Original proposal:
 
 - **Data stays on the device**: the app records play events from the
   status stream (track started, how much of it played, skipped, finished,

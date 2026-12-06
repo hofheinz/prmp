@@ -315,4 +315,73 @@
     <string name="crash_text">Dieser Bericht bleibt auf diesem Gerät, außer Sie teilen ihn. Ihn an die Entwickler zu senden, hilft, das Problem zu beheben.</string>
     <string name="crash_share">Bericht teilen</string>
     <string name="crash_close">Schließen</string>
+    <!-- Smart shuffle -->
+    <string name="smart_title">Intelligente Zufallswiedergabe</string>
+    <string name="smart_tab_shuffle">Mischen</string>
+    <string name="smart_tab_preferences">Vorlieben</string>
+    <string name="smart_tab_history">Verlauf</string>
+    <string name="smart_intro">Füllt die Warteschlange mit Titeln aus Ihrer Bibliothek – zufällig, aber gewichtet nach dem, was Sie auf diesem Gerät gehört haben: Titel, Alben, Interpreten, Genres und Jahrzehnte, die Sie zu Ende hören, werden bevorzugt, übersprungene gemieden.</string>
+    <string name="smart_no_history">Noch kein Hörverlauf: Die Auswahl ist zufällig, Favoriten werden bevorzugt. Sie wird besser, je mehr Sie hören.</string>
+    <string name="smart_recording_off">Der Hörverlauf ist ausgeschaltet (Reiter „Verlauf“), neue Wiedergaben fließen also nicht ein.</string>
+    <string name="smart_count">Titel</string>
+    <string name="smart_adventure">Abenteuerlust</string>
+    <string name="smart_familiar">Vertraut</string>
+    <string name="smart_adventurous">Abenteuerlich</string>
+    <string name="smart_top_up">Warteschlange weiterführen</string>
+    <string name="smart_top_up_detail">Wenn noch zwei Titel übrig sind, zehn weitere hinzufügen.</string>
+    <string name="smart_replace_play">Warteschlange ersetzen und abspielen</string>
+    <string name="smart_add">Zur Warteschlange hinzufügen</string>
+    <string name="smart_last_picks">Zuletzt ausgewählt</string>
+    <string name="smart_score">Wertung %1$s</string>
+    <string name="smart_no_reasons">Nichts Besonderes: zufällig gewählt.</string>
+    <string name="smart_needs_player">Dieser Player ist zu alt für die intelligente Zufallswiedergabe; bitte prmpd aktualisieren.</string>
+    <string name="smart_counts">%1$d ganz, %2$d teilweise, %3$d übersprungen</string>
+    <string name="reason_track">Dieser Titel: %1$s</string>
+    <string name="reason_album">Album „%1$s“: %2$s</string>
+    <string name="reason_artist">Interpret „%1$s“: %2$s</string>
+    <string name="reason_genre">Genre „%1$s“: %2$s</string>
+    <string name="reason_decade">%1$ser-Jahre: %2$s</string>
+    <string name="reason_fav_track">Ein Lieblingstitel</string>
+    <string name="reason_fav_album">Aus einem Lieblingsalbum (%1$s)</string>
+    <string name="reason_fav_artist">Von einem Lieblingsinterpreten (%1$s)</string>
+    <string name="reason_never_played">Noch nie gespielt</string>
+    <string name="reason_not_recent">Seit %1$d Tagen nicht gespielt</string>
+    <string name="reason_recent">Vor %1$s gespielt</string>
+    <string name="reason_artist_recent">%1$s vor %2$s gespielt</string>
+    <string name="ago_minutes">%1$d Min.</string>
+    <string name="ago_hours">%1$d Std.</string>
+    <string name="ago_days">%1$d Tagen</string>
+    <plurals name="smart_summary">
+        <item quantity="one">%1$d Wiedergabe seit %2$s aufgezeichnet.</item>
+        <item quantity="other">%1$d Wiedergaben seit %2$s aufgezeichnet.</item>
+    </plurals>
+    <string name="smart_summary_empty">Noch keine Wiedergaben aufgezeichnet.</string>
+    <string name="smart_liked">Bevorzugt</string>
+    <string name="smart_disliked">Am häufigsten übersprungen</string>
+    <string name="facet_artist">Interpreten</string>
+    <string name="facet_album">Alben</string>
+    <string name="facet_genre">Genres</string>
+    <string name="facet_decade">Jahrzehnte</string>
+    <string name="facet_track">Titel</string>
+    <string name="smart_how_title">So wird die Wertung berechnet</string>
+    <string name="smart_how" formatted="false">Jede Wiedergabe zählt als ganz gehört (+1), teilweise gehört (+0,3) oder übersprungen (−1, wenn weniger als 40 % gehört wurden). Ältere Wiedergaben zählen weniger: eine von vor einem Monat zählt halb. Für jeden Titel, jedes Album, jeden Interpreten, jedes Genre und Jahrzehnt ergibt das eine Vorliebe zwischen −1 und +1; wenige Wiedergaben bewegen sie nur wenig.\n\nDie Wertung eines Titels addiert diese gewichtet: Titel ×1,0, Interpret ×0,9, Album ×0,6, Genre ×0,5, Jahrzehnt ×0,3. Favoriten geben +1,0 (Titel), +0,7 (Interpret) und +0,5 (Album). Noch nie gespielte Titel bekommen bis zu +0,6 (mehr bei hoher Abenteuerlust), seit drei Monaten nicht gespielte +0,25. Ein in den letzten Tagen gespielter Titel verliert bis zu 2,5, ein in den letzten Stunden gehörter Interpret bis zu 0,6.\n\nDann wird zufällig gezogen; eine höhere Wertung macht einen Titel wahrscheinlicher, die Abenteuerlust gleicht die Chancen an. Zwei Titel desselben Interpreten liegen mindestens drei Titel auseinander.</string>
+    <string name="smart_record">Aufzeichnen, was ich höre</string>
+    <string name="smart_record_detail">Nur auf diesem Gerät: wird nie an den Player oder anderswohin gesendet.</string>
+    <string name="smart_export_json">Exportieren (JSON)</string>
+    <string name="smart_export_csv">Exportieren (CSV)</string>
+    <string name="smart_exported">Verlauf exportiert</string>
+    <string name="smart_delete">Verlauf löschen</string>
+    <plurals name="smart_delete_confirm">
+        <item quantity="one">Die aufgezeichnete Wiedergabe löschen? Die intelligente Zufallswiedergabe beginnt dann wieder bei null.</item>
+        <item quantity="other">Alle %1$d aufgezeichneten Wiedergaben löschen? Die intelligente Zufallswiedergabe beginnt dann wieder bei null.</item>
+    </plurals>
+    <string name="smart_recent_plays">Letzte Wiedergaben</string>
+    <string name="outcome_finished">ganz</string>
+    <string name="outcome_partial">teilweise</string>
+    <string name="outcome_skipped">übersprungen</string>
+    <string name="settings_smart">Intelligente Zufallswiedergabe und Hörverlauf</string>
+    <plurals name="settings_smart_detail">
+        <item quantity="one">%1$d Wiedergabe auf diesem Gerät aufgezeichnet</item>
+        <item quantity="other">%1$d Wiedergaben auf diesem Gerät aufgezeichnet</item>
+    </plurals>
 </resources>

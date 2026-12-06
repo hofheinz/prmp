@@ -52,6 +52,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.smart.Reasons
+import io.github.hofheinz.prmp.ui.smart.SmartExplanation
+import io.github.hofheinz.prmp.ui.smart.signed
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.TrackDetail
@@ -177,6 +180,19 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                                     if (fav) R.string.action_unfavorite else R.string.action_favorite,
                                     if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 ) { repo.setFavorite(FavKind.TRACK, t.id.toString(), t.favoriteKey, !fav) }
+                            }
+                        }
+                    }
+                    if (repo.status.value?.status?.server?.capabilities?.contains("catalog") == true) {
+                        item(key = "smart") {
+                            SmartExplanation(t.id) { scored ->
+                                Header(R.string.smart_title)
+                                Text(
+                                    stringResource(R.string.smart_score, signed(scored.score)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                                Reasons(scored, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                             }
                         }
                     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
@@ -137,6 +138,9 @@ fun QueueScreen() {
                 }
             },
             actions = {
+                IconButton(onClick = nav::smartShuffle) {
+                    Icon(Icons.Filled.AutoAwesome, stringResource(R.string.smart_title))
+                }
                 IconButton(onClick = { nav.addToPlaylist(PlaylistSource(fromQueue = true)) }, enabled = entries.isNotEmpty()) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_save_queue))
                 }
@@ -146,7 +150,12 @@ fun QueueScreen() {
             },
         )
         if (entries.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.queue_empty)) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.queue_empty))
+                    androidx.compose.material3.TextButton(onClick = nav::smartShuffle) { Text(stringResource(R.string.smart_title)) }
+                }
+            }
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
                 items(entries, key = { it.id }, contentType = { "entry" }) { e ->

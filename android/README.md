@@ -60,6 +60,16 @@ the one `prmpctl` prints.)
   Results are cached on the device and on the player, so each track is
   looked up only once. Time-synced lyrics follow the music; tap a line to
   jump there.
+- **Smart shuffle** (prototype): *Queue → ✨* (or *Settings → Smart
+  shuffle*) fills the queue with tracks weighted by what you listened to:
+  tracks, albums, artists, genres and decades you finish are preferred,
+  skipped ones avoided, recently played ones held back. "Adventurousness"
+  evens the chances out; "Keep the queue going" adds ten tracks when two
+  are left. Each pick shows why it was chosen, *Preferences* shows what
+  the app has learned (and how the score is computed), and track info
+  shows a track's current score. The listening history stays on this
+  device (never sent to the player); *History* can export it as JSON or
+  CSV, switch recording off, or delete it.
 - **Tablets**: in landscape the queue stays visible beside the other
   screens (*Settings → Behaviour* can turn this off), and albums show the
   cover beside the track list.

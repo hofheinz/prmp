@@ -66,6 +66,7 @@ import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
 import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.lyrics.LyricsScreen
+import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
 import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
@@ -88,6 +89,7 @@ import kotlin.reflect.KClass
 @Serializable object NowLayoutRoute
 @Serializable data class MusicBrainzRoute(val kind: String, val id: String)
 @Serializable data class LyricsRoute(val id: Long)
+@Serializable object SmartRoute
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
@@ -125,6 +127,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             }
             override fun musicBrainz(kind: MbKind, id: String) = nav.navigate(MusicBrainzRoute(kind.path, id))
             override fun lyrics(trackId: Long) = nav.navigate(LyricsRoute(trackId))
+            override fun smartShuffle() = nav.navigate(SmartRoute)
         }
     }
 
@@ -197,12 +200,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }) }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }) }
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
                     composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
                     composable<MusicBrainzRoute> { MusicBrainzScreen(onBack = nav::popBackStack) }
                     composable<LyricsRoute> { LyricsScreen(onBack = nav::popBackStack) }
+                    composable<SmartRoute> { SmartShuffleScreen(onBack = nav::popBackStack) }
                     composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }

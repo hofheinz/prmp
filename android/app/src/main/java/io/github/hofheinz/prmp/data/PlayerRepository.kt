@@ -94,6 +94,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _playlistsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
     val playlistsChanged: SharedFlow<Long?> = _playlistsChanged.asSharedFlow()
 
+    /** Every status as it arrives (unlike [status], never conflated): for the play history. */
+    private val _statusUpdates = MutableSharedFlow<StatusSnapshot>(extraBufferCapacity = 64)
+    val statusUpdates: SharedFlow<StatusSnapshot> = _statusUpdates.asSharedFlow()
+
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
@@ -269,7 +273,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     private fun applyStatus(s: PlayerStatus) {
         val first = _status.value == null
-        _status.value = StatusSnapshot(s)
+        val snap = StatusSnapshot(s)
+        _status.value = snap
+        _statusUpdates.tryEmit(snap)
         if (first) scope.launch { refreshFavorites() }
         s.library?.let { _scanning.value = it.scanning }
         if (s.queueVersion != _queue.value?.version) scope.launch { refreshQueue() }

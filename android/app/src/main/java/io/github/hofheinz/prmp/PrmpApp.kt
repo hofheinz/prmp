@@ -12,6 +12,7 @@ import io.github.hofheinz.prmp.data.MusicBrainz
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.ServerStore
 import io.github.hofheinz.prmp.data.UiSettings
+import io.github.hofheinz.prmp.smart.SmartShuffle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +24,7 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        smartShuffle.start()
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -32,6 +34,8 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     }
 
     val settings: UiSettings by lazy { UiSettings(this) }
+
+    val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
 
     val lyrics: LyricsRepository by lazy {
         val ua = "prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )"

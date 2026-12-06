@@ -317,4 +317,73 @@
     <string name="crash_text">This report stays on this device unless you share it. Sending it to the developers helps to fix the problem.</string>
     <string name="crash_share">Share report</string>
     <string name="crash_close">Close</string>
+    <!-- Smart shuffle -->
+    <string name="smart_title">Smart shuffle</string>
+    <string name="smart_tab_shuffle">Shuffle</string>
+    <string name="smart_tab_preferences">Preferences</string>
+    <string name="smart_tab_history">History</string>
+    <string name="smart_intro">Fills the queue with tracks from your library, drawn at random but weighted by what you have listened to on this device: tracks, albums, artists, genres and decades you finish are preferred, ones you skip are avoided.</string>
+    <string name="smart_no_history">No listening history yet: picks are random, with favourites preferred. They get better as you listen.</string>
+    <string name="smart_recording_off">The listening history is switched off (History tab), so picks don\'t learn from new plays.</string>
+    <string name="smart_count">Tracks</string>
+    <string name="smart_adventure">Adventurousness</string>
+    <string name="smart_familiar">Familiar</string>
+    <string name="smart_adventurous">Adventurous</string>
+    <string name="smart_top_up">Keep the queue going</string>
+    <string name="smart_top_up_detail">When two tracks are left, add ten more.</string>
+    <string name="smart_replace_play">Replace the queue and play</string>
+    <string name="smart_add">Add to the queue</string>
+    <string name="smart_last_picks">Last picks</string>
+    <string name="smart_score">Score %1$s</string>
+    <string name="smart_no_reasons">Nothing special: a random pick.</string>
+    <string name="smart_needs_player">This player is too old for smart shuffle; update prmpd.</string>
+    <string name="smart_counts">%1$d finished, %2$d partly, %3$d skipped</string>
+    <string name="reason_track">This track: %1$s</string>
+    <string name="reason_album">Album “%1$s”: %2$s</string>
+    <string name="reason_artist">Artist “%1$s”: %2$s</string>
+    <string name="reason_genre">Genre “%1$s”: %2$s</string>
+    <string name="reason_decade">The %1$ss: %2$s</string>
+    <string name="reason_fav_track">A favourite track</string>
+    <string name="reason_fav_album">From a favourite album (%1$s)</string>
+    <string name="reason_fav_artist">By a favourite artist (%1$s)</string>
+    <string name="reason_never_played">Not played yet</string>
+    <string name="reason_not_recent">Not played for %1$d days</string>
+    <string name="reason_recent">Played %1$s ago</string>
+    <string name="reason_artist_recent">%1$s played %2$s ago</string>
+    <string name="ago_minutes">%1$d min</string>
+    <string name="ago_hours">%1$d h</string>
+    <string name="ago_days">%1$d days</string>
+    <plurals name="smart_summary">
+        <item quantity="one">%1$d play recorded since %2$s.</item>
+        <item quantity="other">%1$d plays recorded since %2$s.</item>
+    </plurals>
+    <string name="smart_summary_empty">No plays recorded yet.</string>
+    <string name="smart_liked">Preferred</string>
+    <string name="smart_disliked">Skipped most</string>
+    <string name="facet_artist">Artists</string>
+    <string name="facet_album">Albums</string>
+    <string name="facet_genre">Genres</string>
+    <string name="facet_decade">Decades</string>
+    <string name="facet_track">Tracks</string>
+    <string name="smart_how_title">How the score is computed</string>
+    <string name="smart_how" formatted="false">Every play counts as finished (+1), partly heard (+0.3) or skipped (−1, if less than 40 % was heard). Older plays count less: a play from a month ago counts half. For each track, album, artist, genre and decade, this gives a preference between −1 and +1; a few plays only move it a little.\n\nA track\'s score adds these up, weighted: track ×1.0, artist ×0.9, album ×0.6, genre ×0.5, decade ×0.3. Favourites add +1.0 (track), +0.7 (artist) and +0.5 (album). Tracks not played yet get up to +0.6 (more when adventurous), tracks not played for three months +0.25. A track played in the last days loses up to 2.5, and an artist heard in the last hours up to 0.6.\n\nTracks are then drawn at random, a higher score making a track more likely; adventurousness evens the chances out. Two tracks by the same artist are kept at least three tracks apart.</string>
+    <string name="smart_record">Record what I listen to</string>
+    <string name="smart_record_detail">Only on this device: never sent to the player or anywhere else.</string>
+    <string name="smart_export_json">Export (JSON)</string>
+    <string name="smart_export_csv">Export (CSV)</string>
+    <string name="smart_exported">History exported</string>
+    <string name="smart_delete">Delete the history</string>
+    <plurals name="smart_delete_confirm">
+        <item quantity="one">Delete the recorded play? Smart shuffle starts again from nothing.</item>
+        <item quantity="other">Delete all %1$d recorded plays? Smart shuffle starts again from nothing.</item>
+    </plurals>
+    <string name="smart_recent_plays">Recent plays</string>
+    <string name="outcome_finished">finished</string>
+    <string name="outcome_partial">partly</string>
+    <string name="outcome_skipped">skipped</string>
+    <string name="settings_smart">Smart shuffle and listening history</string>
+    <plurals name="settings_smart_detail">
+        <item quantity="one">%1$d play recorded on this device</item>
+        <item quantity="other">%1$d plays recorded on this device</item>
+    </plurals>
 </resources>

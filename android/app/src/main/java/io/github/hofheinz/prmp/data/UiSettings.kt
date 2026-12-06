@@ -79,6 +79,14 @@ data class UiPrefs(
     val onlineLyrics: Boolean = false,
     /** On wide screens, show the queue beside the other screens. */
     val sideQueue: Boolean = true,
+    /** Keep a listening history on this device, for smart shuffle. */
+    val recordHistory: Boolean = true,
+    /** Smart shuffle: 0 = familiar, 1 = adventurous. */
+    val smartAdventure: Float = 0.4f,
+    /** Smart shuffle: tracks per batch. */
+    val smartCount: Int = 25,
+    /** Smart shuffle: add more tracks when the queue runs low. */
+    val smartTopUp: Boolean = false,
 )
 
 /** App settings stored on this device (not on the player). */
@@ -104,6 +112,10 @@ class UiSettings(context: Context) {
             onlineMetadata = prefs.getBoolean("online_metadata", d.onlineMetadata),
             onlineLyrics = prefs.getBoolean("online_lyrics", d.onlineLyrics),
             sideQueue = prefs.getBoolean("side_queue", d.sideQueue),
+            recordHistory = prefs.getBoolean("record_history", d.recordHistory),
+            smartAdventure = prefs.getFloat("smart_adventure", d.smartAdventure),
+            smartCount = prefs.getInt("smart_count", d.smartCount),
+            smartTopUp = prefs.getBoolean("smart_top_up", d.smartTopUp),
         )
     }
 
@@ -121,6 +133,10 @@ class UiSettings(context: Context) {
             putBoolean("online_metadata", p.onlineMetadata)
             putBoolean("online_lyrics", p.onlineLyrics)
             putBoolean("side_queue", p.sideQueue)
+            putBoolean("record_history", p.recordHistory)
+            putFloat("smart_adventure", p.smartAdventure)
+            putInt("smart_count", p.smartCount)
+            putBoolean("smart_top_up", p.smartTopUp)
         }
     }
 }

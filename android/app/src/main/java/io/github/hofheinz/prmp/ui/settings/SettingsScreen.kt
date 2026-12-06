@@ -38,6 +38,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.clickable
 import io.github.hofheinz.prmp.BuildConfig
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Device
@@ -84,7 +85,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit) {
+fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit) {
     val vm: SettingsViewModel = viewModel()
     val server by vm.repo.server.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
@@ -132,6 +133,15 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit) {
 
             Section(stringResource(R.string.settings_sound))
             SoundSettings()
+
+            val smart = ctx.app.smartShuffle
+            val smartState by smart.state.collectAsStateWithLifecycle()
+            val plays by androidx.compose.runtime.produceState(0, smartState.historyVersion) { value = smart.count() }
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_smart)) },
+                supportingContent = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.settings_smart_detail, plays, plays)) },
+                modifier = Modifier.clickable(onClick = onSmartShuffle),
+            )
 
             Section(stringResource(R.string.settings_behaviour))
             BehaviourSettings(onEditNowPlaying)

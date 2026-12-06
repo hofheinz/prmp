@@ -159,6 +159,9 @@ class ApiClient(val server: ServerConfig) {
     suspend fun rescan() { call("POST", url("library/rescan")) }
     suspend fun track(id: Long): TrackDetail = get("library/tracks/$id")
     suspend fun byMbid(mbid: String): MbidMatches = get("library/mbid/$mbid")
+
+    /** The compact library catalogue (raw JSON); just the version if [have] is still current. */
+    suspend fun catalog(have: String? = null): String = call("GET", url("library/catalog", "version" to have))
     suspend fun lyrics(trackId: Long): PlayerLyrics = get("library/tracks/$trackId/lyrics")
     suspend fun putLyrics(trackId: Long, l: io.github.hofheinz.prmp.data.LyricsData) {
         send<JsonObject>("PUT", "library/tracks/$trackId/lyrics", buildJsonObject {

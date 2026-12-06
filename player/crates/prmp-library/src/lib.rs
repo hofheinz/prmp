@@ -4,11 +4,13 @@
 //! headers and comment packets are read), and answers browse/search queries.
 //! The index is a cache: it can always be rebuilt from the files.
 
+mod catalog;
 mod covers;
 mod db;
 mod lyrics;
 mod scan;
 
+pub use catalog::{Catalog, CatalogAlbum, CatalogTrack};
 pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES};
 pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains};
 pub use lyrics::{Lyrics, is_lrc};

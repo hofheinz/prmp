@@ -175,6 +175,7 @@ pub fn router(app: AppState) -> Router {
         .route("/library/tracks/{id}", get(lib_track))
         .route("/library/search", get(lib_search))
         .route("/library/mbid/{mbid}", get(lib_mbid))
+        .route("/library/catalog", get(lib_catalog))
         .route("/library/tracks/{id}/lyrics", get(lyrics_get).put(lyrics_put).delete(lyrics_delete))
         .route("/lyrics", delete(lyrics_clear))
         .route("/library/rescan", post(lib_rescan))
@@ -251,7 +252,7 @@ async fn device_delete(
 
 fn server_info() -> Value {
     json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics",
+           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog",
                             "playlists", "favorites"]})
 }
 
@@ -497,6 +498,26 @@ async fn lib_albums(State(app): State<AppState>, Query(q): Query<PageQ>) -> ApiR
     .await
     .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
     Ok(Json(json!(p)))
+}
+
+#[derive(Deserialize)]
+struct CatalogQ {
+    /// The version the client has; if still current, only the version is sent.
+    version: Option<String>,
+}
+
+async fn lib_catalog(State(app): State<AppState>, Query(q): Query<CatalogQ>) -> ApiResult {
+    let lib = app.player.lib.clone();
+    let v = tokio::task::spawn_blocking(move || -> prmp_library::Result<Value> {
+        let current = lib.catalog_version()?;
+        if q.version.as_deref() == Some(current.as_str()) {
+            return Ok(json!({"version": current, "unchanged": true}));
+        }
+        Ok(json!(lib.catalog()?))
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
+    Ok(Json(v))
 }
 
 async fn lib_mbid(State(app): State<AppState>, Path(mbid): Path<String>) -> ApiResult {

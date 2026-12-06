@@ -72,6 +72,20 @@ class LiveServerTest {
         assertEquals(false, api.lyrics(two.id).cached)
         api.clearLyrics()
         assertTrue(detail.tracks.isNotEmpty())
+
+        // Catalogue for smart shuffle: all tracks, cached by version.
+        val catText = api.catalog()
+        val cat = io.github.hofheinz.prmp.smart.Catalog.parse(catText)!!
+        assertEquals(stats.tracks, cat.tracks.size)
+        val catOne = cat.byId.getValue(one.id)
+        assertEquals(listOf("33333333-3333-4333-8333-333333333333", "One", "Alpha", 2001), listOf(catOne.key, catOne.title, cat.artistOf(catOne), catOne.year))
+        assertEquals(null, io.github.hofheinz.prmp.smart.Catalog.parse(api.catalog(cat.version)))
+        val picks = io.github.hofheinz.prmp.smart.Scoring.pick(
+            cat, io.github.hofheinz.prmp.smart.Profile.EMPTY, io.github.hofheinz.prmp.smart.FavoriteSet(),
+            io.github.hofheinz.prmp.smart.SmartParams(), 2, System.currentTimeMillis(),
+        )
+        assertEquals(2, picks.size)
+
         val search = api.search(detail.album.title.take(4))
         assertTrue(search.albums.isNotEmpty() || search.tracks.isNotEmpty())
 

@@ -136,6 +136,19 @@ fn scan_and_query() {
     assert_eq!(lib.by_mbid("rec-2").unwrap().tracks.iter().map(|t| t.id).collect::<Vec<_>>(), vec![tr[1].id]);
     assert_eq!(lib.by_mbid("nothing").unwrap(), prmp_library::MbidMatches::default());
 
+    // Catalogue: interned strings, stable keys, years.
+    let cat = lib.catalog().unwrap();
+    assert_eq!(cat.tracks.len(), 3);
+    assert_eq!(cat.version, lib.catalog_version().unwrap());
+    let first = cat.tracks.iter().find(|t| t.0 == tr[0].id).unwrap();
+    assert_eq!(first.1, "rec-1");
+    assert_eq!(first.2, "Première");
+    assert_eq!(cat.artists[first.3 as usize], "Some Artist");
+    assert_eq!(cat.albums[first.4 as usize].id, rel);
+    assert_eq!((first.5, first.6, first.7), (-1, 2001, 1));
+    let lonely = cat.tracks.iter().find(|t| t.1 == "path:untagged_dir/x.opus").unwrap();
+    assert_eq!((cat.artists[lonely.3 as usize].as_str(), lonely.6), ("Zed", 0));
+
     let covers = Covers::new(tmp.path().join("covers")).unwrap();
     let c = covers.get(&lib, rel, Some(128)).unwrap();
     assert_eq!(c.mime, "image/jpeg");
@@ -149,4 +162,5 @@ fn scan_and_query() {
     let st = lib.scan(&|_| {}).unwrap();
     assert_eq!(st.removed, 1);
     assert_eq!(lib.counts().unwrap(), (2, 1, 1));
+    assert_ne!(lib.catalog_version().unwrap(), cat.version);
 }
