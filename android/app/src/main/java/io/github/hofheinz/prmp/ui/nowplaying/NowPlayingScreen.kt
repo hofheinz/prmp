@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -118,11 +121,13 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit) {
         if (wide) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 Cover(track.albumId, 1024, Modifier.size(coverSize), corner = 12.dp)
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { info() }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) { info() }
             }
         } else {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Cover(track.albumId, 1024, Modifier.size(coverSize), corner = 12.dp)
+                // The cover gives way, so the controls always fit (small phones,
+                // details shown, larger interface size).
+                Cover(track.albumId, 1024, Modifier.weight(1f, fill = false).sizeIn(maxWidth = coverSize, maxHeight = coverSize), corner = 12.dp)
                 Spacer(Modifier.height(24.dp))
                 info()
             }
