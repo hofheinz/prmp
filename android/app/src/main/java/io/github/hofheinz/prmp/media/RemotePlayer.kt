@@ -36,12 +36,6 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
     /** Item IDs of the current window, matching the playlist indices. */
     private var windowIds: List<Long> = emptyList()
 
-    init {
-        scope.launch {
-            combine(repo.status, repo.queue, repo.connection) { _, _, _ -> }.collect { invalidateState() }
-        }
-    }
-
     private val commands = Player.Commands.Builder().addAll(
         COMMAND_PLAY_PAUSE,
         COMMAND_STOP,
@@ -61,6 +55,14 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
     ).build()
 
     private val deviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
+
+    // After all properties: the first collection runs at once (Main.immediate)
+    // and calls getState().
+    init {
+        scope.launch {
+            combine(repo.status, repo.queue, repo.connection) { _, _, _ -> }.collect { invalidateState() }
+        }
+    }
 
     override fun getState(): State {
         val snap = repo.status.value
