@@ -12,6 +12,12 @@ devices() {
 	curl -sf --noproxy '*' --unix-socket "$w/run/admin.sock" http://localhost/admin/devices |
 		python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))'
 }
+# The emulator's network comes up some time after boot; the app tries to
+# pair once, so wait until the player is reachable from the emulator.
+for _ in $(seq 60); do
+	adb shell 'echo | toybox nc -w 2 10.0.2.2 17443' >/dev/null 2>&1 && break
+	sleep 2
+done
 adb install -r "$apk"
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
 before=$(devices)
