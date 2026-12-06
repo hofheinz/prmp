@@ -254,6 +254,16 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 _events.tryEmit(UiEvent.Message(msg))
             }
+            "notice" -> if (obj["code"]?.jsonPrimitive?.content == "tv_standby") {
+                val id = when (obj["action"]?.jsonPrimitive?.content) {
+                    "paused" -> R.string.notice_tv_standby_paused
+                    "stopped" -> R.string.notice_tv_standby_stopped
+                    "rewaking" -> R.string.notice_tv_standby_rewaking
+                    "rewake_failed" -> R.string.notice_tv_standby_rewake_failed
+                    else -> return
+                }
+                _events.tryEmit(UiEvent.Message(ctxString(id)))
+            }
         }
     }
 

@@ -1,14 +1,16 @@
-//! Signal processing between decoder and output: gain, peak limiter, and
-//! channel layout. The stereo→5.1 upmixer will plug in here (milestone M4).
+//! Signal processing between decoder and output: gain, the stereo→5.1
+//! upmixer ([`crate::upmix`]), peak limiter.
+
+use crate::upmix::{UpmixParams, Upmixer};
+use std::sync::{Arc, Mutex};
 
 /// Output channel layouts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
     #[default]
     Stereo,
-    /// 5.1 in HDMI (CEA-861) order as used by vc4-hdmi: FL FR LFE FC RL RR
-    /// (confirmed with speaker-test in the M0 hardware test). Until the
-    /// upmixer exists, stereo goes to FL/FR and the other channels are silent.
+    /// 5.1 upmixed from stereo, in HDMI (CEA-861) order as used by
+    /// vc4-hdmi: FL FR LFE FC RL RR (confirmed with speaker-test in M0).
     Surround51,
 }
 
@@ -57,17 +59,29 @@ impl Limiter {
     }
 }
 
+/// Upmix settings shared between the engine and running sessions, so that a
+/// preset change is heard without restarting playback.
+pub type SharedUpmix = Arc<Mutex<UpmixParams>>;
+
 /// The processing chain for one playback session.
-#[derive(Debug, Clone)]
 pub struct Chain {
     pub layout: Layout,
     gain: f32,
     limiter: Limiter,
+    upmix: Option<(Upmixer, SharedUpmix)>,
 }
 
 impl Chain {
     pub fn new(layout: Layout) -> Self {
-        Chain { layout, gain: 1.0, limiter: Limiter::new(db_to_lin(-0.3), 80.0) }
+        Self::with_upmix(layout, Arc::new(Mutex::new(UpmixParams::default())))
+    }
+
+    pub fn with_upmix(layout: Layout, params: SharedUpmix) -> Self {
+        let upmix = (layout == Layout::Surround51).then(|| {
+            let p = *params.lock().unwrap();
+            (Upmixer::new(p), params)
+        });
+        Chain { layout, gain: 1.0, limiter: Limiter::new(db_to_lin(-0.3), 80.0), upmix }
     }
 
     /// Set the gain (dB) for the following samples, e.g. at a track change.
@@ -76,18 +90,35 @@ impl Chain {
     }
 
     /// Process interleaved stereo `input` into `out` in the output layout.
+    /// With the upmixer, output lags input until [`flush`](Self::flush).
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
         let ch = self.layout.channels();
         let start = out.len();
-        out.reserve(input.len() / 2 * ch);
-        for lr in input.chunks_exact(2) {
-            let (l, r) = (lr[0] * self.gain, lr[1] * self.gain);
-            match self.layout {
-                Layout::Stereo => out.extend_from_slice(&[l, r]),
-                Layout::Surround51 => out.extend_from_slice(&[l, r, 0.0, 0.0, 0.0, 0.0]),
+        let g = self.gain;
+        match &mut self.upmix {
+            None => {
+                out.reserve(input.len());
+                out.extend(input.iter().map(|s| s * g));
+            }
+            Some((u, shared)) => {
+                let p = *shared.lock().unwrap();
+                if p != u.params() {
+                    u.set_params(p);
+                }
+                let scaled: Vec<f32> = input.iter().map(|s| s * g).collect();
+                u.process(&scaled, out);
             }
         }
         self.limiter.process(&mut out[start..], ch);
+    }
+
+    /// Return the audio still inside the chain (end of the stream).
+    pub fn flush(&mut self, out: &mut Vec<f32>) {
+        if let Some((u, _)) = &mut self.upmix {
+            let start = out.len();
+            u.flush(out);
+            self.limiter.process(&mut out[start..], self.layout.channels());
+        }
     }
 }
 
@@ -107,12 +138,19 @@ mod tests {
 
     #[test]
     fn chain_gain_and_layout() {
-        let mut c = Chain::new(Layout::Surround51);
+        let mut c = Chain::new(Layout::Stereo);
         c.set_gain_db(-6.0206);
         let mut out = Vec::new();
         c.process(&[0.5, -0.5], &mut out);
-        assert_eq!(out.len(), 6);
+        assert_eq!(out.len(), 2);
         assert!((out[0] - 0.25).abs() < 1e-3 && (out[1] + 0.25).abs() < 1e-3);
-        assert_eq!(&out[2..], &[0.0; 4]);
+        c.flush(&mut out);
+        assert_eq!(out.len(), 2);
+
+        let mut c = Chain::new(Layout::Surround51);
+        let mut out = Vec::new();
+        c.process(&[0.5, -0.5].repeat(3000), &mut out);
+        c.flush(&mut out);
+        assert_eq!(out.len(), 3000 * 6, "as many frames out as in");
     }
 }

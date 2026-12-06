@@ -79,9 +79,17 @@ can be accepted, because the player handles it:
   that this sequence wakes the TV *and* switches it to the Pi, with the soundbar
   following. Whether it also works right after an *auto*-standby still has to be
   tested in practice.
-- If a *user* switches the TV off (remote control, or `<Standby>` right after a
-  `<User Control Pressed>`), the player always pauses. It never fights the
-  user.
+- If a *user* switches the TV off, the player always pauses. It never fights
+  the user. The power key itself is not forwarded over CEC, so (implemented
+  in M4) a standby counts as automatic only if the TV has been on for at least
+  `rewake_min_on_minutes` (default 200; the S90C's timer is 4 h) and no remote
+  key reached the player in that time. A second standby within 10 minutes of a
+  re-wake is always taken as the user's. The re-wake waits 5 s for the TV to
+  finish shutting down, and retries once 15 s later.
+- The reaction can also be changed at run time (`tv_standby` in
+  `PUT /player/options`, "Sound" settings in the app); it is stored in the
+  state DB. Each reaction is announced as a `notice` event (code
+  `tv_standby`), shown by the app as a message.
 - The TV's "Auto Power Off" timeout can also be lengthened or disabled in its
   menu, behind an energy warning.
 
@@ -131,6 +139,33 @@ planned.
 - Optional later "effects" (room/reverb presets) use the same DSP chain.
 - Presets can be switched from the app at run time, without interrupting
   playback.
+
+**Implementation (M4)**, `prmp-audio/src/upmix.rs`:
+
+- STFT with N = 2048 and hop 512 (75 % overlap) at 48 kHz, √Hann analysis
+  and synthesis windows, so that unprocessed signals are reconstructed
+  exactly. The 1536-sample (32 ms) latency is compensated: the first output
+  frames are dropped and the tail is flushed at the end of the stream, so a
+  track keeps its exact length and gapless playback is unaffected.
+- Per bin: smoothed inter-channel coherence φ and balance b (exponential
+  smoothing over frames). Centre weight `w = centre · φ² · (1 − |b|)^width`;
+  the centre gets `w·(L+R)/2` (×√2), the fronts keep `L − w·mid`, `R − w·mid`.
+- Surrounds: `√(1 − φ)` of each side (the ambient part) at the preset's
+  level, delayed by 12 ms and decorrelated by two Schroeder all-passes with
+  different delays per side.
+- LFE: the mid signal through a 2nd-order Butterworth magnitude response at
+  100 Hz, −10 dB. The soundbar's bass management keeps its own crossover.
+- Presets: `natural` (centre 0.8, width 2, surrounds −6 dB), `wide` (0.5, 3,
+  −3 dB), `vocal` (1.0, 1, −9 dB). The default comes from `[output] upmix`;
+  the app's choice is stored in the state DB. Switching the preset is
+  picked up by the running chain within one hop; switching between stereo
+  and 5.1 restarts the output at the current position (new ALSA channel
+  count).
+- Tests check exact reconstruction and alignment, centre extraction from a
+  mono signal, hard-panned signals staying in the fronts, uncorrelated noise
+  reaching the surrounds, LFE content, and frame-exact flush.
+- Still to do on the hardware: a listening test of the presets on the
+  Q800B.
 
 ### 2.5 M0 test results (2026-12-06)
 
@@ -184,7 +219,7 @@ Cargo workspace `player/` with crates:
 | `prmpd`        | Binary: config, player/queue, state, HTTPS/WebSocket API, TLS, auth and pairing, netfilter guard, admin socket, power policy, Landlock |
 | `prmp-ogg`     | Ogg page reader, Opus header/tags, exact granule seeking, embedded pictures |
 | `prmp-library` | Scanner, SQLite index (FTS5), covers and thumbnails |
-| `prmp-audio`   | Opus decoding, gapless engine, gain/limiter/DSP chain (upmix in M4), ALSA output |
+| `prmp-audio`   | Opus decoding, gapless engine, gain/limiter/DSP chain, 5.1 upmix, ALSA output |
 | `prmp-cec`     | Linux CEC ioctl wrapper (no libcec, no cec-ctl), bus state |
 | `prmp-display` | DRM black screen |
 | `prmpctl`      | Local admin CLI (pairing, revocation, rescan, status) |
@@ -289,7 +324,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 |---|---|
 | `GET /api/v1/status` | Player state, current track, position, volume, power |
 | `POST /api/v1/player/{play,pause,stop,next,previous,seek}` | Transport |
-| `PUT /api/v1/player/options` | shuffle/repeat/replaygain/upmix preset |
+| `PUT /api/v1/player/options` | shuffle, repeat, replaygain, layout (stereo/5.1), upmix preset, tv_standby |
 | `POST /api/v1/volume/{up,down,mute}` | CEC volume |
 | `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
@@ -455,7 +490,11 @@ prmp/
    with MusicBrainz links, configurable tap and swipe actions, drag to
    reorder the queue and playlists, configurable "Now playing" buttons.
    An in-app MusicBrainz browser belongs to M5 (online metadata).
-5. **M4 – upmix 5.1** (LPCM), TV-standby handling.
+5. **M4 – upmix 5.1 and TV standby** (implemented; listening test on the
+   Q800B pending): STFT upmixer with three presets, switchable live from
+   the app; layout, preset, loudness normalisation and the TV-standby
+   reaction as player options in the app's "Sound" settings; re-wake only
+   after an automatic standby, with notices to the app (§2.2, §2.4).
 6. **M5 – polish**: optional online metadata, tablet layouts, localisation
    scaffolding, releases.
 

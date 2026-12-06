@@ -37,6 +37,11 @@ the one `prmpctl` prints.)
 - **Now playing**: the ⚙ button (or *Settings → Behaviour*) chooses and
   orders its buttons and shows more details (track number, queue position,
   next track).
+- **Sound** (*Settings → Sound*, stored on the player): 5.1 surround
+  (stereo upmixed for the soundbar) with the presets Natural, Wide and Vocal,
+  which can be switched while music plays; loudness normalisation; and what
+  happens when the TV switches off during playback (pause, stop, or wake it
+  again after its automatic standby).
 - If the app crashed, it shows the error report on the next start, which you
   can share.
 

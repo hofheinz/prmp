@@ -2,18 +2,20 @@
 //!
 //! [`Engine`] plays a sequence of tracks supplied by a [`Provider`] through a
 //! [`Sink`] (ALSA in production), applying per-track gain, a peak limiter and
-//! the output channel layout.
+//! the output channel layout (stereo, or 5.1 upmixed).
 
 pub mod decode;
 pub mod dsp;
 pub mod engine;
 pub mod sink;
+pub mod upmix;
 
-pub use dsp::Layout;
+pub use dsp::{Layout, SharedUpmix};
 pub use engine::{Engine, Event, EventFn, Provider, TrackSpec};
 #[cfg(feature = "alsa")]
 pub use sink::{AlsaFactory, AlsaSink};
 pub use sink::{MemoryFactory, MemorySink, NullFactory, Sink, SinkFactory};
+pub use upmix::UpmixParams;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

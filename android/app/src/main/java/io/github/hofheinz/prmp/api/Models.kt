@@ -130,6 +130,8 @@ data class PlayerStatus(
     val repeat: RepeatMode = RepeatMode.OFF,
     val replaygain: String = "auto",
     val layout: String = "stereo",
+    val upmix: String = "natural",
+    @SerialName("tv_standby") val tvStandby: String = "pause",
     @SerialName("queue_version") val queueVersion: Long = 0,
     @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),

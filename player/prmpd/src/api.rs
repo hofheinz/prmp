@@ -248,7 +248,7 @@ async fn device_delete(
 
 fn server_info() -> Value {
     json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout",
+           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby",
                             "playlists", "favorites"]})
 }
 
@@ -365,11 +365,13 @@ struct OptionsReq {
     repeat: Option<Repeat>,
     replaygain: Option<String>,
     layout: Option<String>,
+    upmix: Option<String>,
+    tv_standby: Option<crate::config::OnTvStandby>,
 }
 
 async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: OptionsReq = body(&b)?;
-    app.player.set_options(r.shuffle, r.repeat, r.replaygain, r.layout).await?;
+    app.player.set_options(r.shuffle, r.repeat, r.replaygain, r.layout, r.upmix, r.tv_standby).await?;
     Ok(Json(app.player.status()))
 }
 

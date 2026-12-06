@@ -79,6 +79,17 @@ class LiveServerTest {
         assertTrue(shuffled.shuffle)
         assertNotNull(api.queue().playOrder)
         api.setOptions(shuffle = false)
+
+        // Sound options: 5.1 upmix with a preset, changed while playing.
+        val surround = api.setOptions(layout = "5.1", upmix = "wide", tvStandby = "rewake")
+        assertEquals("5.1", surround.layout)
+        assertEquals("wide", surround.upmix)
+        assertEquals("rewake", surround.tvStandby)
+        api.play()
+        assertEquals("vocal", api.setOptions(upmix = "vocal").upmix)
+        val bad = runCatching { api.setOptions(upmix = "loud") }.exceptionOrNull() as? ApiException
+        assertEquals("bad_request", bad?.code)
+        api.setOptions(layout = "stereo", upmix = "natural", tvStandby = "pause")
         api.queueRemove(queue.items.last().id)
         assertEquals(queue.items.size - 1, api.queue().items.size)
         api.stop()

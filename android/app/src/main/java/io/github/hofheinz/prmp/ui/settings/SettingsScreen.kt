@@ -127,6 +127,9 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit) {
                 supportingContent = { Text(if (s.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control)) },
             )
 
+            Section(stringResource(R.string.settings_sound))
+            SoundSettings()
+
             Section(stringResource(R.string.settings_behaviour))
             BehaviourSettings(onEditNowPlaying)
 

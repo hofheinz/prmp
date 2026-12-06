@@ -12,6 +12,7 @@ thiserror.workspace = true
 tracing.workspace = true
 opus = "0.4"
 alsa = { version = "0.12", optional = true }
+realfft = "3.5.1"
 
 [features]
 default = ["alsa"]

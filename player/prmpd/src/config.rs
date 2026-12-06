@@ -1,6 +1,6 @@
 //! Configuration file (`/etc/prmp/prmp.toml`). Every setting has a default.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -47,6 +47,8 @@ pub struct OutputConfig {
     pub device: String,
     /// "stereo" or "5.1".
     pub layout: String,
+    /// Upmix preset for the 5.1 layout: "natural", "wide" or "vocal".
+    pub upmix: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -56,7 +58,7 @@ pub enum VolumeTarget {
     AudioSystem,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnTvStandby {
     Pause,
@@ -78,6 +80,10 @@ pub struct CecConfig {
     /// eARC link to the soundbar is up and the first second is not lost.
     pub power_on_delay_ms: u64,
     pub on_tv_standby: OnTvStandby,
+    /// With `rewake`, a standby counts as automatic (and is undone) only if
+    /// the TV has been on this long without a remote key seen by us; an
+    /// earlier standby is taken as the user's and pauses.
+    pub rewake_min_on_minutes: u64,
     /// Pause when the TV switches to another input during playback.
     pub pause_on_source_change: bool,
     /// Accept play/pause/stop/skip keys from the TV remote.
@@ -141,7 +147,7 @@ impl Default for NetworkConfig {
 
 impl Default for OutputConfig {
     fn default() -> Self {
-        OutputConfig { device: "hdmi:CARD=vc4hdmi0,DEV=0".into(), layout: "stereo".into() }
+        OutputConfig { device: "hdmi:CARD=vc4hdmi0,DEV=0".into(), layout: "stereo".into(), upmix: "natural".into() }
     }
 }
 
@@ -155,6 +161,7 @@ impl Default for CecConfig {
             idle_standby_minutes: 10,
             power_on_delay_ms: 3000,
             on_tv_standby: OnTvStandby::Pause,
+            rewake_min_on_minutes: 200,
             pause_on_source_change: true,
             remote_keys: true,
         }
@@ -201,6 +208,11 @@ impl Config {
         anyhow::ensure!(
             matches!(self.output.layout.as_str(), "stereo" | "5.1"),
             "output.layout must be \"stereo\" or \"5.1\""
+        );
+        anyhow::ensure!(
+            prmp_audio::UpmixParams::preset(&self.output.upmix).is_some(),
+            "output.upmix must be one of {}",
+            prmp_audio::UpmixParams::PRESETS.join(", ")
         );
         anyhow::ensure!(
             matches!(self.playback.replaygain.as_str(), "auto" | "album" | "track" | "off"),

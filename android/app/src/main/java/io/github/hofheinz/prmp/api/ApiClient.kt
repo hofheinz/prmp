@@ -102,10 +102,21 @@ class ApiClient(val server: ServerConfig) {
     suspend fun seek(positionMs: Long): PlayerStatus =
         send("POST", "player/seek", buildJsonObject { put("position_ms", positionMs.coerceAtLeast(0)) })
 
-    suspend fun setOptions(shuffle: Boolean? = null, repeat: RepeatMode? = null): PlayerStatus =
+    suspend fun setOptions(
+        shuffle: Boolean? = null,
+        repeat: RepeatMode? = null,
+        replaygain: String? = null,
+        layout: String? = null,
+        upmix: String? = null,
+        tvStandby: String? = null,
+    ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
             shuffle?.let { put("shuffle", it) }
             repeat?.let { put("repeat", it.name.lowercase()) }
+            replaygain?.let { put("replaygain", it) }
+            layout?.let { put("layout", it) }
+            upmix?.let { put("upmix", it) }
+            tvStandby?.let { put("tv_standby", it) }
         })
 
     suspend fun volume(cmd: String) {

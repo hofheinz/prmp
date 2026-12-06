@@ -19,8 +19,11 @@ admin_socket = "/run/prmp/admin.sock"
 [output]
 # vc4-hdmi needs the "hdmi:" device (plain hw: rejects normal PCM).
 device = "hdmi:CARD=vc4hdmi0,DEV=0"
-# "stereo" or "5.1" (5.1 upmix is planned; for now stereo goes to front L/R).
+# "stereo" (front L/R only) or "5.1" (stereo upmixed to 5.1 LPCM).
 layout = "stereo"
+# Upmix preset for "5.1": "natural", "wide" (more surround) or "vocal" (more centre).
+# The app can change the layout and preset at run time.
+upmix = "natural"
 
 [cec]
 enabled = true
@@ -34,6 +37,10 @@ idle_standby_minutes = 10
 power_on_delay_ms = 3000
 # When the TV goes to standby during playback: "pause", "stop" or "rewake".
 on_tv_standby = "pause"
+# With "rewake", only a standby after this many minutes of the TV being on
+# without a remote key press counts as the automatic one (the S90C default is
+# 4 h); earlier ones are taken as the user switching off, and pause.
+rewake_min_on_minutes = 200
 pause_on_source_change = true
 # Accept play/pause/stop/skip from the TV remote while the Pi's input is shown.
 remote_keys = true

@@ -97,7 +97,7 @@ jobs:
       - name: Install the Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       - name: Unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
       - name: Build the release APK
         env:
           PRMP_VERSION_CODE: ${{ github.run_number }}

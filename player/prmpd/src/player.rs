@@ -8,12 +8,13 @@
 use crate::config::{Config, OnTvStandby};
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
-use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec};
+use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec, UpmixParams};
 use prmp_cec::{BusEvent, LA_TV, PowerStatus, key};
 use prmp_library::{Library, Track};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -57,6 +58,12 @@ pub struct PState {
     pub version: u64,
     pub replaygain: String,
     pub layout: String,
+    /// Upmix preset used with the 5.1 layout.
+    #[serde(default)]
+    pub upmix: String,
+    /// Reaction to the TV going to standby during playback.
+    #[serde(default)]
+    pub tv_standby: Option<OnTvStandby>,
 }
 
 impl PState {
@@ -199,6 +206,47 @@ pub struct Player {
     op: tokio::sync::Mutex<()>,
     pub db: Arc<StateDb>,
     cfg: Config,
+    tv: Mutex<TvWatch>,
+}
+
+/// What we saw of the TV, to tell an automatic standby from the user's.
+#[derive(Debug, Default, Clone, Copy)]
+struct TvWatch {
+    on_since: Option<Instant>,
+    last_key: Option<Instant>,
+    last_rewake: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reaction {
+    Pause,
+    Stop,
+    Rewake,
+}
+
+/// A second standby this soon after we woke the TV is the user's answer.
+const REWAKE_GUARD: Duration = Duration::from_secs(10 * 60);
+
+fn standby_reaction(mode: OnTvStandby, tv: TvWatch, now: Instant, min_on: Duration) -> Reaction {
+    match mode {
+        OnTvStandby::Pause => Reaction::Pause,
+        OnTvStandby::Stop => Reaction::Stop,
+        OnTvStandby::Rewake => {
+            let recent = |t: Option<Instant>, d: Duration| t.is_some_and(|t| now.saturating_duration_since(t) < d);
+            // The TV's auto-standby follows hours without user input; a
+            // standby soon after power-on, a key press or our last re-wake is
+            // the user's.
+            if recent(tv.last_rewake, REWAKE_GUARD)
+                || recent(tv.last_key, min_on)
+                || tv.on_since.is_none()
+                || recent(tv.on_since, min_on)
+            {
+                Reaction::Pause
+            } else {
+                Reaction::Rewake
+            }
+        }
+    }
 }
 
 fn layout_of(s: &str) -> Layout {
@@ -231,7 +279,11 @@ impl Player {
         if st.layout.is_empty() {
             st.layout = cfg.output.layout.clone();
         }
+        if UpmixParams::preset(&st.upmix).is_none() {
+            st.upmix = cfg.output.upmix.clone();
+        }
         let layout = layout_of(&st.layout);
+        let upmix = UpmixParams::preset(&st.upmix).unwrap_or_default();
         let state = Arc::new(Mutex::new(st));
         let provider = Arc::new(QueueProvider {
             state: state.clone(),
@@ -248,6 +300,7 @@ impl Player {
             }),
         );
         engine.set_layout(layout);
+        engine.set_upmix(upmix);
         let (events, _) = broadcast::channel(256);
         let p = Arc::new(Player {
             lib,
@@ -259,6 +312,7 @@ impl Player {
             op: tokio::sync::Mutex::new(()),
             db,
             cfg: cfg.clone(),
+            tv: Mutex::new(TvWatch::default()),
         });
         (p, erx)
     }
@@ -311,6 +365,8 @@ impl Player {
             "repeat": st.repeat,
             "replaygain": st.replaygain,
             "layout": st.layout,
+            "upmix": st.upmix,
+            "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "queue_version": st.version,
             "queue_length": st.items.len(),
             "power": self.power.status(),
@@ -490,6 +546,8 @@ impl Player {
         repeat: Option<Repeat>,
         replaygain: Option<String>,
         layout: Option<String>,
+        upmix: Option<String>,
+        tv_standby: Option<OnTvStandby>,
     ) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(r) = &replaygain {
@@ -502,6 +560,12 @@ impl Player {
                 return Err(PlayerError::BadRequest("layout must be stereo or 5.1".into()));
             }
         }
+        let upmix_params = match &upmix {
+            Some(u) => Some(UpmixParams::preset(u).ok_or_else(|| {
+                PlayerError::BadRequest(format!("upmix must be one of {}", UpmixParams::PRESETS.join(", ")))
+            })?),
+            None => None,
+        };
         let restart = {
             let mut st = self.state.lock().unwrap();
             if let Some(s) = shuffle {
@@ -525,10 +589,20 @@ impl Player {
             if let Some(l) = layout {
                 st.layout = l;
             }
+            if let Some(u) = upmix {
+                st.upmix = u;
+            }
+            if tv_standby.is_some() {
+                st.tv_standby = tv_standby;
+            }
             layout_changed && st.status == Status::Playing
         };
         let layout = layout_of(&self.state.lock().unwrap().layout);
         self.engine.set_layout(layout);
+        // Applied live by the running chain; no restart needed.
+        if let Some(p) = upmix_params {
+            self.engine.set_upmix(p);
+        }
         if restart {
             if let Some((item, ms)) = blocking(|| self.engine.stop()) {
                 self.start(item, ms)?;
@@ -538,6 +612,44 @@ impl Player {
         self.emit_queue();
         self.emit_status();
         Ok(())
+    }
+
+    async fn on_tv_standby(self: &Arc<Self>, tv: TvWatch) {
+        let mode = self.state.lock().unwrap().tv_standby.unwrap_or(self.cfg.cec.on_tv_standby);
+        let min_on = Duration::from_secs(self.cfg.cec.rewake_min_on_minutes * 60);
+        let reaction = standby_reaction(mode, tv, Instant::now(), min_on);
+        tracing::info!("TV went to standby during playback: {reaction:?}");
+        match reaction {
+            Reaction::Pause => self.pause().await,
+            Reaction::Stop => self.stop().await,
+            Reaction::Rewake => self.pause().await,
+        }
+        let action = match reaction {
+            Reaction::Pause => "paused",
+            Reaction::Stop => "stopped",
+            Reaction::Rewake => "rewaking",
+        };
+        self.emit(json!({"type": "notice", "code": "tv_standby", "action": action}));
+        if reaction != Reaction::Rewake {
+            return;
+        }
+        self.tv.lock().unwrap().last_rewake = Some(Instant::now());
+        // Give the TV time to finish going to standby; it ignores
+        // <Image View On> while it is still shutting down.
+        let p = self.clone();
+        tokio::spawn(async move {
+            for delay in [5, 15] {
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                if p.state.lock().unwrap().status != Status::Paused {
+                    return; // someone else took over
+                }
+                match p.play(None, true).await {
+                    Ok(()) => return,
+                    Err(e) => tracing::warn!("re-waking the TV failed: {e}"),
+                }
+            }
+            p.emit(json!({"type": "notice", "code": "tv_standby", "action": "rewake_failed"}));
+        });
     }
 
     pub async fn queue_add(
@@ -722,21 +834,26 @@ impl Player {
     /// React to CEC bus events.
     pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
         let playing = self.state.lock().unwrap().status == Status::Playing;
+        match &ev {
+            BusEvent::TvPower(PowerStatus::On) => {
+                let mut tv = self.tv.lock().unwrap();
+                tv.on_since.get_or_insert_with(Instant::now);
+            }
+            BusEvent::Key(_) => self.tv.lock().unwrap().last_key = Some(Instant::now()),
+            _ => {}
+        }
         match ev {
             BusEvent::TvPower(PowerStatus::Standby) | BusEvent::Standby { from: LA_TV } => {
                 self.power.tv_went_off();
+                let tv = {
+                    let mut w = self.tv.lock().unwrap();
+                    let seen = *w;
+                    w.on_since = None;
+                    w.last_key = None;
+                    seen
+                };
                 if playing {
-                    match self.cfg.cec.on_tv_standby {
-                        OnTvStandby::Pause => self.pause().await,
-                        OnTvStandby::Stop => self.stop().await,
-                        OnTvStandby::Rewake => {
-                            tracing::info!("TV went to standby during playback: waking it again");
-                            self.pause().await;
-                            if let Err(e) = self.play(None, true).await {
-                                tracing::warn!("re-wake failed: {e}");
-                            }
-                        }
-                    }
+                    self.on_tv_standby(tv).await;
                 }
             }
             BusEvent::ActiveSource { ours: false, .. } if playing && self.cfg.cec.pause_on_source_change => {
@@ -774,6 +891,27 @@ mod tests {
 
     fn st(n: u64) -> PState {
         PState { items: (1..=n).map(|i| QueueItem { id: i, track_id: i as i64 * 10 }).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn tv_standby_reaction() {
+        let now = Instant::now() + Duration::from_secs(10 * 3600);
+        let min = Duration::from_secs(200 * 60);
+        let ago = |m: u64| Some(now - Duration::from_secs(m * 60));
+        let tv = TvWatch { on_since: ago(240), last_key: None, last_rewake: None };
+        assert_eq!(standby_reaction(OnTvStandby::Pause, tv, now, min), Reaction::Pause);
+        assert_eq!(standby_reaction(OnTvStandby::Stop, tv, now, min), Reaction::Stop);
+        assert_eq!(standby_reaction(OnTvStandby::Rewake, tv, now, min), Reaction::Rewake);
+        // Switched off soon after power-on, after a key press, or right after
+        // our re-wake: the user's decision.
+        let soon = TvWatch { on_since: ago(30), ..tv };
+        assert_eq!(standby_reaction(OnTvStandby::Rewake, soon, now, min), Reaction::Pause);
+        let key = TvWatch { last_key: ago(5), ..tv };
+        assert_eq!(standby_reaction(OnTvStandby::Rewake, key, now, min), Reaction::Pause);
+        let again = TvWatch { last_rewake: ago(3), ..tv };
+        assert_eq!(standby_reaction(OnTvStandby::Rewake, again, now, min), Reaction::Pause);
+        let unknown = TvWatch { on_since: None, ..tv };
+        assert_eq!(standby_reaction(OnTvStandby::Rewake, unknown, now, min), Reaction::Pause);
     }
 
     #[test]

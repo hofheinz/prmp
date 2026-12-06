@@ -138,7 +138,7 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
 }
 
 @Composable
-private fun <T> Choice(title: Int, options: List<T>, selected: T, label: @Composable (T) -> String, onDismiss: () -> Unit, onPick: (T) -> Unit) {
+internal fun <T> Choice(title: Int, options: List<T>, selected: T, label: @Composable (T) -> String, onDismiss: () -> Unit, onPick: (T) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },

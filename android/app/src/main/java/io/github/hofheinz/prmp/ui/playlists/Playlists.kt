@@ -463,8 +463,9 @@ fun AddToPlaylistDialog(source: PlaylistSource, onDismiss: () -> Unit) {
     var newName by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { repo.exec { playlists = playlists() } }
 
+    val addedText = stringResource(R.string.msg_added_to_playlist)
     fun done(name: String) {
-        repo.message(ctx.getString(R.string.msg_added_to_playlist, name))
+        repo.message(addedText.format(name))
         onDismiss()
     }
 

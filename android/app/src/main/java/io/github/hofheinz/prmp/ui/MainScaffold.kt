@@ -98,6 +98,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     val position = rememberPosition(snap)
     val connection by repo.connection.collectAsStateWithLifecycle()
     val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
+    val server by repo.server.collectAsStateWithLifecycle()
     var addTo by remember { mutableStateOf<PlaylistSource?>(null) }
     val navigator = remember(nav) {
         object : Navigator {
@@ -145,7 +146,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 when {
                     unauthorized -> Banner(stringResource(R.string.banner_unauthorized), stringResource(R.string.action_pair_again), onPairAgain)
                     connection != Connection.CONNECTED -> Banner(
-                        stringResource(R.string.banner_disconnected, repo.server.value?.host.orEmpty()),
+                        stringResource(R.string.banner_disconnected, server?.host.orEmpty()),
                         stringResource(R.string.action_retry),
                         repo::reconnect,
                     )

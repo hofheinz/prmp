@@ -4,8 +4,9 @@
 //! session; resuming starts a new one at the remembered position.
 
 use crate::decode::TrackDecoder;
-use crate::dsp::{Chain, Layout};
+use crate::dsp::{Chain, Layout, SharedUpmix};
 use crate::sink::SinkFactory;
+use crate::upmix::UpmixParams;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,12 +88,25 @@ pub struct Engine {
     provider: Arc<dyn Provider>,
     events: EventFn,
     layout: Mutex<Layout>,
+    upmix: SharedUpmix,
     session: Mutex<Option<Session>>,
 }
 
 impl Engine {
     pub fn new(factory: Arc<dyn SinkFactory>, provider: Arc<dyn Provider>, events: EventFn) -> Self {
-        Engine { factory, provider, events, layout: Mutex::new(Layout::Stereo), session: Mutex::new(None) }
+        Engine {
+            factory,
+            provider,
+            events,
+            layout: Mutex::new(Layout::Stereo),
+            upmix: Arc::new(Mutex::new(UpmixParams::default())),
+            session: Mutex::new(None),
+        }
+    }
+
+    /// Upmix settings; also applied to a running session, without a gap.
+    pub fn set_upmix(&self, p: UpmixParams) {
+        *self.upmix.lock().unwrap() = p;
     }
 
     /// Output layout for sessions started from now on.
@@ -114,9 +128,10 @@ impl Engine {
         let dec = {
             let stop = stop.clone();
             let provider = self.provider.clone();
+            let chain = Chain::with_upmix(layout, self.upmix.clone());
             std::thread::Builder::new()
                 .name("prmp-decode".into())
-                .spawn(move || decode_thread(spec, start_ms, layout, provider, tx, stop))
+                .spawn(move || decode_thread(spec, start_ms, chain, provider, tx, stop))
                 .expect("spawn decoder thread")
         };
         let out = {
@@ -166,12 +181,12 @@ impl Drop for Engine {
 fn decode_thread(
     first: TrackSpec,
     start_ms: u64,
-    layout: Layout,
+    mut chain: Chain,
     provider: Arc<dyn Provider>,
     tx: SyncSender<Msg>,
     stop: Arc<AtomicBool>,
 ) {
-    let mut chain = Chain::new(layout);
+    let layout = chain.layout;
     let mut spec = first;
     let mut start = start_ms;
     let mut errors = 0usize;
@@ -220,14 +235,16 @@ fn decode_thread(
                 }
             }
         }
-        if errors >= MAX_CONSECUTIVE_ERRORS {
-            let _ = tx.send(Msg::End);
-            return;
-        }
+        let next = if errors >= MAX_CONSECUTIVE_ERRORS { None } else { provider.next_after(spec.item) };
         start = 0;
-        match provider.next_after(spec.item) {
+        match next {
             Some(next) => spec = next,
             None => {
+                let mut tail = Vec::new();
+                chain.flush(&mut tail);
+                if !tail.is_empty() && tx.send(Msg::Audio(tail)).is_err() {
+                    return;
+                }
                 let _ = tx.send(Msg::End);
                 return;
             }

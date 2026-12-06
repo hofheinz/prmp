@@ -1,0 +1,98 @@
+package io.github.hofheinz.prmp.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.app
+
+private val PRESETS = listOf("natural", "wide", "vocal")
+private val REPLAYGAIN = listOf("auto", "album", "track", "off")
+private val TV_STANDBY = listOf("pause", "stop", "rewake")
+
+private fun presetLabel(p: String) = when (p) {
+    "wide" -> R.string.upmix_wide
+    "vocal" -> R.string.upmix_vocal
+    else -> R.string.upmix_natural
+}
+
+private fun presetText(p: String) = when (p) {
+    "wide" -> R.string.upmix_wide_text
+    "vocal" -> R.string.upmix_vocal_text
+    else -> R.string.upmix_natural_text
+}
+
+private fun replaygainLabel(r: String) = when (r) {
+    "album" -> R.string.replaygain_album
+    "track" -> R.string.replaygain_track
+    "off" -> R.string.replaygain_off
+    else -> R.string.replaygain_auto
+}
+
+private fun tvStandbyLabel(t: String) = when (t) {
+    "stop" -> R.string.tv_standby_stop
+    "rewake" -> R.string.tv_standby_rewake
+    else -> R.string.tv_standby_pause
+}
+
+/** Player-side sound options, stored on the player (shared by all devices). */
+@Composable
+fun SoundSettings() {
+    val repo = LocalContext.current.app.repository
+    val snap by repo.status.collectAsStateWithLifecycle()
+    val st = snap?.status ?: return
+    val caps = st.server?.capabilities.orEmpty()
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    val surround = st.layout == "5.1"
+
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_surround)) },
+        supportingContent = { Text(stringResource(if (surround) R.string.settings_surround_on else R.string.settings_surround_off)) },
+        trailingContent = {
+            Switch(checked = surround, onCheckedChange = { on -> repo.command { setOptions(layout = if (on) "5.1" else "stereo") } })
+        },
+        modifier = Modifier.clickable { repo.command { setOptions(layout = if (surround) "stereo" else "5.1") } },
+    )
+    if ("upmix" in caps) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_upmix)) },
+            supportingContent = { Text(stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix))) },
+            modifier = Modifier.clickable(enabled = surround) { dialog = "upmix" },
+        )
+    }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_replaygain)) },
+        supportingContent = { Text(stringResource(replaygainLabel(st.replaygain))) },
+        modifier = Modifier.clickable { dialog = "replaygain" },
+    )
+    if ("tv_standby" in caps) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_tv_standby)) },
+            supportingContent = { Text(stringResource(tvStandbyLabel(st.tvStandby))) },
+            modifier = Modifier.clickable { dialog = "tv" },
+        )
+    }
+
+    val close = { dialog = null }
+    when (dialog) {
+        "upmix" -> Choice(R.string.settings_upmix, PRESETS, st.upmix, { stringResource(presetLabel(it)) }, close) { v ->
+            repo.command { setOptions(upmix = v) }
+        }
+        "replaygain" -> Choice(R.string.settings_replaygain, REPLAYGAIN, st.replaygain, { stringResource(replaygainLabel(it)) }, close) { v ->
+            repo.command { setOptions(replaygain = v) }
+        }
+        "tv" -> Choice(R.string.settings_tv_standby, TV_STANDBY, st.tvStandby, { stringResource(tvStandbyLabel(it)) }, close) { v ->
+            repo.command { setOptions(tvStandby = v) }
+        }
+    }
+}
