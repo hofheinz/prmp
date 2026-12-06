@@ -1,0 +1,54 @@
+package io.github.hofheinz.prmp.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
+import io.github.hofheinz.prmp.app
+import androidx.compose.ui.platform.LocalContext
+
+/** Album cover from the player, with a placeholder while loading or if there is none. */
+@Composable
+fun Cover(albumId: String?, size: Int, modifier: Modifier = Modifier, corner: Dp = 6.dp) {
+    val api = LocalContext.current.app.repository.api
+    val shape = RoundedCornerShape(corner)
+    val m = modifier.aspectRatio(1f).clip(shape)
+    if (albumId.isNullOrEmpty() || api == null) {
+        Placeholder(m)
+        return
+    }
+    SubcomposeAsyncImage(
+        model = api.coverUrl(albumId, size),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = m,
+        loading = { Placeholder(Modifier.fillMaxSize()) },
+        error = { Placeholder(Modifier.fillMaxSize()) },
+    )
+}
+
+@Composable
+private fun Placeholder(modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Icon(
+            Icons.Filled.Album,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxSize().padding(20.dp),
+        )
+    }
+}

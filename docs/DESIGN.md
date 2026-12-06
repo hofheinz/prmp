@@ -387,17 +387,18 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
   `targetSdk` the latest.
 - All UI strings in `strings.xml` from day one, so the app can be localised
   later.
-- Architecture: single activity, modules
-  - `:core:api` — generated OpenAPI client (Ktor or OkHttp + kotlinx.serialization)
-    with certificate pinning, WebSocket events;
-  - `:core:data` — repositories, Room cache for library pages and covers;
-  - `:core:media` — **Media3 `SimpleBasePlayer`** that mirrors the remote
+- Architecture: single activity. M2 ships as one Gradle module (`app`) with
+  packages that can become modules when the app grows:
+  - `api` — hand-written OkHttp + kotlinx.serialization client with
+    certificate pinning (SHA-256 of the player's certificate), WebSocket events;
+  - `data` — paired server (token encrypted with an Android Keystore key),
+    `PlayerRepository` (status, queue, commands); a Room cache can follow;
+  - `media` — **Media3 `SimpleBasePlayer`** that mirrors the remote
     player in a `MediaSessionService`. This gives the notification and
     lock-screen controls, and with `DeviceInfo.PLAYBACK_TYPE_REMOTE` the
     phone's hardware volume buttons map to CEC volume;
-  - `:feature:nowplaying`, `:feature:library`, `:feature:queue`,
-    `:feature:playlists`, `:feature:favorites`, `:feature:settings`
-    (servers, pairing via CameraX + ML Kit barcode, devices).
+  - `ui` — now playing, library, queue, settings, pairing (Google code
+    scanner, or manual entry with fingerprint comparison; `prmp://pair` links).
 - Tablet layout: list-detail panes (adaptive Compose layouts), for the Tab S7+
   and foldables.
 - **Online metadata (optional, off by default)**: MusicBrainz and the Cover Art
@@ -421,8 +422,9 @@ prmp/
 └── LICENSE          MIT
 ```
 
-- Releases: `.deb` for arm64 (cargo-deb) plus a signed APK attached to GitHub
-  releases.
+- Releases: CI publishes a rolling pre-release `latest` with the Alpine
+  package (`prmp-alpine-aarch64.apk`) and the Android app (`prmp-android.apk`,
+  signed with the key from the repository secrets) under fixed download links.
 
 ## 8. Milestones
 
@@ -433,8 +435,9 @@ prmp/
    ALSA stereo, black screen, CEC power on/off, API + pairing, `prmpctl`.
    Deferred: mDNS announcement, seccomp, `If-Match` on queue edits, optional
    password factor, inotify-driven rescans.
-3. **M2 – app MVP**: pairing, now playing, library browse/search, queue,
-   media notification, volume keys.
+3. **M2 – app MVP** (implemented; tested against prmpd in CI, including an
+   emulator run of the release APK): pairing, now playing, library
+   browse/search, queue, media notification, volume keys.
 4. **M3 – playlists and favourites** (server and app), M3U8 import/export.
 5. **M4 – upmix 5.1** (LPCM), TV-standby handling.
 6. **M5 – polish**: optional online metadata, tablet layouts, localisation

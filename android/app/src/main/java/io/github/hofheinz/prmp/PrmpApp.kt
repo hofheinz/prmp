@@ -1,0 +1,39 @@
+package io.github.hofheinz.prmp
+
+import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.data.ServerStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import java.io.IOException
+
+class PrmpApp : Application(), SingletonImageLoader.Factory {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val repository: PlayerRepository by lazy { PlayerRepository(ServerStore(this), scope) }
+
+    /** Refuses every request; used for cover URLs while no player is paired. */
+    private val offline by lazy {
+        OkHttpClient.Builder().addInterceptor { throw IOException("not paired") }.build()
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        // Covers are fetched through the pinned, authenticated client of the
+        // current player (looked up per request, so re-pairing just works).
+        val calls = Call.Factory { request -> (repository.api?.http ?: offline).newCall(request) }
+        return ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { calls })) }
+            .crossfade(true)
+            .build()
+    }
+}
+
+val android.content.Context.app: PrmpApp get() = applicationContext as PrmpApp

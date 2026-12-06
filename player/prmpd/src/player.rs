@@ -539,7 +539,7 @@ impl Player {
         mode: AddMode,
         play: bool,
         force: bool,
-    ) -> Result<u64, PlayerError> {
+    ) -> Result<(u64, u64), PlayerError> {
         let tracks: Vec<i64> = tracks.into_iter().filter(|&t| self.lib.track(t).is_ok()).collect();
         if tracks.is_empty() {
             return Err(PlayerError::BadRequest("no playable tracks".into()));
@@ -598,7 +598,7 @@ impl Player {
         }
         self.emit_queue();
         self.emit_status();
-        Ok(self.state.lock().unwrap().version)
+        Ok((self.state.lock().unwrap().version, first_new))
     }
 
     pub async fn queue_remove(&self, item: u64) -> Result<(), PlayerError> {

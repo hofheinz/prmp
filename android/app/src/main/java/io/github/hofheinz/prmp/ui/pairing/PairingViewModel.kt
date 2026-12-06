@@ -1,0 +1,111 @@
+package io.github.hofheinz.prmp.ui.pairing
+
+import android.app.Application
+import android.os.Build
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.ApiClient
+import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.PairingInfo
+import io.github.hofheinz.prmp.data.ServerConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+data class PairingUiState(
+    val deviceName: String = "",
+    val host: String = "",
+    val port: String = PairingInfo.DEFAULT_PORT.toString(),
+    val code: String = "",
+    val busy: Boolean = false,
+    val error: String? = null,
+    /** Manual entry: fingerprint the user has to confirm before pairing. */
+    val confirmFingerprint: String? = null,
+)
+
+class PairingViewModel(application: Application) : AndroidViewModel(application) {
+    private val ctx get() = getApplication<Application>()
+    private val _state = MutableStateFlow(PairingUiState(deviceName = defaultDeviceName()))
+    val state: StateFlow<PairingUiState> = _state.asStateFlow()
+
+    private var pendingManual: PairingInfo? = null
+
+    private fun defaultDeviceName(): String =
+        Settings.Global.getString(getApplication<Application>().contentResolver, Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL
+
+    fun edit(f: (PairingUiState) -> PairingUiState) = _state.update { f(it).copy(error = null) }
+
+    /** From the QR code or a prmp:// link: the fingerprint is known, pair at once. */
+    fun pairWith(info: PairingInfo) {
+        val fp = info.fingerprint
+        if (fp == null) {
+            _state.update { it.copy(host = info.host, port = info.port.toString(), code = info.code) }
+            startManual()
+            return
+        }
+        pair(info, fp)
+    }
+
+    /** Manual entry: learn the certificate fingerprint and let the user compare it. */
+    fun startManual() {
+        val s = _state.value
+        val info = PairingInfo.fromParts(s.host, s.port, null, s.code)
+        if (info == null) {
+            _state.update { it.copy(error = ctx.getString(R.string.pair_error_fields)) }
+            return
+        }
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val fp = ApiClient.probeFingerprint(info.host, info.port)
+                pendingManual = info.copy(fingerprint = fp)
+                _state.update { it.copy(busy = false, confirmFingerprint = fp) }
+            } catch (e: IOException) {
+                _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unreachable, info.host, info.port)) }
+            }
+        }
+    }
+
+    fun confirmFingerprint(ok: Boolean) {
+        val info = pendingManual
+        _state.update { it.copy(confirmFingerprint = null) }
+        if (ok && info?.fingerprint != null) pair(info, info.fingerprint)
+    }
+
+    private fun pair(info: PairingInfo, fingerprint: String) {
+        val name = _state.value.deviceName.trim().ifEmpty { Build.MODEL }
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val res = ApiClient.pair(info.host, info.port, fingerprint, info.code, name)
+                ctx.app.repository.setServer(
+                    ServerConfig(info.host, info.port, fingerprint, res.token, res.device.id, res.device.role),
+                )
+                _state.update { it.copy(busy = false) }
+            } catch (e: ApiException) {
+                val msg = when (e.code) {
+                    "wrong_code" -> ctx.getString(R.string.pair_error_wrong_code)
+                    "no_pairing" -> ctx.getString(R.string.pair_error_no_pairing)
+                    "pairing_locked" -> ctx.getString(R.string.pair_error_locked)
+                    "rate_limited" -> ctx.getString(R.string.pair_error_rate_limited)
+                    else -> e.message ?: e.code
+                }
+                _state.update { it.copy(busy = false, error = msg) }
+            } catch (e: IOException) {
+                val msg = if (e is javax.net.ssl.SSLException || e.cause is java.security.cert.CertificateException) {
+                    ctx.getString(R.string.pair_error_certificate)
+                } else {
+                    ctx.getString(R.string.pair_error_unreachable, info.host, info.port)
+                }
+                _state.update { it.copy(busy = false, error = msg) }
+            }
+        }
+    }
+}

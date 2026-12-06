@@ -1,0 +1,181 @@
+
+package io.github.hofheinz.prmp.media
+
+import android.os.Looper
+import androidx.core.net.toUri
+import androidx.media3.common.DeviceInfo
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
+import com.google.common.util.concurrent.ListenableFuture
+import io.github.hofheinz.prmp.api.ApiClient
+import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.QueueEntry
+import io.github.hofheinz.prmp.api.RepeatMode
+import io.github.hofheinz.prmp.api.Track
+import io.github.hofheinz.prmp.data.PlayerRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.launch
+
+/**
+ * A Media3 player that mirrors the remote player, so Android shows the
+ * media notification and lock-screen controls and routes the hardware
+ * volume keys to the TV/soundbar (remote playback, relative volume).
+ *
+ * The playlist is a window of previous/current/next queue items: enough for
+ * the system controls, and small however long the queue is.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+class RemotePlayer(private val repo: PlayerRepository, private val scope: CoroutineScope) :
+    SimpleBasePlayer(Looper.getMainLooper()) {
+
+    /** Item IDs of the current window, matching the playlist indices. */
+    private var windowIds: List<Long> = emptyList()
+
+    init {
+        scope.launch {
+            combine(repo.status, repo.queue, repo.connection) { _, _, _ -> }.collect { invalidateState() }
+        }
+    }
+
+    private val commands = Player.Commands.Builder().addAll(
+        COMMAND_PLAY_PAUSE,
+        COMMAND_STOP,
+        COMMAND_GET_CURRENT_MEDIA_ITEM,
+        COMMAND_GET_METADATA,
+        COMMAND_GET_TIMELINE,
+        COMMAND_SEEK_TO_NEXT,
+        COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+        COMMAND_SEEK_TO_PREVIOUS,
+        COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+        COMMAND_SEEK_TO_MEDIA_ITEM,
+        COMMAND_SET_SHUFFLE_MODE,
+        COMMAND_SET_REPEAT_MODE,
+        COMMAND_GET_DEVICE_VOLUME,
+        COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
+    ).build()
+
+    private val deviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
+
+    override fun getState(): State {
+        val snap = repo.status.value
+        val api = repo.api
+        val builder = State.Builder()
+            .setAvailableCommands(commands)
+            .setDeviceInfo(deviceInfo)
+            // The real volume is unknown (CEC has no reliable reading); keep the
+            // slider in the middle so that both directions always work.
+            .setDeviceVolume(50)
+        val s = snap?.status
+        val current = s?.current
+        if (s == null || current == null || api == null) {
+            windowIds = emptyList()
+            return builder.setPlaybackState(STATE_IDLE).build()
+        }
+        val order = repo.queue.value?.inPlayOrder().orEmpty()
+        val idx = order.indexOfFirst { it.id == current.itemId }
+        val window = mutableListOf<QueueEntry>()
+        var currentIndex = 0
+        if (idx < 0) {
+            window += QueueEntry(current.itemId, current.track)
+        } else {
+            val prev = order.getOrNull(idx - 1) ?: order.lastOrNull()?.takeIf { s.repeat == RepeatMode.ALL && order.size > 1 }
+            val next = order.getOrNull(idx + 1) ?: order.firstOrNull()?.takeIf { s.repeat == RepeatMode.ALL && order.size > 1 }
+            if (prev != null) {
+                window += prev
+                currentIndex = 1
+            }
+            window += order[idx].copy(track = order[idx].track ?: current.track)
+            if (next != null) window += next
+        }
+        windowIds = window.map { it.id }
+        val items = window.mapIndexed { i, e ->
+            val dur = if (i == currentIndex) s.durationMs ?: e.track?.durationMs else e.track?.durationMs
+            MediaItemData.Builder(e.id)
+                .setMediaItem(mediaItem(e, api))
+                .apply { if (dur != null) setDurationUs(dur * 1000) }
+                .build()
+        }
+        return builder
+            .setPlaylist(items)
+            .setCurrentMediaItemIndex(currentIndex)
+            .setContentPositionMs(PositionSupplier.getExtrapolating(snap.positionNow(), if (s.state == PlayState.PLAYING) 1f else 0f))
+            .setPlayWhenReady(s.state == PlayState.PLAYING, PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+            .setPlaybackState(STATE_READY)
+            .setShuffleModeEnabled(s.shuffle)
+            .setRepeatMode(
+                when (s.repeat) {
+                    RepeatMode.OFF -> REPEAT_MODE_OFF
+                    RepeatMode.ALL -> REPEAT_MODE_ALL
+                    RepeatMode.ONE -> REPEAT_MODE_ONE
+                },
+            )
+            .build()
+    }
+
+    private fun mediaItem(e: QueueEntry, api: ApiClient): MediaItem {
+        val t: Track? = e.track
+        val meta = MediaMetadata.Builder()
+            .setTitle(t?.title)
+            .setArtist(t?.artist)
+            .setAlbumTitle(t?.album)
+            .setAlbumArtist(t?.albumartist)
+            .setTrackNumber(t?.trackNo)
+            .setDiscNumber(t?.discNo)
+            .apply { if (!t?.albumId.isNullOrEmpty()) setArtworkUri(api.coverUrl(t.albumId, 512).toUri()) }
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+            .build()
+        return MediaItem.Builder().setMediaId(e.id.toString()).setMediaMetadata(meta).build()
+    }
+
+    private fun run(block: suspend () -> Unit): ListenableFuture<*> = scope.future { block() }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = run {
+        if (playWhenReady) repo.execStart { force -> play(force = force) } else repo.exec { pause() }
+    }
+
+    override fun handleStop() = run { repo.exec { stop() } }
+
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = run {
+        when (seekCommand) {
+            COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> repo.exec { next() }
+            COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> repo.exec { previous() }
+            else -> {
+                val cur = repo.status.value?.status?.current?.itemId
+                val target = windowIds.getOrNull(mediaItemIndex)
+                if (target == null || target == cur) {
+                    repo.exec { seek(positionMs.coerceAtLeast(0)) }
+                } else {
+                    repo.execStart { force -> play(itemId = target, force = force) }
+                }
+            }
+        }
+    }
+
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean) = run {
+        repo.exec { setOptions(shuffle = shuffleModeEnabled) }
+    }
+
+    override fun handleSetRepeatMode(repeatMode: Int) = run {
+        val r = when (repeatMode) {
+            REPEAT_MODE_ONE -> RepeatMode.ONE
+            REPEAT_MODE_ALL -> RepeatMode.ALL
+            else -> RepeatMode.OFF
+        }
+        repo.exec { setOptions(repeat = r) }
+    }
+
+    override fun handleIncreaseDeviceVolume(flags: Int) = run { repo.exec { volume("up") } }
+
+    override fun handleDecreaseDeviceVolume(flags: Int) = run { repo.exec { volume("down") } }
+
+    override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = run { repo.exec { volume("mute") } }
+
+    override fun handleRelease() = run { }
+}

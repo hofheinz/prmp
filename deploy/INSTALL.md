@@ -32,13 +32,15 @@ is, including uncommitted changes to tracked files. If you rebuild the same
 version, bump the release number (`make apk PKGREL=1`) so that apk sees an
 upgrade.
 
-## Option B: download the package from CI
+## Option B: download the package
 
-Every push builds an aarch64 package on GitHub (workflow "player", artifact
-`prmp-alpine-aarch64`). It is signed with a throwaway key, so install it with
+Every successful build of `main` publishes the aarch64 package on the
+[“Latest build” release](https://github.com/hofheinz/prmp/releases/tag/latest).
+It is signed with a throwaway key, so install it with `--allow-untrusted`:
 
 ```sh
-doas apk add --allow-untrusted ./prmp-0.1.0-r0.apk
+wget https://github.com/hofheinz/prmp/releases/download/latest/prmp-alpine-aarch64.apk
+doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
 ```
 
 ## After installing

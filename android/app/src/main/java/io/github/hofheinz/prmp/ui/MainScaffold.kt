@@ -1,0 +1,182 @@
+package io.github.hofheinz.prmp.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.Connection
+import io.github.hofheinz.prmp.data.UiEvent
+import io.github.hofheinz.prmp.ui.components.MiniPlayer
+import io.github.hofheinz.prmp.ui.components.rememberPosition
+import io.github.hofheinz.prmp.ui.library.AlbumScreen
+import io.github.hofheinz.prmp.ui.library.ArtistScreen
+import io.github.hofheinz.prmp.ui.library.LibraryScreen
+import io.github.hofheinz.prmp.ui.library.SearchScreen
+import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
+import io.github.hofheinz.prmp.ui.queue.QueueScreen
+import io.github.hofheinz.prmp.ui.settings.SettingsScreen
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlin.reflect.KClass
+
+@Serializable object NowRoute
+@Serializable object LibraryRoute
+@Serializable object QueueRoute
+@Serializable object SettingsRoute
+@Serializable object SearchRoute
+@Serializable data class AlbumRoute(val id: String)
+@Serializable data class ArtistRoute(val name: String)
+
+private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
+    NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
+    LIBRARY(LibraryRoute, LibraryRoute::class, Icons.Filled.LibraryMusic, R.string.nav_library),
+    QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
+    SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
+}
+
+@Composable
+fun MainScaffold(onPairAgain: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val dest = entry?.destination
+    val selected = Top.entries.firstOrNull { t -> dest?.hierarchy?.any { it.hasRoute(t.cls) } == true }
+        ?: if (dest == null || dest.hasRoute(NowRoute::class)) Top.NOW else Top.LIBRARY
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
+    val snap by repo.status.collectAsStateWithLifecycle()
+    val position = rememberPosition(snap)
+    val connection by repo.connection.collectAsStateWithLifecycle()
+    val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        repo.events.collect { ev ->
+            when (ev) {
+                is UiEvent.Message -> scope.launch { snackbar.showSnackbar(ev.text) }
+                is UiEvent.ConfirmTakeOver -> takeOver = ev
+            }
+        }
+    }
+
+    NavigationSuiteScaffold(
+        navigationSuiteItems = {
+            Top.entries.forEach { t ->
+                item(
+                    selected = t == selected,
+                    onClick = { nav.goTop(t.route) },
+                    icon = { Icon(t.icon, null) },
+                    label = { Text(stringResource(t.label)) },
+                )
+            }
+        },
+    ) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (selected != Top.NOW) {
+                    MiniPlayer(snap, position, onOpen = { nav.goTop(NowRoute) }, onToggle = repo::togglePlay, onNext = { repo.command { next() } })
+                }
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                when {
+                    unauthorized -> Banner(stringResource(R.string.banner_unauthorized), stringResource(R.string.action_pair_again), onPairAgain)
+                    connection != Connection.CONNECTED -> Banner(
+                        stringResource(R.string.banner_disconnected, repo.server.value?.host.orEmpty()),
+                        stringResource(R.string.action_retry),
+                        repo::reconnect,
+                    )
+                }
+                NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f)) {
+                    composable<NowRoute> { NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }) }
+                    composable<LibraryRoute> {
+                        LibraryScreen(
+                            onAlbum = { nav.navigate(AlbumRoute(it)) },
+                            onArtist = { nav.navigate(ArtistRoute(it)) },
+                            onSearch = { nav.navigate(SearchRoute) },
+                        )
+                    }
+                    composable<QueueRoute> { QueueScreen() }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain) }
+                    composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
+                    composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
+                    composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
+                }
+            }
+        }
+    }
+
+    takeOver?.let { ev ->
+        AlertDialog(
+            onDismissRequest = { takeOver = null },
+            title = { Text(stringResource(R.string.takeover_title)) },
+            text = { Text(stringResource(R.string.takeover_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    takeOver = null
+                    scope.launch { ev.retry() }
+                }) { Text(stringResource(R.string.takeover_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { takeOver = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+private fun NavHostController.goTop(route: Any) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+@Composable
+private fun Banner(text: String, action: String, onAction: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
+            Spacer(Modifier.padding(4.dp))
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}

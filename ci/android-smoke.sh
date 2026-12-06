@@ -1,0 +1,36 @@
+#!/bin/sh
+# Emulator smoke test: install the release APK, pair it with the test player
+# through a prmp:// link, and check that it runs and reaches the main screen.
+# Usage: android-smoke.sh WORKDIR APK OUTDIR
+set -eu
+w=$1
+apk=$2
+out=$3
+pkg=io.github.hofheinz.prmp
+mkdir -p "$out"
+devices() {
+	curl -sf --noproxy '*' --unix-socket "$w/run/admin.sock" http://localhost/admin/devices |
+		python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))'
+}
+adb install -r "$apk"
+adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
+before=$(devices)
+uri=$("$(dirname "$0")/pairing-uri.sh" "$w" 10.0.2.2)
+adb logcat -c
+adb shell "am start -W -a android.intent.action.VIEW -d '$uri' $pkg"
+paired=no
+for _ in $(seq 30); do
+	sleep 2
+	if [ "$(devices)" -gt "$before" ]; then paired=yes; break; fi
+done
+sleep 8
+adb exec-out screencap -p > "$out/after-pairing.png"
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
+adb logcat -d > "$out/logcat.txt"
+if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then
+	echo "App crashed:"; grep -A30 "FATAL EXCEPTION" "$out/logcat.txt"; exit 1
+fi
+adb shell pidof $pkg >/dev/null || { echo "App is not running"; exit 1; }
+[ "$paired" = yes ] || { echo "The app did not pair"; tail -50 "$w/prmpd.log"; exit 1; }
+grep -q "Now playing" "$out/ui.xml" || { echo "Main screen not shown"; exit 1; }
+echo "Smoke test passed: app paired and shows the main screen."

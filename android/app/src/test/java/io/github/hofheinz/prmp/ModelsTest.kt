@@ -1,0 +1,73 @@
+package io.github.hofheinz.prmp
+
+import io.github.hofheinz.prmp.api.ApiJson
+import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.api.Queue
+import io.github.hofheinz.prmp.api.RepeatMode
+import io.github.hofheinz.prmp.data.StatusSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ModelsTest {
+    /** Shape of prmpd's status event (player.rs `status()` plus `server`). */
+    private val statusJson = """
+        {"type":"status","state":"playing",
+         "current":{"item_id":7,"index":2,"track":{"id":42,"path":"A/01.opus","title":"Song","artist":"Artist",
+           "album":"Album","album_id":"h0123","albumartist":"Artist","track_no":1,"disc_no":1,"duration_ms":200000,
+           "date":"1999","genre":null,"recording_mbid":null,"release_track_mbid":null,"release_mbid":null,
+           "release_group_mbid":null,"artist_mbid":null}},
+         "position_ms":1500,"duration_ms":200000,"shuffle":false,"repeat":"all","replaygain":"auto","layout":"stereo",
+         "queue_version":3,"queue_length":10,
+         "power":{"cec":true,"tv":"on","active_source":true,"switched_on_by_us":false},
+         "server":{"name":"prmp","version":"0.1.0","api_version":1,"capabilities":["queue"]},
+         "something_new":123}
+    """.trimIndent()
+
+    @Test
+    fun decodesStatus() {
+        val s = ApiJson.decodeFromString(PlayerStatus.serializer(), statusJson)
+        assertEquals(PlayState.PLAYING, s.state)
+        assertEquals(7L, s.current?.itemId)
+        assertEquals("Song", s.current?.track?.title)
+        assertEquals("h0123", s.current?.track?.albumId)
+        assertEquals(RepeatMode.ALL, s.repeat)
+        assertEquals(3L, s.queueVersion)
+        assertEquals("on", s.power.tv)
+        assertEquals("0.1.0", s.server?.version)
+    }
+
+    @Test
+    fun decodesStoppedStatusWithoutCurrent() {
+        val s = ApiJson.decodeFromString(
+            PlayerStatus.serializer(),
+            """{"type":"status","state":"stopped","current":null,"position_ms":0,"duration_ms":null,"shuffle":true,
+               "repeat":"off","replaygain":"auto","layout":"stereo","queue_version":0,"queue_length":0,
+               "power":{"cec":false,"tv":null,"active_source":false,"switched_on_by_us":false}}""",
+        )
+        assertEquals(PlayState.STOPPED, s.state)
+        assertNull(s.current)
+        assertNull(s.durationMs)
+    }
+
+    @Test
+    fun queuePlayOrder() {
+        val q = ApiJson.decodeFromString(
+            Queue.serializer(),
+            """{"version":5,"current_item":2,"items":[{"id":1,"track":null},{"id":2,"track":null},{"id":3,"track":null}],
+               "play_order":[3,1,2]}""",
+        )
+        assertEquals(listOf(3L, 1L, 2L), q.inPlayOrder().map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), q.copy(playOrder = null).inPlayOrder().map { it.id })
+    }
+
+    @Test
+    fun extrapolatesPositionOnlyWhilePlaying() {
+        val playing = PlayerStatus(state = PlayState.PLAYING, positionMs = 1000, durationMs = 5000)
+        assertEquals(3000, StatusSnapshot.extrapolate(playing, receivedAt = 10_000, now = 12_000))
+        assertEquals(5000, StatusSnapshot.extrapolate(playing, receivedAt = 10_000, now = 99_000))
+        val paused = playing.copy(state = PlayState.PAUSED)
+        assertEquals(1000, StatusSnapshot.extrapolate(paused, receivedAt = 10_000, now = 12_000))
+    }
+}

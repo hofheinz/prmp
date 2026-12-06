@@ -1,0 +1,213 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The repository uses SHA-256 object IDs, which actions/checkout does not
+# support yet, so it is fetched by hand.
+env:
+  CHECKOUT: |
+    git init -q --object-format=sha256 .
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+    git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+    git checkout -q FETCH_HEAD
+
+jobs:
+  player:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: player
+      - run: cargo fmt --check
+        working-directory: player
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: player
+      - run: cargo test --workspace
+        working-directory: player
+      - name: Build prmpd for the end-to-end tests
+        run: cargo build --release -p prmpd
+        working-directory: player
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prmpd-x86_64
+          path: player/target/release/prmpd
+          retention-days: 3
+
+  alpine-aarch64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
+      - name: Build the Alpine package
+        run: |
+          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:3.23 sh -euc '
+            apk update
+            apk add alpine-sdk git
+            git config --global --add safe.directory "*"
+            abuild-keygen -a -n
+            cp /root/.abuild/*.rsa.pub /etc/apk/keys/
+            make apk ABUILD_FLAGS=-F
+            chown -R "$OWNER" dist'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prmp-alpine-aarch64
+          path: dist/packages/local/aarch64/*.apk
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Build the release APK
+        env:
+          PRMP_VERSION_CODE: ${{ github.run_number }}
+          PRMP_VERSION_NAME: 0.1.0-${{ github.run_number }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PRMP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PRMP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PRMP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export PRMP_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          else
+            echo "::warning::No signing key configured (secret ANDROID_KEYSTORE_BASE64); the APK is signed with a throwaway debug key, so updates need an uninstall. See android/README.md."
+          fi
+          ./gradlew --no-daemon :app:assembleRelease
+          rm -f "$RUNNER_TEMP/release.keystore"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/prmp-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prmp-android
+          path: prmp-android.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-test-reports
+          path: android/app/build/reports/tests
+
+  # The release APK (shrunk by R8) on an emulator, paired with a real prmpd
+  # through a prmp:// link; plus the API client against the same prmpd.
+  android-e2e:
+    runs-on: ubuntu-latest
+    needs: [player, android]
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: prmpd-x86_64
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: prmp-android
+          path: bin
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64
+      - name: Start the test player
+        run: |
+          chmod +x bin/prmpd
+          ci/start-test-player.sh "$RUNNER_TEMP/player" "$PWD/bin/prmpd"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: API client against the player
+        working-directory: android
+        run: |
+          export PRMP_E2E_URI=$(../ci/pairing-uri.sh "$RUNNER_TEMP/player" 127.0.0.1)
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests '*LiveServerTest*'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: App on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: ci/android-smoke.sh "$RUNNER_TEMP/player" bin/prmp-android.apk smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-e2e
+          path: |
+            smoke
+            ${{ runner.temp }}/player/prmpd.log
+
+  # Rolling pre-release "latest" with fixed download links, updated on every
+  # successful build of main.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: [player, alpine-aarch64, android, android-e2e]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          mkdir out
+          cp artifacts/prmp-android/prmp-android.apk out/prmp-android.apk
+          cp artifacts/prmp-alpine-aarch64/*.apk out/prmp-alpine-aarch64.apk
+          signing="signed with the project's release key"
+          [ "$SIGNED" = true ] || signing="signed with a throwaway key (no release key configured): uninstall the previous version before installing"
+          cat > notes.md <<EOF
+          Automatic build of \`main\` at ${GITHUB_SHA:0:12} (run ${GITHUB_RUN_NUMBER}).
+
+          - **prmp-android.apk** — the Android app (Android 10 or newer), $signing.
+          - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
+          EOF
+          gh release delete latest -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create latest -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build" --notes-file notes.md out/*

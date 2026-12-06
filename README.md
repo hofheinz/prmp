@@ -2,6 +2,11 @@
 
 A minimalist, secure network music player in Rust for the Raspberry Pi 5 that drives a TV and soundbar over HDMI-CEC, plus an Android remote control app.
 
-Status: M1 (headless player `prmpd` + admin CLI `prmpctl`) implemented, awaiting hardware tests. Design: [docs/DESIGN.md](docs/DESIGN.md). Installation on Alpine (`make apk`): [deploy/INSTALL.md](deploy/INSTALL.md).
+Status: player (`prmpd`, `prmpctl`) and Android app MVP implemented. Design: [docs/DESIGN.md](docs/DESIGN.md).
+
+- **Player** on Alpine Linux: build with `make apk` or download, see [deploy/INSTALL.md](deploy/INSTALL.md).
+- **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/download/latest/prmp-android.apk), see [android/README.md](android/README.md).
+
+Both are built by CI on every push to `main` and published on the [“Latest build” release](https://github.com/hofheinz/prmp/releases/tag/latest).
 
 Licence: MIT (see [LICENSE](LICENSE)).

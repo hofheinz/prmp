@@ -403,8 +403,8 @@ async fn queue_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
     if let Some(a) = &r.album {
         tracks.extend(app.player.lib.album_tracks(a)?.into_iter().map(|t| t.id));
     }
-    let version = app.player.queue_add(tracks, r.mode, r.play, r.force).await?;
-    Ok(Json(json!({"version": version})))
+    let (version, first_item) = app.player.queue_add(tracks, r.mode, r.play, r.force).await?;
+    Ok(Json(json!({"version": version, "first_item": first_item})))
 }
 
 #[derive(Deserialize)]

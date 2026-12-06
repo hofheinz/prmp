@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cleartext traffic. The player's self-signed certificate is checked
+     against the fingerprint pinned at pairing time, in code (PinnedTls). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
