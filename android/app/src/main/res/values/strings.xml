@@ -213,6 +213,22 @@
     <string name="mb_error">Could not reach musicbrainz.org: %1$s</string>
     <string name="mb_attribution">Data from MusicBrainz.org, available under CC0.</string>
 
+    <string name="action_lyrics">Lyrics</string>
+    <string name="lyrics_search_again">Search online again</string>
+    <string name="lyrics_not_found">No lyrics found for this track.</string>
+    <string name="lyrics_none_local">There are no lyrics for this track in the library (no lyrics tag or .lrc file). Turn on “Lyrics from LRCLIB” in Settings → Behaviour to look them up online.</string>
+    <string name="lyrics_error">Could not reach lrclib.net: %1$s</string>
+    <string name="lyrics_instrumental">This track is instrumental.</string>
+    <string name="lyrics_source_file">Lyrics from an .lrc file in the library</string>
+    <string name="lyrics_source_tag">Lyrics from the music file</string>
+    <string name="lyrics_source_lrclib">Lyrics from LRCLIB (lrclib.net)</string>
+    <string name="lyrics_source_other">Lyrics from another device</string>
+    <string name="settings_online_lyrics">Lyrics from LRCLIB</string>
+    <string name="settings_online_lyrics_text">Look up lyrics that are not in the library on lrclib.net, when you open them. This device sends artist, title, album and length; results are cached here and on the player.</string>
+    <string name="settings_clear_lyrics">Clear the lyrics cache</string>
+    <string name="settings_clear_lyrics_text">Forget lyrics looked up online, on this device and on the player</string>
+    <string name="msg_lyrics_cleared">Lyrics cache cleared</string>
+
     <!-- Now playing details -->
     <string name="now_album_artist">Album artist: %1$s</string>
     <string name="now_track">Track %1$d</string>

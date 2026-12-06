@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.AssistChip
@@ -170,6 +171,7 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                             Chip(R.string.action_play_next, Icons.AutoMirrored.Filled.PlaylistPlay) { repo.enqueue(listOf(t.id), AddMode.NEXT, next) }
                             Chip(R.string.action_add_to_queue, Icons.Filled.Queue) { repo.enqueue(listOf(t.id), AddMode.END, added) }
                             Chip(R.string.action_add_to_playlist, Icons.AutoMirrored.Filled.PlaylistAdd) { nav.addToPlaylist(PlaylistSource(tracks = listOf(t.id))) }
+                            Chip(R.string.action_lyrics, Icons.Filled.Lyrics) { nav.lyrics(t.id) }
                             if (favs != null) {
                                 Chip(
                                     if (fav) R.string.action_unfavorite else R.string.action_favorite,

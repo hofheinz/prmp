@@ -85,7 +85,7 @@ fn scan_and_query() {
     let img = image::RgbImage::from_pixel(64, 64, image::Rgb([1, 2, 3]));
     img.save(a1.join("cover.jpg")).unwrap();
     let a2 = root.join("untagged_dir");
-    opus(&a2, "x.opus", 0.5, &[("TITLE", "Lonely"), ("ARTIST", "Zed")]);
+    opus(&a2, "x.opus", 0.5, &[("TITLE", "Lonely"), ("ARTIST", "Zed"), ("LYRICS", "La la\r\nlo")]);
     std::fs::write(a2.join("broken.opus"), b"not ogg").unwrap();
 
     let lib = Library::open(&root, tmp.path().join("lib.db")).unwrap();
@@ -119,6 +119,16 @@ fn scan_and_query() {
     assert_eq!(lib.resolve(Some("reltrack-2"), None, None, None).unwrap(), Some(tr[1].id));
     assert_eq!(lib.resolve(Some("gone"), Some("rec-1"), None, None).unwrap(), Some(tr[0].id));
     assert!(lib.track_tags(tr[0].id).unwrap().iter().any(|(k, v)| k == "DATE" && v == "2001-02-03"));
+
+    // Lyrics: an .lrc next to the file, a tag, or nothing.
+    std::fs::write(a1.join("02.lrc"), "\u{feff}[ar:Some Artist]\n[00:00.50]Second\n[00:01.00]Song\n").unwrap();
+    let l = lib.lyrics(tr[1].id).unwrap().unwrap();
+    assert_eq!((l.source, l.synced), ("file", true));
+    assert!(l.text.starts_with("[ar:"));
+    assert_eq!(lib.lyrics(tr[0].id).unwrap(), None);
+    let (_, lonely) = lib.search("lonely", 5).unwrap();
+    let l = lib.lyrics(lonely[0].id).unwrap().unwrap();
+    assert_eq!((l.source, l.synced, l.text.as_str()), ("tag", false, "La la\nlo"));
 
     let m = lib.by_mbid("aaaaaaaa-0000-0000-0000-000000000000").unwrap();
     assert_eq!(m.albums.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), vec![rel], "by release group");

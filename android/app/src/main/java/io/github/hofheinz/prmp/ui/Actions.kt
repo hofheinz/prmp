@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -65,6 +66,7 @@ interface Navigator {
     fun playlist(id: Long)
     fun addToPlaylist(source: PlaylistSource)
     fun musicBrainz(kind: MbKind, id: String)
+    fun lyrics(trackId: Long)
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> {
@@ -75,6 +77,7 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> {
         override fun playlist(id: Long) {}
         override fun addToPlaylist(source: PlaylistSource) {}
         override fun musicBrainz(kind: MbKind, id: String) {}
+        override fun lyrics(trackId: Long) {}
     }
 }
 
@@ -158,6 +161,7 @@ fun TrackMenu(
             )
         }
         MenuItem(R.string.action_info, Icons.Filled.Info, go { nav.trackInfo(t.id) })
+        MenuItem(R.string.action_lyrics, Icons.Filled.Lyrics, go { nav.lyrics(t.id) })
         if (t.albumId.isNotEmpty()) MenuItem(R.string.action_go_album, Icons.Filled.Album, go { nav.album(t.albumId) })
         if (t.albumartist.isNotEmpty()) MenuItem(R.string.action_go_artist, Icons.Filled.Person, go { nav.artist(t.albumartist) })
     }

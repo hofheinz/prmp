@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.serializer
@@ -158,6 +159,17 @@ class ApiClient(val server: ServerConfig) {
     suspend fun rescan() { call("POST", url("library/rescan")) }
     suspend fun track(id: Long): TrackDetail = get("library/tracks/$id")
     suspend fun byMbid(mbid: String): MbidMatches = get("library/mbid/$mbid")
+    suspend fun lyrics(trackId: Long): PlayerLyrics = get("library/tracks/$trackId/lyrics")
+    suspend fun putLyrics(trackId: Long, l: io.github.hofheinz.prmp.data.LyricsData) {
+        send<JsonObject>("PUT", "library/tracks/$trackId/lyrics", buildJsonObject {
+            put("text", l.text?.let(::JsonPrimitive) ?: JsonNull)
+            put("synced", l.synced)
+            put("instrumental", l.instrumental)
+            put("source", l.source)
+        })
+    }
+    suspend fun deleteLyrics(trackId: Long) { call("DELETE", url("library/tracks/$trackId/lyrics")) }
+    suspend fun clearLyrics() { call("DELETE", url("lyrics")) }
 
     // ---- playlists ----
     suspend fun playlists(): List<PlaylistSummary> = get<PlaylistList>("playlists").playlists

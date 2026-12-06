@@ -4,6 +4,7 @@ mod admin;
 mod api;
 mod auth;
 mod config;
+mod lyrics;
 mod netfilter;
 mod player;
 mod playlists;

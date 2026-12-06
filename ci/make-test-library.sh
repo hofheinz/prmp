@@ -29,4 +29,6 @@ enc "First Album" "Alpha" "One" 1 "$tmp/t0.wav" "$dir/Alpha_First Album/01.opus"
 	--comment MUSICBRAINZ_TRACKID=33333333-3333-4333-8333-333333333333
 # shellcheck disable=SC2086
 enc "First Album" "Alpha" "Two" 2 "$tmp/t1.wav" "$dir/Alpha_First Album/02.opus" $mb
+# Synced lyrics next to the first track.
+printf '[ti:One]\n[00:00.50]First line\n[00:01.50]Second line\n' > "$dir/Alpha_First Album/01.lrc"
 enc "Second Album" "Beta" "Three" 1 "$tmp/t2.wav" "$dir/Beta_Second Album/01.opus"

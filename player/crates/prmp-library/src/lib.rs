@@ -6,10 +6,12 @@
 
 mod covers;
 mod db;
+mod lyrics;
 mod scan;
 
 pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES};
 pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains};
+pub use lyrics::{Lyrics, is_lrc};
 pub use scan::{ScanProgress, ScanStats};
 
 #[derive(Debug, thiserror::Error)]

@@ -139,6 +139,18 @@ data class PlayerStatus(
     val library: LibraryScan? = null,
 )
 
+/** Lyrics as the player knows them (library file/tag, or the shared cache). */
+@Serializable
+data class PlayerLyrics(
+    val found: Boolean = false,
+    /** True if an app looked them up online before (even if none were found). */
+    val cached: Boolean = false,
+    val text: String? = null,
+    val synced: Boolean = false,
+    val instrumental: Boolean = false,
+    val source: String? = null,
+)
+
 /** What the library has for one MusicBrainz ID. */
 @Serializable
 data class MbidMatches(

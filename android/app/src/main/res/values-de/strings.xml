@@ -211,6 +211,22 @@
     <string name="mb_error">musicbrainz.org ist nicht erreichbar: %1$s</string>
     <string name="mb_attribution">Daten von MusicBrainz.org, verfügbar unter CC0.</string>
 
+    <string name="action_lyrics">Liedtext</string>
+    <string name="lyrics_search_again">Erneut online suchen</string>
+    <string name="lyrics_not_found">Für diesen Titel wurde kein Liedtext gefunden.</string>
+    <string name="lyrics_none_local">In der Bibliothek gibt es keinen Liedtext für diesen Titel (kein Liedtext-Tag, keine .lrc-Datei). Schalten Sie „Liedtexte von LRCLIB“ unter Einstellungen → Bedienung ein, um online zu suchen.</string>
+    <string name="lyrics_error">lrclib.net ist nicht erreichbar: %1$s</string>
+    <string name="lyrics_instrumental">Dieser Titel ist instrumental.</string>
+    <string name="lyrics_source_file">Liedtext aus einer .lrc-Datei in der Bibliothek</string>
+    <string name="lyrics_source_tag">Liedtext aus der Musikdatei</string>
+    <string name="lyrics_source_lrclib">Liedtext von LRCLIB (lrclib.net)</string>
+    <string name="lyrics_source_other">Liedtext von einem anderen Gerät</string>
+    <string name="settings_online_lyrics">Liedtexte von LRCLIB</string>
+    <string name="settings_online_lyrics_text">Liedtexte, die nicht in der Bibliothek sind, beim Öffnen auf lrclib.net suchen. Dieses Gerät sendet Interpret, Titel, Album und Länge; die Ergebnisse werden hier und auf dem Player zwischengespeichert.</string>
+    <string name="settings_clear_lyrics">Liedtext-Zwischenspeicher leeren</string>
+    <string name="settings_clear_lyrics_text">Online gesuchte Liedtexte vergessen, auf diesem Gerät und auf dem Player</string>
+    <string name="msg_lyrics_cleared">Liedtext-Zwischenspeicher geleert</string>
+
     <!-- Now playing details -->
     <string name="now_album_artist">Albuminterpret: %1$s</string>
     <string name="now_track">Titel %1$d</string>

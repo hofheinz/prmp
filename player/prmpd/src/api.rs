@@ -175,6 +175,8 @@ pub fn router(app: AppState) -> Router {
         .route("/library/tracks/{id}", get(lib_track))
         .route("/library/search", get(lib_search))
         .route("/library/mbid/{mbid}", get(lib_mbid))
+        .route("/library/tracks/{id}/lyrics", get(lyrics_get).put(lyrics_put).delete(lyrics_delete))
+        .route("/lyrics", delete(lyrics_clear))
         .route("/library/rescan", post(lib_rescan))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
@@ -249,7 +251,7 @@ async fn device_delete(
 
 fn server_info() -> Value {
     json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup",
+           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics",
                             "playlists", "favorites"]})
 }
 
@@ -512,6 +514,62 @@ async fn lib_mbid(State(app): State<AppState>, Path(mbid): Path<String>) -> ApiR
         .await
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
     Ok(Json(json!(m)))
+}
+
+/// Lyrics from the library (`.lrc` file or tag), else from the cache the
+/// apps fill. `found: false, cached: false` means nobody has looked yet.
+async fn lyrics_get(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let lib = app.player.lib.clone();
+    let db = app.player.db.clone();
+    tokio::task::spawn_blocking(move || {
+        let track = lib.track(id)?;
+        if let Some(l) = lib.lyrics(id)? {
+            return Ok(json!({"found": true, "cached": false, "text": l.text, "synced": l.synced,
+                             "instrumental": false, "source": l.source}));
+        }
+        let key = crate::playlists::track_key(&track);
+        Ok(match db.lyrics_get(&key).map_err(internal)? {
+            Some(c) => json!({"found": c.text.is_some(), "cached": true, "text": c.text, "synced": c.synced,
+                              "instrumental": c.instrumental, "source": c.source, "fetched": c.fetched}),
+            None => json!({"found": false, "cached": false}),
+        })
+    })
+    .await
+    .map_err(internal)?
+    .map(Json)
+}
+
+async fn lyrics_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let c: crate::lyrics::Cached = body_req(&b)?;
+    c.check().map_err(ApiError::bad)?;
+    let lib = app.player.lib.clone();
+    let db = app.player.db.clone();
+    tokio::task::spawn_blocking(move || {
+        let key = crate::playlists::track_key(&lib.track(id)?);
+        db.lyrics_put(&key, &c).map_err(internal)?;
+        Ok(json!({"ok": true}))
+    })
+    .await
+    .map_err(internal)?
+    .map(Json)
+}
+
+async fn lyrics_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let lib = app.player.lib.clone();
+    let db = app.player.db.clone();
+    tokio::task::spawn_blocking(move || {
+        let key = crate::playlists::track_key(&lib.track(id)?);
+        Ok(json!({"deleted": db.lyrics_delete(&key).map_err(internal)?}))
+    })
+    .await
+    .map_err(internal)?
+    .map(Json)
+}
+
+async fn lyrics_clear(State(app): State<AppState>) -> ApiResult {
+    let db = app.player.db.clone();
+    let n = tokio::task::spawn_blocking(move || db.lyrics_clear()).await.map_err(internal)?.map_err(internal)?;
+    Ok(Json(json!({"deleted": n})))
 }
 
 async fn lib_album(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {

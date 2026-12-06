@@ -50,14 +50,14 @@ enum class QueueLongPress {
 enum class SwipeAction { NONE, REMOVE, PLAY_NOW, PLAY_NEXT, MOVE_TO_END, FAVORITE, SHOW_INFO }
 
 /** Buttons of the "Now playing" screen. */
-enum class NowButton { SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME }
+enum class NowButton { SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME, LYRICS }
 
 /** Layout of the "Now playing" screen: the shown buttons, in this order. */
 data class NowLayout(val buttons: List<NowButton>, val details: Boolean) {
     companion object {
         val DEFAULT = NowLayout(
             listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT,
-                NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.VOLUME),
+                NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.LYRICS, NowButton.VOLUME),
             details = true,
         )
     }
@@ -75,6 +75,8 @@ data class UiPrefs(
     val now: NowLayout = NowLayout.DEFAULT,
     /** Show MusicBrainz pages inside the app (the tablet contacts musicbrainz.org). */
     val onlineMetadata: Boolean = false,
+    /** Look up missing lyrics on lrclib.net (this device contacts it). */
+    val onlineLyrics: Boolean = false,
     /** On wide screens, show the queue beside the other screens. */
     val sideQueue: Boolean = true,
 )
@@ -100,6 +102,7 @@ class UiSettings(context: Context) {
             swipeEndToStart = enumOf("swipe_end_to_start", d.swipeEndToStart),
             now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
             onlineMetadata = prefs.getBoolean("online_metadata", d.onlineMetadata),
+            onlineLyrics = prefs.getBoolean("online_lyrics", d.onlineLyrics),
             sideQueue = prefs.getBoolean("side_queue", d.sideQueue),
         )
     }
@@ -116,6 +119,7 @@ class UiSettings(context: Context) {
             putString("now_buttons", p.now.buttons.joinToString(",") { it.name })
             putBoolean("now_details", p.now.details)
             putBoolean("online_metadata", p.onlineMetadata)
+            putBoolean("online_lyrics", p.onlineLyrics)
             putBoolean("side_queue", p.sideQueue)
         }
     }

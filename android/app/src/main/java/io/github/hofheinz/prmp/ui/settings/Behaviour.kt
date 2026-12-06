@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
@@ -42,6 +43,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +98,7 @@ fun NowButton.label(): Int = when (this) {
     NowButton.INFO -> R.string.action_info
     NowButton.ADD_TO_PLAYLIST -> R.string.action_add_to_playlist
     NowButton.VOLUME -> R.string.now_button_volume
+    NowButton.LYRICS -> R.string.action_lyrics
 }
 
 fun NowButton.icon(): ImageVector = when (this) {
@@ -108,6 +112,7 @@ fun NowButton.icon(): ImageVector = when (this) {
     NowButton.INFO -> Icons.Filled.Info
     NowButton.ADD_TO_PLAYLIST -> Icons.AutoMirrored.Filled.PlaylistAdd
     NowButton.VOLUME -> Icons.AutoMirrored.Filled.VolumeUp
+    NowButton.LYRICS -> Icons.Filled.Lyrics
 }
 
 /** "Behaviour" settings: taps, swipes, the "Now playing" layout. */
@@ -152,6 +157,25 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         supportingContent = { Text(stringResource(R.string.settings_side_queue_text)) },
         trailingContent = { Switch(checked = p.sideQueue, onCheckedChange = { v -> settings.update { it.copy(sideQueue = v) } }) },
         modifier = Modifier.clickable { settings.update { it.copy(sideQueue = !it.sideQueue) } },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_online_lyrics)) },
+        supportingContent = { Text(stringResource(R.string.settings_online_lyrics_text)) },
+        trailingContent = { Switch(checked = p.onlineLyrics, onCheckedChange = { v -> settings.update { it.copy(onlineLyrics = v) } }) },
+        modifier = Modifier.clickable { settings.update { it.copy(onlineLyrics = !it.onlineLyrics) } },
+    )
+    val app = LocalContext.current.app
+    val scope = rememberCoroutineScope()
+    val cleared = stringResource(R.string.msg_lyrics_cleared)
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_clear_lyrics)) },
+        supportingContent = { Text(stringResource(R.string.settings_clear_lyrics_text)) },
+        modifier = Modifier.clickable {
+            scope.launch {
+                app.lyrics.clear(alsoPlayer = true)
+                app.repository.message(cleared)
+            }
+        },
     )
     ListItem(
         headlineContent = { Text(stringResource(R.string.settings_online_metadata)) },

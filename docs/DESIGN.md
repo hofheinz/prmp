@@ -329,6 +329,8 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
 | `GET /api/v1/library/search?q=` | Search |
+| `GET/PUT/DELETE /api/v1/library/tracks/{id}/lyrics` | Lyrics from the library (`.lrc`, tags) or the shared cache; store/forget a looked-up result (`text` null = none found) |
+| `DELETE /api/v1/lyrics` | Clear the lyrics cache |
 | `GET /api/v1/library/mbid/{mbid}` | Albums (release or release group), tracks (recording) and the artist tagged with a MusicBrainz ID |
 | `GET /api/v1/covers/{id}?size=256` | Cover art |
 | `GET/POST /api/v1/playlists`, `GET/PUT/DELETE /api/v1/playlists/{id}` | List, create (from tracks, an album or the queue), get (entries resolved), rename, delete |
@@ -514,11 +516,13 @@ prmp/
    panel, two-column albums), German translation with per-app language,
    lint in CI.
 
-7. **M6 – lyrics** (planned, §8.1).
+7. **M6 – lyrics** (implemented, §8.1): lyrics from `.lrc` files and tags,
+   optional LRCLIB lookups cached on the device and the player, a lyrics
+   screen that follows synced lyrics. TV display is still open.
 8. **M7 – smart shuffle** (planned, §8.2; details to be discussed once a
    prototype exists).
 
-### 8.1 Lyrics (M6, proposal)
+### 8.1 Lyrics (M6)
 
 Sources, in this order:
 
@@ -541,6 +545,15 @@ handed to the player (`PUT /library/tracks/{id}/lyrics`, stored in
 `state.db`), so other devices and the TV never need to look the track up
 again; the player itself still never goes online. The cache can be cleared
 in the app. Lyrics are only displayed, never exported or shared.
+
+As implemented: the player reads `.lrc` files (up to 256 KiB) and the tags
+`LYRICS`, `SYNCEDLYRICS`, `UNSYNCEDLYRICS` from the file on request (long
+lyrics are not kept in the library index). The cache is the `lyrics` table
+of `state.db`, keyed like favourites (recording MBID, else path); a row with
+no text records "looked up, none found". `DELETE /lyrics` clears it. The
+app keeps its own cache in its private storage and needs a refresh (⟳) to
+look a track up again. LRCLIB results are accepted only if their length is
+within 3 s of the track's.
 
 Display: a "Lyrics" screen and Now-playing button. With synced lyrics the
 current line is highlighted and follows the playback position (which the

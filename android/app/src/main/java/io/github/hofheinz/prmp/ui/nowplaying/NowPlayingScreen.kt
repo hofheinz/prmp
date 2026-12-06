@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -234,6 +235,7 @@ private fun Transport(s: PlayerStatus, position: Long, buttons: List<NowButton>,
                     }
                 }
                 NowButton.INFO -> IconButton(onClick = onInfo) { Icon(Icons.Filled.Info, stringResource(R.string.action_info)) }
+                NowButton.LYRICS -> IconButton(onClick = { nav.lyrics(track.id) }) { Icon(Icons.Filled.Lyrics, stringResource(R.string.action_lyrics)) }
                 NowButton.ADD_TO_PLAYLIST -> IconButton(onClick = { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) }) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_add_to_playlist))
                 }

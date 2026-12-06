@@ -53,6 +53,13 @@ the one `prmpctl` prints.)
   recordings, works, tags and links, with "In your library" shortcuts. The
   tablet then talks to musicbrainz.org directly; the player stays offline.
   When it is off, the links open musicbrainz.org in the web browser.
+- **Lyrics**: from a track's menu, track info or the Now-playing button.
+  Lyrics in the music files (a lyrics tag, or an `.lrc` file next to the
+  track) are shown right away. *Settings → Behaviour → Lyrics from LRCLIB*
+  (off by default) looks up missing ones on lrclib.net when you open them.
+  Results are cached on the device and on the player, so each track is
+  looked up only once. Time-synced lyrics follow the music; tap a line to
+  jump there.
 - **Tablets**: in landscape the queue stays visible beside the other
   screens (*Settings → Behaviour* can turn this off), and albums show the
   cover beside the track list.

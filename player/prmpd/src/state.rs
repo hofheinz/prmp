@@ -50,6 +50,17 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY(kind, key)
     ) WITHOUT ROWID;
     "#,
+    // v3: lyrics fetched by the apps (text NULL: looked up, none found).
+    r#"
+    CREATE TABLE lyrics(
+        key TEXT PRIMARY KEY,
+        text TEXT,
+        synced INTEGER NOT NULL,
+        instrumental INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        fetched INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

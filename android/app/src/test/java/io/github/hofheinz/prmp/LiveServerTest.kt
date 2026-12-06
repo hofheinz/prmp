@@ -55,6 +55,22 @@ class LiveServerTest {
         assertEquals(listOf("First Album"), byRelease.albums.map { it.title })
         assertEquals("Alpha", api.byMbid("22222222-2222-4222-8222-222222222222").artist)
         assertEquals(listOf("One"), api.byMbid("33333333-3333-4333-8333-333333333333").tracks.map { it.title })
+
+        // Lyrics: from the .lrc next to "One"; for "Two" from the shared cache.
+        val one = api.byMbid("33333333-3333-4333-8333-333333333333").tracks.single()
+        val fromFile = api.lyrics(one.id)
+        assertEquals(listOf(true, false, true, "file"), listOf(fromFile.found, fromFile.cached, fromFile.synced, fromFile.source))
+        assertTrue(fromFile.text!!.contains("[00:00.50]First line"))
+        val two = detail.tracks.first { it.title == "Two" }
+        assertEquals(false, api.lyrics(two.id).cached)
+        api.putLyrics(two.id, io.github.hofheinz.prmp.data.LyricsData("plain words", synced = false, instrumental = false, source = "lrclib"))
+        val cached = api.lyrics(two.id)
+        assertEquals(listOf(true, true, "plain words", "lrclib"), listOf(cached.found, cached.cached, cached.text, cached.source))
+        api.putLyrics(two.id, io.github.hofheinz.prmp.data.LyricsData(null, synced = false, instrumental = false, source = "lrclib"))
+        assertEquals(listOf(false, true), api.lyrics(two.id).let { listOf(it.found, it.cached) })
+        api.deleteLyrics(two.id)
+        assertEquals(false, api.lyrics(two.id).cached)
+        api.clearLyrics()
         assertTrue(detail.tracks.isNotEmpty())
         val search = api.search(detail.album.title.take(4))
         assertTrue(search.albums.isNotEmpty() || search.tracks.isNotEmpty())
