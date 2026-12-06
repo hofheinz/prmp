@@ -3,9 +3,7 @@
 A minimalist, secure network music player for a Raspberry Pi 5 that drives a
 TV + soundbar over HDMI/CEC, plus an extensible Android remote control app.
 
-Status: draft for review. Items marked **[TEST]** depend on the hardware tests
-in [`tests/audio-path-test.sh`](tests/audio-path-test.sh); items marked
-**[DECIDE]** still need a decision.
+Status: draft for review. Hardware test results are in §2.5.
 
 ---
 
@@ -52,16 +50,18 @@ in [`tests/audio-path-test.sh`](tests/audio-path-test.sh); items marked
 Audio output and power control form a swappable **output profile** in the
 player (`[output] profile = "..."` in the config file).
 
-- **A — `tv-hdmi` (default, works today).** Pi → TV HDMI → eARC → soundbar.
-  The TV has to be on and switched to the Pi's input. The Pi shows a black
-  screen, and on an OLED black pixels are off, so this uses little power and
-  causes no burn-in.
-- **B — `soundbar-hdmi` [TEST].** Pi → soundbar HDMI IN, soundbar HDMI OUT →
-  TV. Earlier attempts and a third-party report with an S90C failed, probably
-  because the TV in standby breaks the HDMI handshake through the passthrough.
-  The Pi can rule out one cause: forcing hotplug and loading a fixed EDID (see
-  §2.3) keeps its HDMI output alive whatever the sink reports. This takes one
-  run of the test script to settle.
+- **A — `tv-hdmi` (the default, confirmed by M0).** Pi → TV HDMI → eARC →
+  soundbar. The TV has to be on and switched to the Pi's input. The Pi shows a
+  black screen; on an OLED, black pixels are off, so this uses little power and
+  causes no burn-in. 5.1 LPCM reaches the soundbar, and CEC power and volume
+  work (§2.5).
+- **B — `soundbar-hdmi` (not viable as tested).** Pi → soundbar HDMI IN,
+  soundbar HDMI OUT → TV. When the TV goes to standby, the soundbar follows it
+  and drops hotplug towards the Pi. The Pi's connector then reads
+  `disconnected`, ALSA refuses to open (`-524`), and the CEC adapter loses its
+  physical address (`f.f.f.f`), so it can't send valid wake-up messages
+  either. Even with the TV on, multichannel PCM is downmixed to front L/R.
+  The one remaining, low-probability option is in §2.5.
 
 Both profiles use the same code. They differ only in which CEC logical
 addresses are targeted, the power-on sequence, and the ALSA device.
@@ -75,8 +75,10 @@ can be accepted, because the player handles it:
   Status>` that is no longer "on", while playback is running.
 - The configurable reaction (`[cec] on_tv_standby`) is one of `pause`
   (default), `stop`, or `rewake`. With `rewake` the player sends `<Image View
-  On>` + `<Active Source>` and resumes. The gap is a few seconds. **[TEST]**
-  whether this works and whether the TV accepts it.
+  On>` + `<Active Source>` and resumes. The gap is about 15 s. M0 confirmed
+  that this sequence wakes the TV *and* switches it to the Pi, with the soundbar
+  following. Whether it also works right after an *auto*-standby still has to be
+  tested in practice.
 - If a *user* switches the TV off (remote control, or `<Standby>` right after a
   `<User Control Pressed>`), the player always pauses. It never fights the
   user.
@@ -85,11 +87,11 @@ can be accepted, because the player handles it:
 
 ### 2.3 Black screen and stable HDMI audio
 
-- Kernel command line: `video=HDMI-A-1:1920x1080@60D` forces the connector on,
-  and `drm.edid_firmware=HDMI-A-1:edid/prmp.bin` loads a fixed EDID captured
-  once from the real chain by the test script. With these, ALSA's HDMI audio
-  device and its channel map stay available even while the sink is in standby
-  or switching inputs.
+- In setup A the TV keeps hotplug and its ELD up while in standby (M0), so the
+  ALSA device and its 6-channel map stay available, and no kernel overrides are
+  needed. If that ever changes (e.g. after a TV firmware update), the fix is to
+  force the connector on (`video=HDMI-A-1:…D`) and load a fixed EDID
+  (`drm.edid_firmware=HDMI-A-1:edid/prmp.bin`).
 - The player takes DRM master on `/dev/dri/card*` (Rust `drm` crate), sets a
   1080p mode, and scans out a single black dumb buffer. This removes the
   console, the cursor and any boot messages. Later this surface could show
@@ -109,15 +111,14 @@ The Pi 5 HDMI output can carry up to 8 channels of LPCM. Whether 5.1 reaches
 the Q800B depends on the TV:
 
 - plain ARC carries only stereo PCM or compressed Dolby Digital/DTS;
-- **eARC** can carry 5.1/7.1 LPCM. The S90C supports eARC; whether it *passes
-  through* multichannel PCM from an HDMI source to eARC (setting *Digital
-  Output Audio Format = Pass-Through*, *HDMI-eARC Mode = Auto*) is **[TEST]**.
+- **eARC** can carry 5.1/7.1 LPCM.
 
-Fallback if 5.1 LPCM is not passed through: encode the upmixed 5.1 to **Dolby
-Digital (AC-3, 640 kbit/s)** and send it as an IEC 61937 bitstream, which every
-ARC/eARC chain passes. The AC-3 patents have expired. The encoder would come
-from FFmpeg's `libavcodec` (LGPL, dynamically linked) behind a cargo feature.
-This step is lossy, so LPCM is preferred.
+**Confirmed by M0:** in setup A, the S90C passes **6-channel LPCM** through
+eARC, and each channel came from the right speaker. The TV's ELD towards the
+Pi lists LPCM 6 ch at up to 192 kHz. The upmix therefore outputs 5.1 LPCM at
+48 kHz, with no lossy step. The AC-3 bitstream fallback is no longer needed. It
+stays a possible later option for other TV/soundbar combinations, but is not
+planned.
 
 **Upmixer** (our own Rust DSP, in the `prmp-dsp` crate):
 
@@ -131,6 +132,35 @@ This step is lossy, so LPCM is preferred.
 - Optional later "effects" (room/reverb presets) use the same DSP chain.
 - Presets can be switched from the app at run time, without interrupting
   playback.
+
+### 2.5 M0 test results (2026-12-06)
+
+Alpine Linux 3.25 (aarch64, kernel 6.18.55-rpi), Pi on HDMI-A-1
+(`vc4hdmi0`, `/dev/cec0`). Test script: `docs/tests/audio-path-test.sh`.
+
+| Check | A (Pi → TV) | B (Pi → soundbar → TV) |
+|---|---|---|
+| Stereo, TV on | ✅ | ✅ |
+| 5.1 LPCM, TV on | ✅ correct speakers (soundbar shows "TV eARC") | ❌ front L/R only |
+| Audio with TV in standby | ❌ (expected) | ❌ connector disconnected, ALSA open fails (−524) |
+| CEC `<Standby>` to TV | ✅ TV and soundbar both go off | ✅ |
+| CEC wake: `<Image View On>` + `<Active Source>` | ✅ TV on, switched to the Pi, sound | ❌ TV opened its home screen; the Pi had no valid physical address |
+| CEC wake of soundbar only | — | ❌ (sent unregistered, from `f.f.f.f`) |
+| Volume via TV (0) | ✅ | ✅ |
+| Volume via soundbar (5) | ✅ (2 of 3 steps) | ✅ |
+| `<Give Audio Status>` | no reply from 5, Feature Abort from 0 | same |
+
+The CEC monitor capture needs root and was not recorded. The EDID dumps were
+missed because of a script bug (now fixed).
+
+**The last B experiment (optional, low odds).** It would show whether the Pi
+can keep its side of the link alive while the soundbar has hotplug down:
+force the connector on (`video=HDMI-A-1:1920x1080@24D`, note the `D`), load
+the soundbar's EDID as firmware (`drm.edid_firmware=HDMI-A-1:edid/q800b.bin`),
+then, with the TV off, switch the soundbar on with its own remote, choose
+HDMI and play. Even if audio then works, the CEC physical address would still
+be invalid while hotplug is down, so waking the soundbar would need a
+workaround. Given that, and the missing 5.1 in B, A stays the default.
 
 ## 3. Player architecture (Rust)
 
@@ -235,10 +265,16 @@ State machine per device (TV = logical address 0, audio system = 5):
 - **Idle timeout** (default 10 min after stop or pause): send `<Standby>`
   only to the devices in `owned_power`, and only if the Pi is still the active
   source.
-- **Volume**: `<User Control Pressed>` Volume Up/Down/Mute to the audio
-  system (5) when the soundbar answers, otherwise to the TV (0). Read the
-  level with `<Give Audio Status>` → `<Report Audio Status>` (0–100 + mute)
-  and push it to the clients as an event.
+- **Volume**: `<User Control Pressed>` Volume Up/Down/Mute, followed at once by
+  `<User Control Released>`. The target is configurable: TV (0) or audio
+  system (5); both reached the soundbar in M0. Sending to the TV (0) was the
+  reliable one (3/3 steps); sending to the soundbar gave 2 of 3, probably
+  because the test tool delayed each release by about 1 s. The player keeps
+  the CEC device open and sends the release immediately.
+- The soundbar did **not** answer `<Give Audio Status>`, and the TV rejected it
+  (Feature Abort). So there is no absolute volume level: the app offers
+  up/down/mute only. The player still asks once per session and shows a level
+  if a future firmware answers.
 - Watch other devices' `<Active Source>`, `<Standby>` and `<Routing Change>`
   messages and pause when the user switches away.
 
@@ -388,27 +424,24 @@ prmp/
 └── LICENSE          MIT
 ```
 
-- **[DECIDE]** "Same workflow as OpenScenicRide": this session can't read that
-  repository yet. Once GitHub access works, its conventions (branching, CI,
-  release process) will be mirrored here.
 - Releases: `.deb` for arm64 (cargo-deb) plus a signed APK attached to GitHub
   releases.
 
 ## 8. Milestones
 
-1. **M0 – hardware tests**: run `docs/tests/audio-path-test.sh`; decide on B
-   and on 5.1 LPCM vs AC-3; capture the EDID.
+1. **M0 – hardware tests** ✅ (2026-12-06): A confirmed, including 5.1 LPCM.
+   B is not viable as tested. See §2.5.
 2. **M1 – headless player**: library scan, play from the queue, gapless, R128,
    ALSA stereo, black screen, CEC power on/off, API + pairing, `prmpctl`.
 3. **M2 – app MVP**: pairing, now playing, library browse/search, queue,
    media notification, volume keys.
 4. **M3 – playlists and favourites** (server and app), M3U8 import/export.
-5. **M4 – upmix 5.1** (+ AC-3 fallback if needed), TV-standby handling.
+5. **M4 – upmix 5.1** (LPCM), TV-standby handling.
 6. **M5 – polish**: optional online metadata, tablet layouts, localisation
    scaffolding, releases.
 
 ## 9. Open questions
 
-- Results of the M0 tests (B passthrough, multichannel over eARC, CEC
-  re-wake after auto-standby).
-- OpenScenicRide workflow details (see §7).
+- Does the CEC re-wake work after the TV's 4-hour *auto*-standby (§2.2)? This
+  will show up in normal use.
+- Optional: run the last B experiment (§2.5).

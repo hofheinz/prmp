@@ -43,7 +43,6 @@ grep -o 'video=[^ ]*\|drm.edid_firmware=[^ ]*' /proc/cmdline || echo "no forced 
 ls /dev/cec* 2>/dev/null; echo "Using CEC device: $CEC"
 cat /proc/asound/cards
 ls /usr/share/alsa/cards/vc4-hdmi.conf || echo "WARNING: alsa-lib card config vc4-hdmi.conf missing; hdmi: device unavailable"
-echo "Selected HDMI audio device: $(hdmi_dev "$(hdmi_card)")"
 
 # The Pi 5 has two HDMI ports (ALSA cards vc4hdmi0/vc4hdmi1). Pick the one whose
 # ELD reports a connected sink, else the first one.
@@ -61,17 +60,25 @@ hdmi_card() {
 # alsa-lib's card config (cards/vc4-hdmi.conf) provides the "hdmi:" device, which
 # wraps it in the iec958 plugin and accepts normal S16/S32 PCM.
 hdmi_dev() { echo "hdmi:CARD=$1,DEV=0"; }
+echo "Selected HDMI audio device: $(hdmi_dev "$(hdmi_card)")"
+
+# Claim a CEC logical address once; later cec-ctl calls reuse it. (Re-claiming on
+# every call delays each <User Control Released> by ~1 s, which the TV/soundbar
+# may treat as a held key.)
+cec-ctl -d "$CEC" --playback --osd-name prmp >/dev/null
+CC="cec-ctl -d $CEC"
 snapshot() { # snapshot <label>: connector, EDID, ELD, CEC topology
   local L="$1"
   echo "--- snapshot: $L"
   for c in /sys/class/drm/card*-HDMI-A-*; do
     echo "$c: $(cat "$c/status" 2>/dev/null)"
-    [ -s "$c/edid" ] && cp "$c/edid" "$OUT/edid-$L-$(basename "$c").bin"
+    local f="$OUT/edid-$L-$(basename "$c").bin"
+    cat "$c/edid" > "$f" 2>/dev/null; [ -s "$f" ] || rm -f "$f"
   done
   for e in /proc/asound/card*/eld*; do
     echo "## $e"; grep -E 'monitor_present|eld_valid|monitor_name|sad[0-9]+_coding_type|sad[0-9]+_channels|sad[0-9]+_rates' "$e"
   done
-  cec-ctl -d "$CEC" --playback -S 2>&1 | sed -n '1,60p' > "$OUT/cec-topology-$L.txt"
+  $CC -S 2>&1 | sed -n '1,60p' > "$OUT/cec-topology-$L.txt"
   grep -E 'Logical Address|Power Status|OSD Name|Physical Address' "$OUT/cec-topology-$L.txt"
 }
 
@@ -96,29 +103,29 @@ ask "6-channel test: did each channel come from the right speaker (esp. centre, 
 ask "What does the soundbar display show as input format (e.g. PCM 2CH, PCM 5.1, D)?"
 
 section "2. CEC power control"
-cec-ctl -d "$CEC" --playback --to 0 --standby; sleep 8
-cec-ctl -d "$CEC" --playback --to 0 --give-device-power-status 2>&1 | grep -i 'pwr-state\|power'
+$CC --to 0 --standby; sleep 8
+$CC --to 0 --give-device-power-status 2>&1 | grep -i 'pwr-state\|power'
 ask "Did the TV go to standby? Did the soundbar turn off too?"
 snapshot tv-standby
 play_stereo
 ask "With the TV in standby: any sound from the soundbar? (expected NO for A; this is the key test for B)"
 if [ "$SETUP" = B ]; then
   echo "Trying to wake only the soundbar (logical address 5) and make the Pi active source"
-  cec-ctl -d "$CEC" --playback --to 5 --user-control-pressed ui-cmd=power-on-function
-  cec-ctl -d "$CEC" --playback --to 5 --user-control-released
+  $CC --to 5 --user-control-pressed ui-cmd=power-on-function
+  $CC --to 5 --user-control-released
   sleep 3
-  cec-ctl -d "$CEC" --playback --active-source phys-addr="$(cec-ctl -d "$CEC" | awk '/Physical Address/ {print $4; exit}')"
+  $CC --active-source phys-addr="$($CC | awk '/Physical Address/ {print $4; exit}')"
   sleep 3
   play_stereo
   ask "Setup B, TV still in standby, soundbar woken by CEC: sound now?"
-  cec-ctl -d "$CEC" --playback --to 5 --system-audio-mode-request phys-addr=0.0.0.0 2>&1 | tail -2
+  $CC --to 5 --system-audio-mode-request phys-addr=0.0.0.0 2>&1 | tail -2
   play_stereo
   ask "After System Audio Mode request: sound?"
 fi
 
 echo "Waking the TV: Image View On + Active Source"
-cec-ctl -d "$CEC" --playback --to 0 --image-view-on; sleep 10
-cec-ctl -d "$CEC" --playback --active-source phys-addr="$(cec-ctl -d "$CEC" | awk '/Physical Address/ {print $4; exit}')"
+$CC --to 0 --image-view-on; sleep 10
+$CC --active-source phys-addr="$($CC | awk '/Physical Address/ {print $4; exit}')"
 sleep 5
 snapshot tv-woken
 play_stereo
@@ -128,21 +135,22 @@ section "3. CEC volume"
 for t in 5 0; do
   echo "Volume up x3 via logical address $t"
   for _ in 1 2 3; do
-    cec-ctl -d "$CEC" --playback --to $t --user-control-pressed ui-cmd=volume-up
-    cec-ctl -d "$CEC" --playback --to $t --user-control-released; sleep 0.4
+    $CC --to $t --user-control-pressed ui-cmd=volume-up
+    $CC --to $t --user-control-released; sleep 0.4
   done
-  cec-ctl -d "$CEC" --playback --to $t --give-audio-status 2>&1 | grep -i 'aud\|vol'
+  $CC --to $t --give-audio-status 2>&1 | grep -i 'aud\|vol'
   ask "Did the soundbar volume go up when targeting address $t?"
   for _ in 1 2 3; do
-    cec-ctl -d "$CEC" --playback --to $t --user-control-pressed ui-cmd=volume-down
-    cec-ctl -d "$CEC" --playback --to $t --user-control-released; sleep 0.4
+    $CC --to $t --user-control-pressed ui-cmd=volume-down
+    $CC --to $t --user-control-released; sleep 0.4
   done
 done
 
 section "4. Monitoring (what does the TV send when the user acts?)"
+[ "$(id -u)" = 0 ] || echo "NOTE: CEC monitoring needs root; re-run this section with doas/sudo to capture it."
 echo "Monitoring CEC for 60 s. During this time: switch TV input away and back with the remote,"
 echo "then turn the TV off with its remote."
-timeout 60 cec-ctl -d "$CEC" --playback -M 2>&1 | tee "$OUT/cec-monitor.txt" | grep -E 'Received|Transmitted' | head -50
+timeout 60 $CC -M 2>&1 | tee "$OUT/cec-monitor.txt" | grep -E 'Received|Transmitted' | head -50
 
 section "Done"
 echo "Results: $OUT/  (results.txt, EDID dumps, CEC topology/monitor logs)"
