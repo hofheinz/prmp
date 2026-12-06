@@ -1,0 +1,35 @@
+# Convenience targets. `make apk` builds an Alpine package; run it on Alpine
+# as a user in the abuild group with a signing key (see deploy/INSTALL.md).
+
+VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' player/Cargo.toml | head -n1)
+PKGREL  ?= 0
+ABUILD_FLAGS ?=
+
+.PHONY: build test apk install clean
+
+build:
+	cd player && cargo build --release
+
+test:
+	cd player && cargo test --workspace
+
+# Packages the working tree (tracked files, committed or not).
+apk:
+	@command -v abuild >/dev/null || { echo "abuild not found: doas apk add alpine-sdk"; exit 1; }
+	rm -rf dist/local/prmp
+	mkdir -p dist/local/prmp
+	tree=$$(git stash create); \
+	git archive --format=tar.gz --prefix=prmp-$(VERSION)/ \
+		-o dist/local/prmp/prmp-$(VERSION).tar.gz $${tree:-HEAD}
+	cp deploy/alpine/APKBUILD deploy/alpine/prmpd.* deploy/alpine/prmp.* dist/local/prmp/
+	sed -i -e 's/^pkgver=.*/pkgver=$(VERSION)/' -e 's/^pkgrel=.*/pkgrel=$(PKGREL)/' dist/local/prmp/APKBUILD
+	cd dist/local/prmp && abuild checksum && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
+	@echo; echo "Packages:"; find dist/packages/local -name '*.apk'
+
+# Install or upgrade from the local repository that `make apk` built.
+install:
+	doas apk add --repository "$(CURDIR)/dist/packages/local" prmp
+
+clean:
+	rm -rf dist/local dist/packages
+	cd player && cargo clean

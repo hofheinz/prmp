@@ -1,0 +1,8 @@
+#!/bin/sh
+addgroup -S prmp 2>/dev/null
+adduser -S -D -H -h /var/lib/prmp -s /sbin/nologin -G prmp -g "prmp music player" prmp 2>/dev/null
+# Sound, DRM/CEC and render nodes.
+for g in audio video render; do
+	getent group "$g" >/dev/null && addgroup prmp "$g" 2>/dev/null
+done
+exit 0

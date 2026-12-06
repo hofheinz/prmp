@@ -1,0 +1,12 @@
+#!/bin/sh
+cat <<'MSG'
+
+  prmp installed. Next steps:
+    1. Set library.path in /etc/prmp/prmp.toml
+       (the prmp user needs read access to the music folder).
+    2. rc-update add prmpd && rc-service prmpd start
+    3. prmpctl pair            (as root, to pair the app)
+  Log: /var/log/prmp/prmpd.log
+
+MSG
+exit 0

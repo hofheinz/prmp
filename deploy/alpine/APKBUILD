@@ -1,0 +1,45 @@
+# Contributor: The prmp authors
+# Maintainer: The prmp authors
+#
+# Built from the repository with `make apk` (top-level Makefile), which
+# creates the source tarball and sets pkgver from player/Cargo.toml.
+pkgname=prmp
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Minimalist, secure network music player (Opus library, HDMI-CEC, TLS API)"
+url="https://github.com/hofheinz/prmp"
+arch="all"
+license="MIT"
+makedepends="cargo cmake linux-headers alsa-lib-dev pkgconf"
+checkdepends="opus-tools"
+install="$pkgname.pre-install $pkgname.pre-upgrade $pkgname.post-install $pkgname.post-upgrade"
+pkgusers="prmp"
+pkggroups="prmp"
+options="net" # cargo fetch
+source="$pkgname-$pkgver.tar.gz
+	prmpd.initd
+	prmpd.confd
+	"
+builddir="$srcdir/$pkgname-$pkgver/player"
+
+prepare() {
+	default_prepare
+	cargo fetch --target="$CTARGET" --locked
+}
+
+build() {
+	cargo build --frozen --release --bin prmpd --bin prmpctl
+}
+
+check() {
+	cargo test --frozen --workspace
+}
+
+package() {
+	install -Dm755 target/release/prmpd target/release/prmpctl -t "$pkgdir"/usr/bin/
+	install -Dm644 ../deploy/prmp.toml.example "$pkgdir"/etc/prmp/prmp.toml
+	install -Dm755 "$srcdir"/prmpd.initd "$pkgdir"/etc/init.d/prmpd
+	install -Dm644 "$srcdir"/prmpd.confd "$pkgdir"/etc/conf.d/prmpd
+	install -Dm644 ../deploy/INSTALL.md ../docs/DESIGN.md -t "$pkgdir"/usr/share/doc/$pkgname/
+	install -Dm644 ../LICENSE "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
+}

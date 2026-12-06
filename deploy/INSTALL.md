@@ -1,37 +1,66 @@
-# Installing prmpd on Alpine Linux (Raspberry Pi 5)
+# Installing prmp on Alpine Linux (Raspberry Pi 5)
 
-## Build (natively on the Pi)
+prmp is installed as an Alpine package. The package creates the `prmp` system
+user (groups `audio`, `video`, `render`), installs `prmpd` and `prmpctl` to
+`/usr/bin`, the OpenRC service `prmpd` with `/etc/conf.d/prmpd`, and the
+configuration `/etc/prmp/prmp.toml`. apk keeps your edited configuration on
+upgrades: a new default is written next to it as `prmp.toml.apk-new`.
+
+## Option A: build the package on the Pi
+
+One-time setup (log out and in again afterwards, for the group):
 
 ```sh
-doas apk add cargo rust cmake make gcc g++ musl-dev alsa-lib-dev pkgconf linux-headers git
+doas apk add alpine-sdk git
+doas addgroup $USER abuild
+abuild-keygen -a -i -n
+```
+
+`abuild-keygen -i` installs your public key to `/etc/apk/keys`, so apk trusts
+the packages you build. Then:
+
+```sh
 git clone https://github.com/hofheinz/prmp.git
-cd prmp/player
-cargo build --release
-doas install -m 0755 target/release/prmpd target/release/prmpctl /usr/local/bin/
+cd prmp
+make apk        # builds and tests; first build takes a while
+make install    # = doas apk add --repository $PWD/dist/packages/local prmp
 ```
 
-The first build takes a while (bundled libopus and SQLite). Alpine's `rust`
-package must be 1.85 or newer.
+To upgrade later: `git pull && make apk && make install`, then
+`doas rc-service prmpd restart`. `make apk` packages the working tree as it
+is, including uncommitted changes to tracked files. If you rebuild the same
+version, bump the release number (`make apk PKGREL=1`) so that apk sees an
+upgrade.
 
-## User, configuration, service
+## Option B: download the package from CI
+
+Every push builds an aarch64 package on GitHub (workflow "player", artifact
+`prmp-alpine-aarch64`). It is signed with a throwaway key, so install it with
 
 ```sh
-doas addgroup -S prmp
-doas adduser -S -D -H -h /var/lib/prmp -s /sbin/nologin -G prmp prmp
-doas addgroup prmp audio
-doas addgroup prmp video
-doas addgroup prmp render 2>/dev/null || true
-doas install -d -m 0755 /etc/prmp
-doas install -m 0644 deploy/prmp.toml.example /etc/prmp/prmp.toml   # then edit library.path
-doas install -m 0755 deploy/openrc/prmpd /etc/init.d/prmpd
-doas rc-update add prmpd default
-doas rc-service prmpd start
-tail -f /var/log/prmp/prmpd.log
+doas apk add --allow-untrusted ./prmp-0.1.0-r0.apk
 ```
 
-Check that the `prmp` user can read the library, open `/dev/cec0`,
-`/dev/dri/card*` and `/dev/snd/*` (`ls -l /dev/cec0 /dev/dri /dev/snd`). If a
-device belongs to another group, add `prmp` to it.
+## After installing
+
+1. Set `library.path` in `/etc/prmp/prmp.toml`. The `prmp` user needs read
+   access to the music folder.
+2. Start the service:
+
+   ```sh
+   doas rc-update add prmpd
+   doas rc-service prmpd start
+   tail -f /var/log/prmp/prmpd.log
+   ```
+
+3. Pair a client: `doas prmpctl pair` shows a QR code and a code. Clients
+   connect on port 7443 (TLS, self-signed certificate pinned by the QR code).
+   `prmpctl devices` and `prmpctl revoke <id>` manage paired devices;
+   `prmpctl status` and `prmpctl rescan` do what they say.
+
+The service sets `/dev/cec*` to group `video` if the device manager left it
+root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
+group `video`) normally need nothing.
 
 Mount the music SSD read-only, e.g. in `/etc/fstab`:
 
@@ -39,22 +68,19 @@ Mount the music SSD read-only, e.g. in `/etc/fstab`:
 UUID=…  /srv/music  ext4  ro,nosuid,nodev,noexec  0 2
 ```
 
-## Pairing a client
+Until the app exists, the API can be tried with curl. Get a token with
+`POST /api/v1/pair` and `{"code":"…","device_name":"curl"}`, then e.g.
+`curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
 
-```sh
-doas prmpctl pair
-```
+## Troubleshooting
 
-shows a QR code and a code. Clients connect on port 7443 (TLS, self-signed
-certificate pinned by the QR code). `prmpctl devices` and
-`prmpctl revoke <id>` manage paired devices; `prmpctl status` and
-`prmpctl rescan` do what they say.
+Extra options go into `PRMPD_OPTS` in `/etc/conf.d/prmpd`: `--no-cec`,
+`--no-display` and `--null-output` switch off the corresponding parts, which
+helps to isolate problems.
 
-Until the app exists, the API can be tried with curl using the token printed
-by a pairing request (`POST /api/v1/pair` with `{"code":"…","device_name":"curl"}`),
-e.g. `curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
+## Without a package
 
-## Testing without hardware features
-
-`prmpd --config … --no-cec --no-display --null-output` runs with the
-corresponding parts switched off, which helps to isolate problems.
+`make build` builds `player/target/release/prmpd` and `prmpctl` (needs
+`cargo cmake make gcc musl-dev alsa-lib-dev pkgconf linux-headers`). The
+files in `deploy/alpine/` show what the package installs and the user and
+groups it creates.

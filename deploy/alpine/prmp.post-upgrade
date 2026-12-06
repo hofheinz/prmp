@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "  prmp upgraded; restart it with: rc-service prmpd restart"
+exit 0

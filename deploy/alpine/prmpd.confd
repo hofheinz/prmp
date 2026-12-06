@@ -1,0 +1,7 @@
+# Settings for /etc/init.d/prmpd
+
+# Configuration file.
+#PRMPD_CONFIG="/etc/prmp/prmp.toml"
+
+# Extra options, e.g. "--no-display" or "--no-cec".
+#PRMPD_OPTS=""

@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+# OpenRC service for prmpd. Settings: /etc/conf.d/prmpd.
+
+name="prmpd"
+description="prmp music player daemon"
+supervisor="supervise-daemon"
+command="/usr/bin/prmpd"
+command_args="--config ${PRMPD_CONFIG:-/etc/prmp/prmp.toml} ${PRMPD_OPTS}"
+command_user="prmp:prmp"
+respawn_delay=5
+respawn_max=10
+output_log="/var/log/prmp/prmpd.log"
+error_log="/var/log/prmp/prmpd.log"
+
+depend() {
+	need net localmount
+	after firewall udev mdev
+}
+
+start_pre() {
+	checkpath -d -m 0700 -o prmp:prmp /var/lib/prmp /var/cache/prmp
+	checkpath -d -m 0750 -o prmp:prmp /run/prmp /var/log/prmp
+	# Some device managers leave /dev/cec* as root:root 0600; the daemon
+	# reaches it through the video group.
+	for dev in /dev/cec*; do
+		[ -c "$dev" ] || continue
+		if [ "$(stat -c %G "$dev")" = root ]; then
+			chgrp video "$dev" && chmod g+rw "$dev"
+		fi
+	done
+	return 0
+}
