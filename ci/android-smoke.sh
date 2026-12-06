@@ -110,13 +110,17 @@ if grep -q "FATAL EXCEPTION" "$out/logcat-smart.txt"; then
 fi
 # Lyrics from "Now playing", then the rail must still switch screens, and
 # "Now playing" must come back without the lyrics on top (regression).
+# The test tracks last 3 s, so the queue has ended by now: start "One" from
+# its album and pause it in the mini player, so there is a current track
+# (the lyrics button needs one).
+screen_texts() { python3 -c 'import re,sys; print(" | ".join(re.findall(r"(?:text|content-desc)=\"([^\"]+)\"", open(sys.argv[1]).read())))' "$1"; }
+tap Library && sleep 2
+tap "First Album" && sleep 2
+tap One && tap Pause && sleep 1
 tap "Now playing" && sleep 2
-# The test tracks last 3 s, so the queue has ended by now: play and pause
-# at once to keep a current track (the lyrics button needs one).
-tap Play && tap Pause && sleep 1
 tap Lyrics && sleep 3
 grep_screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-nav.xml" >/dev/null && grep -q "$1" "$out/ui-nav.xml"; }
-grep_screen 'content-desc="Back"' || { echo "Lyrics screen did not open"; exit 1; }
+grep_screen 'content-desc="Back"' || { echo "Lyrics screen did not open; on screen:"; screen_texts "$out/ui-nav.xml"; exit 1; }
 tap Library && sleep 2
 grep_screen 'content-desc="Back"' && { echo "Library tab did not replace the lyrics"; exit 1; }
 tap "Now playing" && sleep 2
