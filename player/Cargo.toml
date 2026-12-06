@@ -3,7 +3,7 @@ resolver = "3"
 members = [
     "crates/prmp-ogg",
     "crates/prmp-library",
-    # "crates/prmp-audio",
+    "crates/prmp-audio",
     # "crates/prmp-cec",
     # "crates/prmp-display",
     # "prmpd",
