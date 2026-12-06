@@ -6,6 +6,7 @@ mod auth;
 mod config;
 mod netfilter;
 mod player;
+mod playlists;
 mod power;
 mod sandbox;
 mod scan;

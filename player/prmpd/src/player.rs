@@ -180,9 +180,10 @@ pub enum PlayerError {
     BadRequest(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AddMode {
+    #[default]
     End,
     Next,
     Replace,
@@ -196,7 +197,7 @@ pub struct Player {
     provider: Arc<QueueProvider>,
     state: Arc<Mutex<PState>>,
     op: tokio::sync::Mutex<()>,
-    db: Arc<StateDb>,
+    pub db: Arc<StateDb>,
     cfg: Config,
 }
 
@@ -328,6 +329,12 @@ impl Player {
             "items": items,
             "play_order": if st.shuffle { Some(st.shuffled.clone()) } else { None },
         })
+    }
+
+    /// Track IDs of the queue in play order.
+    pub fn queue_tracks(&self) -> Vec<i64> {
+        let st = self.state.lock().unwrap();
+        st.order().iter().filter_map(|&i| st.track_of(i)).collect()
     }
 
     fn start(&self, item: u64, start_ms: u64) -> Result<(), PlayerError> {
@@ -636,11 +643,19 @@ impl Player {
     pub async fn queue_move(&self, item: u64, to: usize) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         {
+            // `to` is an index in play order (the shuffled order while
+            // shuffle is on), after removing the item.
             let mut st = self.state.lock().unwrap();
             let from = st.items.iter().position(|i| i.id == item).ok_or(PlayerError::NoSuchItem)?;
-            let it = st.items.remove(from);
-            let to = to.min(st.items.len());
-            st.items.insert(to, it);
+            if st.shuffle {
+                st.shuffled.retain(|&x| x != item);
+                let to = to.min(st.shuffled.len());
+                st.shuffled.insert(to, item);
+            } else {
+                let it = st.items.remove(from);
+                let to = to.min(st.items.len());
+                st.items.insert(to, it);
+            }
             st.bump();
         }
         self.save();

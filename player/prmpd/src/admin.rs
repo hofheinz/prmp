@@ -1,5 +1,6 @@
 //! Local administration over a Unix socket (mode 0600, owner = the daemon
-//! user), used by `prmpctl`: pairing, device list/revocation, rescans.
+//! user), used by `prmpctl`: pairing, device list/revocation, rescans,
+//! playlist import/export (`/admin/api/...` = the API's playlist routes).
 
 use crate::api::AppState;
 use crate::auth::CODE_LEN;
@@ -35,6 +36,7 @@ pub fn router(s: AdminState) -> Router {
         .route("/admin/devices", get(devices))
         .route("/admin/devices/{id}", delete(revoke))
         .route("/admin/rescan", post(rescan))
+        .nest("/admin/api", crate::api::playlist_routes().with_state(s.app.clone()))
         .with_state(s)
 }
 

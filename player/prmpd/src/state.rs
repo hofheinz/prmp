@@ -1,4 +1,5 @@
-//! Persistent daemon state (`state.db`): paired devices, queue, settings.
+//! Persistent daemon state (`state.db`): paired devices, queue, settings,
+//! playlists and favourites.
 //! Unlike the library index, this is not a cache and is never discarded.
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -18,6 +19,36 @@ const MIGRATIONS: &[&str] = &[
         last_seen INTEGER
     );
     CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    "#,
+    // v2: playlists and favourites (see playlists.rs)
+    r#"
+    CREATE TABLE playlists(
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE playlist_entries(
+        playlist INTEGER NOT NULL,
+        pos INTEGER NOT NULL,
+        recording_mbid TEXT,
+        release_track_mbid TEXT,
+        release_mbid TEXT,
+        path TEXT,
+        title TEXT,
+        artist TEXT,
+        duration_ms INTEGER,
+        PRIMARY KEY(playlist, pos)
+    ) WITHOUT ROWID;
+    CREATE TABLE favorites(
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT,
+        added INTEGER NOT NULL,
+        PRIMARY KEY(kind, key)
+    ) WITHOUT ROWID;
     "#,
 ];
 
@@ -73,7 +104,7 @@ impl StateDb {
         Ok(StateDb { conn: Mutex::new(conn) })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 

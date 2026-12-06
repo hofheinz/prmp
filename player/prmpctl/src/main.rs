@@ -32,15 +32,36 @@ enum Cmd {
     Revoke { id: i64 },
     /// Rescan the music library.
     Rescan,
+    /// List playlists.
+    Playlists,
+    /// Import an M3U/M3U8 playlist (paths relative to the library, absolute
+    /// paths under it, or ending in Artist_Album/file).
+    Import {
+        file: PathBuf,
+        /// Playlist name (default: from the file, or the file name).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Export a playlist as M3U8 (to standard output without a file).
+    Export { id: i64, file: Option<PathBuf> },
 }
 
 /// Minimal HTTP/1.1 request over the Unix socket.
 fn request(socket: &PathBuf, method: &str, path: &str) -> anyhow::Result<Value> {
+    request_with(socket, method, path, &[])
+}
+
+fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyhow::Result<Value> {
     let mut s = UnixStream::connect(socket).with_context(|| {
         format!("cannot connect to {} (is prmpd running? are you root or the prmp user?)", socket.display())
     })?;
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
-    write!(s, "{method} {path} HTTP/1.1\r\nHost: prmpd\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: prmpd\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    s.write_all(body)?;
     let mut resp = Vec::new();
     s.read_to_end(&mut resp)?;
     let text = String::from_utf8_lossy(&resp);
@@ -52,6 +73,18 @@ fn request(socket: &PathBuf, method: &str, path: &str) -> anyhow::Result<Value> 
         bail!("{status}: {}", body.trim());
     }
     Ok(serde_json::from_str(&body).unwrap_or(Value::String(body)))
+}
+
+fn percent_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 fn dechunk(mut s: &str) -> String {
@@ -128,6 +161,42 @@ fn main() -> anyhow::Result<()> {
         Cmd::Rescan => {
             request(&args.socket, "POST", "/admin/rescan")?;
             println!("Rescan started.");
+        }
+        Cmd::Playlists => {
+            let p = request(&args.socket, "GET", "/admin/api/playlists")?;
+            let list = p["playlists"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("No playlists.");
+            }
+            for pl in list {
+                println!("{:>4}  {:>5} tracks  {}", pl["id"], pl["length"], pl["name"].as_str().unwrap_or("?"));
+            }
+        }
+        Cmd::Import { file, name } => {
+            let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+            let name = name.or_else(|| {
+                let text = String::from_utf8_lossy(&data);
+                let named = text.lines().any(|l| l.trim().starts_with("#PLAYLIST:"));
+                (!named).then(|| file.file_stem().map(|s| s.to_string_lossy().into_owned())).flatten()
+            });
+            let query = name.map(|n| format!("?name={}", percent_encode(&n))).unwrap_or_default();
+            let r = request_with(&args.socket, "POST", &format!("/admin/api/playlists/import{query}"), &data)?;
+            let pl = &r["playlist"];
+            println!(
+                "Imported \"{}\" (playlist {}): {} entries, {} not found in the library.",
+                pl["name"].as_str().unwrap_or("?"),
+                pl["id"],
+                pl["length"],
+                r["missing"]
+            );
+        }
+        Cmd::Export { id, file } => {
+            let r = request(&args.socket, "GET", &format!("/admin/api/playlists/{id}/m3u8"))?;
+            let text = r.as_str().context("unexpected response")?;
+            match file {
+                Some(f) => std::fs::write(&f, text).with_context(|| format!("cannot write {}", f.display()))?,
+                None => print!("{text}"),
+            }
         }
         Cmd::Pair => {
             let before =
