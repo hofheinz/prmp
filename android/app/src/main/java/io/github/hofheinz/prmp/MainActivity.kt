@@ -97,21 +97,24 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun App() {
         val server by repo.server.collectAsStateWithLifecycle()
-        var pairing by rememberSaveable { mutableStateOf(false) }
+        // Pairing screen open "on top of" the pairing identified by this key
+        // (a hash of the token, "" if none). A successful pairing changes the
+        // token and so closes the screen; rotation keeps it open.
+        val key = server?.token?.hashCode()?.toString() ?: ""
+        var pairingOver by rememberSaveable { mutableStateOf<String?>(null) }
+        val pairing = pairingOver != null && pairingOver == key
         val pending = link
-        LaunchedEffect(pending) { if (pending != null) pairing = true }
-        // A successful pairing replaces the server: leave the pairing screen.
-        LaunchedEffect(server?.token) { if (server != null) pairing = false }
+        LaunchedEffect(pending) { if (pending != null) pairingOver = key }
 
         if (server == null || pairing) {
             PairingScreen(
                 link = pending,
                 onLinkConsumed = { link = null },
-                onCancel = if (server != null) ({ pairing = false }) else null,
+                onCancel = if (server != null) ({ pairingOver = null }) else null,
             )
         } else {
             NotificationPermission()
-            MainScaffold(onPairAgain = { pairing = true })
+            MainScaffold(onPairAgain = { pairingOver = key })
         }
     }
 
