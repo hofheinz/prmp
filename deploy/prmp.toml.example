@@ -21,8 +21,10 @@ admin_socket = "/run/prmp/admin.sock"
 device = "hdmi:CARD=vc4hdmi0,DEV=0"
 # "stereo" (front L/R only) or "5.1" (stereo upmixed to 5.1 LPCM).
 layout = "stereo"
-# Upmix preset for "5.1": "natural", "wide" (more surround) or "vocal" (more centre).
-# The app can change the layout and preset at run time.
+# Upmix preset for "5.1": "natural", "direct" (no upmix, for comparing),
+# "small_room", "wide", "hall", "cathedral", "vocal", "all_channel" or "night".
+# The app can change the layout and preset at run time, fine-tune every
+# setting ("custom"), and play a speaker test.
 upmix = "natural"
 
 [cec]

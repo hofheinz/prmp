@@ -43,8 +43,8 @@ the one `prmpctl` prints.)
   orders its buttons and shows more details (track number, queue position,
   next track).
 - **Sound** (*Settings → Sound*, stored on the player): 5.1 surround
-  (stereo upmixed for the soundbar) with the presets Natural, Wide and Vocal,
-  which can be switched while music plays; loudness normalisation; and what
+  (stereo upmixed for the soundbar, see *Surround sound* below), which can
+  be changed while music plays; loudness normalisation; and what
   happens when the TV switches off during playback (pause, stop, or wake it
   again after its automatic standby).
 - **MusicBrainz**: *Settings → Behaviour → MusicBrainz in the app* (off by
@@ -70,6 +70,15 @@ the one `prmpctl` prints.)
   shows a track's current score. The listening history stays on this
   device (never sent to the player); *History* can export it as JSON or
   CSV, switch recording off, or delete it.
+- **Surround sound**: *Settings → Sound → Surround sound* chooses an upmix
+  preset (natural, direct, small room, wide stage, concert hall, cathedral,
+  vocal, all speakers, night) and fine-tunes it with sliders for the centre,
+  front width, surrounds, a synthetic room and the subwoofer; changes are
+  heard while dragging and saved as "Custom". A speaker test plays noise on
+  each speaker in turn. Put the soundbar in its "Standard" sound mode for
+  the upmix to be heard as intended.
+- **Interface size**: *Settings → Behaviour → Interface size* (automatic:
+  larger on tablets).
 - **Tablets**: in landscape the queue stays visible beside the other
   screens (*Settings → Behaviour* can turn this off), and albums show the
   cover beside the track list.

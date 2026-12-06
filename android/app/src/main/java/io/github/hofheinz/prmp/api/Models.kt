@@ -131,12 +131,31 @@ data class PlayerStatus(
     val replaygain: String = "auto",
     val layout: String = "stereo",
     val upmix: String = "natural",
+    /** The upmix settings in effect (field → value). */
+    @SerialName("upmix_params") val upmixParams: Map<String, Float> = emptyMap(),
     @SerialName("tv_standby") val tvStandby: String = "pause",
     @SerialName("queue_version") val queueVersion: Long = 0,
     @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),
     val server: ServerInfo? = null,
     val library: LibraryScan? = null,
+)
+
+/** One adjustable upmix setting (`GET /player/upmix`). */
+@Serializable
+data class UpmixField(val name: String, val min: Float, val max: Float, val step: Float = 0f, val unit: String = "")
+
+@Serializable
+data class UpmixPreset(val name: String, val params: Map<String, Float> = emptyMap())
+
+/** Upmix presets, fields and the current settings. */
+@Serializable
+data class UpmixInfo(
+    val presets: List<UpmixPreset> = emptyList(),
+    val fields: List<UpmixField> = emptyList(),
+    val current: String = "natural",
+    val params: Map<String, Float> = emptyMap(),
+    val custom: Map<String, Float>? = null,
 )
 
 /** Lyrics as the player knows them (library file/tag, or the shared cache). */

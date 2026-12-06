@@ -137,3 +137,42 @@ fn stop_reports_position() {
     assert!((1300..=2000).contains(&ms), "position {ms}");
     assert!(engine.position().is_none());
 }
+
+#[test]
+fn speaker_test_bursts_one_channel_at_a_time() {
+    let factory = MemoryFactory::default();
+    let data = factory.sink.data.clone();
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let engine = Engine::new(
+        Arc::new(factory),
+        Arc::new(Queue(Mutex::new(Vec::new()))),
+        Arc::new(move |e| {
+            let _ = tx.lock().unwrap().send(e);
+        }),
+    );
+    engine.set_layout(prmp_audio::Layout::Surround51);
+    // Centre, then LFE; channel 9 does not exist and is skipped.
+    engine.speaker_test(vec![3, 9, 2]);
+    let t0 = std::time::Instant::now();
+    while engine.is_active() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "test did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(rx.try_recv().is_err(), "no queue events from a speaker test");
+    let d = data.lock().unwrap();
+    let per = prmp_audio::engine::TEST_BURST + prmp_audio::engine::TEST_GAP;
+    assert_eq!(d.len(), 2 * per * 6);
+    let rms = |from: usize, to: usize, ch: usize| -> f32 {
+        ((from..to).map(|f| d[f * 6 + ch].powi(2)).sum::<f32>() / (to - from) as f32).sqrt()
+    };
+    let burst = prmp_audio::engine::TEST_BURST;
+    for ch in [0, 1, 2, 4, 5] {
+        assert_eq!(rms(0, burst, ch), 0.0, "only the centre in the first burst (channel {ch})");
+    }
+    let c = rms(0, burst, 3);
+    assert!((0.05..0.2).contains(&c), "about −20 dBFS: {c}");
+    assert_eq!(rms(burst, per, 3), 0.0, "then a gap");
+    assert!(rms(per, per + burst, 2) > 0.01, "LFE burst");
+    assert_eq!(rms(per, per + burst, 3), 0.0);
+}

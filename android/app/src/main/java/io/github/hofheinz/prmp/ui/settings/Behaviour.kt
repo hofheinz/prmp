@@ -61,6 +61,7 @@ import io.github.hofheinz.prmp.data.NowLayout
 import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.data.SwipeAction
 import io.github.hofheinz.prmp.data.TapAction
+import io.github.hofheinz.prmp.data.UiScale
 import io.github.hofheinz.prmp.ui.components.label
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.reorderable
@@ -153,6 +154,11 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         modifier = Modifier.clickable(onClick = onEditNowPlaying),
     )
     ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_ui_scale)) },
+        supportingContent = { Text(uiScaleLabel(p.uiScale)) },
+        modifier = Modifier.clickable { dialog = "scale" },
+    )
+    ListItem(
         headlineContent = { Text(stringResource(R.string.settings_side_queue)) },
         supportingContent = { Text(stringResource(R.string.settings_side_queue_text)) },
         trailingContent = { Switch(checked = p.sideQueue, onCheckedChange = { v -> settings.update { it.copy(sideQueue = v) } }) },
@@ -197,9 +203,22 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         "right" -> Choice(R.string.settings_swipe_right, SwipeAction.entries, p.swipeStartToEnd, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeStartToEnd = v) }
         }
+        "scale" -> Choice(R.string.settings_ui_scale, UiScale.entries, p.uiScale, { uiScaleLabel(it) }, { dialog = null }) { v ->
+            settings.update { it.copy(uiScale = v) }
+        }
         "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeEndToStart = v) }
         }
+    }
+}
+
+@Composable
+private fun uiScaleLabel(s: UiScale): String {
+    val auto = UiScale.auto(androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp)
+    val pct = { f: Float -> "${(f * 100).toInt()} %" }
+    return when (s) {
+        UiScale.AUTO -> stringResource(R.string.ui_scale_auto, pct(auto))
+        else -> pct(s.factor!!)
     }
 }
 

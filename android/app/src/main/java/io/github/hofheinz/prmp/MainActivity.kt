@@ -34,6 +34,7 @@ import io.github.hofheinz.prmp.ui.MainScaffold
 import io.github.hofheinz.prmp.ui.components.CrashReport
 import io.github.hofheinz.prmp.ui.pairing.PairingScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
+import io.github.hofheinz.prmp.ui.theme.ScaledUi
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -48,8 +49,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) link = intent?.data?.let(PairingInfo::parse)
         setContent {
+            val prefs by app.settings.state.collectAsStateWithLifecycle()
             PrmpTheme {
-                Surface(color = MaterialTheme.colorScheme.background) { App() }
+                ScaledUi(prefs.uiScale) {
+                    Surface(color = MaterialTheme.colorScheme.background) { App() }
+                }
             }
         }
         // While visible and paired, keep the media session service connected

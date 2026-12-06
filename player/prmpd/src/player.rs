@@ -61,12 +61,28 @@ pub struct PState {
     /// Upmix preset used with the 5.1 layout.
     #[serde(default)]
     pub upmix: String,
+    /// The user's own upmix settings ("custom"), field name → value.
+    #[serde(default)]
+    pub upmix_custom: std::collections::BTreeMap<String, f32>,
     /// Reaction to the TV going to standby during playback.
     #[serde(default)]
     pub tv_standby: Option<OnTvStandby>,
 }
 
 impl PState {
+    /// The upmix settings in effect: a preset, or the custom values.
+    pub fn upmix_params(&self) -> UpmixParams {
+        if self.upmix == "custom" {
+            let mut p = UpmixParams::default();
+            for (k, v) in &self.upmix_custom {
+                p.set(k, *v);
+            }
+            p
+        } else {
+            UpmixParams::preset(&self.upmix).unwrap_or_default()
+        }
+    }
+
     fn order(&self) -> Vec<u64> {
         if self.shuffle { self.shuffled.clone() } else { self.items.iter().map(|i| i.id).collect() }
     }
@@ -249,6 +265,30 @@ fn standby_reaction(mode: OnTvStandby, tv: TvWatch, now: Instant, min_on: Durati
     }
 }
 
+/// Player options to change; `None` keeps the current value.
+#[derive(Debug, Default)]
+pub struct Options {
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+    pub replaygain: Option<String>,
+    pub layout: Option<String>,
+    pub upmix: Option<String>,
+    /// Individual upmix values (field → value); makes the upmix "custom".
+    pub upmix_params: Option<std::collections::BTreeMap<String, f32>>,
+    pub tv_standby: Option<OnTvStandby>,
+}
+
+/// Upmix settings as a JSON object (field name → value).
+pub fn upmix_json(p: &UpmixParams) -> Value {
+    Value::Object(
+        UpmixParams::FIELDS.iter().map(|f| (f.name.to_string(), json!(p.get(f.name).unwrap_or(0.0)))).collect(),
+    )
+}
+
+fn upmix_map(p: &UpmixParams) -> std::collections::BTreeMap<String, f32> {
+    UpmixParams::FIELDS.iter().map(|f| (f.name.to_string(), p.get(f.name).unwrap_or(0.0))).collect()
+}
+
 fn layout_of(s: &str) -> Layout {
     if s == "5.1" { Layout::Surround51 } else { Layout::Stereo }
 }
@@ -279,11 +319,11 @@ impl Player {
         if st.layout.is_empty() {
             st.layout = cfg.output.layout.clone();
         }
-        if UpmixParams::preset(&st.upmix).is_none() {
+        if UpmixParams::preset(&st.upmix).is_none() && st.upmix != "custom" {
             st.upmix = cfg.output.upmix.clone();
         }
         let layout = layout_of(&st.layout);
-        let upmix = UpmixParams::preset(&st.upmix).unwrap_or_default();
+        let upmix = st.upmix_params();
         let state = Arc::new(Mutex::new(st));
         let provider = Arc::new(QueueProvider {
             state: state.clone(),
@@ -366,6 +406,7 @@ impl Player {
             "replaygain": st.replaygain,
             "layout": st.layout,
             "upmix": st.upmix,
+            "upmix_params": upmix_json(&st.upmix_params()),
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "queue_version": st.version,
             "queue_length": st.items.len(),
@@ -446,6 +487,47 @@ impl Player {
         self.start(target, start_ms)?;
         self.save();
         self.emit_status();
+        Ok(())
+    }
+
+    /// Pink noise on one speaker (`fl`, `fr`, `c`, `lfe`, `sl`, `sr`) or on
+    /// each in turn (`all`), in the current layout. Pauses playback first.
+    /// Current upmix name, the settings in effect, and the stored custom values.
+    pub fn upmix_state(&self) -> (String, UpmixParams, Option<Value>) {
+        let st = self.state.lock().unwrap();
+        let custom = (!st.upmix_custom.is_empty()).then(|| json!(st.upmix_custom));
+        (st.upmix.clone(), st.upmix_params(), custom)
+    }
+
+    pub async fn speaker_test(&self, channel: &str, force: bool) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        let surround = layout_of(&self.state.lock().unwrap().layout) == Layout::Surround51;
+        // HDMI (CEA-861) order: FL FR LFE FC RL RR.
+        let seq = match (channel, surround) {
+            ("all", true) => vec![0, 3, 1, 5, 4, 2],
+            ("all", false) => vec![0, 1],
+            ("fl", _) => vec![0],
+            ("fr", _) => vec![1],
+            ("lfe", true) => vec![2],
+            ("c", true) => vec![3],
+            ("sl", true) => vec![4],
+            ("sr", true) => vec![5],
+            _ => {
+                return Err(PlayerError::BadRequest(
+                    "channel must be all, fl, fr, or (with 5.1) c, lfe, sl, sr".into(),
+                ));
+            }
+        };
+        if self.state.lock().unwrap().status == Status::Playing {
+            self.halt(Status::Paused);
+            self.save();
+            self.emit_status();
+        }
+        let power = self.power.clone();
+        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
+            .await
+            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        blocking(|| self.engine.speaker_test(seq));
         Ok(())
     }
 
@@ -540,15 +622,8 @@ impl Player {
         Ok(())
     }
 
-    pub async fn set_options(
-        &self,
-        shuffle: Option<bool>,
-        repeat: Option<Repeat>,
-        replaygain: Option<String>,
-        layout: Option<String>,
-        upmix: Option<String>,
-        tv_standby: Option<OnTvStandby>,
-    ) -> Result<(), PlayerError> {
+    pub async fn set_options(&self, o: Options) -> Result<(), PlayerError> {
+        let Options { shuffle, repeat, replaygain, layout, upmix, upmix_params, tv_standby } = o;
         let _op = self.op.lock().await;
         if let Some(r) = &replaygain {
             if !matches!(r.as_str(), "auto" | "album" | "track" | "off") {
@@ -560,12 +635,19 @@ impl Player {
                 return Err(PlayerError::BadRequest("layout must be stereo or 5.1".into()));
             }
         }
-        let upmix_params = match &upmix {
-            Some(u) => Some(UpmixParams::preset(u).ok_or_else(|| {
-                PlayerError::BadRequest(format!("upmix must be one of {}", UpmixParams::PRESETS.join(", ")))
-            })?),
-            None => None,
-        };
+        if let Some(u) = &upmix {
+            if u != "custom" && UpmixParams::preset(u).is_none() {
+                return Err(PlayerError::BadRequest(format!(
+                    "upmix must be custom or one of {}",
+                    UpmixParams::PRESETS.join(", ")
+                )));
+            }
+        }
+        if let Some(m) = &upmix_params {
+            if let Some(k) = m.keys().find(|k| UpmixParams::default().get(k).is_none()) {
+                return Err(PlayerError::BadRequest(format!("unknown upmix setting {k}")));
+            }
+        }
         let restart = {
             let mut st = self.state.lock().unwrap();
             if let Some(s) = shuffle {
@@ -590,7 +672,19 @@ impl Player {
                 st.layout = l;
             }
             if let Some(u) = upmix {
+                if u == "custom" && st.upmix_custom.is_empty() {
+                    st.upmix_custom = upmix_map(&st.upmix_params());
+                }
                 st.upmix = u;
+            }
+            // Individual values: start from what is in effect, become "custom".
+            if let Some(m) = upmix_params {
+                let mut p = st.upmix_params();
+                for (k, v) in m {
+                    p.set(&k, v);
+                }
+                st.upmix_custom = upmix_map(&p);
+                st.upmix = "custom".into();
             }
             if tv_standby.is_some() {
                 st.tv_standby = tv_standby;
@@ -600,9 +694,8 @@ impl Player {
         let layout = layout_of(&self.state.lock().unwrap().layout);
         self.engine.set_layout(layout);
         // Applied live by the running chain; no restart needed.
-        if let Some(p) = upmix_params {
-            self.engine.set_upmix(p);
-        }
+        let upmix = self.state.lock().unwrap().upmix_params();
+        self.engine.set_upmix(upmix);
         if restart {
             if let Some((item, ms)) = blocking(|| self.engine.stop()) {
                 self.start(item, ms)?;

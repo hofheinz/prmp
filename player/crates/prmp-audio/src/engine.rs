@@ -148,6 +148,47 @@ impl Engine {
         *guard = Some(Session { stop, pos, threads: vec![dec, out], finished });
     }
 
+    /// Speaker test: pink-noise bursts (1.5 s, −20 dBFS; low-passed for the
+    /// LFE) on each channel of `channels` in turn, in the current layout.
+    /// Replaces any session; ends by itself. No track events are sent.
+    pub fn speaker_test(&self, channels: Vec<usize>) {
+        let mut guard = self.session.lock().unwrap();
+        if let Some(s) = guard.take() {
+            s.shutdown();
+        }
+        let layout = *self.layout.lock().unwrap();
+        let n = layout.channels();
+        let stop = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
+        let pos = Arc::new(Mutex::new(Pos::default()));
+        let (tx, rx) = sync_channel::<Msg>(CHANNEL_DEPTH);
+        let source = {
+            let stop = stop.clone();
+            std::thread::Builder::new()
+                .name("prmp-testtone".into())
+                .spawn(move || test_signal_thread(channels, n, layout, tx, stop))
+                .expect("spawn test thread")
+        };
+        // Only output errors matter here; a finished test is no queue event.
+        let events = self.events.clone();
+        let events: EventFn = Arc::new(move |e| {
+            if let Event::OutputError(_) = e {
+                events(e)
+            }
+        });
+        let out = {
+            let stop = stop.clone();
+            let pos = pos.clone();
+            let factory = self.factory.clone();
+            let finished = finished.clone();
+            std::thread::Builder::new()
+                .name("prmp-output".into())
+                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished))
+                .expect("spawn output thread")
+        };
+        *guard = Some(Session { stop, pos, threads: vec![source, out], finished });
+    }
+
     /// Stop playback; returns the item and position that was playing.
     pub fn stop(&self) -> Option<(u64, u64)> {
         let s = self.session.lock().unwrap().take()?;
@@ -250,6 +291,67 @@ fn decode_thread(
             }
         }
     }
+}
+
+/// Pink noise (Paul Kellet's economy filter over white noise).
+struct Pink {
+    seed: u64,
+    b: [f32; 3],
+}
+
+impl Pink {
+    fn next(&mut self) -> f32 {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let white = ((self.seed >> 40) as f32 / (1u64 << 23) as f32) - 1.0;
+        self.b[0] = 0.99765 * self.b[0] + white * 0.0990460;
+        self.b[1] = 0.96300 * self.b[1] + white * 0.2965164;
+        self.b[2] = 0.57000 * self.b[2] + white * 1.0526913;
+        (self.b[0] + self.b[1] + self.b[2] + white * 0.1848) * 0.25
+    }
+}
+
+/// Burst and gap lengths of the speaker test, in frames.
+pub const TEST_BURST: usize = 48_000 * 3 / 2;
+pub const TEST_GAP: usize = 48_000 * 3 / 10;
+
+fn test_signal_thread(channels: Vec<usize>, n: usize, layout: Layout, tx: SyncSender<Msg>, stop: Arc<AtomicBool>) {
+    let mut pink = Pink { seed: 0x5eed, b: [0.0; 3] };
+    let level = 0.1 * 2.0; // ≈ −20 dBFS RMS for this pink noise
+    let lfe = if layout == Layout::Surround51 { Some(2) } else { None };
+    // Two one-pole low-passes at ~120 Hz for the LFE.
+    let k = 1.0 - (-2.0 * std::f32::consts::PI * 120.0 / 48_000.0).exp();
+    let (mut lp1, mut lp2) = (0f32, 0f32);
+    for &ch in channels.iter().filter(|&&c| c < n) {
+        let total = TEST_BURST + TEST_GAP;
+        let mut done = 0;
+        while done < total {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let frames = CHUNK_FRAMES.min(total - done);
+            let mut buf = vec![0f32; frames * n];
+            for f in 0..frames {
+                let i = done + f;
+                if i >= TEST_BURST {
+                    continue;
+                }
+                // 10 ms fades against clicks.
+                let fade = (i.min(TEST_BURST - i) as f32 / 480.0).min(1.0);
+                let mut x = pink.next() * level * fade;
+                if Some(ch) == lfe {
+                    lp1 += k * (x * 2.0 - lp1);
+                    lp2 += k * (lp1 - lp2);
+                    x = lp2;
+                }
+                buf[f * n + ch] = x;
+            }
+            done += frames;
+            if tx.send(Msg::Audio(buf)).is_err() {
+                return;
+            }
+        }
+    }
+    let _ = tx.send(Msg::End);
 }
 
 struct Marker {

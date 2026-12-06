@@ -164,6 +164,8 @@ pub fn router(app: AppState) -> Router {
         .route("/player/previous", post(previous))
         .route("/player/seek", post(seek))
         .route("/player/options", put(options))
+        .route("/player/upmix", get(upmix_info))
+        .route("/player/speaker-test", post(speaker_test))
         .route("/volume/{cmd}", post(volume))
         .route("/queue", get(queue).post(queue_add).delete(queue_clear))
         .route("/queue/move", post(queue_move))
@@ -252,7 +254,7 @@ async fn device_delete(
 
 fn server_info() -> Value {
     json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog",
+           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog", "upmix_custom", "speaker_test",
                             "playlists", "favorites"]})
 }
 
@@ -370,12 +372,59 @@ struct OptionsReq {
     replaygain: Option<String>,
     layout: Option<String>,
     upmix: Option<String>,
+    /// Individual upmix values (field → value); makes the upmix "custom".
+    upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     tv_standby: Option<crate::config::OnTvStandby>,
 }
 
 async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: OptionsReq = body(&b)?;
-    app.player.set_options(r.shuffle, r.repeat, r.replaygain, r.layout, r.upmix, r.tv_standby).await?;
+    app.player
+        .set_options(crate::player::Options {
+            shuffle: r.shuffle,
+            repeat: r.repeat,
+            replaygain: r.replaygain,
+            layout: r.layout,
+            upmix: r.upmix,
+            upmix_params: r.upmix_params,
+            tv_standby: r.tv_standby,
+        })
+        .await?;
+    Ok(Json(app.player.status()))
+}
+
+/// The upmix presets and adjustable fields, for building a settings screen.
+async fn upmix_info(State(app): State<AppState>) -> ApiResult {
+    use prmp_audio::UpmixParams;
+    let st = app.player.upmix_state();
+    let presets: Vec<Value> = UpmixParams::PRESETS
+        .iter()
+        .map(|n| json!({"name": n, "params": crate::player::upmix_json(&UpmixParams::preset(n).unwrap())}))
+        .collect();
+    let fields: Vec<Value> = UpmixParams::FIELDS
+        .iter()
+        .map(|f| json!({"name": f.name, "min": f.min, "max": f.max, "step": f.step, "unit": f.unit}))
+        .collect();
+    Ok(Json(json!({
+        "presets": presets,
+        "fields": fields,
+        "current": st.0,
+        "params": crate::player::upmix_json(&st.1),
+        "custom": st.2,
+    })))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct SpeakerTestReq {
+    channel: String,
+    #[serde(default)]
+    force: bool,
+}
+
+async fn speaker_test(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: SpeakerTestReq = body(&b)?;
+    app.player.speaker_test(&r.channel, r.force).await?;
     Ok(Json(app.player.status()))
 }
 

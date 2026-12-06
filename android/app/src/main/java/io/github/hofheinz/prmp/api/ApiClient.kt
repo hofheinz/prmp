@@ -110,8 +110,10 @@ class ApiClient(val server: ServerConfig) {
         layout: String? = null,
         upmix: String? = null,
         tvStandby: String? = null,
+        upmixParams: Map<String, Float>? = null,
     ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
+            upmixParams?.let { m -> put("upmix_params", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
             shuffle?.let { put("shuffle", it) }
             repeat?.let { put("repeat", it.name.lowercase()) }
             replaygain?.let { put("replaygain", it) }
@@ -119,6 +121,12 @@ class ApiClient(val server: ServerConfig) {
             upmix?.let { put("upmix", it) }
             tvStandby?.let { put("tv_standby", it) }
         })
+
+    suspend fun upmixInfo(): UpmixInfo = get("player/upmix")
+
+    /** Pink noise on one speaker (fl, fr, c, lfe, sl, sr) or each in turn (all). */
+    suspend fun speakerTest(channel: String, force: Boolean = false): PlayerStatus =
+        send("POST", "player/speaker-test", buildJsonObject { put("channel", channel); put("force", force) })
 
     suspend fun volume(cmd: String) {
         call("POST", url("volume/$cmd"))

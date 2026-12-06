@@ -85,7 +85,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit) {
+fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit, onSurround: () -> Unit) {
     val vm: SettingsViewModel = viewModel()
     val server by vm.repo.server.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
@@ -132,7 +132,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
             )
 
             Section(stringResource(R.string.settings_sound))
-            SoundSettings()
+            SoundSettings(onSurround)
 
             val smart = ctx.app.smartShuffle
             val smartState by smart.state.collectAsStateWithLifecycle()

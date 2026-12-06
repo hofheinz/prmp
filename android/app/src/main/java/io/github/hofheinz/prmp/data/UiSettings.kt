@@ -63,6 +63,20 @@ data class NowLayout(val buttons: List<NowButton>, val details: Boolean) {
     }
 }
 
+/** Size of the whole interface; [AUTO] grows it on tablets. */
+enum class UiScale(val factor: Float?) {
+    AUTO(null), SMALLER(0.9f), NORMAL(1.0f), LARGER(1.15f), LARGEST(1.3f);
+
+    companion object {
+        /** The automatic factor for a screen whose shorter side is [smallestWidthDp]. */
+        fun auto(smallestWidthDp: Int): Float = when {
+            smallestWidthDp >= 840 -> 1.25f
+            smallestWidthDp >= 600 -> 1.15f
+            else -> 1.0f
+        }
+    }
+}
+
 data class UiPrefs(
     val tap: TapAction = TapAction.PLAY_FROM_HERE,
     /** Long press on a track or album in the library, search, favourites. */
@@ -87,6 +101,7 @@ data class UiPrefs(
     val smartCount: Int = 25,
     /** Smart shuffle: add more tracks when the queue runs low. */
     val smartTopUp: Boolean = false,
+    val uiScale: UiScale = UiScale.AUTO,
 )
 
 /** App settings stored on this device (not on the player). */
@@ -116,6 +131,7 @@ class UiSettings(context: Context) {
             smartAdventure = prefs.getFloat("smart_adventure", d.smartAdventure),
             smartCount = prefs.getInt("smart_count", d.smartCount),
             smartTopUp = prefs.getBoolean("smart_top_up", d.smartTopUp),
+            uiScale = enumOf("ui_scale", d.uiScale),
         )
     }
 
@@ -137,6 +153,7 @@ class UiSettings(context: Context) {
             putFloat("smart_adventure", p.smartAdventure)
             putInt("smart_count", p.smartCount)
             putBoolean("smart_top_up", p.smartTopUp)
+            putString("ui_scale", p.uiScale.name)
         }
     }
 }

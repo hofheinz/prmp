@@ -73,6 +73,26 @@ class LiveServerTest {
         api.clearLyrics()
         assertTrue(detail.tracks.isNotEmpty())
 
+        // Upmix: presets and fields, custom values, speaker test.
+        val upmix = api.upmixInfo()
+        assertTrue(upmix.presets.map { it.name }.containsAll(listOf("natural", "direct", "hall", "cathedral")))
+        assertEquals(upmix.fields.map { it.name }.toSet(), upmix.params.keys)
+        val custom = api.setOptions(layout = "5.1", upmixParams = mapOf("room_db" to -12f, "surround_db" to 99f))
+        assertEquals("custom", custom.upmix)
+        assertEquals(-12f, custom.upmixParams["room_db"])
+        assertEquals("clamped to the range", 6f, custom.upmixParams["surround_db"])
+        assertEquals(-12f, api.upmixInfo().custom?.get("room_db"))
+        assertEquals("hall", api.setOptions(upmix = "hall").upmix)
+        assertEquals("custom values kept", "custom", api.setOptions(upmix = "custom").upmix)
+        val badField = runCatching { api.setOptions(upmixParams = mapOf("nonsense" to 1f)) }.exceptionOrNull()
+        assertTrue("unknown field refused: $badField", badField is io.github.hofheinz.prmp.api.ApiException)
+        api.speakerTest("c")
+        assertTrue(runCatching { api.speakerTest("rear-middle") }.isFailure)
+        api.setOptions(layout = "stereo", upmix = "natural")
+        assertTrue("no centre in stereo", runCatching { api.speakerTest("c") }.isFailure)
+        api.speakerTest("all")
+        api.stop()
+
         // Catalogue for smart shuffle: all tracks, cached by version.
         val catText = api.catalog()
         val cat = io.github.hofheinz.prmp.smart.Catalog.parse(catText)!!

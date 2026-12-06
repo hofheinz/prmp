@@ -167,6 +167,60 @@ planned.
 - Still to do on the hardware: a listening test of the presets on the
   Q800B.
 
+**Why the M4 upmix sounded subtle** (investigated after the first listening
+report). Three causes, the first two in our code:
+
+1. The surrounds got only the *uncorrelated* part of L/R, `√(1 − φ)`, at
+   −6 dB, and the fronts kept everything. Most studio mixes are highly
+   coherent (φ ≈ 0.8–0.95 in most bins), so the surrounds ended up some
+   15–20 dB below the fronts: correct "ambience", but hardly audible.
+2. The bin statistics were smoothed over only ≈ 50 ms. With so few frames
+   the coherence of truly uncorrelated sound reads high (≈ 0.4), so even
+   less was classified as ambience. Also, a bin present in only one channel
+   (hard-panned) has an undefined coherence that read as 0, i.e. as
+   ambience.
+3. The Q800B: in its "Surround" (and with the TV, Q-Symphony) mode it
+   spreads *stereo* over all its speakers by itself. Comparing "stereo
+   through the soundbar's upmix" with "our 5.1" therefore changes little.
+   In "Standard" mode the soundbar plays discrete 5.1 as it comes.
+
+**M8 – configurable upmix.** Changes: smoothing τ ≈ 150 ms; unbalanced bins
+count as direct sound; ambience can be *moved* to the back (`steer`) rather
+than only copied; and new controls (all live, ranges from
+`UpmixParams::FIELDS`):
+
+| Group | Fields |
+|---|---|
+| Centre | `centre` (amount), `width` (focus), `centre_db` |
+| Front | `front_width` (M/S width), `steer` (ambience out of the fronts) |
+| Surround | `surround_db`, `ambience` (×), `direct` (plain L/R, "all-channel stereo"), `surround_delay_ms` |
+| Room | `room_db` (off ≤ −60), `room_s` (RT60), `room_predelay_ms`, `room_damping`, `room_front` |
+| Subwoofer | `lfe_db`, `crossover_hz` |
+
+The room is an 8-line feedback delay network (Householder feedback, one-pole
+damping per line, line lengths 29–83 ms, output normalised so the level
+hardly depends on the decay time) fed with the front mix; two decorrelated
+outputs go to the surrounds and, scaled by `room_front`, to the fronts.
+Cost: about 120× real time for the heaviest preset on one x86 core, so a few
+per cent of one Pi 5 core.
+
+Presets: `natural`, `direct` (no upmix: front L/R only, for A/B
+comparisons), `small_room`, `wide`, `hall` (RT60 2 s), `cathedral` (4.5 s),
+`vocal`, `all_channel` (party), `night` (centre, little bass and surround).
+`PUT /player/options` takes `upmix` (a preset or `custom`) and/or
+`upmix_params` (individual values; the result is stored as `custom`);
+`GET /player/upmix` lists presets, fields and the stored custom values.
+
+**Speaker test**: `POST /player/speaker-test {"channel": "fl"|"fr"|"c"|
+"lfe"|"sl"|"sr"|"all"}` plays 1.5 s pink-noise bursts (−20 dBFS, the LFE
+low-passed at 120 Hz) through the normal output path, pausing playback
+first. It shows directly whether the soundbar plays each channel discretely.
+
+In the app: *Settings → Sound → Surround sound* has the presets, sliders for
+every field grouped as above (applied while dragging), "back to preset", a
+hint about the soundbar's sound mode, and the speaker test laid out like
+the room.
+
 ### 2.5 M0 test results (2026-12-06)
 
 Alpine Linux 3.25 (aarch64, kernel 6.18.55-rpi), Pi on HDMI-A-1
@@ -523,6 +577,19 @@ prmp/
 8. **M7 – smart shuffle** (prototype, §8.2; to be tuned together): play
    history on the device, explainable scoring, queue fill and top-up,
    preferences overview, export.
+9. **M8 – configurable upmix** (implemented, §2.4; listening test pending):
+   nine presets (natural, direct, small room, wide stage, concert hall,
+   cathedral, vocal, all speakers, night), sixteen parameters fine-tuned
+   live from the app and kept as "Custom", a synthetic room (FDN reverb)
+   for the surrounds, a speaker test. App: navigation fix (the rail always
+   switches screens), interface size scaled to the device.
+10. **M9 – more formats and outputs** (planned, §8.3): FLAC and other
+    codecs through Symphonia, CUE sheets for one-file-per-disc rips, a
+    generic ALSA output with HDMI/CEC/black screen as optional parts.
+11. **M10 – video** (planned, §8.3): mpv managed by prmpd, one queue and one
+    remote for music and video.
+12. **M11 – lighting** (experimental, §8.4): Hue Entertainment or
+    Zigbee2MQTT, colours from the music, beats with latency compensation.
 
 ### 8.1 Lyrics (M6)
 
@@ -631,8 +698,153 @@ Original proposal:
   the current preferences (top artists, genres and decades with their
   weights), and the settings that shape them.
 
+### 8.3 Other inputs and outputs (M9, M10)
+
+So far the player assumes Ogg Opus files, the HDMI output with CEC and the
+black screen. The code is already split along those lines (`prmp-ogg`
+decodes, `prmp-display` and `prmp-cec` are separate crates), so the plan is
+to widen each seam without changing the reference setup.
+
+**Audio formats (M9).**
+- *Decoding*: keep the current Opus path (libopus, exact pre-skip and
+  gapless handling) and add [Symphonia](https://github.com/pdeljanov/Symphonia)
+  (MPL-2.0, pure Rust) for FLAC, WAV/AIFF, ALAC/AAC in MP4 and MP3. The
+  engine already works in 48 kHz float; other rates are resampled once at
+  decode time (`rubato`, MIT), so the upmixer, R128 gain and the HDMI
+  output stay as they are. Bit-perfect stereo for 44.1 kHz material can be
+  an option later (the output would have to reopen at the file's rate,
+  which costs gapless transitions between rates).
+- *Tags*: Vorbis comments are shared by Opus and FLAC, so FLAC files with
+  MusicBrainz tags work with the existing tag mapping; ID3v2/MP4 atoms get
+  a mapping table to the same fields (MusicBrainz Picard writes the same
+  IDs into all of them). Covers: `METADATA_BLOCK_PICTURE` (FLAC, as in
+  Opus), `APIC`, `covr`, or `cover.jpg`/`folder.jpg` next to the files.
+- *One file per disc with a CUE sheet*: the scanner parses the `.cue`
+  (`FILE`, `TRACK`, `INDEX 01`, `TITLE`, `PERFORMER`, `REM` lines,
+  including `REM MUSICBRAINZ_*` where present) and creates one library
+  track per `TRACK` with a start and end offset into the image. In the
+  database a track gets `start_ms`/`end_ms` columns (null for ordinary
+  files); the decoder seeks to the start (FLAC seek tables make that
+  sample-exact) and stops at the end, and consecutive tracks of the same
+  image play gaplessly as one stream. Embedded cue sheets (`CUESHEET`
+  Vorbis comment) are read the same way. Favourites and playlists already
+  use the recording MBID or the path as key; for CUE tracks the path key
+  becomes `path#track`.
+- *Scanning*: the file extension selects the prober; unknown files are
+  skipped as now, so mixed libraries are fine.
+
+**Outputs (M9).** The output becomes a configuration choice in
+`prmp.toml`:
+
+| Output | Use | Parts |
+|--------|-----|-------|
+| `hdmi` (default) | TV/soundbar, as now | ALSA `hdmi:`, CEC power/volume (optional), black screen (optional), multichannel |
+| `alsa` | USB DAC, HAT DAC, analogue | any ALSA PCM name, stereo (or N channels), software or ALSA mixer volume |
+| `null` | tests | as now |
+
+CEC and the black screen become independent switches (`cec = true|false`,
+`display = "black"|"off"|"video"`); without CEC the app's volume buttons
+use a software volume (applied in the engine, after the upmix) or an ALSA
+mixer control. The API reports which features exist (`capabilities`
+already does this), and the app hides what is missing. Network outputs
+(Snapcast, AirPlay, UPnP renderers) are out of scope for now: they need
+the Pi to talk to other devices beyond the app, and add latency that
+CEC-style volume control cannot fix.
+
+**Video (M10).** Video stays with mpv, which already plays everything
+well on the Pi 5 (hardware HEVC decoding via V4L2, DRM output without a
+desktop). prmpd *manages* mpv rather than decoding video itself:
+- prmpd starts `mpv --idle --vo=gpu --gpu-context=drm --input-ipc-server=…`
+  on demand and controls it over its JSON IPC socket (load, pause, seek,
+  volume, audio/subtitle track, chapter; it observes `time-pos`,
+  `duration`, `pause`, `eof-reached`). mpv is GPL/LGPL but runs as a
+  separate program, so prmp's licence is unaffected.
+- *Sharing the outputs*: only one process can hold the DRM master and the
+  ALSA HDMI device at a time. When a video starts, prmpd stops its own
+  audio engine and releases the black screen; mpv takes both (its audio
+  goes to the same `hdmi:` device, passing through AC-3/DTS/E-AC-3 where
+  the soundbar takes them, `--audio-spdif=…`). When the video ends, prmpd
+  takes them back. CEC stays with prmpd throughout (power, volume, and
+  the TV's remote: play/pause/seek keys can be forwarded to mpv).
+- *Library*: a second, separate "videos" root, scanned for container files
+  (mkv, mp4, webm, …) with `ffprobe`-style metadata (duration, streams,
+  embedded titles) and optional NFO files or folder names for series and
+  seasons. Videos appear in their own app tab (folders, recently added,
+  resume where left off), not in the music library.
+- *Queue*: one queue holds both kinds of item; the status gains
+  `kind: "audio"|"video"`, audio/subtitle track lists for videos, and the
+  app shows a video "Now playing" screen (seek with preview of chapters,
+  track selection). Upmix and R128 apply only to music; for video the
+  soundbar decodes the surround stream itself.
+
+**Order.** FLAC and the generic output first (they are small and testable
+in CI with generated files), CUE next, video last, since it needs the
+hardware to test the hand-over between prmpd and mpv.
+
+### 8.4 Lighting from the music (M11, experimental)
+
+The goal: lights in the room follow the music — colours that fit the
+track (from the cover or the mood), brightness that follows loudness, and,
+if it works reliably, pulses on the beat. Everything stays in the local
+network; no cloud accounts.
+
+**Options**
+
+| | Philips Hue Bridge (v2 or Pro) + Entertainment API | Zigbee USB stick on the Pi + Zigbee2MQTT | IKEA Dirigera/Tradfri gateway |
+|---|---|---|---|
+| Latency | ~20–60 ms, steady (DTLS UDP stream to the bridge, which sends Zigbee groupcasts) | 100–300 ms per command, varies; groups help | 200 ms+ via its local API |
+| Update rate | 25–50 Hz streamed, up to ~10 bulbs per area at full rate | ~10 messages/s for the whole network before it gets unreliable | low |
+| Bulbs | Hue, and many other Zigbee bulbs paired to the bridge (not in entertainment areas unless Hue certified) | almost any Zigbee bulb (Hue, IKEA, …) | IKEA |
+| Pi stays offline | yes (bridge is local; set up once with the Hue app) | yes, no extra hub | yes |
+| Effort | moderate (DTLS-PSK client, area setup in the Hue app) | larger (MQTT broker, Zigbee2MQTT on Node.js, or a Rust Zigbee stack) | small, but too slow for rhythm |
+
+Rhythmic effects need low and *steady* latency; plain Zigbee commands
+are neither (each command is a mesh message, with retries). The Hue
+Entertainment API exists for exactly this (games, films, music sync) and
+is the recommendation for beat-synced light. A Zigbee stick is fine for
+slow scenes (colour per track, gentle loudness changes) and avoids extra
+hardware; that can be the second backend.
+
+**How it fits in prmpd**
+- *Analysis on the player*: the engine already sees every sample shortly
+  before it reaches the HDMI output. A light-analysis tap computes, per
+  10 ms frame, the loudness (short-term, from the R128 filter), the energy
+  in a few bands (bass/mid/high from the STFT the upmixer already runs) and
+  an onset/beat detector (spectral flux with adaptive threshold, tempo
+  tracking by autocorrelation so beats can be *predicted*).
+- *Latency compensation*: what makes it look rhythmic is that the light
+  changes when the sound is heard. The output path has a known delay
+  (ALSA buffer + the soundbar's processing, which can be measured once
+  with a phone microphone, or set by ear with an offset slider), and the
+  light path has its own (bridge + Zigbee). Because playback is from
+  files, prmpd can analyse *ahead* of what is heard: it schedules each
+  light event at `play time of the beat − light latency`, using the
+  predicted beat grid, so even 100–200 ms of light latency can be hidden.
+  Precomputing beats per track at scan time (stored like R128 values) is
+  an option if live analysis is too heavy.
+- *Colours*: a palette per track from the cover (k-means on the album art,
+  already loaded for the app), or per genre/mood; brightness follows
+  loudness; beats give short pulses or move a colour across the lights in
+  the order they stand around the room (left/right like the speakers).
+- *Settings in the app*: backend and pairing (press the bridge's button),
+  which lights/area, effect (scene per track, ambient, pulse, chase),
+  intensity, latency offset with a test pattern (click + flash) to
+  calibrate by eye, and "off while video plays".
+- *Safety*: a cap on flash rate and brightness change (photosensitivity),
+  off by default, lights restored to their previous state when stopped.
+
+**Plan**: first a prototype with a Hue bridge (if available) or a Zigbee
+stick: per-track colour scenes, then loudness, then beats with the
+calibrated offset; judge by eye whether the beats look right before
+building the full settings.
+
 ## 9. Open questions
 
 - Does the CEC re-wake work after the TV's 4-hour *auto*-standby (§2.2)? This
   will show up in normal use.
 - Optional: run the last B experiment (§2.5).
+- Upmix listening test on the Q800B (§2.4): which presets work in the
+  soundbar's "Standard" mode, and do they sound different from its own
+  "Surround" mode?
+- M9–M11 (§8.3, §8.4): which formats exist in the library besides Opus;
+  is a Hue bridge available, or should the lighting use a Zigbee stick?

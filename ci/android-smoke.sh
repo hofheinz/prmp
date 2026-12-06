@@ -29,7 +29,7 @@ tap() {
 import re, sys
 xml, label = open(sys.argv[1]).read(), sys.argv[2]
 for node in re.findall(r"<node [^>]*>", xml):
-    if f'text="{label}"' in node:
+    if f'text="{label}"' in node or f'content-desc="{label}"' in node:
         x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
         print((x1 + x2) // 2, (y1 + y2) // 2)
         break
@@ -108,4 +108,26 @@ adb logcat -d > "$out/logcat-smart.txt"
 if grep -q "FATAL EXCEPTION" "$out/logcat-smart.txt"; then
 	echo "App crashed in smart shuffle:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-smart.txt"; exit 1
 fi
-echo "Smoke test passed: app paired, shows the main screen, smart shuffle fills the queue."
+# Lyrics from "Now playing", then the rail must still switch screens, and
+# "Now playing" must come back without the lyrics on top (regression).
+tap "Now playing" && sleep 2
+tap Lyrics && sleep 3
+grep_screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-nav.xml" >/dev/null && grep -q "$1" "$out/ui-nav.xml"; }
+grep_screen 'content-desc="Back"' || { echo "Lyrics screen did not open"; exit 1; }
+tap Library && sleep 2
+grep_screen 'content-desc="Back"' && { echo "Library tab did not replace the lyrics"; exit 1; }
+tap "Now playing" && sleep 2
+grep_screen 'content-desc="Back"' && { echo "Now playing still shows the lyrics"; exit 1; }
+# Surround screen: presets and a speaker test (skipped if not on screen).
+if tap Settings && sleep 2 && tap "Surround sound"; then
+	sleep 2
+	tap "Concert hall" || echo "(no preset chips: stereo layout)"
+	tap "Front left" && sleep 2
+	adb exec-out screencap -p > "$out/surround.png"
+	adb shell input keyevent KEYCODE_BACK
+fi
+adb logcat -d > "$out/logcat-nav.txt"
+if grep -q "FATAL EXCEPTION" "$out/logcat-nav.txt"; then
+	echo "App crashed while navigating:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-nav.txt"; exit 1
+fi
+echo "Smoke test passed: app paired, shows the main screen, smart shuffle fills the queue, navigation works."

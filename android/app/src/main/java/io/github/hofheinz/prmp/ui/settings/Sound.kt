@@ -16,21 +16,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 
-private val PRESETS = listOf("natural", "wide", "vocal")
 private val REPLAYGAIN = listOf("auto", "album", "track", "off")
 private val TV_STANDBY = listOf("pause", "stop", "rewake")
-
-private fun presetLabel(p: String) = when (p) {
-    "wide" -> R.string.upmix_wide
-    "vocal" -> R.string.upmix_vocal
-    else -> R.string.upmix_natural
-}
-
-private fun presetText(p: String) = when (p) {
-    "wide" -> R.string.upmix_wide_text
-    "vocal" -> R.string.upmix_vocal_text
-    else -> R.string.upmix_natural_text
-}
 
 private fun replaygainLabel(r: String) = when (r) {
     "album" -> R.string.replaygain_album
@@ -47,7 +34,7 @@ private fun tvStandbyLabel(t: String) = when (t) {
 
 /** Player-side sound options, stored on the player (shared by all devices). */
 @Composable
-fun SoundSettings() {
+fun SoundSettings(onSurround: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
@@ -65,9 +52,9 @@ fun SoundSettings() {
     )
     if ("upmix" in caps) {
         ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_upmix)) },
+            headlineContent = { Text(stringResource(R.string.surround_title)) },
             supportingContent = { Text(stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix))) },
-            modifier = Modifier.clickable(enabled = surround) { dialog = "upmix" },
+            modifier = Modifier.clickable(onClick = onSurround),
         )
     }
     ListItem(
@@ -85,9 +72,6 @@ fun SoundSettings() {
 
     val close = { dialog = null }
     when (dialog) {
-        "upmix" -> Choice(R.string.settings_upmix, PRESETS, st.upmix, { stringResource(presetLabel(it)) }, close) { v ->
-            repo.command { setOptions(upmix = v) }
-        }
         "replaygain" -> Choice(R.string.settings_replaygain, REPLAYGAIN, st.replaygain, { stringResource(replaygainLabel(it)) }, close) { v ->
             repo.command { setOptions(replaygain = v) }
         }

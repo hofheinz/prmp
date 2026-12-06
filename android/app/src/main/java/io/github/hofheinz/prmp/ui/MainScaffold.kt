@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -67,6 +67,7 @@ import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.lyrics.LyricsScreen
 import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
+import io.github.hofheinz.prmp.ui.settings.SurroundScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
 import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
@@ -90,6 +91,7 @@ import kotlin.reflect.KClass
 @Serializable data class MusicBrainzRoute(val kind: String, val id: String)
 @Serializable data class LyricsRoute(val id: Long)
 @Serializable object SmartRoute
+@Serializable object SurroundRoute
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
@@ -103,9 +105,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val dest = entry?.destination
-    val selected = Top.entries.firstOrNull { t -> dest?.hierarchy?.any { it.hasRoute(t.cls) } == true }
-        ?: if (dest == null || dest.hasRoute(NowRoute::class)) Top.NOW else Top.LIBRARY
+    // A detail screen (album, lyrics, …) belongs to the tab it was opened
+    // from: the tab changes only on a top-level screen or a rail tap.
+    var tab by rememberSaveable { mutableStateOf(Top.NOW) }
+    LaunchedEffect(entry) {
+        Top.entries.firstOrNull { t -> entry?.destination?.hasRoute(t.cls) == true }?.let { tab = it }
+    }
+    val selected = tab
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
@@ -155,7 +161,10 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             Top.entries.forEach { t ->
                 item(
                     selected = t == selected,
-                    onClick = { nav.goTop(t.route) },
+                    onClick = {
+                        if (t == selected) nav.backToTop(t) else nav.goTop(t.route)
+                        tab = t
+                    },
                     icon = { Icon(t.icon, null) },
                     label = { Text(stringResource(t.label)) },
                 )
@@ -165,8 +174,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (selected != Top.NOW) {
-                    MiniPlayer(snap, position, onOpen = { nav.goTop(NowRoute) }, onToggle = repo::togglePlay, onNext = { repo.command { next() } })
+                if (entry?.destination?.hasRoute(NowRoute::class) != true) {
+                    MiniPlayer(snap, position, onOpen = {
+                        if (selected == Top.NOW) nav.backToTop(Top.NOW) else nav.goTop(NowRoute)
+                        tab = Top.NOW
+                    }, onToggle = repo::togglePlay, onNext = { repo.command { next() } })
                 }
             },
         ) { padding ->
@@ -185,7 +197,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 }
                 BoxWithConstraints(Modifier.weight(1f)) {
                 // Tablets in landscape: the queue stays visible beside the other screens.
-                val sideQueue = prefs.sideQueue && maxWidth >= 1000.dp && selected != Top.QUEUE
+                val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && selected != Top.QUEUE
                 Row(Modifier.fillMaxSize()) {
                 NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f).fillMaxHeight()) {
                     composable<NowRoute> {
@@ -200,13 +212,14 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }) }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }) }
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
                     composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
                     composable<MusicBrainzRoute> { MusicBrainzScreen(onBack = nav::popBackStack) }
                     composable<LyricsRoute> { LyricsScreen(onBack = nav::popBackStack) }
                     composable<SmartRoute> { SmartShuffleScreen(onBack = nav::popBackStack) }
+                    composable<SurroundRoute> { SurroundScreen(onBack = nav::popBackStack) }
                     composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
@@ -239,6 +252,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             dismissButton = { TextButton(onClick = { takeOver = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+/** The current tab again: back to its first screen (every tap changes the view). */
+private fun NavHostController.backToTop(t: Top) {
+    if (!popBackStack(t.route, inclusive = false)) goTop(t.route)
 }
 
 private fun NavHostController.goTop(route: Any) = navigate(route) {
