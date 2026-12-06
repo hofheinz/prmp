@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push supersedes a running build of the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 # The repository uses SHA-256 object IDs, which actions/checkout does not
 # support yet, so it is fetched by hand.
 env:
