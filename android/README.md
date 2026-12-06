@@ -99,6 +99,11 @@ and add these repository secrets:
 | `ANDROID_KEYSTORE_BASE64` | contents of `prmp-release.p12.b64` |
 | `ANDROID_KEYSTORE_PASSWORD` | the password you chose |
 | `ANDROID_KEY_ALIAS` | `prmp` |
+| `ANDROID_KEY_PASSWORD` | optional: only for a keystore made with `keytool` whose key has a different password |
+
+CI checks the key before building. If a secret is wrong, the job stops
+with a message that names it (the values are never printed). To check the
+file and password locally: `keytool -list -keystore prmp-release.p12`.
 
 Keep `prmp-release.p12` and its password somewhere safe (a password
 manager), then delete the `.pem` and `.b64` files. If the key is lost, the

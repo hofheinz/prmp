@@ -103,18 +103,19 @@ jobs:
           PRMP_VERSION_CODE: ${{ github.run_number }}
           PRMP_VERSION_NAME: 0.1.0-${{ github.run_number }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          PRMP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          PRMP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          PRMP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            export PRMP_KEYSTORE="$RUNNER_TEMP/release.keystore"
+            # Checks the key first, so a wrong secret gets a clear message.
+            OUT="$RUNNER_TEMP/release.keystore" sh ../ci/android-keystore.sh > "$RUNNER_TEMP/signing.env"
+            set -a; . "$RUNNER_TEMP/signing.env"; set +a
           else
             echo "::warning::No signing key configured (secret ANDROID_KEYSTORE_BASE64); the APK is signed with a throwaway debug key, so updates need an uninstall. See android/README.md."
           fi
           ./gradlew --no-daemon :app:assembleRelease
-          rm -f "$RUNNER_TEMP/release.keystore"
+          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/signing.env"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/prmp-android.apk"
       - uses: actions/upload-artifact@v4
         with:

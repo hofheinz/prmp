@@ -30,6 +30,7 @@ android {
                 storePassword = System.getenv("PRMP_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("PRMP_KEY_ALIAS")
                 keyPassword = System.getenv("PRMP_KEY_PASSWORD")
+                System.getenv("PRMP_KEYSTORE_TYPE")?.takeIf { it.isNotBlank() }?.let { storeType = it }
             }
         }
     }
