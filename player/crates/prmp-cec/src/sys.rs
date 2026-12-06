@@ -152,10 +152,11 @@ mod tests {
 
     #[test]
     fn ioctl_numbers_match_kernel() {
-        // Values from linux/cec.h on 64-bit Linux (_IOWR('a', 5, struct cec_msg) etc.).
-        assert_eq!(nix::request_code_readwrite!(b'a', 5, size_of::<CecMsg>()) as u64, 0xc038_6105);
-        assert_eq!(nix::request_code_readwrite!(b'a', 0, size_of::<CecCaps>()) as u64, 0xc04c_6100);
-        assert_eq!(nix::request_code_readwrite!(b'a', 4, size_of::<CecLogAddrs>()) as u64, 0xc05c_6104);
-        assert_eq!(nix::request_code_write!(b'a', 9, size_of::<u32>()) as u64, 0x4004_6109);
+        // Values from linux/cec.h (_IOWR('a', 5, struct cec_msg) etc.).
+        // The request type is c_ulong on glibc but c_int on musl: compare 32 bits.
+        assert_eq!(nix::request_code_readwrite!(b'a', 5, size_of::<CecMsg>()) as u32, 0xc038_6105);
+        assert_eq!(nix::request_code_readwrite!(b'a', 0, size_of::<CecCaps>()) as u32, 0xc04c_6100);
+        assert_eq!(nix::request_code_readwrite!(b'a', 4, size_of::<CecLogAddrs>()) as u32, 0xc05c_6104);
+        assert_eq!(nix::request_code_write!(b'a', 9, size_of::<u32>()) as u32, 0x4004_6109);
     }
 }
