@@ -17,7 +17,7 @@ admin_socket = "$w/run/admin.sock"
 dir = "$w/state"
 cache_dir = "$w/cache"
 TOML
-"$bin" --config "$w/prmp.toml" --null-output --no-cec --no-display > "$w/prmpd.log" 2>&1 &
+RUST_LOG=${RUST_LOG:-info,prmpd=debug} "$bin" --config "$w/prmp.toml" --null-output --no-cec --no-display > "$w/prmpd.log" 2>&1 &
 echo $! > "$w/prmpd.pid"
 for _ in $(seq 50); do
 	[ -S "$w/run/admin.sock" ] && grep -q "library scan" "$w/prmpd.log" && exit 0

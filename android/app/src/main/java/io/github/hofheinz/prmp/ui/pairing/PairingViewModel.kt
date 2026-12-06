@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp.ui.pairing
 import android.app.Application
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.R
@@ -28,6 +29,8 @@ data class PairingUiState(
     /** Manual entry: fingerprint the user has to confirm before pairing. */
     val confirmFingerprint: String? = null,
 )
+
+private const val TAG = "prmp"
 
 class PairingViewModel(application: Application) : AndroidViewModel(application) {
     private val ctx get() = getApplication<Application>()
@@ -68,6 +71,7 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                 pendingManual = info.copy(fingerprint = fp)
                 _state.update { it.copy(busy = false, confirmFingerprint = fp) }
             } catch (e: IOException) {
+                Log.w(TAG, "probe ${info.host}:${info.port} failed", e)
                 _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unreachable, info.host, info.port)) }
             }
         }
@@ -90,6 +94,7 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                 )
                 _state.update { it.copy(busy = false) }
             } catch (e: ApiException) {
+                Log.w(TAG, "pairing refused: ${e.status} ${e.code}")
                 val msg = when (e.code) {
                     "wrong_code" -> ctx.getString(R.string.pair_error_wrong_code)
                     "no_pairing" -> ctx.getString(R.string.pair_error_no_pairing)
@@ -99,6 +104,7 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                 }
                 _state.update { it.copy(busy = false, error = msg) }
             } catch (e: IOException) {
+                Log.w(TAG, "pairing with ${info.host}:${info.port} failed", e)
                 val msg = if (e is javax.net.ssl.SSLException || e.cause is java.security.cert.CertificateException) {
                     ctx.getString(R.string.pair_error_certificate)
                 } else {

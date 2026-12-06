@@ -27,6 +27,11 @@ sleep 8
 adb exec-out screencap -p > "$out/after-pairing.png"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
 adb logcat -d > "$out/logcat.txt"
+echo "--- texts on screen:"
+python3 -c 'import re,sys; print(" | ".join(re.findall(r"text=\"([^\"]+)\"", open(sys.argv[1]).read())))' "$out/ui.xml"
+echo "--- app log:"
+grep -E " (prmp|AndroidRuntime)" "$out/logcat.txt" | tail -40 || true
+echo "---"
 if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then
 	echo "App crashed:"; grep -A30 "FATAL EXCEPTION" "$out/logcat.txt"; exit 1
 fi
