@@ -42,7 +42,12 @@ PY
 # virtual camera and closes again without a crash.
 adb logcat -c
 adb shell am start -W -n $pkg/.MainActivity
-sleep 3
+# Wait for the pairing screen (a slow first start can take a while).
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	sleep 2
+	adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 &&
+		grep -q 'Scan QR code' "$out/ui.xml" && break
+done
 tap "Scan QR code"
 sleep 10
 adb exec-out screencap -p > "$out/scanner.png"
