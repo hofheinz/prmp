@@ -96,25 +96,23 @@ fn gapless_queue_and_events() {
     let tmp = tempfile::tempdir().unwrap();
     let a = encode(tmp.path(), "a", 30_000, 8000);
     let b = encode(tmp.path(), "b", 20_017, 8000);
-    let queue = Arc::new(Queue(Mutex::new(vec![
-        spec(1, &a),
-        spec(2, &tmp.path().join("missing.opus")),
-        spec(3, &b),
-    ])));
+    let queue = Arc::new(Queue(Mutex::new(vec![spec(1, &a), spec(2, &tmp.path().join("missing.opus")), spec(3, &b)])));
     let factory = MemoryFactory::default();
     let data = factory.sink.data.clone();
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
-    let engine = Engine::new(Arc::new(factory), queue.clone(), Arc::new(move |e| {
-        let _ = tx.lock().unwrap().send(e);
-    }));
+    let engine = Engine::new(
+        Arc::new(factory),
+        queue.clone(),
+        Arc::new(move |e| {
+            let _ = tx.lock().unwrap().send(e);
+        }),
+    );
     engine.play(spec(1, &a), 0);
     let evs = wait_finished(&rx);
     assert_eq!(data.lock().unwrap().len(), (30_000 + 20_017) * 2, "gapless: exact total length");
-    let started: Vec<u64> = evs
-        .iter()
-        .filter_map(|e| if let Event::TrackStarted { item, .. } = e { Some(*item) } else { None })
-        .collect();
+    let started: Vec<u64> =
+        evs.iter().filter_map(|e| if let Event::TrackStarted { item, .. } = e { Some(*item) } else { None }).collect();
     assert_eq!(started, vec![1, 3]);
     assert!(evs.iter().any(|e| matches!(e, Event::TrackError { item: 2, .. })));
     assert!(!engine.is_active());

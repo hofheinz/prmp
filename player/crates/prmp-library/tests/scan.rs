@@ -60,22 +60,27 @@ fn scan_and_query() {
     let a1 = root.join("Some_Artist-Some_Album");
     for (i, title) in ["Première", "Second Song"].iter().enumerate() {
         let n = (i + 1).to_string();
-        opus(&a1, &format!("{:02}.opus", i + 1), 1.5, &[
-            ("TITLE", title),
-            ("ARTIST", "Some Artist"),
-            ("ALBUMARTIST", "Some Artist"),
-            ("ALBUMARTISTSORT", "Artist, Some"),
-            ("ALBUM", "Some Album"),
-            ("TRACKNUMBER", &n),
-            ("TRACKTOTAL", "2"),
-            ("DATE", "2001-02-03"),
-            ("MUSICBRAINZ_ALBUMID", rel),
-            ("MUSICBRAINZ_RELEASEGROUPID", "AAAAAAAA-0000-0000-0000-000000000000"),
-            ("MUSICBRAINZ_TRACKID", &format!("rec-{n}")),
-            ("MUSICBRAINZ_RELEASETRACKID", &format!("reltrack-{n}")),
-            ("R128_TRACK_GAIN", "-1280"),
-            ("R128_ALBUM_GAIN", "-1024"),
-        ]);
+        opus(
+            &a1,
+            &format!("{:02}.opus", i + 1),
+            1.5,
+            &[
+                ("TITLE", title),
+                ("ARTIST", "Some Artist"),
+                ("ALBUMARTIST", "Some Artist"),
+                ("ALBUMARTISTSORT", "Artist, Some"),
+                ("ALBUM", "Some Album"),
+                ("TRACKNUMBER", &n),
+                ("TRACKTOTAL", "2"),
+                ("DATE", "2001-02-03"),
+                ("MUSICBRAINZ_ALBUMID", rel),
+                ("MUSICBRAINZ_RELEASEGROUPID", "AAAAAAAA-0000-0000-0000-000000000000"),
+                ("MUSICBRAINZ_TRACKID", &format!("rec-{n}")),
+                ("MUSICBRAINZ_RELEASETRACKID", &format!("reltrack-{n}")),
+                ("R128_TRACK_GAIN", "-1280"),
+                ("R128_ALBUM_GAIN", "-1024"),
+            ],
+        );
     }
     let img = image::RgbImage::from_pixel(64, 64, image::Rgb([1, 2, 3]));
     img.save(a1.join("cover.jpg")).unwrap();

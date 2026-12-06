@@ -25,19 +25,13 @@ pub struct CecMsg {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct CecCaps {
     pub driver: [u8; 32],
     pub name: [u8; 32],
     pub available_log_addrs: u32,
     pub capabilities: u32,
     pub version: u32,
-}
-
-impl Default for CecCaps {
-    fn default() -> Self {
-        CecCaps { driver: [0; 32], name: [0; 32], available_log_addrs: 0, capabilities: 0, version: 0 }
-    }
 }
 
 #[repr(C)]

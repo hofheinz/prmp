@@ -55,7 +55,11 @@ impl Inner {
         // SAFETY: valid fd and a properly sized, initialised struct.
         unsafe { sys::transmit(self.fd(), &mut msg) }?;
         if msg.tx_status & sys::CEC_TX_STATUS_OK == 0 {
-            return Err(if msg.tx_status & sys::CEC_TX_STATUS_NACK != 0 { Error::Nack } else { Error::Transmit(msg.tx_status) });
+            return Err(if msg.tx_status & sys::CEC_TX_STATUS_NACK != 0 {
+                Error::Nack
+            } else {
+                Error::Transmit(msg.tx_status)
+            });
         }
         if reply.is_some() {
             if msg.rx_status & sys::CEC_RX_STATUS_FEATURE_ABORT != 0 {

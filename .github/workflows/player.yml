@@ -1,0 +1,30 @@
+name: player
+
+on:
+  push:
+    paths: ["player/**", "deploy/**", ".github/workflows/player.yml"]
+  pull_request:
+    paths: ["player/**", "deploy/**", ".github/workflows/player.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: player
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace

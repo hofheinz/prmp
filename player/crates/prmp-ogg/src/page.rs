@@ -253,11 +253,21 @@ pub fn last_granule<R: Read + Seek>(r: &mut R, serial: u32, max_scan: u64) -> io
 }
 
 #[cfg(test)]
+pub(crate) use tests::build_page;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     /// Build a page with correct CRC (used by tests in this crate).
-    pub fn build_page(flags: u8, granule: i64, serial: u32, seq: u32, packets: &[&[u8]], last_continues: bool) -> Vec<u8> {
+    pub fn build_page(
+        flags: u8,
+        granule: i64,
+        serial: u32,
+        seq: u32,
+        packets: &[&[u8]],
+        last_continues: bool,
+    ) -> Vec<u8> {
         let mut lacing = Vec::new();
         let mut body = Vec::new();
         for (i, p) in packets.iter().enumerate() {
@@ -337,6 +347,3 @@ mod tests {
         assert_eq!(p.granule, 250);
     }
 }
-
-#[cfg(test)]
-pub(crate) use tests::build_page;

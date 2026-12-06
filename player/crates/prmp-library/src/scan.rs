@@ -11,7 +11,8 @@ use std::path::Path;
 use std::time::{Instant, UNIX_EPOCH};
 
 /// Cover file names, in order of preference (case-insensitive).
-const COVER_NAMES: &[&str] = &["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png"];
+const COVER_NAMES: &[&str] =
+    &["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png"];
 const MAX_DEPTH: usize = 32;
 const BATCH: usize = 500;
 
@@ -108,11 +109,13 @@ pub(crate) fn parse_tags(t: &Tags) -> Parsed {
         albumartist_sort: non_empty(t.get("ALBUMARTISTSORT")),
         track: (
             track_no,
-            track_total_inline.or_else(|| t.get("TRACKTOTAL").or(t.get("TOTALTRACKS")).and_then(|v| v.trim().parse().ok())),
+            track_total_inline
+                .or_else(|| t.get("TRACKTOTAL").or(t.get("TOTALTRACKS")).and_then(|v| v.trim().parse().ok())),
         ),
         disc: (
             disc_no,
-            disc_total_inline.or_else(|| t.get("DISCTOTAL").or(t.get("TOTALDISCS")).and_then(|v| v.trim().parse().ok())),
+            disc_total_inline
+                .or_else(|| t.get("DISCTOTAL").or(t.get("TOTALDISCS")).and_then(|v| v.trim().parse().ok())),
         ),
         date: non_empty(t.get("DATE")),
         original_date: non_empty(t.get("ORIGINALDATE").or(t.get("ORIGINALYEAR"))),
@@ -283,7 +286,8 @@ impl Scanner<'_> {
         )?;
         self.conn.execute("DELETE FROM track_tags WHERE track_id = ?1", [id])?;
         {
-            let mut stmt = self.conn.prepare_cached("INSERT INTO track_tags(track_id, key, value) VALUES(?1, ?2, ?3)")?;
+            let mut stmt =
+                self.conn.prepare_cached("INSERT INTO track_tags(track_id, key, value) VALUES(?1, ?2, ?3)")?;
             for (k, v) in &info.tags.entries {
                 if k == "METADATA_BLOCK_PICTURE" || v.len() > 4096 {
                     continue;
@@ -330,14 +334,17 @@ impl Library {
         };
         let root = self.root().to_path_buf();
         if !root.is_dir() {
-            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("library {} not found", root.display())).into());
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("library {} not found", root.display()),
+            )
+            .into());
         }
         sc.walk(&root, 0)?;
         if sc.in_batch > 0 {
             sc.conn.execute_batch("COMMIT")?;
         }
-        let removed: Vec<i64> =
-            sc.existing.iter().filter(|(p, _)| !sc.seen.contains(*p)).map(|(_, e)| e.id).collect();
+        let removed: Vec<i64> = sc.existing.iter().filter(|(p, _)| !sc.seen.contains(*p)).map(|(_, e)| e.id).collect();
         sc.conn.execute_batch("BEGIN")?;
         for id in &removed {
             sc.conn.execute("DELETE FROM tracks WHERE id = ?1", [id])?;

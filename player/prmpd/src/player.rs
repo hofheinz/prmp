@@ -1,0 +1,801 @@
+//! The shared play queue and transport, connecting the API, the audio
+//! engine, the library and power control.
+//!
+//! Locking: `op` serialises commands (held across engine calls); `state` is
+//! held only briefly. The engine's decoder thread calls the provider, which
+//! takes only `state`, so commands may stop the engine while holding `op`.
+
+use crate::config::{Config, OnTvStandby};
+use crate::power::{Power, PowerError};
+use crate::state::StateDb;
+use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec};
+use prmp_cec::{BusEvent, LA_TV, PowerStatus, key};
+use prmp_library::{Library, Track};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Playing,
+    Paused,
+    #[default]
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueItem {
+    pub id: u64,
+    pub track_id: i64,
+}
+
+/// Queue and transport state; persisted (except `status`) in the state DB.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PState {
+    pub items: Vec<QueueItem>,
+    /// Play order (item IDs) while shuffle is on.
+    pub shuffled: Vec<u64>,
+    pub current: Option<u64>,
+    /// Position when paused/stopped.
+    pub position_ms: u64,
+    #[serde(skip)]
+    pub status: Status,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub next_id: u64,
+    pub version: u64,
+    pub replaygain: String,
+    pub layout: String,
+}
+
+impl PState {
+    fn order(&self) -> Vec<u64> {
+        if self.shuffle { self.shuffled.clone() } else { self.items.iter().map(|i| i.id).collect() }
+    }
+
+    fn track_of(&self, item: u64) -> Option<i64> {
+        self.items.iter().find(|i| i.id == item).map(|i| i.track_id)
+    }
+
+    /// The item after `item` in play order, honouring repeat (for automatic
+    /// advance) or not (`manual`, for "next").
+    fn next_of(&self, item: u64, manual: bool) -> Option<u64> {
+        if !manual && self.repeat == Repeat::One {
+            return self.track_of(item).map(|_| item);
+        }
+        let order = self.order();
+        let i = order.iter().position(|&x| x == item)?;
+        match order.get(i + 1) {
+            Some(&n) => Some(n),
+            None if self.repeat != Repeat::Off => order.first().copied(),
+            None => None,
+        }
+    }
+
+    fn prev_of(&self, item: u64) -> Option<u64> {
+        let order = self.order();
+        let i = order.iter().position(|&x| x == item)?;
+        if i > 0 {
+            Some(order[i - 1])
+        } else if self.repeat != Repeat::Off {
+            order.last().copied()
+        } else {
+            None
+        }
+    }
+
+    fn first(&self) -> Option<u64> {
+        self.order().first().copied()
+    }
+
+    fn bump(&mut self) {
+        self.version += 1;
+    }
+
+    fn reshuffle(&mut self) {
+        let mut ids: Vec<u64> = self.items.iter().map(|i| i.id).filter(|&id| Some(id) != self.current).collect();
+        shuffle(&mut ids);
+        if let Some(c) = self.current.filter(|c| self.track_of(*c).is_some()) {
+            ids.insert(0, c);
+        }
+        self.shuffled = ids;
+    }
+}
+
+fn shuffle(v: &mut [u64]) {
+    for i in (1..v.len()).rev() {
+        let r = u64::from_le_bytes(crate::auth::random_bytes::<8>());
+        v.swap(i, (r % (i as u64 + 1)) as usize);
+    }
+}
+
+/// Gain for a track: output gain + R128 gain (album/track) + target offset.
+pub fn track_gain_db(g: &prmp_library::TrackGains, mode: &str, shuffle: bool, target_lufs: f32, untagged: f32) -> f32 {
+    let album_mode = match mode {
+        "album" => true,
+        "track" => false,
+        "off" => return g.output_gain_db,
+        _ => !shuffle,
+    };
+    let r128 = if album_mode { g.album_gain_db.or(g.track_gain_db) } else { g.track_gain_db.or(g.album_gain_db) };
+    match r128 {
+        Some(r) => g.output_gain_db + r + (target_lufs + 23.0),
+        None => g.output_gain_db + untagged,
+    }
+}
+
+struct QueueProvider {
+    state: Arc<Mutex<PState>>,
+    lib: Arc<Library>,
+    target_lufs: f32,
+    untagged_gain_db: f32,
+}
+
+impl QueueProvider {
+    fn spec(&self, st: &PState, item: u64) -> Option<TrackSpec> {
+        let track = st.track_of(item)?;
+        let path = self.lib.track_file(track).ok()?;
+        let gains = self.lib.gains(track).unwrap_or_default();
+        let gain_db = track_gain_db(&gains, &st.replaygain, st.shuffle, self.target_lufs, self.untagged_gain_db);
+        Some(TrackSpec { item, path, gain_db })
+    }
+}
+
+impl Provider for QueueProvider {
+    fn next_after(&self, item: u64) -> Option<TrackSpec> {
+        let st = self.state.lock().unwrap();
+        let mut cur = item;
+        // Skip items whose track vanished from the library.
+        for _ in 0..st.items.len().max(1) {
+            let next = st.next_of(cur, false)?;
+            if let Some(s) = self.spec(&st, next) {
+                return Some(s);
+            }
+            cur = next;
+        }
+        None
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PlayerError {
+    #[error("the queue is empty")]
+    EmptyQueue,
+    #[error("no such queue item")]
+    NoSuchItem,
+    #[error(transparent)]
+    Power(#[from] PowerError),
+    #[error("{0}")]
+    BadRequest(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AddMode {
+    End,
+    Next,
+    Replace,
+}
+
+pub struct Player {
+    pub lib: Arc<Library>,
+    pub power: Arc<Power>,
+    pub events: broadcast::Sender<Value>,
+    engine: Engine,
+    provider: Arc<QueueProvider>,
+    state: Arc<Mutex<PState>>,
+    op: tokio::sync::Mutex<()>,
+    db: Arc<StateDb>,
+    cfg: Config,
+}
+
+fn layout_of(s: &str) -> Layout {
+    if s == "5.1" { Layout::Surround51 } else { Layout::Stereo }
+}
+
+fn blocking<T>(f: impl FnOnce() -> T) -> T {
+    tokio::task::block_in_place(f)
+}
+
+impl Player {
+    pub fn new(
+        cfg: &Config,
+        lib: Arc<Library>,
+        power: Arc<Power>,
+        db: Arc<StateDb>,
+        sink: Arc<dyn prmp_audio::SinkFactory>,
+    ) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<EngineEvent>) {
+        let mut st: PState = db.get("player").unwrap_or_default();
+        st.items.retain(|i| lib.track(i.track_id).is_ok());
+        st.shuffled.retain(|id| st.items.iter().any(|i| i.id == *id));
+        if st.current.is_some_and(|c| st.track_of(c).is_none()) {
+            st.current = None;
+            st.position_ms = 0;
+        }
+        st.status = if st.current.is_some() && st.position_ms > 0 { Status::Paused } else { Status::Stopped };
+        if st.replaygain.is_empty() {
+            st.replaygain = cfg.playback.replaygain.clone();
+        }
+        if st.layout.is_empty() {
+            st.layout = cfg.output.layout.clone();
+        }
+        let layout = layout_of(&st.layout);
+        let state = Arc::new(Mutex::new(st));
+        let provider = Arc::new(QueueProvider {
+            state: state.clone(),
+            lib: lib.clone(),
+            target_lufs: cfg.playback.target_lufs,
+            untagged_gain_db: cfg.playback.untagged_gain_db,
+        });
+        let (etx, erx) = tokio::sync::mpsc::unbounded_channel();
+        let engine = Engine::new(
+            sink,
+            provider.clone(),
+            Arc::new(move |e| {
+                let _ = etx.send(e);
+            }),
+        );
+        engine.set_layout(layout);
+        let (events, _) = broadcast::channel(256);
+        let p = Arc::new(Player {
+            lib,
+            power,
+            events,
+            engine,
+            provider,
+            state,
+            op: tokio::sync::Mutex::new(()),
+            db,
+            cfg: cfg.clone(),
+        });
+        (p, erx)
+    }
+
+    fn save(&self) {
+        let st = self.state.lock().unwrap().clone();
+        if let Err(e) = self.db.put("player", &st) {
+            tracing::warn!("cannot save player state: {e}");
+        }
+    }
+
+    /// Save the current position (e.g. at shutdown).
+    pub fn save_position(&self) {
+        if let Some((item, ms)) = self.engine.position() {
+            let mut st = self.state.lock().unwrap();
+            st.current = Some(item);
+            st.position_ms = ms;
+        }
+        self.save();
+    }
+
+    fn emit_status(&self) {
+        let _ = self.events.send(self.status());
+    }
+
+    fn emit_queue(&self) {
+        let v = self.state.lock().unwrap().version;
+        let _ = self.events.send(json!({"type": "queue", "version": v}));
+    }
+
+    pub fn emit(&self, v: Value) {
+        let _ = self.events.send(v);
+    }
+
+    pub fn status(&self) -> Value {
+        let st = self.state.lock().unwrap().clone();
+        let (current, position_ms) = match (st.status, self.engine.position()) {
+            (Status::Playing, Some((item, ms))) => (Some(item), ms),
+            _ => (st.current, st.position_ms),
+        };
+        let track: Option<Track> = current.and_then(|c| st.track_of(c)).and_then(|t| self.lib.track(t).ok());
+        let index = current.and_then(|c| st.items.iter().position(|i| i.id == c));
+        json!({
+            "type": "status",
+            "state": st.status,
+            "current": current.map(|c| json!({"item_id": c, "index": index, "track": track})),
+            "position_ms": position_ms,
+            "duration_ms": track.as_ref().and_then(|t| t.duration_ms),
+            "shuffle": st.shuffle,
+            "repeat": st.repeat,
+            "replaygain": st.replaygain,
+            "layout": st.layout,
+            "queue_version": st.version,
+            "queue_length": st.items.len(),
+            "power": self.power.status(),
+        })
+    }
+
+    pub fn queue(&self) -> Value {
+        let st = self.state.lock().unwrap().clone();
+        let ids: Vec<i64> = st.items.iter().map(|i| i.track_id).collect();
+        let tracks = self.lib.tracks(&ids).unwrap_or_default();
+        let by_id: std::collections::HashMap<i64, &Track> = tracks.iter().map(|t| (t.id, t)).collect();
+        let items: Vec<Value> = st.items.iter().map(|i| json!({"id": i.id, "track": by_id.get(&i.track_id)})).collect();
+        json!({
+            "version": st.version,
+            "current_item": st.current,
+            "items": items,
+            "play_order": if st.shuffle { Some(st.shuffled.clone()) } else { None },
+        })
+    }
+
+    fn start(&self, item: u64, start_ms: u64) -> Result<(), PlayerError> {
+        let spec = {
+            let st = self.state.lock().unwrap();
+            self.provider.spec(&st, item).ok_or(PlayerError::NoSuchItem)?
+        };
+        blocking(|| self.engine.play(spec, start_ms));
+        {
+            let mut st = self.state.lock().unwrap();
+            st.current = Some(item);
+            st.position_ms = start_ms;
+            st.status = Status::Playing;
+        }
+        self.power.playback_started();
+        Ok(())
+    }
+
+    /// Stop the engine and remember where it was.
+    fn halt(&self, new_status: Status) {
+        let pos = blocking(|| self.engine.stop());
+        let mut st = self.state.lock().unwrap();
+        if let Some((item, ms)) = pos {
+            st.current = Some(item);
+            st.position_ms = ms;
+        }
+        st.status = new_status;
+        if new_status == Status::Stopped {
+            st.position_ms = 0;
+        }
+        drop(st);
+        self.power.playback_idle();
+    }
+
+    pub async fn play(&self, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        let (target, start_ms) = {
+            let st = self.state.lock().unwrap();
+            match item {
+                Some(i) => (st.track_of(i).map(|_| i).ok_or(PlayerError::NoSuchItem)?, 0),
+                None => match (st.status, st.current) {
+                    (Status::Playing, Some(_)) => return Ok(()),
+                    (Status::Paused, Some(c)) => (c, st.position_ms),
+                    (_, Some(c)) => (c, 0),
+                    (_, None) => (st.first().ok_or(PlayerError::EmptyQueue)?, 0),
+                },
+            }
+        };
+        let power = self.power.clone();
+        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
+            .await
+            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        self.start(target, start_ms)?;
+        self.save();
+        self.emit_status();
+        Ok(())
+    }
+
+    pub async fn pause(&self) {
+        let _op = self.op.lock().await;
+        if self.state.lock().unwrap().status == Status::Playing {
+            self.halt(Status::Paused);
+            self.save();
+            self.emit_status();
+        }
+    }
+
+    pub async fn toggle(&self, force: bool) -> Result<(), PlayerError> {
+        let playing = self.state.lock().unwrap().status == Status::Playing;
+        if playing {
+            self.pause().await;
+            Ok(())
+        } else {
+            self.play(None, force).await
+        }
+    }
+
+    pub async fn stop(&self) {
+        let _op = self.op.lock().await;
+        self.halt(Status::Stopped);
+        self.save();
+        self.emit_status();
+    }
+
+    pub async fn next(&self) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        let (status, next) = {
+            let st = self.state.lock().unwrap();
+            let cur = self.engine.position().map(|p| p.0).or(st.current);
+            (st.status, cur.and_then(|c| st.next_of(c, true)))
+        };
+        match next {
+            Some(n) if status == Status::Playing => self.start(n, 0)?,
+            Some(n) => {
+                let mut st = self.state.lock().unwrap();
+                st.current = Some(n);
+                st.position_ms = 0;
+            }
+            None => self.halt(Status::Stopped),
+        }
+        self.save();
+        self.emit_status();
+        Ok(())
+    }
+
+    pub async fn previous(&self) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        let (status, cur, pos) = {
+            let st = self.state.lock().unwrap();
+            match self.engine.position() {
+                Some((i, ms)) if st.status == Status::Playing => (st.status, Some(i), ms),
+                _ => (st.status, st.current, st.position_ms),
+            }
+        };
+        let Some(cur) = cur else { return Ok(()) };
+        let target = if pos > 3000 { cur } else { self.state.lock().unwrap().prev_of(cur).unwrap_or(cur) };
+        if status == Status::Playing {
+            self.start(target, 0)?;
+        } else {
+            let mut st = self.state.lock().unwrap();
+            st.current = Some(target);
+            st.position_ms = 0;
+        }
+        self.save();
+        self.emit_status();
+        Ok(())
+    }
+
+    pub async fn seek(&self, position_ms: u64) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        let (status, cur) = {
+            let st = self.state.lock().unwrap();
+            (st.status, self.engine.position().map(|p| p.0).or(st.current))
+        };
+        let cur = cur.ok_or(PlayerError::EmptyQueue)?;
+        if status == Status::Playing {
+            self.start(cur, position_ms)?;
+        } else {
+            let mut st = self.state.lock().unwrap();
+            st.current = Some(cur);
+            st.position_ms = position_ms;
+            if st.status == Status::Stopped {
+                st.status = Status::Paused;
+            }
+        }
+        self.emit_status();
+        Ok(())
+    }
+
+    pub async fn set_options(
+        &self,
+        shuffle: Option<bool>,
+        repeat: Option<Repeat>,
+        replaygain: Option<String>,
+        layout: Option<String>,
+    ) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        if let Some(r) = &replaygain {
+            if !matches!(r.as_str(), "auto" | "album" | "track" | "off") {
+                return Err(PlayerError::BadRequest("replaygain must be auto, album, track or off".into()));
+            }
+        }
+        if let Some(l) = &layout {
+            if !matches!(l.as_str(), "stereo" | "5.1") {
+                return Err(PlayerError::BadRequest("layout must be stereo or 5.1".into()));
+            }
+        }
+        let restart = {
+            let mut st = self.state.lock().unwrap();
+            if let Some(s) = shuffle {
+                if s && !st.shuffle {
+                    st.shuffle = true;
+                    st.reshuffle();
+                    st.bump();
+                } else if !s && st.shuffle {
+                    st.shuffle = false;
+                    st.shuffled.clear();
+                    st.bump();
+                }
+            }
+            if let Some(r) = repeat {
+                st.repeat = r;
+            }
+            if let Some(r) = replaygain {
+                st.replaygain = r;
+            }
+            let layout_changed = layout.as_ref().is_some_and(|l| *l != st.layout);
+            if let Some(l) = layout {
+                st.layout = l;
+            }
+            layout_changed && st.status == Status::Playing
+        };
+        let layout = layout_of(&self.state.lock().unwrap().layout);
+        self.engine.set_layout(layout);
+        if restart {
+            if let Some((item, ms)) = blocking(|| self.engine.stop()) {
+                self.start(item, ms)?;
+            }
+        }
+        self.save();
+        self.emit_queue();
+        self.emit_status();
+        Ok(())
+    }
+
+    pub async fn queue_add(
+        &self,
+        tracks: Vec<i64>,
+        mode: AddMode,
+        play: bool,
+        force: bool,
+    ) -> Result<u64, PlayerError> {
+        let tracks: Vec<i64> = tracks.into_iter().filter(|&t| self.lib.track(t).is_ok()).collect();
+        if tracks.is_empty() {
+            return Err(PlayerError::BadRequest("no playable tracks".into()));
+        }
+        let first_new = {
+            let _op = self.op.lock().await;
+            if mode == AddMode::Replace {
+                self.halt(Status::Stopped);
+            }
+            let mut st = self.state.lock().unwrap();
+            if mode == AddMode::Replace {
+                st.items.clear();
+                st.shuffled.clear();
+                st.current = None;
+                st.position_ms = 0;
+            }
+            let new: Vec<QueueItem> = tracks
+                .iter()
+                .map(|&t| {
+                    st.next_id += 1;
+                    QueueItem { id: st.next_id, track_id: t }
+                })
+                .collect();
+            let new_ids: Vec<u64> = new.iter().map(|i| i.id).collect();
+            let cur_idx = st.current.and_then(|c| st.items.iter().position(|i| i.id == c));
+            match (mode, cur_idx) {
+                (AddMode::Next, Some(i)) => {
+                    st.items.splice(i + 1..i + 1, new);
+                }
+                _ => st.items.extend(new),
+            }
+            if st.shuffle {
+                let cur_s = st.current.and_then(|c| st.shuffled.iter().position(|&x| x == c));
+                if mode == AddMode::Next {
+                    let at = cur_s.map(|i| i + 1).unwrap_or(0);
+                    st.shuffled.splice(at..at, new_ids.iter().copied());
+                } else if mode == AddMode::Replace {
+                    st.reshuffle();
+                } else {
+                    // Insert new items at random positions after the current one.
+                    let start = cur_s.map(|i| i + 1).unwrap_or(0);
+                    for id in &new_ids {
+                        let span = (st.shuffled.len() - start + 1) as u64;
+                        let at = start + (u64::from_le_bytes(crate::auth::random_bytes::<8>()) % span) as usize;
+                        st.shuffled.insert(at, *id);
+                    }
+                }
+            }
+            st.bump();
+            new_ids[0]
+        };
+        if play {
+            self.play(Some(first_new), force).await?;
+        } else {
+            self.save();
+        }
+        self.emit_queue();
+        self.emit_status();
+        Ok(self.state.lock().unwrap().version)
+    }
+
+    pub async fn queue_remove(&self, item: u64) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        let (was_current, playing, next) = {
+            let st = self.state.lock().unwrap();
+            st.track_of(item).ok_or(PlayerError::NoSuchItem)?;
+            let cur = self.engine.position().map(|p| p.0).or(st.current);
+            (cur == Some(item), st.status == Status::Playing, st.next_of(item, true))
+        };
+        if was_current && playing {
+            self.halt(Status::Stopped);
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            st.items.retain(|i| i.id != item);
+            st.shuffled.retain(|&i| i != item);
+            if was_current {
+                st.current = next.filter(|&n| n != item);
+                st.position_ms = 0;
+            }
+            st.bump();
+        }
+        if was_current && playing {
+            if let Some(n) = next.filter(|&n| n != item) {
+                self.start(n, 0)?;
+            }
+        }
+        self.save();
+        self.emit_queue();
+        self.emit_status();
+        Ok(())
+    }
+
+    pub async fn queue_move(&self, item: u64, to: usize) -> Result<(), PlayerError> {
+        let _op = self.op.lock().await;
+        {
+            let mut st = self.state.lock().unwrap();
+            let from = st.items.iter().position(|i| i.id == item).ok_or(PlayerError::NoSuchItem)?;
+            let it = st.items.remove(from);
+            let to = to.min(st.items.len());
+            st.items.insert(to, it);
+            st.bump();
+        }
+        self.save();
+        self.emit_queue();
+        Ok(())
+    }
+
+    pub async fn queue_clear(&self) {
+        let _op = self.op.lock().await;
+        self.halt(Status::Stopped);
+        {
+            let mut st = self.state.lock().unwrap();
+            st.items.clear();
+            st.shuffled.clear();
+            st.current = None;
+            st.position_ms = 0;
+            st.bump();
+        }
+        self.save();
+        self.emit_queue();
+        self.emit_status();
+    }
+
+    /// Process an audio engine event.
+    pub async fn on_engine_event(&self, ev: EngineEvent) {
+        match ev {
+            EngineEvent::TrackStarted { item, .. } => {
+                {
+                    let mut st = self.state.lock().unwrap();
+                    if st.status == Status::Playing {
+                        st.current = Some(item);
+                    }
+                }
+                self.emit_status();
+            }
+            EngineEvent::Finished => {
+                let _op = self.op.lock().await;
+                if !self.engine.is_active() {
+                    {
+                        let mut st = self.state.lock().unwrap();
+                        st.status = Status::Stopped;
+                        st.current = st.first();
+                        st.position_ms = 0;
+                    }
+                    self.power.playback_idle();
+                    self.save();
+                    self.emit_status();
+                }
+            }
+            EngineEvent::TrackError { item, message } => {
+                tracing::warn!("cannot play queue item {item}: {message}");
+                self.emit(json!({"type": "error", "code": "track_error", "item_id": item, "message": message}));
+            }
+            EngineEvent::OutputError(message) => {
+                tracing::error!("audio output: {message}");
+                let _op = self.op.lock().await;
+                self.halt(Status::Paused);
+                self.emit(json!({"type": "error", "code": "output_error", "message": message}));
+                self.emit_status();
+            }
+        }
+    }
+
+    /// React to CEC bus events.
+    pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
+        let playing = self.state.lock().unwrap().status == Status::Playing;
+        match ev {
+            BusEvent::TvPower(PowerStatus::Standby) | BusEvent::Standby { from: LA_TV } => {
+                self.power.tv_went_off();
+                if playing {
+                    match self.cfg.cec.on_tv_standby {
+                        OnTvStandby::Pause => self.pause().await,
+                        OnTvStandby::Stop => self.stop().await,
+                        OnTvStandby::Rewake => {
+                            tracing::info!("TV went to standby during playback: waking it again");
+                            self.pause().await;
+                            if let Err(e) = self.play(None, true).await {
+                                tracing::warn!("re-wake failed: {e}");
+                            }
+                        }
+                    }
+                }
+            }
+            BusEvent::ActiveSource { ours: false, .. } if playing && self.cfg.cec.pause_on_source_change => {
+                tracing::info!("TV switched to another source: pausing");
+                self.pause().await;
+            }
+            BusEvent::Key(k) if self.cfg.cec.remote_keys => {
+                let r = match k {
+                    key::PLAY | key::PLAY_FUNCTION => self.play(None, true).await,
+                    key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
+                    key::STOP | key::STOP_FUNCTION => {
+                        self.stop().await;
+                        Ok(())
+                    }
+                    key::FORWARD | key::FAST_FORWARD => self.next().await,
+                    key::BACKWARD | key::REWIND => self.previous().await,
+                    _ => Ok(()),
+                };
+                if let Err(e) = r {
+                    tracing::debug!("remote key {k:#x}: {e}");
+                }
+            }
+            BusEvent::AddressChanged(_) | BusEvent::TvPower(_) | BusEvent::ActiveSource { .. } => {
+                self.emit_status();
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prmp_library::TrackGains;
+
+    fn st(n: u64) -> PState {
+        PState { items: (1..=n).map(|i| QueueItem { id: i, track_id: i as i64 * 10 }).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn order_and_repeat() {
+        let mut s = st(3);
+        assert_eq!(s.next_of(1, false), Some(2));
+        assert_eq!(s.next_of(3, false), None);
+        assert_eq!(s.prev_of(1), None);
+        s.repeat = Repeat::All;
+        assert_eq!(s.next_of(3, false), Some(1));
+        assert_eq!(s.prev_of(1), Some(3));
+        s.repeat = Repeat::One;
+        assert_eq!(s.next_of(2, false), Some(2));
+        assert_eq!(s.next_of(2, true), Some(3), "manual next leaves the track");
+    }
+
+    #[test]
+    fn shuffle_keeps_current_first() {
+        let mut s = st(50);
+        s.current = Some(17);
+        s.shuffle = true;
+        s.reshuffle();
+        assert_eq!(s.shuffled.len(), 50);
+        assert_eq!(s.shuffled[0], 17);
+        let mut sorted = s.shuffled.clone();
+        sorted.sort();
+        assert_eq!(sorted, (1..=50).collect::<Vec<_>>());
+        assert_eq!(s.order(), s.shuffled);
+    }
+
+    #[test]
+    fn gains() {
+        let g = TrackGains { output_gain_db: -1.0, track_gain_db: Some(-4.0), album_gain_db: Some(-3.0) };
+        assert_eq!(track_gain_db(&g, "auto", false, -18.0, 0.0), -1.0 - 3.0 + 5.0);
+        assert_eq!(track_gain_db(&g, "auto", true, -18.0, 0.0), -1.0 - 4.0 + 5.0);
+        assert_eq!(track_gain_db(&g, "off", false, -18.0, 0.0), -1.0);
+        let none = TrackGains { output_gain_db: 0.0, track_gain_db: None, album_gain_db: None };
+        assert_eq!(track_gain_db(&none, "album", false, -18.0, -2.0), -2.0);
+    }
+}

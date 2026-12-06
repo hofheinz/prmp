@@ -87,10 +87,7 @@ mod alsa_sink {
                 let swp = pcm.sw_params_current().map_err(|e| err(device, e))?;
                 swp.set_start_threshold(buffer / 2).map_err(|e| err(device, e))?;
                 pcm.sw_params(&swp).map_err(|e| err(device, e))?;
-                tracing::info!(
-                    "opened {device}: {channels} ch, 48 kHz, {:?}, buffer {buffer} frames",
-                    format
-                );
+                tracing::info!("opened {device}: {channels} ch, 48 kHz, {:?}, buffer {buffer} frames", format);
             }
             Ok(AlsaSink { pcm, format, channels, buf32: Vec::new(), buf16: Vec::new() })
         }
@@ -190,5 +187,45 @@ impl Sink for PacedSink {
 impl SinkFactory for MemoryFactory {
     fn open(&self, channels: usize) -> Result<Box<dyn Sink>> {
         Ok(Box::new(PacedSink(self.sink.clone(), self.pace, channels)))
+    }
+}
+
+/// Discards audio in real time (for running without audio hardware).
+#[derive(Default, Clone, Copy)]
+pub struct NullFactory;
+
+struct NullSink {
+    channels: usize,
+    start: std::time::Instant,
+    frames: u64,
+}
+
+impl Sink for NullSink {
+    fn write(&mut self, frames: &[f32]) -> Result<()> {
+        self.frames += (frames.len() / self.channels) as u64;
+        let due = std::time::Duration::from_micros(self.frames * 1_000_000 / 48_000);
+        // Keep at most ~170 ms "buffered", like a real device.
+        let ahead = due.saturating_sub(self.start.elapsed());
+        if ahead > std::time::Duration::from_millis(170) {
+            std::thread::sleep(ahead - std::time::Duration::from_millis(170));
+        }
+        Ok(())
+    }
+    fn delay(&self) -> u64 {
+        let played = self.start.elapsed().as_micros() as u64 * 48_000 / 1_000_000;
+        self.frames.saturating_sub(played)
+    }
+    fn drain(&mut self) {
+        let due = std::time::Duration::from_micros(self.frames * 1_000_000 / 48_000);
+        if let Some(rest) = due.checked_sub(self.start.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+    fn abort(&mut self) {}
+}
+
+impl SinkFactory for NullFactory {
+    fn open(&self, channels: usize) -> Result<Box<dyn Sink>> {
+        Ok(Box::new(NullSink { channels, start: std::time::Instant::now(), frames: 0 }))
     }
 }

@@ -1,0 +1,209 @@
+//! prmpd: the prmp music player daemon.
+
+mod admin;
+mod api;
+mod auth;
+mod config;
+mod netfilter;
+mod player;
+mod power;
+mod sandbox;
+mod scan;
+mod state;
+mod tls;
+
+pub use scan::ScanControl;
+
+use clap::Parser;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Parser)]
+#[command(version, about = "prmp music player daemon")]
+struct Args {
+    /// Configuration file.
+    #[arg(short, long, default_value = "/etc/prmp/prmp.toml")]
+    config: PathBuf,
+    /// Discard audio instead of using ALSA (testing without audio hardware).
+    #[arg(long)]
+    null_output: bool,
+    /// Do not use HDMI-CEC.
+    #[arg(long)]
+    no_cec: bool,
+    /// Do not take over the display.
+    #[arg(long)]
+    no_display: bool,
+}
+
+fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    // Files we create are private.
+    // SAFETY: umask has no memory-safety implications.
+    unsafe { libc::umask(0o077) };
+    let args = Args::parse();
+    let cfg = config::Config::load(&args.config)?;
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg))
+}
+
+async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
+    tracing::info!("prmpd {} starting", env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&cfg.state.dir)?;
+    std::fs::create_dir_all(&cfg.state.cache_dir)?;
+    let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
+    tracing::info!("TLS certificate fingerprint {}", identity.fingerprint_short());
+    let db = Arc::new(state::StateDb::open(&cfg.state.dir.join("state.db"))?);
+    let lib = Arc::new(prmp_library::Library::open(&cfg.library.path, cfg.state.cache_dir.join("library.db"))?);
+    let covers = Arc::new(prmp_library::Covers::new(cfg.state.cache_dir.join("covers"))?);
+
+    // Display: hold a black picture.
+    let display = Arc::new(Mutex::new(None));
+    if cfg.display.black_screen && !args.no_display {
+        match prmp_display::BlackScreen::new(cfg.display.connector.as_deref()) {
+            Ok(d) => *display.lock().unwrap() = Some(d),
+            Err(e) => tracing::warn!("black screen unavailable: {e}"),
+        }
+    }
+
+    // CEC.
+    let (bus_tx, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
+    let cec = if cfg.cec.enabled && !args.no_cec {
+        let tx = bus_tx.clone();
+        match prmp_cec::Cec::open(
+            &cfg.cec.device,
+            &cfg.cec.osd_name,
+            Arc::new(move |e| {
+                let _ = tx.send(e);
+            }),
+        ) {
+            Ok(c) => Some(Arc::new(c)),
+            Err(e) => {
+                tracing::warn!("HDMI-CEC unavailable ({e}); power and volume control disabled");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let power = Arc::new(power::Power::new(cec, cfg.cec.clone()));
+
+    // Audio.
+    let sink: Arc<dyn prmp_audio::SinkFactory> = if args.null_output {
+        tracing::warn!("--null-output: audio is discarded");
+        Arc::new(prmp_audio::NullFactory)
+    } else {
+        Arc::new(prmp_audio::AlsaFactory { device: cfg.output.device.clone() })
+    };
+    let (player, mut engine_rx) = player::Player::new(&cfg, lib.clone(), power.clone(), db.clone(), sink);
+
+    // Event loops.
+    {
+        let p = player.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = engine_rx.recv().await {
+                p.on_engine_event(ev).await;
+            }
+        });
+    }
+    {
+        let p = player.clone();
+        let display = display.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = bus_rx.recv().await {
+                if let prmp_cec::BusEvent::AddressChanged(Some(_)) = ev {
+                    if let Some(d) = display.lock().unwrap().as_mut() {
+                        if let Err(e) = d.refresh() {
+                            tracing::debug!("display refresh: {e}");
+                        }
+                    }
+                }
+                p.on_bus_event(ev).await;
+            }
+        });
+    }
+    {
+        let power = power.clone();
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                t.tick().await;
+                let p = power.clone();
+                let _ = tokio::task::spawn_blocking(move || p.idle_tick_blocking()).await;
+            }
+        });
+    }
+
+    // Network.
+    let filter = Arc::new(netfilter::NetFilter::new(&cfg.network.interface, &cfg.network.extra_allowed));
+    let auth = Arc::new(auth::Auth::new(db.clone()));
+    let scan = Arc::new(ScanControl::default());
+    let app = api::AppState { player: player.clone(), auth: auth.clone(), covers, scan: scan.clone() };
+    let router = api::router(app.clone());
+    let tls_cfg = identity.server_config()?;
+    let mut listeners = Vec::new();
+    for addr in &cfg.network.listen {
+        let l = tokio::net::TcpListener::bind(addr).await?;
+        tracing::info!("listening on https://{addr} (clients from interface {})", cfg.network.interface);
+        listeners.push(l);
+    }
+    let port = cfg.network.listen[0].port();
+
+    // Admin socket.
+    let sock = &cfg.network.admin_socket;
+    if let Some(parent) = sock.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let _ = std::fs::remove_file(sock);
+    let admin_listener = tokio::net::UnixListener::bind(sock)?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(sock, std::fs::Permissions::from_mode(0o600))?;
+    }
+    let admin_router = admin::router(admin::AdminState {
+        app,
+        identity,
+        filter: filter.clone(),
+        port,
+        pairing_minutes: cfg.security.pairing_minutes,
+    });
+
+    // Sandbox: from here on, no new files outside these paths, no new TCP
+    // listeners and no outgoing TCP connections.
+    if cfg.security.sandbox {
+        let mut rw = vec![cfg.state.dir.clone(), cfg.state.cache_dir.clone(), "/dev/snd".into(), "/dev/dri".into()];
+        rw.push(cfg.cec.device.clone());
+        if let Some(parent) = sock.parent() {
+            rw.push(parent.to_path_buf());
+        }
+        let ro = vec![cfg.library.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
+        if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw }) {
+            tracing::warn!("sandbox setup failed: {e}");
+        }
+    }
+
+    if cfg.library.scan_on_start {
+        scan.start(player.clone());
+    }
+    for l in listeners {
+        tokio::spawn(api::serve_tls(l, filter.clone(), tls_cfg.clone(), router.clone()));
+    }
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(admin_listener, admin_router).await {
+            tracing::error!("admin socket: {e}");
+        }
+    });
+
+    // Run until SIGTERM/SIGINT.
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {},
+        _ = term.recv() => {},
+    }
+    tracing::info!("shutting down");
+    player.save_position();
+    let _ = std::fs::remove_file(sock);
+    drop(display.lock().unwrap().take());
+    Ok(())
+}

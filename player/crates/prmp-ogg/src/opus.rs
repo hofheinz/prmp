@@ -204,8 +204,8 @@ pub fn probe<R: Read + Seek>(mut f: R) -> Result<Info> {
     let mut r = PageReader::new(&mut f);
     let (serial, head, tags, data_offset) = read_headers(&mut r)?;
     drop(r);
-    let duration = page::last_granule(&mut f, serial, 1 << 20)?
-        .map(|p| (p.granule as u64).saturating_sub(head.pre_skip as u64));
+    let duration =
+        page::last_granule(&mut f, serial, 1 << 20)?.map(|p| (p.granule as u64).saturating_sub(head.pre_skip as u64));
     Ok(Info { serial, head, tags, data_offset, duration })
 }
 
@@ -472,7 +472,14 @@ mod tests {
 
     fn file(n_pages: u32, per_page: u32, pre_skip: u16, end_trim: u64) -> Vec<u8> {
         let mut f = build_page(FLAG_BOS, 0, 9, 0, &[&head(pre_skip)], false);
-        f.extend(build_page(0, 0, 9, 1, &[&tags(&["title=Hello", "R128_TRACK_GAIN=-512", "Artist=A", "ARTIST=B"])], false));
+        f.extend(build_page(
+            0,
+            0,
+            9,
+            1,
+            &[&tags(&["title=Hello", "R128_TRACK_GAIN=-512", "Artist=A", "ARTIST=B"])],
+            false,
+        ));
         let mut g = 0u64;
         for i in 0..n_pages {
             let pk: Vec<Vec<u8>> = (0..per_page).map(|j| pkt((i * per_page + j) as u8)).collect();

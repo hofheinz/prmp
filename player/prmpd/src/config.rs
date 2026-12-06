@@ -1,0 +1,233 @@
+//! Configuration file (`/etc/prmp/prmp.toml`). Every setting has a default.
+
+use serde::Deserialize;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    pub library: LibraryConfig,
+    pub network: NetworkConfig,
+    pub output: OutputConfig,
+    pub cec: CecConfig,
+    pub playback: PlaybackConfig,
+    pub display: DisplayConfig,
+    pub state: StateConfig,
+    pub security: SecurityConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LibraryConfig {
+    /// Root folder of the music library.
+    pub path: PathBuf,
+    /// Rescan at start-up.
+    pub scan_on_start: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NetworkConfig {
+    /// Address(es) to listen on. `[::]` accepts IPv4 and IPv6.
+    pub listen: Vec<SocketAddr>,
+    /// Interface whose directly connected subnets may connect ("*" = all
+    /// non-loopback interfaces).
+    pub interface: String,
+    /// Additional client networks in CIDR notation, e.g. "10.8.0.0/24" (VPN).
+    pub extra_allowed: Vec<String>,
+    /// Unix socket for `prmpctl`.
+    pub admin_socket: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct OutputConfig {
+    /// ALSA device. vc4-hdmi needs the `hdmi:` device (IEC958 conversion).
+    pub device: String,
+    /// "stereo" or "5.1".
+    pub layout: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeTarget {
+    Tv,
+    AudioSystem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnTvStandby {
+    Pause,
+    Stop,
+    Rewake,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CecConfig {
+    pub enabled: bool,
+    pub device: PathBuf,
+    pub osd_name: String,
+    /// Where volume keys go (the M0 test found the TV the more reliable).
+    pub volume_target: VolumeTarget,
+    /// Switch off what we switched on after this many idle minutes (0 = never).
+    pub idle_standby_minutes: u64,
+    /// Wait this long after the TV reports "on" before starting audio, so the
+    /// eARC link to the soundbar is up and the first second is not lost.
+    pub power_on_delay_ms: u64,
+    pub on_tv_standby: OnTvStandby,
+    /// Pause when the TV switches to another input during playback.
+    pub pause_on_source_change: bool,
+    /// Accept play/pause/stop/skip keys from the TV remote.
+    pub remote_keys: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PlaybackConfig {
+    /// "auto" (album gain, track gain in shuffle), "album", "track", "off".
+    pub replaygain: String,
+    /// Loudness target in LUFS for R128 normalisation.
+    pub target_lufs: f32,
+    /// Extra gain (dB) for files without loudness tags.
+    pub untagged_gain_db: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DisplayConfig {
+    /// Hold a black picture on the HDMI output.
+    pub black_screen: bool,
+    /// Connector name such as "HDMI-A-1" (default: first connected HDMI).
+    pub connector: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StateConfig {
+    /// Persistent state (devices, queue, settings, TLS key).
+    pub dir: PathBuf,
+    /// Rebuildable data (library index, thumbnails).
+    pub cache_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SecurityConfig {
+    /// Restrict the daemon's own file and network access with Landlock.
+    pub sandbox: bool,
+    /// Minutes a pairing code stays valid.
+    pub pairing_minutes: u64,
+}
+
+impl Default for LibraryConfig {
+    fn default() -> Self {
+        LibraryConfig { path: "/srv/music".into(), scan_on_start: true }
+    }
+}
+
+impl Default for NetworkConfig {
+    fn default() -> Self {
+        NetworkConfig {
+            listen: vec!["[::]:7443".parse().unwrap()],
+            interface: "eth0".into(),
+            extra_allowed: vec![],
+            admin_socket: "/run/prmp/admin.sock".into(),
+        }
+    }
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        OutputConfig { device: "hdmi:CARD=vc4hdmi0,DEV=0".into(), layout: "stereo".into() }
+    }
+}
+
+impl Default for CecConfig {
+    fn default() -> Self {
+        CecConfig {
+            enabled: true,
+            device: "/dev/cec0".into(),
+            osd_name: "prmp".into(),
+            volume_target: VolumeTarget::Tv,
+            idle_standby_minutes: 10,
+            power_on_delay_ms: 3000,
+            on_tv_standby: OnTvStandby::Pause,
+            pause_on_source_change: true,
+            remote_keys: true,
+        }
+    }
+}
+
+impl Default for PlaybackConfig {
+    fn default() -> Self {
+        PlaybackConfig { replaygain: "auto".into(), target_lufs: -18.0, untagged_gain_db: 0.0 }
+    }
+}
+
+impl Default for DisplayConfig {
+    fn default() -> Self {
+        DisplayConfig { black_screen: true, connector: None }
+    }
+}
+
+impl Default for StateConfig {
+    fn default() -> Self {
+        StateConfig { dir: "/var/lib/prmp".into(), cache_dir: "/var/cache/prmp".into() }
+    }
+}
+
+impl Default for SecurityConfig {
+    fn default() -> Self {
+        SecurityConfig { sandbox: true, pairing_minutes: 5 }
+    }
+}
+
+impl Config {
+    pub fn load(path: &Path) -> anyhow::Result<Self> {
+        if !path.exists() {
+            tracing::warn!("{} not found, using defaults", path.display());
+            return Ok(Config::default());
+        }
+        let text = std::fs::read_to_string(path)?;
+        let cfg: Config = toml::from_str(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            matches!(self.output.layout.as_str(), "stereo" | "5.1"),
+            "output.layout must be \"stereo\" or \"5.1\""
+        );
+        anyhow::ensure!(
+            matches!(self.playback.replaygain.as_str(), "auto" | "album" | "track" | "off"),
+            "playback.replaygain must be auto, album, track or off"
+        );
+        for n in &self.network.extra_allowed {
+            crate::netfilter::Cidr::parse(n).ok_or_else(|| anyhow::anyhow!("network.extra_allowed: bad CIDR {n}"))?;
+        }
+        anyhow::ensure!(!self.network.listen.is_empty(), "network.listen must not be empty");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_config_parses() {
+        let text = include_str!("../../../deploy/prmp.toml.example");
+        let cfg: Config = toml::from_str(text).unwrap();
+        cfg.validate().unwrap();
+        assert_eq!(cfg.cec.volume_target, VolumeTarget::Tv);
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert!(toml::from_str::<Config>("[network]\nport = 1").is_err());
+    }
+}

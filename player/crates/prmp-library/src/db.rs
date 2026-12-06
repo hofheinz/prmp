@@ -188,6 +188,7 @@ pub(crate) fn open_conn(db_path: &Path) -> Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     Ok(conn)
 }
@@ -393,10 +394,11 @@ impl Library {
         };
         let filter = "(?1 IS NULL OR albumartist = ?1) AND (?2 IS NULL OR release_group_mbid = ?2)";
         let conn = self.conn();
-        let total: i64 =
-            conn.query_row(&format!("SELECT count(*) FROM albums WHERE {filter}"), params![artist, release_group], |r| {
-                r.get(0)
-            })?;
+        let total: i64 = conn.query_row(
+            &format!("SELECT count(*) FROM albums WHERE {filter}"),
+            params![artist, release_group],
+            |r| r.get(0),
+        )?;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT {ALBUM_COLS} FROM albums WHERE {filter} ORDER BY {order} LIMIT ?3 OFFSET ?4"
         ))?;
@@ -435,7 +437,8 @@ impl Library {
             "SELECT {TRACK_COLS} FROM tracks_fts f JOIN tracks t ON t.id = f.rowid WHERE tracks_fts MATCH ?1
              ORDER BY bm25(tracks_fts, 4.0, 2.0, 2.0, 1.0) LIMIT ?2"
         ))?;
-        let tracks: Vec<Track> = stmt.query_map(params![fts, limit], track_from_row)?.collect::<rusqlite::Result<_>>()?;
+        let tracks: Vec<Track> =
+            stmt.query_map(params![fts, limit], track_from_row)?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT {ALBUM_COLS} FROM albums WHERE id IN (
                 SELECT DISTINCT t.album_key FROM tracks_fts f JOIN tracks t ON t.id = f.rowid
@@ -515,5 +518,4 @@ mod tests {
         assert_eq!(fts_query("a\" OR 1=1 --"), Some("\"a\"* \"OR\"* \"1\"* \"1\"*".into()));
         assert_eq!(fts_query("  -- "), None);
     }
-
 }

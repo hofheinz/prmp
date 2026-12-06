@@ -92,7 +92,11 @@ impl Covers {
         let src = self.source(lib, album_id)?;
         if let Ok(md) = fs::metadata(&cached) {
             if md.modified().map(|m| m >= src.modified).unwrap_or(false) {
-                return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: md.modified()? });
+                return Ok(CoverImage {
+                    mime: "image/jpeg".into(),
+                    data: fs::read(&cached)?,
+                    modified: md.modified()?,
+                });
             }
         }
         let data = thumbnail(&src.data, size)?;

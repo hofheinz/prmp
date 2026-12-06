@@ -11,9 +11,9 @@ pub mod sink;
 
 pub use dsp::Layout;
 pub use engine::{Engine, Event, EventFn, Provider, TrackSpec};
-pub use sink::{MemoryFactory, MemorySink, Sink, SinkFactory};
 #[cfg(feature = "alsa")]
 pub use sink::{AlsaFactory, AlsaSink};
+pub use sink::{MemoryFactory, MemorySink, NullFactory, Sink, SinkFactory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

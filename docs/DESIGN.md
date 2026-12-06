@@ -99,11 +99,10 @@ can be accepted, because the player handles it:
 - Audio goes directly to ALSA on the vc4hdmi card of the connected port
   (`vc4hdmi0` or `vc4hdmi1`). PipeWire and PulseAudio are not used, for
   bit-exact output and full control of the channel map. The raw `hw:` device of
-  vc4-hdmi accepts only `IEC958_SUBFRAME_LE` samples, so `prmp-audio` packs
-  IEC 60958 subframes itself (preambles, channel-status block with sample rate
-  and channel count, validity/parity bits). This keeps multichannel LPCM and
-  bitstream (IEC 61937) output under our control. alsa-lib's `hdmi:` device
-  (iec958 plugin) is the fallback.
+  vc4-hdmi accepts only `IEC958_SUBFRAME_LE` samples. M1 uses alsa-lib's
+  `hdmi:CARD=vc4hdmi0,DEV=0` device, whose iec958 plugin does the packing and
+  was verified with 5.1 LPCM in M0. Packing IEC 60958 subframes in
+  `prmp-audio` (needed only for IEC 61937 bitstream output) stays an option.
 
 ### 2.4 Multichannel output and upmix
 
@@ -120,7 +119,7 @@ Pi lists LPCM 6 ch at up to 192 kHz. The upmix therefore outputs 5.1 LPCM at
 stays a possible later option for other TV/soundbar combinations, but is not
 planned.
 
-**Upmixer** (our own Rust DSP, in the `prmp-dsp` crate):
+**Upmixer** (our own Rust DSP, in `prmp-audio`'s DSP chain):
 
 - `stereo` (default): passthrough, no processing.
 - `upmix-5.1`: a frequency-domain (STFT) upmixer:
@@ -182,13 +181,11 @@ Cargo workspace `player/` with crates:
 
 | Crate          | Responsibility |
 |----------------|----------------|
-| `prmpd`        | Binary: config, service wiring, self-sandboxing (Landlock/seccomp) |
-| `prmp-api`     | HTTP/WebSocket API, TLS, auth, pairing, rate limits |
-| `prmp-core`    | Queue, playlists, favourites, persistent state, event bus |
-| `prmp-library` | Scanner, tag parsing, SQLite index, covers |
-| `prmp-audio`   | Ogg/Opus decoding, gapless, ReplayGain/R128, ALSA output |
-| `prmp-dsp`     | Upmix, resampling (only if ever needed), filters |
-| `prmp-cec`     | Linux CEC ioctl wrapper, power/volume state machine |
+| `prmpd`        | Binary: config, player/queue, state, HTTPS/WebSocket API, TLS, auth and pairing, netfilter guard, admin socket, power policy, Landlock |
+| `prmp-ogg`     | Ogg page reader, Opus header/tags, exact granule seeking, embedded pictures |
+| `prmp-library` | Scanner, SQLite index (FTS5), covers and thumbnails |
+| `prmp-audio`   | Opus decoding, gapless engine, gain/limiter/DSP chain (upmix in M4), ALSA output |
+| `prmp-cec`     | Linux CEC ioctl wrapper (no libcec, no cec-ctl), bus state |
 | `prmp-display` | DRM black screen |
 | `prmpctl`      | Local admin CLI (pairing, revocation, rescan, status) |
 
@@ -375,7 +372,7 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
   unprivileged user (`command_user`, no capabilities). The process itself drops
   further privileges at start-up: Landlock (read-only on the library, read-write
   only on `/var/lib/prmp`, device access only to `/dev/snd/*`, `/dev/cec*`,
-  `/dev/dri/*`), a seccomp syscall allow-list, and `PR_SET_NO_NEW_PRIVS`. This
+  `/dev/dri/*`), a seccomp syscall allow-list (later), and `PR_SET_NO_NEW_PRIVS`. This
   works the same under any init system. A systemd unit with the equivalent
   sandboxing options can be shipped for other distributions.
 - The library is mounted read-only (`ro,nosuid,nodev,noexec`).
@@ -431,8 +428,11 @@ prmp/
 
 1. **M0 – hardware tests** ✅ (2026-12-06): A confirmed, including 5.1 LPCM.
    B is not viable as tested. See §2.5.
-2. **M1 – headless player**: library scan, play from the queue, gapless, R128,
+2. **M1 – headless player** (implemented; hardware test of ALSA, CEC and
+   DRM pending): library scan, play from the queue, gapless, R128,
    ALSA stereo, black screen, CEC power on/off, API + pairing, `prmpctl`.
+   Deferred: mDNS announcement, seccomp, `If-Match` on queue edits, optional
+   password factor, inotify-driven rescans.
 3. **M2 – app MVP**: pairing, now playing, library browse/search, queue,
    media notification, volume keys.
 4. **M3 – playlists and favourites** (server and app), M3U8 import/export.

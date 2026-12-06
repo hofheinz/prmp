@@ -6,8 +6,8 @@ members = [
     "crates/prmp-audio",
     "crates/prmp-cec",
     "crates/prmp-display",
-    # "prmpd",
-    # "prmpctl",
+    "prmpd",
+    "prmpctl",
 ]
 
 [workspace.package]

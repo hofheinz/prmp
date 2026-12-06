@@ -36,11 +36,8 @@ impl TrackDecoder {
         let ch = if channels == 1 { opus::Channels::Mono } else { opus::Channels::Stereo };
         let dec = opus::Decoder::new(48_000, ch).map_err(|e| Error::Decode(e.to_string()))?;
         let target = start_ms * 48;
-        let out_from = if target > 0 {
-            reader.seek(target).map_err(|e| Error::Decode(e.to_string()))?
-        } else {
-            reader.pre_skip()
-        };
+        let out_from =
+            if target > 0 { reader.seek(target).map_err(|e| Error::Decode(e.to_string()))? } else { reader.pre_skip() };
         Ok(TrackDecoder { reader, dec, channels, out_from, pcm: vec![0.0; MAX_FRAME * 2], position: target })
     }
 
