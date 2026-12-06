@@ -1,0 +1,10 @@
+[package]
+name = "prmp-ogg"
+description = "Minimal Ogg page/packet reader and Opus header/tag parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true

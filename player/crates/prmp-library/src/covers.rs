@@ -1,0 +1,148 @@
+//! Cover art: `cover.jpg` (or similar) in the album folder, else the embedded
+//! picture of the album's first track. Thumbnails are cached on disk.
+
+use crate::{Error, Library};
+use image::{ImageReader, Limits};
+use std::fs;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Largest source image file we are willing to read.
+const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+/// Allowed thumbnail sizes (longest edge in pixels).
+pub const SIZES: &[u32] = &[128, 256, 512, 1024];
+
+#[derive(Debug, thiserror::Error)]
+pub enum CoverError {
+    #[error("no cover")]
+    NotFound,
+    #[error("unsupported size")]
+    BadSize,
+    #[error("library: {0}")]
+    Library(#[from] Error),
+    #[error("I/O: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("image: {0}")]
+    Image(#[from] image::ImageError),
+}
+
+pub struct Covers {
+    cache_dir: PathBuf,
+}
+
+/// Image bytes with their MIME type.
+pub struct CoverImage {
+    pub mime: String,
+    pub data: Vec<u8>,
+    pub modified: SystemTime,
+}
+
+fn safe_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn mime_for(name: &str) -> &'static str {
+    if name.to_ascii_lowercase().ends_with(".png") { "image/png" } else { "image/jpeg" }
+}
+
+impl Covers {
+    pub fn new(cache_dir: impl Into<PathBuf>) -> std::io::Result<Self> {
+        let cache_dir = cache_dir.into();
+        fs::create_dir_all(&cache_dir)?;
+        Ok(Covers { cache_dir })
+    }
+
+    fn source(&self, lib: &Library, album_id: &str) -> Result<CoverImage, CoverError> {
+        let (dir, cover, first_track, has_picture) = lib.cover_source(album_id)?;
+        if let Some(name) = cover {
+            let path = lib.root().join(&dir).join(&name);
+            let md = fs::metadata(&path)?;
+            if md.len() > MAX_SOURCE_BYTES {
+                return Err(CoverError::NotFound);
+            }
+            return Ok(CoverImage { mime: mime_for(&name).into(), data: fs::read(&path)?, modified: md.modified()? });
+        }
+        if has_picture {
+            let path = lib.root().join(&first_track);
+            let md = fs::metadata(&path)?;
+            let info = prmp_ogg::probe(fs::File::open(&path)?).map_err(|_| CoverError::NotFound)?;
+            if let Some(p) = prmp_ogg::picture::best_picture(info.tags.get_all("METADATA_BLOCK_PICTURE")) {
+                let mime = if p.mime.is_empty() { "image/jpeg".to_string() } else { p.mime };
+                return Ok(CoverImage { mime, data: p.data, modified: md.modified()? });
+            }
+        }
+        Err(CoverError::NotFound)
+    }
+
+    fn cache_path(&self, album_id: &str, size: u32) -> PathBuf {
+        self.cache_dir.join(format!("{album_id}-{size}.jpg"))
+    }
+
+    /// Cover of an album; `size` = `None` returns the original image.
+    pub fn get(&self, lib: &Library, album_id: &str, size: Option<u32>) -> Result<CoverImage, CoverError> {
+        if !safe_id(album_id) {
+            return Err(CoverError::NotFound);
+        }
+        let Some(size) = size else { return self.source(lib, album_id) };
+        if !SIZES.contains(&size) {
+            return Err(CoverError::BadSize);
+        }
+        let cached = self.cache_path(album_id, size);
+        let src = self.source(lib, album_id)?;
+        if let Ok(md) = fs::metadata(&cached) {
+            if md.modified().map(|m| m >= src.modified).unwrap_or(false) {
+                return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: md.modified()? });
+            }
+        }
+        let data = thumbnail(&src.data, size)?;
+        write_atomic(&cached, &data)?;
+        Ok(CoverImage { mime: "image/jpeg".into(), data, modified: SystemTime::now() })
+    }
+}
+
+/// Decode with strict limits and scale to fit `size`×`size`, as JPEG.
+pub fn thumbnail(src: &[u8], size: u32) -> Result<Vec<u8>, CoverError> {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(10_000);
+    limits.max_image_height = Some(10_000);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    let mut reader = ImageReader::new(Cursor::new(src)).with_guessed_format()?;
+    reader.limits(limits);
+    let img = reader.decode()?;
+    let thumb = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    let mut out = Vec::new();
+    let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+    thumb.to_rgb8().write_with_encoder(enc)?;
+    Ok(out)
+}
+
+fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, data)?;
+    fs::rename(tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_checked() {
+        assert!(safe_id("0a1b2c3d-1111-2222-3333-444455556666"));
+        assert!(safe_id("h0123456789abcdef"));
+        assert!(!safe_id("../etc/passwd"));
+        assert!(!safe_id(""));
+    }
+
+    #[test]
+    fn thumbnails_scale_down() {
+        let img = image::RgbImage::from_pixel(600, 300, image::Rgb([200, 10, 10]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let t = thumbnail(&png, 128).unwrap();
+        let back = image::load_from_memory(&t).unwrap();
+        assert_eq!((back.width(), back.height()), (128, 64));
+        assert!(thumbnail(b"not an image", 128).is_err());
+    }
+}

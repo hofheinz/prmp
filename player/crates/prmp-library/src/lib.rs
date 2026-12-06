@@ -1,0 +1,25 @@
+//! Music library index for prmp.
+//!
+//! Scans a directory tree of Ogg Opus files into an SQLite database (only the
+//! headers and comment packets are read), and answers browse/search queries.
+//! The index is a cache: it can always be rebuilt from the files.
+
+mod covers;
+mod db;
+mod scan;
+
+pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES};
+pub use db::{Album, AlbumSort, Artist, Library, Page, Track, TrackGains};
+pub use scan::{ScanProgress, ScanStats};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("database error: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("not found")]
+    NotFound,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
