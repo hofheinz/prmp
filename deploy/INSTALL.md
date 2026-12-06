@@ -59,6 +59,10 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
    connect on port 7443 (TLS, self-signed certificate pinned by the QR code).
    `prmpctl devices` and `prmpctl revoke <id>` manage paired devices;
    `prmpctl status` and `prmpctl rescan` do what they say.
+4. Playlists: `prmpctl import list.m3u8 [--name NAME]` imports an M3U/M3U8
+   file (paths relative to the library, absolute paths under it, or ending
+   in `Artist_Album/file.opus`); `prmpctl playlists` lists them and
+   `prmpctl export ID [FILE]` writes one as M3U8. The app can do the same.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
@@ -70,7 +74,7 @@ Mount the music SSD read-only, e.g. in `/etc/fstab`:
 UUID=…  /srv/music  ext4  ro,nosuid,nodev,noexec  0 2
 ```
 
-Until the app exists, the API can be tried with curl. Get a token with
+The API can also be tried with curl. Get a token with
 `POST /api/v1/pair` and `{"code":"…","device_name":"curl"}`, then e.g.
 `curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
 

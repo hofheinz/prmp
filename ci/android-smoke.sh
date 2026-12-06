@@ -77,4 +77,15 @@ fi
 adb shell pidof $pkg >/dev/null || { echo "App is not running"; exit 1; }
 [ "$paired" = yes ] || { echo "The app did not pair"; tail -50 "$w/prmpd.log"; exit 1; }
 grep -q "Now playing" "$out/ui.xml" || { echo "Main screen not shown"; exit 1; }
+# Visit the other screens; none of them may crash.
+for label in Library Playlists Favourites Artists Queue Settings; do
+	tap "$label" || echo "(could not tap $label)"
+	sleep 2
+done
+adb exec-out screencap -p > "$out/settings.png"
+adb logcat -d > "$out/logcat-screens.txt"
+if grep -q "FATAL EXCEPTION" "$out/logcat-screens.txt"; then
+	echo "App crashed on a screen:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-screens.txt"; exit 1
+fi
+adb shell pidof $pkg >/dev/null || { echo "App died while visiting screens"; exit 1; }
 echo "Smoke test passed: app paired and shows the main screen."

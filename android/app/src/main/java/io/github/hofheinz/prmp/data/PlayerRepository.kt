@@ -4,6 +4,9 @@ import android.os.SystemClock
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.ApiJson
+import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.Favorites
+import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -27,7 +30,6 @@ import kotlinx.serialization.json.longOrNull
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import java.io.IOException
 
 enum class Connection { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -83,6 +85,14 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     private val _libraryChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val libraryChanged: SharedFlow<Unit> = _libraryChanged.asSharedFlow()
+
+    /** Favourites as "kind:key" (see [Favorites.keys]). */
+    private val _favorites = MutableStateFlow<Favorites?>(null)
+    val favorites: StateFlow<Favorites?> = _favorites.asStateFlow()
+
+    /** A playlist was created, changed or deleted (by any client). */
+    private val _playlistsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
+    val playlistsChanged: SharedFlow<Long?> = _playlistsChanged.asSharedFlow()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -238,6 +248,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 _scanning.value = scanning
                 if (was && !scanning) _libraryChanged.tryEmit(Unit)
             }
+            "favorites" -> scope.launch { refreshFavorites() }
+            "playlists" -> _playlistsChanged.tryEmit(obj["playlist"]?.jsonPrimitive?.longOrNull)
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 _events.tryEmit(UiEvent.Message(msg))
@@ -246,7 +258,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     }
 
     private fun applyStatus(s: PlayerStatus) {
+        val first = _status.value == null
         _status.value = StatusSnapshot(s)
+        if (first) scope.launch { refreshFavorites() }
         s.library?.let { _scanning.value = it.scanning }
         if (s.queueVersion != _queue.value?.version) scope.launch { refreshQueue() }
     }
@@ -256,17 +270,52 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         runCatching { a.queue() }.onSuccess { _queue.value = it }
     }
 
+    suspend fun refreshFavorites() {
+        val a = api ?: return
+        if (_status.value?.status?.server?.capabilities?.contains("favorites") == false) return
+        runCatching { a.favorites() }.onSuccess { _favorites.value = it }
+    }
+
+    fun isFavorite(kind: FavKind, key: String): Boolean = _favorites.value?.keys?.contains("${kind.wire}:$key") == true
+
+    /** Add or remove a favourite; [id] is the library ID (track ID, album ID, artist name). */
+    fun setFavorite(kind: FavKind, id: String, key: String, on: Boolean) {
+        scope.launch {
+            val ok = exec { if (on) setFavorite(kind, id) else removeFavorite(kind, key) }
+            if (ok) {
+                _events.tryEmit(UiEvent.Message(ctxString(if (on) R.string.msg_favorite_added else R.string.msg_favorite_removed)))
+                refreshFavorites()
+            }
+        }
+    }
+
     // ---- commands ----
 
-    /** Run a command; report failures as a message. A returned status is applied at once. */
-    suspend fun exec(block: suspend ApiClient.() -> Any?) {
-        val a = api ?: return
-        try {
+    /** Short user-visible strings from the repository (set by the app). */
+    var strings: (Int) -> String = { "" }
+    private fun ctxString(id: Int) = strings(id)
+
+    fun message(text: String) {
+        _events.tryEmit(UiEvent.Message(text))
+    }
+
+    /**
+     * Run a command; report failures as a message and return false. A
+     * returned status is applied at once.
+     */
+    suspend fun exec(block: suspend ApiClient.() -> Any?): Boolean {
+        val a = api ?: return false
+        return try {
             (a.block() as? PlayerStatus)?.let(::applyStatus)
+            true
         } catch (e: ApiException) {
             report(e)
-        } catch (e: IOException) {
+            false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
             _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
+            false
         }
     }
 
@@ -285,7 +334,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             } else {
                 report(e)
             }
-        } catch (e: IOException) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
             _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
         }
     }
@@ -308,19 +359,28 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
      * addition are consecutive). Only the play step is retried after asking
      * to take over the TV, so nothing is added twice.
      */
-    fun addAndPlay(offset: Int = 0, add: suspend ApiClient.() -> QueueAddResult) {
-        val a = api ?: return
-        scope.launch {
-            val r = try {
-                a.add()
-            } catch (e: ApiException) {
-                report(e)
-                return@launch
-            } catch (e: IOException) {
-                _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
-                return@launch
+    fun addAndPlay(offset: Int = 0, add: suspend ApiClient.() -> QueueAddResult) =
+        addThenPlay<QueueAddResult> { it.firstItem + offset }(add)
+
+    /** Like [addAndPlay] with a free choice of the item to play (null: none). */
+    fun <R> addThenPlay(pick: (R) -> Long?): (suspend ApiClient.() -> R) -> Unit = { add ->
+        val a = api
+        if (a != null) {
+            scope.launch {
+                val r = try {
+                    a.add()
+                } catch (e: ApiException) {
+                    report(e)
+                    return@launch
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
+                    return@launch
+                }
+                val item = pick(r) ?: return@launch
+                execStart { force -> play(itemId = item, force = force) }
             }
-            execStart { force -> play(itemId = r.firstItem + offset, force = force) }
         }
     }
 

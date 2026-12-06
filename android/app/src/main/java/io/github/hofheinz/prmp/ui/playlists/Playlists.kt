@@ -1,0 +1,517 @@
+package io.github.hofheinz.prmp.ui.playlists
+
+import android.app.Application
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Queue
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.AddMode
+import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.PlaylistDetail
+import io.github.hofheinz.prmp.api.PlaylistEntry
+import io.github.hofheinz.prmp.api.PlaylistQueueResult
+import io.github.hofheinz.prmp.api.PlaylistSummary
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.SwipeAction
+import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.MenuItem
+import io.github.hofheinz.prmp.ui.PlaylistSource
+import io.github.hofheinz.prmp.ui.TrackRow
+import io.github.hofheinz.prmp.ui.components.SwipeRow
+import io.github.hofheinz.prmp.ui.components.rememberReorderState
+import io.github.hofheinz.prmp.ui.components.reorderable
+import io.github.hofheinz.prmp.ui.formatDuration
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// ---- list of playlists ----
+
+data class PlaylistsUi(val items: List<PlaylistSummary>? = null, val error: String? = null)
+
+class PlaylistsViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application.app
+    private val repo = app.repository
+    private val _state = MutableStateFlow(PlaylistsUi())
+    val state: StateFlow<PlaylistsUi> = _state.asStateFlow()
+
+    init {
+        load()
+        viewModelScope.launch { repo.playlistsChanged.collect { load() } }
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            _state.value = try {
+                PlaylistsUi(repo.api!!.playlists())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PlaylistsUi(_state.value.items, e.message ?: e.toString())
+            }
+        }
+    }
+
+    fun create(name: String, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            var id = 0L
+            if (repo.exec { id = createPlaylist(name).id }) onCreated(id)
+        }
+    }
+
+    /** Import an M3U/M3U8 file picked by the user. */
+    fun import(uri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val text = try {
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)?.use { s ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = s.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            require(out.size() <= MAX_IMPORT) { ctx.getString(R.string.playlist_import_too_big) }
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                }
+            } catch (e: Exception) {
+                repo.message(e.message ?: e.toString())
+                return@launch
+            } ?: return@launch
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+                ?.takeIf { it.isNotBlank() && !text.contains("#PLAYLIST:") }
+            repo.exec {
+                val r = importPlaylist(text, name)
+                repo.message(ctx.getString(R.string.playlist_imported, r.playlist.name, r.playlist.length, r.missing))
+            }
+        }
+    }
+
+    companion object {
+        const val MAX_IMPORT = 900 * 1024
+    }
+}
+
+/** Playlists tab of the library. */
+@Composable
+fun PlaylistsList(onOpen: (Long) -> Unit) {
+    val vm: PlaylistsViewModel = viewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    var newDialog by rememberSaveable { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::import) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { newDialog = true }) {
+                Icon(Icons.Filled.Add, null)
+                Text(stringResource(R.string.playlist_new), Modifier.padding(start = 4.dp))
+            }
+            OutlinedButton(onClick = { pick.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream")) }) {
+                Icon(Icons.Filled.FileUpload, null)
+                Text(stringResource(R.string.playlist_import), Modifier.padding(start = 4.dp))
+            }
+        }
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+        val items = state.items
+        when {
+            items == null && state.error == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            items.isNullOrEmpty() -> Text(stringResource(R.string.playlists_empty), Modifier.padding(16.dp))
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                items(items, key = { it.id }) { p ->
+                    ListItem(
+                        leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
+                        headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = {
+                            Text(pluralStringResource(R.plurals.track_count, p.length, p.length) + " · " + formatDuration(p.durationMs))
+                        },
+                        modifier = Modifier.clickable { onOpen(p.id) },
+                    )
+                }
+            }
+        }
+    }
+    if (newDialog) {
+        NameDialog(R.string.playlist_new, "", onDismiss = { newDialog = false }) { name ->
+            newDialog = false
+            vm.create(name, onOpen)
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: Int, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(200) },
+                label = { Text(stringResource(R.string.playlist_name)) },
+                singleLine = true,
+            )
+        },
+        confirmButton = { TextButton(onClick = { onOk(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.action_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+// ---- one playlist ----
+
+data class PlaylistUi(val detail: PlaylistDetail? = null, val error: String? = null, val deleted: Boolean = false)
+
+class PlaylistViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
+    private val repo = application.app.repository
+    val id: Long = handle["id"] ?: 0L
+    private val _state = MutableStateFlow(PlaylistUi())
+    val state: StateFlow<PlaylistUi> = _state.asStateFlow()
+
+    init {
+        load()
+        viewModelScope.launch { repo.playlistsChanged.collect { if (it == null || it == id) load() } }
+        viewModelScope.launch { repo.libraryChanged.collect { load() } }
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            try {
+                _state.value = PlaylistUi(repo.api!!.playlist(id))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                _state.value = if (e.status == 404) PlaylistUi(deleted = true) else _state.value.copy(error = e.message)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: e.toString())
+            }
+        }
+    }
+
+    private val version get() = _state.value.detail?.playlist?.version
+
+    /** Edits carry the version we show; on a conflict, reload and tell the user. */
+    private fun edit(block: suspend io.github.hofheinz.prmp.api.ApiClient.(Long?) -> Any?) {
+        viewModelScope.launch {
+            val v = version
+            if (!repo.exec { block(v) }) load()
+        }
+    }
+
+    fun remove(index: Int) = edit { v -> playlistRemove(id, index, v) }
+    fun move(from: Int, to: Int) = edit { v -> playlistMove(id, from, to, v) }
+    fun rename(name: String) = edit { _ -> renamePlaylist(id, name) }
+    fun delete() = edit { _ -> deletePlaylist(id) }
+    fun replaceWithQueue() = edit { v -> playlistReplace(id, fromQueue = true, version = v) }
+
+    /** Queue the playlist ([mode]) and play entry [start] (null: first, or nothing for END/NEXT). */
+    fun queue(mode: AddMode, start: Int?) {
+        val play = repo.addThenPlay<PlaylistQueueResult> { r ->
+            when {
+                start != null -> r.itemIds.getOrNull(start) ?: r.itemIds.firstOrNull { it != null }
+                mode == AddMode.REPLACE -> r.firstItem
+                else -> null
+            }
+        }
+        play { playlistQueue(id, mode) }
+    }
+
+    fun shuffle() {
+        viewModelScope.launch {
+            if (repo.exec { setOptions(shuffle = true) }) queue(AddMode.REPLACE, null)
+        }
+    }
+
+    /** Write the M3U8 export to a file the user picked. */
+    fun export(uri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            var text = ""
+            if (!repo.exec { text = exportPlaylist(id) }) return@launch
+            try {
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+                repo.message(ctx.getString(R.string.playlist_exported))
+            } catch (e: Exception) {
+                repo.message(e.message ?: e.toString())
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlaylistScreen(onBack: () -> Unit) {
+    val vm: PlaylistViewModel = viewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val repo = ctx.app.repository
+    val nav = LocalNavigator.current
+    val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
+    var menu by remember { mutableStateOf(false) }
+    var renameDialog by rememberSaveable { mutableStateOf(false) }
+    var deleteDialog by rememberSaveable { mutableStateOf(false) }
+    val detail = state.detail
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri -> uri?.let(vm::export) }
+
+    LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
+
+    // Local copy, reordered while dragging (keys: entry index at load time).
+    var entries by remember { mutableStateOf(emptyList<PlaylistEntry>()) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(detail) { if (!dragging) entries = detail?.entries.orEmpty() }
+    val list = rememberLazyListState()
+    val reorder = rememberReorderState(
+        list,
+        onSwap = { a, b ->
+            dragging = true
+            val from = entries.indexOfFirst { it.index == a }
+            val to = entries.indexOfFirst { it.index == b }
+            if (from >= 0 && to >= 0) entries = entries.toMutableList().apply { add(to, removeAt(from)) }
+        },
+        onDrop = { key ->
+            dragging = false
+            val from = key as Int
+            val to = entries.indexOfFirst { it.index == from }
+            if (to >= 0 && to != from) vm.move(from, to) else entries = detail?.entries.orEmpty()
+        },
+    )
+
+    fun swipe(e: PlaylistEntry, a: SwipeAction) {
+        val t = e.track
+        when (a) {
+            SwipeAction.NONE -> {}
+            SwipeAction.REMOVE -> vm.remove(e.index)
+            SwipeAction.MOVE_TO_END -> vm.move(e.index, entries.size - 1)
+            SwipeAction.PLAY_NOW -> if (t != null) repo.addAndPlay { queueAdd(tracks = listOf(t.id), mode = AddMode.NEXT) }
+            SwipeAction.PLAY_NEXT -> if (t != null) repo.command { queueAdd(tracks = listOf(t.id), mode = AddMode.NEXT) }
+            SwipeAction.FAVORITE -> if (t != null) {
+                repo.setFavorite(FavKind.TRACK, t.id.toString(), t.favoriteKey, !repo.isFavorite(FavKind.TRACK, t.favoriteKey))
+            }
+            SwipeAction.SHOW_INFO -> if (t != null) nav.trackInfo(t.id)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(detail?.playlist?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    detail?.playlist?.let { p ->
+                        Text(
+                            pluralStringResource(R.plurals.track_count, p.length, p.length) + " · " + formatDuration(p.durationMs),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = {
+                IconButton(onClick = { vm.queue(AddMode.REPLACE, null) }, enabled = entries.isNotEmpty()) {
+                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        fun go(f: () -> Unit) = { menu = false; f() }
+                        MenuItem(R.string.action_shuffle_play, Icons.Filled.Shuffle, go(vm::shuffle))
+                        MenuItem(R.string.action_play_next, Icons.AutoMirrored.Filled.PlaylistPlay, go { vm.queue(AddMode.NEXT, null) })
+                        MenuItem(R.string.action_add_to_queue, Icons.Filled.Queue, go { vm.queue(AddMode.END, null) })
+                        MenuItem(R.string.action_replace_with_queue, Icons.AutoMirrored.Filled.QueueMusic, go(vm::replaceWithQueue))
+                        MenuItem(R.string.action_rename, Icons.Filled.Edit, go { renameDialog = true })
+                        MenuItem(R.string.action_export, Icons.Filled.FileDownload, go { export.launch("${detail?.playlist?.name ?: "playlist"}.m3u8") })
+                        MenuItem(R.string.action_delete, Icons.Filled.Delete, go { deleteDialog = true })
+                    }
+                }
+            },
+        )
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+        when {
+            detail == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            entries.isEmpty() -> Text(stringResource(R.string.playlist_empty), Modifier.padding(16.dp))
+            else -> LazyColumn(Modifier.fillMaxSize(), state = list) {
+                items(entries, key = { it.index }, contentType = { "entry" }) { e ->
+                    SwipeRow(
+                        prefs.swipeStartToEnd,
+                        prefs.swipeEndToStart,
+                        onAction = { swipe(e, it) },
+                        modifier = Modifier.reorderable(reorder, e.index).animateItem(),
+                    ) {
+                        val t = e.track
+                        if (t == null) {
+                            ListItem(
+                                leadingContent = { Icon(Icons.Filled.Warning, null, Modifier.size(44.dp).padding(10.dp)) },
+                                headlineContent = { Text(e.title ?: e.path.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = { Text(stringResource(R.string.playlist_missing, e.artist.orEmpty()), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingContent = {
+                                    IconButton(onClick = { vm.remove(e.index) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
+                                },
+                            )
+                        } else {
+                            TrackRow(
+                                t,
+                                onPlayFromHere = { vm.queue(AddMode.REPLACE, e.index) },
+                                supporting = listOf(t.artist, t.album).filter { it.isNotEmpty() }.joinToString(" · "),
+                                menuExtra = { dismiss ->
+                                    MenuItem(R.string.action_play_from_here, Icons.Filled.PlayArrow) { dismiss(); vm.queue(AddMode.REPLACE, e.index) }
+                                    MenuItem(R.string.action_move_to_end, Icons.Filled.VerticalAlignBottom) { dismiss(); vm.move(e.index, entries.size - 1) }
+                                    MenuItem(R.string.action_remove_from_playlist, Icons.Filled.Delete) { dismiss(); vm.remove(e.index) }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (renameDialog) {
+        NameDialog(R.string.action_rename, detail?.playlist?.name.orEmpty(), onDismiss = { renameDialog = false }) {
+            renameDialog = false
+            vm.rename(it)
+        }
+    }
+    if (deleteDialog) {
+        AlertDialog(
+            onDismissRequest = { deleteDialog = false },
+            title = { Text(stringResource(R.string.playlist_delete_title)) },
+            text = { Text(stringResource(R.string.playlist_delete_text, detail?.playlist?.name.orEmpty())) },
+            confirmButton = { TextButton(onClick = { deleteDialog = false; vm.delete() }) { Text(stringResource(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+// ---- "add to playlist" dialog ----
+
+@Composable
+fun AddToPlaylistDialog(source: PlaylistSource, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val repo = ctx.app.repository
+    val scope = rememberCoroutineScope()
+    var playlists by remember { mutableStateOf<List<PlaylistSummary>?>(null) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { repo.exec { playlists = playlists() } }
+
+    fun done(name: String) {
+        repo.message(ctx.getString(R.string.msg_added_to_playlist, name))
+        onDismiss()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (source.fromQueue) R.string.action_save_queue else R.string.action_add_to_playlist)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it.take(200) },
+                        label = { Text(stringResource(R.string.playlist_new)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            val n = newName.trim()
+                            scope.launch {
+                                if (repo.exec { createPlaylist(n, source.tracks, source.album, source.fromQueue) }) done(n)
+                            }
+                        },
+                        enabled = newName.isNotBlank(),
+                    ) { Icon(Icons.Filled.Add, stringResource(R.string.playlist_new)) }
+                }
+                val list = playlists
+                if (list == null) {
+                    CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(list, key = { it.id }) { p ->
+                            ListItem(
+                                headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = { Text(pluralStringResource(R.plurals.track_count, p.length, p.length)) },
+                                modifier = Modifier.clickable {
+                                    scope.launch {
+                                        if (repo.exec { playlistAdd(p.id, source.tracks, source.album, source.fromQueue) }) done(p.name)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}

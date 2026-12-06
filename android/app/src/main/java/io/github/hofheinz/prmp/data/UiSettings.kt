@@ -1,0 +1,80 @@
+package io.github.hofheinz.prmp.data
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** What tapping a track in the library, search results or a playlist does. */
+enum class TapAction {
+    /** Replace the queue with the album/playlist/list, starting at this track. */
+    PLAY_FROM_HERE,
+
+    /** Insert after the current track and play it; the queue stays. */
+    PLAY_NOW,
+    PLAY_NEXT,
+    ADD_TO_QUEUE,
+    SHOW_MENU,
+    SHOW_INFO,
+}
+
+/** What swiping a queue or playlist entry does. */
+enum class SwipeAction { NONE, REMOVE, PLAY_NOW, PLAY_NEXT, MOVE_TO_END, FAVORITE, SHOW_INFO }
+
+/** Buttons of the "Now playing" screen. */
+enum class NowButton { SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME }
+
+/** Layout of the "Now playing" screen: the shown buttons, in this order. */
+data class NowLayout(val buttons: List<NowButton>, val details: Boolean) {
+    companion object {
+        val DEFAULT = NowLayout(
+            listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT,
+                NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.VOLUME),
+            details = true,
+        )
+    }
+}
+
+data class UiPrefs(
+    val tap: TapAction = TapAction.PLAY_FROM_HERE,
+    /** Swipe towards the end (right in left-to-right languages). */
+    val swipeStartToEnd: SwipeAction = SwipeAction.PLAY_NEXT,
+    /** Swipe towards the start (left in left-to-right languages). */
+    val swipeEndToStart: SwipeAction = SwipeAction.REMOVE,
+    val now: NowLayout = NowLayout.DEFAULT,
+)
+
+/** App settings stored on this device (not on the player). */
+class UiSettings(context: Context) {
+    private val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<UiPrefs> = _state.asStateFlow()
+
+    private inline fun <reified E : Enum<E>> enumOf(key: String, default: E): E =
+        prefs.getString(key, null)?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
+
+    private fun load(): UiPrefs {
+        val d = UiPrefs()
+        val buttons = prefs.getString("now_buttons", null)?.split(',')
+            ?.mapNotNull { v -> NowButton.entries.firstOrNull { it.name == v } }?.distinct()
+        return UiPrefs(
+            tap = enumOf("tap", d.tap),
+            swipeStartToEnd = enumOf("swipe_start_to_end", d.swipeStartToEnd),
+            swipeEndToStart = enumOf("swipe_end_to_start", d.swipeEndToStart),
+            now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
+        )
+    }
+
+    fun update(f: (UiPrefs) -> UiPrefs) {
+        val p = f(_state.value)
+        _state.value = p
+        prefs.edit {
+            putString("tap", p.tap.name)
+            putString("swipe_start_to_end", p.swipeStartToEnd.name)
+            putString("swipe_end_to_start", p.swipeEndToStart.name)
+            putString("now_buttons", p.now.buttons.joinToString(",") { it.name })
+            putBoolean("now_details", p.now.details)
+        }
+    }
+}

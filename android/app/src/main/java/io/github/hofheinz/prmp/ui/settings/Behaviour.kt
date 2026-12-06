@@ -1,0 +1,232 @@
+package io.github.hofheinz.prmp.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.NowButton
+import io.github.hofheinz.prmp.data.NowLayout
+import io.github.hofheinz.prmp.data.SwipeAction
+import io.github.hofheinz.prmp.data.TapAction
+import io.github.hofheinz.prmp.ui.components.label
+import io.github.hofheinz.prmp.ui.components.rememberReorderState
+import io.github.hofheinz.prmp.ui.components.reorderable
+
+fun TapAction.label(): Int = when (this) {
+    TapAction.PLAY_FROM_HERE -> R.string.tap_play_from_here
+    TapAction.PLAY_NOW -> R.string.tap_play_now
+    TapAction.PLAY_NEXT -> R.string.action_play_next
+    TapAction.ADD_TO_QUEUE -> R.string.action_add_to_queue
+    TapAction.SHOW_MENU -> R.string.tap_menu
+    TapAction.SHOW_INFO -> R.string.action_info
+}
+
+fun NowButton.label(): Int = when (this) {
+    NowButton.SHUFFLE -> R.string.action_shuffle
+    NowButton.PREVIOUS -> R.string.action_previous
+    NowButton.PLAY_PAUSE -> R.string.now_button_play_pause
+    NowButton.NEXT -> R.string.action_next
+    NowButton.REPEAT -> R.string.action_repeat
+    NowButton.STOP -> R.string.action_stop
+    NowButton.FAVORITE -> R.string.action_toggle_favorite
+    NowButton.INFO -> R.string.action_info
+    NowButton.ADD_TO_PLAYLIST -> R.string.action_add_to_playlist
+    NowButton.VOLUME -> R.string.now_button_volume
+}
+
+fun NowButton.icon(): ImageVector = when (this) {
+    NowButton.SHUFFLE -> Icons.Filled.Shuffle
+    NowButton.PREVIOUS -> Icons.Filled.SkipPrevious
+    NowButton.PLAY_PAUSE -> Icons.Filled.PlayArrow
+    NowButton.NEXT -> Icons.Filled.SkipNext
+    NowButton.REPEAT -> Icons.Filled.Repeat
+    NowButton.STOP -> Icons.Filled.Stop
+    NowButton.FAVORITE -> Icons.Filled.Favorite
+    NowButton.INFO -> Icons.Filled.Info
+    NowButton.ADD_TO_PLAYLIST -> Icons.AutoMirrored.Filled.PlaylistAdd
+    NowButton.VOLUME -> Icons.AutoMirrored.Filled.VolumeUp
+}
+
+/** "Behaviour" settings: taps, swipes, the "Now playing" layout. */
+@Composable
+fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
+    val settings = LocalContext.current.app.settings
+    val p by settings.state.collectAsStateWithLifecycle()
+    var dialog by remember { mutableStateOf<String?>(null) }
+
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_tap)) },
+        supportingContent = { Text(stringResource(p.tap.label())) },
+        modifier = Modifier.clickable { dialog = "tap" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_swipe_right)) },
+        supportingContent = { Text(stringResource(p.swipeStartToEnd.label())) },
+        modifier = Modifier.clickable { dialog = "right" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_swipe_left)) },
+        supportingContent = { Text(stringResource(p.swipeEndToStart.label())) },
+        modifier = Modifier.clickable { dialog = "left" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_now_layout)) },
+        supportingContent = { Text(stringResource(R.string.settings_now_layout_text)) },
+        modifier = Modifier.clickable(onClick = onEditNowPlaying),
+    )
+
+    when (dialog) {
+        "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(tap = v) }
+        }
+        "right" -> Choice(R.string.settings_swipe_right, SwipeAction.entries, p.swipeStartToEnd, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(swipeStartToEnd = v) }
+        }
+        "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(swipeEndToStart = v) }
+        }
+    }
+}
+
+@Composable
+private fun <T> Choice(title: Int, options: List<T>, selected: T, label: @Composable (T) -> String, onDismiss: () -> Unit, onPick: (T) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (o in options) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .selectable(selected = o == selected, role = Role.RadioButton) { onPick(o); onDismiss() }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = o == selected, onClick = null)
+                        Text(label(o), Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+/** Choose and order the buttons of the "Now playing" screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NowLayoutScreen(onBack: () -> Unit) {
+    val settings = LocalContext.current.app.settings
+    val p by settings.state.collectAsStateWithLifecycle()
+    val shown = p.now.buttons
+    // All buttons: the shown ones in their order, then the hidden ones.
+    var order by remember { mutableStateOf(shown + NowButton.entries.filter { it !in shown }) }
+    LaunchedEffect(shown) { order = shown + order.filter { it !in shown } }
+    fun save(newOrder: List<NowButton>, visible: Set<NowButton>) =
+        settings.update { it.copy(now = it.now.copy(buttons = newOrder.filter { b -> b in visible })) }
+
+    val list = rememberLazyListState()
+    val reorder = rememberReorderState(
+        list,
+        onSwap = { a, b ->
+            val from = order.indexOf(a)
+            val to = order.indexOf(b)
+            if (from >= 0 && to >= 0) order = order.toMutableList().apply { add(to, removeAt(from)) }
+        },
+        onDrop = { save(order, shown.toSet()) },
+    )
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.settings_now_layout)) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = {
+                TextButton(onClick = { settings.update { it.copy(now = NowLayout.DEFAULT) } }) { Text(stringResource(R.string.action_reset)) }
+            },
+        )
+        LazyColumn(Modifier.fillMaxSize(), state = list) {
+            item(contentType = "header") {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.now_details)) },
+                    supportingContent = { Text(stringResource(R.string.now_details_text)) },
+                    trailingContent = {
+                        Switch(checked = p.now.details, onCheckedChange = { on -> settings.update { it.copy(now = it.now.copy(details = on)) } })
+                    },
+                )
+                Text(
+                    stringResource(R.string.now_buttons_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            items(order, key = { it.name }, contentType = { "button" }) { b ->
+                val visible = b in shown
+                ListItem(
+                    leadingContent = { Icon(b.icon(), null) },
+                    headlineContent = { Text(stringResource(b.label())) },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = visible,
+                                onCheckedChange = { on -> save(order, if (on) shown.toSet() + b else shown.toSet() - b) },
+                                enabled = b != NowButton.PLAY_PAUSE,
+                            )
+                            Icon(Icons.Filled.DragHandle, null)
+                        }
+                    },
+                    modifier = Modifier.reorderable(reorder, b).animateItem(),
+                )
+            }
+        }
+    }
+}

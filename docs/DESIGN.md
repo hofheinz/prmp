@@ -295,8 +295,11 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
 | `GET /api/v1/library/search?q=` | Search |
 | `GET /api/v1/covers/{id}?size=256` | Cover art |
-| `GET/POST/PUT/DELETE /api/v1/playlists[...]` | Playlists; M3U8 import/export |
-| `GET/PUT/DELETE /api/v1/favorites/{kind}/{id}` | Favourites |
+| `GET/POST /api/v1/playlists`, `GET/PUT/DELETE /api/v1/playlists/{id}` | List, create (from tracks, an album or the queue), get (entries resolved), rename, delete |
+| `POST/PUT /api/v1/playlists/{id}/entries`, `DELETE …/entries/{index}`, `POST …/move` | Insert, replace, remove, move entries; optional `If-Match: "<version>"` (412 `version_conflict`) |
+| `POST /api/v1/playlists/{id}/queue` | Queue a playlist (`mode`, `play`); `item_ids[i]` is the queue item of entry `i` |
+| `POST /api/v1/playlists/import?name=`, `GET …/{id}/m3u8` | M3U8 import (body: the file) and export |
+| `GET /api/v1/favorites`, `PUT/DELETE /api/v1/favorites/{track,album,artist}/{id}` | Favourites (PUT with a library ID, DELETE with a key or ID); events `playlists`, `favorites` |
 | `POST /api/v1/pair`, `GET/DELETE /api/v1/devices[...]` | Pairing, device admin |
 
 - An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
@@ -316,7 +319,14 @@ State machine per device (TV = logical address 0, audio system = 5):
   Resolution prefers the release track, then the recording (best release
   match), then the path. Playlists therefore survive renames and re-encodes.
 - All of this lives on the Pi, shared by all clients. M3U8 import/export uses
-  paths; MBIDs go in `#EXT-X-PRMP` comment lines.
+  paths; MBIDs go in `#EXT-X-PRMP` comment lines. On import, absolute paths
+  under the library root are made relative, other paths are matched by their
+  last two components (`Artist_Album/file.opus`); entries that cannot be
+  found are kept (shown as missing) so that a later scan may find them.
+- Entries also keep title, artist and duration, to show missing tracks.
+- Favourite keys: a track's recording MBID (else `path:<path>`), an album's
+  release group MBID (else `album:<id>`), an artist's MBID (else
+  `name:<name>`). The app computes the same keys to show hearts.
 
 ## 5. Security model
 
@@ -438,7 +448,13 @@ prmp/
 3. **M2 – app MVP** (implemented; tested against prmpd in CI, including an
    emulator run of the release APK): pairing, now playing, library
    browse/search, queue, media notification, volume keys.
-4. **M3 – playlists and favourites** (server and app), M3U8 import/export.
+4. **M3 – playlists and favourites** (implemented): playlists and
+   favourites in `state.db` (§4.1) with versioned edits (`If-Match`), M3U8
+   import/export (API and `prmpctl import/export`). App: playlists and
+   favourites in the library, "Add to playlist", save the queue, track info
+   with MusicBrainz links, configurable tap and swipe actions, drag to
+   reorder the queue and playlists, configurable "Now playing" buttons.
+   An in-app MusicBrainz browser belongs to M5 (online metadata).
 5. **M4 – upmix 5.1** (LPCM), TV-standby handling.
 6. **M5 – polish**: optional online metadata, tablet layouts, localisation
    scaffolding, releases.

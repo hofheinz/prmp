@@ -9,6 +9,8 @@
     <string name="nav_settings">Settings</string>
     <string name="tab_albums">Albums</string>
     <string name="tab_artists">Artists</string>
+    <string name="tab_playlists">Playlists</string>
+    <string name="tab_favorites">Favourites</string>
 
     <!-- Actions -->
     <string name="action_play">Play</string>
@@ -35,6 +37,29 @@
     <string name="action_retry">Retry</string>
     <string name="action_rescan">Rescan</string>
     <string name="action_pair_again">Pair with a player</string>
+    <string name="action_play_now">Play now</string>
+    <string name="action_play_now_keep">Play now, keep the queue</string>
+    <string name="action_play_this">Play this</string>
+    <string name="action_play_from_here">Play from here</string>
+    <string name="action_shuffle_play">Shuffle</string>
+    <string name="action_replace_queue">Replace the queue</string>
+    <string name="action_add_to_playlist">Add to playlist…</string>
+    <string name="action_save_queue">Save the queue as a playlist</string>
+    <string name="action_replace_with_queue">Replace with the queue</string>
+    <string name="action_favorite">Add to favourites</string>
+    <string name="action_unfavorite">Remove from favourites</string>
+    <string name="action_toggle_favorite">Favourite</string>
+    <string name="action_info">Info</string>
+    <string name="action_go_album">Go to album</string>
+    <string name="action_go_artist">Go to artist</string>
+    <string name="action_move_to_end">Move to the end</string>
+    <string name="action_remove_from_playlist">Remove from playlist</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_export">Export (M3U8)</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_ok">OK</string>
+    <string name="action_close">Close</string>
+    <string name="action_reset">Reset</string>
     <string name="action_unpair">Unpair this device</string>
 
     <!-- Pairing -->
@@ -98,6 +123,49 @@
     <string name="queue_clear_title">Clear the queue?</string>
     <string name="queue_clear_text">This stops playback and removes all tracks from the queue.</string>
 
+    <!-- Messages -->
+    <string name="msg_play_next">Plays next</string>
+    <string name="msg_added">Added to the queue</string>
+    <string name="msg_added_to_playlist">Added to “%1$s”</string>
+    <string name="msg_favorite_added">Added to favourites</string>
+    <string name="msg_favorite_removed">Removed from favourites</string>
+
+    <!-- Playlists and favourites -->
+    <string name="playlist_new">New playlist</string>
+    <string name="playlist_name">Name</string>
+    <string name="playlist_import">Import M3U</string>
+    <string name="playlist_import_too_big">The file is too large for a playlist.</string>
+    <string name="playlist_imported">Imported “%1$s”: %2$d entries, %3$d not in the library.</string>
+    <string name="playlist_exported">Playlist exported.</string>
+    <string name="playlists_empty">No playlists yet. Create one, import an M3U file, or save the queue.</string>
+    <string name="playlist_empty">This playlist is empty. Add tracks from the library with “Add to playlist…”.</string>
+    <string name="playlist_missing">Not in the library %1$s</string>
+    <string name="playlist_delete_title">Delete playlist?</string>
+    <string name="playlist_delete_text">“%1$s” will be deleted on the player, for all devices.</string>
+    <string name="favorites_empty">No favourites yet. Use the heart on tracks and albums, or “Add to favourites” in their menus.</string>
+    <string name="favorites_tracks">Tracks</string>
+    <string name="favorites_albums">Albums</string>
+    <string name="favorites_artists">Artists</string>
+    <string name="favorites_missing">Not in the library %1$s</string>
+
+    <!-- Track info -->
+    <string name="info_title">Track info</string>
+    <string name="info_musicbrainz">MusicBrainz</string>
+    <string name="info_tags">Tags</string>
+    <string name="info_file">File</string>
+    <string name="mb_recording">Recording</string>
+    <string name="mb_release">Release</string>
+    <string name="mb_release_group">Release group</string>
+    <string name="mb_artist">Artist</string>
+    <string name="mb_open_release">MusicBrainz</string>
+
+    <!-- Now playing details -->
+    <string name="now_album_artist">Album artist: %1$s</string>
+    <string name="now_track">Track %1$d</string>
+    <string name="now_disc_track">Disc %1$d, track %2$d</string>
+    <string name="now_queue_position">%1$d of %2$d in the queue</string>
+    <string name="now_up_next">Up next: %1$s – %2$s</string>
+
     <!-- Connection -->
     <string name="banner_disconnected">Not connected to the player at %1$s. Retrying…</string>
     <string name="banner_unauthorized">This device was removed from the player.</string>
@@ -119,6 +187,21 @@
     <string name="device_info">%1$s · last seen %2$s</string>
     <string name="settings_this_device">This device</string>
     <string name="settings_about">About</string>
+    <string name="settings_behaviour">Behaviour</string>
+    <string name="settings_tap">Tapping a track</string>
+    <string name="settings_swipe_right">Swiping right in the queue and playlists</string>
+    <string name="settings_swipe_left">Swiping left in the queue and playlists</string>
+    <string name="settings_now_layout">“Now playing” screen</string>
+    <string name="settings_now_layout_text">Buttons, their order, details</string>
+    <string name="tap_play_from_here">Play the album or list from this track</string>
+    <string name="tap_play_now">Play now, keep the queue</string>
+    <string name="tap_menu">Show the menu</string>
+    <string name="swipe_none">Nothing</string>
+    <string name="now_details">Details</string>
+    <string name="now_details_text">Track number, genre, queue position, next track</string>
+    <string name="now_buttons_hint">Check the buttons to show. Long-press and drag to change their order.</string>
+    <string name="now_button_play_pause">Play/pause</string>
+    <string name="now_button_volume">Volume (TV/soundbar)</string>
     <string name="settings_app_version">prmp for Android %1$s</string>
     <string name="settings_license">MIT licence</string>
     <string name="settings_source">Source code</string>

@@ -24,13 +24,25 @@ data class Track(
     @SerialName("duration_ms") val durationMs: Long? = null,
     val date: String? = null,
     val genre: String? = null,
-)
+    /** Relative to the library root. */
+    val path: String = "",
+    @SerialName("recording_mbid") val recordingMbid: String? = null,
+    @SerialName("release_track_mbid") val releaseTrackMbid: String? = null,
+    @SerialName("release_mbid") val releaseMbid: String? = null,
+    @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
+    @SerialName("artist_mbid") val artistMbid: String? = null,
+) {
+    /** Key of a track favourite (same rule as the player). */
+    val favoriteKey: String get() = recordingMbid ?: "path:$path"
+}
 
 @Serializable
 data class Album(
     val id: String,
     val title: String = "",
     val albumartist: String = "",
+    @SerialName("albumartist_mbid") val albumartistMbid: String? = null,
+    @SerialName("release_mbid") val releaseMbid: String? = null,
     @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
     val date: String? = null,
     @SerialName("original_date") val originalDate: String? = null,
@@ -41,6 +53,9 @@ data class Album(
 ) {
     /** Year for display: original release date if known. */
     val year: String? get() = (originalDate ?: date)?.take(4)
+
+    /** Key of an album favourite (same rule as the player). */
+    val favoriteKey: String get() = releaseGroupMbid ?: "album:$id"
 }
 
 @Serializable
@@ -49,7 +64,9 @@ data class Artist(
     @SerialName("sort_name") val sortName: String = "",
     val mbid: String? = null,
     @SerialName("album_count") val albumCount: Int = 0,
-)
+) {
+    val favoriteKey: String get() = mbid ?: "name:$name"
+}
 
 @Serializable
 data class Page<T>(val items: List<T>, val total: Int, val offset: Int)
@@ -163,3 +180,69 @@ data class ApiErrorBody(val error: String = "", val message: String = "")
 enum class AddMode(val wire: String) { END("end"), NEXT("next"), REPLACE("replace") }
 
 enum class AlbumSort(val wire: String) { ARTIST("artist"), TITLE("title"), YEAR("year"), ADDED("added") }
+
+/** `GET /library/tracks/{id}`: the track and all its tags. */
+@Serializable
+data class TrackDetail(val track: Track, val tags: List<List<String>> = emptyList())
+
+@Serializable
+data class PlaylistSummary(
+    val id: Long,
+    val name: String,
+    val created: Long = 0,
+    val modified: Long = 0,
+    val version: Long = 0,
+    val length: Int = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+)
+
+@Serializable
+data class PlaylistList(val playlists: List<PlaylistSummary> = emptyList())
+
+/** A playlist entry; [track] is null if it is not (or no longer) in the library. */
+@Serializable
+data class PlaylistEntry(
+    val index: Int,
+    val title: String? = null,
+    val artist: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    val path: String? = null,
+    val track: Track? = null,
+)
+
+@Serializable
+data class PlaylistDetail(val playlist: PlaylistSummary, val entries: List<PlaylistEntry> = emptyList())
+
+@Serializable
+data class PlaylistQueueResult(
+    val version: Long = 0,
+    @SerialName("first_item") val firstItem: Long = 0,
+    @SerialName("item_ids") val itemIds: List<Long?> = emptyList(),
+    val missing: Int = 0,
+)
+
+@Serializable
+data class ImportResult(val playlist: PlaylistSummary, val missing: Int = 0)
+
+enum class FavKind(val wire: String) { TRACK("track"), ALBUM("album"), ARTIST("artist") }
+
+@Serializable
+data class Favorite(
+    val key: String,
+    val title: String = "",
+    val subtitle: String? = null,
+    val added: Long = 0,
+    val track: Track? = null,
+    val album: Album? = null,
+    @SerialName("album_count") val albumCount: Int = 0,
+)
+
+@Serializable
+data class Favorites(
+    val tracks: List<Favorite> = emptyList(),
+    val albums: List<Favorite> = emptyList(),
+    val artists: List<Favorite> = emptyList(),
+) {
+    val keys: Set<String> get() =
+        tracks.map { "track:${it.key}" }.toSet() + albums.map { "album:${it.key}" } + artists.map { "artist:${it.key}" }
+}

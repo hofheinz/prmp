@@ -6,28 +6,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,15 +42,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.api.AddMode
-import io.github.hofheinz.prmp.api.Track
+import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.AlbumMenu
+import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.openUrl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
     val vm: AlbumViewModel = viewModel()
+    val ctx = LocalContext.current
+    val repo = ctx.app.repository
+    val favs by repo.favorites.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val detail = state.detail
     Column(Modifier.fillMaxSize()) {
@@ -87,18 +92,35 @@ fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 8.dp),
+                            ) {
                                 Button(onClick = vm::playAlbum) {
                                     Icon(Icons.Filled.PlayArrow, null)
                                     Text(stringResource(R.string.action_play), Modifier.padding(start = 4.dp))
                                 }
+                                IconButton(onClick = vm::shuffle) { Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle_play)) }
+                                if (favs != null) {
+                                    val fav = favs?.keys?.contains("album:${a.favoriteKey}") == true
+                                    IconButton(onClick = { repo.setFavorite(FavKind.ALBUM, a.id, a.favoriteKey, !fav) }) {
+                                        Icon(
+                                            if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                            stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
+                                        )
+                                    }
+                                }
                                 var menu by remember { mutableStateOf(false) }
                                 Box {
-                                    OutlinedButton(onClick = { menu = true }) {
-                                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null)
-                                        Text(stringResource(R.string.action_add), Modifier.padding(start = 4.dp))
-                                    }
-                                    QueueMenu(menu, { menu = false }) { mode -> vm.addAlbum(mode) }
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                                    AlbumMenu(a, menu) { menu = false }
+                                }
+                            }
+                            a.releaseMbid?.let { mbid ->
+                                TextButton(onClick = { openUrl(ctx, "https://musicbrainz.org/release/$mbid") }) {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                                    Text(stringResource(R.string.mb_open_release), Modifier.padding(start = 4.dp))
                                 }
                             }
                         }
@@ -116,9 +138,9 @@ fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
                     }
                     TrackRow(
                         t,
-                        showArtist = t.artist != detail.album.albumartist,
-                        onClick = { vm.playFrom(i) },
-                        onAdd = { mode -> vm.addTrack(t, mode) },
+                        onPlayFromHere = { vm.playFrom(i) },
+                        number = t.trackNo?.toString().orEmpty(),
+                        supporting = t.artist.takeIf { it != detail.album.albumartist },
                     )
                 }
             }
@@ -126,46 +148,3 @@ fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
     }
 }
 
-/** "Play next" / "Add to queue" menu. */
-@Composable
-fun QueueMenu(expanded: Boolean, onDismiss: () -> Unit, onPick: (AddMode) -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(text = { Text(stringResource(R.string.action_play_next)) }, onClick = { onDismiss(); onPick(AddMode.NEXT) })
-        DropdownMenuItem(text = { Text(stringResource(R.string.action_add_to_queue)) }, onClick = { onDismiss(); onPick(AddMode.END) })
-    }
-}
-
-@Composable
-fun TrackRow(t: Track, showArtist: Boolean, onClick: () -> Unit, onAdd: (AddMode) -> Unit, showAlbum: Boolean = false) {
-    var menu by remember { mutableStateOf(false) }
-    ListItem(
-        leadingContent = if (showAlbum) {
-            { Cover(t.albumId, 128, Modifier.size(40.dp)) }
-        } else {
-            {
-                Text(
-                    t.trackNo?.toString().orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(28.dp),
-                )
-            }
-        },
-        headlineContent = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = when {
-            showAlbum -> ({ Text("${t.artist} · ${t.album}", maxLines = 1, overflow = TextOverflow.Ellipsis) })
-            showArtist -> ({ Text(t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-            else -> null
-        },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatDuration(t.durationMs), style = MaterialTheme.typography.bodySmall)
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                    QueueMenu(menu, { menu = false }, onAdd)
-                }
-            }
-        },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-    )
-}

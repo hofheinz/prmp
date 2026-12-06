@@ -137,12 +137,15 @@ class AlbumViewModel(application: Application, handle: SavedStateHandle) : Andro
     }
 
     fun playAlbum() = repo.addAndPlay { queueAdd(album = id, mode = AddMode.REPLACE) }
-    fun addAlbum(mode: AddMode) = repo.command { queueAdd(album = id, mode = mode) }
 
     /** Replace the queue with this album and start at track [index]. */
     fun playFrom(index: Int) = repo.addAndPlay(index) { queueAdd(album = id, mode = AddMode.REPLACE) }
 
-    fun addTrack(t: Track, mode: AddMode) = repo.command { queueAdd(tracks = listOf(t.id), mode = mode) }
+    fun shuffle() {
+        viewModelScope.launch {
+            if (repo.exec { setOptions(shuffle = true) }) playAlbum()
+        }
+    }
 }
 
 @OptIn(FlowPreview::class)
@@ -174,7 +177,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Insert after the current track and play it, keeping the queue. */
     fun playTrack(t: Track) = repo.addAndPlay { queueAdd(tracks = listOf(t.id), mode = AddMode.NEXT) }
-    fun addTrack(t: Track, mode: AddMode) = repo.command { queueAdd(tracks = listOf(t.id), mode = mode) }
 }
 
 private const val PAGE = 200

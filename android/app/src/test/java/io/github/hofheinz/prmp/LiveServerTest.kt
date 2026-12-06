@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
@@ -85,6 +86,51 @@ class LiveServerTest {
         // Volume without CEC reports a CEC error, not a crash.
         val vol = runCatching { api.volume("up") }.exceptionOrNull() as? ApiException
         assertEquals("cec_error", vol?.code)
+
+        // Playlists: create from an album, edit with versions, queue, export, import.
+        val first = detail.tracks.first()
+        val trackInfo = api.track(first.id)
+        assertEquals(first.id, trackInfo.track.id)
+        assertTrue(trackInfo.tags.isNotEmpty())
+        val pl = api.createPlaylist("E2E ${System.nanoTime()}", album = detail.album.id)
+        assertEquals(detail.tracks.size, pl.length)
+        val pl2 = api.playlistAdd(pl.id, tracks = listOf(first.id), position = 0, version = pl.version)
+        assertEquals(pl.length + 1, pl2.length)
+        val conflict = runCatching { api.playlistRemove(pl.id, 0, version = pl.version) }.exceptionOrNull() as? ApiException
+        assertEquals("version_conflict", conflict?.code)
+        api.playlistMove(pl.id, 0, pl2.length - 1, version = pl2.version)
+        val got = api.playlist(pl.id)
+        assertEquals(first.id, got.entries.last().track?.id)
+        val pq = api.playlistQueue(pl.id, AddMode.REPLACE)
+        assertEquals(got.entries.size, pq.itemIds.size)
+        assertEquals(0, pq.missing)
+        assertEquals(pq.itemIds.filterNotNull(), api.queue().items.map { it.id })
+        val m3u = api.exportPlaylist(pl.id)
+        assertTrue(m3u.startsWith("#EXTM3U"))
+        val imported = api.importPlaylist(m3u + "#EXTINF:1,Gone\nnowhere/x.opus\n", "Imported")
+        assertEquals(got.entries.size + 1, imported.playlist.length)
+        assertEquals(1, imported.missing)
+        assertTrue(api.playlists().any { it.id == imported.playlist.id })
+        api.deletePlaylist(imported.playlist.id)
+        api.renamePlaylist(pl.id, "Renamed")
+        assertEquals("Renamed", api.playlist(pl.id).playlist.name)
+        api.playlistReplace(pl.id, fromQueue = true)
+        api.deletePlaylist(pl.id)
+
+        // Favourites, keyed as the app computes them.
+        api.setFavorite(FavKind.TRACK, first.id.toString())
+        api.setFavorite(FavKind.ALBUM, detail.album.id)
+        api.setFavorite(FavKind.ARTIST, detail.album.albumartist)
+        val favs = api.favorites()
+        assertTrue("track:${first.favoriteKey}" in favs.keys)
+        assertTrue("album:${detail.album.favoriteKey}" in favs.keys)
+        assertEquals(first.id, favs.tracks.first { it.key == first.favoriteKey }.track?.id)
+        assertEquals(1, favs.artists.size)
+        api.removeFavorite(FavKind.TRACK, first.favoriteKey)
+        api.removeFavorite(FavKind.ALBUM, detail.album.id)
+        api.removeFavorite(FavKind.ARTIST, favs.artists.first().key)
+        val none = api.favorites()
+        assertTrue(none.tracks.isEmpty() && none.albums.isEmpty() && none.artists.isEmpty())
 
         assertTrue(api.devices().any { it.id == res.device.id })
         ws.close(1000, null)

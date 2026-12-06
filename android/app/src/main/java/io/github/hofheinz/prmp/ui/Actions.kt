@@ -1,0 +1,236 @@
+package io.github.hofheinz.prmp.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Queue
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.AddMode
+import io.github.hofheinz.prmp.api.Album
+import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.Track
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.data.TapAction
+import io.github.hofheinz.prmp.ui.components.Cover
+
+/** What to add to a playlist: tracks, an album or the whole queue. */
+data class PlaylistSource(val tracks: List<Long> = emptyList(), val album: String? = null, val fromQueue: Boolean = false)
+
+/** Navigation and app-wide dialogs, provided by the main scaffold. */
+interface Navigator {
+    fun album(id: String)
+    fun artist(name: String)
+    fun trackInfo(id: Long)
+    fun playlist(id: Long)
+    fun addToPlaylist(source: PlaylistSource)
+}
+
+val LocalNavigator = staticCompositionLocalOf<Navigator> {
+    object : Navigator {
+        override fun album(id: String) {}
+        override fun artist(name: String) {}
+        override fun trackInfo(id: Long) {}
+        override fun playlist(id: Long) {}
+        override fun addToPlaylist(source: PlaylistSource) {}
+    }
+}
+
+// ---- queue actions on tracks and albums ----
+
+/** Insert after the current track and play it; the rest of the queue stays. */
+fun PlayerRepository.playNow(tracks: List<Long>) = addAndPlay { queueAdd(tracks = tracks, mode = AddMode.NEXT) }
+
+/** Replace the queue and play, starting at [start]. */
+fun PlayerRepository.replaceAndPlay(tracks: List<Long>, start: Int = 0) =
+    addAndPlay(start) { queueAdd(tracks = tracks, mode = AddMode.REPLACE) }
+
+fun PlayerRepository.enqueue(tracks: List<Long>, mode: AddMode, done: String) = command {
+    queueAdd(tracks = tracks, mode = mode)
+    message(done)
+}
+
+fun PlayerRepository.playAlbum(id: String, start: Int = 0) = addAndPlay(start) { queueAdd(album = id, mode = AddMode.REPLACE) }
+fun PlayerRepository.playAlbumNow(id: String) = addAndPlay { queueAdd(album = id, mode = AddMode.NEXT) }
+fun PlayerRepository.enqueueAlbum(id: String, mode: AddMode, done: String) = command {
+    queueAdd(album = id, mode = mode)
+    message(done)
+}
+
+@Composable
+fun MenuItem(text: Int, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(stringResource(text)) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+}
+
+/**
+ * The menu of a track: queue actions, playlists, favourite, info, album and
+ * artist. [extra] adds context items (e.g. in the queue) at the top.
+ */
+@Composable
+fun TrackMenu(
+    t: Track,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    extra: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    showQueueActions: Boolean = true,
+) {
+    val repo = LocalContext.current.app.repository
+    val nav = LocalNavigator.current
+    val favs by repo.favorites.collectAsStateWithLifecycle()
+    val fav = favs?.keys?.contains("track:${t.favoriteKey}") == true
+    val next = stringResource(R.string.msg_play_next)
+    val added = stringResource(R.string.msg_added)
+    fun go(f: () -> Unit) = { onDismiss(); f() }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (extra != null) {
+            extra(onDismiss)
+            HorizontalDivider()
+        }
+        if (showQueueActions) {
+            MenuItem(R.string.action_play_now, Icons.Filled.PlayArrow, go { repo.playNow(listOf(t.id)) })
+            MenuItem(R.string.action_play_next, Icons.AutoMirrored.Filled.PlaylistPlay, go { repo.enqueue(listOf(t.id), AddMode.NEXT, next) })
+            MenuItem(R.string.action_add_to_queue, Icons.Filled.Queue, go { repo.enqueue(listOf(t.id), AddMode.END, added) })
+            MenuItem(R.string.action_replace_queue, Icons.Filled.SwapHoriz, go { repo.replaceAndPlay(listOf(t.id)) })
+        }
+        MenuItem(R.string.action_add_to_playlist, Icons.AutoMirrored.Filled.PlaylistAdd, go { nav.addToPlaylist(PlaylistSource(tracks = listOf(t.id))) })
+        if (favs != null) {
+            MenuItem(
+                if (fav) R.string.action_unfavorite else R.string.action_favorite,
+                if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                go { repo.setFavorite(FavKind.TRACK, t.id.toString(), t.favoriteKey, !fav) },
+            )
+        }
+        MenuItem(R.string.action_info, Icons.Filled.Info, go { nav.trackInfo(t.id) })
+        if (t.albumId.isNotEmpty()) MenuItem(R.string.action_go_album, Icons.Filled.Album, go { nav.album(t.albumId) })
+        if (t.albumartist.isNotEmpty()) MenuItem(R.string.action_go_artist, Icons.Filled.Person, go { nav.artist(t.albumartist) })
+    }
+}
+
+/** The menu of an album (on the album screen and in grids). */
+@Composable
+fun AlbumMenu(a: Album, expanded: Boolean, onDismiss: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val nav = LocalNavigator.current
+    val favs by repo.favorites.collectAsStateWithLifecycle()
+    val fav = favs?.keys?.contains("album:${a.favoriteKey}") == true
+    val next = stringResource(R.string.msg_play_next)
+    val added = stringResource(R.string.msg_added)
+    fun go(f: () -> Unit) = { onDismiss(); f() }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        MenuItem(R.string.action_play, Icons.Filled.PlayArrow, go { repo.playAlbum(a.id) })
+        MenuItem(R.string.action_play_now_keep, Icons.Filled.PlayArrow, go { repo.playAlbumNow(a.id) })
+        MenuItem(R.string.action_play_next, Icons.AutoMirrored.Filled.PlaylistPlay, go { repo.enqueueAlbum(a.id, AddMode.NEXT, next) })
+        MenuItem(R.string.action_add_to_queue, Icons.Filled.Queue, go { repo.enqueueAlbum(a.id, AddMode.END, added) })
+        MenuItem(R.string.action_add_to_playlist, Icons.AutoMirrored.Filled.PlaylistAdd, go { nav.addToPlaylist(PlaylistSource(album = a.id)) })
+        if (favs != null) {
+            MenuItem(
+                if (fav) R.string.action_unfavorite else R.string.action_favorite,
+                if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                go { repo.setFavorite(FavKind.ALBUM, a.id, a.favoriteKey, !fav) },
+            )
+        }
+        if (a.albumartist.isNotEmpty()) MenuItem(R.string.action_go_artist, Icons.Filled.Person, go { nav.artist(a.albumartist) })
+    }
+}
+
+/**
+ * A track in a list. Tapping does what the settings say; [onPlayFromHere]
+ * is the list-specific "play this list from here".
+ */
+@Composable
+fun TrackRow(
+    t: Track,
+    onPlayFromHere: () -> Unit,
+    modifier: Modifier = Modifier,
+    number: String? = null,
+    supporting: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    colors: ListItemColors = ListItemDefaults.colors(),
+    menuExtra: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    tap: TapAction? = null,
+    queueActions: Boolean = true,
+) {
+    val ctx = LocalContext.current
+    val repo = ctx.app.repository
+    val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
+    val nav = LocalNavigator.current
+    var menu by remember { mutableStateOf(false) }
+    val next = stringResource(R.string.msg_play_next)
+    val added = stringResource(R.string.msg_added)
+    val onTap: () -> Unit = {
+        when (tap ?: prefs.tap) {
+            TapAction.PLAY_FROM_HERE -> onPlayFromHere()
+            TapAction.PLAY_NOW -> repo.playNow(listOf(t.id))
+            TapAction.PLAY_NEXT -> repo.enqueue(listOf(t.id), AddMode.NEXT, next)
+            TapAction.ADD_TO_QUEUE -> repo.enqueue(listOf(t.id), AddMode.END, added)
+            TapAction.SHOW_MENU -> menu = true
+            TapAction.SHOW_INFO -> nav.trackInfo(t.id)
+        }
+    }
+    ListItem(
+        leadingContent = if (number == null) {
+            { Cover(t.albumId, 128, Modifier.size(44.dp)) }
+        } else {
+            {
+                Text(
+                    number,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(28.dp),
+                )
+            }
+        },
+        headlineContent = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = supporting?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                trailing?.invoke()
+                Text(formatDuration(t.durationMs), style = MaterialTheme.typography.bodySmall)
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                    TrackMenu(t, menu, { menu = false }, menuExtra, queueActions)
+                }
+            }
+        },
+        colors = colors,
+        modifier = modifier.fillMaxWidth().clickable(onClick = onTap),
+    )
+}

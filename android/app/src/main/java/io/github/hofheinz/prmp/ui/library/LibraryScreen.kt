@@ -1,6 +1,8 @@
 package io.github.hofheinz.prmp.ui.library
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,11 +51,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Album
 import io.github.hofheinz.prmp.api.AlbumSort
+import io.github.hofheinz.prmp.ui.AlbumMenu
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.playlists.PlaylistsList
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearch: () -> Unit) {
+fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearch: () -> Unit, onPlaylist: (Long) -> Unit) {
     val vm: LibraryViewModel = viewModel()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artists by vm.artists.collectAsStateWithLifecycle()
@@ -94,9 +99,13 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
         PrimaryTabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.tab_albums)) })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.tab_artists)) })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.tab_playlists)) })
+            Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text(stringResource(R.string.tab_favorites)) })
         }
         when (tab) {
             0 -> AlbumGrid(albums, vm::moreAlbums, vm::retry, onAlbum)
+            2 -> PlaylistsList(onPlaylist)
+            3 -> FavoritesList()
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(artists.items, key = { i, a -> "$i/${a.name}" }) { i, a ->
                     if (i >= artists.items.size - 40) vm.moreArtists()
@@ -113,6 +122,7 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
 }
 
 /** Grid of album covers, loading more pages near the end. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumGrid(
     albums: Paged<Album>,
@@ -128,7 +138,10 @@ fun AlbumGrid(
     ) {
         itemsIndexed(albums.items, key = { _, a -> a.id }) { i, a ->
             if (i >= albums.items.size - 40) loadMore()
-            Column(Modifier.padding(6.dp).clickable { onAlbum(a.id) }) {
+            var menu by remember { mutableStateOf(false) }
+            // Tap opens the album, a long press shows its menu.
+            Column(Modifier.padding(6.dp).combinedClickable(onLongClick = { menu = true }) { onAlbum(a.id) }) {
+                AlbumMenu(a, menu) { menu = false }
                 Cover(a.id, 256, Modifier.fillMaxWidth())
                 Text(a.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 Text(

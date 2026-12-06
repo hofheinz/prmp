@@ -1,7 +1,8 @@
 # prmp for Android
 
 Remote control for the prmp player: pairing by QR code, now playing,
-library (albums, artists, search), queue, settings. The media notification,
+library (albums, artists, playlists, favourites, search), queue, track info
+with MusicBrainz links, settings. The media notification,
 lock screen and the hardware volume keys control the player too (volume goes
 to the TV/soundbar via HDMI-CEC). Android 10 or newer.
 
@@ -20,6 +21,24 @@ Then on the player run `doas prmpctl pair` and tap **Scan QR code** in the
 app. (The code scanner comes from Google Play services. Without them, use
 **Enter the code manually** and compare the fingerprint the app shows with
 the one `prmpctl` prints.)
+
+## Using it
+
+- **Tapping a track** plays the album (or list) from there; *Settings →
+  Behaviour* can change that to "play now", "play next", "add to queue",
+  "show the menu" or "show info". Every track's ⋮ menu has all of these,
+  plus *Add to playlist…*, favourites, info, album and artist. Long-press an
+  album cover for its menu.
+- **Queue and playlists**: swipe an entry right or left (configurable:
+  remove, play now, play next, move to the end, favourite, info);
+  long-press and drag to reorder. The queue's top bar saves it as a playlist.
+- **Playlists** live on the player and are shared by all devices; import
+  and export M3U8 files from the Playlists tab and a playlist's menu.
+- **Now playing**: the ⚙ button (or *Settings → Behaviour*) chooses and
+  orders its buttons and shows more details (track number, queue position,
+  next track).
+- If the app crashed, it shows the error report on the next start, which you
+  can share.
 
 ## Release signing key (one-time setup)
 

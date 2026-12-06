@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
 
 @Composable
@@ -83,7 +84,11 @@ fun SearchScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
             if (r.tracks.isNotEmpty()) {
                 item { Text(stringResource(R.string.search_tracks), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp, 8.dp)) }
                 items(r.tracks, key = { it.id }) { t ->
-                    TrackRow(t, showArtist = true, showAlbum = true, onClick = { vm.playTrack(t) }, onAdd = { mode -> vm.addTrack(t, mode) })
+                    TrackRow(
+                        t,
+                        onPlayFromHere = { vm.playTrack(t) },
+                        supporting = listOf(t.artist, t.album).filter { it.isNotEmpty() }.joinToString(" · "),
+                    )
                 }
             }
         }

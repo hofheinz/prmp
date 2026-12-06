@@ -4,6 +4,8 @@ import io.github.hofheinz.prmp.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -22,6 +24,7 @@ import java.util.concurrent.TimeUnit
 class ApiException(val status: Int, val code: String, message: String) : IOException(message)
 
 private val JSON_TYPE = "application/json".toMediaType()
+private val M3U_TYPE = "audio/x-mpegurl; charset=utf-8".toMediaType()
 
 /** Builds an OkHttp client that only talks to the certificate with fingerprint [fingerprint]. */
 fun pinnedClient(fingerprint: String?, token: String? = null): Pair<OkHttpClient, PinnedTrustManager> {
@@ -61,21 +64,30 @@ class ApiClient(val server: ServerConfig) {
 
     fun eventsRequest(): Request = Request.Builder().url(url("events")).build()
 
-    private suspend fun call(method: String, url: HttpUrl, body: JsonObject? = null): String =
+    private suspend fun call(
+        method: String,
+        url: HttpUrl,
+        body: JsonObject? = null,
+        version: Long? = null,
+        raw: RequestBody? = null,
+    ): String =
         withContext(Dispatchers.IO) {
             val rb: RequestBody? = when {
+                raw != null -> raw
                 body != null -> body.toString().toRequestBody(JSON_TYPE)
                 method == "GET" || method == "DELETE" -> null
                 else -> ByteArray(0).toRequestBody(JSON_TYPE)
             }
-            http.newCall(Request.Builder().url(url).method(method, rb).build()).execute().use { it.bodyOrThrow() }
+            val req = Request.Builder().url(url).method(method, rb)
+            if (version != null) req.header("If-Match", "\"$version\"")
+            http.newCall(req.build()).execute().use { it.bodyOrThrow() }
         }
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T =
         ApiJson.decodeFromString(serializer<T>(), call("GET", url(path, *query)))
 
-    private suspend inline fun <reified T> send(method: String, path: String, body: JsonObject? = null): T =
-        ApiJson.decodeFromString(serializer<T>(), call(method, url(path), body))
+    private suspend inline fun <reified T> send(method: String, path: String, body: JsonObject? = null, version: Long? = null): T =
+        ApiJson.decodeFromString(serializer<T>(), call(method, url(path), body, version))
 
     // ---- status and transport ----
     suspend fun status(): PlayerStatus = get("status")
@@ -133,6 +145,57 @@ class ApiClient(val server: ServerConfig) {
     suspend fun album(id: String): AlbumDetail = get("library/albums/$id")
     suspend fun search(q: String, limit: Int = 50): SearchResult = get("library/search", "q" to q, "limit" to limit)
     suspend fun rescan() { call("POST", url("library/rescan")) }
+    suspend fun track(id: Long): TrackDetail = get("library/tracks/$id")
+
+    // ---- playlists ----
+    suspend fun playlists(): List<PlaylistSummary> = get<PlaylistList>("playlists").playlists
+    suspend fun playlist(id: Long): PlaylistDetail = get("playlists/$id")
+
+    private fun JsonObjectBuilder.source(tracks: List<Long>, album: String?, fromQueue: Boolean) {
+        putJsonArray("tracks") { tracks.forEach { add(JsonPrimitive(it)) } }
+        album?.let { put("album", it) }
+        if (fromQueue) put("from_queue", true)
+    }
+
+    suspend fun createPlaylist(name: String, tracks: List<Long> = emptyList(), album: String? = null, fromQueue: Boolean = false): PlaylistSummary =
+        send("POST", "playlists", buildJsonObject { put("name", name); source(tracks, album, fromQueue) })
+    suspend fun renamePlaylist(id: Long, name: String): PlaylistSummary =
+        send("PUT", "playlists/$id", buildJsonObject { put("name", name) })
+    suspend fun deletePlaylist(id: Long) { call("DELETE", url("playlists/$id")) }
+    suspend fun playlistAdd(
+        id: Long,
+        tracks: List<Long> = emptyList(),
+        album: String? = null,
+        fromQueue: Boolean = false,
+        position: Int? = null,
+        version: Long? = null,
+    ): PlaylistSummary =
+        send("POST", "playlists/$id/entries", buildJsonObject { source(tracks, album, fromQueue); position?.let { put("position", it) } }, version)
+    suspend fun playlistReplace(id: Long, tracks: List<Long> = emptyList(), fromQueue: Boolean = false, version: Long? = null): PlaylistSummary =
+        send("PUT", "playlists/$id/entries", buildJsonObject { source(tracks, null, fromQueue) }, version)
+    suspend fun playlistRemove(id: Long, index: Int, version: Long? = null): PlaylistSummary =
+        ApiJson.decodeFromString(PlaylistSummary.serializer(), call("DELETE", url("playlists/$id/entries/$index"), version = version))
+    suspend fun playlistMove(id: Long, from: Int, to: Int, version: Long? = null): PlaylistSummary =
+        send("POST", "playlists/$id/move", buildJsonObject { put("from", from); put("to", to) }, version)
+    suspend fun playlistQueue(id: Long, mode: AddMode, play: Boolean = false, force: Boolean = false): PlaylistQueueResult =
+        send("POST", "playlists/$id/queue", buildJsonObject { put("mode", mode.wire); put("play", play); put("force", force) })
+    suspend fun exportPlaylist(id: Long): String = call("GET", url("playlists/$id/m3u8"))
+    suspend fun importPlaylist(text: String, name: String?): ImportResult =
+        ApiJson.decodeFromString(
+            ImportResult.serializer(),
+            call("POST", url("playlists/import", "name" to name), raw = text.toRequestBody(M3U_TYPE)),
+        )
+
+    // ---- favourites ----
+    suspend fun favorites(): Favorites = get("favorites")
+    /** [id]: track ID, album ID or artist name. */
+    suspend fun setFavorite(kind: FavKind, id: String) { call("PUT", favUrl(kind, id)) }
+    /** [id]: a favourite key or a library ID. */
+    suspend fun removeFavorite(kind: FavKind, id: String) { call("DELETE", favUrl(kind, id)) }
+
+    /** Keys and names may contain slashes: one encoded path segment. */
+    private fun favUrl(kind: FavKind, id: String): HttpUrl =
+        base.newBuilder().addPathSegment("favorites").addPathSegment(kind.wire).addPathSegment(id).build()
 
     // ---- devices ----
     suspend fun devices(): List<Device> = get<DeviceList>("devices").devices

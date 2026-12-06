@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +55,11 @@ import io.github.hofheinz.prmp.ui.library.ArtistScreen
 import io.github.hofheinz.prmp.ui.library.LibraryScreen
 import io.github.hofheinz.prmp.ui.library.SearchScreen
 import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
+import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
+import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
+import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
+import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -67,6 +72,9 @@ import kotlin.reflect.KClass
 @Serializable object SearchRoute
 @Serializable data class AlbumRoute(val id: String)
 @Serializable data class ArtistRoute(val name: String)
+@Serializable data class PlaylistRoute(val id: Long)
+@Serializable data class TrackInfoRoute(val id: Long)
+@Serializable object NowLayoutRoute
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
@@ -90,6 +98,18 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     val position = rememberPosition(snap)
     val connection by repo.connection.collectAsStateWithLifecycle()
     val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
+    var addTo by remember { mutableStateOf<PlaylistSource?>(null) }
+    val navigator = remember(nav) {
+        object : Navigator {
+            override fun album(id: String) = nav.navigate(AlbumRoute(id))
+            override fun artist(name: String) = nav.navigate(ArtistRoute(name))
+            override fun trackInfo(id: Long) = nav.navigate(TrackInfoRoute(id))
+            override fun playlist(id: Long) = nav.navigate(PlaylistRoute(id))
+            override fun addToPlaylist(source: PlaylistSource) {
+                addTo = source
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         repo.events.collect { ev ->
@@ -100,6 +120,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         }
     }
 
+    CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             Top.entries.forEach { t ->
@@ -130,16 +151,22 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     )
                 }
                 NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f)) {
-                    composable<NowRoute> { NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }) }
+                    composable<NowRoute> {
+                        NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) })
+                    }
                     composable<LibraryRoute> {
                         LibraryScreen(
                             onAlbum = { nav.navigate(AlbumRoute(it)) },
                             onArtist = { nav.navigate(ArtistRoute(it)) },
                             onSearch = { nav.navigate(SearchRoute) },
+                            onPlaylist = { nav.navigate(PlaylistRoute(it)) },
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain) }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }) }
+                    composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
+                    composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
+                    composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
                     composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
@@ -147,6 +174,10 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             }
         }
     }
+
+    }
+
+    addTo?.let { src -> AddToPlaylistDialog(src) { addTo = null } }
 
     takeOver?.let { ev ->
         AlertDialog(

@@ -8,6 +8,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.ServerStore
+import io.github.hofheinz.prmp.data.UiSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +24,11 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val repository: PlayerRepository by lazy { PlayerRepository(ServerStore(this), scope) }
+    val repository: PlayerRepository by lazy {
+        PlayerRepository(ServerStore(this), scope).also { r -> r.strings = { getString(it) } }
+    }
+
+    val settings: UiSettings by lazy { UiSettings(this) }
 
     /** Refuses every request; used for cover URLs while no player is paired. */
     private val offline by lazy {

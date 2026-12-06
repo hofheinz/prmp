@@ -82,7 +82,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onPairAnother: () -> Unit) {
+fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit) {
     val vm: SettingsViewModel = viewModel()
     val server by vm.repo.server.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
@@ -126,6 +126,9 @@ fun SettingsScreen(onPairAnother: () -> Unit) {
                 headlineContent = { Text(stringResource(R.string.settings_role)) },
                 supportingContent = { Text(if (s.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control)) },
             )
+
+            Section(stringResource(R.string.settings_behaviour))
+            BehaviourSettings(onEditNowPlaying)
 
             Section(stringResource(R.string.nav_library))
             ListItem(
