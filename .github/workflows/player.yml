@@ -53,7 +53,8 @@ jobs:
       - name: Build the Alpine package
         run: |
           docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:3.23 sh -euc '
-            apk add --no-cache alpine-sdk git
+            apk update
+            apk add alpine-sdk git
             git config --global --add safe.directory "*"
             abuild-keygen -a -n
             make apk ABUILD_FLAGS=-F
