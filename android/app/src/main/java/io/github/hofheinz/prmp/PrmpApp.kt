@@ -16,6 +16,11 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 
 class PrmpApp : Application(), SingletonImageLoader.Factory {
+    override fun onCreate() {
+        super.onCreate()
+        CrashLog.install(this)
+    }
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val repository: PlayerRepository by lazy { PlayerRepository(ServerStore(this), scope) }

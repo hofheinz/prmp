@@ -31,6 +31,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.media.PlaybackService
 import io.github.hofheinz.prmp.ui.MainScaffold
+import io.github.hofheinz.prmp.ui.components.CrashReport
 import io.github.hofheinz.prmp.ui.pairing.PairingScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import kotlinx.coroutines.launch
@@ -105,6 +106,7 @@ class MainActivity : ComponentActivity() {
         val pairing = pairingOver != null && pairingOver == key
         val pending = link
         LaunchedEffect(pending) { if (pending != null) pairingOver = key }
+        CrashReport()
 
         if (server == null || pairing) {
             PairingScreen(

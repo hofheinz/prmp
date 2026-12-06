@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 data class PairingUiState(
     val deviceName: String = "",
@@ -73,6 +74,11 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: IOException) {
                 Log.w(TAG, "probe ${info.host}:${info.port} failed", e)
                 _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unreachable, info.host, info.port)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "probe ${info.host}:${info.port} failed", e)
+                _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unexpected, e.toString())) }
             }
         }
     }
@@ -111,7 +117,14 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                     ctx.getString(R.string.pair_error_unreachable, info.host, info.port)
                 }
                 _state.update { it.copy(busy = false, error = msg) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "pairing with ${info.host}:${info.port} failed", e)
+                _state.update { it.copy(busy = false, error = ctx.getString(R.string.pair_error_unexpected, e.toString())) }
             }
         }
     }
+
+    fun scanFailed(message: String) = _state.update { it.copy(busy = false, error = message) }
 }

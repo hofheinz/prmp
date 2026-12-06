@@ -20,6 +20,39 @@ for _ in $(seq 60); do
 done
 adb install -r "$apk"
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
+# Tap a button by its text (from a uiautomator dump).
+tap() {
+	adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+	adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
+	xy=$(python3 - "$out/ui.xml" "$1" <<'PY'
+import re, sys
+xml, label = open(sys.argv[1]).read(), sys.argv[2]
+for node in re.findall(r"<node [^>]*>", xml):
+    if f'text="{label}"' in node:
+        x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+)
+	[ -n "$xy" ] || { echo "No \"$1\" on screen"; return 1; }
+	adb shell input tap $xy
+}
+# The QR scanner (Play services) must not crash the app, whether or not the
+# scanner module is available on the emulator.
+adb logcat -c
+adb shell am start -W -n $pkg/.MainActivity
+sleep 3
+tap "Scan QR code"
+sleep 10
+adb exec-out screencap -p > "$out/scanner.png"
+adb shell input keyevent KEYCODE_BACK
+sleep 3
+adb logcat -d > "$out/logcat-scanner.txt"
+if grep -q "FATAL EXCEPTION" "$out/logcat-scanner.txt"; then
+	echo "App crashed in the scanner:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-scanner.txt"; exit 1
+fi
+adb shell pidof $pkg >/dev/null || { echo "App died in the scanner"; exit 1; }
+echo "Scanner opened and closed without a crash."
 before=$(devices)
 uri=$("$(dirname "$0")/pairing-uri.sh" "$w" 10.0.2.2)
 adb logcat -c

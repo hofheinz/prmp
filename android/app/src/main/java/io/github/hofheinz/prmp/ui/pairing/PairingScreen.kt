@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.pairing
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,13 +69,29 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     val notPrmp = stringResource(R.string.pair_scan_not_prmp)
     fun scan() {
         scanError = null
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        GmsBarcodeScanning.getClient(ctx, options).startScan()
-            .addOnSuccessListener { code ->
-                val info = code.rawValue?.let(PairingInfo::parse)
-                if (info == null) scanError = notPrmp else vm.pairWith(info)
-            }
-            .addOnFailureListener { scanError = scanFailed }
+        // Everything around the Play services scanner is guarded: it runs in
+        // another process and its results arrive after our activity resumed.
+        try {
+            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+            GmsBarcodeScanning.getClient(ctx, options).startScan()
+                .addOnSuccessListener { code ->
+                    try {
+                        val info = code?.rawValue?.let(PairingInfo::parse)
+                        if (info == null) scanError = notPrmp else vm.pairWith(info)
+                    } catch (e: Exception) {
+                        Log.e("prmp", "handling the scanned code failed", e)
+                        vm.scanFailed(scanFailed)
+                    }
+                }
+                .addOnCanceledListener { }
+                .addOnFailureListener { e ->
+                    Log.w("prmp", "scanner failed", e)
+                    scanError = scanFailed
+                }
+        } catch (e: Exception) {
+            Log.e("prmp", "cannot start the scanner", e)
+            scanError = scanFailed
+        }
     }
 
     Column(

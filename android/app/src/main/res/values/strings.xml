@@ -58,6 +58,7 @@
     <string name="pair_error_no_pairing">The player is not waiting for a device. Run prmpctl pair on the player.</string>
     <string name="pair_error_locked">Too many wrong codes. Run prmpctl pair again.</string>
     <string name="pair_error_rate_limited">Too many failed attempts from this device. Wait a few minutes.</string>
+    <string name="pair_error_unexpected">Pairing failed: %1$s</string>
     <string name="pair_fp_title">Check the fingerprint</string>
     <string name="pair_fp_text">Pair only if this matches the fingerprint that prmpctl shows on the player:</string>
     <string name="pair_fp_match">It matches</string>
@@ -125,4 +126,10 @@
     <string name="unpair_text">The player forgets this device. To use it again, pair it again with prmpctl pair.</string>
     <string name="revoke_title">Remove device?</string>
     <string name="revoke_text">“%1$s” will no longer be able to control the player.</string>
+
+    <!-- Crash report -->
+    <string name="crash_title">prmp crashed last time</string>
+    <string name="crash_text">This report stays on this device unless you share it. Sending it to the developers helps to fix the problem.</string>
+    <string name="crash_share">Share report</string>
+    <string name="crash_close">Close</string>
 </resources>
