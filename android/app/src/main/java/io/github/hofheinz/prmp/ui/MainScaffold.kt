@@ -259,10 +259,15 @@ private fun NavHostController.backToTop(t: Top) {
     if (!popBackStack(t.route, inclusive = false)) goTop(t.route)
 }
 
+/**
+ * Switches to a top-level screen. Library, queue and settings come back as
+ * they were left; "Now playing" always shows the player itself (not lyrics
+ * or info opened from it earlier).
+ */
 private fun NavHostController.goTop(route: Any) = navigate(route) {
     popUpTo(graph.findStartDestination().id) { saveState = true }
     launchSingleTop = true
-    restoreState = true
+    restoreState = route != NowRoute
 }
 
 @Composable

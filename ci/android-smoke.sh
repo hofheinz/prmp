@@ -120,7 +120,8 @@ fi
 # (the lyrics button needs one).
 screen_texts() { python3 -c 'import re,sys; print(" | ".join(re.findall(r"(?:text|content-desc)=\"([^\"]+)\"", open(sys.argv[1]).read())))' "$1"; }
 tap Library && sleep 2
-tap "First Album" && sleep 2
+tap "First Album" || { tap Albums && sleep 2 && tap "First Album"; } || screen_texts "$out/ui.xml"
+sleep 2
 tap One && tap Pause && sleep 1
 tap "Now playing" && sleep 2
 tap Lyrics && sleep 3
