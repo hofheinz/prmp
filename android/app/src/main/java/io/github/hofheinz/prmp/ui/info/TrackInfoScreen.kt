@@ -1,8 +1,6 @@
 package io.github.hofheinz.prmp.ui.info
 
 import android.app.Application
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,11 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -45,7 +45,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,7 +55,9 @@ import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.TrackDetail
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.rememberMusicBrainzOpener
 import io.github.hofheinz.prmp.ui.PlaylistSource
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.enqueue
@@ -94,7 +95,7 @@ class TrackInfoViewModel(application: Application, handle: SavedStateHandle) : A
 }
 
 /** MusicBrainz pages for the IDs a track is tagged with. */
-private data class MbLink(val label: Int, val url: String)
+private data class MbLink(val label: Int, val kind: MbKind, val id: String)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -108,13 +109,8 @@ fun TrackInfoScreen(onBack: () -> Unit) {
     val next = stringResource(R.string.msg_play_next)
     val added = stringResource(R.string.msg_added)
 
-    fun open(url: String) {
-        try {
-            ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-        } catch (_: ActivityNotFoundException) {
-            repo.message(url)
-        }
-    }
+    val openMb = rememberMusicBrainzOpener()
+    val inApp = ctx.app.settings.state.collectAsStateWithLifecycle().value.onlineMetadata
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -132,12 +128,13 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                 val t = d.track
                 val fav = favs?.keys?.contains("track:${t.favoriteKey}") == true
                 val mb = listOfNotNull(
-                    t.recordingMbid?.let { MbLink(R.string.mb_recording, "https://musicbrainz.org/recording/$it") },
-                    t.releaseMbid?.let { MbLink(R.string.mb_release, "https://musicbrainz.org/release/$it") },
-                    t.releaseGroupMbid?.let { MbLink(R.string.mb_release_group, "https://musicbrainz.org/release-group/$it") },
-                    t.artistMbid?.let { MbLink(R.string.mb_artist, "https://musicbrainz.org/artist/$it") },
+                    t.recordingMbid?.let { MbLink(R.string.mb_recording, MbKind.RECORDING, it) },
+                    t.releaseMbid?.let { MbLink(R.string.mb_release, MbKind.RELEASE, it) },
+                    t.releaseGroupMbid?.let { MbLink(R.string.mb_release_group, MbKind.RELEASE_GROUP, it) },
+                    t.artistMbid?.let { MbLink(R.string.mb_artist, MbKind.ARTIST, it) },
                 )
-                LazyColumn(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
                     item {
                         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Cover(t.albumId, 512, Modifier.size(140.dp), corner = 8.dp)
@@ -186,9 +183,9 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                         items(mb) { l ->
                             ListItem(
                                 headlineContent = { Text(stringResource(l.label)) },
-                                supportingContent = { Text(l.url.substringAfterLast('/'), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                trailingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                                modifier = Modifier.clickable { open(l.url) },
+                                supportingContent = { Text(l.id, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingContent = { Icon(if (inApp) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.OpenInNew, null) },
+                                modifier = Modifier.clickable { openMb(l.kind, l.id) },
                             )
                         }
                     }
@@ -205,6 +202,7 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                             headlineContent = { SelectionContainer { Text(t.path, fontFamily = FontFamily.Monospace) } },
                         )
                     }
+                }
                 }
             }
         }

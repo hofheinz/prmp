@@ -123,6 +123,18 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         supportingContent = { Text(stringResource(R.string.settings_now_layout_text)) },
         modifier = Modifier.clickable(onClick = onEditNowPlaying),
     )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_side_queue)) },
+        supportingContent = { Text(stringResource(R.string.settings_side_queue_text)) },
+        trailingContent = { Switch(checked = p.sideQueue, onCheckedChange = { v -> settings.update { it.copy(sideQueue = v) } }) },
+        modifier = Modifier.clickable { settings.update { it.copy(sideQueue = !it.sideQueue) } },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_online_metadata)) },
+        supportingContent = { Text(stringResource(R.string.settings_online_metadata_text)) },
+        trailingContent = { Switch(checked = p.onlineMetadata, onCheckedChange = { v -> settings.update { it.copy(onlineMetadata = v) } }) },
+        modifier = Modifier.clickable { settings.update { it.copy(onlineMetadata = !it.onlineMetadata) } },
+    )
 
     when (dialog) {
         "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->

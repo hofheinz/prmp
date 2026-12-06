@@ -15,11 +15,18 @@ for i, f in enumerate([220, 330, 440]):
                           (int(8000 * math.sin(2 * math.pi * f * n / 48000)) for n in range(48000 * 3)))
         w.writeframes(frames)
 PY
-enc() { # album artist title track wav out
-	opusenc --quiet --album "$1" --artist "$2" --title "$3" --tracknumber "$4" \
-		--comment "ALBUMARTIST=$2" --comment "DATE=2001" "$5" "$6"
+enc() { # album artist title track wav out [opusenc options...]
+	a=$1 ar=$2 t=$3 n=$4 wav=$5 out=$6
+	shift 6
+	opusenc --quiet --album "$a" --artist "$ar" --title "$t" --tracknumber "$n" \
+		--comment "ALBUMARTIST=$ar" --comment "DATE=2001" "$@" "$wav" "$out"
 }
+# The first album carries MusicBrainz IDs (made up), for the MBID lookup.
+mb="--comment MUSICBRAINZ_ALBUMID=11111111-1111-4111-8111-111111111111 --comment MUSICBRAINZ_ALBUMARTISTID=22222222-2222-4222-8222-222222222222"
 mkdir -p "$dir/Alpha_First Album" "$dir/Beta_Second Album"
-enc "First Album" "Alpha" "One" 1 "$tmp/t0.wav" "$dir/Alpha_First Album/01.opus"
-enc "First Album" "Alpha" "Two" 2 "$tmp/t1.wav" "$dir/Alpha_First Album/02.opus"
+# shellcheck disable=SC2086
+enc "First Album" "Alpha" "One" 1 "$tmp/t0.wav" "$dir/Alpha_First Album/01.opus" $mb \
+	--comment MUSICBRAINZ_TRACKID=33333333-3333-4333-8333-333333333333
+# shellcheck disable=SC2086
+enc "First Album" "Alpha" "Two" 2 "$tmp/t1.wav" "$dir/Alpha_First Album/02.opus" $mb
 enc "Second Album" "Beta" "Three" 1 "$tmp/t2.wav" "$dir/Beta_Second Album/01.opus"

@@ -157,6 +157,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun search(q: String, limit: Int = 50): SearchResult = get("library/search", "q" to q, "limit" to limit)
     suspend fun rescan() { call("POST", url("library/rescan")) }
     suspend fun track(id: Long): TrackDetail = get("library/tracks/$id")
+    suspend fun byMbid(mbid: String): MbidMatches = get("library/mbid/$mbid")
 
     // ---- playlists ----
     suspend fun playlists(): List<PlaylistSummary> = get<PlaylistList>("playlists").playlists

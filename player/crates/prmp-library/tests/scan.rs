@@ -120,6 +120,12 @@ fn scan_and_query() {
     assert_eq!(lib.resolve(Some("gone"), Some("rec-1"), None, None).unwrap(), Some(tr[0].id));
     assert!(lib.track_tags(tr[0].id).unwrap().iter().any(|(k, v)| k == "DATE" && v == "2001-02-03"));
 
+    let m = lib.by_mbid("aaaaaaaa-0000-0000-0000-000000000000").unwrap();
+    assert_eq!(m.albums.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), vec![rel], "by release group");
+    assert_eq!(lib.by_mbid(rel).unwrap().albums.len(), 1, "by release");
+    assert_eq!(lib.by_mbid("rec-2").unwrap().tracks.iter().map(|t| t.id).collect::<Vec<_>>(), vec![tr[1].id]);
+    assert_eq!(lib.by_mbid("nothing").unwrap(), prmp_library::MbidMatches::default());
+
     let covers = Covers::new(tmp.path().join("covers")).unwrap();
     let c = covers.get(&lib, rel, Some(128)).unwrap();
     assert_eq!(c.mime, "image/jpeg");

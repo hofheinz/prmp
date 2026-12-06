@@ -158,6 +158,17 @@ pub struct Artist {
     pub album_count: i64,
 }
 
+/// Library entries tagged with one MusicBrainz ID.
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct MbidMatches {
+    /// Albums whose release or release group has the ID.
+    pub albums: Vec<Album>,
+    /// Tracks of the recording with the ID.
+    pub tracks: Vec<Track>,
+    /// The (album) artist name with the ID, as used for artist pages.
+    pub artist: Option<String>,
+}
+
 /// One page of a list result.
 #[derive(Debug, Clone, Serialize)]
 pub struct Page<T> {
@@ -413,6 +424,40 @@ impl Library {
             .query_row(&format!("SELECT {ALBUM_COLS} FROM albums WHERE id = ?1"), [id], album_from_row)
             .optional()?
             .ok_or(Error::NotFound)
+    }
+
+    /// Find what the library has for a MusicBrainz ID (release, release
+    /// group, recording or artist).
+    pub fn by_mbid(&self, mbid: &str) -> Result<MbidMatches> {
+        let conn = self.conn();
+        let albums = conn
+            .prepare_cached(&format!(
+                "SELECT {ALBUM_COLS} FROM albums WHERE release_mbid = ?1 OR release_group_mbid = ?1
+                 ORDER BY coalesce(original_date, date), title LIMIT 50"
+            ))?
+            .query_map([mbid], album_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let tracks = conn
+            .prepare_cached(&format!(
+                "SELECT {TRACK_COLS} FROM tracks t WHERE t.recording_mbid = ?1 ORDER BY t.path LIMIT 50"
+            ))?
+            .query_map([mbid], track_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let artist = conn
+            .query_row("SELECT albumartist FROM albums WHERE albumartist_mbid = ?1 LIMIT 1", [mbid], |r| r.get(0))
+            .optional()?;
+        let artist = match artist {
+            Some(a) => Some(a),
+            None => conn
+                .query_row(
+                    "SELECT coalesce(albumartist, artist) FROM tracks WHERE artist_mbid = ?1 LIMIT 1",
+                    [mbid],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten(),
+        };
+        Ok(MbidMatches { albums, tracks, artist })
     }
 
     pub fn album_tracks(&self, id: &str) -> Result<Vec<Track>> {

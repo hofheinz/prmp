@@ -139,6 +139,14 @@ data class PlayerStatus(
     val library: LibraryScan? = null,
 )
 
+/** What the library has for one MusicBrainz ID. */
+@Serializable
+data class MbidMatches(
+    val albums: List<Album> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+    val artist: String? = null,
+)
+
 @Serializable
 data class QueueEntry(val id: Long, val track: Track? = null)
 

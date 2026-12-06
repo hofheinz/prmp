@@ -50,6 +50,11 @@ class LiveServerTest {
         val artists = api.artists(0)
         assertTrue(artists.items.isNotEmpty())
         val detail = api.album(albums.items.first().id)
+        // MusicBrainz IDs map back to the library (release, album artist, recording).
+        val byRelease = api.byMbid("11111111-1111-4111-8111-111111111111")
+        assertEquals(listOf("First Album"), byRelease.albums.map { it.title })
+        assertEquals("Alpha", api.byMbid("22222222-2222-4222-8222-222222222222").artist)
+        assertEquals(listOf("One"), api.byMbid("33333333-3333-4333-8333-333333333333").tracks.map { it.title })
         assertTrue(detail.tracks.isNotEmpty())
         val search = api.search(detail.album.title.take(4))
         assertTrue(search.albums.isNotEmpty() || search.tracks.isNotEmpty())

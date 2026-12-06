@@ -329,6 +329,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
 | `GET /api/v1/library/search?q=` | Search |
+| `GET /api/v1/library/mbid/{mbid}` | Albums (release or release group), tracks (recording) and the artist tagged with a MusicBrainz ID |
 | `GET /api/v1/covers/{id}?size=256` | Cover art |
 | `GET/POST /api/v1/playlists`, `GET/PUT/DELETE /api/v1/playlists/{id}` | List, create (from tracks, an album or the queue), get (entries resolved), rename, delete |
 | `POST/PUT /api/v1/playlists/{id}/entries`, `DELETE …/entries/{index}`, `POST …/move` | Insert, replace, remove, move entries; optional `If-Match: "<version>"` (412 `version_conflict`) |
@@ -444,12 +445,25 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
     phone's hardware volume buttons map to CEC volume;
   - `ui` — now playing, library, queue, settings, pairing (Google code
     scanner, or manual entry with fingerprint comparison; `prmp://pair` links).
-- Tablet layout: list-detail panes (adaptive Compose layouts), for the Tab S7+
-  and foldables.
-- **Online metadata (optional, off by default)**: MusicBrainz and the Cover Art
-  Archive, queried *from the app*, never from the Pi, with an on-device cache
-  (HTTP cache + Room). It respects MusicBrainz's 1 request/s limit and uses a
-  proper User-Agent.
+- Tablet layout (M5): on wide windows (≥ 1000 dp, e.g. the Tab S7+ in
+  landscape) the queue stays visible as a side panel next to every other
+  screen (can be switched off); albums show cover and details beside the
+  track list (≥ 840 dp); "Now playing" puts the cover beside the controls;
+  text-heavy screens (settings, track info, MusicBrainz) keep a readable
+  width. A full list-detail layout for the library may follow.
+- **Online metadata (optional, off by default)**: an in-app MusicBrainz
+  browser (M5), queried *from the app*, never from the Pi. It shows artists
+  (release groups by type), release groups, releases (labels, formats,
+  track lists), recordings (ISRCs, works, releases) and works, with their
+  tags and external links, and lets one move between them. MBIDs that the
+  player's library has are linked back to the library via
+  `GET /library/mbid/{mbid}`. Requests are spaced ≥ 1.1 s apart (MusicBrainz
+  allows 1/s), carry a `prmp-android/<version> (project URL)` User-Agent,
+  retry on 503, and recent pages are cached in memory. When the option is
+  off, MusicBrainz links open musicbrainz.org in the browser. Cover Art
+  Archive images are not needed (covers come from the library).
+- Localisation (M5): English and German; the language follows the system,
+  or can be chosen per app (Android 13+, `locales_config.xml`).
 - Extension points: new screens are new feature modules; new server
   capabilities are advertised in `GET /api/v1/status` → `capabilities[]`, so
   the app can hide features an older player doesn't support.
@@ -495,8 +509,10 @@ prmp/
    the app; layout, preset, loudness normalisation and the TV-standby
    reaction as player options in the app's "Sound" settings; re-wake only
    after an automatic standby, with notices to the app (§2.2, §2.4).
-6. **M5 – polish**: optional online metadata, tablet layouts, localisation
-   scaffolding, releases.
+6. **M5 – polish** (implemented): in-app MusicBrainz browser (optional,
+   off by default) linked back to the library, tablet layouts (queue side
+   panel, two-column albums), German translation with per-app language,
+   lint in CI.
 
 ## 9. Open questions
 

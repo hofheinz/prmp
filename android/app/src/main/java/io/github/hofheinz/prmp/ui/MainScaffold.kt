@@ -1,6 +1,11 @@
 package io.github.hofheinz.prmp.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +60,8 @@ import io.github.hofheinz.prmp.ui.library.ArtistScreen
 import io.github.hofheinz.prmp.ui.library.LibraryScreen
 import io.github.hofheinz.prmp.ui.library.SearchScreen
 import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
+import io.github.hofheinz.prmp.data.MbKind
+import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
 import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
@@ -75,6 +82,7 @@ import kotlin.reflect.KClass
 @Serializable data class PlaylistRoute(val id: Long)
 @Serializable data class TrackInfoRoute(val id: Long)
 @Serializable object NowLayoutRoute
+@Serializable data class MusicBrainzRoute(val kind: String, val id: String)
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
@@ -99,6 +107,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     val connection by repo.connection.collectAsStateWithLifecycle()
     val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
     val server by repo.server.collectAsStateWithLifecycle()
+    val prefs by LocalContext.current.app.settings.state.collectAsStateWithLifecycle()
     var addTo by remember { mutableStateOf<PlaylistSource?>(null) }
     val navigator = remember(nav) {
         object : Navigator {
@@ -109,6 +118,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             override fun addToPlaylist(source: PlaylistSource) {
                 addTo = source
             }
+            override fun musicBrainz(kind: MbKind, id: String) = nav.navigate(MusicBrainzRoute(kind.path, id))
         }
     }
 
@@ -151,7 +161,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         repo::reconnect,
                     )
                 }
-                NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f)) {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                // Tablets in landscape: the queue stays visible beside the other screens.
+                val sideQueue = prefs.sideQueue && maxWidth >= 1000.dp && selected != Top.QUEUE
+                Row(Modifier.fillMaxSize()) {
+                NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f).fillMaxHeight()) {
                     composable<NowRoute> {
                         NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) })
                     }
@@ -168,9 +182,16 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
                     composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
+                    composable<MusicBrainzRoute> { MusicBrainzScreen(onBack = nav::popBackStack) }
                     composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
+                }
+                if (sideQueue) {
+                    VerticalDivider()
+                    Box(Modifier.width(380.dp).fillMaxHeight()) { QueueScreen() }
+                }
+                }
                 }
             }
         }

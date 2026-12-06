@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">prmp</string>
+    <string name="app_name" translatable="false">prmp</string>
 
     <!-- Navigation -->
     <string name="nav_now_playing">Now playing</string>
@@ -158,6 +158,50 @@
     <string name="mb_release_group">Release group</string>
     <string name="mb_artist">Artist</string>
     <string name="mb_open_release">MusicBrainz</string>
+    <string name="mb_work">Work</string>
+    <string name="mb_kind_on_musicbrainz">%1$s on MusicBrainz</string>
+    <string name="mb_open_website">Open on musicbrainz.org</string>
+    <string name="mb_open_artist">Artist on MusicBrainz</string>
+    <string name="mb_in_library">In your library</string>
+    <string name="mb_open_artist_in_library">Albums in your library</string>
+    <string name="mb_type">Type</string>
+    <string name="mb_active">Active</string>
+    <string name="mb_area">Area</string>
+    <string name="mb_begin_area">From</string>
+    <string name="mb_gender">Gender</string>
+    <string name="mb_albums">Albums</string>
+    <string name="mb_eps">EPs</string>
+    <string name="mb_singles">Singles</string>
+    <string name="mb_other_releases">Live, compilations and more</string>
+    <string name="mb_first_release">First released</string>
+    <string name="mb_artists">Artists</string>
+    <string name="mb_releases">Releases</string>
+    <string name="mb_tracklist">Tracks</string>
+    <string name="mb_medium_n">Medium %1$s</string>
+    <string name="mb_date">Date</string>
+    <string name="mb_country">Country</string>
+    <string name="mb_format">Format</string>
+    <string name="mb_label">Label</string>
+    <string name="mb_status">Status</string>
+    <string name="mb_barcode">Barcode</string>
+    <string name="mb_packaging">Packaging</string>
+    <string name="mb_length">Length</string>
+    <string name="mb_isrc">ISRC</string>
+    <string name="mb_works">Works</string>
+    <string name="mb_appears_on">Appears on</string>
+    <string name="mb_language">Language</string>
+    <string name="mb_people">Writers and performers</string>
+    <string name="mb_links">Links</string>
+    <string name="mb_link_homepage">Official website</string>
+    <string name="mb_link_wikipedia">Wikipedia</string>
+    <string name="mb_link_wikidata">Wikidata</string>
+    <string name="mb_link_discogs">Discogs</string>
+    <string name="mb_link_streaming">Streaming</string>
+    <string name="mb_link_shop">Buy</string>
+    <string name="mb_show_all">Show all %1$d</string>
+    <string name="mb_not_found">MusicBrainz does not know this ID (it may have been merged).</string>
+    <string name="mb_error">Could not reach musicbrainz.org: %1$s</string>
+    <string name="mb_attribution">Data from MusicBrainz.org, available under CC0.</string>
 
     <!-- Now playing details -->
     <string name="now_album_artist">Album artist: %1$s</string>
@@ -188,6 +232,10 @@
     <string name="settings_this_device">This device</string>
     <string name="settings_about">About</string>
     <string name="settings_behaviour">Behaviour</string>
+    <string name="settings_online_metadata">MusicBrainz in the app</string>
+    <string name="settings_online_metadata_text">Show artist, album and recording pages from musicbrainz.org inside the app. This device then contacts musicbrainz.org; the player stays offline.</string>
+    <string name="settings_side_queue">Queue beside other screens</string>
+    <string name="settings_side_queue_text">On wide screens, such as a tablet in landscape</string>
     <string name="settings_sound">Sound</string>
     <string name="settings_surround">5.1 surround</string>
     <string name="settings_surround_on">Stereo is upmixed to 5.1 for the soundbar</string>

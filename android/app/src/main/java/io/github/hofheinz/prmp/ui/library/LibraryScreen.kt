@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Search
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.data.MbKind
+import io.github.hofheinz.prmp.ui.rememberMusicBrainzOpener
 import io.github.hofheinz.prmp.api.Album
 import io.github.hofheinz.prmp.api.AlbumSort
 import io.github.hofheinz.prmp.ui.AlbumMenu
@@ -176,10 +179,17 @@ fun PagerFooter(p: Paged<*>, retry: () -> Unit) {
 fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
     val vm: ArtistViewModel = viewModel()
     val albums by vm.albums.collectAsStateWithLifecycle()
+    val openMb = rememberMusicBrainzOpener()
+    val mbid = albums.items.firstNotNullOfOrNull { it.albumartistMbid?.takeIf { m -> !m.contains(';') } }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(vm.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = {
+                if (mbid != null) {
+                    IconButton(onClick = { openMb(MbKind.ARTIST, mbid) }) { Icon(Icons.Filled.Info, stringResource(R.string.mb_open_artist)) }
+                }
+            },
         )
         AlbumGrid(albums, vm::more, vm::retry, onAlbum, showArtist = false)
     }

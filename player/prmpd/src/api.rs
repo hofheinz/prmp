@@ -174,6 +174,7 @@ pub fn router(app: AppState) -> Router {
         .route("/library/albums/{id}", get(lib_album))
         .route("/library/tracks/{id}", get(lib_track))
         .route("/library/search", get(lib_search))
+        .route("/library/mbid/{mbid}", get(lib_mbid))
         .route("/library/rescan", post(lib_rescan))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
@@ -248,7 +249,7 @@ async fn device_delete(
 
 fn server_info() -> Value {
     json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby",
+           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup",
                             "playlists", "favorites"]})
 }
 
@@ -494,6 +495,23 @@ async fn lib_albums(State(app): State<AppState>, Query(q): Query<PageQ>) -> ApiR
     .await
     .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
     Ok(Json(json!(p)))
+}
+
+async fn lib_mbid(State(app): State<AppState>, Path(mbid): Path<String>) -> ApiResult {
+    let valid = mbid.len() == 36
+        && mbid
+            .chars()
+            .enumerate()
+            .all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() });
+    if !valid {
+        return Err(ApiError::bad("not a MusicBrainz ID"));
+    }
+    let mbid = mbid.to_ascii_lowercase();
+    let lib = app.player.lib.clone();
+    let m = tokio::task::spawn_blocking(move || lib.by_mbid(&mbid))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
+    Ok(Json(json!(m)))
 }
 
 async fn lib_album(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {

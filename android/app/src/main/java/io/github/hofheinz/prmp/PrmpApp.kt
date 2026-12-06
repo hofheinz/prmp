@@ -6,6 +6,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import io.github.hofheinz.prmp.data.MusicBrainz
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.ServerStore
 import io.github.hofheinz.prmp.data.UiSettings
@@ -29,6 +30,10 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     }
 
     val settings: UiSettings by lazy { UiSettings(this) }
+
+    val musicBrainz: MusicBrainz by lazy {
+        MusicBrainz("prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )")
+    }
 
     /** Refuses every request; used for cover URLs while no player is paired. */
     private val offline by lazy {

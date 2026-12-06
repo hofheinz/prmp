@@ -42,6 +42,18 @@ the one `prmpctl` prints.)
   which can be switched while music plays; loudness normalisation; and what
   happens when the TV switches off during playback (pause, stop, or wake it
   again after its automatic standby).
+- **MusicBrainz**: *Settings → Behaviour → MusicBrainz in the app* (off by
+  default) opens the MusicBrainz links of track info, albums and artists in
+  a small browser inside the app: discographies, releases and track lists,
+  recordings, works, tags and links, with "In your library" shortcuts. The
+  tablet then talks to musicbrainz.org directly; the player stays offline.
+  When it is off, the links open musicbrainz.org in the web browser.
+- **Tablets**: in landscape the queue stays visible beside the other
+  screens (*Settings → Behaviour* can turn this off), and albums show the
+  cover beside the track list.
+- **Languages**: English and German, following the system language; on
+  Android 13+ it can also be set for the app alone (*System settings →
+  Apps → prmp → Language*).
 - If the app crashed, it shows the error report on the next start, which you
   can share.
 

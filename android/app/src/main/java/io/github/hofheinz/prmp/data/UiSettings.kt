@@ -43,6 +43,10 @@ data class UiPrefs(
     /** Swipe towards the start (left in left-to-right languages). */
     val swipeEndToStart: SwipeAction = SwipeAction.REMOVE,
     val now: NowLayout = NowLayout.DEFAULT,
+    /** Show MusicBrainz pages inside the app (the tablet contacts musicbrainz.org). */
+    val onlineMetadata: Boolean = false,
+    /** On wide screens, show the queue beside the other screens. */
+    val sideQueue: Boolean = true,
 )
 
 /** App settings stored on this device (not on the player). */
@@ -63,6 +67,8 @@ class UiSettings(context: Context) {
             swipeStartToEnd = enumOf("swipe_start_to_end", d.swipeStartToEnd),
             swipeEndToStart = enumOf("swipe_end_to_start", d.swipeEndToStart),
             now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
+            onlineMetadata = prefs.getBoolean("online_metadata", d.onlineMetadata),
+            sideQueue = prefs.getBoolean("side_queue", d.sideQueue),
         )
     }
 
@@ -75,6 +81,8 @@ class UiSettings(context: Context) {
             putString("swipe_end_to_start", p.swipeEndToStart.name)
             putString("now_buttons", p.now.buttons.joinToString(",") { it.name })
             putBoolean("now_details", p.now.details)
+            putBoolean("online_metadata", p.onlineMetadata)
+            putBoolean("side_queue", p.sideQueue)
         }
     }
 }

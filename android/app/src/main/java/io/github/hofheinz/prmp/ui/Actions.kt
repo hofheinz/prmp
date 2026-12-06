@@ -48,6 +48,7 @@ import io.github.hofheinz.prmp.api.Album
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.Track
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.TapAction
 import io.github.hofheinz.prmp.ui.components.Cover
@@ -62,6 +63,7 @@ interface Navigator {
     fun trackInfo(id: Long)
     fun playlist(id: Long)
     fun addToPlaylist(source: PlaylistSource)
+    fun musicBrainz(kind: MbKind, id: String)
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> {
@@ -71,6 +73,22 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> {
         override fun trackInfo(id: Long) {}
         override fun playlist(id: Long) {}
         override fun addToPlaylist(source: PlaylistSource) {}
+        override fun musicBrainz(kind: MbKind, id: String) {}
+    }
+}
+
+/**
+ * Opens a MusicBrainz page: in the app if online information is enabled,
+ * otherwise on musicbrainz.org in the browser.
+ */
+@Composable
+fun rememberMusicBrainzOpener(): (MbKind, String) -> Unit {
+    val ctx = LocalContext.current
+    val nav = LocalNavigator.current
+    val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
+    val inApp = prefs.onlineMetadata
+    return remember(inApp, nav) {
+        { kind, id -> if (inApp) nav.musicBrainz(kind, id) else openUrl(ctx, kind.webUrl(id)) }
     }
 }
 
