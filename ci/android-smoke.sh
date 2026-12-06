@@ -111,6 +111,9 @@ fi
 # Lyrics from "Now playing", then the rail must still switch screens, and
 # "Now playing" must come back without the lyrics on top (regression).
 tap "Now playing" && sleep 2
+# The test tracks last 3 s, so the queue has ended by now: play and pause
+# at once to keep a current track (the lyrics button needs one).
+tap Play && tap Pause && sleep 1
 tap Lyrics && sleep 3
 grep_screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-nav.xml" >/dev/null && grep -q "$1" "$out/ui-nav.xml"; }
 grep_screen 'content-desc="Back"' || { echo "Lyrics screen did not open"; exit 1; }
