@@ -4,8 +4,8 @@ members = [
     "crates/prmp-ogg",
     "crates/prmp-library",
     "crates/prmp-audio",
-    # "crates/prmp-cec",
-    # "crates/prmp-display",
+    "crates/prmp-cec",
+    "crates/prmp-display",
     # "prmpd",
     # "prmpctl",
 ]

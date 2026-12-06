@@ -1,0 +1,12 @@
+[package]
+name = "prmp-display"
+description = "Black screen on the HDMI output via DRM/KMS for prmp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+drm = "0.14"
