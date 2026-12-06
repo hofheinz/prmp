@@ -23,7 +23,7 @@ apk:
 		-o dist/local/prmp/prmp-$(VERSION).tar.gz $${tree:-HEAD}
 	cp deploy/alpine/APKBUILD deploy/alpine/prmpd.* deploy/alpine/prmp.* dist/local/prmp/
 	sed -i -e 's/^pkgver=.*/pkgver=$(VERSION)/' -e 's/^pkgrel=.*/pkgrel=$(PKGREL)/' dist/local/prmp/APKBUILD
-	cd dist/local/prmp && abuild checksum && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
+	cd dist/local/prmp && abuild $(ABUILD_FLAGS) checksum && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
 	@echo; echo "Packages:"; find dist/packages/local -name '*.apk'
 
 # Install or upgrade from the local repository that `make apk` built.
