@@ -87,17 +87,35 @@ async fn drives_and_restores_lights() {
         return;
     };
     let port = free_port();
-    let dir = std::env::temp_dir().join(format!("prmp-lights-{port}"));
-    std::fs::create_dir_all(&dir).unwrap();
-    let conf = dir.join("m.conf");
-    std::fs::write(&conf, format!("listener {port} 127.0.0.1\nallow_anonymous true\npersistence false\n")).unwrap();
-    let mut broker = tokio::process::Command::new(bin).arg("-c").arg(&conf).kill_on_drop(true).spawn().unwrap();
-    // Wait for the broker.
-    for _ in 0..50 {
+    // No configuration file (AppArmor may keep mosquitto from reading one
+    // outside /etc/mosquitto): -p alone means loopback only, anonymous.
+    let mut broker = tokio::process::Command::new(bin)
+        .arg("-p")
+        .arg(port.to_string())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut up = false;
+    for _ in 0..100 {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            up = true;
+            break;
+        }
+        if broker.try_wait().unwrap().is_some() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    if !up {
+        broker.start_kill().ok();
+        let out = broker.wait_with_output().await.unwrap();
+        panic!(
+            "mosquitto did not start: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     let (_z2m, mut sets) = fake_z2m(port).await;
 
@@ -174,5 +192,4 @@ async fn drives_and_restores_lights() {
     assert_eq!(restored["transition"], 1.5);
     assert_eq!(lights.status()["active"], false);
     broker.kill().await.ok();
-    std::fs::remove_dir_all(&dir).ok();
 }

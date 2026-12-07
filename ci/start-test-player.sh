@@ -30,10 +30,10 @@ fi
 # two bulbs (retained, as Zigbee2MQTT publishes them).
 if command -v mosquitto >/dev/null || [ -x /usr/sbin/mosquitto ]; then
 	mq=$(command -v mosquitto || echo /usr/sbin/mosquitto)
-	printf 'listener 17883 127.0.0.1\nallow_anonymous true\npersistence false\n' > "$w/mosquitto.conf"
-	"$mq" -c "$w/mosquitto.conf" > "$w/mosquitto.log" 2>&1 &
+	# -p without a configuration file: loopback only, anonymous.
+	"$mq" -p 17883 > "$w/mosquitto.log" 2>&1 &
 	echo $! > "$w/mosquitto.pid"
-	sleep 0.5
+	sleep 1
 	if command -v mosquitto_pub >/dev/null; then
 		bulb='"type":"Router","definition":{"vendor":"IKEA","model":"LED2109G6","description":"TRADFRI bulb E27 CWS 806 lm","exposes":[{"type":"light","features":[{"name":"state"},{"name":"brightness"},{"name":"color_xy"}]}]}'
 		mosquitto_pub -p 17883 -r -t zigbee2mqtt/bridge/devices -m "[{\"friendly_name\":\"Coordinator\",\"type\":\"Coordinator\",\"ieee_address\":\"0x00\"},{\"friendly_name\":\"Sofa\",\"ieee_address\":\"0x01\",$bulb},{\"friendly_name\":\"Shelf\",\"ieee_address\":\"0x02\",$bulb}]"
