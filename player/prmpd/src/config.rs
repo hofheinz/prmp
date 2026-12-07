@@ -355,10 +355,8 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
             1 => {}
             // 2 → 3: [cec] idle_standby_minutes became [display] idle_off_minutes.
             2 => {
-                let moved = t
-                    .get_mut("cec")
-                    .and_then(|c| c.as_table_mut())
-                    .and_then(|c| c.remove("idle_standby_minutes"));
+                let moved =
+                    t.get_mut("cec").and_then(|c| c.as_table_mut()).and_then(|c| c.remove("idle_standby_minutes"));
                 if let Some(m) = moved {
                     let d = t.entry("display").or_insert_with(|| toml::Value::Table(toml::Table::new()));
                     if let Some(d) = d.as_table_mut() {
@@ -396,7 +394,8 @@ fn migrate_text(text: &str, from: u32) -> String {
 fn section_of(lines: &[String], i: usize) -> Option<String> {
     lines[..=i].iter().rev().find_map(|l| {
         let t = l.trim();
-        (t.starts_with('[') && !t.starts_with("[[")).then(|| t.trim_matches(|c| c == '[' || c == ']').trim().to_string())
+        (t.starts_with('[') && !t.starts_with("[["))
+            .then(|| t.trim_matches(|c| c == '[' || c == ']').trim().to_string())
     })
 }
 
@@ -587,7 +586,11 @@ mod tests {
         // Rewritten: comments kept, version added after the leading ones, [tv] appended.
         let new = migrate_text(old, 1);
         assert!(new.starts_with("# my player\n# comments stay\n\n# Format of this file"));
-        assert!(new.contains(&format!("version = {CONFIG_VERSION}\n")) && new.contains("path = \"/m\" # here too") && new.contains("[tv]"));
+        assert!(
+            new.contains(&format!("version = {CONFIG_VERSION}\n"))
+                && new.contains("path = \"/m\" # here too")
+                && new.contains("[tv]")
+        );
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!((v, cfg2.library.path.clone()), (CONFIG_VERSION, cfg.library.path));
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new, "a current file stays as it is");

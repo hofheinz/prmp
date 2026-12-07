@@ -33,7 +33,8 @@ const SAME_LENGTH_MS: u64 = 2_000;
 /// decoy playlists, or the film in several cuts): then only the user can
 /// tell which is right.
 pub fn main_title(lengths: &[Option<u64>]) -> (Option<usize>, bool) {
-    let all: Vec<(usize, u64)> = lengths.iter().enumerate().filter_map(|(i, l)| l.filter(|&l| l > 0).map(|l| (i, l))).collect();
+    let all: Vec<(usize, u64)> =
+        lengths.iter().enumerate().filter_map(|(i, l)| l.filter(|&l| l > 0).map(|l| (i, l))).collect();
     let plausible: Vec<(usize, u64)> = all.iter().copied().filter(|&(_, l)| l <= MAX_FILM_MS).collect();
     let cand = if plausible.is_empty() { all } else { plausible };
     let Some(max) = cand.iter().map(|&(_, l)| l).max() else { return (None, false) };
