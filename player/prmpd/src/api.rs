@@ -153,6 +153,14 @@ pub fn playlist_routes() -> Router<AppState> {
         .route("/favorites/{kind}/{id}", put(fav_put).delete(fav_delete))
 }
 
+/// Channel list and import without a device check, for the admin socket.
+pub fn tv_admin_routes() -> Router<AppState> {
+    Router::new().route("/tv/channels", get(tv_channels)).route(
+        "/tv/channels/import",
+        post(tv_import).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
+    )
+}
+
 pub fn router(app: AppState) -> Router {
     let authed = Router::new()
         .route("/status", get(status))
@@ -197,6 +205,13 @@ pub fn router(app: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(crate::video::library::MAX_POSTER + 1024)),
         )
         .route("/video/select", post(video_select))
+        .route("/tv/channels", get(tv_channels))
+        .route(
+            "/tv/channels/import",
+            post(tv_import_api).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
+        )
+        .route("/tv/channels/{id}", put(tv_channel_put))
+        .route("/tv/play", post(tv_play))
         .route("/lights", get(lights_get).put(lights_put))
         .route("/lights/identify", post(lights_identify))
         .route("/lights/permit-join", post(lights_permit_join))
@@ -319,11 +334,14 @@ fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
            "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog", "upmix_custom", "speaker_test",
                             "playlists", "favorites", "software_volume", "formats"]});
-    if app.player.videos().is_some() {
+    if app.player.videos().is_some_and(|v| v.has_library) {
         v["capabilities"].as_array_mut().unwrap().push("video".into());
     }
     if app.player.lights.is_some() {
         v["capabilities"].as_array_mut().unwrap().push("lights".into());
+    }
+    if app.player.tv_enabled() {
+        v["capabilities"].as_array_mut().unwrap().push("tv".into());
     }
     v
 }
@@ -941,6 +959,101 @@ async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: VideoSelectReq = body_req(&b)?;
     app.player.video_select(r.audio, r.sub, r.chapter, r.title).await?;
     ok()
+}
+
+// ---- live TV ----
+
+fn channels(app: &AppState) -> Result<Arc<crate::tv::Channels>, ApiError> {
+    app.player
+        .videos()
+        .and_then(|v| v.channels.clone())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_tv", "live TV is not enabled"))
+}
+
+async fn tv_channels(State(app): State<AppState>) -> ApiResult {
+    let ch = channels(&app)?;
+    let list = blocking(move || ch.list().map_err(internal)).await?;
+    let current = app.player.videos().and_then(|v| v.active()).and_then(|a| a.channel.map(|c| c.id));
+    let last = channels(&app)?.last();
+    Ok(Json(json!({"channels": list, "current": current, "last": last})))
+}
+
+async fn tv_import_api(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
+    if dev.role != Role::Admin {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may import channels"));
+    }
+    tv_import(State(app), b).await
+}
+
+/// Replace the channel list with an M3U playlist's channels.
+async fn tv_import(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let ch = channels(&app)?;
+    let text = String::from_utf8_lossy(&b).into_owned();
+    let stats = blocking(move || {
+        let (entries, skipped) = crate::tv::parse_m3u(&text);
+        if entries.is_empty() {
+            return Err(ApiError::bad("no channels found (an M3U playlist with udp, rtp, rtsp or http(s) streams)"));
+        }
+        ch.import(&entries, skipped).map_err(internal)
+    })
+    .await?;
+    tracing::info!("TV: {} channels imported", stats.channels);
+    app.player.emit(json!({"type": "tv"}));
+    Ok(Json(json!(stats)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChannelReq {
+    hidden: bool,
+}
+
+async fn tv_channel_put(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(id): Path<i64>,
+    b: Bytes,
+) -> ApiResult {
+    if dev.role != Role::Admin {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only admin devices may change the channel list",
+        ));
+    }
+    let r: ChannelReq = body_req(&b)?;
+    let ch = channels(&app)?;
+    if !blocking(move || ch.set_hidden(id, r.hidden).map_err(internal)).await? {
+        return Err(ApiError::not_found());
+    }
+    app.player.emit(json!({"type": "tv"}));
+    ok()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct TvPlayReq {
+    /// A channel id; or its `number`; or a `step` up (1) or down (-1);
+    /// none of them: the channel watched last.
+    channel: Option<i64>,
+    number: Option<u32>,
+    step: Option<i32>,
+    force: bool,
+}
+
+async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    use crate::player::tv_ctl::Pick;
+    let r: TvPlayReq = body(&b)?;
+    channels(&app)?;
+    let pick = match (r.channel, r.number, r.step) {
+        (Some(id), None, None) => Pick::Id(id),
+        (None, Some(n), None) => Pick::Number(n),
+        (None, None, Some(s)) if s != 0 => Pick::Step(s.signum()),
+        (None, None, None) => Pick::Last,
+        _ => return Err(ApiError::bad("give one of channel, number or step")),
+    };
+    app.player.tv_play(pick, r.force).await?;
+    Ok(Json(app.player.status()))
 }
 
 // ---- lights ----

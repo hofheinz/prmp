@@ -235,6 +235,32 @@ pub struct Video {
     pub disc: Option<i32>,
 }
 
+impl Video {
+    /// What stands in for a library video while a TV channel plays.
+    pub fn for_stream(title: &str, url: &str) -> Video {
+        Video {
+            id: 0,
+            path: url.to_string(),
+            kind: Kind::File,
+            title: title.to_string(),
+            original_title: None,
+            year: None,
+            plot: None,
+            imdb: None,
+            size: 0,
+            added: 0,
+            resume_ms: None,
+            resume_title: None,
+            watched: false,
+            has_poster: false,
+            has_details: false,
+            series: false,
+            season: None,
+            disc: None,
+        }
+    }
+}
+
 pub struct VideoLibrary {
     root: PathBuf,
     conn: Mutex<Connection>,

@@ -105,6 +105,7 @@ import kotlin.reflect.KClass
 @Serializable object VideosRoute
 @Serializable data class VideoRoute(val id: Long)
 @Serializable data class SeriesRoute(val key: String)
+@Serializable object TvChannelsRoute
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
@@ -174,9 +175,9 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Videos only when the player has a video library.
+            // Videos when the player has a video library or live TV.
             val caps = snap?.status?.server?.capabilities.orEmpty()
-            Top.entries.filter { (it != Top.VIDEOS || "video" in caps) && (it != Top.LIGHTS || "lights" in caps) }.forEach { t ->
+            Top.entries.filter { (it != Top.VIDEOS || "video" in caps || "tv" in caps) && (it != Top.LIGHTS || "lights" in caps) }.forEach { t ->
                 item(
                     selected = t == selected,
                     onClick = {
@@ -184,7 +185,8 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         tab = t
                     },
                     icon = { Icon(t.icon, null) },
-                    label = { Text(stringResource(t.label)) },
+                    // Only live TV: the tab is "TV".
+                    label = { Text(stringResource(if (t == Top.VIDEOS && "video" !in caps) R.string.tv_title else t.label)) },
                 )
             }
         },
@@ -231,7 +233,15 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     }
                     composable<QueueRoute> { QueueScreen() }
                     composable<VideosRoute> {
-                        io.github.hofheinz.prmp.ui.videos.VideosScreen(onVideo = { nav.navigate(VideoRoute(it)) }, onSeries = { nav.navigate(SeriesRoute(it)) })
+                        io.github.hofheinz.prmp.ui.videos.VideosTab(
+                            caps = snap?.status?.server?.capabilities.orEmpty(),
+                            onVideo = { nav.navigate(VideoRoute(it)) },
+                            onSeries = { nav.navigate(SeriesRoute(it)) },
+                            onManageChannels = { nav.navigate(TvChannelsRoute) },
+                        )
+                    }
+                    composable<TvChannelsRoute> {
+                        io.github.hofheinz.prmp.ui.tv.TvChannelsScreen(onBack = nav::popBackStack)
                     }
                     composable<SeriesRoute> {
                         io.github.hofheinz.prmp.ui.videos.SeriesScreen(onBack = nav::popBackStack, onDisc = { nav.navigate(VideoRoute(it)) })

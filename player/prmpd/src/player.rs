@@ -250,8 +250,12 @@ pub struct Player {
     display: Arc<crate::display::Display>,
     videos: Option<Arc<crate::video::Videos>>,
     pub lights: Option<Arc<crate::lights::LightsCtl>>,
+    /// Channel number being typed on the remote, and a counter per digit.
+    tv_number: Mutex<(u32, u64)>,
 }
 
+#[path = "player_tv.rs"]
+pub mod tv_ctl;
 #[path = "player_video.rs"]
 mod video_ctl;
 
@@ -409,6 +413,7 @@ impl Player {
             display,
             videos,
             lights,
+            tv_number: Mutex::new((0, 0)),
         });
         (p, erx)
     }
@@ -690,9 +695,12 @@ impl Player {
         self.emit_status();
     }
 
-    pub async fn next(&self) -> Result<(), PlayerError> {
+    pub async fn next(self: &Arc<Self>) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {
+            if a.channel.is_some() {
+                return self.tv_play_locked(tv_ctl::Pick::Step(1), true).await;
+            }
             return self.video_step(&a, true).await;
         }
         let (status, next) = {
@@ -714,9 +722,12 @@ impl Player {
         Ok(())
     }
 
-    pub async fn previous(&self) -> Result<(), PlayerError> {
+    pub async fn previous(self: &Arc<Self>) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {
+            if a.channel.is_some() {
+                return self.tv_play_locked(tv_ctl::Pick::Step(-1), true).await;
+            }
             return self.video_step(&a, false).await;
         }
         let (status, cur, pos) = {
@@ -743,6 +754,9 @@ impl Player {
     pub async fn seek(&self, position_ms: u64) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {
+            if a.channel.is_some() {
+                return Err(PlayerError::BadRequest("live TV cannot seek".into()));
+            }
             return self.video_seek(&a, position_ms).await;
         }
         let (status, cur) = {
@@ -1110,6 +1124,21 @@ impl Player {
                     }
                     key::FORWARD | key::FAST_FORWARD => self.next().await,
                     key::BACKWARD | key::REWIND => self.previous().await,
+                    // Live TV: channel keys, and up/down (not every TV
+                    // passes the channel keys on); they also switch TV on.
+                    key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
+                        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
+                        let step = if k == key::CHANNEL_UP { 1 } else { -1 };
+                        self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
+                    }
+                    key::UP | key::DOWN if video.as_ref().is_some_and(|a| a.channel.is_some()) => {
+                        self.tv_play(tv_ctl::Pick::Step(if k == key::UP { 1 } else { -1 }), true).await
+                    }
+                    key::NUMBER_0..=key::NUMBER_9 if self.tv_enabled() => {
+                        self.tv_digit(k - key::NUMBER_0);
+                        Ok(())
+                    }
+                    key::LEFT | key::RIGHT if video.as_ref().is_some_and(|a| a.channel.is_some()) => Ok(()),
                     key::LEFT | key::RIGHT if video.is_some() => {
                         self.video_nudge(video.as_ref().unwrap(), k == key::RIGHT).await;
                         Ok(())

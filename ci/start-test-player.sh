@@ -24,7 +24,14 @@ if command -v mpv >/dev/null && command -v ffmpeg >/dev/null; then
 [video]
 path = "$w/videos"
 mpv_args = ["--vo=null", "--ao=null"]
+[tv]
+enabled = true
+tcp_ports = [17880]
 TOML
+	# Live TV: the test video over HTTP stands in for a channel
+	# (http://127.0.0.1:17880/Test_Pattern.mkv).
+	python3 -m http.server 17880 --bind 127.0.0.1 --directory "$w/videos" > "$w/http.log" 2>&1 &
+	echo $! > "$w/http.pid"
 fi
 # Lights, if mosquitto is installed: a broker and a fake Zigbee2MQTT
 # (ci/fake-z2m.py: two bulbs in a group and a remote).

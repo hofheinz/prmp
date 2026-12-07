@@ -15,6 +15,10 @@ use std::sync::{Arc, Mutex};
 
 pub struct Videos {
     pub lib: Arc<VideoLibrary>,
+    /// A video folder is configured (otherwise mpv serves only TV).
+    pub has_library: bool,
+    /// Live TV channels, when TV is enabled.
+    pub channels: Option<Arc<crate::tv::Channels>>,
     cfg: crate::config::VideoConfig,
     audio_device: String,
     socket: PathBuf,
@@ -37,15 +41,20 @@ pub struct Active {
     pub episodes: Arc<Vec<(i64, i32)>>,
     /// Ended by us (stop, another video, music); not a natural end.
     pub stopping: Arc<std::sync::atomic::AtomicBool>,
+    /// The TV channel, when live TV plays.
+    pub channel: Option<crate::tv::Channel>,
 }
 
 impl Videos {
     pub fn new(cfg: &Config) -> anyhow::Result<Self> {
         let lib = VideoLibrary::open(&cfg.video.path, &cfg.state.dir)?;
+        let channels = if cfg.tv.enabled { Some(Arc::new(crate::tv::Channels::open(&cfg.state.dir)?)) } else { None };
         let cache_dir = cfg.state.cache_dir.join("mpv");
         std::fs::create_dir_all(&cache_dir)?;
         Ok(Videos {
             lib: Arc::new(lib),
+            has_library: cfg.video.enabled(),
+            channels,
             cfg: cfg.video.clone(),
             audio_device: cfg.output.device.clone(),
             socket: cfg.state.dir.join("mpv.sock"),

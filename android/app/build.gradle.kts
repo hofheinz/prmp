@@ -19,7 +19,10 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = System.getenv("PRMP_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("PRMP_VERSION_NAME") ?: "0.1.0-dev"
+        // One version for the player and the app: player/Cargo.toml's; CI adds its build number.
+        val base = rootDir.resolve("../player/Cargo.toml").readLines()
+            .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
+        versionName = base + "-" + (System.getenv("PRMP_BUILD") ?: "dev")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

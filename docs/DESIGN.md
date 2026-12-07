@@ -406,6 +406,10 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state[?title=]` | Details and poster looked up by the app; forget resume/watched (of the disc or one title) |
 | `GET /api/v1/videos/{id}/titles`, `PUT …/episodes` | Titles of a disc with roles, episode numbers and state; set the first episode number (§8.3) |
 | `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video |
+| `GET /api/v1/tv/channels` | Live TV channels in list order (with numbers, hidden flags), the current and the last one |
+| `POST /api/v1/tv/channels/import` | Replace the channel list with an M3U playlist's channels (admin; body: the playlist) |
+| `PUT /api/v1/tv/channels/{id}` | Show or hide a channel (`{hidden}`, admin) |
+| `POST /api/v1/tv/play` | Watch a channel: `{channel}`, `{number}`, `{step: 1/-1}` or `{}` for the last one (`force`) |
 | `POST /api/v1/pair`, `GET/PUT/DELETE /api/v1/devices[...]` | Pairing, device admin (`PUT {role}` changes a role) |
 
 - An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
@@ -1066,6 +1070,53 @@ touching code. English is the fallback for missing translations. A unit
 test checks that every language has the same topics, that every page
 parses, that every link and every topic used by a **?** button exists, and
 that every page can be reached from the index.
+
+### 8.7 Live TV (IPTV, M12)
+
+Channels that the provider sends over the home network (Init7, for
+example, as multicast) play in mpv like videos, so the hand-over of
+display, audio device, power and lights is the same. `[tv] enabled = true`
+turns it on; it works without a video library.
+
+- *Channel list*: imported from the provider's M3U playlist, either with
+  `prmpctl tv import FILE` or from the app, which downloads the playlist on
+  the phone (the player stays offline) or reads a file, and sends it to
+  `POST /tv/channels/import` (admin devices). Only stream URLs are taken
+  (udp, rtp, rtsp, http, https); name, logo (http(s) only) and group come
+  from `#EXTINF` (`tvg-logo`, `group-title`, `tvg-name`) or `#EXTGRP`. The
+  list lives in `state_dir/tv.db`; importing again keeps the id and the
+  hidden flag of channels with the same URL. Channels are numbered in list
+  order, hidden ones skipped.
+- *Watching*: `POST /tv/play` starts mpv with the stream; next/previous
+  (app, remote) step through the visible channels, wrapping around; seeking
+  is refused. Switching restarts mpv on the new stream (about a second)
+  without giving the display back. The video status carries the `channel`.
+  A channel without a picture after 10 s gives a `tv_no_signal` error event
+  (mpv keeps waiting, the user can switch on).
+- *Remote (HDMI-CEC)*: CH+/CH− switch channels (and start TV with the last
+  channel); up/down do the same while TV is on, since not every TV passes
+  the channel keys on; the number keys choose a channel by number after a
+  1.5 s pause.
+- *Sandbox*: multicast needs no TCP; for http/rtsp channels the ports go
+  into `[tv] tcp_ports` (Landlock allows connections only to listed ports).
+- *App*: the Videos tab gets a second part, Live TV (or is called TV when
+  there is no video library): channels with logos, groups and search;
+  admin devices import the list and choose the channels shown. Now playing
+  shows the channel, with channel up/down instead of seeking.
+
+### 8.8 Versions
+
+- Player and app share one version, `version` in `player/Cargo.toml`
+  (Gradle reads it); CI appends its build number to the app's version name
+  and uses it as the version code. Each revision raises it a small step.
+- The configuration file has a format `version` (none: 1). prmpd migrates
+  older files step by step in memory when it reads them (and warns), and
+  `prmpd --migrate-config` rewrites the file in the current format,
+  keeping comments and the old file as `prmp.toml.v<N>`; the package runs
+  it on upgrade. Version 2 added `[tv]`.
+- The app's own settings carry a version too (`settings_version`) with
+  the same step-by-step migration; the databases migrate their schema when
+  opened.
 
 ## 9. Open questions
 

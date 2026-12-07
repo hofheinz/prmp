@@ -101,7 +101,7 @@ jobs:
       - name: Build the release APK
         env:
           PRMP_VERSION_CODE: ${{ github.run_number }}
-          PRMP_VERSION_NAME: 0.1.0-${{ github.run_number }}
+          PRMP_BUILD: ${{ github.run_number }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}

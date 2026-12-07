@@ -67,7 +67,7 @@ import io.github.hofheinz.prmp.ui.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}) {
+fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, header: @Composable () -> Unit = {}) {
     val vm: VideosViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
@@ -96,6 +96,7 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}) {
                 }
             },
         )
+        header()
         when {
             state.error != null && state.videos.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)

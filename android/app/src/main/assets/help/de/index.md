@@ -11,9 +11,10 @@ prmp spielt die Musiksammlung auf dem Player ab und zeigt sie auf diesem Gerät 
 - [Liedtexte](lyrics)
 - [Titelinfo](track-info) und [MusicBrainz](musicbrainz)
 
-## Filme
+## Filme und Fernsehen
 - [Videos](videos): DVD- und Blu-ray-Abbilder und Videodateien auf dem Fernseher
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
+- [Fernsehen](tv): Fernsehsender Ihres Anbieters
 
 ## Licht
 - [Licht](lights): eine Übersicht

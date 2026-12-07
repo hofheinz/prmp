@@ -15,6 +15,7 @@ mod sandbox;
 mod scan;
 mod state;
 mod tls;
+mod tv;
 mod video;
 
 pub use scan::ScanControl;
@@ -39,6 +40,10 @@ struct Args {
     /// Do not take over the display.
     #[arg(long)]
     no_display: bool,
+    /// Rewrite an older configuration file in the current format (the old
+    /// one is kept next to it) and exit.
+    #[arg(long)]
+    migrate_config: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -49,6 +54,18 @@ fn main() -> anyhow::Result<()> {
     // SAFETY: umask has no memory-safety implications.
     unsafe { libc::umask(0o077) };
     let args = Args::parse();
+    if args.migrate_config {
+        match config::Config::migrate_file(&args.config)? {
+            Some(from) => println!(
+                "{}: updated from format version {from} to {} (the old file is {}.v{from})",
+                args.config.display(),
+                config::CONFIG_VERSION,
+                args.config.display()
+            ),
+            None => println!("{}: already format version {}", args.config.display(), config::CONFIG_VERSION),
+        }
+        return Ok(());
+    }
     let cfg = config::Config::load(&args.config)?;
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg))
 }
@@ -68,7 +85,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         Arc::new(display::Display::new(cfg.display.black_screen && !args.no_display, cfg.display.connector.clone()));
 
     // Videos.
-    let videos = if cfg.video.enabled() {
+    let videos = if cfg.video.enabled() || cfg.tv.enabled {
         match video::Videos::new(&cfg) {
             Ok(v) => Some(Arc::new(v)),
             Err(e) => {
@@ -221,7 +238,11 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             ro.push("/lib".into());
         }
         // The MQTT broker for the lights is the only outgoing connection.
-        let connect_tcp = if cfg.lights.enabled() { vec![cfg.lights.mqtt_port] } else { vec![] };
+        let mut connect_tcp = if cfg.lights.enabled() { vec![cfg.lights.mqtt_port] } else { vec![] };
+        // Live TV over http(s)/rtsp (multicast needs no TCP).
+        if cfg.tv.enabled {
+            connect_tcp.extend(&cfg.tv.tcp_ports);
+        }
         if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
             tracing::warn!("sandbox setup failed: {e}");
         }
@@ -231,7 +252,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         scan.start(player.clone());
     }
     if let Some(v) = &videos {
-        if cfg.video.scan_on_start {
+        if cfg.video.scan_on_start && v.has_library {
             let p = player.clone();
             let v = v.clone();
             tokio::spawn(async move { video::rescan(&p, &v).await });

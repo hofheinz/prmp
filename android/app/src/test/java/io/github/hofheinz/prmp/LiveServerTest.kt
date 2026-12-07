@@ -169,6 +169,7 @@ class LiveServerTest {
             videos(api)
             seriesDisc(api)
         }
+        if (status.server?.capabilities?.contains("tv") == true) liveTv(api)
         if (status.server?.capabilities?.contains("lights") == true) lights(api)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
@@ -394,6 +395,52 @@ class LiveServerTest {
     }
 
     /** A DVD of a series (made by ci/make-test-videos.sh when dvdauthor is installed). */
+    /** Live TV: the test player serves its test video over HTTP as two "channels" (ci/start-test-player.sh). */
+    private suspend fun liveTv(api: ApiClient) {
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1 tvg-logo="https://logos.example/one.png" group-title="Test",Pattern One
+            http://127.0.0.1:17880/Test_Pattern.mkv
+            #EXTINF:-1 group-title="Test",Pattern Two
+            http://127.0.0.1:17880/Test_Pattern.mkv?two
+            #EXTINF:-1,Not a stream
+            file:///etc/passwd
+        """.trimIndent()
+        val r = api.importChannels(m3u)
+        assertEquals(listOf(2, 1), listOf(r.channels, r.skipped))
+        var list = api.channels().channels
+        assertEquals(listOf("Pattern One", "Pattern Two"), list.map { it.name })
+        assertEquals(listOf(1, 2), list.map { it.number })
+        assertEquals("https://logos.example/one.png", list[0].logo)
+
+        // Watch, switch with next/previous and by number; no seeking.
+        api.tvPlay(number = 1)
+        var s = poll(api, "channel 1") { it.video?.channel?.number == 1 && it.video?.state == "playing" }
+        assertEquals("Pattern One", s.video!!.channel!!.name)
+        api.next()
+        poll(api, "channel 2") { it.video?.channel?.number == 2 && it.video?.state == "playing" }
+        api.next()
+        poll(api, "around to channel 1") { it.video?.channel?.number == 1 && it.video?.state == "playing" }
+        assertEquals("bad_request", (runCatching { api.seek(5_000) }.exceptionOrNull() as ApiException).code)
+        api.tvPlay(step = -1)
+        poll(api, "back to channel 2") { it.video?.channel?.number == 2 && it.video?.state == "playing" }
+        assertEquals(list[1].id, api.channels().current)
+
+        // Hide one: the numbers close up, switching skips it.
+        api.setChannelHidden(list[0].id, true)
+        list = api.channels().channels
+        assertEquals(listOf(0, 1), list.map { it.number })
+        assertEquals(404, (runCatching { api.tvPlay(number = 2) }.exceptionOrNull() as ApiException).status)
+        api.setChannelHidden(list[0].id, false)
+
+        // Importing again keeps known channels.
+        assertEquals(2, api.importChannels(m3u).kept)
+        api.stop()
+        poll(api, "music mode") { it.mode == "music" }
+        // The last channel is remembered.
+        assertEquals(list[1].id, api.channels().last)
+    }
+
     private suspend fun seriesDisc(api: ApiClient) {
         val disc = api.videos().videos.singleOrNull { it.series } ?: return
         assertEquals(Triple("Test Series", 1, 1), Triple(disc.title, disc.season, disc.disc))

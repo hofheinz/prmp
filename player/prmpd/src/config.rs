@@ -1,12 +1,22 @@
 //! Configuration file (`/etc/prmp/prmp.toml`). Every setting has a default.
+//!
+//! The file carries a format `version` (none: version 1). An older file is
+//! read by migrating it step by step to [`CONFIG_VERSION`];
+//! `prmpd --migrate-config` also rewrites it (keeping a backup), which the
+//! package does on upgrade.
 
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+/// The configuration format this prmpd reads natively.
+pub const CONFIG_VERSION: u32 = 2;
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
+    /// Format version of the file (set by [`Config::parse`]).
+    pub version: u32,
     pub library: LibraryConfig,
     pub network: NetworkConfig,
     pub output: OutputConfig,
@@ -18,6 +28,17 @@ pub struct Config {
     pub audible: AudibleConfig,
     pub video: VideoConfig,
     pub lights: LightsConfig,
+    pub tv: TvConfig,
+}
+
+/// Live TV (IPTV): channels from an M3U playlist, played by mpv.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct TvConfig {
+    pub enabled: bool,
+    /// TCP ports mpv may connect to for http(s)/rtsp channels; the sandbox
+    /// blocks all others. Multicast channels (udp://, rtp://) need none.
+    pub tcp_ports: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -298,16 +319,133 @@ impl Default for SecurityConfig {
     }
 }
 
+/// The `[tv]` section as `--migrate-config` adds it (version 2).
+const TV_SECTION: &str = r#"
+[tv]
+# Live TV (IPTV), played by mpv with the [video] settings. Channels come
+# from an M3U playlist (e.g. your provider's), imported with
+# `prmpctl tv import FILE` or from the app.
+enabled = false
+# TCP ports mpv may connect to for http://, https:// or rtsp:// channels
+# (the sandbox blocks all others). Multicast channels (udp://, rtp://)
+# need none.
+tcp_ports = []
+"#;
+
+/// The format version of a parsed file (none: 1).
+fn file_version(t: &toml::Table) -> anyhow::Result<u32> {
+    let v = match t.get("version") {
+        None => 1,
+        Some(toml::Value::Integer(v)) if *v >= 1 => *v as u32,
+        Some(_) => anyhow::bail!("version must be a positive number"),
+    };
+    anyhow::ensure!(
+        v <= CONFIG_VERSION,
+        "the file is for a newer prmpd (format version {v}; this one reads up to {CONFIG_VERSION})"
+    );
+    Ok(v)
+}
+
+/// Bring a parsed file of version `from` up to [`CONFIG_VERSION`], one
+/// version at a time. Settings that were renamed or moved are carried over.
+fn migrate_table(t: &mut toml::Table, from: u32) {
+    for v in from..CONFIG_VERSION {
+        match v {
+            // 1 → 2: the [tv] section is new; nothing renamed.
+            1 => {}
+            _ => unreachable!("no migration from version {v}"),
+        }
+    }
+    t.insert("version".into(), toml::Value::Integer(CONFIG_VERSION as i64));
+}
+
+/// The same changes on the file's text, keeping its comments and layout.
+fn migrate_text(text: &str, from: u32) -> String {
+    let mut out = text.to_string();
+    for v in from..CONFIG_VERSION {
+        match v {
+            1 => {
+                if !out.lines().any(|l| l.trim_start().starts_with("[tv]")) {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(TV_SECTION);
+                }
+            }
+            _ => unreachable!("no migration from version {v}"),
+        }
+    }
+    set_version_line(&out, CONFIG_VERSION)
+}
+
+/// Set the top-level `version = N` line, or add it before the first table
+/// (after the leading comments).
+fn set_version_line(text: &str, v: u32) -> String {
+    let line = format!("version = {v}");
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let first_table = lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len());
+    if let Some(i) = lines[..first_table].iter().position(|l| {
+        let t = l.trim_start();
+        t.starts_with("version") && t["version".len()..].trim_start().starts_with('=')
+    }) {
+        lines[i] = line;
+    } else {
+        let at = lines[..first_table].iter().position(|l| !l.trim_start().starts_with('#')).unwrap_or(first_table);
+        lines.insert(at, String::new());
+        lines.insert(at + 1, "# Format of this file; prmpd updates older files (prmpd --migrate-config).".into());
+        lines.insert(at + 2, line);
+    }
+    let mut s = lines.join("\n");
+    s.push('\n');
+    s
+}
+
 impl Config {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
             tracing::warn!("{} not found, using defaults", path.display());
-            return Ok(Config::default());
+            return Ok(Config { version: CONFIG_VERSION, ..Config::default() });
         }
         let text = std::fs::read_to_string(path)?;
-        let cfg: Config = toml::from_str(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
-        cfg.validate()?;
+        let (cfg, from) = Config::parse(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        if from < CONFIG_VERSION {
+            tracing::warn!(
+                "{} has format version {from}; read as version {CONFIG_VERSION}. Update the file with: prmpd --migrate-config",
+                path.display()
+            );
+        }
         Ok(cfg)
+    }
+
+    /// Parse (and migrate) a configuration; returns it and the version the
+    /// text had.
+    pub fn parse(text: &str) -> anyhow::Result<(Self, u32)> {
+        let mut t: toml::Table = toml::from_str(text)?;
+        let from = file_version(&t)?;
+        migrate_table(&mut t, from);
+        let cfg: Config = toml::Value::Table(t).try_into()?;
+        cfg.validate()?;
+        Ok((cfg, from))
+    }
+
+    /// Rewrite an older file in the current format (the old one is kept as
+    /// `<file>.v<N>`). Returns the version it had, or `None` if it was
+    /// current already.
+    pub fn migrate_file(path: &Path) -> anyhow::Result<Option<u32>> {
+        let text = std::fs::read_to_string(path)?;
+        let (_, from) = Config::parse(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        if from == CONFIG_VERSION {
+            return Ok(None);
+        }
+        let new = migrate_text(&text, from);
+        // The rewritten file must say the same as the migrated old one.
+        let (_, check) = Config::parse(&new).map_err(|e| anyhow::anyhow!("migrated file does not parse: {e}"))?;
+        anyhow::ensure!(check == CONFIG_VERSION, "migrated file has version {check}");
+        let backup = path.with_extension(format!("toml.v{from}"));
+        std::fs::copy(path, &backup)?;
+        // Writing the existing file keeps its owner and mode.
+        std::fs::write(path, new)?;
+        Ok(Some(from))
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -364,9 +502,35 @@ mod tests {
     #[test]
     fn example_config_parses() {
         let text = include_str!("../../../deploy/prmp.toml.example");
-        let cfg: Config = toml::from_str(text).unwrap();
-        cfg.validate().unwrap();
+        let (cfg, from) = Config::parse(text).unwrap();
+        assert_eq!(from, CONFIG_VERSION, "the example is in the current format");
         assert_eq!(cfg.cec.volume_target, VolumeTarget::Tv);
+    }
+
+    #[test]
+    fn migration() {
+        // A version-1 file (no version key, no [tv]): read as current.
+        let old = "# my player\n# comments stay\n\n[library]\npath = \"/m\" # here too\n";
+        let (cfg, from) = Config::parse(old).unwrap();
+        assert_eq!((from, cfg.version), (1, CONFIG_VERSION));
+        assert!(!cfg.tv.enabled);
+        // Rewritten: comments kept, version added after the leading ones, [tv] appended.
+        let new = migrate_text(old, 1);
+        assert!(new.starts_with("# my player\n# comments stay\n\n# Format of this file"));
+        assert!(new.contains("version = 2\n") && new.contains("path = \"/m\" # here too") && new.contains("[tv]"));
+        let (cfg2, v) = Config::parse(&new).unwrap();
+        assert_eq!((v, cfg2.library.path.clone()), (CONFIG_VERSION, cfg.library.path));
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new, "a current file stays as it is");
+        // On disk, with a backup.
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("prmp.toml");
+        std::fs::write(&f, old).unwrap();
+        assert_eq!(Config::migrate_file(&f).unwrap(), Some(1));
+        assert_eq!(std::fs::read_to_string(dir.path().join("prmp.toml.v1")).unwrap(), old);
+        assert_eq!(Config::migrate_file(&f).unwrap(), None);
+        // Newer or broken versions are refused.
+        assert!(Config::parse("version = 99").is_err());
+        assert!(Config::parse("version = \"x\"").is_err());
     }
 
     #[test]
@@ -381,6 +545,6 @@ mod tests {
 
     #[test]
     fn unknown_keys_are_rejected() {
-        assert!(toml::from_str::<Config>("[network]\nport = 1").is_err());
+        assert!(Config::parse("[network]\nport = 1").is_err());
     }
 }

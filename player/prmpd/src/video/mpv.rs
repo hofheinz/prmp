@@ -24,6 +24,8 @@ pub enum Target {
     /// A Blu-ray image; `None` plays the longest title.
     Bluray(PathBuf, Option<i64>),
     Dvd(PathBuf, Option<i64>),
+    /// A network stream (a TV channel).
+    Stream(String),
 }
 
 impl Target {
@@ -32,6 +34,7 @@ impl Target {
         let t = |n: &Option<i64>| n.map(|n| n.to_string()).unwrap_or_default();
         match self {
             Target::File(p) => vec!["--".into(), p.display().to_string()],
+            Target::Stream(url) => vec!["--".into(), url.clone()],
             Target::Bluray(iso, n) => vec![format!("--bluray-device={}", iso.display()), format!("bd://{}", t(n))],
             Target::Dvd(iso, n) => vec![format!("--dvd-device={}", iso.display()), format!("dvd://{}", t(n))],
         }
@@ -41,7 +44,7 @@ impl Target {
     pub fn title(&self) -> Option<i64> {
         match self {
             Target::Bluray(_, n) | Target::Dvd(_, n) => *n,
-            Target::File(_) => None,
+            Target::File(_) | Target::Stream(_) => None,
         }
     }
 
@@ -50,7 +53,7 @@ impl Target {
         match self {
             Target::Bluray(p, _) => Target::Bluray(p.clone(), Some(title)),
             Target::Dvd(p, _) => Target::Dvd(p.clone(), Some(title)),
-            Target::File(p) => Target::File(p.clone()),
+            other => other.clone(),
         }
     }
 
@@ -59,7 +62,7 @@ impl Target {
         match self {
             Target::Bluray(p, n) => Some(Target::Dvd(p.clone(), *n)),
             Target::Dvd(p, n) => Some(Target::Bluray(p.clone(), *n)),
-            Target::File(_) => None,
+            Target::File(_) | Target::Stream(_) => None,
         }
     }
 }
@@ -470,6 +473,7 @@ mod tests {
         assert_eq!(Target::Dvd(iso.clone(), Some(3)).args(), ["--dvd-device=/v/A.iso", "dvd://3"]);
         assert_eq!(Target::Bluray(iso.clone(), Some(2)).other_disc(), Some(Target::Dvd(iso, Some(2))));
         assert_eq!(Target::File("/v/-x.mkv".into()).args(), ["--", "/v/-x.mkv"]);
+        assert_eq!(Target::Stream("udp://@239.0.0.1:5000".into()).args(), ["--", "udp://@239.0.0.1:5000"]);
     }
 
     #[test]

@@ -54,6 +54,20 @@ enum Cmd {
     },
     /// Export a playlist as M3U8 (to standard output without a file).
     Export { id: i64, file: Option<PathBuf> },
+    /// Live TV channels ([tv] enabled = true).
+    Tv {
+        #[command(subcommand)]
+        cmd: TvCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum TvCmd {
+    /// Replace the channel list with an M3U playlist's channels (channels
+    /// already known keep their settings).
+    Import { file: PathBuf },
+    /// List the channels.
+    Channels,
 }
 
 /// Admin devices may also manage the other paired devices.
@@ -219,6 +233,33 @@ fn main() -> anyhow::Result<()> {
                 pl["length"],
                 r["missing"]
             );
+        }
+        Cmd::Tv { cmd: TvCmd::Import { file } } => {
+            let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+            let r = request_with(&args.socket, "POST", "/admin/api/tv/channels/import", &data)?;
+            println!(
+                "Imported {} channels ({} known before, {} removed, {} entries skipped).",
+                r["channels"], r["kept"], r["removed"], r["skipped"]
+            );
+        }
+        Cmd::Tv { cmd: TvCmd::Channels } => {
+            let r = request(&args.socket, "GET", "/admin/api/tv/channels")?;
+            let list = r["channels"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("No channels; import a playlist with: prmpctl tv import FILE");
+            }
+            for c in list {
+                let number = match c["number"].as_u64() {
+                    Some(0) | None => "  -".to_string(),
+                    Some(n) => format!("{n:>3}"),
+                };
+                let hidden = if c["hidden"].as_bool() == Some(true) { "  (hidden)" } else { "" };
+                println!(
+                    "{number}  {}{hidden}  {}",
+                    c["name"].as_str().unwrap_or("?"),
+                    c["url"].as_str().unwrap_or("")
+                );
+            }
         }
         Cmd::Export { id, file } => {
             let r = request(&args.socket, "GET", &format!("/admin/api/playlists/{id}/m3u8"))?;

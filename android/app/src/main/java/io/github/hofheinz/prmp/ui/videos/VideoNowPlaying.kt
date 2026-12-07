@@ -71,9 +71,18 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Poster(v.id, v.hasPoster, 512, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 330.dp), corner = 10.dp)
+        val channel = v.channel
+        if (channel != null) {
+            io.github.hofheinz.prmp.ui.tv.ChannelLogo(channel, 128)
+        } else {
+            Poster(v.id, v.hasPoster, 512, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 330.dp), corner = 10.dp)
+        }
         Spacer(Modifier.height(16.dp))
-        Text(v.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(
+            if (channel != null && channel.number > 0) "${channel.number} · ${channel.name}" else v.title,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
         if (v.episode != null) {
             Text(
                 listOfNotNull(
@@ -87,13 +96,17 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Movie, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Text(
-                " " + listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · "),
+                " " + if (channel != null) {
+                    stringResource(if (v.state == "loading") R.string.tv_tuning else R.string.tv_live)
+                } else {
+                    listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · ")
+                },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.widthIn(max = 640.dp)) {
+        if (channel == null) Column(Modifier.widthIn(max = 640.dp)) {
             val duration = v.durationMs ?: 0L
             var dragging by remember { mutableStateOf<Float?>(null) }
             val shown = dragging?.let { (it * duration).toLong() } ?: position
@@ -115,8 +128,12 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(onClick = { repo.command { previous() } }) { Icon(Icons.Filled.SkipPrevious, stringResource(R.string.video_previous_chapter)) }
-            IconButton(onClick = { repo.command { seek((position - 10_000).coerceAtLeast(0)) } }) { Icon(Icons.Filled.Replay10, stringResource(R.string.video_back_10)) }
+            IconButton(onClick = { repo.command { previous() } }) {
+                Icon(Icons.Filled.SkipPrevious, stringResource(if (channel != null) R.string.tv_channel_down else R.string.video_previous_chapter))
+            }
+            if (channel == null) {
+                IconButton(onClick = { repo.command { seek((position - 10_000).coerceAtLeast(0)) } }) { Icon(Icons.Filled.Replay10, stringResource(R.string.video_back_10)) }
+            }
             FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(72.dp)) {
                 when (v.state) {
                     "loading", "buffering" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
@@ -124,8 +141,12 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                     else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(40.dp))
                 }
             }
-            IconButton(onClick = { repo.command { seek(position + 10_000) } }) { Icon(Icons.Filled.Forward10, stringResource(R.string.video_forward_10)) }
-            IconButton(onClick = { repo.command { next() } }) { Icon(Icons.Filled.SkipNext, stringResource(R.string.video_next_chapter)) }
+            if (channel == null) {
+                IconButton(onClick = { repo.command { seek(position + 10_000) } }) { Icon(Icons.Filled.Forward10, stringResource(R.string.video_forward_10)) }
+            }
+            IconButton(onClick = { repo.command { next() } }) {
+                Icon(Icons.Filled.SkipNext, stringResource(if (channel != null) R.string.tv_channel_up else R.string.video_next_chapter))
+            }
         }
         IconButton(onClick = { repo.command { stop() } }) { Icon(Icons.Filled.Stop, stringResource(R.string.action_stop)) }
         Spacer(Modifier.height(8.dp))

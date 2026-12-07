@@ -1,3 +1,9 @@
 #!/bin/sh
+# Bring an older configuration file up to the current format (the old one
+# is kept as /etc/prmp/prmp.toml.v<N>).
+if [ -f /etc/prmp/prmp.toml ]; then
+	/usr/bin/prmpd --config /etc/prmp/prmp.toml --migrate-config ||
+		echo "  prmp: could not update /etc/prmp/prmp.toml; prmpd still reads it" >&2
+fi
 echo "  prmp upgraded; restart it with: rc-service prmpd restart"
 exit 0

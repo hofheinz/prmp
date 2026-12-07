@@ -1,6 +1,9 @@
 # prmp configuration (/etc/prmp/prmp.toml). All settings are optional;
 # the values shown are the defaults.
 
+# Format of this file; prmpd updates older files (prmpd --migrate-config).
+version = 2
+
 [library]
 # Root folder of the music library (mounted read-only is fine).
 path = "/srv/music"
@@ -104,3 +107,13 @@ username = ""
 # files. Better than writing them here: a file readable only by prmp.
 # activation_bytes = "1a2b3c4d"
 # activation_bytes_file = "/etc/prmp/audible-activation"
+
+[tv]
+# Live TV (IPTV), played by mpv with the [video] settings. Channels come
+# from an M3U playlist (e.g. your provider's), imported with
+# `prmpctl tv import FILE` or from the app.
+enabled = false
+# TCP ports mpv may connect to for http://, https:// or rtsp:// channels
+# (the sandbox blocks all others). Multicast channels (udp://, rtp://)
+# need none.
+tcp_ports = []

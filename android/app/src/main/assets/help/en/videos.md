@@ -9,3 +9,5 @@ The player plays DVD and Blu-ray disc images (ISO) and video files from its vide
 - Discs of a TV series are grouped, and their episodes can be chosen one by one: see [Series on disc](videos-series).
 
 Images without copy protection always play; encrypted discs need extra libraries on the player (see the installation guide). While a film plays, [lights that follow the music](lights-music) pause.
+
+When the player also offers live TV, the tab has two parts: **Films** and **Live TV** (see [Live TV](tv)).

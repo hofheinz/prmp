@@ -454,10 +454,37 @@ data class VideoNow(
     @SerialName("episodes_left") val episodesLeft: Int = 0,
     /** Episode number of the title being played (discs of a series). */
     val episode: Int? = null,
+    /** The TV channel, when live TV plays. */
+    val channel: Channel? = null,
 ) {
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"
 }
+
+/** A live TV channel; [number] counts the visible channels from 1 (0: hidden). */
+@Serializable
+data class Channel(
+    val id: Long,
+    val number: Int = 0,
+    val name: String,
+    val url: String = "",
+    val logo: String? = null,
+    val group: String? = null,
+    val hidden: Boolean = false,
+)
+
+/** `GET /tv/channels`: all channels in list order. */
+@Serializable
+data class ChannelList(
+    val channels: List<Channel> = emptyList(),
+    /** Playing now. */
+    val current: Long? = null,
+    /** Watched last. */
+    val last: Long? = null,
+)
+
+@Serializable
+data class ChannelImport(val channels: Int = 0, val kept: Int = 0, val removed: Int = 0, val skipped: Int = 0)
 
 /** Lights: music settings, Zigbee devices and groups (`GET /lights`). */
 @Serializable

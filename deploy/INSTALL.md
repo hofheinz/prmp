@@ -43,6 +43,10 @@ wget https://github.com/hofheinz/prmp/releases/download/latest/prmp-alpine-aarch
 doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
 ```
 
+An upgrade brings an older `/etc/prmp/prmp.toml` up to the current format
+(`prmpd --migrate-config`; the old file stays as `prmp.toml.v<N>`), then
+restart prmpd.
+
 ## After installing
 
 1. Set `library.path` in `/etc/prmp/prmp.toml`. The `prmp` user needs read
@@ -105,6 +109,17 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
    - For lights that follow the music (Lights → menu → Music), choose a
      room and the effect and adjust "Send early by" until the pulses match
      what you hear.
+
+8. Live TV (optional): channels your provider sends over the home network
+   (IPTV), played by mpv (install it as for videos). Set
+   `tv.enabled = true` and restart prmpd. Import the provider's channel
+   list (an M3U playlist): in the app (Videos → Live TV → pencil: enter
+   the playlist's address, which the phone downloads, or pick a file), or
+   with `doas prmpctl tv import channels.m3u`; `prmpctl tv channels` lists
+   them. Multicast channels (`udp://@…`, `rtp://@…`) need a router that
+   forwards multicast (IGMP) to the Pi's network; channels over
+   http/https/rtsp need their port in `tv.tcp_ports`. Switch channels in the
+   app or with CH+/CH−, the arrows and the number keys of the TV remote.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,

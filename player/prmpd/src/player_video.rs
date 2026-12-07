@@ -27,7 +27,7 @@ impl Player {
     }
 
     /// mpv volume for software volume; CEC leaves mpv at full scale.
-    fn mpv_volume(&self) -> Option<(f64, bool)> {
+    pub(super) fn mpv_volume(&self) -> Option<(f64, bool)> {
         if self.volume_kind != VolumeKind::Software {
             return None;
         }
@@ -94,7 +94,8 @@ impl Player {
         };
         let episodes =
             titles.map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?))).collect()).unwrap_or_default();
-        let active = Active { video, mpv, target, next, episodes: Arc::new(episodes), stopping: Arc::default() };
+        let active =
+            Active { video, mpv, target, next, episodes: Arc::new(episodes), stopping: Arc::default(), channel: None };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         tokio::spawn(self.clone().video_watch(videos, active, start, switched));
@@ -104,7 +105,13 @@ impl Player {
 
     /// Follow one mpv run: forward its changes as status events; at the
     /// end keep the resume position and give the display back.
-    async fn video_watch(self: Arc<Self>, videos: Arc<Videos>, mut a: Active, start: u64, mut tried_other: bool) {
+    pub(super) async fn video_watch(
+        self: Arc<Self>,
+        videos: Arc<Videos>,
+        mut a: Active,
+        start: u64,
+        mut tried_other: bool,
+    ) {
         loop {
             let fwd = {
                 let p = self.clone();
@@ -162,6 +169,9 @@ impl Player {
 
     /// Keep where one mpv run stopped: per title, and for the disc.
     fn video_record(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
+        if a.channel.is_some() {
+            return;
+        }
         let lib = &videos.lib;
         let v = &a.video;
         if v.kind == crate::video::Kind::Bluray && !fin.disc_titles.is_empty() {
@@ -216,14 +226,16 @@ impl Player {
             self.display.acquire();
             self.lights_resume();
             self.power.playback_idle();
-            self.emit(json!({"type": "videos", "changed": a.video.id}));
+            if a.channel.is_none() {
+                self.emit(json!({"type": "videos", "changed": a.video.id}));
+            }
             self.emit_status();
         }
     }
 
     /// End the current video (if any) and wait for mpv to exit. The display
     /// stays released.
-    async fn video_end(&self, videos: &Videos) -> bool {
+    pub(super) async fn video_end(&self, videos: &Videos) -> bool {
         let Some(a) = videos.active.lock().unwrap().take() else { return false };
         a.stopping.store(true, Ordering::SeqCst);
         a.mpv.quit().await;
@@ -373,6 +385,7 @@ impl Player {
             "chapter": st.chapter,
             "disc_title": st.disc_title,
             "disc_titles": st.disc_titles,
+            "channel": a.channel,
         }))
     }
 }
@@ -409,7 +422,7 @@ fn choose_start(
 
 impl Player {
     /// Music again after a video: the lights may follow it.
-    fn lights_resume(&self) {
+    pub(super) fn lights_resume(&self) {
         if let Some(l) = &self.lights {
             l.suspend(false);
         }

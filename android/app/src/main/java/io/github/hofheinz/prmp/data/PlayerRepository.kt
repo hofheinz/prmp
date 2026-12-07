@@ -76,6 +76,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     var api: ApiClient? = _server.value?.let(::ApiClient)
         private set
 
+    private val _tvChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** The channel list changed (imported, a channel hidden). */
+    val tvChanged: SharedFlow<Unit> = _tvChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** A device was paired, removed or given another role. */
@@ -294,10 +298,16 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "videos" -> _videosChanged.tryEmit(Unit)
             "lights" -> _lightsChanged.tryEmit(Unit)
             "zigbee" -> _zigbee.tryEmit(obj)
+            "tv" -> _tvChanged.tryEmit(Unit)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
-                _events.tryEmit(UiEvent.Message(msg))
+                val channel = obj["channel"]?.jsonPrimitive?.content
+                if (obj["code"]?.jsonPrimitive?.content == "tv_no_signal" && channel != null) {
+                    _events.tryEmit(UiEvent.Message(ctxString(R.string.tv_no_signal).format(channel)))
+                } else {
+                    _events.tryEmit(UiEvent.Message(msg))
+                }
             }
             "notice" -> if (obj["code"]?.jsonPrimitive?.content == "tv_standby") {
                 val id = when (obj["action"]?.jsonPrimitive?.content) {

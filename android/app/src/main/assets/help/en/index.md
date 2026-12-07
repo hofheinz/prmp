@@ -11,9 +11,10 @@ prmp plays the music library on the player and shows it on this device. The **?*
 - [Lyrics](lyrics)
 - [Track info](track-info) and [MusicBrainz](musicbrainz)
 
-## Films
+## Films and TV
 - [Videos](videos): DVD and Blu-ray images and video files on the TV
 - [Series on disc](videos-series): episodes, numbering, episode guides
+- [Live TV](tv): TV channels from your provider
 
 ## Lights
 - [Lights](lights): an overview

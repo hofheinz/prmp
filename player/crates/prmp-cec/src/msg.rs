@@ -49,6 +49,10 @@ pub mod key {
     pub const LEFT: u8 = 0x03;
     pub const RIGHT: u8 = 0x04;
     pub const EXIT: u8 = 0x0d;
+    pub const NUMBER_0: u8 = 0x20;
+    pub const NUMBER_9: u8 = 0x29;
+    pub const CHANNEL_UP: u8 = 0x30;
+    pub const CHANNEL_DOWN: u8 = 0x31;
     pub const POWER: u8 = 0x40;
     pub const VOLUME_UP: u8 = 0x41;
     pub const VOLUME_DOWN: u8 = 0x42;

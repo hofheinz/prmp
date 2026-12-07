@@ -36,7 +36,10 @@ pub fn router(s: AdminState) -> Router {
         .route("/admin/devices", get(devices))
         .route("/admin/devices/{id}", axum::routing::put(set_role).delete(revoke))
         .route("/admin/rescan", post(rescan))
-        .nest("/admin/api", crate::api::playlist_routes().with_state(s.app.clone()))
+        .nest(
+            "/admin/api",
+            crate::api::playlist_routes().merge(crate::api::tv_admin_routes()).with_state(s.app.clone()),
+        )
         .with_state(s)
 }
 

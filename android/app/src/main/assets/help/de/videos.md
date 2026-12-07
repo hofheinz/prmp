@@ -9,3 +9,5 @@ Der Player spielt DVD- und Blu-ray-Abbilder (ISO) und Videodateien aus seinem Vi
 - Discs einer Fernsehserie werden zusammengefasst, und ihre Folgen lassen sich einzeln wählen: siehe [Serien auf Disc](videos-series).
 
 Abbilder ohne Kopierschutz laufen immer; verschlüsselte Discs brauchen zusätzliche Bibliotheken auf dem Player (siehe Installationsanleitung). Während ein Film läuft, pausiert das [Licht zur Musik](lights-music).
+
+Bietet der Player auch Fernsehen an, hat der Reiter zwei Teile: **Filme** und **Fernsehen** (siehe [Fernsehen](tv)).

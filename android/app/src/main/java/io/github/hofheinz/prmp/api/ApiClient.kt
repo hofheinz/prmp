@@ -356,6 +356,26 @@ class ApiClient(val server: ServerConfig) {
     private fun favUrl(kind: FavKind, id: String): HttpUrl =
         base.newBuilder().addPathSegment("favorites").addPathSegment(kind.wire).addPathSegment(id).build()
 
+    // ---- live TV ----
+    suspend fun channels(): ChannelList = get("tv/channels")
+    suspend fun importChannels(m3u: String): ChannelImport =
+        ApiJson.decodeFromString(
+            ChannelImport.serializer(),
+            call("POST", url("tv/channels/import"), raw = m3u.toRequestBody(M3U_TYPE)),
+        )
+    suspend fun setChannelHidden(id: Long, hidden: Boolean) {
+        call("PUT", url("tv/channels/$id"), buildJsonObject { put("hidden", hidden) })
+    }
+
+    /** Play channel [id], or the channel [number], or one [step] up/down; none: the last one. */
+    suspend fun tvPlay(id: Long? = null, number: Int? = null, step: Int? = null, force: Boolean = false): PlayerStatus =
+        send("POST", "tv/play", buildJsonObject {
+            id?.let { put("channel", it) }
+            number?.let { put("number", it) }
+            step?.let { put("step", it) }
+            put("force", force)
+        })
+
     // ---- devices ----
     suspend fun devices(): List<Device> = get<DeviceList>("devices").devices
     suspend fun revoke(id: Long) { call("DELETE", url("devices/$id")) }

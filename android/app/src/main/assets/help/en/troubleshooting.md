@@ -16,3 +16,6 @@ Check that the files are in the music folder and in a supported format ([Library
 
 ## Lights do not react
 See [Lights](lights): the message at the top says whether the player is connected to the Zigbee network. Bulbs far from the Zigbee stick may need a mains-powered device (another bulb, a plug) in between.
+
+## A TV channel shows no picture
+See [Live TV](tv): multicast channels need a router that forwards them to the player's network; channels over HTTP need their port in the player's configuration. The player's log names the channel it could not receive.

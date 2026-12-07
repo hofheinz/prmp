@@ -104,9 +104,30 @@ data class UiPrefs(
     val uiScale: UiScale = UiScale.AUTO,
 )
 
+/** Format of the stored settings; older ones are migrated step by step. */
+const val UI_SETTINGS_VERSION = 1
+
+/**
+ * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
+ * (renamed keys, changed values). Settings without a version are version 1.
+ */
+internal fun migrate(prefs: android.content.SharedPreferences) {
+    val from = prefs.getInt("settings_version", 1)
+    if (from >= UI_SETTINGS_VERSION) return
+    prefs.edit(commit = true) {
+        for (v in from until UI_SETTINGS_VERSION) {
+            when (v) {
+                // Example for the next change: 1 -> { rename("old_key", "new_key") }
+                else -> {}
+            }
+        }
+        putInt("settings_version", UI_SETTINGS_VERSION)
+    }
+}
+
 /** App settings stored on this device (not on the player). */
 class UiSettings(context: Context) {
-    private val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE).also(::migrate)
     private val _state = MutableStateFlow(load())
     val state: StateFlow<UiPrefs> = _state.asStateFlow()
 

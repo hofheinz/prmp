@@ -16,3 +16,6 @@ Prüfen Sie, ob die Dateien im Musikordner liegen und ein unterstütztes Format 
 
 ## Die Lampen reagieren nicht
 Siehe [Licht](lights): Die Meldung oben zeigt, ob der Player mit dem Zigbee-Netz verbunden ist. Lampen weit weg vom Zigbee-Stick brauchen eventuell ein Gerät mit Netzstrom (eine weitere Lampe, eine Steckdose) dazwischen.
+
+## Ein Sender zeigt kein Bild
+Siehe [Fernsehen](tv): Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet; Sender über HTTP brauchen ihren Port in der Konfiguration des Players. Das Protokoll des Players nennt den Sender, den er nicht empfangen konnte.

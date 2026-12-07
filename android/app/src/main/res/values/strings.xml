@@ -624,4 +624,25 @@
     <string name="video_lookup_series">Look up details and episodes</string>
     <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The requests are made by this device; the player stores the results for all discs of the series.</string>
     <string name="video_next_episodes">Then %1$d more</string>
+    <string name="videos_films">Films</string>
+    <string name="tv_title">Live TV</string>
+    <string name="tv_manage">Channels</string>
+    <string name="tv_all">All</string>
+    <string name="tv_search_hint">Channel name or number</string>
+    <string name="tv_on_now">On the TV</string>
+    <string name="tv_live">Live TV on the TV</string>
+    <string name="tv_tuning">Tuning in…</string>
+    <string name="tv_channel_up">Next channel</string>
+    <string name="tv_channel_down">Previous channel</string>
+    <string name="tv_no_signal">%1$s: no signal. Is the stream reaching the player?</string>
+    <string name="tv_empty">No channels yet. An administrator device can import the channel list.</string>
+    <string name="tv_empty_admin">No channels yet. Import your provider\'s channel list (an M3U playlist).</string>
+    <string name="tv_import">Import channel list</string>
+    <string name="tv_import_text">Your TV provider publishes the channel list as an M3U playlist. This device downloads it and sends it to the player (which stays offline), or reads a file you saved. Channels already in the list keep their settings.</string>
+    <string name="tv_import_url">Playlist address (https://…)</string>
+    <string name="tv_import_download">Download</string>
+    <string name="tv_import_file">From file…</string>
+    <string name="tv_imported">%1$d channels imported (%2$d known before, %3$d removed, %4$d entries skipped).</string>
+    <string name="tv_shown">Channels shown</string>
+    <string name="tv_shown_text">Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
 </resources>
