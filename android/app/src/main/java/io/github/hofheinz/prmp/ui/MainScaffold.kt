@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -92,10 +93,13 @@ import kotlin.reflect.KClass
 @Serializable data class LyricsRoute(val id: Long)
 @Serializable object SmartRoute
 @Serializable object SurroundRoute
+@Serializable object VideosRoute
+@Serializable data class VideoRoute(val id: Long)
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
     LIBRARY(LibraryRoute, LibraryRoute::class, Icons.Filled.LibraryMusic, R.string.nav_library),
+    VIDEOS(VideosRoute, VideosRoute::class, Icons.Filled.Movie, R.string.nav_videos),
     QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
@@ -158,7 +162,9 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            Top.entries.forEach { t ->
+            // Videos only when the player has a video library.
+            val hasVideo = snap?.status?.server?.capabilities?.contains("video") == true
+            Top.entries.filter { it != Top.VIDEOS || hasVideo }.forEach { t ->
                 item(
                     selected = t == selected,
                     onClick = {
@@ -212,6 +218,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
+                    composable<VideosRoute> { io.github.hofheinz.prmp.ui.videos.VideosScreen(onVideo = { nav.navigate(VideoRoute(it)) }) }
+                    composable<VideoRoute> {
+                        io.github.hofheinz.prmp.ui.videos.VideoScreen(onBack = nav::popBackStack, onPlaying = {
+                            nav.goTop(NowRoute)
+                            tab = Top.NOW
+                        })
+                    }
                     composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }) }
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }

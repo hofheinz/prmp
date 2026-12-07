@@ -222,6 +222,8 @@ pub enum PlayerError {
     Power(#[from] PowerError),
     #[error("{0}")]
     BadRequest(String),
+    #[error("{0}")]
+    Video(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -245,7 +247,12 @@ pub struct Player {
     cfg: Config,
     tv: Mutex<TvWatch>,
     volume_kind: VolumeKind,
+    display: Arc<crate::display::Display>,
+    videos: Option<Arc<crate::video::Videos>>,
 }
+
+#[path = "player_video.rs"]
+mod video_ctl;
 
 /// What we saw of the TV, to tell an automatic standby from the user's.
 #[derive(Debug, Default, Clone, Copy)]
@@ -326,6 +333,8 @@ impl Player {
         power: Arc<Power>,
         db: Arc<StateDb>,
         sink: Arc<dyn prmp_audio::SinkFactory>,
+        display: Arc<crate::display::Display>,
+        videos: Option<Arc<crate::video::Videos>>,
     ) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<EngineEvent>) {
         let mut st: PState = db.get("player").unwrap_or_default();
         st.items.retain(|i| lib.track(i.track_id).is_ok());
@@ -391,6 +400,8 @@ impl Player {
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
             volume_kind,
+            display,
+            videos,
         });
         (p, erx)
     }
@@ -426,6 +437,7 @@ impl Player {
     }
 
     pub fn status(&self) -> Value {
+        let video = self.video_status();
         let st = self.state.lock().unwrap().clone();
         let (current, position_ms) = match (st.status, self.engine.position()) {
             (Status::Playing, Some((item, ms))) => (Some(item), ms),
@@ -453,6 +465,8 @@ impl Player {
                 VolumeKind::Software => json!({"kind": "software", "level": st.volume.unwrap_or(50), "muted": st.muted}),
                 k => json!({"kind": k}),
             },
+            "mode": if video.is_some() { "video" } else { "music" },
+            "video": video,
         })
     }
 
@@ -492,6 +506,7 @@ impl Player {
                     }
                     self.engine.set_volume(volume_gain(st.volume.unwrap_or(50), st.muted));
                 }
+                self.video_apply_volume().await;
                 self.save();
                 self.emit_status();
             }
@@ -554,6 +569,12 @@ impl Player {
 
     pub async fn play(&self, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
+        if let Some(a) = self.active_video() {
+            if item.is_none() {
+                return self.video_resume(&a, force).await;
+            }
+            self.video_stop_locked().await;
+        }
         let (target, start_ms) = {
             let st = self.state.lock().unwrap();
             match item {
@@ -587,6 +608,9 @@ impl Player {
 
     pub async fn speaker_test(&self, channel: &str, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
+        if self.video_active() {
+            return Err(PlayerError::BadRequest("a video is playing".into()));
+        }
         let surround = layout_of(&self.state.lock().unwrap().layout) == Layout::Surround51;
         // HDMI (CEA-861) order: FL FR LFE FC RL RR.
         let seq = match (channel, surround) {
@@ -619,6 +643,10 @@ impl Player {
 
     pub async fn pause(&self) {
         let _op = self.op.lock().await;
+        if let Some(a) = self.active_video() {
+            let _ = self.video_pause(&a, true).await;
+            return;
+        }
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
@@ -627,6 +655,14 @@ impl Player {
     }
 
     pub async fn toggle(&self, force: bool) -> Result<(), PlayerError> {
+        if let Some(a) = self.active_video() {
+            let _op = self.op.lock().await;
+            return if a.mpv.state().paused {
+                self.video_resume(&a, force).await
+            } else {
+                self.video_pause(&a, true).await
+            };
+        }
         let playing = self.state.lock().unwrap().status == Status::Playing;
         if playing {
             self.pause().await;
@@ -638,6 +674,10 @@ impl Player {
 
     pub async fn stop(&self) {
         let _op = self.op.lock().await;
+        if self.video_active() {
+            self.video_stop_locked().await;
+            return;
+        }
         self.halt(Status::Stopped);
         self.save();
         self.emit_status();
@@ -645,6 +685,9 @@ impl Player {
 
     pub async fn next(&self) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
+        if let Some(a) = self.active_video() {
+            return self.video_step(&a, true).await;
+        }
         let (status, next) = {
             let st = self.state.lock().unwrap();
             let cur = self.engine.position().map(|p| p.0).or(st.current);
@@ -666,6 +709,9 @@ impl Player {
 
     pub async fn previous(&self) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
+        if let Some(a) = self.active_video() {
+            return self.video_step(&a, false).await;
+        }
         let (status, cur, pos) = {
             let st = self.state.lock().unwrap();
             match self.engine.position() {
@@ -689,6 +735,9 @@ impl Player {
 
     pub async fn seek(&self, position_ms: u64) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
+        if let Some(a) = self.active_video() {
+            return self.video_seek(&a, position_ms).await;
+        }
         let (status, cur) = {
             let st = self.state.lock().unwrap();
             (st.status, self.engine.position().map(|p| p.0).or(st.current))
@@ -1012,7 +1061,9 @@ impl Player {
 
     /// React to CEC bus events.
     pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
-        let playing = self.state.lock().unwrap().status == Status::Playing;
+        let video = self.active_video();
+        let playing = self.state.lock().unwrap().status == Status::Playing
+            || video.as_ref().is_some_and(|a| a.mpv.state().started && !a.mpv.state().paused);
         match &ev {
             BusEvent::TvPower(PowerStatus::On) => {
                 let mut tv = self.tv.lock().unwrap();
@@ -1049,6 +1100,10 @@ impl Player {
                     }
                     key::FORWARD | key::FAST_FORWARD => self.next().await,
                     key::BACKWARD | key::REWIND => self.previous().await,
+                    key::LEFT | key::RIGHT if video.is_some() => {
+                        self.video_nudge(video.as_ref().unwrap(), k == key::RIGHT).await;
+                        Ok(())
+                    }
                     _ => Ok(()),
                 };
                 if let Err(e) = r {

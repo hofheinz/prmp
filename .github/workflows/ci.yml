@@ -32,7 +32,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config ffmpeg mpv
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -147,7 +147,7 @@ jobs:
           name: prmp-android
           path: bin
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64
+        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64 ffmpeg mpv
       - name: Start the test player
         run: |
           chmod +x bin/prmpd

@@ -83,6 +83,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit) {
     val position = rememberPosition(snap)
     val s = snap?.status
     val track = s?.current?.track
+    s?.video?.let { v ->
+        io.github.hofheinz.prmp.ui.videos.VideoNowPlaying(s, v, position)
+        return
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(24.dp)) {
         IconButton(onClick = onCustomize, modifier = Modifier.align(Alignment.TopEnd).zIndex(1f)) {

@@ -152,6 +152,9 @@ data class PlayerStatus(
     val power: PowerInfo = PowerInfo(),
     /** Absent on older players: CEC volume if [PowerInfo.cec]. */
     val volume: VolumeInfo? = null,
+    /** "music", or "video" while mpv plays [video]. */
+    val mode: String = "music",
+    val video: VideoNow? = null,
     val server: ServerInfo? = null,
     val library: LibraryScan? = null,
 ) {
@@ -304,3 +307,94 @@ data class Favorites(
     val keys: Set<String> get() =
         tracks.map { "track:${it.key}" }.toSet() + albums.map { "album:${it.key}" } + artists.map { "artist:${it.key}" }
 }
+
+// ---- videos ----
+
+/** One entry of the video library (`GET /videos`). */
+@Serializable
+data class Video(
+    val id: Long,
+    val path: String = "",
+    /** bluray, dvd or file. */
+    val kind: String = "file",
+    val title: String = "",
+    @SerialName("original_title") val originalTitle: String? = null,
+    val year: Int? = null,
+    val plot: String? = null,
+    val imdb: String? = null,
+    val size: Long = 0,
+    val added: Long = 0,
+    @SerialName("resume_ms") val resumeMs: Long? = null,
+    @SerialName("resume_title") val resumeTitle: Long? = null,
+    val watched: Boolean = false,
+    @SerialName("has_poster") val hasPoster: Boolean = false,
+    @SerialName("has_details") val hasDetails: Boolean = false,
+)
+
+@Serializable
+data class VideoList(val videos: List<Video> = emptyList(), val scanning: Boolean = false)
+
+@Serializable
+data class VideoInfo(val video: Video, val details: VideoDetails? = null)
+
+/**
+ * Details the app looked up by IMDb ID (Wikidata, Wikipedia) and stored on
+ * the player, so that every device sees them.
+ */
+@Serializable
+data class VideoDetails(
+    val source: String = "wikidata",
+    val wikidata: String? = null,
+    /** Language of the texts below (de, en). */
+    val language: String? = null,
+    val label: String? = null,
+    val description: String? = null,
+    val directors: List<String> = emptyList(),
+    val cast: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val countries: List<String> = emptyList(),
+    @SerialName("duration_min") val durationMin: Int? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
+    val summary: String? = null,
+    @SerialName("wikipedia_url") val wikipediaUrl: String? = null,
+    /** Set by the player: when it was stored (Unix seconds). */
+    val fetched: Long? = null,
+)
+
+@Serializable
+data class VideoTrack(
+    val id: Long,
+    val type: String,
+    val lang: String? = null,
+    val title: String? = null,
+    val codec: String? = null,
+    val channels: Int? = null,
+    val selected: Boolean = false,
+    val default: Boolean = false,
+    val forced: Boolean = false,
+)
+
+@Serializable
+data class VideoChapter(val title: String? = null, @SerialName("start_ms") val startMs: Long = 0)
+
+@Serializable
+data class DiscTitle(val id: Long, @SerialName("length_ms") val lengthMs: Long? = null)
+
+/** The video mpv is playing (`status.video`). */
+@Serializable
+data class VideoNow(
+    val id: Long,
+    val title: String = "",
+    val year: Int? = null,
+    val kind: String = "file",
+    @SerialName("has_poster") val hasPoster: Boolean = false,
+    /** loading, playing or paused. */
+    val state: String = "loading",
+    @SerialName("position_ms") val positionMs: Long? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    val tracks: List<VideoTrack> = emptyList(),
+    val chapters: List<VideoChapter> = emptyList(),
+    val chapter: Int? = null,
+    @SerialName("disc_title") val discTitle: Long? = null,
+    @SerialName("disc_titles") val discTitles: List<DiscTitle> = emptyList(),
+)

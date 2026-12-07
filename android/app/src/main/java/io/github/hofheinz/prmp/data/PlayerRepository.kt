@@ -37,6 +37,15 @@ enum class Connection { DISCONNECTED, CONNECTING, CONNECTED }
 data class StatusSnapshot(val status: PlayerStatus, val receivedAt: Long = SystemClock.elapsedRealtime()) {
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long = extrapolate(status, receivedAt, now)
 
+    /** Position of the playing video, extrapolated while it plays. */
+    fun videoPositionNow(now: Long = SystemClock.elapsedRealtime()): Long {
+        val v = status.video ?: return 0
+        val base = v.positionMs ?: return 0
+        if (v.state != "playing") return base
+        val pos = base + (now - receivedAt).coerceAtLeast(0)
+        return v.durationMs?.let { pos.coerceAtMost(it) } ?: pos
+    }
+
     companion object {
         fun extrapolate(s: PlayerStatus, receivedAt: Long, now: Long): Long {
             val base = s.positionMs
@@ -93,6 +102,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** A playlist was created, changed or deleted (by any client). */
     private val _playlistsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
     val playlistsChanged: SharedFlow<Long?> = _playlistsChanged.asSharedFlow()
+
+    /** The video library or a video's state changed (scan, resume position, details). */
+    private val _videosChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val videosChanged: SharedFlow<Unit> = _videosChanged.asSharedFlow()
 
     /** Every status as it arrives (unlike [status], never conflated): for the play history. */
     private val _statusUpdates = MutableSharedFlow<StatusSnapshot>(extraBufferCapacity = 64)
@@ -254,6 +267,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             }
             "favorites" -> scope.launch { refreshFavorites() }
             "playlists" -> _playlistsChanged.tryEmit(obj["playlist"]?.jsonPrimitive?.longOrNull)
+            "videos" -> _videosChanged.tryEmit(Unit)
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 _events.tryEmit(UiEvent.Message(msg))
@@ -357,6 +371,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
+    /** Show a message to the user. */
+    fun report(text: String) {
+        _events.tryEmit(UiEvent.Message(text))
+    }
+
     private fun report(e: ApiException) {
         if (e.status == 401) _unauthorized.value = true
         _events.tryEmit(UiEvent.Message(e.message ?: e.code))
@@ -401,7 +420,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     }
 
     fun togglePlay() {
-        val playing = _status.value?.status?.state == PlayState.PLAYING
+        val s = _status.value?.status
+        val playing = s?.video?.let { it.state == "playing" } ?: (s?.state == PlayState.PLAYING)
         if (playing) command { pause() } else startCommand { force -> play(force = force) }
     }
 

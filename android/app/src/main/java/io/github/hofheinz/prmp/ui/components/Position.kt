@@ -13,12 +13,15 @@ import kotlinx.coroutines.delay
 /** Current playback position, ticking while the player plays. */
 @Composable
 fun rememberPosition(snap: StatusSnapshot?): Long {
-    var pos by remember { mutableLongStateOf(snap?.positionNow() ?: 0L) }
+    // While a video plays, its position (from mpv) counts.
+    fun now(s: StatusSnapshot?) = if (s?.status?.video != null) s.videoPositionNow() else s?.positionNow() ?: 0L
+    fun ticking(s: StatusSnapshot?) = s?.status?.let { st -> st.video?.let { it.state == "playing" } ?: (st.state == PlayState.PLAYING) } == true
+    var pos by remember { mutableLongStateOf(now(snap)) }
     LaunchedEffect(snap) {
-        pos = snap?.positionNow() ?: 0L
-        while (snap?.status?.state == PlayState.PLAYING) {
+        pos = now(snap)
+        while (ticking(snap)) {
             delay(250)
-            pos = snap.positionNow()
+            pos = now(snap)
         }
     }
     return pos

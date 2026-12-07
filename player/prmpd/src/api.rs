@@ -63,6 +63,7 @@ impl From<PlayerError> for ApiError {
             PlayerError::Power(PowerError::TvInUse) => Self::new(StatusCode::CONFLICT, "tv_in_use", e.to_string()),
             PlayerError::Power(p) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "cec_error", p.to_string()),
             PlayerError::BadRequest(m) => Self::bad(m),
+            PlayerError::Video(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "video_error", m),
         }
     }
 }
@@ -181,6 +182,19 @@ pub fn router(app: AppState) -> Router {
         .route("/library/tracks/{id}/lyrics", get(lyrics_get).put(lyrics_put).delete(lyrics_delete))
         .route("/lyrics", delete(lyrics_clear))
         .route("/library/rescan", post(lib_rescan))
+        .route("/videos", get(videos_list))
+        .route("/videos/rescan", post(videos_rescan))
+        .route("/videos/{id}", get(video_get))
+        .route("/videos/{id}/play", post(video_play))
+        .route("/videos/{id}/state", delete(video_reset))
+        .route("/videos/{id}/details", put(video_details_put).delete(video_details_delete))
+        .route(
+            "/videos/{id}/poster",
+            get(video_poster)
+                .put(video_poster_put)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::video::library::MAX_POSTER + 1024)),
+        )
+        .route("/video/select", post(video_select))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
         .route("/devices", get(devices))
@@ -252,15 +266,19 @@ async fn device_delete(
 
 // ---- status and events ----
 
-fn server_info() -> Value {
-    json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
+fn server_info(app: &AppState) -> Value {
+    let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
            "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog", "upmix_custom", "speaker_test",
-                            "playlists", "favorites", "software_volume", "formats"]})
+                            "playlists", "favorites", "software_volume", "formats"]});
+    if app.player.videos().is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("video".into());
+    }
+    v
 }
 
 async fn status(State(app): State<AppState>) -> ApiResult {
     let mut s = app.player.status();
-    s["server"] = server_info();
+    s["server"] = server_info(&app);
     s["library"] = app.scan.status();
     Ok(Json(s))
 }
@@ -272,7 +290,7 @@ async fn events(State(app): State<AppState>, ws: WebSocketUpgrade) -> Response {
 async fn ws_loop(app: AppState, mut socket: WebSocket) {
     let mut rx = app.player.events.subscribe();
     let mut hello = app.player.status();
-    hello["server"] = server_info();
+    hello["server"] = server_info(&app);
     if socket.send(WsMessage::Text(hello.to_string().into())).await.is_err() {
         return;
     }
@@ -667,6 +685,164 @@ async fn lib_search(State(app): State<AppState>, Query(q): Query<SearchQ>) -> Ap
         .await
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
     Ok(Json(json!({"albums": albums, "tracks": tracks})))
+}
+
+// ---- videos ----
+
+fn videos(app: &AppState) -> Result<Arc<crate::video::Videos>, ApiError> {
+    app.player
+        .videos()
+        .cloned()
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_videos", "no video library configured"))
+}
+
+fn video_of(v: &crate::video::Videos, id: i64) -> Result<crate::video::Video, ApiError> {
+    v.lib.get(id).map_err(internal)?.ok_or_else(ApiError::not_found)
+}
+
+#[derive(Deserialize)]
+struct VideosQ {
+    #[serde(default)]
+    sort: String,
+}
+
+async fn videos_list(State(app): State<AppState>, Query(q): Query<VideosQ>) -> ApiResult {
+    let v = videos(&app)?;
+    let scanning = v.scanning.load(std::sync::atomic::Ordering::SeqCst);
+    let list = tokio::task::spawn_blocking(move || v.lib.list(&q.sort)).await.map_err(internal)?.map_err(internal)?;
+    Ok(Json(json!({"videos": list, "scanning": scanning})))
+}
+
+async fn videos_rescan(State(app): State<AppState>) -> ApiResult {
+    let v = videos(&app)?;
+    if v.scanning.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(ApiError::new(StatusCode::CONFLICT, "busy", "a scan is already running"));
+    }
+    let p = app.player.clone();
+    tokio::spawn(async move { crate::video::rescan(&p, &v).await });
+    ok()
+}
+
+async fn video_get(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let v = videos(&app)?;
+    tokio::task::spawn_blocking(move || {
+        let video = video_of(&v, id)?;
+        let details = v.lib.details(&video).map_err(internal)?;
+        Ok(Json(json!({"video": video, "details": details})))
+    })
+    .await
+    .map_err(internal)?
+}
+
+#[derive(Deserialize)]
+struct VideoPlayReq {
+    /// Continue where it was left (default).
+    #[serde(default = "yes")]
+    resume: bool,
+    title: Option<i64>,
+    #[serde(default)]
+    force: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+async fn video_play(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let r: VideoPlayReq =
+        if b.is_empty() { VideoPlayReq { resume: true, title: None, force: false } } else { body_req(&b)? };
+    app.player.video_play(id, r.resume, r.title, r.force).await?;
+    Ok(Json(app.player.status()))
+}
+
+async fn video_reset(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let v = videos(&app)?;
+    tokio::task::spawn_blocking(move || v.lib.reset_state(&video_of(&v, id)?).map_err(internal))
+        .await
+        .map_err(internal)??;
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    ok()
+}
+
+async fn video_details_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let details: Value = body_req(&b)?;
+    tokio::task::spawn_blocking(move || {
+        v.lib.set_details(&video_of(&v, id)?, &details).map_err(|e| ApiError::bad(e.to_string()))
+    })
+    .await
+    .map_err(internal)??;
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    ok()
+}
+
+async fn video_details_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let v = videos(&app)?;
+    tokio::task::spawn_blocking(move || v.lib.clear_details(&video_of(&v, id)?).map_err(internal))
+        .await
+        .map_err(internal)??;
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    ok()
+}
+
+async fn video_poster_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    tokio::task::spawn_blocking(move || {
+        v.lib.set_poster(&video_of(&v, id)?, &b).map_err(|e| ApiError::bad(e.to_string()))
+    })
+    .await
+    .map_err(internal)??;
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    ok()
+}
+
+async fn video_poster(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<CoverQ>,
+    headers: HeaderMap,
+) -> Response {
+    let Ok(v) = videos(&app) else { return ApiError::not_found().into_response() };
+    let res = tokio::task::spawn_blocking(move || {
+        let video = video_of(&v, id).ok()?;
+        let (data, modified) = v.lib.poster(&video)?;
+        let data = match q.size {
+            Some(s) if prmp_library::COVER_SIZES.contains(&s) => prmp_library::thumbnail(&data, s).ok()?,
+            Some(_) => return None,
+            None => data,
+        };
+        Some((data, modified))
+    })
+    .await;
+    let Ok(Some((data, modified))) = res else { return ApiError::not_found().into_response() };
+    let etag = format!("\"{}\"", &crate::auth::sha256_hex(format!("{modified:?}{}", data.len()).as_bytes())[..16]);
+    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+        return StatusCode::NOT_MODIFIED.into_response();
+    }
+    let mime = if data.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" };
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+        ],
+        data,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct VideoSelectReq {
+    audio: Option<Value>,
+    sub: Option<Value>,
+    chapter: Option<i64>,
+    title: Option<i64>,
+}
+
+async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: VideoSelectReq = body_req(&b)?;
+    app.player.video_select(r.audio, r.sub, r.chapter, r.title).await?;
+    ok()
 }
 
 async fn lib_rescan(State(app): State<AppState>) -> ApiResult {

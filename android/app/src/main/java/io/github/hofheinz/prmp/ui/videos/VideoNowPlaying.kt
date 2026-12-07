@@ -1,0 +1,211 @@
+package io.github.hofheinz.prmp.ui.videos
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.api.VideoNow
+import io.github.hofheinz.prmp.api.VideoTrack
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.components.Poster
+import io.github.hofheinz.prmp.ui.formatDuration
+import java.util.Locale
+
+/** Now playing while mpv shows a video on the TV: transport, tracks, chapters, titles. */
+@Composable
+fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
+    val repo = LocalContext.current.app.repository
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Poster(v.id, v.hasPoster, 512, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 330.dp), corner = 10.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(v.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Movie, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                " " + listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · "),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Column(Modifier.widthIn(max = 640.dp)) {
+            val duration = v.durationMs ?: 0L
+            var dragging by remember { mutableStateOf<Float?>(null) }
+            val shown = dragging?.let { (it * duration).toLong() } ?: position
+            Slider(
+                value = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                onValueChange = { dragging = it },
+                onValueChangeFinished = {
+                    dragging?.let { f -> repo.command { seek((f * duration).toLong()) } }
+                    dragging = null
+                },
+                enabled = duration > 0,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatDuration(shown), style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.weight(1f))
+                Text(formatDuration(duration.takeIf { it > 0 }), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            IconButton(onClick = { repo.command { previous() } }) { Icon(Icons.Filled.SkipPrevious, stringResource(R.string.video_previous_chapter)) }
+            IconButton(onClick = { repo.command { seek((position - 10_000).coerceAtLeast(0)) } }) { Icon(Icons.Filled.Replay10, stringResource(R.string.video_back_10)) }
+            FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(72.dp)) {
+                when (v.state) {
+                    "loading" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
+                    "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(40.dp))
+                    else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(40.dp))
+                }
+            }
+            IconButton(onClick = { repo.command { seek(position + 10_000) } }) { Icon(Icons.Filled.Forward10, stringResource(R.string.video_forward_10)) }
+            IconButton(onClick = { repo.command { next() } }) { Icon(Icons.Filled.SkipNext, stringResource(R.string.video_next_chapter)) }
+        }
+        IconButton(onClick = { repo.command { stop() } }) { Icon(Icons.Filled.Stop, stringResource(R.string.action_stop)) }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
+            val audio = v.tracks.filter { it.type == "audio" }
+            val subs = v.tracks.filter { it.type == "sub" }
+            if (audio.size > 1) {
+                Picker(
+                    Icons.Filled.Audiotrack,
+                    audio.firstOrNull { it.selected }?.let { trackLabel(it) } ?: stringResource(R.string.video_audio),
+                    audio.map { trackLabel(it) to it.selected },
+                ) { i -> repo.command { videoSelect(audio = audio[i].id.toString()) } }
+            }
+            if (subs.isNotEmpty()) {
+                val off = stringResource(R.string.video_subtitles_off)
+                Picker(
+                    Icons.Filled.Subtitles,
+                    subs.firstOrNull { it.selected }?.let { trackLabel(it) } ?: off,
+                    listOf(off to subs.none { it.selected }) + subs.map { trackLabel(it) to it.selected },
+                ) { i -> repo.command { videoSelect(sub = if (i == 0) "no" else subs[i - 1].id.toString()) } }
+            }
+            if (v.chapters.size > 1) {
+                val names = v.chapters.mapIndexed { i, c ->
+                    (c.title ?: stringResource(R.string.video_chapter_n, i + 1)) + " · " + formatDuration(c.startMs)
+                }
+                Picker(
+                    Icons.Filled.Bookmarks,
+                    v.chapter?.let { c -> v.chapters.getOrNull(c)?.title ?: stringResource(R.string.video_chapter_n, c + 1) } ?: stringResource(R.string.video_chapters),
+                    names.mapIndexed { i, n -> n to (i == v.chapter) },
+                ) { i -> repo.command { videoSelect(chapter = i) } }
+            }
+            // Blu-ray/DVD titles: the main film is chosen; extras are other titles.
+            val titles = v.discTitles.filter { (it.lengthMs ?: 0) >= 60_000 }
+            if (titles.size > 1) {
+                Picker(
+                    Icons.Filled.Movie,
+                    stringResource(R.string.video_title_n, (v.discTitle ?: 0) + 1),
+                    titles.map { stringResource(R.string.video_title_n, it.id + 1) + " · " + formatDuration(it.lengthMs) to (it.id == v.discTitle) },
+                ) { i -> repo.command { videoSelect(title = titles[i].id) } }
+            }
+        }
+        val vol = s.volumeControl
+        if (vol.adjustable) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { repo.volume("down") }) { Icon(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down)) }
+                IconButton(onClick = { repo.volume("mute") }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.VolumeOff,
+                        stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+                        tint = if (vol.muted) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
+                }
+                if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
+                IconButton(onClick = { repo.volume("up") }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up)) }
+            }
+        }
+    }
+}
+
+/** "Deutsch · AC3 5.1 · Commentary" */
+private fun trackLabel(t: VideoTrack): String {
+    val lang = t.lang?.let { code -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).takeIf { it.isNotBlank() && it != code } ?: code }
+    val channels = when (t.channels) {
+        null -> null
+        1 -> "mono"
+        2 -> "2.0"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "${t.channels} ch"
+    }
+    val codec = t.codec?.uppercase()?.replace("TRUEHD", "TrueHD")
+    val parts = listOfNotNull(lang, listOfNotNull(codec, channels).joinToString(" ").takeIf { it.isNotEmpty() }, t.title, if (t.forced) "forced" else null)
+    return parts.joinToString(" · ").ifEmpty { "#${t.id}" }
+}
+
+@Composable
+private fun Picker(icon: ImageVector, label: String, options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, (text, selected) ->
+                DropdownMenuItem(
+                    text = { Text(text, color = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current) },
+                    onClick = {
+                        open = false
+                        onPick(i)
+                    },
+                )
+            }
+        }
+    }
+}

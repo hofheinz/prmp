@@ -70,6 +70,23 @@ cache_dir = "/var/cache/prmp"
 sandbox = true
 pairing_minutes = 5
 
+[video]
+# Folder with disc images (.iso, Blu-ray or DVD) and video files, played by
+# mpv (apk add mpv). Empty: no videos. ABC.nfo next to ABC.iso (Kodi format:
+# <movie> with <title>, <plot>, <year>, <uniqueid type="imdb">) gives the
+# details; ABC-poster.jpg or ABC.jpg the poster.
+path = ""
+scan_on_start = true
+mpv = "/usr/bin/mpv"
+# Full screen on the HDMI output without a desktop.
+mpv_args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
+# Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
+# eARC soundbars may also take "truehd" and "dts-hd".
+audio_passthrough = "ac3,eac3,dts"
+# Preferred audio and subtitle languages, e.g. "de,en".
+audio_languages = ""
+subtitle_languages = ""
+
 [audible]
 # Your own Audible activation bytes (8 hex digits), needed to play .aax
 # files. Better than writing them here: a file readable only by prmp.

@@ -5,6 +5,7 @@ import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
 import kotlinx.coroutines.runBlocking
@@ -162,6 +163,9 @@ class LiveServerTest {
         val badVolume = runCatching { api.volume("loud") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", badVolume?.code)
 
+        // Videos, when the test player has mpv (it plays without picture or sound).
+        if (status.server?.capabilities?.contains("video") == true) videos(api)
+
         // Playlists: create from an album, edit with versions, queue, export, import.
         val first = detail.tracks.first()
         val trackInfo = api.track(first.id)
@@ -212,5 +216,80 @@ class LiveServerTest {
         api.revoke(res.device.id)
         val after = runCatching { api.status() }.exceptionOrNull() as? ApiException
         assertEquals(401, after?.status)
+    }
+
+    private suspend fun poll(api: ApiClient, what: String, ok: (io.github.hofheinz.prmp.api.PlayerStatus) -> Boolean): io.github.hofheinz.prmp.api.PlayerStatus {
+        repeat(100) {
+            val s = api.status()
+            if (ok(s)) return s
+            Thread.sleep(100)
+        }
+        throw AssertionError("timed out waiting for $what: ${api.status()}")
+    }
+
+    private suspend fun videos(api: ApiClient) {
+        val v = api.videos().videos.single()
+        assertEquals("Test Pattern", v.title)
+        assertEquals(1981, v.year)
+        assertEquals("tt0082096", v.imdb)
+
+        // Details and a poster, as the app stores them after a lookup.
+        api.putVideoDetails(v.id, VideoDetails(label = "Das Boot", directors = listOf("Wolfgang Petersen"), durationMin = 149))
+        val info = api.video(v.id)
+        assertEquals(listOf("Wolfgang Petersen"), info.details?.directors)
+        assertNotNull(info.details?.fetched)
+        val img = java.awt.image.BufferedImage(40, 60, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val jpeg = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "jpg", it) }.toByteArray()
+        api.putPoster(v.id, jpeg, "image/jpeg")
+        assertTrue(api.video(v.id).video.hasPoster)
+        api.http.newCall(okhttp3.Request.Builder().url(api.posterUrl(v.id, 256)).build()).execute().use {
+            assertEquals(200, it.code)
+            assertEquals("image/jpeg", it.header("Content-Type"))
+        }
+        val notImage = runCatching { api.putPoster(v.id, "GIF89a".toByteArray(), "image/gif") }.exceptionOrNull() as? ApiException
+        assertEquals("bad_request", notImage?.code)
+
+        // Play: the player switches to video mode; transport goes to mpv.
+        api.playVideo(v.id)
+        var s = poll(api, "video playing") { it.video?.state == "playing" }
+        assertEquals("video", s.mode)
+        assertTrue(s.state != PlayState.PLAYING)
+        val video = s.video!!
+        assertEquals(2, video.tracks.count { it.type == "audio" })
+        assertEquals(listOf("Opening", "Finale"), video.chapters.map { it.title })
+        api.seek(40_000)
+        poll(api, "seek") { (it.video?.positionMs ?: 0) in 39_000..45_000 && it.video?.chapter == 1 }
+        api.videoSelect(audio = "2", sub = "no")
+        poll(api, "audio track 2") { st -> st.video!!.tracks.any { it.type == "audio" && it.id == 2L && it.selected } }
+        // Previous: first to the start of the chapter, then to the one before.
+        api.previous()
+        poll(api, "chapter start") { (it.video?.positionMs ?: 0) in 29_500..33_000 }
+        api.previous()
+        poll(api, "previous chapter") { it.video?.chapter == 0 }
+        api.seek(41_000)
+        api.pause()
+        s = poll(api, "paused") { it.video?.state == "paused" }
+        assertTrue((s.video!!.positionMs ?: 0) >= 40_000)
+        api.stop()
+        poll(api, "music mode") { it.mode == "music" && it.video == null }
+        val after = api.video(v.id).video
+        assertTrue("resume at ${after.resumeMs}", (after.resumeMs ?: 0) >= 40_000)
+
+        // Resume continues there; from the start ignores it.
+        api.playVideo(v.id)
+        poll(api, "resumed") { (it.video?.positionMs ?: 0) >= 40_000 }
+        api.playVideo(v.id, resume = false)
+        poll(api, "from the start") { it.video?.state == "playing" && (it.video?.positionMs ?: 99_999) < 30_000 }
+        // Playing music ends the video.
+        api.play(api.queue().items.first().id)
+        poll(api, "music again") { it.mode == "music" && it.state == PlayState.PLAYING }
+        api.stop()
+
+        api.resetVideo(v.id)
+        assertEquals(null, api.video(v.id).video.resumeMs)
+        api.deleteVideoDetails(v.id)
+        val cleared = api.video(v.id)
+        assertEquals(null, cleared.details)
+        assertTrue(!cleared.video.hasPoster)
     }
 }

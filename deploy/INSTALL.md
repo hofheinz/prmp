@@ -64,6 +64,18 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
    in `Artist_Album/file.opus`); `prmpctl playlists` lists them and
    `prmpctl export ID [FILE]` writes one as M3U8. The app can do the same.
 
+5. Videos (optional): install mpv (`doas apk add mpv`), set `video.path` to
+   the folder with the disc images (`.iso`) and video files, and restart.
+   A Kodi-style `ABC.nfo` next to `ABC.iso` gives title, year, plot and the
+   IMDb ID; `ABC-poster.jpg` or `ABC.jpg` is used as the poster. The app's
+   Videos tab plays them and can look up more details (on the phone, by
+   the IMDb ID; the player stores the result). Encrypted Blu-rays need
+   libaacs and a `KEYDB.cfg` in `/etc/xdg/aacs/`; decrypted images (such as
+   most backups) play as they are.
+6. Audible audiobooks (optional): put your own activation bytes (8 hex
+   digits) into a file only `prmp` can read and point
+   `audible.activation_bytes_file` at it.
+
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
 group `video`) normally need nothing.

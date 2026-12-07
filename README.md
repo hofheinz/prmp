@@ -2,7 +2,7 @@
 
 A minimalist, secure network music player in Rust for the Raspberry Pi 5 that drives a TV and soundbar over HDMI-CEC, plus an Android remote control app.
 
-Status: player (`prmpd`, `prmpctl`) and Android app implemented, with playlists and favourites (M3), a 5.1 upmix and TV-standby handling (M4), and an optional in-app MusicBrainz browser, tablet layouts and a German translation (M5), lyrics (M6), a smart shuffle prototype that learns from a listening history kept on the phone or tablet (M7), a configurable upmix with presets, fine-tuning and a speaker test (M8), and FLAC, Vorbis, MP3, AAC and Audible AAX files, CUE sheets, audiobook chapters and a software volume (M9). Planned: video via mpv, lighting from the music (§8.3–8.4). Design: [docs/DESIGN.md](docs/DESIGN.md).
+Status: player (`prmpd`, `prmpctl`) and Android app implemented, with playlists and favourites (M3), a 5.1 upmix and TV-standby handling (M4), and an optional in-app MusicBrainz browser, tablet layouts and a German translation (M5), lyrics (M6), a smart shuffle prototype that learns from a listening history kept on the phone or tablet (M7), a configurable upmix with presets, fine-tuning and a speaker test (M8), FLAC, Vorbis, MP3, AAC and Audible AAX files, CUE sheets, audiobook chapters and a software volume (M9), and videos (Blu-ray/DVD images and video files) played by mpv, with details looked up by IMDb ID (M10). Planned: lighting from the music (§8.4). Design: [docs/DESIGN.md](docs/DESIGN.md).
 
 - **Player** on Alpine Linux: build with `make apk` or download, see [deploy/INSTALL.md](deploy/INSTALL.md).
 - **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/download/latest/prmp-android.apk), see [android/README.md](android/README.md).

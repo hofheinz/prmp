@@ -12,7 +12,7 @@ mod lyrics;
 mod scan;
 
 pub use catalog::{Catalog, CatalogAlbum, CatalogTrack};
-pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES};
+pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES, thumbnail};
 pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains, TrackSource};
 pub use lyrics::{Lyrics, is_lrc};
 pub use scan::{ScanProgress, ScanStats};

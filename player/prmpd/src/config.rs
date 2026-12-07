@@ -16,6 +16,49 @@ pub struct Config {
     pub state: StateConfig,
     pub security: SecurityConfig,
     pub audible: AudibleConfig,
+    pub video: VideoConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct VideoConfig {
+    /// Root folder of the video library (disc images and video files);
+    /// empty: no videos.
+    pub path: PathBuf,
+    /// Rescan at start-up.
+    pub scan_on_start: bool,
+    /// The mpv program.
+    pub mpv: PathBuf,
+    /// Output and decoding options for mpv (default: full-screen on the
+    /// DRM output without a desktop, hardware decoding where safe).
+    pub mpv_args: Vec<String>,
+    /// Audio formats passed through to the soundbar undecoded
+    /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
+    pub audio_passthrough: String,
+    /// Preferred audio and subtitle languages (mpv `--alang`/`--slang`),
+    /// e.g. "de,en".
+    pub audio_languages: String,
+    pub subtitle_languages: String,
+}
+
+impl Default for VideoConfig {
+    fn default() -> Self {
+        VideoConfig {
+            path: PathBuf::new(),
+            scan_on_start: true,
+            mpv: "/usr/bin/mpv".into(),
+            mpv_args: vec!["--vo=gpu".into(), "--gpu-context=drm".into(), "--hwdec=auto-safe".into()],
+            audio_passthrough: "ac3,eac3,dts".into(),
+            audio_languages: String::new(),
+            subtitle_languages: String::new(),
+        }
+    }
+}
+
+impl VideoConfig {
+    pub fn enabled(&self) -> bool {
+        !self.path.as_os_str().is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -260,6 +303,15 @@ impl Config {
             crate::netfilter::Cidr::parse(n).ok_or_else(|| anyhow::anyhow!("network.extra_allowed: bad CIDR {n}"))?;
         }
         anyhow::ensure!(!self.network.listen.is_empty(), "network.listen must not be empty");
+        anyhow::ensure!(
+            self.video
+                .audio_passthrough
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .all(|c| matches!(c, "ac3" | "eac3" | "dts" | "dts-hd" | "truehd")),
+            "video.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
+        );
         Ok(())
     }
 }

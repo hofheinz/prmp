@@ -4,6 +4,7 @@ mod admin;
 mod api;
 mod auth;
 mod config;
+mod display;
 mod lyrics;
 mod netfilter;
 mod player;
@@ -13,12 +14,13 @@ mod sandbox;
 mod scan;
 mod state;
 mod tls;
+mod video;
 
 pub use scan::ScanControl;
 
 use clap::Parser;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Parser)]
@@ -61,13 +63,21 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     let covers = Arc::new(prmp_library::Covers::new(cfg.state.cache_dir.join("covers"))?);
 
     // Display: hold a black picture.
-    let display = Arc::new(Mutex::new(None));
-    if cfg.display.black_screen && !args.no_display {
-        match prmp_display::BlackScreen::new(cfg.display.connector.as_deref()) {
-            Ok(d) => *display.lock().unwrap() = Some(d),
-            Err(e) => tracing::warn!("black screen unavailable: {e}"),
+    let display =
+        Arc::new(display::Display::new(cfg.display.black_screen && !args.no_display, cfg.display.connector.clone()));
+
+    // Videos.
+    let videos = if cfg.video.enabled() {
+        match video::Videos::new(&cfg) {
+            Ok(v) => Some(Arc::new(v)),
+            Err(e) => {
+                tracing::warn!("video library unavailable: {e}");
+                None
+            }
         }
-    }
+    } else {
+        None
+    };
 
     // CEC.
     let (bus_tx, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -98,7 +108,8 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     } else {
         Arc::new(prmp_audio::AlsaFactory { device: cfg.output.device.clone() })
     };
-    let (player, mut engine_rx) = player::Player::new(&cfg, lib.clone(), power.clone(), db.clone(), sink);
+    let (player, mut engine_rx) =
+        player::Player::new(&cfg, lib.clone(), power.clone(), db.clone(), sink, display.clone(), videos.clone());
 
     // Event loops.
     {
@@ -115,10 +126,8 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         tokio::spawn(async move {
             while let Some(ev) = bus_rx.recv().await {
                 if let prmp_cec::BusEvent::AddressChanged(Some(_)) = ev {
-                    if let Some(d) = display.lock().unwrap().as_mut() {
-                        if let Err(e) = d.refresh() {
-                            tracing::debug!("display refresh: {e}");
-                        }
+                    if !p.video_active() {
+                        display.refresh();
                     }
                 }
                 p.on_bus_event(ev).await;
@@ -179,7 +188,15 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         if let Some(parent) = sock.parent() {
             rw.push(parent.to_path_buf());
         }
-        let ro = vec![cfg.library.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
+        // mpv runs inside the same sandbox: it reads the videos, writes its
+        // control socket and caches in the state and cache directories, and
+        // opens /dev/null for its standard input.
+        rw.push("/dev/null".into());
+        let mut ro = vec![cfg.library.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
+        if cfg.video.enabled() {
+            ro.push(cfg.video.path.clone());
+            ro.push("/lib".into());
+        }
         if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw }) {
             tracing::warn!("sandbox setup failed: {e}");
         }
@@ -187,6 +204,13 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
 
     if cfg.library.scan_on_start {
         scan.start(player.clone());
+    }
+    if let Some(v) = &videos {
+        if cfg.video.scan_on_start {
+            let p = player.clone();
+            let v = v.clone();
+            tokio::spawn(async move { video::rescan(&p, &v).await });
+        }
     }
     for l in listeners {
         tokio::spawn(api::serve_tls(l, filter.clone(), tls_cfg.clone(), router.clone()));
@@ -205,7 +229,8 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     }
     tracing::info!("shutting down");
     player.save_position();
+    player.video_shutdown().await;
     let _ = std::fs::remove_file(sock);
-    drop(display.lock().unwrap().take());
+    display.release();
     Ok(())
 }

@@ -77,6 +77,30 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
             .setDeviceVolume(if (vol?.software == true) vol.level ?: 50 else 50)
             .setIsDeviceMuted(vol?.software == true && vol.muted)
         val s = snap?.status
+        val video = s?.video
+        if (video != null && api != null) {
+            // A video on the TV: one item, without the queue.
+            windowIds = emptyList()
+            val meta = MediaMetadata.Builder()
+                .setTitle(video.title)
+                .setReleaseYear(video.year)
+                .apply { if (video.hasPoster) setArtworkUri(api.posterUrl(video.id, 512).toUri()) }
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .build()
+            val item = MediaItemData.Builder("video-${video.id}")
+                .setMediaItem(MediaItem.Builder().setMediaId("video-${video.id}").setMediaMetadata(meta).build())
+                .apply { video.durationMs?.let { setDurationUs(it * 1000) } }
+                .build()
+            val playing = video.state == "playing"
+            return builder
+                .setPlaylist(listOf(item))
+                .setCurrentMediaItemIndex(0)
+                .setContentPositionMs(PositionSupplier.getExtrapolating(snap.videoPositionNow(), if (playing) 1f else 0f))
+                .setPlayWhenReady(playing || video.state == "loading", PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                .setPlaybackState(if (video.state == "loading") STATE_BUFFERING else STATE_READY)
+                .build()
+        }
         val current = s?.current
         if (s == null || current == null || api == null) {
             windowIds = emptyList()

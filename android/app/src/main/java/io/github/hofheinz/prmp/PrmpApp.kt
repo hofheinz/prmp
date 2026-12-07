@@ -46,6 +46,10 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         MusicBrainz("prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )")
     }
 
+    val movies: io.github.hofheinz.prmp.data.MovieLookup by lazy {
+        io.github.hofheinz.prmp.data.MovieLookup("prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )")
+    }
+
     /** Refuses every request; used for cover URLs while no player is paired. */
     private val offline by lazy {
         OkHttpClient.Builder().addInterceptor { throw IOException("not paired") }.build()

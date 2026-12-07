@@ -385,7 +385,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/status` | Player state, current track, position, volume, power |
 | `POST /api/v1/player/{play,pause,stop,next,previous,seek}` | Transport |
 | `PUT /api/v1/player/options` | shuffle, repeat, replaygain, layout (stereo/5.1), upmix preset, tv_standby |
-| `POST /api/v1/volume/{up,down,mute}` | CEC volume |
+| `POST /api/v1/volume/{up,down,mute,unmute,0…100}` | CEC or software volume (the level only with software volume) |
 | `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
 | `GET /api/v1/library/search?q=` | Search |
@@ -399,6 +399,10 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `POST /api/v1/playlists/{id}/queue` | Queue a playlist (`mode`, `play`); `item_ids[i]` is the queue item of entry `i` |
 | `POST /api/v1/playlists/import?name=`, `GET …/{id}/m3u8` | M3U8 import (body: the file) and export |
 | `GET /api/v1/favorites`, `PUT/DELETE /api/v1/favorites/{track,album,artist}/{id}` | Favourites (PUT with a library ID, DELETE with a key or ID); events `playlists`, `favorites` |
+| `GET /api/v1/videos?sort=`, `GET /api/v1/videos/{id}`, `POST /api/v1/videos/rescan` | Video library (§8.3), with resume position and stored details |
+| `POST /api/v1/videos/{id}/play` | Play a video (`resume`, `title`, `force`); transport commands then go to mpv |
+| `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state` | Details and poster looked up by the app; forget resume/watched |
+| `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video |
 | `POST /api/v1/pair`, `GET/DELETE /api/v1/devices[...]` | Pairing, device admin |
 
 - An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
@@ -594,8 +598,10 @@ prmp/
     MusicBrainz tags from Vorbis comments, ID3v2 and MP4 atoms; CUE sheets
     (one file per disc) and audiobook chapters as gapless library tracks;
     a resampler to 48 kHz; a software volume for setups without CEC.
-11. **M10 – video** (planned, §8.3): mpv managed by prmpd, one queue and one
-    remote for music and video.
+11. **M10 – video** (implemented, §8.3): a separate library of Blu-ray/DVD
+    images and video files with Kodi `.nfo` details, played by mpv under
+    prmpd's control (display, audio and remote hand-over, tracks,
+    chapters, resume), details and posters looked up by IMDb ID on request.
 12. **M11 – lighting** (experimental, §8.4): Hue Entertainment or
     Zigbee2MQTT, colours from the music, beats with latency compensation.
 
@@ -777,34 +783,63 @@ slider set it directly. Network outputs (Snapcast, AirPlay, UPnP
 renderers) stay out of scope, as do an ALSA mixer control and
 bit-perfect output at the file's rate.
 
-**Video (M10).** Video stays with mpv, which already plays everything
-well on the Pi 5 (hardware HEVC decoding via V4L2, DRM output without a
-desktop). prmpd *manages* mpv rather than decoding video itself:
-- prmpd starts `mpv --idle --vo=gpu --gpu-context=drm --input-ipc-server=…`
-  on demand and controls it over its JSON IPC socket (load, pause, seek,
-  volume, audio/subtitle track, chapter; it observes `time-pos`,
-  `duration`, `pause`, `eof-reached`). mpv is GPL/LGPL but runs as a
-  separate program, so prmp's licence is unaffected.
-- *Sharing the outputs*: only one process can hold the DRM master and the
-  ALSA HDMI device at a time. When a video starts, prmpd stops its own
-  audio engine and releases the black screen; mpv takes both (its audio
-  goes to the same `hdmi:` device, passing through AC-3/DTS/E-AC-3 where
-  the soundbar takes them, `--audio-spdif=…`). When the video ends, prmpd
-  takes them back. CEC stays with prmpd throughout (power, volume, and
-  the TV's remote: play/pause/seek keys can be forwarded to mpv).
-- *Library*: a second, separate "videos" root, scanned for container files
-  (mkv, mp4, webm, …) with `ffprobe`-style metadata (duration, streams,
-  embedded titles) and optional NFO files or folder names for series and
-  seasons. Videos appear in their own app tab (folders, recently added,
-  resume where left off), not in the music library.
-- *Queue*: one queue holds both kinds of item; the status gains
-  `kind: "audio"|"video"`, audio/subtitle track lists for videos, and the
-  app shows a video "Now playing" screen (seek with preview of chapters,
-  track selection). Upmix and R128 apply only to music; for video the
-  soundbar decodes the surround stream itself.
+**Video (M10, implemented).** Video stays with mpv, which plays Blu-ray
+and DVD images and video files well on the Pi 5. prmpd *manages* mpv
+rather than decoding video itself (mpv is GPL but runs as a separate
+program, so prmp's licence is unaffected).
+- *Library*: a separate folder (`video.path`), scanned for `.iso` images
+  and video files (mkv, mp4, m4v, avi, webm, ts, m2ts, mov, mpg) into
+  `videos.db` in the state directory. Whether an image is a Blu-ray or a
+  DVD is read from its file system (`BDMV` or `VIDEO_TS`); if mpv cannot
+  open it as one, the other is tried. A Kodi-style `ABC.nfo` next to
+  `ABC.iso` (`<movie>` with `<title>`, `<originaltitle>`, `<plot>`,
+  `<year>`, `<uniqueid type="imdb">`) gives the details, else the file
+  name ("Title (1999)"). Posters: `ABC-poster.jpg`, `ABC.jpg`, or
+  `poster.jpg`/`folder.jpg` in a folder with only that video. Rescans are
+  incremental by size and modification time of the image and the `.nfo`.
+- *More details on request*: the app looks the IMDb ID up in Wikidata
+  (property P345: director, cast, genres, countries, running time, first
+  release) and reads the Wikipedia summary in the user's language; the
+  English article's lead image is usually the poster. The phone or tablet
+  makes these requests, only when the user asks; the player stays offline
+  and stores the result (`PUT /videos/{id}/details`, `/poster`), so every
+  device sees it. Keyed by the IMDb ID, the cache survives renaming.
+- *Playback*: `POST /videos/{id}/play` pauses the music, wakes the TV
+  (as for music), releases the black screen (only one process can be DRM
+  master) and starts `mpv --bluray-device=ABC.iso bd://` (longest title;
+  `dvd://` and `--dvd-device` for DVDs) full screen on the DRM output
+  (`--vo=gpu --gpu-context=drm`), with its audio on the same ALSA device
+  (`--audio-device=alsa/hdmi:…`) and AC-3/E-AC-3/DTS passed through to the
+  soundbar (`video.audio_passthrough`). The music engine closes the ALSA
+  device when paused, so the two never hold it at the same time. prmpd
+  controls mpv over its JSON IPC socket and follows position, pause,
+  audio/subtitle tracks, chapters and disc titles. When mpv exits, prmpd
+  takes the display back.
+- *Transport*: while a video plays, the existing commands go to mpv:
+  play/pause/toggle, seek, stop; next/previous move by chapter (previous
+  first returns to the chapter start), the TV remote's arrow keys seek by
+  ten seconds. `POST /video/select` chooses the audio track, subtitles
+  (or none), a chapter or a disc title. Software volume sets mpv's volume;
+  with CEC the soundbar's volume is used as for music. Starting music
+  ends the video.
+- *Resume*: where a video stopped is kept (with the disc title); within
+  the last 5 % (credits) or at the end it counts as watched. The app
+  offers "Resume at 1:02:03" and "From the start".
+- *Status*: `mode` is `"video"` and `video` holds the title, state,
+  position, duration, tracks, chapters and disc titles; the app shows a
+  video "Now playing" screen and a Videos tab (only if the player reports
+  the `video` capability).
+- *Sandbox*: mpv runs inside prmpd's Landlock sandbox: it can read the
+  video folder and system files, write only its socket and caches in
+  prmpd's state and cache directories, and has no network access.
+  Encrypted Blu-rays need libaacs and keys in `/etc/xdg/aacs/`.
+- Not included: video files in the music queue (videos are played one at
+  a time, from the Videos tab), TV series with seasons and episodes, and
+  menus of Blu-ray/DVD discs (BD-J needs Java; DVD menus would need a
+  remote-controlled cursor). Upmix and R128 apply only to music.
 
-**Order.** Formats and outputs (M9) are done; video (M10) comes next,
-then lighting (M11).
+**Order.** Formats and outputs (M9) and video (M10) are done; lighting
+(M11) is next.
 
 ### 8.4 Lighting from the music (M11, experimental)
 

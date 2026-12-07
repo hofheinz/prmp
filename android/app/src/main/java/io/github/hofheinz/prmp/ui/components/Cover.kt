@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -39,6 +40,37 @@ fun Cover(albumId: String?, size: Int, modifier: Modifier = Modifier, corner: Dp
         loading = { Placeholder(Modifier.fillMaxSize()) },
         error = { Placeholder(Modifier.fillMaxSize()) },
     )
+}
+
+/** Film poster (2:3) from the player; [version] changes when a new one was stored. */
+@Composable
+fun Poster(videoId: Long, hasPoster: Boolean, size: Int, modifier: Modifier = Modifier, corner: Dp = 6.dp, version: Long = 0) {
+    val api = LocalContext.current.app.repository.api
+    val m = modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(corner))
+    if (!hasPoster || api == null) {
+        PosterPlaceholder(m)
+        return
+    }
+    SubcomposeAsyncImage(
+        model = api.posterUrl(videoId, size) + "&v=$version",
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = m,
+        loading = { PosterPlaceholder(Modifier.fillMaxSize()) },
+        error = { PosterPlaceholder(Modifier.fillMaxSize()) },
+    )
+}
+
+@Composable
+private fun PosterPlaceholder(modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Icon(
+            Icons.Filled.Movie,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+        )
+    }
 }
 
 @Composable

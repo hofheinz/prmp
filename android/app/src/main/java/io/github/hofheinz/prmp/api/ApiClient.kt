@@ -132,6 +132,50 @@ class ApiClient(val server: ServerConfig) {
         call("POST", url("volume/$cmd"))
     }
 
+    // ---- videos ----
+    suspend fun videos(sort: String = "title"): VideoList = get("videos", "sort" to sort)
+    suspend fun video(id: Long): VideoInfo = get("videos/$id")
+    fun posterUrl(id: Long, size: Int = 256): String = url("videos/$id/poster", "size" to size).toString()
+
+    /** Play a video, from where it was left ([resume]) or from the start; [title] picks a disc title. */
+    suspend fun playVideo(id: Long, resume: Boolean = true, title: Long? = null, force: Boolean = false): PlayerStatus =
+        send("POST", "videos/$id/play", buildJsonObject {
+            put("resume", resume)
+            title?.let { put("title", it) }
+            put("force", force)
+        })
+
+    /** Forget the resume position and the watched mark. */
+    suspend fun resetVideo(id: Long) {
+        call("DELETE", url("videos/$id/state"))
+    }
+
+    suspend fun putVideoDetails(id: Long, d: VideoDetails) {
+        call("PUT", url("videos/$id/details"), ApiJson.encodeToJsonElement(VideoDetails.serializer(), d.copy(fetched = null)) as JsonObject)
+    }
+
+    suspend fun deleteVideoDetails(id: Long) {
+        call("DELETE", url("videos/$id/details"))
+    }
+
+    suspend fun putPoster(id: Long, image: ByteArray, mime: String) {
+        call("PUT", url("videos/$id/poster"), raw = image.toRequestBody(mime.toMediaType()))
+    }
+
+    suspend fun rescanVideos() {
+        call("POST", url("videos/rescan"))
+    }
+
+    /** Audio/subtitle track (id, "no" or "auto"), chapter or disc title of the playing video. */
+    suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null) {
+        call("POST", url("video/select"), buildJsonObject {
+            audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
+            sub?.let { put("sub", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
+            chapter?.let { put("chapter", it) }
+            title?.let { put("title", it) }
+        })
+    }
+
     // ---- queue ----
     suspend fun queue(): Queue = get("queue")
     suspend fun queueAdd(
