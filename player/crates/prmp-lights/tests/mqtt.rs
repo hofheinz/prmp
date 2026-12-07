@@ -127,7 +127,7 @@ async fn drives_and_restores_lights() {
         lead_ms: 100,
         ..Settings::default()
     };
-    let lights = Lights::start(&cfg, settings, true);
+    let lights = Lights::start(prmp_lights::Z2m::start(&cfg), settings, true);
     let deadline = Instant::now() + Duration::from_secs(5);
     while !(lights.status()["connected"] == true
         && lights.z2m().state("left").is_some()

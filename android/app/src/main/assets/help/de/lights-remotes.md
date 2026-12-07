@@ -10,4 +10,4 @@ Eine Fernbedienung in einem [Raum](lights-rooms) ist an dessen Lampen **gebunden
 - **Ein/Aus** und **heller/dunkler** wirken direkt auf den Raum.
 - Die **Pfeiltasten** schalten vorwärts und rückwärts durch die Szenen des Raums. Das läuft über den Player, er muss also laufen.
 
-Fernbedienungen anderer Hersteller funktionieren genauso, wenn sie Binden unterstützen; Zigbee2MQTT führt auf, was jedes Modell kann.
+Fernbedienungen anderer Hersteller funktionieren genauso, wenn sie Binden unterstützen und die üblichen Befehle zum Schalten und Dimmen senden.

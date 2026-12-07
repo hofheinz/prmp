@@ -276,7 +276,8 @@ Cargo workspace `player/` with crates:
 | `prmp-audio`   | Opus decoding, gapless engine, gain/limiter/DSP chain, 5.1 upmix, ALSA output |
 | `prmp-cec`     | Linux CEC ioctl wrapper (no libcec, no cec-ctl), bus state |
 | `prmp-display` | DRM black screen |
-| `prmp-lights`  | Lights from the music: analysis, cover palettes, effects, Zigbee2MQTT over MQTT |
+| `prmp-lights`  | Lights from the music: analysis, cover palettes, effects; Zigbee front (built-in or Zigbee2MQTT over MQTT) |
+| `prmp-zigbee`  | Built-in Zigbee coordinator for ConBee II/III (deCONZ serial protocol), with a simulated stick for tests |
 | `prmpctl`      | Local admin CLI (pairing, revocation, rescan, status) |
 
 ### 3.1 Key dependencies and licences
@@ -1081,6 +1082,46 @@ the store; `ci/fake-z2m.py` imitates Zigbee2MQTT (devices, groups, all
 bridge requests used, a bulb that joins during permit-join) for prmpd's
 tests and the app's live API test against the real prmpd.
 
+**Built-in coordinator (0.3.0).** Setting up Zigbee2MQTT (Node.js,
+Mosquitto, its YAML) proved too fiddly, so prmpd can drive the stick
+itself (`lights.zigbee_device = "auto"`, crate `prmp-zigbee`). It is a
+deliberately small subset of what Zigbee2MQTT does:
+
+- *Link*: the deCONZ serial protocol (SLIP frames with checksum, 115200
+  baud) of the ConBee II/III firmware: parameters, network state, APS
+  data requests, confirms and indications, polled via the device-state
+  flags; the firmware watchdog is fed every four minutes.
+- *Network*: on first start prmpd forms a network (coordinator, random PAN
+  ID, extended PAN ID and network key, channel `zigbee_channel`) and keeps
+  it with the devices, names, endpoints and groups in
+  `state_dir/zigbee.json` (mode 0600). If the stick holds other network
+  parameters, prmpd's are written back.
+- *Devices*: a device announcement starts an interview (active endpoints,
+  simple descriptors, Basic cluster vendor and model, colour capabilities
+  and colour-temperature range). Lights are recognised by the On/Off,
+  Level and Color Control clusters; remotes by On/Off/Level/Scenes client
+  clusters, which are bound to the coordinator. No device database: what
+  follows the standard clusters works, quirks of single models do not.
+- *Control*: Zigbee2MQTT's `set` payloads (state, brightness, colour as xy
+  or hex, colour temperature, transition) become ZCL commands, to a device
+  or a group (multicast); attribute reports and reads update the state.
+  Remote commands become Zigbee2MQTT-style action names (`toggle`,
+  `brightness_up_click`, `arrow_left_click`, ...).
+- *Management*: permit join (coordinator and broadcast), rename (only in
+  the store), leave/remove (forced for unreachable devices), groups via the
+  Groups cluster, binding remotes to groups.
+- *Front*: `prmp-lights` keeps its interface; its `Z2m` dispatches either
+  to MQTT or to the built-in network, whose requests mirror Zigbee2MQTT's
+  bridge requests, so `lights.rs`, the API and the app are unchanged.
+- *Sandbox*: the stick's resolved device path is added to Landlock's
+  read-write list; the `prmp` user is in `dialout`. A stick that comes
+  back under the same path after replugging is reopened.
+- *Tests*: unit tests for framing, ZDO/ZCL and payload conversion; a
+  simulated stick (`sim.rs`, a socket pair with simulated bulbs and a
+  remote) drives formation, joining, interview, control, groups, binding,
+  actions, removal, unplugging and a restart. Not tested yet: real
+  hardware; `lights.zigbee_log_frames` logs every frame for diagnosis.
+
 ### 8.6 In-app help
 
 Each screen has a **?** button in its top bar that opens a help page
@@ -1136,7 +1177,8 @@ turns it on; it works without a video library.
   `prmpd --migrate-config` rewrites the file in the current format,
   keeping comments and the old file as `prmp.toml.v<N>`; the package runs
   it on upgrade. Version 2 added `[tv]`; version 3 moved `[cec]
-  idle_standby_minutes` to `[display] idle_off_minutes`.
+  idle_standby_minutes` to `[display] idle_off_minutes`; version 4 added
+  `[lights] zigbee_device`, `zigbee_channel` and `zigbee_log_frames`.
 - The app's own settings carry a version too (`settings_version`) with
   the same step-by-step migration; the databases migrate their schema when
   opened.

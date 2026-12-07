@@ -2,7 +2,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 3
+version = 4
 
 [library]
 # Root folder of the music library (mounted read-only is fine).
@@ -93,9 +93,15 @@ audio_languages = ""
 subtitle_languages = ""
 
 [lights]
-# Zigbee bulbs that follow the music, through Zigbee2MQTT and its MQTT
-# broker (Mosquitto on the Pi). Empty host: no lights. Which bulbs and the
-# effect are chosen in the app (Settings → Lights).
+# Zigbee bulbs that follow the music; devices, rooms and the effect are
+# managed in the app (Lights tab). prmpd's own Zigbee coordinator (no
+# Zigbee2MQTT or MQTT broker needed): the USB stick with deCONZ firmware
+# (ConBee II or III). "auto" finds it; or a path such as "/dev/ttyUSB0";
+# "" = none. Use either this or mqtt_host.
+zigbee_device = "auto"
+# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).
+zigbee_channel = 15
+# Instead of zigbee_device: Zigbee2MQTT and its MQTT broker (Mosquitto).
 mqtt_host = ""
 # mqtt_host = "127.0.0.1"
 mqtt_port = 1883

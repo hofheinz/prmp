@@ -86,26 +86,37 @@ restart prmpd.
    digits) into a file only `prmp` can read and point
    `audible.activation_bytes_file` at it.
 
-7. Lights (optional, experimental): Zigbee bulbs through a ConBee III stick
-   and Zigbee2MQTT.
-   - `doas apk add mosquitto zigbee2mqtt` (community repository). In
-     `/etc/mosquitto/mosquitto.conf` keep the broker on the Pi only:
-     `listener 1883 127.0.0.1` and `allow_anonymous true`.
-   - In `/etc/zigbee2mqtt/configuration.yaml` (see the Zigbee2MQTT docs
-     for the ConBee III): `mqtt: {server: mqtt://127.0.0.1}` and
-     `serial: {port: /dev/ttyUSB0, adapter: deconz}`; the `zigbee2mqtt`
-     user needs the `dialout` group. Leave its frontend off or on
-     `127.0.0.1`.
-   - `doas rc-update add mosquitto && doas rc-update add zigbee2mqtt`, start
-     both.
-   - Set `lights.mqtt_host = "127.0.0.1"` in `prmp.toml` and restart
-     prmpd. The app then shows a Lights tab.
+7. Lights (optional, experimental): Zigbee bulbs through a ConBee II or
+   ConBee III USB stick, driven by prmpd itself (nothing else to install).
+   - Plug the stick into a USB 2 port, ideally on a short extension cable
+     away from the Pi (USB 3 ports disturb 2.4 GHz radio).
+   - Set `lights.zigbee_device = "auto"` in `prmp.toml` (or a path such as
+     `/dev/serial/by-id/usb-dresden_elektronik_ConBee_III_...`) and restart
+     prmpd. The `prmp` user is in the `dialout` group (the package sets
+     this up). The app then shows a Lights tab.
+   - On first start prmpd forms a new Zigbee network on channel
+     `lights.zigbee_channel` (15 by default; 15, 20 and 25 interfere least
+     with Wi-Fi) with a random network key, and keeps it, the joined
+     devices and their names in `state_dir/zigbee.json`. Keep that file:
+     without it, all devices have to be paired again.
+   - After the stick was unplugged, prmpd reconnects within about ten
+     seconds once it is back; if it comes back under another device name
+     (another stick, another port), restart prmpd.
+   - If something does not work, set `lights.zigbee_log_frames = true`,
+     restart prmpd and send the `zigbee:` lines of the log.
+   - An existing Zigbee2MQTT can be used instead: leave `zigbee_device`
+     empty and set `lights.mqtt_host = "127.0.0.1"` (Mosquitto and
+     Zigbee2MQTT then run separately; the `zigbee2mqtt` user needs the
+     `dialout` group). Only one of the two can be set. A configuration
+     migrated from an earlier version keeps its `mqtt_host`: to switch,
+     set `zigbee_device = "auto"` and `mqtt_host = ""`, stop Zigbee2MQTT,
+     and pair the devices again.
    - Add bulbs and remotes with Lights → Add device (an administrator
      device is needed); the guide explains how to reset each kind. IKEA
      Tradfri bulbs must leave the IKEA gateway: switch each off and on six
      times, it blinks and joins. Then create rooms, put the lights and
      remotes into them and save scenes. Rooms, groups and remotes are kept
-     in Zigbee2MQTT and in `state_dir/lights.json`.
+     in the Zigbee devices themselves and in `state_dir/lights.json`.
    - For lights that follow the music (Lights → menu → Music), choose a
      room and the effect and adjust "Send early by" until the pulses match
      what you hear.

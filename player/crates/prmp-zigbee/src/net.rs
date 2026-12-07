@@ -1,0 +1,1164 @@
+//! The Zigbee network as prmp needs it: formed by the stick on first use
+//! (its key and parameters kept in a store file), devices that join and
+//! are interviewed (endpoints, clusters, maker and model), lights switched,
+//! dimmed and coloured one by one or as Zigbee groups, remotes bound to
+//! groups, and remote buttons reported as actions.
+
+use crate::link::{Link, LinkError};
+use crate::proto::{self, Addr, ApsRequest, Indication, param, state};
+use crate::zcl::{self, BindDst, Endpoint, attr, cluster, zdo};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, mpsc, oneshot};
+
+/// Waiting for a device's answer (a sleepy one may take a while).
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+/// Waiting for the stick's confirm of a sent frame.
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(12);
+/// The stick resets its network if not told it is watched within this.
+const WATCHDOG_TTL: u32 = 600;
+const WATCHDOG_EVERY: Duration = Duration::from_secs(240);
+/// Endpoint of the coordinator for HA frames.
+const OUR_EP: u8 = 1;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The serial device (resolved, e.g. /dev/ttyUSB0).
+    pub device: PathBuf,
+    /// Channel for a new network (11–26).
+    pub channel: u8,
+    /// Where the network and its devices are kept.
+    pub store: PathBuf,
+    /// Log every frame (debug level).
+    pub log_frames: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NetParams {
+    pub pan_id: u16,
+    pub ext_pan_id: u64,
+    pub channel: u8,
+    /// Network key, hex.
+    pub key: String,
+}
+
+impl NetParams {
+    fn generate(channel: u8) -> NetParams {
+        use rand::Rng;
+        let mut r = rand::rng();
+        let key: [u8; 16] = r.random();
+        NetParams {
+            pan_id: r.random_range(0x0001..0xFFF0),
+            ext_pan_id: r.random_range(1..u64::MAX),
+            channel: channel.clamp(11, 26),
+            key: key.iter().map(|b| format!("{b:02x}")).collect(),
+        }
+    }
+
+    fn key_bytes(&self) -> [u8; 16] {
+        let mut k = [0u8; 16];
+        for (i, b) in k.iter_mut().enumerate() {
+            *b = u8::from_str_radix(self.key.get(2 * i..2 * i + 2).unwrap_or("00"), 16).unwrap_or(0);
+        }
+        k
+    }
+}
+
+/// What a device is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    Light,
+    Switch,
+    Remote,
+    Sensor,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Node {
+    pub ieee: u64,
+    pub nwk: u16,
+    pub name: String,
+    #[serde(default)]
+    pub endpoints: Vec<Endpoint>,
+    #[serde(default)]
+    pub manufacturer: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub mains: bool,
+    #[serde(default)]
+    pub interviewed: bool,
+    #[serde(default)]
+    pub color_caps: Option<u16>,
+    #[serde(default)]
+    pub ct_range: Option<(u16, u16)>,
+}
+
+pub fn ieee_str(ieee: u64) -> String {
+    format!("0x{ieee:016x}")
+}
+
+pub fn parse_ieee(s: &str) -> Option<u64> {
+    u64::from_str_radix(s.strip_prefix("0x")?, 16).ok()
+}
+
+impl Node {
+    fn new(ieee: u64, nwk: u16) -> Node {
+        Node {
+            ieee,
+            nwk,
+            name: ieee_str(ieee),
+            endpoints: vec![],
+            manufacturer: None,
+            model: None,
+            mains: false,
+            interviewed: false,
+            color_caps: None,
+            ct_range: None,
+        }
+    }
+
+    fn ha(&self) -> impl Iterator<Item = &Endpoint> {
+        // Green Power (0xA1E0) and other profiles are not for us.
+        self.endpoints.iter().filter(|e| e.profile == zcl::PROFILE_HA || e.profile == 0xC05E)
+    }
+
+    pub fn has_input(&self, c: u16) -> bool {
+        self.ha().any(|e| e.inputs.contains(&c))
+    }
+
+    pub fn has_output(&self, c: u16) -> bool {
+        self.ha().any(|e| e.outputs.contains(&c))
+    }
+
+    /// The endpoint that takes light commands.
+    pub fn light_ep(&self) -> Option<u8> {
+        let wanted = [cluster::COLOR, cluster::LEVEL, cluster::ON_OFF];
+        wanted.iter().find_map(|c| self.ha().find(|e| e.inputs.contains(c)).map(|e| e.id))
+    }
+
+    pub fn kind(&self) -> NodeKind {
+        if self.has_input(cluster::ON_OFF) && (self.has_input(cluster::LEVEL) || self.has_input(cluster::COLOR)) {
+            NodeKind::Light
+        } else if self.has_input(cluster::ON_OFF) {
+            NodeKind::Switch
+        } else if self.has_output(cluster::ON_OFF)
+            || self.has_output(cluster::LEVEL)
+            || self.has_output(cluster::SCENES)
+        {
+            NodeKind::Remote
+        } else if [cluster::TEMPERATURE, cluster::HUMIDITY, cluster::OCCUPANCY, cluster::ILLUMINANCE, cluster::IAS_ZONE]
+            .iter()
+            .any(|&c| self.has_input(c))
+        {
+            NodeKind::Sensor
+        } else {
+            NodeKind::Other
+        }
+    }
+
+    pub fn color(&self) -> bool {
+        self.has_input(cluster::COLOR) && self.color_caps.is_none_or(|c| c & (zcl::caps::XY | zcl::caps::HUE_SAT) != 0)
+    }
+
+    pub fn brightness(&self) -> bool {
+        self.has_input(cluster::LEVEL)
+    }
+
+    pub fn color_temp(&self) -> Option<(u16, u16)> {
+        if !self.has_input(cluster::COLOR) || self.color_caps.is_some_and(|c| c & zcl::caps::COLOR_TEMP == 0) {
+            return None;
+        }
+        Some(self.ct_range.unwrap_or((153, 500)))
+    }
+
+    pub fn actions(&self) -> Vec<String> {
+        if self.kind() != NodeKind::Remote {
+            return vec![];
+        }
+        let outs: Vec<u16> = self.ha().flat_map(|e| e.outputs.iter().copied()).collect();
+        zcl::actions_of(&outs)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GroupRec {
+    pub id: u16,
+    pub name: String,
+    #[serde(default)]
+    pub members: Vec<u64>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Store {
+    #[serde(default)]
+    network: Option<NetParams>,
+    #[serde(default)]
+    nodes: Vec<Node>,
+    #[serde(default)]
+    groups: Vec<GroupRec>,
+}
+
+/// Something that happened on the network.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// Devices or groups changed.
+    Changed,
+    Joined {
+        ieee: u64,
+        name: String,
+    },
+    /// `status`: started, successful or failed.
+    Interview {
+        ieee: u64,
+        name: String,
+        status: &'static str,
+    },
+    Left {
+        ieee: u64,
+        name: String,
+    },
+    Action {
+        ieee: u64,
+        name: String,
+        action: String,
+    },
+    PermitJoin {
+        seconds: u32,
+    },
+    Connected(bool),
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum NetError {
+    #[error("the Zigbee stick is not connected")]
+    NotConnected,
+    #[error("no such {0}")]
+    NotFound(&'static str),
+    #[error("{0}")]
+    Link(#[from] LinkError),
+    #[error("{0}")]
+    Failed(String),
+}
+
+type Key = (u16, u16, u8);
+
+pub struct Network {
+    cfg: Config,
+    store: Mutex<Store>,
+    states: Mutex<HashMap<u64, Value>>,
+    link: Mutex<Option<Arc<Link>>>,
+    events: broadcast::Sender<Event>,
+    waiting: Mutex<HashMap<Key, oneshot::Sender<Vec<u8>>>>,
+    tsn: AtomicU8,
+    permit_until: Mutex<Option<Instant>>,
+    coordinator: Mutex<u64>,
+    interviewing: Mutex<HashSet<u64>>,
+}
+
+impl Network {
+    /// Load the store and keep (re)connecting to the stick.
+    pub fn start(cfg: Config) -> Arc<Network> {
+        let net = Network::new(cfg);
+        let n = net.clone();
+        tokio::spawn(async move {
+            let mut warned = false;
+            loop {
+                match crate::serial::open_port(&n.cfg.device) {
+                    Ok((r, w)) => {
+                        warned = false;
+                        if let Err(e) = n.clone().session(r, w).await {
+                            tracing::warn!("zigbee: {e}");
+                        }
+                    }
+                    Err(e) if !warned => {
+                        tracing::warn!("zigbee: cannot open {}: {e}; retrying", n.cfg.device.display());
+                        warned = true;
+                    }
+                    Err(_) => {}
+                }
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+        });
+        net
+    }
+
+    /// Without a connection (tests start sessions themselves).
+    pub fn new(cfg: Config) -> Arc<Network> {
+        let store = match std::fs::read(&cfg.store) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                tracing::warn!("zigbee: {} unreadable ({e}); starting afresh", cfg.store.display());
+                Store::default()
+            }),
+            Err(_) => Store::default(),
+        };
+        let (events, _) = broadcast::channel(64);
+        Arc::new(Network {
+            cfg,
+            store: Mutex::new(store),
+            states: Mutex::default(),
+            link: Mutex::new(None),
+            events,
+            waiting: Mutex::default(),
+            tsn: AtomicU8::new(1),
+            permit_until: Mutex::new(None),
+            coordinator: Mutex::new(0),
+            interviewing: Mutex::default(),
+        })
+    }
+
+    /// Run one connection to the stick until it ends.
+    pub async fn session<R, W>(self: Arc<Self>, r: R, w: W) -> Result<(), NetError>
+    where
+        R: std::io::Read + Send + 'static,
+        W: std::io::Write + Send + 'static,
+    {
+        let (ind_tx, mut ind_rx) = mpsc::unbounded_channel();
+        let link = Link::start(r, w, self.cfg.log_frames, ind_tx);
+        {
+            let n = self.clone();
+            tokio::spawn(async move {
+                while let Some(i) = ind_rx.recv().await {
+                    n.on_indication(i);
+                }
+            });
+        }
+        let r = self.clone().bring_up(&link).await;
+        if let Err(e) = r {
+            link.close();
+            return Err(e);
+        }
+        *self.link.lock().unwrap() = Some(link.clone());
+        let _ = self.events.send(Event::Connected(true));
+        // Devices that did not finish their interview: try again.
+        let pending: Vec<u64> =
+            self.store.lock().unwrap().nodes.iter().filter(|n| !n.interviewed).map(|n| n.ieee).collect();
+        for ieee in pending {
+            self.clone().interview(ieee);
+        }
+        loop {
+            tokio::select! {
+                _ = link.closed() => break,
+                _ = tokio::time::sleep(WATCHDOG_EVERY) => {
+                    let _ = link.write_param(param::WATCHDOG_TTL, &WATCHDOG_TTL.to_le_bytes()).await;
+                }
+            }
+        }
+        *self.link.lock().unwrap() = None;
+        let _ = self.events.send(Event::Connected(false));
+        tracing::warn!("zigbee: the stick is gone");
+        Ok(())
+    }
+
+    /// Start the stick's network: ours if it already runs, else formed
+    /// from the stored (or new) parameters.
+    async fn bring_up(self: Arc<Self>, link: &Arc<Link>) -> Result<(), NetError> {
+        let version = link.version().await?;
+        let mac = link.read_param(param::MAC_ADDRESS, &[]).await?;
+        let mac = u64::from_le_bytes(mac.get(..8).and_then(|b| b.try_into().ok()).ok_or(LinkError::Malformed)?);
+        *self.coordinator.lock().unwrap() = mac;
+        let protocol = link.read_param(param::PROTOCOL_VERSION, &[]).await.ok();
+        tracing::info!(
+            "zigbee: stick {} firmware 0x{version:08x}{}",
+            ieee_str(mac),
+            protocol
+                .and_then(|p| p.get(..2).map(|b| format!(", protocol 0x{:04x}", u16::from_le_bytes([b[0], b[1]]))))
+                .unwrap_or_default()
+        );
+        let _ = link.write_param(param::WATCHDOG_TTL, &WATCHDOG_TTL.to_le_bytes()).await;
+        let params = {
+            let mut s = self.store.lock().unwrap();
+            if s.network.is_none() {
+                s.network = Some(NetParams::generate(self.cfg.channel));
+                tracing::info!("zigbee: new network parameters");
+            }
+            s.network.clone().unwrap()
+        };
+        self.save();
+        let running = link.device_state().await? & state::NETWORK_MASK == state::CONNECTED;
+        if running {
+            let pan = link.read_param(param::NWK_PANID, &[]).await.ok();
+            let ext = link.read_param(param::APS_EXTENDED_PANID, &[]).await.ok();
+            let ch = link.read_param(param::CURRENT_CHANNEL, &[]).await.ok();
+            let same = pan.as_deref().and_then(|b| b.get(..2)) == Some(&params.pan_id.to_le_bytes()[..])
+                && ext.as_deref().and_then(|b| b.get(..8)) == Some(&params.ext_pan_id.to_le_bytes()[..])
+                && ch.as_deref().and_then(|b| b.first()) == Some(&params.channel);
+            if same {
+                tracing::info!("zigbee: network up (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
+                return Ok(());
+            }
+            tracing::info!("zigbee: the stick runs another network; switching to ours");
+        }
+        tracing::info!("zigbee: starting the network (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
+        link.change_network_state(state::OFFLINE).await?;
+        wait_state(link, state::OFFLINE, Duration::from_secs(10)).await?;
+        link.write_param(param::APS_DESIGNED_COORDINATOR, &[1]).await?;
+        link.write_param(param::NWK_PANID, &params.pan_id.to_le_bytes()).await?;
+        link.write_param(param::APS_EXTENDED_PANID, &params.ext_pan_id.to_le_bytes()).await?;
+        let optional: [(u8, Vec<u8>); 3] = [
+            (param::USE_PREDEFINED_NWK_PANID, vec![1]),
+            (param::NWK_UPDATE_ID, vec![0]),
+            (param::TRUST_CENTER_ADDRESS, mac.to_le_bytes().to_vec()),
+        ];
+        for (id, v) in optional {
+            if let Err(e) = link.write_param(id, &v).await {
+                tracing::debug!("zigbee: parameter 0x{id:02x}: {e}");
+            }
+        }
+        let mut key = vec![0u8];
+        key.extend_from_slice(&params.key_bytes());
+        link.write_param(param::NETWORK_KEY, &key).await?;
+        link.write_param(param::SECURITY_MODE, &[3]).await?;
+        link.write_param(param::CHANNEL_MASK, &(1u32 << params.channel).to_le_bytes()).await?;
+        link.change_network_state(state::CONNECTED).await?;
+        wait_state(link, state::CONNECTED, Duration::from_secs(30)).await?;
+        tracing::info!("zigbee: network up (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
+        Ok(())
+    }
+
+    fn save(&self) {
+        let text = {
+            let s = self.store.lock().unwrap();
+            match serde_json::to_vec_pretty(&*s) {
+                Ok(t) => t,
+                Err(_) => return,
+            }
+        };
+        let tmp = self.cfg.store.with_extension("tmp");
+        let r = (|| {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+            f.write_all(&text)?;
+            f.sync_all()?;
+            std::fs::rename(&tmp, &self.cfg.store)
+        })();
+        if let Err(e) = r {
+            tracing::warn!("zigbee: cannot save {}: {e}", self.cfg.store.display());
+        }
+    }
+
+    fn link(&self) -> Result<Arc<Link>, NetError> {
+        self.link.lock().unwrap().clone().filter(|l| !l.is_closed()).ok_or(NetError::NotConnected)
+    }
+
+    fn next_tsn(&self) -> u8 {
+        self.tsn.fetch_add(1, Ordering::Relaxed)
+    }
+
+    // ---- what the rest of prmp reads ----
+
+    pub fn connected(&self) -> bool {
+        self.link().is_ok()
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    pub fn nodes(&self) -> Vec<Node> {
+        self.store.lock().unwrap().nodes.clone()
+    }
+
+    pub fn node(&self, ieee: u64) -> Option<Node> {
+        self.store.lock().unwrap().nodes.iter().find(|n| n.ieee == ieee).cloned()
+    }
+
+    pub fn node_by_name(&self, name: &str) -> Option<Node> {
+        self.store.lock().unwrap().nodes.iter().find(|n| n.name == name).cloned()
+    }
+
+    pub fn groups(&self) -> Vec<GroupRec> {
+        self.store.lock().unwrap().groups.clone()
+    }
+
+    fn group_by_name(&self, name: &str) -> Option<GroupRec> {
+        self.store.lock().unwrap().groups.iter().find(|g| g.name == name).cloned()
+    }
+
+    /// The last known state of a light (as Zigbee2MQTT reports it).
+    pub fn state(&self, ieee: u64) -> Option<Value> {
+        self.states.lock().unwrap().get(&ieee).cloned()
+    }
+
+    pub fn permit_join_left(&self) -> u32 {
+        self.permit_until
+            .lock()
+            .unwrap()
+            .map(|u| u.saturating_duration_since(Instant::now()).as_secs() as u32)
+            .unwrap_or(0)
+    }
+
+    // ---- incoming ----
+
+    fn on_indication(self: &Arc<Self>, i: Indication) {
+        let nwk = i.src.nwk();
+        let node = {
+            let mut s = self.store.lock().unwrap();
+            let found = s
+                .nodes
+                .iter_mut()
+                .find(|n| i.src.ieee() == Some(n.ieee) || (i.src.ieee().is_none() && nwk == Some(n.nwk)));
+            found.map(|n| {
+                if let Some(a) = nwk {
+                    n.nwk = a;
+                }
+                (n.ieee, n.nwk, n.name.clone())
+            })
+        };
+        if i.profile == zcl::PROFILE_ZDO {
+            if i.cluster == zdo::DEVICE_ANNCE {
+                if let Some(a) = zcl::parse_annce(&i.asdu) {
+                    self.on_annce(a);
+                }
+            } else if i.cluster & zdo::RESPONSE != 0 {
+                if let (Some(n), Some(&tsn)) = (nwk.or(node.as_ref().map(|x| x.1)), i.asdu.first()) {
+                    self.deliver((n, i.cluster, tsn), i.asdu.clone());
+                }
+            }
+            return;
+        }
+        let Some((h, payload)) = zcl::parse(&i.asdu) else { return };
+        let Some(src) = nwk.or(node.as_ref().map(|x| x.1)) else { return };
+        if !h.cluster_specific()
+            && matches!(h.command, zcl::global::READ_ATTRIBUTES_RSP | zcl::global::REPORT_ATTRIBUTES)
+        {
+            if let Some((ieee, _, _)) = &node {
+                self.apply_attributes(*ieee, i.cluster, &zcl::parse_attributes(h.command, payload));
+            }
+        }
+        if h.to_client() || h.command == zcl::global::DEFAULT_RSP && !h.cluster_specific() {
+            self.deliver((src, i.cluster, h.tsn), i.asdu.clone());
+            return;
+        }
+        if let Some(action) = zcl::action(i.cluster, &h, payload) {
+            let (ieee, name) = node.map(|n| (n.0, n.2)).unwrap_or((0, format!("0x{src:04x}")));
+            tracing::debug!("zigbee: {name}: {action}");
+            let _ = self.events.send(Event::Action { ieee, name, action });
+        }
+    }
+
+    fn deliver(&self, key: Key, asdu: Vec<u8>) {
+        if let Some(w) = self.waiting.lock().unwrap().remove(&key) {
+            let _ = w.send(asdu);
+        }
+    }
+
+    fn on_annce(self: &Arc<Self>, a: zcl::Annce) {
+        let (new, name, interviewed) = {
+            let mut s = self.store.lock().unwrap();
+            // Another device that had this short address has left.
+            match s.nodes.iter_mut().find(|n| n.ieee == a.ieee) {
+                Some(n) => {
+                    n.nwk = a.nwk;
+                    n.mains = a.mains();
+                    (false, n.name.clone(), n.interviewed)
+                }
+                None => {
+                    let mut n = Node::new(a.ieee, a.nwk);
+                    n.mains = a.mains();
+                    let name = n.name.clone();
+                    s.nodes.push(n);
+                    (true, name, false)
+                }
+            }
+        };
+        self.save();
+        if new {
+            tracing::info!("zigbee: {name} joined");
+            let _ = self.events.send(Event::Joined { ieee: a.ieee, name });
+        }
+        let _ = self.events.send(Event::Changed);
+        if !interviewed {
+            self.clone().interview(a.ieee);
+        }
+    }
+
+    /// Light state from attribute values, as Zigbee2MQTT reports it.
+    fn apply_attributes(&self, ieee: u64, cl: u16, attrs: &[(u16, zcl::Value)]) {
+        let mut states = self.states.lock().unwrap();
+        let st = states.entry(ieee).or_insert_with(|| json!({}));
+        for (id, v) in attrs {
+            let Some(n) = v.as_u64() else { continue };
+            match (cl, *id) {
+                (cluster::ON_OFF, attr::ON_OFF) => st["state"] = (if n != 0 { "ON" } else { "OFF" }).into(),
+                (cluster::LEVEL, attr::CURRENT_LEVEL) => st["brightness"] = n.min(254).into(),
+                (cluster::COLOR, attr::CURRENT_X) => st["color"]["x"] = round4(n as f64 / 65535.0).into(),
+                (cluster::COLOR, attr::CURRENT_Y) => st["color"]["y"] = round4(n as f64 / 65535.0).into(),
+                (cluster::COLOR, attr::COLOR_TEMP) => st["color_temp"] = n.into(),
+                (cluster::COLOR, attr::COLOR_MODE) => {
+                    st["color_mode"] = match n {
+                        0 => "hs",
+                        2 => "color_temp",
+                        _ => "xy",
+                    }
+                    .into()
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // ---- requests to devices ----
+
+    /// Register for an answer, send, wait.
+    #[allow(clippy::too_many_arguments)]
+    async fn ask(
+        &self,
+        dst: u16,
+        ep: u8,
+        profile: u16,
+        cl: u16,
+        answer: u16,
+        asdu: Vec<u8>,
+        tsn: u8,
+    ) -> Result<Vec<u8>, NetError> {
+        let link = self.link()?;
+        let (tx, rx) = oneshot::channel();
+        let key = (dst, answer, tsn);
+        self.waiting.lock().unwrap().insert(key, tx);
+        let src_ep = if profile == zcl::PROFILE_ZDO { 0 } else { OUR_EP };
+        let req = ApsRequest {
+            request_id: 0,
+            dst: Addr::Nwk(dst),
+            dst_ep: ep,
+            profile,
+            cluster: cl,
+            src_ep,
+            asdu,
+            tx_options: proto::tx::APS_ACK,
+            radius: 0,
+        };
+        if let Err(e) = link.send(req, DELIVERY_TIMEOUT).await {
+            self.waiting.lock().unwrap().remove(&key);
+            return Err(e.into());
+        }
+        let r = tokio::time::timeout(ANSWER_TIMEOUT, rx).await;
+        self.waiting.lock().unwrap().remove(&key);
+        match r {
+            Ok(Ok(a)) => Ok(a),
+            _ => Err(NetError::Failed("the device did not answer".into())),
+        }
+    }
+
+    async fn zdo(&self, nwk: u16, cl: u16, build: impl FnOnce(u8) -> Vec<u8>) -> Result<Vec<u8>, NetError> {
+        let tsn = self.next_tsn();
+        self.ask(nwk, 0, zcl::PROFILE_ZDO, cl, cl | zdo::RESPONSE, build(tsn), tsn).await
+    }
+
+    async fn zcl_ask(&self, nwk: u16, ep: u8, cl: u16, build: impl FnOnce(u8) -> Vec<u8>) -> Result<Vec<u8>, NetError> {
+        let tsn = self.next_tsn();
+        self.ask(nwk, ep, zcl::PROFILE_HA, cl, cl, build(tsn), tsn).await
+    }
+
+    async fn read_attrs(&self, nwk: u16, ep: u8, cl: u16, ids: &[u16]) -> Result<Vec<(u16, zcl::Value)>, NetError> {
+        let a = self.zcl_ask(nwk, ep, cl, |t| zcl::read_attributes(t, ids)).await?;
+        let (h, p) = zcl::parse(&a).ok_or_else(|| NetError::Failed("bad answer".into()))?;
+        Ok(zcl::parse_attributes(h.command, p))
+    }
+
+    /// Find out what a device is (in the background).
+    fn interview(self: Arc<Self>, ieee: u64) {
+        if !self.interviewing.lock().unwrap().insert(ieee) {
+            return;
+        }
+        tokio::spawn(async move {
+            let name = self.node(ieee).map(|n| n.name).unwrap_or_default();
+            let _ = self.events.send(Event::Interview { ieee, name: name.clone(), status: "started" });
+            let mut result = Err(NetError::NotFound("device"));
+            for attempt in 0..3 {
+                result = self.interview_once(ieee).await;
+                if result.is_ok() || matches!(result, Err(NetError::NotConnected)) {
+                    break;
+                }
+                tracing::debug!("zigbee: interview of {name}, attempt {}: {:?}", attempt + 1, result);
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+            self.interviewing.lock().unwrap().remove(&ieee);
+            let name = self.node(ieee).map(|n| n.name).unwrap_or(name);
+            let status = match &result {
+                Ok(()) => "successful",
+                Err(e) => {
+                    tracing::warn!("zigbee: interview of {name} failed: {e}");
+                    "failed"
+                }
+            };
+            let _ = self.events.send(Event::Interview { ieee, name, status });
+            let _ = self.events.send(Event::Changed);
+        });
+    }
+
+    async fn interview_once(self: &Arc<Self>, ieee: u64) -> Result<(), NetError> {
+        let nwk = self.node(ieee).ok_or(NetError::NotFound("device"))?.nwk;
+        let a = self.zdo(nwk, zdo::ACTIVE_EP_REQ, |t| zcl::zdo_nwk(t, nwk)).await?;
+        let eps = zcl::parse_active_ep(&a).ok_or_else(|| NetError::Failed("no endpoints".into()))?;
+        let mut endpoints = Vec::new();
+        for ep in eps {
+            let d = self.zdo(nwk, zdo::SIMPLE_DESC_REQ, |t| zcl::zdo_simple_desc(t, nwk, ep)).await?;
+            if let Some(e) = zcl::parse_simple_desc(&d) {
+                endpoints.push(e);
+            }
+        }
+        let mut probe = Node { endpoints: endpoints.clone(), ..Node::new(ieee, nwk) };
+        let basic_ep = probe.ha().find(|e| e.inputs.contains(&cluster::BASIC)).or(probe.ha().next()).map(|e| e.id);
+        if let Some(ep) = basic_ep {
+            if let Ok(attrs) = self.read_attrs(nwk, ep, cluster::BASIC, &[attr::MANUFACTURER, attr::MODEL]).await {
+                for (id, v) in attrs {
+                    if let zcl::Value::Str(s) = v {
+                        let s = (!s.is_empty()).then_some(s);
+                        if id == attr::MANUFACTURER {
+                            probe.manufacturer = s;
+                        } else if id == attr::MODEL {
+                            probe.model = s;
+                        }
+                    }
+                }
+            }
+        }
+        if probe.has_input(cluster::COLOR) {
+            if let Some(ep) = probe.light_ep() {
+                if let Ok(attrs) = self
+                    .read_attrs(nwk, ep, cluster::COLOR, &[attr::COLOR_CAPABILITIES, attr::CT_MIN, attr::CT_MAX])
+                    .await
+                {
+                    let get = |id| attrs.iter().find(|a| a.0 == id).and_then(|a| a.1.as_u64()).map(|v| v as u16);
+                    probe.color_caps = get(attr::COLOR_CAPABILITIES);
+                    if let (Some(lo), Some(hi)) = (get(attr::CT_MIN), get(attr::CT_MAX)) {
+                        if lo > 0 && hi > lo {
+                            probe.ct_range = Some((lo, hi));
+                        }
+                    }
+                }
+            }
+        }
+        {
+            let mut s = self.store.lock().unwrap();
+            let n = s.nodes.iter_mut().find(|n| n.ieee == ieee).ok_or(NetError::NotFound("device"))?;
+            n.endpoints = probe.endpoints.clone();
+            n.manufacturer = probe.manufacturer.clone();
+            n.model = probe.model.clone();
+            n.color_caps = probe.color_caps;
+            n.ct_range = probe.ct_range;
+            n.interviewed = true;
+        }
+        self.save();
+        tracing::info!(
+            "zigbee: {} is {} {} ({:?})",
+            ieee_str(ieee),
+            probe.manufacturer.as_deref().unwrap_or("?"),
+            probe.model.as_deref().unwrap_or("?"),
+            probe.kind()
+        );
+        // A remote's buttons should reach us too (best effort: it may sleep).
+        if probe.kind() == NodeKind::Remote {
+            let me = *self.coordinator.lock().unwrap();
+            if me != 0 {
+                for (ep, cl) in bindable(&probe) {
+                    let r = self
+                        .zdo(nwk, zdo::BIND_REQ, |t| zcl::zdo_bind(t, ieee, ep, cl, BindDst::Device(me, OUR_EP)))
+                        .await;
+                    tracing::debug!(
+                        "zigbee: bind 0x{cl:04x} of {} to us: {:?}",
+                        ieee_str(ieee),
+                        r.map(|a| zcl::zdo_status(&a))
+                    );
+                }
+            }
+        }
+        if probe.kind() == NodeKind::Light || probe.kind() == NodeKind::Switch {
+            self.request_state(&[ieee]);
+        }
+        Ok(())
+    }
+
+    /// Ask lights for their state (answers update [`Network::state`]).
+    pub fn request_state(&self, ieees: &[u64]) {
+        let Ok(link) = self.link() else { return };
+        for &ieee in ieees {
+            let Some(n) = self.node(ieee) else { continue };
+            let Some(ep) = n.light_ep() else { continue };
+            let mut reads = vec![(cluster::ON_OFF, vec![attr::ON_OFF])];
+            if n.brightness() {
+                reads.push((cluster::LEVEL, vec![attr::CURRENT_LEVEL]));
+            }
+            if n.has_input(cluster::COLOR) {
+                reads
+                    .push((cluster::COLOR, vec![attr::COLOR_MODE, attr::CURRENT_X, attr::CURRENT_Y, attr::COLOR_TEMP]));
+            }
+            for (cl, ids) in reads {
+                let req = ApsRequest {
+                    request_id: 0,
+                    dst: Addr::Nwk(n.nwk),
+                    dst_ep: ep,
+                    profile: zcl::PROFILE_HA,
+                    cluster: cl,
+                    src_ep: OUR_EP,
+                    asdu: zcl::read_attributes(self.next_tsn(), &ids),
+                    tx_options: proto::tx::APS_ACK,
+                    radius: 0,
+                };
+                let link = link.clone();
+                tokio::spawn(async move {
+                    let _ = link.send(req, DELIVERY_TIMEOUT).await;
+                });
+            }
+        }
+    }
+
+    /// Switch, dim or colour a light or a group by name, with a Zigbee2MQTT
+    /// `set` payload. Sent in the background; false if it cannot be sent.
+    pub fn set(&self, target: &str, p: &Value) -> bool {
+        let Ok(link) = self.link() else { return false };
+        let (dst, ep, group, members) = if let Some(n) = self.node_by_name(target) {
+            let Some(ep) = n.light_ep() else { return false };
+            (Addr::Nwk(n.nwk), ep, false, vec![n.ieee])
+        } else if let Some(g) = self.group_by_name(target) {
+            (Addr::Group(g.id), 0, true, g.members.clone())
+        } else {
+            return false;
+        };
+        let cmds = set_commands(p);
+        if cmds.is_empty() {
+            return true;
+        }
+        self.assume(&members, p);
+        let frames: Vec<ApsRequest> = cmds
+            .into_iter()
+            .map(|(cl, c, payload)| ApsRequest {
+                request_id: 0,
+                dst,
+                dst_ep: ep,
+                profile: zcl::PROFILE_HA,
+                cluster: cl,
+                src_ep: OUR_EP,
+                asdu: zcl::command(self.next_tsn(), c, &payload, group),
+                tx_options: if group { 0 } else { proto::tx::APS_ACK },
+                radius: 0,
+            })
+            .collect();
+        let target = target.to_string();
+        tokio::spawn(async move {
+            for f in frames {
+                if let Err(e) = link.send(f, Duration::from_secs(5)).await {
+                    tracing::debug!("zigbee: {target}: {e}");
+                }
+            }
+        });
+        true
+    }
+
+    /// Take a command as done (the device will report otherwise).
+    fn assume(&self, members: &[u64], p: &Value) {
+        let mut states = self.states.lock().unwrap();
+        for m in members {
+            let st = states.entry(*m).or_insert_with(|| json!({}));
+            match p["state"].as_str() {
+                Some("ON") => st["state"] = "ON".into(),
+                Some("OFF") => st["state"] = "OFF".into(),
+                Some("TOGGLE") => {
+                    let on = st["state"] == "ON";
+                    st["state"] = (if on { "OFF" } else { "ON" }).into();
+                }
+                _ => {}
+            }
+            if let Some(b) = p["brightness"].as_u64() {
+                st["brightness"] = b.min(254).into();
+                if b > 0 && p["state"] != "OFF" {
+                    st["state"] = "ON".into();
+                }
+            }
+            if let Some((x, y)) = xy_of(&p["color"]) {
+                st["color"] = json!({"x": round4(x), "y": round4(y)});
+                st["color_mode"] = "xy".into();
+            }
+            if let Some(t) = p["color_temp"].as_u64() {
+                st["color_temp"] = t.into();
+                st["color_mode"] = "color_temp".into();
+            }
+        }
+    }
+
+    // ---- managing the network ----
+
+    /// Let devices join for `seconds` (0 stops).
+    pub async fn permit_join(&self, seconds: u32) -> Result<(), NetError> {
+        let link = self.link()?;
+        let s = seconds.min(254) as u8;
+        link.write_param(param::PERMIT_JOIN, &[s]).await?;
+        let req = ApsRequest {
+            request_id: 0,
+            dst: Addr::Nwk(zcl::BROADCAST_ROUTERS),
+            dst_ep: 0,
+            profile: zcl::PROFILE_ZDO,
+            cluster: zdo::MGMT_PERMIT_JOIN_REQ,
+            src_ep: 0,
+            asdu: zcl::zdo_permit_join(self.next_tsn(), s),
+            tx_options: 0,
+            radius: 0,
+        };
+        if let Err(e) = link.send(req, Duration::from_secs(5)).await {
+            tracing::debug!("zigbee: permit join broadcast: {e}");
+        }
+        *self.permit_until.lock().unwrap() = (s > 0).then(|| Instant::now() + Duration::from_secs(s as u64));
+        let _ = self.events.send(Event::PermitJoin { seconds: s as u32 });
+        Ok(())
+    }
+
+    pub fn rename(&self, ieee: u64, to: &str) -> Result<(), NetError> {
+        {
+            let mut s = self.store.lock().unwrap();
+            if s.nodes.iter().any(|n| n.name == to && n.ieee != ieee) || s.groups.iter().any(|g| g.name == to) {
+                return Err(NetError::Failed("the name is taken".into()));
+            }
+            let n = s.nodes.iter_mut().find(|n| n.ieee == ieee).ok_or(NetError::NotFound("device"))?;
+            n.name = to.to_string();
+        }
+        self.save();
+        let _ = self.events.send(Event::Changed);
+        Ok(())
+    }
+
+    /// Make a device leave and forget it (`force`: forget it even if it
+    /// does not answer).
+    pub async fn remove(&self, ieee: u64, force: bool) -> Result<(), NetError> {
+        let n = self.node(ieee).ok_or(NetError::NotFound("device"))?;
+        let r = self.zdo(n.nwk, zdo::MGMT_LEAVE_REQ, |t| zcl::zdo_leave(t, ieee)).await;
+        if let Err(e) = r {
+            if !force {
+                return Err(e);
+            }
+        }
+        {
+            let mut s = self.store.lock().unwrap();
+            s.nodes.retain(|x| x.ieee != ieee);
+            for g in &mut s.groups {
+                g.members.retain(|&m| m != ieee);
+            }
+        }
+        self.states.lock().unwrap().remove(&ieee);
+        self.save();
+        let _ = self.events.send(Event::Left { ieee, name: n.name });
+        let _ = self.events.send(Event::Changed);
+        Ok(())
+    }
+
+    pub fn add_group(&self, name: &str) -> Result<u16, NetError> {
+        let id = {
+            let mut s = self.store.lock().unwrap();
+            if s.groups.iter().any(|g| g.name == name) || s.nodes.iter().any(|n| n.name == name) {
+                return Err(NetError::Failed("the name is taken".into()));
+            }
+            let id = (1..0xFFF0u16)
+                .find(|i| !s.groups.iter().any(|g| g.id == *i))
+                .ok_or(NetError::Failed("too many groups".into()))?;
+            s.groups.push(GroupRec { id, name: name.to_string(), members: vec![] });
+            id
+        };
+        self.save();
+        let _ = self.events.send(Event::Changed);
+        Ok(id)
+    }
+
+    pub fn rename_group(&self, id: u16, to: &str) -> Result<(), NetError> {
+        {
+            let mut s = self.store.lock().unwrap();
+            if s.groups.iter().any(|g| g.name == to && g.id != id) || s.nodes.iter().any(|n| n.name == to) {
+                return Err(NetError::Failed("the name is taken".into()));
+            }
+            s.groups.iter_mut().find(|g| g.id == id).ok_or(NetError::NotFound("group"))?.name = to.to_string();
+        }
+        self.save();
+        let _ = self.events.send(Event::Changed);
+        Ok(())
+    }
+
+    pub async fn remove_group(&self, id: u16) -> Result<(), NetError> {
+        let g = self.groups().into_iter().find(|g| g.id == id).ok_or(NetError::NotFound("group"))?;
+        for m in &g.members {
+            if let Err(e) = self.group_member(id, *m, false).await {
+                tracing::debug!("zigbee: removing {} from group {id}: {e}", ieee_str(*m));
+            }
+        }
+        self.store.lock().unwrap().groups.retain(|x| x.id != id);
+        self.save();
+        let _ = self.events.send(Event::Changed);
+        Ok(())
+    }
+
+    /// Add a light to a group or remove it (the light keeps its groups).
+    pub async fn group_member(&self, id: u16, ieee: u64, add: bool) -> Result<(), NetError> {
+        if !self.groups().iter().any(|g| g.id == id) {
+            return Err(NetError::NotFound("group"));
+        }
+        let n = self.node(ieee).ok_or(NetError::NotFound("device"))?;
+        let ep = n
+            .ha()
+            .find(|e| e.inputs.contains(&cluster::GROUPS))
+            .map(|e| e.id)
+            .ok_or_else(|| NetError::Failed("this device cannot be in a group".into()))?;
+        let (c, p) = if add { zcl::group_add(id) } else { zcl::group_remove(id) };
+        let a = self.zcl_ask(n.nwk, ep, cluster::GROUPS, |t| zcl::command(t, c, &p, false)).await?;
+        let (h, rest) = zcl::parse(&a).ok_or_else(|| NetError::Failed("bad answer".into()))?;
+        let status = if h.cluster_specific() { rest.first() } else { rest.get(1) }.copied().unwrap_or(0xff);
+        // 0x8A: already a member; 0x8B: was not one.
+        if !(status == 0 || (add && status == 0x8A) || (!add && status == 0x8B)) {
+            return Err(NetError::Failed(format!("the device refused (status 0x{status:02x})")));
+        }
+        {
+            let mut s = self.store.lock().unwrap();
+            if let Some(g) = s.groups.iter_mut().find(|g| g.id == id) {
+                g.members.retain(|&m| m != ieee);
+                if add {
+                    g.members.push(ieee);
+                }
+            }
+        }
+        self.save();
+        let _ = self.events.send(Event::Changed);
+        Ok(())
+    }
+
+    /// Bind a remote's buttons to a group (or undo it).
+    pub async fn bind(&self, ieee: u64, group: u16, bind: bool) -> Result<(), NetError> {
+        let n = self.node(ieee).ok_or(NetError::NotFound("device"))?;
+        let what = bindable(&n);
+        if what.is_empty() {
+            return Err(NetError::Failed("this device has nothing to bind".into()));
+        }
+        let cl = if bind { zdo::BIND_REQ } else { zdo::UNBIND_REQ };
+        for (ep, c) in what {
+            let a = self.zdo(n.nwk, cl, |t| zcl::zdo_bind(t, ieee, ep, c, BindDst::Group(group))).await?;
+            let status = zcl::zdo_status(&a).unwrap_or(0xff);
+            // 0x88: no such binding (unbind).
+            if status != 0 && !(status == 0x88 && !bind) {
+                return Err(NetError::Failed(format!("the device refused (status 0x{status:02x})")));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn round4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+/// A remote's clusters worth binding: (endpoint, cluster).
+fn bindable(n: &Node) -> Vec<(u8, u16)> {
+    n.ha()
+        .flat_map(|e| {
+            e.outputs
+                .iter()
+                .filter(|c| [cluster::ON_OFF, cluster::LEVEL, cluster::SCENES, cluster::COLOR].contains(c))
+                .map(move |c| (e.id, *c))
+        })
+        .collect()
+}
+
+async fn wait_state(link: &Link, want: u8, within: Duration) -> Result<(), NetError> {
+    let end = Instant::now() + within;
+    loop {
+        if link.device_state().await? & state::NETWORK_MASK == want {
+            return Ok(());
+        }
+        if Instant::now() >= end {
+            return Err(NetError::Failed(format!("the stick did not reach network state {want}")));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// CIE xy of a `color` value ({"hex": "#rrggbb"} or {"x", "y"}).
+fn xy_of(c: &Value) -> Option<(f64, f64)> {
+    if let (Some(x), Some(y)) = (c["x"].as_f64(), c["y"].as_f64()) {
+        return Some((x, y));
+    }
+    let h = c["hex"].as_str()?.trim_start_matches('#');
+    if h.len() != 6 {
+        return None;
+    }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some(zcl::rgb_to_xy(v(0)?, v(2)?, v(4)?))
+}
+
+/// ZCL commands for a Zigbee2MQTT `set` payload: (cluster, command, payload).
+pub fn set_commands(p: &Value) -> Vec<(u16, u8, Vec<u8>)> {
+    let tenths = p["transition"].as_f64().map(|t| (t.clamp(0.0, 600.0) * 10.0).round() as u16).unwrap_or(0);
+    let state = p["state"].as_str();
+    let mut out = Vec::new();
+    if state == Some("OFF") {
+        out.push((cluster::ON_OFF, zcl::on_off::OFF, vec![]));
+        return out;
+    }
+    match (p["brightness"].as_u64(), state) {
+        (Some(b), _) => {
+            let (c, pl) = zcl::move_to_level(b.min(254) as u8, tenths);
+            out.push((cluster::LEVEL, c, pl));
+        }
+        (None, Some("ON")) => out.push((cluster::ON_OFF, zcl::on_off::ON, vec![])),
+        (None, Some("TOGGLE")) => out.push((cluster::ON_OFF, zcl::on_off::TOGGLE, vec![])),
+        _ => {}
+    }
+    if let Some((x, y)) = xy_of(&p["color"]) {
+        let (c, pl) = zcl::move_to_xy(x, y, tenths);
+        out.push((cluster::COLOR, c, pl));
+    } else if let Some(t) = p["color_temp"].as_u64() {
+        let (c, pl) = zcl::move_to_color_temp(t.clamp(1, 0xFEFF) as u16, tenths);
+        out.push((cluster::COLOR, c, pl));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_payloads() {
+        let c =
+            set_commands(&json!({"state": "ON", "brightness": 300, "color": {"hex": "#ff0000"}, "transition": 1.5}));
+        assert_eq!(c[0], (cluster::LEVEL, 0x04, vec![254, 15, 0]));
+        assert_eq!(c[1].0, cluster::COLOR);
+        assert_eq!(set_commands(&json!({"state": "OFF", "brightness": 5})), [(cluster::ON_OFF, 0, vec![])]);
+        assert_eq!(set_commands(&json!({"state": "TOGGLE"})), [(cluster::ON_OFF, 2, vec![])]);
+        assert_eq!(set_commands(&json!({"color_temp": 370})), [(cluster::COLOR, 0x0A, vec![0x72, 0x01, 0, 0])]);
+        assert!(set_commands(&json!({"linkquality": 3})).is_empty());
+        let k = NetParams::generate(15);
+        assert_eq!(k.key.len(), 32);
+        assert_eq!(parse_ieee(&ieee_str(0x00124b0001020304)), Some(0x00124b0001020304));
+    }
+
+    #[test]
+    fn kinds() {
+        let ep = |inputs: Vec<u16>, outputs: Vec<u16>| Endpoint {
+            id: 1,
+            profile: zcl::PROFILE_HA,
+            device_id: 0,
+            inputs,
+            outputs,
+        };
+        let mut n = Node::new(1, 2);
+        n.endpoints = vec![ep(vec![0, 3, 4, 5, 6, 8, 0x300], vec![])];
+        assert_eq!(
+            (n.kind(), n.light_ep(), n.color(), n.color_temp()),
+            (NodeKind::Light, Some(1), true, Some((153, 500)))
+        );
+        n.color_caps = Some(zcl::caps::COLOR_TEMP);
+        assert!(!n.color() && n.color_temp().is_some());
+        n.endpoints = vec![ep(vec![0, 6], vec![])];
+        assert_eq!(n.kind(), NodeKind::Switch);
+        n.endpoints = vec![ep(vec![0, 1], vec![6, 8, 5])];
+        assert_eq!(n.kind(), NodeKind::Remote);
+        assert_eq!(bindable(&n), [(1, 6), (1, 8), (1, 5)]);
+        n.endpoints = vec![ep(vec![0, 0x402], vec![])];
+        assert_eq!(n.kind(), NodeKind::Sensor);
+        n.endpoints = vec![Endpoint { profile: 0xA1E0, ..ep(vec![0x21], vec![0x21]) }];
+        assert_eq!(n.kind(), NodeKind::Other);
+    }
+}

@@ -9,6 +9,6 @@ Die Geräteseite zeigt eine Lampe, Steckdose oder einen Sensor: Modell, Herstell
 ## Signal
 Der Signalwert reicht von 0 bis 255. Unter etwa 30 wird die Verbindung unzuverlässig. Geräte mit Netzstrom (Lampen, Steckdosen) leiten Nachrichten für andere weiter, daher hilft oft eine weitere Lampe dazwischen.
 
-„Zigbee2MQTT kennt dieses Modell nicht“ bedeutet, dass das Gerät eventuell nur teilweise funktioniert.
+„Dieses Modell ist nicht vollständig bekannt“ bedeutet, dass das Gerät eventuell nur teilweise funktioniert.
 
 Umbenennen, Zuordnen und Entfernen erfordern die [Rolle](pairing) **Administrator**.

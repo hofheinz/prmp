@@ -8,12 +8,13 @@ members = [
     "crates/prmp-cec",
     "crates/prmp-display",
     "crates/prmp-lights",
+    "crates/prmp-zigbee",
     "prmpd",
     "prmpctl",
 ]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/hofheinz/prmp"
@@ -27,6 +28,7 @@ prmp-audio = { path = "crates/prmp-audio" }
 prmp-cec = { path = "crates/prmp-cec" }
 prmp-display = { path = "crates/prmp-display" }
 prmp-lights = { path = "crates/prmp-lights" }
+prmp-zigbee = { path = "crates/prmp-zigbee" }
 anyhow = "1"
 thiserror = "2"
 tracing = "0.1"

@@ -480,8 +480,8 @@
     <string name="video_title_n">Title %1$d</string>
     <string name="lights_title">Lights</string>
     <string name="lights_summary">Zigbee bulbs that follow the music (experimental)</string>
-    <string name="lights_intro">Bulbs paired with Zigbee2MQTT change colour with each album cover and, if you like, with the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>
-    <string name="lights_no_broker">Not connected to the MQTT broker: is Mosquitto running on the player?</string>
+    <string name="lights_intro">Zigbee bulbs paired with the player change colour with each album cover and, if you like, with the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>
+    <string name="lights_no_broker">The Zigbee network is not reachable: is the Zigbee USB stick (or, if configured, the MQTT broker) connected?</string>
     <string name="lights_suspended">Paused while a video plays.</string>
     <string name="lights_active">Following the music.</string>
     <string name="lights_active_bpm">Following the music, %1$d BPM.</string>
@@ -552,7 +552,7 @@
     <string name="light_groups">Groups</string>
     <string name="light_groups_text">Groups switch several lights with one command, which makes them change together. Rooms are groups too; other groups can span rooms, such as “All lamps” or “Reading lights”.</string>
     <string name="light_in_room">In %1$s</string>
-    <string name="light_interviewing">Zigbee2MQTT is still getting to know this device.</string>
+    <string name="light_interviewing">The player is still getting to know this device.</string>
     <string name="light_kind_light">Light</string>
     <string name="light_kind_remote">Remote</string>
     <string name="light_kind_switch">Switch</string>
@@ -589,7 +589,7 @@
     <string name="light_scene_update">Replace with current state</string>
     <string name="light_scenes">Scenes</string>
     <string name="light_scenes_none">Set the lights as you like them, then save them as a scene to recall them with one tap.</string>
-    <string name="light_unsupported">Zigbee2MQTT does not know this model; it may only partly work.</string>
+    <string name="light_unsupported">This model is not fully known; it may only partly work.</string>
     <string name="lights_music_add_hint">Add bulbs and create rooms on the Lights tab.</string>
     <string name="lights_music_choose">Choose bulbs</string>
     <string name="lights_music_room_lights">Lights: %1$s</string>

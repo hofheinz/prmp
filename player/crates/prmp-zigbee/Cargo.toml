@@ -1,0 +1,21 @@
+[package]
+name = "prmp-zigbee"
+description = "A small Zigbee coordinator for prmp: drives a deCONZ USB stick (ConBee II/III) directly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+nix = { version = "0.30", features = ["term", "fs"] }
+rand = "0.9"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
+tempfile = "3"

@@ -16,6 +16,6 @@ New devices may only join the Zigbee network while the player is searching. The 
 - Bring the device closer to the player; the first pairing works best within a metre (remotes: about 10 cm).
 - Joining can take up to a minute. If nothing happens, reset the device again and tap **Search again**.
 - “Joining failed” means the device started but did not finish: reset it and try again close to the player.
-- A device Zigbee2MQTT does not know may only partly work.
+- prmp knows bulbs, plugs and remotes that follow the Zigbee standard (lighting, on/off, level and colour); other devices may only partly work.
 
 Searching needs the **administrator** [role](pairing).

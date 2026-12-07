@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 3;
+pub const CONFIG_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -44,7 +44,16 @@ pub struct TvConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LightsConfig {
-    /// MQTT broker that Zigbee2MQTT uses; empty: no lights.
+    /// The Zigbee stick (deCONZ firmware: ConBee II/III) that prmpd drives
+    /// itself: "auto" finds it under /dev/serial/by-id, or a device path;
+    /// empty: none.
+    pub zigbee_device: String,
+    /// Channel for the network prmpd forms (11–26; 15, 20 or 25 keep clear
+    /// of most Wi-Fi). Only used when the network is first formed.
+    pub zigbee_channel: u8,
+    /// Log every frame to and from the stick (debug level).
+    pub zigbee_log_frames: bool,
+    /// Instead: the MQTT broker that Zigbee2MQTT uses; empty: none.
     pub mqtt_host: String,
     pub mqtt_port: u16,
     /// Zigbee2MQTT's base topic.
@@ -57,6 +66,9 @@ pub struct LightsConfig {
 impl Default for LightsConfig {
     fn default() -> Self {
         LightsConfig {
+            zigbee_device: String::new(),
+            zigbee_channel: 15,
+            zigbee_log_frames: false,
             mqtt_host: String::new(),
             mqtt_port: 1883,
             base_topic: "zigbee2mqtt".into(),
@@ -68,7 +80,27 @@ impl Default for LightsConfig {
 
 impl LightsConfig {
     pub fn enabled(&self) -> bool {
+        self.builtin() || self.mqtt()
+    }
+
+    /// prmpd's own coordinator.
+    pub fn builtin(&self) -> bool {
+        !self.zigbee_device.trim().is_empty()
+    }
+
+    /// Zigbee2MQTT over MQTT.
+    pub fn mqtt(&self) -> bool {
         !self.mqtt_host.trim().is_empty()
+    }
+
+    /// The stick's device: the configured path, or for "auto" the one
+    /// found (resolved, so the sandbox can allow it).
+    pub fn zigbee_path(&self) -> Option<PathBuf> {
+        match self.zigbee_device.trim() {
+            "" => None,
+            "auto" => prmp_zigbee::serial::find(),
+            p => Some(std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p))),
+        }
     }
 }
 
@@ -353,6 +385,8 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
         match v {
             // 1 → 2: the [tv] section is new; nothing renamed.
             1 => {}
+            // 3 → 4: [lights] zigbee_* are new; nothing renamed.
+            3 => {}
             // 2 → 3: [cec] idle_standby_minutes became [display] idle_off_minutes.
             2 => {
                 let moved =
@@ -384,6 +418,7 @@ fn migrate_text(text: &str, from: u32) -> String {
                 }
             }
             2 => out = move_idle_minutes(&out),
+            3 => out = add_zigbee_keys(&out),
             _ => unreachable!("no migration from version {v}"),
         }
     }
@@ -440,6 +475,41 @@ fn move_idle_minutes(text: &str) -> String {
                 lines.push(String::new());
             }
             lines.push(format!("[display]\n{entry}"));
+        }
+    }
+    let mut s = lines.join("\n");
+    s.push('\n');
+    s
+}
+
+const ZIGBEE_KEYS: &str = r#"# prmpd's own Zigbee coordinator (no Zigbee2MQTT or MQTT broker needed):
+# the USB stick with deCONZ firmware (ConBee II or III). "auto" finds it;
+# or a path such as "/dev/ttyUSB0"; "" = none. Use either this or mqtt_host.
+zigbee_device = ""
+# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).
+zigbee_channel = 15
+"#;
+
+/// 3 → 4 on the text: the zigbee_* keys at the top of [lights] (added if
+/// missing).
+fn add_zigbee_keys(text: &str) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    if lines.iter().any(|l| l.trim_start().starts_with("zigbee_device")) {
+        return text.to_string();
+    }
+    let block: Vec<String> = ZIGBEE_KEYS.lines().map(str::to_string).collect();
+    match lines.iter().position(|l| l.trim() == "[lights]") {
+        Some(i) => {
+            for (k, l) in block.into_iter().enumerate() {
+                lines.insert(i + 1 + k, l);
+            }
+        }
+        None => {
+            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push("[lights]".into());
+            lines.extend(block);
         }
     }
     let mut s = lines.join("\n");
@@ -552,8 +622,12 @@ impl Config {
             "video.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
         );
         anyhow::ensure!(
-            !self.lights.enabled()
-                || (self.lights.mqtt_port > 0 && !self.lights.base_topic.trim_matches('/').is_empty()),
+            !(self.lights.builtin() && self.lights.mqtt()),
+            "lights: set either zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT), not both"
+        );
+        anyhow::ensure!((11..=26).contains(&self.lights.zigbee_channel), "lights.zigbee_channel must be 11 to 26");
+        anyhow::ensure!(
+            !self.lights.mqtt() || (self.lights.mqtt_port > 0 && !self.lights.base_topic.trim_matches('/').is_empty()),
             "lights: mqtt_port and base_topic must be set"
         );
         anyhow::ensure!(
@@ -631,6 +705,24 @@ mod tests {
         assert_eq!(Config::parse(&new).unwrap().0.display.idle_off_minutes, 0);
         // Not set: the default.
         assert_eq!(Config::parse("version = 2\n").unwrap().0.display.idle_off_minutes, 10);
+    }
+
+    #[test]
+    fn migration_3_to_4_adds_zigbee() {
+        let old = "version = 3\n\n[lights]\nmqtt_host = \"127.0.0.1\"\n";
+        let new = migrate_text(old, 3);
+        assert!(new.contains("[lights]\n# prmpd's own Zigbee") && new.contains("zigbee_device = \"\"\n"), "{new}");
+        let (cfg, v) = Config::parse(&new).unwrap();
+        assert_eq!(
+            (v, cfg.lights.mqtt(), cfg.lights.builtin(), cfg.lights.zigbee_channel),
+            (CONFIG_VERSION, true, false, 15)
+        );
+        cfg.validate().unwrap();
+        let new = migrate_text("version = 3\n[state]\ndir = \"/x\"\n", 3);
+        assert!(new.ends_with("[lights]\n# prmpd's own Zigbee coordinator (no Zigbee2MQTT or MQTT broker needed):\n# the USB stick with deCONZ firmware (ConBee II or III). \"auto\" finds it;\n# or a path such as \"/dev/ttyUSB0\"; \"\" = none. Use either this or mqtt_host.\nzigbee_device = \"\"\n# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).\nzigbee_channel = 15\n"), "{new}");
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
+        let both: Config = toml::from_str("[lights]\nzigbee_device = \"auto\"\nmqtt_host = \"x\"").unwrap();
+        assert!(both.validate().is_err());
     }
 
     #[test]

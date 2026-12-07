@@ -9,6 +9,6 @@ The device page shows a bulb, plug or sensor: its model, maker, signal strength,
 ## Signal
 The signal value goes from 0 to 255. Below about 30 the connection becomes unreliable. Mains-powered devices (bulbs, plugs) pass on messages for others, so another bulb in between often helps.
 
-“Zigbee2MQTT does not know this model” means the device may only partly work.
+“This model is not fully known” means the device may only partly work.
 
 Renaming, assigning and removing need the **administrator** [role](pairing).

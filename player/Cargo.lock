@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-audio"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "alsa",
  "prmp-media",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-cec"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libc",
  "nix",
@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-display"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "drm",
  "thiserror",
@@ -1259,7 +1259,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-library"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "image",
  "prmp-media",
@@ -1272,9 +1272,10 @@ dependencies = [
 
 [[package]]
 name = "prmp-lights"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "image",
+ "prmp-zigbee",
  "rumqttc",
  "serde",
  "serde_json",
@@ -1285,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-media"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "aes",
  "cbc",
@@ -1300,14 +1301,28 @@ dependencies = [
 
 [[package]]
 name = "prmp-ogg"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
+name = "prmp-zigbee"
+version = "0.3.0"
+dependencies = [
+ "nix",
+ "rand",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "prmpctl"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1317,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "prmpd"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1335,6 +1350,7 @@ dependencies = [
  "prmp-library",
  "prmp-lights",
  "prmp-media",
+ "prmp-zigbee",
  "rcgen",
  "ring",
  "roxmltree",

@@ -97,15 +97,22 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         None
     };
 
-    // Lights.
-    let lights =
-        match lights::LightsCtl::new(&cfg.lights, db.clone(), lib.clone(), &cfg.state.dir, &cfg.state.cache_dir) {
-            Ok(l) => l,
-            Err(e) => {
-                tracing::warn!("lights unavailable: {e}");
-                None
-            }
-        };
+    // Lights: the Zigbee stick is looked for now, before the sandbox.
+    let zigbee = cfg.lights.zigbee_path();
+    let lights = match lights::LightsCtl::new(
+        &cfg.lights,
+        zigbee.clone(),
+        db.clone(),
+        lib.clone(),
+        &cfg.state.dir,
+        &cfg.state.cache_dir,
+    ) {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::warn!("lights unavailable: {e}");
+            None
+        }
+    };
 
     // CEC.
     let (bus_tx, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -225,6 +232,9 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     if cfg.security.sandbox {
         let mut rw = vec![cfg.state.dir.clone(), cfg.state.cache_dir.clone(), "/dev/snd".into(), "/dev/dri".into()];
         rw.push(cfg.cec.device.clone());
+        if let Some(z) = &zigbee {
+            rw.push(z.clone());
+        }
         if let Some(parent) = sock.parent() {
             rw.push(parent.to_path_buf());
         }
@@ -237,8 +247,8 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             ro.push(cfg.video.path.clone());
             ro.push("/lib".into());
         }
-        // The MQTT broker for the lights is the only outgoing connection.
-        let mut connect_tcp = if cfg.lights.enabled() { vec![cfg.lights.mqtt_port] } else { vec![] };
+        // The MQTT broker for Zigbee2MQTT is the only outgoing connection.
+        let mut connect_tcp = if cfg.lights.mqtt() { vec![cfg.lights.mqtt_port] } else { vec![] };
         // Live TV over http(s)/rtsp (multicast needs no TCP).
         if cfg.tv.enabled {
             connect_tcp.extend(&cfg.tv.tcp_ports);

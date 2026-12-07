@@ -10,4 +10,4 @@ A remote in a [room](lights-rooms) is **bound** to the room's lights: it switche
 - **On/Off** and **dim up/down** act directly on the room.
 - The **arrow buttons** step through the room's scenes (forwards and backwards). This goes through the player, so it needs the player running.
 
-Remotes from other makers work the same way if they support binding; Zigbee2MQTT lists what each model can do.
+Remotes from other makers work the same way if they support binding and send the standard on/off and dimming commands.

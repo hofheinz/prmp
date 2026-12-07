@@ -1,6 +1,9 @@
-//! Zigbee2MQTT over a local MQTT broker: devices and groups, their last
+//! The Zigbee network as the lights see it: devices and groups, their last
 //! reported state (to restore it), `set` commands, and the bridge requests
-//! that manage the network (joining, renaming, groups, binding).
+//! that manage the network (joining, renaming, groups, binding), in
+//! Zigbee2MQTT's terms. [`Z2m`] reaches the network either through
+//! Zigbee2MQTT over a local MQTT broker ([`Mqtt`]) or through prmp's own
+//! coordinator ([`prmp_zigbee::Network`], see `native`).
 //!
 //! Zigbee2MQTT publishes `<base>/bridge/devices` and `<base>/bridge/groups`
 //! (retained), events on `<base>/bridge/event` and each device's state on
@@ -135,15 +138,16 @@ pub enum ZEvent {
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
 pub enum RequestError {
-    #[error("the MQTT broker is not reachable")]
+    #[error("the Zigbee network is not reachable")]
     NotConnected,
     #[error("Zigbee2MQTT did not answer")]
     Timeout,
-    #[error("Zigbee2MQTT: {0}")]
+    #[error("{0}")]
     Failed(String),
 }
 
-pub struct Z2m {
+/// Zigbee2MQTT over MQTT.
+pub struct Mqtt {
     client: AsyncClient,
     base: String,
     shared: Arc<Mutex<Shared>>,
@@ -297,9 +301,9 @@ pub fn restore_payload(state: &Value) -> Option<Value> {
     Some(p)
 }
 
-impl Z2m {
+impl Mqtt {
     /// Connect (and keep reconnecting) to the broker.
-    pub fn start(cfg: &MqttConfig) -> Arc<Z2m> {
+    pub fn start(cfg: &MqttConfig) -> Arc<Mqtt> {
         let mut o = MqttOptions::new(&cfg.client_id, &cfg.host, cfg.port);
         o.set_keep_alive(Duration::from_secs(20));
         o.set_max_packet_size(4 << 20, 64 << 10);
@@ -309,7 +313,7 @@ impl Z2m {
         let (client, mut eventloop) = AsyncClient::new(o, 256);
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (events, _) = broadcast::channel(64);
-        let z = Arc::new(Z2m {
+        let z = Arc::new(Mqtt {
             client: client.clone(),
             base: cfg.base_topic.trim_end_matches('/').to_string(),
             shared: shared.clone(),
@@ -432,7 +436,7 @@ impl Z2m {
         if v["status"] == "ok" {
             Ok(v["data"].clone())
         } else {
-            Err(RequestError::Failed(v["error"].as_str().unwrap_or("request failed").to_string()))
+            Err(RequestError::Failed(format!("Zigbee2MQTT: {}", v["error"].as_str().unwrap_or("request failed"))))
         }
     }
 
@@ -445,6 +449,119 @@ impl Z2m {
             (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds as u64));
         let _ = self.events.send(ZEvent::PermitJoin { seconds });
         Ok(())
+    }
+}
+
+/// The network, through Zigbee2MQTT or prmp's own coordinator.
+pub struct Z2m {
+    inner: Inner,
+}
+
+enum Inner {
+    Mqtt(Arc<Mqtt>),
+    Native(crate::native::Native),
+}
+
+impl Z2m {
+    /// Through Zigbee2MQTT: connect (and keep reconnecting) to the broker.
+    pub fn start(cfg: &MqttConfig) -> Arc<Z2m> {
+        Arc::new(Z2m { inner: Inner::Mqtt(Mqtt::start(cfg)) })
+    }
+
+    /// Through prmp's own coordinator.
+    pub fn native(net: Arc<prmp_zigbee::Network>) -> Arc<Z2m> {
+        Arc::new(Z2m { inner: Inner::Native(crate::native::Native::new(net)) })
+    }
+
+    /// The built-in coordinator, if that is the way.
+    pub fn network(&self) -> Option<&Arc<prmp_zigbee::Network>> {
+        match &self.inner {
+            Inner::Native(n) => Some(&n.net),
+            Inner::Mqtt(_) => None,
+        }
+    }
+
+    pub fn connected(&self) -> bool {
+        match &self.inner {
+            Inner::Mqtt(m) => m.connected(),
+            Inner::Native(n) => n.net.connected(),
+        }
+    }
+
+    /// Network events (joins, remote buttons, changes).
+    pub fn subscribe(&self) -> broadcast::Receiver<ZEvent> {
+        match &self.inner {
+            Inner::Mqtt(m) => m.subscribe(),
+            Inner::Native(n) => n.events.subscribe(),
+        }
+    }
+
+    pub fn devices(&self) -> Vec<Device> {
+        match &self.inner {
+            Inner::Mqtt(m) => m.devices(),
+            Inner::Native(n) => n.devices(),
+        }
+    }
+
+    pub fn device(&self, ieee_or_name: &str) -> Option<Device> {
+        self.devices().into_iter().find(|d| d.ieee == ieee_or_name || d.name == ieee_or_name)
+    }
+
+    pub fn groups(&self) -> Vec<Group> {
+        match &self.inner {
+            Inner::Mqtt(m) => m.groups(),
+            Inner::Native(n) => n.groups(),
+        }
+    }
+
+    pub fn group(&self, id: u32) -> Option<Group> {
+        self.groups().into_iter().find(|g| g.id == id)
+    }
+
+    pub fn state(&self, name: &str) -> Option<Value> {
+        match &self.inner {
+            Inner::Mqtt(m) => m.state(name),
+            Inner::Native(n) => n.state(name),
+        }
+    }
+
+    /// Seconds left in which new devices may join.
+    pub fn permit_join_left(&self) -> u32 {
+        match &self.inner {
+            Inner::Mqtt(m) => m.permit_join_left(),
+            Inner::Native(n) => n.net.permit_join_left(),
+        }
+    }
+
+    /// Ask lights to report their state (for restoring it later).
+    pub fn request_state(&self, names: &[String]) {
+        match &self.inner {
+            Inner::Mqtt(m) => m.request_state(names),
+            Inner::Native(n) => n.request_state(names),
+        }
+    }
+
+    pub fn set(&self, target: &str, payload: &impl Serialize) -> bool {
+        match &self.inner {
+            Inner::Mqtt(m) => m.set(target, payload),
+            Inner::Native(n) => serde_json::to_value(payload).is_ok_and(|p| n.net.set(target, &p)),
+        }
+    }
+
+    /// A bridge request (`device/rename`, `group/add`, …); its answer's `data`.
+    pub async fn request(&self, what: &str, payload: Value, timeout: Duration) -> Result<Value, RequestError> {
+        match &self.inner {
+            Inner::Mqtt(m) => m.request(what, payload, timeout).await,
+            Inner::Native(n) => n.request(what, &payload).await,
+        }
+    }
+
+    /// Let new devices join for `seconds` (0 stops).
+    pub async fn permit_join(&self, seconds: u32) -> Result<(), RequestError> {
+        match &self.inner {
+            Inner::Mqtt(m) => m.permit_join(seconds).await,
+            Inner::Native(n) => n.net.permit_join(seconds).await.map_err(crate::native::error),
+        }
     }
 }
 

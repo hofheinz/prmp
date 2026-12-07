@@ -1,6 +1,6 @@
 # Lights
 
-prmp controls Zigbee bulbs, remotes and plugs through a Zigbee stick on the player (Zigbee2MQTT). Nothing is sent to the internet, and no gateway or manufacturer app is needed.
+prmp controls Zigbee bulbs, remotes and plugs through a Zigbee USB stick on the player (ConBee II or III; alternatively an existing Zigbee2MQTT). Nothing is sent to the internet, and no gateway or manufacturer app is needed.
 
 ## The Lights tab
 - Each **room** is a card: tap the switch to turn the whole room on or off, the slider to dim it, and the card to open it with its lights and [scenes](lights-rooms).
@@ -16,4 +16,4 @@ prmp controls Zigbee bulbs, remotes and plugs through a Zigbee stick on the play
 
 Everything you set up (rooms, groups, scenes, remotes) is stored on the player, so all paired devices see it. Adding, renaming and removing devices and editing rooms needs the **administrator** [role](pairing); switching lights and recalling scenes works on every paired device.
 
-If the message “Not connected to the MQTT broker” appears, Mosquitto or Zigbee2MQTT is not running on the player; see the installation guide.
+If the message “The Zigbee network is not reachable” appears, the stick is not plugged in or was moved to another port (restart the player then), or, with Zigbee2MQTT, Mosquitto is not running; see the installation guide.

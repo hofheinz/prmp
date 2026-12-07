@@ -3,12 +3,14 @@
 //! The audio engine hands over every block it writes to the sound card,
 //! with the time it will be heard. [`Lights`] analyses it (loudness, bands,
 //! onsets, beat grid), turns it into light commands with the chosen effect
-//! and sends each through Zigbee2MQTT ahead of time by the configured lead,
+//! and sends each to the Zigbee network (prmp's own coordinator or
+//! Zigbee2MQTT) ahead of time by the configured lead,
 //! so that the light changes when the sound is heard. When playback stops
 //! or a video starts, the lights go back to how they were.
 
 pub mod analysis;
 pub mod effects;
+pub mod native;
 pub mod palette;
 pub mod setup;
 pub mod z2m;
@@ -51,9 +53,8 @@ pub struct Lights {
 }
 
 impl Lights {
-    /// Start (within a Tokio runtime).
-    pub fn start(cfg: &MqttConfig, settings: Settings, enabled: bool) -> Arc<Lights> {
-        let z2m = Z2m::start(cfg);
+    /// Start (within a Tokio runtime) on a network.
+    pub fn start(z2m: Arc<Z2m>, settings: Settings, enabled: bool) -> Arc<Lights> {
         let (tx, rx) = mpsc::unbounded_channel();
         let status = Arc::new(Mutex::new(json!({"active": false})));
         tokio::spawn(run(rx, z2m.clone(), settings, enabled, status.clone()));

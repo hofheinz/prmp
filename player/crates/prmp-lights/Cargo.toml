@@ -1,6 +1,6 @@
 [package]
 name = "prmp-lights"
-description = "Lights that follow the music: audio analysis, colours from covers, effects, Zigbee2MQTT"
+description = "Lights that follow the music: audio analysis, colours from covers, effects, Zigbee"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+prmp-zigbee.workspace = true
 tracing.workspace = true
 serde.workspace = true
 serde_json.workspace = true

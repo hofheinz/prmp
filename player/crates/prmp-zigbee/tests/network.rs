@@ -1,0 +1,155 @@
+//! The coordinator against the simulated stick: forming the network,
+//! joining and interviewing devices, lights, groups, remotes, removal.
+
+use prmp_zigbee::proto::param;
+use prmp_zigbee::sim::{STICK_IEEE, Sim, SimDevice};
+use prmp_zigbee::zcl::BindDst;
+use prmp_zigbee::{Config, Event, Network, NodeKind};
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast;
+
+const LIGHT: u64 = 0x000b57fffe0a0001;
+const REMOTE: u64 = 0x000b57fffe0b0002;
+
+async fn until(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..250 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+async fn event(rx: &mut broadcast::Receiver<Event>, what: &str, f: impl Fn(&Event) -> bool) -> Event {
+    let r = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match rx.recv().await {
+                Ok(e) if f(&e) => return e,
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+    })
+    .await;
+    r.unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+}
+
+fn connect(net: &Arc<Network>) -> (Sim, tokio::task::JoinHandle<Result<(), prmp_zigbee::NetError>>) {
+    let (sim, host) = Sim::start();
+    let r = host.try_clone().unwrap();
+    let n = net.clone();
+    (sim, tokio::spawn(async move { n.session(r, host).await }))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whole_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg =
+        Config { device: "/dev/null".into(), channel: 20, store: dir.path().join("zigbee.json"), log_frames: false };
+    let net = Network::new(cfg.clone());
+    let mut ev = net.subscribe();
+    let (sim, session) = connect(&net);
+    until("the network", || net.connected()).await;
+    // Formed with new parameters, kept in the store (not readable by others).
+    assert_eq!(sim.network_state(), 2);
+    assert_eq!(sim.param(param::CHANNEL_MASK), Some((1u32 << 20).to_le_bytes().to_vec()));
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&cfg.store).unwrap()).unwrap();
+    let pan = stored["network"]["pan_id"].as_u64().unwrap() as u16;
+    assert_eq!(sim.param(param::NWK_PANID), Some(pan.to_le_bytes().to_vec()));
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&cfg.store).unwrap().permissions().mode() & 0o777, 0o600);
+
+    // A light joins and is interviewed; its state is read.
+    sim.join(SimDevice::light(LIGHT, 0x1111));
+    event(&mut ev, "join", |e| matches!(e, Event::Joined { ieee, .. } if *ieee == LIGHT)).await;
+    event(&mut ev, "interview", |e| matches!(e, Event::Interview { ieee, status: "successful", .. } if *ieee == LIGHT))
+        .await;
+    let n = net.node(LIGHT).unwrap();
+    assert_eq!(
+        (n.kind(), n.manufacturer.as_deref(), n.ct_range),
+        (NodeKind::Light, Some("IKEA of Sweden"), Some((250, 454)))
+    );
+    assert!(n.color() && n.brightness() && n.mains && n.name == "0x000b57fffe0a0001");
+    until("the light's state", || net.state(LIGHT).is_some_and(|s| s["brightness"] == 100 && s["state"] == "OFF"))
+        .await;
+
+    // Switched, dimmed and coloured by name.
+    net.rename(LIGHT, "Lamp").unwrap();
+    assert!(
+        net.set("Lamp", &json!({"state": "ON", "brightness": 200, "color": {"hex": "#ff0000"}, "transition": 0.5}))
+    );
+    until("the light on, red", || sim.device(LIGHT).is_some_and(|d| d.on && d.level == 200 && d.xy.0 > 40000)).await;
+    assert_eq!(net.state(LIGHT).unwrap()["color_mode"], "xy");
+    assert!(!net.set("nothing", &json!({"state": "ON"})));
+
+    // Groups.
+    let g = net.add_group("Living").unwrap();
+    assert!(net.add_group("Lamp").is_err(), "names are unique");
+    net.group_member(g, LIGHT, true).await.unwrap();
+    net.group_member(g, LIGHT, true).await.unwrap(); // already a member: fine
+    assert_eq!(sim.device(LIGHT).unwrap().groups, [g]);
+    assert_eq!(net.groups()[0].members, [LIGHT]);
+    assert!(net.set("Living", &json!({"state": "OFF"})));
+    until("the group off", || sim.device(LIGHT).is_some_and(|d| !d.on)).await;
+    assert!(net.set("Living", &json!({"color_temp": 370})));
+    until("warm white", || sim.device(LIGHT).is_some_and(|d| d.ct == 370 && d.color_mode == 2)).await;
+
+    // A remote joins; its buttons reach us, and it is bound to the group.
+    sim.join(SimDevice::remote(REMOTE, 0x2222));
+    event(
+        &mut ev,
+        "remote interview",
+        |e| matches!(e, Event::Interview { ieee, status: "successful", .. } if *ieee == REMOTE),
+    )
+    .await;
+    let r = net.node(REMOTE).unwrap();
+    assert_eq!(r.kind(), NodeKind::Remote);
+    assert!(!r.mains && r.actions().contains(&"arrow_left_click".to_string()));
+    until("binding to us", || {
+        sim.device(REMOTE).is_some_and(|d| d.binds.contains(&(6, BindDst::Device(STICK_IEEE, 1))))
+    })
+    .await;
+    net.bind(REMOTE, g, true).await.unwrap();
+    let binds = sim.device(REMOTE).unwrap().binds;
+    for cl in [6, 8, 5] {
+        assert!(binds.contains(&(cl, BindDst::Group(g))), "{binds:?}");
+    }
+    sim.send_zcl(REMOTE, 0x0005, vec![0x05, 0x7c, 0x11, 9, 0x07, 1, 1, 13, 0]);
+    let a = event(&mut ev, "an action", |e| matches!(e, Event::Action { .. })).await;
+    assert_eq!(a, Event::Action { ieee: REMOTE, name: "0x000b57fffe0b0002".into(), action: "arrow_left_click".into() });
+    net.bind(REMOTE, g, false).await.unwrap();
+    net.bind(REMOTE, g, false).await.unwrap(); // no such binding any more: fine
+    assert!(!sim.device(REMOTE).unwrap().binds.contains(&(6, BindDst::Group(g))));
+
+    // Joining is permitted for a while.
+    net.permit_join(60).await.unwrap();
+    assert_eq!(sim.param(param::PERMIT_JOIN), Some(vec![60]));
+    assert!(net.permit_join_left() > 50);
+
+    // A device that does not answer is removed only by force.
+    sim.set_unreachable(0x2222, true);
+    assert!(net.remove(REMOTE, false).await.is_err());
+    net.remove(REMOTE, true).await.unwrap();
+    assert!(net.node(REMOTE).is_none());
+    net.remove(LIGHT, false).await.unwrap();
+    assert!(sim.device(LIGHT).unwrap().left);
+    assert!(net.groups()[0].members.is_empty());
+    event(&mut ev, "left", |e| matches!(e, Event::Left { ieee, .. } if *ieee == LIGHT)).await;
+
+    // Unplugged: the session ends.
+    sim.unplug();
+    tokio::time::timeout(Duration::from_secs(5), session).await.unwrap().unwrap().unwrap();
+    assert!(!net.connected());
+
+    // Started again: the same network, groups kept.
+    let net2 = Network::new(cfg.clone());
+    assert_eq!(net2.groups()[0].name, "Living");
+    let (sim2, _s) = connect(&net2);
+    until("the network again", || net2.connected()).await;
+    assert_eq!(sim2.param(param::NWK_PANID), Some(pan.to_le_bytes().to_vec()));
+    net2.remove_group(g).await.unwrap();
+    assert!(net2.groups().is_empty());
+}

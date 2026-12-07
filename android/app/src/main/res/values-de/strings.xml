@@ -478,8 +478,8 @@
     <string name="video_title_n">Titel %1$d</string>
     <string name="lights_title">Licht</string>
     <string name="lights_summary">Zigbee-Lampen, die der Musik folgen (experimentell)</string>
-    <string name="lights_intro">Mit Zigbee2MQTT gekoppelte Lampen nehmen die Farben des Albumcovers an und folgen auf Wunsch der Lautstärke oder dem Takt. Endet die Musik oder beginnt ein Video, kehren sie in ihren vorherigen Zustand zurück.</string>
-    <string name="lights_no_broker">Keine Verbindung zum MQTT-Broker: Läuft Mosquitto auf dem Player?</string>
+    <string name="lights_intro">Mit dem Player gekoppelte Zigbee-Lampen nehmen die Farben des Albumcovers an und folgen auf Wunsch der Lautstärke oder dem Takt. Endet die Musik oder beginnt ein Video, kehren sie in ihren vorherigen Zustand zurück.</string>
+    <string name="lights_no_broker">Das Zigbee-Netz ist nicht erreichbar: Ist der Zigbee-USB-Stick (bzw., falls eingerichtet, der MQTT-Broker) angeschlossen?</string>
     <string name="lights_suspended">Pausiert, während ein Video läuft.</string>
     <string name="lights_active">Folgt der Musik.</string>
     <string name="lights_active_bpm">Folgt der Musik, %1$d BPM.</string>
@@ -550,7 +550,7 @@
     <string name="light_groups">Gruppen</string>
     <string name="light_groups_text">Gruppen schalten mehrere Lampen mit einem Befehl, sodass sie sich gemeinsam ändern. Räume sind ebenfalls Gruppen; andere Gruppen können Räume übergreifen, etwa „Alle Lampen“ oder „Leselampen“.</string>
     <string name="light_in_room">In %1$s</string>
-    <string name="light_interviewing">Zigbee2MQTT erkennt dieses Gerät noch.</string>
+    <string name="light_interviewing">Der Player erkennt dieses Gerät noch.</string>
     <string name="light_kind_light">Lampe</string>
     <string name="light_kind_remote">Fernbedienung</string>
     <string name="light_kind_switch">Schalter</string>
@@ -587,7 +587,7 @@
     <string name="light_scene_update">Durch aktuellen Zustand ersetzen</string>
     <string name="light_scenes">Szenen</string>
     <string name="light_scenes_none">Stellen Sie die Lampen nach Wunsch ein und speichern Sie sie als Szene, um sie mit einem Tippen wieder abzurufen.</string>
-    <string name="light_unsupported">Zigbee2MQTT kennt dieses Modell nicht; es funktioniert womöglich nur teilweise.</string>
+    <string name="light_unsupported">Dieses Modell ist nicht vollständig bekannt; es funktioniert womöglich nur teilweise.</string>
     <string name="lights_music_add_hint">Lampen fügen Sie im Licht-Tab hinzu, dort legen Sie auch Räume an.</string>
     <string name="lights_music_choose">Lampen wählen</string>
     <string name="lights_music_room_lights">Lampen: %1$s</string>

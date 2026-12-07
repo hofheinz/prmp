@@ -16,6 +16,6 @@ Neue Geräte dürfen dem Zigbee-Netz nur beitreten, während der Player sucht. D
 - Bringen Sie das Gerät näher an den Player; das erste Koppeln gelingt am besten innerhalb eines Meters (Fernbedienungen: etwa 10 cm).
 - Der Beitritt kann bis zu einer Minute dauern. Geschieht nichts, setzen Sie das Gerät erneut zurück und tippen Sie auf **Erneut suchen**.
 - „Der Beitritt ist fehlgeschlagen“ bedeutet, dass das Gerät begonnen, aber nicht abgeschlossen hat: Setzen Sie es zurück und versuchen Sie es nahe am Player erneut.
-- Ein Gerät, das Zigbee2MQTT nicht kennt, funktioniert eventuell nur teilweise.
+- prmp kennt Lampen, Steckdosen und Fernbedienungen, die dem Zigbee-Standard folgen (Licht, Ein/Aus, Helligkeit, Farbe); andere Geräte funktionieren eventuell nur teilweise.
 
 Die Suche erfordert die [Rolle](pairing) **Administrator**.

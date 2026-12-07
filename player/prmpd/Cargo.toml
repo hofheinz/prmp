@@ -13,6 +13,7 @@ prmp-audio.workspace = true
 prmp-cec.workspace = true
 prmp-display.workspace = true
 prmp-lights.workspace = true
+prmp-zigbee.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

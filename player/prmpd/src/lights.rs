@@ -2,7 +2,7 @@
 //!
 //! - Following the music (experimental): settings kept in the state
 //!   database, cover colours per track.
-//! - Managing the Zigbee network through Zigbee2MQTT: joining, naming and
+//! - Managing the Zigbee network (prmp's own coordinator or Zigbee2MQTT): joining, naming and
 //!   removing devices, rooms and groups, remotes, manual control, and
 //!   scenes saved per room in `lights.json` in the state folder.
 
@@ -10,7 +10,7 @@ use crate::config::LightsConfig;
 use crate::state::StateDb;
 use prmp_library::{Covers, Library};
 use prmp_lights::z2m::{REQUEST_TIMEOUT, restore_payload, valid_name};
-use prmp_lights::{Device, Group, Kind, Lights, MqttConfig, RequestError, Rgb, Settings, Setup, ZEvent, palette};
+use prmp_lights::{Device, Group, Kind, Lights, MqttConfig, RequestError, Rgb, Settings, Setup, Z2m, ZEvent, palette};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -72,8 +72,10 @@ pub struct LightsCtl {
 
 impl LightsCtl {
     /// `None` when no MQTT broker is configured.
+    /// `zigbee`: the stick's device, found before the sandbox closed.
     pub fn new(
         cfg: &LightsConfig,
+        zigbee: Option<std::path::PathBuf>,
         db: Arc<StateDb>,
         lib: Arc<Library>,
         state_dir: &std::path::Path,
@@ -82,30 +84,29 @@ impl LightsCtl {
         if !cfg.enabled() {
             return Ok(None);
         }
-        let password = match &cfg.password_file {
-            Some(f) => Some(
-                std::fs::read_to_string(f)
-                    .map_err(|e| anyhow::anyhow!("lights.password_file {}: {e}", f.display()))?
-                    .trim()
-                    .to_string(),
-            ),
-            None => None,
-        };
-        let mqtt = MqttConfig {
-            host: cfg.mqtt_host.clone(),
-            port: cfg.mqtt_port,
-            base_topic: cfg.base_topic.clone(),
-            username: (!cfg.username.is_empty()).then(|| cfg.username.clone()),
-            password,
-            client_id: "prmpd".into(),
-        };
         let stored: Stored = db.get(KEY).unwrap_or_default();
         let setup_path = state_dir.join("lights.json");
         let setup = Setup::load(&setup_path).map_err(|e| anyhow::anyhow!("{}: {e}", setup_path.display()))?;
+        let z2m = if cfg.builtin() {
+            let Some(device) = zigbee else {
+                anyhow::bail!("no Zigbee stick found (zigbee_device = \"{}\")", cfg.zigbee_device);
+            };
+            tracing::info!("lights: own Zigbee coordinator on {}", device.display());
+            Z2m::native(prmp_zigbee::Network::start(prmp_zigbee::Config {
+                device,
+                channel: cfg.zigbee_channel,
+                store: state_dir.join("zigbee.json"),
+                log_frames: cfg.zigbee_log_frames,
+            }))
+        } else {
+            Z2m::start(&Self::mqtt_config(cfg)?)
+        };
+        if cfg.mqtt() {
+            tracing::info!("lights: Zigbee2MQTT at {}:{} ({})", cfg.mqtt_host, cfg.mqtt_port, cfg.base_topic);
+        }
         // Without a room, the stored lights apply as they are; a room's
-        // lights are known once Zigbee2MQTT has sent its groups.
-        let lights = Lights::start(&mqtt, stored.settings.clone(), stored.enabled && stored.room.is_none());
-        tracing::info!("lights: Zigbee2MQTT at {}:{} ({})", cfg.mqtt_host, cfg.mqtt_port, cfg.base_topic);
+        // lights are known once the network has told its groups.
+        let lights = Lights::start(z2m, stored.settings.clone(), stored.enabled && stored.room.is_none());
         Ok(Some(Arc::new(LightsCtl {
             lights,
             db,
@@ -120,6 +121,26 @@ impl LightsCtl {
             applied: Mutex::new(None),
             events: OnceLock::new(),
         })))
+    }
+
+    fn mqtt_config(cfg: &LightsConfig) -> anyhow::Result<MqttConfig> {
+        let password = match &cfg.password_file {
+            Some(f) => Some(
+                std::fs::read_to_string(f)
+                    .map_err(|e| anyhow::anyhow!("lights.password_file {}: {e}", f.display()))?
+                    .trim()
+                    .to_string(),
+            ),
+            None => None,
+        };
+        Ok(MqttConfig {
+            host: cfg.mqtt_host.clone(),
+            port: cfg.mqtt_port,
+            base_topic: cfg.base_topic.clone(),
+            username: (!cfg.username.is_empty()).then(|| cfg.username.clone()),
+            password,
+            client_id: "prmpd".into(),
+        })
     }
 
     /// Send events to the player's clients, and act on the network's:
@@ -314,7 +335,7 @@ impl LightsCtl {
         })
     }
 
-    // ---- management (Zigbee2MQTT bridge requests) ----
+    // ---- management (bridge requests in Zigbee2MQTT's terms) ----
 
     fn device(&self, ieee: &str) -> Res<Device> {
         self.lights.z2m().device(ieee).filter(|d| d.ieee == ieee).ok_or(LightsError::NotFound("device"))
@@ -449,7 +470,7 @@ impl LightsCtl {
             return bad("the name is taken");
         }
         let data = self.req("group/add", json!({"friendly_name": name})).await?;
-        let id = data["id"].as_u64().ok_or_else(|| LightsError::Bad("Zigbee2MQTT gave no group ID".into()))? as u32;
+        let id = data["id"].as_u64().ok_or_else(|| LightsError::Bad("the network gave no group ID".into()))? as u32;
         let mut setup = self.setup.lock().unwrap().clone();
         setup.meta_mut(id).room = room;
         self.save_setup(&setup)?;
