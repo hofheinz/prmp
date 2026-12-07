@@ -212,7 +212,7 @@ pub fn router(app: AppState) -> Router {
         .merge(playlist_routes())
         .route("/devices", get(devices))
         .route("/devices/me", get(device_me))
-        .route("/devices/{id}", delete(device_delete))
+        .route("/devices/{id}", put(device_put).delete(device_delete))
         .layer(middleware::from_fn_with_state(app.clone(), require_auth));
     let api = Router::new().route("/pair", post(pair)).merge(authed);
     Router::new()
@@ -239,7 +239,10 @@ async fn pair(State(app): State<AppState>, ConnectInfo(addr): ConnectInfo<Socket
     // Slow down guessing a little more.
     tokio::time::sleep(Duration::from_millis(300)).await;
     match app.auth.pair(&r.code, &r.device_name) {
-        Ok((dev, token)) => Ok(Json(json!({"token": token, "device": dev, "api_version": API_VERSION}))),
+        Ok((dev, token)) => {
+            app.player.emit(json!({"type": "devices"}));
+            Ok(Json(json!({"token": token, "device": dev, "api_version": API_VERSION})))
+        }
         Err(e) => {
             app.auth.record_failure(ip);
             let (code, msg) = match e {
@@ -262,6 +265,36 @@ async fn device_me(Extension(dev): Extension<Device>) -> ApiResult {
     Ok(Json(json!(dev)))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceReq {
+    role: Role,
+}
+
+/// Change a device's role (admin devices only). The last admin device
+/// cannot give up the role here; `prmpctl role` can.
+async fn device_put(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(id): Path<i64>,
+    b: Bytes,
+) -> ApiResult {
+    let r: DeviceReq = body_req(&b)?;
+    if dev.role != Role::Admin {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may change roles"));
+    }
+    let internal = |e: anyhow::Error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string());
+    let devices = app.auth.devices().map_err(internal)?;
+    let Some(target) = devices.iter().find(|d| d.id == id) else { return Err(ApiError::not_found()) };
+    let admins = devices.iter().filter(|d| d.role == Role::Admin).count();
+    if r.role == Role::Control && target.role == Role::Admin && admins <= 1 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "last_admin", "at least one device must stay admin"));
+    }
+    app.auth.set_role(id, r.role).map_err(internal)?;
+    app.player.emit(json!({"type": "devices"}));
+    ok()
+}
+
 async fn device_delete(
     State(app): State<AppState>,
     Extension(dev): Extension<Device>,
@@ -271,7 +304,10 @@ async fn device_delete(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may remove other devices"));
     }
     match app.auth.revoke(id) {
-        Ok(true) => ok(),
+        Ok(true) => {
+            app.player.emit(json!({"type": "devices"}));
+            ok()
+        }
         Ok(false) => Err(ApiError::not_found()),
         Err(e) => Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())),
     }

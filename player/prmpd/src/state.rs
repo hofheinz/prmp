@@ -73,7 +73,7 @@ pub enum Role {
 }
 
 impl Role {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Role::Admin => "admin",
             Role::Control => "control",
@@ -166,6 +166,11 @@ impl StateDb {
 
     pub fn device_count(&self) -> anyhow::Result<i64> {
         Ok(self.conn().query_row("SELECT count(*) FROM devices", [], |r| r.get(0))?)
+    }
+
+    /// Returns false if there was no such device.
+    pub fn set_device_role(&self, id: i64, role: Role) -> anyhow::Result<bool> {
+        Ok(self.conn().execute("UPDATE devices SET role = ?2 WHERE id = ?1", params![id, role.as_str()])? > 0)
     }
 
     /// Returns false if there was no such device.

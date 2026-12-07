@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     init {
         refresh()
         viewModelScope.launch { repo.libraryChanged.collect { refresh() } }
+        viewModelScope.launch { repo.devicesChanged.collect { refresh() } }
     }
 
     fun refresh() {
@@ -80,6 +82,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setRole(d: Device, role: String) = repo.command { setRole(d.id, role) }
+
     fun rescan() = repo.command { rescan() }
 }
 
@@ -95,6 +99,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     val devices by vm.devices.collectAsStateWithLifecycle()
     var confirmUnpair by rememberSaveable { mutableStateOf(false) }
     var revoke by rememberSaveable { mutableStateOf<Long?>(null) }
+    var roleFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val ctx = LocalContext.current
     val s = server ?: return
     LaunchedEffect(Unit) { vm.refresh() }
@@ -161,6 +166,12 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
 
             if (s.role == "admin" && devices.isNotEmpty()) {
                 Section(stringResource(R.string.settings_devices))
+                Text(
+                    stringResource(R.string.devices_role_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
                 val fmt = DateFormat.getDateInstance(DateFormat.MEDIUM)
                 for (d in devices) {
                     ListItem(
@@ -179,6 +190,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                                 IconButton(onClick = { revoke = d.id }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
                             }
                         },
+                        modifier = Modifier.clickable { roleFor = d.id },
                     )
                 }
             }
@@ -218,6 +230,36 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 }) { Text(stringResource(R.string.action_unpair)) }
             },
             dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    roleFor?.let { id ->
+        val d = devices.firstOrNull { it.id == id }
+        if (d == null) {
+            roleFor = null
+            return@let
+        }
+        AlertDialog(
+            onDismissRequest = { roleFor = null },
+            title = { Text(stringResource(R.string.device_role_title, d.name)) },
+            text = {
+                Column {
+                    for ((role, label, text) in listOf(
+                        Triple("admin", R.string.role_admin, R.string.role_admin_text),
+                        Triple("control", R.string.role_control, R.string.role_control_text),
+                    )) {
+                        ListItem(
+                            leadingContent = { RadioButton(selected = d.role == role, onClick = null) },
+                            headlineContent = { Text(stringResource(label)) },
+                            supportingContent = { Text(stringResource(text)) },
+                            modifier = Modifier.clickable {
+                                roleFor = null
+                                if (role != d.role) vm.setRole(d, role)
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { roleFor = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
     revoke?.let { id ->

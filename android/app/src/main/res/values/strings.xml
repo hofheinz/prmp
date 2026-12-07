@@ -311,6 +311,10 @@
     <string name="settings_source">Source code</string>
     <string name="unpair_title">Unpair this device?</string>
     <string name="unpair_text">The player forgets this device. To use it again, pair it again with prmpctl pair.</string>
+    <string name="devices_role_hint">Tap a device to change its role.</string>
+    <string name="device_role_title">Role of “%1$s”</string>
+    <string name="role_admin_text">Can also manage the paired devices and set up the lights.</string>
+    <string name="role_control_text">Playback, queue, library and videos.</string>
     <string name="revoke_title">Remove device?</string>
     <string name="revoke_text">“%1$s” will no longer be able to control the player.</string>
 

@@ -454,7 +454,10 @@ data class VideoNow(
     @SerialName("episodes_left") val episodesLeft: Int = 0,
     /** Episode number of the title being played (discs of a series). */
     val episode: Int? = null,
-)
+) {
+    /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
+    val running: Boolean get() = state == "playing" || state == "buffering"
+}
 
 /** Lights: music settings, Zigbee devices and groups (`GET /lights`). */
 @Serializable

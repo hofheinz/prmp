@@ -359,6 +359,8 @@ class ApiClient(val server: ServerConfig) {
     // ---- devices ----
     suspend fun devices(): List<Device> = get<DeviceList>("devices").devices
     suspend fun revoke(id: Long) { call("DELETE", url("devices/$id")) }
+    suspend fun me(): Device = get("devices/me")
+    suspend fun setRole(id: Long, role: String) { call("PUT", url("devices/$id"), buildJsonObject { put("role", role) }) }
 
     companion object {
         /**

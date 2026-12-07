@@ -6,9 +6,9 @@ use crate::api::AppState;
 use crate::auth::CODE_LEN;
 use crate::netfilter::NetFilter;
 use crate::tls::Identity;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use std::net::IpAddr;
@@ -34,7 +34,7 @@ pub fn router(s: AdminState) -> Router {
         .route("/admin/status", get(status))
         .route("/admin/pair", post(pair))
         .route("/admin/devices", get(devices))
-        .route("/admin/devices/{id}", delete(revoke))
+        .route("/admin/devices/{id}", axum::routing::put(set_role).delete(revoke))
         .route("/admin/rescan", post(rescan))
         .nest("/admin/api", crate::api::playlist_routes().with_state(s.app.clone()))
         .with_state(s)
@@ -57,8 +57,14 @@ async fn status(State(s): State<AdminState>) -> R {
     Ok(Json(st))
 }
 
-async fn pair(State(s): State<AdminState>) -> R {
-    let (code, role) = s.app.auth.start_pairing(s.pairing_minutes).map_err(internal)?;
+#[derive(serde::Deserialize)]
+struct RoleQuery {
+    role: Option<crate::state::Role>,
+}
+
+/// `?role=admin|control` chooses the new device's role.
+async fn pair(State(s): State<AdminState>, Query(q): Query<RoleQuery>) -> R {
+    let (code, role) = s.app.auth.start_pairing(s.pairing_minutes, q.role).map_err(internal)?;
     debug_assert_eq!(code.len(), CODE_LEN);
     let addrs = s.filter.local_addresses();
     let host = addrs.first().map(host_for_uri).unwrap_or_else(|| "prmp.local".into());
@@ -81,7 +87,23 @@ async fn devices(State(s): State<AdminState>) -> R {
 
 async fn revoke(State(s): State<AdminState>, Path(id): Path<i64>) -> R {
     match s.app.auth.revoke(id).map_err(internal)? {
-        true => Ok(Json(json!({"ok": true}))),
+        true => {
+            s.app.player.emit(json!({"type": "devices"}));
+            Ok(Json(json!({"ok": true})))
+        }
+        false => Err((StatusCode::NOT_FOUND, "no such device".into())),
+    }
+}
+
+/// `?role=admin|control`. Unlike the API, this may also take the admin
+/// role from the last admin device: the socket is the way back in.
+async fn set_role(State(s): State<AdminState>, Path(id): Path<i64>, Query(q): Query<RoleQuery>) -> R {
+    let role = q.role.ok_or((StatusCode::BAD_REQUEST, "role=admin or role=control".to_string()))?;
+    match s.app.auth.set_role(id, role).map_err(internal)? {
+        true => {
+            s.app.player.emit(json!({"type": "devices"}));
+            Ok(Json(json!({"ok": true})))
+        }
         false => Err((StatusCode::NOT_FOUND, "no such device".into())),
     }
 }

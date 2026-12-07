@@ -97,8 +97,8 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
                 .setPlaylist(listOf(item))
                 .setCurrentMediaItemIndex(0)
                 .setContentPositionMs(PositionSupplier.getExtrapolating(snap.videoPositionNow(), if (playing) 1f else 0f))
-                .setPlayWhenReady(playing || video.state == "loading", PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
-                .setPlaybackState(if (video.state == "loading") STATE_BUFFERING else STATE_READY)
+                .setPlayWhenReady(video.running || video.state == "loading", PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                .setPlaybackState(if (video.state == "loading" || video.state == "buffering") STATE_BUFFERING else STATE_READY)
                 .build()
         }
         val current = s?.current

@@ -24,10 +24,20 @@ struct Args {
 enum Cmd {
     /// Show player, library and network status.
     Status,
-    /// Pair a new app: shows a QR code and a code to type in.
-    Pair,
+    /// Pair a new app: shows a QR code and a code to type in. The first
+    /// device becomes admin, later ones control, unless --role says otherwise.
+    Pair {
+        #[arg(long, value_enum)]
+        role: Option<RoleArg>,
+    },
     /// List paired devices.
     Devices,
+    /// Change a paired device's role (see `devices` for the ids).
+    Role {
+        id: i64,
+        #[arg(value_enum)]
+        role: RoleArg,
+    },
     /// Revoke a paired device (it must pair again).
     Revoke { id: i64 },
     /// Rescan the music library.
@@ -44,6 +54,22 @@ enum Cmd {
     },
     /// Export a playlist as M3U8 (to standard output without a file).
     Export { id: i64, file: Option<PathBuf> },
+}
+
+/// Admin devices may also manage the other paired devices.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum RoleArg {
+    Admin,
+    Control,
+}
+
+impl RoleArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            RoleArg::Admin => "admin",
+            RoleArg::Control => "control",
+        }
+    }
 }
 
 /// Minimal HTTP/1.1 request over the Unix socket.
@@ -154,6 +180,10 @@ fn main() -> anyhow::Result<()> {
                 );
             }
         }
+        Cmd::Role { id, role } => {
+            request(&args.socket, "PUT", &format!("/admin/devices/{id}?role={}", role.as_str()))?;
+            println!("Device {id} is now {}.", role.as_str());
+        }
         Cmd::Revoke { id } => {
             request(&args.socket, "DELETE", &format!("/admin/devices/{id}"))?;
             println!("Device {id} revoked.");
@@ -198,10 +228,11 @@ fn main() -> anyhow::Result<()> {
                 None => print!("{text}"),
             }
         }
-        Cmd::Pair => {
+        Cmd::Pair { role } => {
             let before =
                 request(&args.socket, "GET", "/admin/devices")?["devices"].as_array().map(|a| a.len()).unwrap_or(0);
-            let p = request(&args.socket, "POST", "/admin/pair")?;
+            let query = role.map(|r| format!("?role={}", r.as_str())).unwrap_or_default();
+            let p = request(&args.socket, "POST", &format!("/admin/pair{query}"))?;
             let uri = p["uri"].as_str().context("no uri")?;
             println!("Scan this code with the prmp app:\n");
             print_qr(uri)?;

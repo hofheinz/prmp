@@ -10,4 +10,6 @@ und scannen Sie den angezeigten QR-Code mit dem neuen Gerät (oder geben Sie Adr
 - **Administrator**: alles, auch Geräte entfernen, die Bibliothek ändern und das [Licht](lights) einrichten (Geräte hinzufügen, Räume, Gruppen).
 - **Steuerung**: Musik und Videos abspielen, Warteschlange und Playlists ändern, Lampen schalten und Szenen abrufen.
 
-Rollen und Geräte sind in den [Einstellungen](settings) aufgeführt. Ein verlorenes Gerät kann dort ein Administrator entfernen oder auf dem Player mit prmpctl.
+Das zuerst gekoppelte Gerät wird Administrator, alle weiteren erhalten die Rolle Steuerung. Um die Rolle beim Koppeln festzulegen, führen Sie **prmpctl pair --role admin** (oder **--role control**) aus.
+
+Rollen und Geräte sind in den [Einstellungen](settings) aufgeführt. Als Administrator können Sie dort auf ein Gerät tippen, um seine Rolle zu ändern; der letzte Administrator kann seine Rolle so nicht abgeben. Auf dem Player ändert **prmpctl role** *ID* **admin** (oder **control**) die Rolle jedes Geräts; **prmpctl devices** zeigt die IDs. Ein verlorenes Gerät kann ein Administrator in den Einstellungen entfernen oder Sie auf dem Player mit **prmpctl revoke** *ID*.

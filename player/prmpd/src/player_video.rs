@@ -271,28 +271,35 @@ impl Player {
     }
 
     pub(super) async fn video_seek(&self, a: &Active, position_ms: u64) -> Result<(), PlayerError> {
+        let mut changes = a.mpv.changes();
+        changes.mark_unchanged();
         a.mpv
             .command(json!(["seek", position_ms as f64 / 1000.0, "absolute"]))
             .await
-            .map(|_| ())
-            .map_err(|e| PlayerError::Video(e.to_string()))
+            .map_err(|e| PlayerError::Video(e.to_string()))?;
+        // mpv answers before it moves: wait (briefly) for the jump, so the
+        // status returned shows the new position.
+        let near = |st: &crate::video::mpv::State| st.position_ms.is_some_and(|p| p.abs_diff(position_ms) < 1_500);
+        let _ = tokio::time::timeout(Duration::from_secs(1), async {
+            while !near(&a.mpv.state()) && changes.changed().await.is_ok() {}
+        })
+        .await;
+        Ok(())
     }
 
     /// Next/previous chapter; without chapters, ±10 s.
     pub(super) async fn video_step(&self, a: &Active, forward: bool) -> Result<(), PlayerError> {
         let st = a.mpv.state();
-        let r = if st.chapters.len() > 1 {
-            a.mpv.command(json!(["add", "chapter", if forward { 1 } else { -1 }])).await
-        } else {
-            a.mpv
-                .command(json!([
-                    "seek",
-                    if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0,
-                    "relative"
-                ]))
-                .await
-        };
-        r.map(|_| ()).map_err(|e| PlayerError::Video(e.to_string()))
+        if st.chapters.len() > 1 && a.mpv.command(json!(["add", "chapter", if forward { 1 } else { -1 }])).await.is_ok()
+        {
+            return Ok(());
+        }
+        // No chapters, or mpv cannot step through them here.
+        a.mpv
+            .command(json!(["seek", if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0, "relative"]))
+            .await
+            .map(|_| ())
+            .map_err(|e| PlayerError::Video(e.to_string()))
     }
 
     /// Relative seek by remote keys (left/right).
@@ -326,7 +333,15 @@ impl Player {
             a.mpv.set("sid", track(v)?).await.map_err(err)?;
         }
         if let Some(c) = chapter {
-            a.mpv.set("chapter", json!(c)).await.map_err(err)?;
+            if let Err(e) = a.mpv.set("chapter", json!(c)).await {
+                // Some sources (DVDs with some mpv versions) refuse to set
+                // the chapter; its start is known, so seek there.
+                let start = usize::try_from(c).ok().and_then(|i| a.mpv.state().chapters.get(i).map(|ch| ch.start_ms));
+                match start {
+                    Some(ms) => self.video_seek(&a, ms).await?,
+                    None => return Err(err(e)),
+                }
+            }
         }
         if let Some(t) = title {
             a.mpv.set("disc-title", json!(t.to_string())).await.map_err(err)?;
@@ -350,7 +365,7 @@ impl Player {
             "year": v.year,
             "kind": v.kind,
             "has_poster": v.has_poster,
-            "state": if !st.started { "loading" } else if st.paused { "paused" } else { "playing" },
+            "state": if !st.started { "loading" } else if st.paused { "paused" } else if st.idle { "buffering" } else { "playing" },
             "position_ms": st.position_now(),
             "duration_ms": st.duration_ms,
             "tracks": st.tracks,

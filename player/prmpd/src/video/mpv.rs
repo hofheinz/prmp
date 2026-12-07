@@ -113,6 +113,9 @@ pub struct State {
     pub position_ms: Option<u64>,
     pub duration_ms: Option<u64>,
     pub paused: bool,
+    /// Playback stands still although not paused: seeking, waiting for
+    /// data, or not started yet (mpv's `core-idle`).
+    pub idle: bool,
     pub tracks: Vec<TrackInfo>,
     pub chapters: Vec<Chapter>,
     pub chapter: Option<i64>,
@@ -132,7 +135,7 @@ impl State {
     /// The position now, extrapolated from the last report while playing.
     pub fn position_now(&self) -> Option<u64> {
         let p = self.position_ms?;
-        Some(match (self.paused, self.position_at) {
+        Some(match (self.paused || self.idle, self.position_at) {
             (false, Some(at)) => p + at.elapsed().as_millis() as u64,
             _ => p,
         })
@@ -166,8 +169,17 @@ pub struct Mpv {
 }
 
 /// Properties we follow, with their observer ids.
-const OBSERVED: &[&str] =
-    &["time-pos", "duration", "pause", "track-list", "chapter-list", "chapter", "disc-title", "disc-title-list"];
+const OBSERVED: &[&str] = &[
+    "time-pos",
+    "duration",
+    "pause",
+    "track-list",
+    "chapter-list",
+    "chapter",
+    "disc-title",
+    "disc-title-list",
+    "core-idle",
+];
 
 fn ms(v: &Value) -> Option<u64> {
     v.as_f64().filter(|s| *s >= 0.0).map(|s| (s * 1000.0) as u64)
@@ -189,6 +201,22 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
         }
         "duration" => st.duration_ms = ms(data),
         "pause" => st.paused = data.as_bool().unwrap_or(false),
+        "core-idle" => {
+            let idle = data.as_bool().unwrap_or(false);
+            if idle == st.idle {
+                return false;
+            }
+            // Keep the position where playback stood still or resumed.
+            if let (Some(p), Some(at)) = (st.position_ms, st.position_at) {
+                if !idle {
+                    st.position_at = Some(Instant::now());
+                } else if !st.paused {
+                    st.position_ms = Some(p + at.elapsed().as_millis() as u64);
+                    st.position_at = Some(Instant::now());
+                }
+            }
+            st.idle = idle;
+        }
         "track-list" => {
             st.tracks = data
                 .as_array()
@@ -469,6 +497,17 @@ mod tests {
         assert_eq!(st.disc_titles[1], DiscTitle { id: 1, length_ms: Some(7_000_000) });
         apply(&mut st, "pause", &json!(true));
         assert_eq!(st.position_now(), Some(13_000));
+        // Not paused but standing still (seeking, waiting for data): the
+        // position does not run on.
+        apply(&mut st, "pause", &json!(false));
+        assert!(apply(&mut st, "core-idle", &json!(true)));
+        let held = st.position_now().unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(st.position_now(), Some(held));
+        assert!(!apply(&mut st, "core-idle", &json!(true)));
+        assert!(apply(&mut st, "core-idle", &json!(false)));
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(st.position_now().unwrap() >= held + 25);
         assert!((mpv_volume(1.0) - 100.0).abs() < 1e-9 && (mpv_volume(0.125) - 50.0).abs() < 1e-9);
     }
 

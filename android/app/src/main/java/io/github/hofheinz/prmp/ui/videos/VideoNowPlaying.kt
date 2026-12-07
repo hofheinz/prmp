@@ -119,7 +119,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
             IconButton(onClick = { repo.command { seek((position - 10_000).coerceAtLeast(0)) } }) { Icon(Icons.Filled.Replay10, stringResource(R.string.video_back_10)) }
             FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(72.dp)) {
                 when (v.state) {
-                    "loading" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
+                    "loading", "buffering" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
                     "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(40.dp))
                     else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(40.dp))
                 }

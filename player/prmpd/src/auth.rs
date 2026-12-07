@@ -83,10 +83,14 @@ impl Auth {
         Auth { db, pending: Mutex::new(None), failures: Mutex::new(HashMap::new()), cache: Mutex::new(HashMap::new()) }
     }
 
-    /// Start a pairing window; replaces any earlier one. The first device
-    /// ever paired becomes admin.
-    pub fn start_pairing(&self, minutes: u64) -> anyhow::Result<(String, Role)> {
-        let role = if self.db.device_count()? == 0 { Role::Admin } else { Role::Control };
+    /// Start a pairing window; replaces any earlier one. Without a `role`,
+    /// the first device ever paired becomes admin, later ones control.
+    pub fn start_pairing(&self, minutes: u64, role: Option<Role>) -> anyhow::Result<(String, Role)> {
+        let role = match role {
+            Some(r) => r,
+            None if self.db.device_count()? == 0 => Role::Admin,
+            None => Role::Control,
+        };
         let code = new_code();
         *self.pending.lock().unwrap() = Some(Pending {
             code: code.clone(),
@@ -195,6 +199,17 @@ impl Auth {
         Ok(removed)
     }
 
+    /// Change a device's role; takes effect immediately. Returns false if
+    /// there is no such device.
+    pub fn set_role(&self, id: i64, role: Role) -> anyhow::Result<bool> {
+        let changed = self.db.set_device_role(id, role)?;
+        self.cache.lock().unwrap().retain(|_, (d, _)| d.id != id);
+        if changed {
+            tracing::info!("device {id} is now {}", role.as_str());
+        }
+        Ok(changed)
+    }
+
     pub fn devices(&self) -> anyhow::Result<Vec<Device>> {
         self.db.devices()
     }
@@ -223,7 +238,7 @@ mod tests {
     fn pairing_flow() {
         let (_d, a) = auth();
         assert_eq!(a.pair("X", "p").unwrap_err(), PairError::NoPairing);
-        let (code, role) = a.start_pairing(5).unwrap();
+        let (code, role) = a.start_pairing(5, None).unwrap();
         assert_eq!(role, Role::Admin);
         assert_eq!(a.pair("WRONGCODE0", "p").unwrap_err(), PairError::WrongCode);
         let lower = code.to_lowercase();
@@ -232,8 +247,16 @@ mod tests {
         assert_eq!(a.verify(&token).unwrap().id, dev.id);
         assert!(a.verify("nope").is_none());
         assert_eq!(a.pair(&code, "again").unwrap_err(), PairError::NoPairing, "code is single-use");
-        let (_, role2) = a.start_pairing(5).unwrap();
+        let (_, role2) = a.start_pairing(5, None).unwrap();
         assert_eq!(role2, Role::Control);
+        // A role given explicitly; a role changed later bypasses the cache.
+        let (code, role3) = a.start_pairing(5, Some(Role::Admin)).unwrap();
+        assert_eq!(role3, Role::Admin);
+        let (dev2, token2) = a.pair(&code, "Tablet").unwrap();
+        assert_eq!(dev2.role, Role::Admin);
+        assert!(a.set_role(dev2.id, Role::Control).unwrap());
+        assert_eq!(a.verify(&token2).unwrap().role, Role::Control);
+        assert!(!a.set_role(999, Role::Admin).unwrap());
         assert!(a.revoke(dev.id).unwrap());
         assert!(a.verify(&token).is_none(), "revocation bypasses the cache");
     }
@@ -241,7 +264,7 @@ mod tests {
     #[test]
     fn pairing_locks_after_attempts() {
         let (_d, a) = auth();
-        let (code, _) = a.start_pairing(5).unwrap();
+        let (code, _) = a.start_pairing(5, None).unwrap();
         for _ in 0..4 {
             assert_eq!(a.pair("0000000000", "x").unwrap_err(), PairError::WrongCode);
         }

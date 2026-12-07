@@ -217,6 +217,14 @@ class LiveServerTest {
         assertTrue(none.tracks.isEmpty() && none.albums.isEmpty() && none.artists.isEmpty())
 
         assertTrue(api.devices().any { it.id == res.device.id })
+        assertEquals(res.device.role, api.me().role)
+        // Roles: a control device may not change them; the last admin may not give its role up.
+        val roleChange = runCatching { api.setRole(res.device.id, if (res.device.role == "admin") "control" else "admin") }
+        if (res.device.role == "control") {
+            assertEquals(403, (roleChange.exceptionOrNull() as ApiException).status)
+        } else if (api.devices().count { it.role == "admin" } == 1) {
+            assertEquals("last_admin", (roleChange.exceptionOrNull() as ApiException).code)
+        }
         ws.close(1000, null)
         api.revoke(res.device.id)
         val after = runCatching { api.status() }.exceptionOrNull() as? ApiException

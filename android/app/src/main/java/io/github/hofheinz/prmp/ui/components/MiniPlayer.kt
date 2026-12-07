@@ -52,7 +52,7 @@ private fun VideoBar(v: VideoNow, position: Long, onOpen: () -> Unit, onToggle: 
                     )
                 }
                 IconButton(onClick = onToggle) {
-                    if (v.state == "playing") {
+                    if (v.running) {
                         Icon(Icons.Filled.Pause, stringResource(R.string.action_pause))
                     } else {
                         Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))

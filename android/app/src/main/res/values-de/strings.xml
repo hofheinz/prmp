@@ -309,6 +309,10 @@
     <string name="settings_source">Quellcode</string>
     <string name="unpair_title">Dieses Gerät entkoppeln?</string>
     <string name="unpair_text">Der Player vergisst dieses Gerät. Um es wieder zu verwenden, erneut mit prmpctl pair koppeln.</string>
+    <string name="devices_role_hint">Tippen Sie auf ein Gerät, um seine Rolle zu ändern.</string>
+    <string name="device_role_title">Rolle von „%1$s“</string>
+    <string name="role_admin_text">Kann zusätzlich die gekoppelten Geräte verwalten und die Lichter einrichten.</string>
+    <string name="role_control_text">Wiedergabe, Warteschlange, Bibliothek und Videos.</string>
     <string name="revoke_title">Gerät entfernen?</string>
     <string name="revoke_text">„%1$s“ kann den Player dann nicht mehr steuern.</string>
 

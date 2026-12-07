@@ -47,6 +47,9 @@ class ServerStore(context: Context) {
         putInt("port", port)
     }
 
+    /** Update only the role (an admin or `prmpctl role` changed it). */
+    fun updateRole(role: String) = prefs.edit(commit = true) { putString("role", role) }
+
     fun clear() = prefs.edit(commit = true) { clear() }
 
     private fun key(): SecretKey {

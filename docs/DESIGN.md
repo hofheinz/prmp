@@ -406,7 +406,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state[?title=]` | Details and poster looked up by the app; forget resume/watched (of the disc or one title) |
 | `GET /api/v1/videos/{id}/titles`, `PUT …/episodes` | Titles of a disc with roles, episode numbers and state; set the first episode number (§8.3) |
 | `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video |
-| `POST /api/v1/pair`, `GET/DELETE /api/v1/devices[...]` | Pairing, device admin |
+| `POST /api/v1/pair`, `GET/PUT/DELETE /api/v1/devices[...]` | Pairing, device admin (`PUT {role}` changes a role) |
 
 - An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
   client models are generated from it, so the app and the player can't drift
@@ -471,9 +471,13 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
     the secret), then confirm the fingerprint shown as words on both sides.
 - Requests carry `Authorization: Bearer <token>`; tokens are stored in the
   Android Keystore (encrypted DataStore).
-- `prmpctl devices list|revoke`, and `DELETE /devices/{id}` from any paired
-  device with the `admin` role. The first device is admin; later ones are
-  `control` by default.
+- `prmpctl devices|role|revoke`, and `PUT|DELETE /devices/{id}` from any
+  paired device with the `admin` role. The first device is admin; later ones
+  are `control` unless `prmpctl pair --role` says otherwise. Through the API
+  the last admin device cannot give up its role (`409 last_admin`);
+  `prmpctl role` can, since the socket is the way back in. A role change
+  takes effect at once (the token cache is dropped) and is announced as a
+  `devices` event, on which apps re-read `GET /devices/me`.
 - An optional shared password can be set as an extra factor for pairing (as in
   your original request), hashed with Argon2id.
 - Rate limiting: pairing has 5 attempts per 5 minutes, after which it locks
@@ -819,8 +823,13 @@ program, so prmp's licence is unaffected).
   soundbar (`video.audio_passthrough`). The music engine closes the ALSA
   device when paused, so the two never hold it at the same time. prmpd
   controls mpv over its JSON IPC socket and follows position, pause,
-  audio/subtitle tracks, chapters and disc titles. When mpv exits, prmpd
-  takes the display back.
+  audio/subtitle tracks, chapters and disc titles, and whether playback
+  actually moves (`core-idle`): while mpv seeks or waits for data the
+  video state is `buffering` and the position is not extrapolated. A seek
+  answers once mpv has jumped (at most 1 s later), so the returned status
+  shows the new position. Where mpv refuses to set a chapter (DVDs with
+  some versions), prmpd seeks to the chapter's start instead. When mpv
+  exits, prmpd takes the display back.
 - *Transport*: while a video plays, the existing commands go to mpv:
   play/pause/toggle, seek, stop; next/previous move by chapter (previous
   first returns to the chapter start), the TV remote's arrow keys seek by

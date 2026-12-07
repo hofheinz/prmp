@@ -57,7 +57,10 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
 
 3. Pair a client: `doas prmpctl pair` shows a QR code and a code. Clients
    connect on port 7443 (TLS, self-signed certificate pinned by the QR code).
-   `prmpctl devices` and `prmpctl revoke <id>` manage paired devices;
+   The first device becomes administrator, later ones control; choose with
+   `prmpctl pair --role admin|control`. `prmpctl devices`,
+   `prmpctl role <id> admin|control` and `prmpctl revoke <id>` manage
+   paired devices;
    `prmpctl status` and `prmpctl rescan` do what they say.
 4. Playlists: `prmpctl import list.m3u8 [--name NAME]` imports an M3U/M3U8
    file (paths relative to the library, absolute paths under it, or ending

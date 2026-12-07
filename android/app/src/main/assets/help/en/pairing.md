@@ -10,4 +10,6 @@ and scan the QR code it shows with the new device (or enter address, port and co
 - **Administrator**: everything, including removing devices, changing the library and setting up [lights](lights) (adding devices, rooms, groups).
 - **Control**: play music and videos, change the queue and playlists, switch lights and recall scenes.
 
-Roles and devices are listed in [Settings](settings). A device that is lost can be removed there by an administrator, or on the player with prmpctl.
+The first device paired becomes administrator, later ones control. To choose the role when pairing, run **prmpctl pair --role admin** (or **--role control**).
+
+Roles and devices are listed in [Settings](settings). An administrator can tap a device there to change its role; the last administrator cannot give up its role this way. On the player, **prmpctl role** *id* **admin** (or **control**) changes any device's role; **prmpctl devices** lists the ids. A device that is lost can be removed in Settings by an administrator, or on the player with **prmpctl revoke** *id*.

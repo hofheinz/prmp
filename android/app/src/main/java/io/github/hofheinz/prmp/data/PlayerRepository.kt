@@ -76,6 +76,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     var api: ApiClient? = _server.value?.let(::ApiClient)
         private set
 
+    private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** A device was paired, removed or given another role. */
+    val devicesChanged: SharedFlow<Unit> = _devicesChanged.asSharedFlow()
     private val _status = MutableStateFlow<StatusSnapshot?>(null)
     val status: StateFlow<StatusSnapshot?> = _status.asStateFlow()
 
@@ -203,6 +207,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                             _connection.value = Connection.CONNECTED
                             backoff = 1_000L
                             refreshQueue()
+                            refreshRole()
                         }
                         is WsEvent.Text -> handle(ev.text)
                         is WsEvent.Failure -> code = ev.code
@@ -216,6 +221,17 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000L)
             }
+        }
+    }
+
+    /** The role may have changed since pairing (by an admin device or `prmpctl role`). */
+    suspend fun refreshRole() {
+        val a = api ?: return
+        val me = runCatching { a.me() }.getOrNull() ?: return
+        val cur = _server.value ?: return
+        if (me.id == cur.deviceId && me.role != cur.role) {
+            store.updateRole(me.role)
+            _server.value = cur.copy(role = me.role)
         }
     }
 
@@ -278,6 +294,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "videos" -> _videosChanged.tryEmit(Unit)
             "lights" -> _lightsChanged.tryEmit(Unit)
             "zigbee" -> _zigbee.tryEmit(obj)
+            "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 _events.tryEmit(UiEvent.Message(msg))
@@ -295,8 +312,12 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
-    private fun applyStatus(s: PlayerStatus) {
+    private fun applyStatus(status: PlayerStatus) {
         val first = _status.value == null
+        // Only the first status of a connection (and GET /status) names the
+        // server and its capabilities; later events leave them out.
+        val prev = _status.value?.status
+        val s = if (status.server == null && prev?.server != null) status.copy(server = prev.server) else status
         val snap = StatusSnapshot(s)
         _status.value = snap
         _statusUpdates.tryEmit(snap)
@@ -431,7 +452,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     fun togglePlay() {
         val s = _status.value?.status
-        val playing = s?.video?.let { it.state == "playing" } ?: (s?.state == PlayState.PLAYING)
+        val playing = s?.video?.running ?: (s?.state == PlayState.PLAYING)
         if (playing) command { pause() } else startCommand { force -> play(force = force) }
     }
 
