@@ -42,13 +42,21 @@ PY
 # virtual camera and closes again without a crash.
 adb logcat -c
 adb shell am start -W -n $pkg/.MainActivity
-# Wait for the pairing screen (a slow first start can take a while).
-for _ in 1 2 3 4 5 6 7 8 9 10; do
+# Wait for the pairing screen (a slow first start can take a while; a
+# "not responding" dialog on a slow emulator is dismissed with Wait).
+for _ in $(seq 30); do
 	sleep 2
-	adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 &&
-		grep -q 'Scan QR code' "$out/ui.xml" && break
+	adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 || continue
+	grep -q 'Scan QR code' "$out/ui.xml" && break
+	grep -q 'text="Wait"' "$out/ui.xml" && tap "Wait" || true
 done
-tap "Scan QR code"
+if ! tap "Scan QR code"; then
+	echo "Texts on screen:"
+	grep -o 'text="[^"]\+"' "$out/ui.xml" || true
+	adb logcat -d > "$out/logcat-start.txt"
+	grep -A 20 "FATAL EXCEPTION" "$out/logcat-start.txt" || true
+	exit 1
+fi
 sleep 10
 adb exec-out screencap -p > "$out/scanner.png"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-scanner.xml" >/dev/null
