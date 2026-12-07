@@ -35,11 +35,11 @@ upgrade.
 ## Option B: download the package
 
 Every successful build of `main` publishes the aarch64 package on the
-[“Latest build” release](https://github.com/hofheinz/prmp/releases/tag/latest).
+[latest release](https://github.com/hofheinz/prmp/releases/latest) (one per version, tagged `vX.Y.Z`).
 It is signed with a throwaway key, so install it with `--allow-untrusted`:
 
 ```sh
-wget https://github.com/hofheinz/prmp/releases/download/latest/prmp-alpine-aarch64.apk
+wget https://github.com/hofheinz/prmp/releases/latest/download/prmp-alpine-aarch64.apk
 doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
 ```
 

@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-audio"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "alsa",
  "prmp-media",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-cec"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "libc",
  "nix",
@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-display"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "drm",
  "thiserror",
@@ -1259,7 +1259,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-library"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "image",
  "prmp-media",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-lights"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "image",
  "prmp-zigbee",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-media"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "aes",
  "cbc",
@@ -1301,14 +1301,14 @@ dependencies = [
 
 [[package]]
 name = "prmp-ogg"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "prmp-zigbee"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "nix",
  "rand",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "prmpctl"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "prmpd"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "axum",

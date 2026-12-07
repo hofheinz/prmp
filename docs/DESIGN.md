@@ -1172,6 +1172,10 @@ turns it on; it works without a video library.
 - Player and app share one version, `version` in `player/Cargo.toml`
   (Gradle reads it); CI appends its build number to the app's version name
   and uses it as the version code. Each revision raises it a small step.
+  A successful build of `main` publishes the release "prmp X.Y.Z" with
+  the tag `vX.Y.Z` (a rebuild of the same version replaces both) and
+  marks it as the latest, so `/releases/latest/download/<file>` always
+  gets the newest app and Alpine package.
 - The configuration file has a format `version` (none: 1). prmpd migrates
   older files step by step in memory when it reads them (and warns), and
   `prmpd --migrate-config` rewrites the file in the current format,

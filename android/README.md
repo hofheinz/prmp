@@ -9,9 +9,9 @@ to the TV/soundbar via HDMI-CEC). Android 10 or newer.
 ## Installing
 
 Every successful build of `main` publishes the app on the
-[“Latest build” release](https://github.com/hofheinz/prmp/releases/tag/latest):
+[latest release](https://github.com/hofheinz/prmp/releases/latest) (one per version, tagged `vX.Y.Z`):
 
-    https://github.com/hofheinz/prmp/releases/download/latest/prmp-android.apk
+    https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk
 
 Open that link on the tablet or phone, allow installing from the browser when
 Android asks, and install. Updates install the same way, over the old version,

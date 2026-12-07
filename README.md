@@ -5,8 +5,8 @@ A minimalist, secure network music player in Rust for the Raspberry Pi 5 that dr
 Status: player (`prmpd`, `prmpctl`) and Android app implemented, with playlists and favourites (M3), a 5.1 upmix and TV-standby handling (M4), and an optional in-app MusicBrainz browser, tablet layouts and a German translation (M5), lyrics (M6), a smart shuffle prototype that learns from a listening history kept on the phone or tablet (M7), a configurable upmix with presets, fine-tuning and a speaker test (M8), FLAC, Vorbis, MP3, AAC and Audible AAX files, CUE sheets, audiobook chapters and a software volume (M9), videos (Blu-ray/DVD images and video files) played by mpv, with details looked up by IMDb ID, and discs of TV series with their episodes (M10), Zigbee lights through a ConBee stick driven by prmpd itself (or an existing Zigbee2MQTT): following the music (experimental, M11), plus adding bulbs and remotes, rooms, groups and scenes from the app, and live TV from the provider's channel list (IPTV, M12), switched from the app or the TV remote; the app has context help on every screen. Design: [docs/DESIGN.md](docs/DESIGN.md).
 
 - **Player** on Alpine Linux: build with `make apk` or download, see [deploy/INSTALL.md](deploy/INSTALL.md).
-- **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/download/latest/prmp-android.apk), see [android/README.md](android/README.md).
+- **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk), see [android/README.md](android/README.md).
 
-Both are built by CI on every push to `main` and published on the [“Latest build” release](https://github.com/hofheinz/prmp/releases/tag/latest).
+Both are built by CI on every push to `main` and published as a release named after the version (tag `vX.Y.Z`); the [latest release](https://github.com/hofheinz/prmp/releases/latest) is the newest.
 
 Licence: MIT (see [LICENSE](LICENSE)).

@@ -195,6 +195,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -203,17 +207,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
+          # One release per version (tag vX.Y.Z), marked as the latest, so
+          # .../releases/latest/download/<file> always gets the newest build.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' player/Cargo.toml | head -n1)
+          [ -n "$version" ] || { echo "no version in player/Cargo.toml"; exit 1; }
+          tag="v$version"
           mkdir out
           cp artifacts/prmp-android/prmp-android.apk out/prmp-android.apk
           cp artifacts/prmp-alpine-aarch64/*.apk out/prmp-alpine-aarch64.apk
           signing="signed with the project's release key"
           [ "$SIGNED" = true ] || signing="signed with a throwaway key (no release key configured): uninstall the previous version before installing"
           cat > notes.md <<EOF
-          Automatic build of \`main\` at ${GITHUB_SHA:0:12} (run ${GITHUB_RUN_NUMBER}).
+          prmp $version, built from \`main\` at ${GITHUB_SHA:0:12} (run ${GITHUB_RUN_NUMBER}; the app shows it as $version-${GITHUB_RUN_NUMBER}).
 
           - **prmp-android.apk** — the Android app (Android 10 or newer), $signing.
           - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
+
+          Changes: see the commit history up to this tag.
           EOF
-          gh release delete latest -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create latest -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Latest build" --notes-file notes.md out/*
+          # A rebuild of the same version replaces its release and tag.
+          gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "prmp $version" --notes-file notes.md out/*
+          # The rolling "latest" pre-release of earlier builds is gone.
+          gh release delete latest -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
