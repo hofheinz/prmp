@@ -1,16 +1,21 @@
-//! Zigbee2MQTT over a local MQTT broker: the list of lights and groups,
-//! their last reported state (to restore it), and `set` commands.
+//! Zigbee2MQTT over a local MQTT broker: devices and groups, their last
+//! reported state (to restore it), `set` commands, and the bridge requests
+//! that manage the network (joining, renaming, groups, binding).
 //!
 //! Zigbee2MQTT publishes `<base>/bridge/devices` and `<base>/bridge/groups`
-//! (retained) and each device's state on `<base>/<name>`; it takes commands
-//! on `<base>/<name>/set`.
+//! (retained), events on `<base>/bridge/event` and each device's state on
+//! `<base>/<name>`; it takes commands on `<base>/<name>/set` and requests
+//! on `<base>/bridge/request/<what>`, answered on `bridge/response/<what>`
+//! with the request's `transaction`.
 
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, oneshot};
 
 #[derive(Debug, Clone)]
 pub struct MqttConfig {
@@ -35,20 +40,51 @@ impl Default for MqttConfig {
     }
 }
 
+/// What a device is, for the app.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Light,
+    /// Sends `action`s (buttons, dimmers).
+    Remote,
+    /// Switchable without brightness (plugs, relays).
+    Switch,
+    Sensor,
+    Other,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Device {
     pub name: String,
     pub ieee: String,
+    pub kind: Kind,
     pub vendor: Option<String>,
     pub model: Option<String>,
     pub description: Option<String>,
     /// It takes colours (xy or hue/saturation).
     pub color: bool,
     pub brightness: bool,
+    /// Colour temperature range in mired, if adjustable.
+    pub color_temp: Option<(u32, u32)>,
+    /// Battery powered (sleeps: commands such as binding need a button press).
+    pub battery: bool,
+    /// The actions a remote sends.
+    pub actions: Vec<String>,
+    /// Zigbee2MQTT knows the model.
+    pub supported: bool,
+    /// The interview after joining is complete.
+    pub interviewed: bool,
+}
+
+impl Device {
+    pub fn is_light(&self) -> bool {
+        self.kind == Kind::Light
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Group {
+    pub id: u32,
     pub name: String,
     /// Member device names.
     pub members: Vec<String>,
@@ -61,35 +97,118 @@ struct Shared {
     groups: Vec<Group>,
     groups_raw: Value,
     states: HashMap<String, Value>,
+    pending: HashMap<String, oneshot::Sender<Value>>,
+    permit_until: Option<Instant>,
+}
+
+/// Something that happened on the Zigbee network.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum ZEvent {
+    /// The device list or the groups changed.
+    Changed,
+    Joined {
+        name: String,
+        ieee: String,
+    },
+    /// `status`: started, successful or failed.
+    Interview {
+        name: String,
+        ieee: String,
+        status: String,
+        supported: Option<bool>,
+    },
+    Left {
+        name: String,
+        ieee: String,
+    },
+    /// A button on a remote.
+    Action {
+        name: String,
+        ieee: String,
+        action: String,
+    },
+    PermitJoin {
+        seconds: u32,
+    },
+}
+
+#[derive(Debug, Clone, thiserror::Error, PartialEq)]
+pub enum RequestError {
+    #[error("the MQTT broker is not reachable")]
+    NotConnected,
+    #[error("Zigbee2MQTT did not answer")]
+    Timeout,
+    #[error("Zigbee2MQTT: {0}")]
+    Failed(String),
 }
 
 pub struct Z2m {
     client: AsyncClient,
     base: String,
     shared: Arc<Mutex<Shared>>,
+    events: broadcast::Sender<ZEvent>,
+    next_tx: AtomicU64,
 }
 
-/// Lights among the devices of `bridge/devices`.
+fn s_of(v: &Value, k: &str) -> Option<String> {
+    v[k].as_str().map(str::to_string)
+}
+
+/// All devices of `bridge/devices` except the coordinator.
 pub fn parse_devices(v: &Value) -> Vec<Device> {
     let Some(list) = v.as_array() else { return vec![] };
     let mut out = Vec::new();
     for d in list {
-        let Some(def) = d.get("definition").filter(|x| x.is_object()) else { continue };
+        if d["type"] == "Coordinator" {
+            continue;
+        }
+        let def = d.get("definition").filter(|x| x.is_object()).cloned().unwrap_or(Value::Null);
         let exposes = def["exposes"].as_array().cloned().unwrap_or_default();
-        let Some(light) = exposes.iter().find(|e| e["type"] == "light") else { continue };
-        let features: Vec<&str> = light["features"]
-            .as_array()
-            .map(|f| f.iter().filter_map(|x| x["name"].as_str().or(x["property"].as_str())).collect())
-            .unwrap_or_default();
-        let s = |k: &str| d[k].as_str().or(def[k].as_str()).map(str::to_string);
+        // Exposed features, including those inside composites ("light", "switch").
+        let mut flat: Vec<&Value> = Vec::new();
+        for e in &exposes {
+            flat.push(e);
+            if let Some(f) = e["features"].as_array() {
+                flat.extend(f.iter());
+            }
+        }
+        let has = |n: &str| flat.iter().any(|x| x["name"] == n || x["property"] == n);
+        let light = exposes.iter().any(|e| e["type"] == "light");
+        let switch = exposes.iter().any(|e| e["type"] == "switch");
+        let action = flat.iter().find(|x| x["name"] == "action" || x["property"] == "action");
+        let kind = if light {
+            Kind::Light
+        } else if action.is_some() {
+            Kind::Remote
+        } else if switch {
+            Kind::Switch
+        } else if !exposes.is_empty() {
+            Kind::Sensor
+        } else {
+            Kind::Other
+        };
+        let color_temp = flat
+            .iter()
+            .find(|x| x["name"] == "color_temp")
+            .map(|x| (x["value_min"].as_u64().unwrap_or(153) as u32, x["value_max"].as_u64().unwrap_or(500) as u32));
         out.push(Device {
-            name: s("friendly_name").unwrap_or_default(),
-            ieee: s("ieee_address").unwrap_or_default(),
-            vendor: def["vendor"].as_str().map(str::to_string),
-            model: def["model"].as_str().map(str::to_string),
-            description: def["description"].as_str().map(str::to_string),
-            color: features.iter().any(|f| *f == "color_xy" || *f == "color_hs" || *f == "color"),
-            brightness: features.contains(&"brightness"),
+            name: s_of(d, "friendly_name").unwrap_or_default(),
+            ieee: s_of(d, "ieee_address").unwrap_or_default(),
+            kind,
+            vendor: s_of(&def, "vendor"),
+            model: s_of(&def, "model").or_else(|| s_of(d, "model_id")),
+            description: s_of(&def, "description"),
+            color: light && (has("color_xy") || has("color_hs") || has("color")),
+            brightness: light && has("brightness"),
+            color_temp: color_temp.filter(|_| light),
+            battery: d["power_source"].as_str().is_some_and(|p| p.to_ascii_lowercase().contains("battery")),
+            actions: action
+                .and_then(|a| a["values"].as_array())
+                .map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                .unwrap_or_default(),
+            supported: d["supported"].as_bool().unwrap_or(!def.is_null()),
+            interviewed: d["interview_completed"].as_bool().unwrap_or(true),
         });
     }
     out
@@ -101,21 +220,54 @@ pub fn parse_groups(v: &Value, devices: &[Device]) -> Vec<Group> {
         .map(|l| {
             l.iter()
                 .filter_map(|g| {
+                    let mut members: Vec<String> = g["members"]
+                        .as_array()
+                        .map(|m| {
+                            m.iter()
+                                .filter_map(|x| by_ieee.get(x["ieee_address"].as_str()?).map(|n| n.to_string()))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // A device with several endpoints is listed once per endpoint.
+                    members.dedup();
                     Some(Group {
+                        id: g["id"].as_u64()? as u32,
                         name: g["friendly_name"].as_str()?.to_string(),
-                        members: g["members"]
-                            .as_array()
-                            .map(|m| {
-                                m.iter()
-                                    .filter_map(|x| by_ieee.get(x["ieee_address"].as_str()?).map(|n| n.to_string()))
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
+                        members,
                     })
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A `bridge/event` message as a [`ZEvent`].
+pub fn parse_event(v: &Value) -> Option<ZEvent> {
+    let d = &v["data"];
+    let name = s_of(d, "friendly_name").unwrap_or_default();
+    let ieee = s_of(d, "ieee_address").unwrap_or_default();
+    match v["type"].as_str()? {
+        "device_joined" => Some(ZEvent::Joined { name, ieee }),
+        "device_interview" => Some(ZEvent::Interview {
+            name,
+            ieee,
+            status: s_of(d, "status").unwrap_or_default(),
+            supported: d["supported"].as_bool(),
+        }),
+        "device_leave" => Some(ZEvent::Left { name, ieee }),
+        _ => None,
+    }
+}
+
+/// Names Zigbee2MQTT and MQTT accept and prmp can address.
+pub fn valid_name(n: &str) -> bool {
+    !n.trim().is_empty()
+        && n.len() <= 64
+        && n == n.trim()
+        && !n.contains(['/', '+', '#'])
+        && !n.chars().any(char::is_control)
+        && !n.starts_with("0x")
+        && n != "bridge"
 }
 
 /// A `set` payload that brings a light back to a reported state.
@@ -154,23 +306,28 @@ impl Z2m {
         if let (Some(u), Some(p)) = (&cfg.username, &cfg.password) {
             o.set_credentials(u, p);
         }
-        let (client, mut events) = AsyncClient::new(o, 256);
+        let (client, mut eventloop) = AsyncClient::new(o, 256);
         let shared = Arc::new(Mutex::new(Shared::default()));
+        let (events, _) = broadcast::channel(64);
         let z = Arc::new(Z2m {
             client: client.clone(),
             base: cfg.base_topic.trim_end_matches('/').to_string(),
             shared: shared.clone(),
+            events: events.clone(),
+            next_tx: AtomicU64::new(1),
         });
         let base = z.base.clone();
         tokio::spawn(async move {
             let mut warned = false;
             loop {
-                match events.poll().await {
+                match eventloop.poll().await {
                     Ok(Event::Incoming(Packet::ConnAck(_))) => {
                         tracing::info!("lights: connected to the MQTT broker");
                         warned = false;
                         shared.lock().unwrap().connected = true;
-                        for t in ["bridge/devices", "bridge/groups", "+"] {
+                        for t in
+                            ["bridge/devices", "bridge/groups", "bridge/event", "bridge/info", "bridge/response/#", "+"]
+                        {
                             let _ = client.subscribe(format!("{base}/{t}"), QoS::AtMostOnce).await;
                         }
                     }
@@ -179,27 +336,8 @@ impl Z2m {
                         let Some(rest) = p.topic.strip_prefix(&base).and_then(|r| r.strip_prefix('/')) else {
                             continue;
                         };
-                        let mut s = shared.lock().unwrap();
-                        match rest {
-                            "bridge/devices" => {
-                                s.devices = parse_devices(&v);
-                                // Groups name members by address: parse them again.
-                                s.groups = parse_groups(&s.groups_raw, &s.devices);
-                            }
-                            "bridge/groups" => {
-                                s.groups = parse_groups(&v, &s.devices);
-                                s.groups_raw = v;
-                            }
-                            name if !name.starts_with("bridge") && v.is_object() => {
-                                let entry = s.states.entry(name.to_string()).or_insert_with(|| json!({}));
-                                // Reports can be partial: merge.
-                                if let (Some(e), Some(n)) = (entry.as_object_mut(), v.as_object()) {
-                                    for (k, val) in n {
-                                        e.insert(k.clone(), val.clone());
-                                    }
-                                }
-                            }
-                            _ => {}
+                        for ev in handle(&shared, rest, v) {
+                            let _ = events.send(ev);
                         }
                     }
                     Ok(_) => {}
@@ -221,16 +359,35 @@ impl Z2m {
         self.shared.lock().unwrap().connected
     }
 
+    /// Network events (joins, remote buttons, changes).
+    pub fn subscribe(&self) -> broadcast::Receiver<ZEvent> {
+        self.events.subscribe()
+    }
+
     pub fn devices(&self) -> Vec<Device> {
         self.shared.lock().unwrap().devices.clone()
+    }
+
+    pub fn device(&self, ieee_or_name: &str) -> Option<Device> {
+        self.shared.lock().unwrap().devices.iter().find(|d| d.ieee == ieee_or_name || d.name == ieee_or_name).cloned()
     }
 
     pub fn groups(&self) -> Vec<Group> {
         self.shared.lock().unwrap().groups.clone()
     }
 
+    pub fn group(&self, id: u32) -> Option<Group> {
+        self.shared.lock().unwrap().groups.iter().find(|g| g.id == id).cloned()
+    }
+
     pub fn state(&self, name: &str) -> Option<Value> {
         self.shared.lock().unwrap().states.get(name).cloned()
+    }
+
+    /// Seconds left in which new devices may join.
+    pub fn permit_join_left(&self) -> u32 {
+        let s = self.shared.lock().unwrap();
+        s.permit_until.map(|u| u.saturating_duration_since(Instant::now()).as_secs() as u32).unwrap_or(0)
     }
 
     /// Ask lights to report their state (for restoring it later).
@@ -250,13 +407,113 @@ impl Z2m {
         self.client.try_publish(format!("{}/{target}/set", self.base), QoS::AtMostOnce, false, body).is_ok()
     }
 
-    /// Let new devices join the Zigbee network for `seconds` (0 stops).
-    pub fn permit_join(&self, seconds: u32) -> bool {
-        let p = json!({"value": seconds > 0, "time": seconds});
-        self.client
-            .try_publish(format!("{}/bridge/request/permit_join", self.base), QoS::AtLeastOnce, false, p.to_string())
-            .is_ok()
+    /// A bridge request (`device/rename`, `group/add`, …); its answer's `data`.
+    pub async fn request(&self, what: &str, mut payload: Value, timeout: Duration) -> Result<Value, RequestError> {
+        if !self.connected() {
+            return Err(RequestError::NotConnected);
+        }
+        let tx = format!("prmp-{}", self.next_tx.fetch_add(1, Ordering::Relaxed));
+        payload["transaction"] = tx.clone().into();
+        let (send, recv) = oneshot::channel();
+        self.shared.lock().unwrap().pending.insert(tx.clone(), send);
+        let published = self
+            .client
+            .publish(format!("{}/bridge/request/{what}", self.base), QoS::AtLeastOnce, false, payload.to_string())
+            .await;
+        let answer = match published {
+            Ok(()) => tokio::time::timeout(timeout, recv).await,
+            Err(_) => {
+                self.shared.lock().unwrap().pending.remove(&tx);
+                return Err(RequestError::NotConnected);
+            }
+        };
+        self.shared.lock().unwrap().pending.remove(&tx);
+        let Ok(Ok(v)) = answer else { return Err(RequestError::Timeout) };
+        if v["status"] == "ok" {
+            Ok(v["data"].clone())
+        } else {
+            Err(RequestError::Failed(v["error"].as_str().unwrap_or("request failed").to_string()))
+        }
     }
+
+    /// Let new devices join the Zigbee network for `seconds` (0 stops).
+    pub async fn permit_join(&self, seconds: u32) -> Result<(), RequestError> {
+        // Zigbee2MQTT 1.x reads `value`, 2.x only `time`.
+        let seconds = seconds.min(254);
+        self.request("permit_join", json!({"value": seconds > 0, "time": seconds}), REQUEST_TIMEOUT).await?;
+        self.shared.lock().unwrap().permit_until =
+            (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds as u64));
+        let _ = self.events.send(ZEvent::PermitJoin { seconds });
+        Ok(())
+    }
+}
+
+/// How long to wait for Zigbee2MQTT's answer (binding a sleepy remote takes a while).
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Apply one message to the shared state; the events it gives.
+fn handle(shared: &Mutex<Shared>, rest: &str, v: Value) -> Vec<ZEvent> {
+    let mut s = shared.lock().unwrap();
+    let mut out = Vec::new();
+    match rest {
+        "bridge/devices" => {
+            let devices = parse_devices(&v);
+            // A renamed device keeps its state under the new name.
+            for d in &devices {
+                let old = s.devices.iter().find(|o| o.ieee == d.ieee && o.name != d.name).map(|o| o.name.clone());
+                if let Some(st) = old.and_then(|o| s.states.remove(&o)) {
+                    s.states.entry(d.name.clone()).or_insert(st);
+                }
+            }
+            s.devices = devices;
+            // Groups name members by address: parse them again.
+            s.groups = parse_groups(&s.groups_raw, &s.devices);
+            out.push(ZEvent::Changed);
+        }
+        "bridge/groups" => {
+            s.groups = parse_groups(&v, &s.devices);
+            s.groups_raw = v;
+            out.push(ZEvent::Changed);
+        }
+        "bridge/event" => out.extend(parse_event(&v)),
+        "bridge/info" => {
+            // 1.x: permit_join + permit_join_timeout (s); 2.x: permit_join + permit_join_end (ms since the epoch).
+            if v["permit_join"] == false {
+                s.permit_until = None;
+            } else if let Some(t) = v["permit_join_timeout"].as_u64() {
+                s.permit_until = Some(Instant::now() + Duration::from_secs(t));
+            } else if let Some(end) = v["permit_join_end"].as_u64() {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                let left = Duration::from_millis(end).saturating_sub(now);
+                s.permit_until = Some(Instant::now() + left);
+            }
+        }
+        r if r.starts_with("bridge/response/") => {
+            if let Some(tx) = v["transaction"].as_str() {
+                if let Some(p) = s.pending.remove(tx) {
+                    let _ = p.send(v);
+                }
+            }
+        }
+        name if !name.starts_with("bridge") && !name.contains('/') && v.is_object() => {
+            let mut v = v;
+            if let Some(a) = v.as_object_mut().and_then(|o| o.remove("action")) {
+                if let Some(a) = a.as_str().filter(|a| !a.is_empty()) {
+                    let ieee = s.devices.iter().find(|d| d.name == name).map(|d| d.ieee.clone()).unwrap_or_default();
+                    out.push(ZEvent::Action { name: name.to_string(), ieee, action: a.to_string() });
+                }
+            }
+            let entry = s.states.entry(name.to_string()).or_insert_with(|| json!({}));
+            // Reports can be partial: merge.
+            if let (Some(e), Some(n)) = (entry.as_object_mut(), v.as_object()) {
+                for (k, val) in n {
+                    e.insert(k.clone(), val.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 #[cfg(test)]
@@ -271,23 +528,34 @@ mod tests {
                "exposes": [{"type": "light", "features": [{"name": "state"}, {"name": "brightness"},
                  {"type": "composite", "name": "color_xy", "property": "color"}]}, {"type": "numeric", "name": "linkquality"}]}},
             {"friendly_name": "desk", "ieee_address": "0x02", "type": "Router",
-             "definition": {"vendor": "IKEA", "model": "LED1836G9", "exposes": [{"type": "light", "features": [{"name": "state"}, {"name": "brightness"}, {"name": "color_temp"}]}]}},
+             "definition": {"vendor": "IKEA", "model": "LED1836G9", "exposes": [{"type": "light", "features": [{"name": "state"}, {"name": "brightness"}, {"name": "color_temp", "value_min": 250, "value_max": 454}]}]}},
             {"friendly_name": "plug", "ieee_address": "0x03", "type": "Router",
-             "definition": {"vendor": "IKEA", "model": "E1603", "exposes": [{"type": "switch", "features": [{"name": "state"}]}]}}
+             "definition": {"vendor": "IKEA", "model": "E1603", "exposes": [{"type": "switch", "features": [{"name": "state"}]}]}},
+            {"friendly_name": "remote", "ieee_address": "0x04", "type": "EndDevice", "power_source": "Battery",
+             "definition": {"vendor": "IKEA", "model": "E1524/E1810", "exposes": [
+               {"type": "numeric", "name": "battery"},
+               {"type": "enum", "name": "action", "property": "action", "values": ["toggle", "arrow_left_click", "arrow_right_click"]}]}}
         ])
     }
 
     #[test]
     fn devices_groups_restore() {
         let d = parse_devices(&devices_json());
-        assert_eq!(d.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["left", "desk"]);
+        assert_eq!(d.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["left", "desk", "plug", "remote"]);
         assert!(d[0].color && d[0].brightness && !d[1].color);
+        assert_eq!(
+            d.iter().map(|x| x.kind).collect::<Vec<_>>(),
+            [Kind::Light, Kind::Light, Kind::Switch, Kind::Remote]
+        );
+        assert_eq!(d[1].color_temp, Some((250, 454)));
+        assert!(d[3].battery && d[3].actions.contains(&"arrow_left_click".to_string()));
+        assert!(!d[2].brightness && d[2].color_temp.is_none());
         assert_eq!(d[0].vendor.as_deref(), Some("IKEA"));
         let g = parse_groups(
-            &json!([{"friendly_name": "living", "members": [{"ieee_address": "0x01", "endpoint": 1}, {"ieee_address": "0x09"}]}]),
+            &json!([{"id": 3, "friendly_name": "living", "members": [{"ieee_address": "0x01", "endpoint": 1}, {"ieee_address": "0x01", "endpoint": 2}, {"ieee_address": "0x09"}]}]),
             &d,
         );
-        assert_eq!(g, [Group { name: "living".into(), members: vec!["left".into()] }]);
+        assert_eq!(g, [Group { id: 3, name: "living".into(), members: vec!["left".into()] }]);
         let r = restore_payload(
             &json!({"state": "ON", "brightness": 120, "color_mode": "xy", "color": {"x": 0.3, "y": 0.4}}),
         )
@@ -302,5 +570,45 @@ mod tests {
             json!({"state": "OFF", "transition": 1.5})
         );
         assert!(restore_payload(&json!({"linkquality": 3})).is_none());
+    }
+
+    #[test]
+    fn messages_and_events() {
+        let sh = Mutex::new(Shared::default());
+        assert_eq!(handle(&sh, "bridge/devices", devices_json()), [ZEvent::Changed]);
+        let ev = handle(&sh, "remote", json!({"action": "arrow_left_click", "battery": 80}));
+        assert_eq!(
+            ev,
+            [ZEvent::Action { name: "remote".into(), ieee: "0x04".into(), action: "arrow_left_click".into() }]
+        );
+        assert_eq!(sh.lock().unwrap().states["remote"], json!({"battery": 80}), "actions are not state");
+        assert!(handle(&sh, "remote", json!({"action": ""})).is_empty());
+        handle(&sh, "left", json!({"state": "ON", "brightness": 3}));
+        handle(&sh, "left", json!({"brightness": 9}));
+        assert_eq!(sh.lock().unwrap().states["left"], json!({"state": "ON", "brightness": 9}));
+        let mut renamed = devices_json();
+        renamed[1]["friendly_name"] = "Sofa".into();
+        handle(&sh, "bridge/devices", renamed);
+        assert_eq!(sh.lock().unwrap().states["Sofa"]["brightness"], 9, "state follows a rename");
+        let joined = json!({"type": "device_interview", "data": {"friendly_name": "0x0a", "ieee_address": "0x0a", "status": "successful", "supported": true}});
+        assert_eq!(
+            handle(&sh, "bridge/event", joined),
+            [ZEvent::Interview {
+                name: "0x0a".into(),
+                ieee: "0x0a".into(),
+                status: "successful".into(),
+                supported: Some(true)
+            }]
+        );
+        // Answers go to the waiting request.
+        let (tx, mut rx) = oneshot::channel();
+        sh.lock().unwrap().pending.insert("prmp-1".into(), tx);
+        handle(&sh, "bridge/response/device/rename", json!({"status": "ok", "data": {}, "transaction": "prmp-1"}));
+        assert_eq!(rx.try_recv().unwrap()["status"], "ok");
+        handle(&sh, "bridge/info", json!({"permit_join": true, "permit_join_timeout": 100}));
+        assert!(sh.lock().unwrap().permit_until.is_some());
+        handle(&sh, "bridge/info", json!({"permit_join": false}));
+        assert!(sh.lock().unwrap().permit_until.is_none());
+        assert!(valid_name("Living room lamp") && !valid_name("a/b") && !valid_name(" x") && !valid_name("0x1234"));
     }
 }

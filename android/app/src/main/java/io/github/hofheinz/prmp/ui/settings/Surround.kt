@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.UpmixField
 import io.github.hofheinz.prmp.api.UpmixInfo
 import io.github.hofheinz.prmp.app
@@ -132,6 +133,7 @@ fun SurroundScreen(onBack: () -> Unit) {
         TopAppBar(
             title = { Text(stringResource(R.string.surround_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = { HelpAction("surround") },
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -81,13 +81,14 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     };
 
     // Lights.
-    let lights = match lights::LightsCtl::new(&cfg.lights, db.clone(), lib.clone(), &cfg.state.cache_dir) {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::warn!("lights unavailable: {e}");
-            None
-        }
-    };
+    let lights =
+        match lights::LightsCtl::new(&cfg.lights, db.clone(), lib.clone(), &cfg.state.dir, &cfg.state.cache_dir) {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::warn!("lights unavailable: {e}");
+                None
+            }
+        };
 
     // CEC.
     let (bus_tx, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -128,6 +129,10 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         videos.clone(),
         lights,
     );
+
+    if let Some(l) = &player.lights {
+        l.attach(player.events.clone());
+    }
 
     // Event loops.
     {

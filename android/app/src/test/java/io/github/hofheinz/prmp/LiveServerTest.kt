@@ -228,27 +228,88 @@ class LiveServerTest {
         throw AssertionError("timed out waiting for $what: ${api.status()}")
     }
 
-    private suspend fun lights(api: ApiClient) {
-        // The test broker has a fake Zigbee2MQTT with two bulbs in a group.
+    private suspend fun awaitLights(api: ApiClient, what: String, ok: (io.github.hofheinz.prmp.api.LightsInfo) -> Boolean): io.github.hofheinz.prmp.api.LightsInfo {
         var info = api.lights()
-        for (i in 0 until 50) {
-            if (info.status.connected && info.devices.size == 2 && info.groups.isNotEmpty()) break
+        for (i in 0 until 100) {
+            if (ok(info)) return info
             kotlinx.coroutines.delay(100)
             info = api.lights()
         }
-        assertTrue("connected: $info", info.status.connected)
-        assertEquals(setOf("Sofa", "Shelf"), info.devices.map { it.name }.toSet())
-        assertTrue(info.devices.all { it.color && it.brightness })
-        assertEquals(listOf("Sofa", "Shelf"), info.groups.single { it.name == "Living room" }.members)
+        throw AssertionError("timed out waiting for $what: $info")
+    }
+
+    private suspend fun lights(api: ApiClient) {
+        // The test broker has a fake Zigbee2MQTT with two bulbs and a remote; the bulbs form group 1.
+        val sofa = "0x0000000000000001"
+        val shelf = "0x0000000000000002"
+        val remote = "0x0000000000000010"
+        var info = awaitLights(api, "devices") { it.status.connected && it.devices.size == 3 && it.groups.isNotEmpty() }
+        assertEquals(setOf("Sofa", "Shelf", "Remote"), info.devices.map { it.name }.toSet())
+        assertTrue(info.devices.filter { it.isLight }.all { it.color && it.brightness })
+        assertTrue(info.device(remote)!!.isRemote)
+        val living = info.groups.single { it.name == "Living room" }
+        assertEquals(listOf("Sofa", "Shelf"), living.members)
+        assertTrue(!living.room)
         assertTrue(!info.enabled)
-        val s = LightsSettingsForTest.copy(lights = listOf("Sofa", "Shelf"), group = "Living room")
-        val saved = api.putLights(true, s)
-        assertTrue(saved.enabled)
-        assertEquals(s, saved.settings)
-        assertEquals(s, api.lights().settings)
-        api.identifyLights(listOf("Sofa"))
+
+        // Make the group a room, put the remote into it.
+        info = api.updateLightGroup(living.id, room = true)
+        assertTrue(info.group(living.id)!!.room)
+        assertEquals(living.id, info.device(sofa)!!.room)
+        info = api.setLightDeviceRoom(remote, living.id)
+        assertEquals(null, info.bindError)
+        assertEquals(listOf("Remote"), info.group(living.id)!!.remotes)
+
+        // Switch and colour lights; the room's state follows.
+        api.controlLight(living.name, on = true, brightness = 200)
+        info = awaitLights(api, "room on") { it.group(living.id)?.state?.on == true && it.device(shelf)?.state?.brightness == 200 }
+        api.controlLight("Sofa", hex = "#ff0000")
+        info = awaitLights(api, "red sofa") { it.device(sofa)?.state?.rgb?.lowercase()?.startsWith("#ff") == true }
+
+        // A scene remembers it; recalling it after a change restores it.
+        info = api.saveScene(living.id, "Red")
+        val red = info.group(living.id)!!.scenes.single { it.name == "Red" }
+        info = api.updateScene(living.id, red.id, name = "Evening")
+        assertEquals(listOf("Evening"), info.group(living.id)!!.scenes.map { it.name })
+        api.controlLight(living.name, on = false)
+        awaitLights(api, "room off") { it.group(living.id)?.state?.on == false }
+        api.recallScene(living.id, red.id)
+        awaitLights(api, "scene recalled") { it.device(sofa)?.state?.on == true && it.device(shelf)?.state?.brightness == 200 }
+
+        // Rename keeps the device in its room; an invalid name is refused.
+        info = api.renameLightDevice(shelf, "Bookshelf")
+        assertEquals("Bookshelf", info.device(shelf)!!.name)
+        assertEquals(listOf("Sofa", "Bookshelf"), info.group(living.id)!!.members)
+        try {
+            api.renameLightDevice(shelf, "a/b")
+            throw AssertionError("invalid name accepted")
+        } catch (e: ApiException) {
+            assertEquals(400, e.status)
+        }
+
+        // Searching lets the fake's new bulb join; it goes into a new room.
+        info = api.permitJoin(60)
+        assertTrue(info.permitJoin > 0)
+        info = awaitLights(api, "new bulb") { it.devices.any { d -> d.ieee == "0x0000000000000003" && d.interviewed } }
         api.permitJoin(0)
-        assertTrue(!api.putLights(false, s).enabled)
+        info = api.createLightGroup("Kitchen", room = true)
+        val kitchen = info.groups.single { it.name == "Kitchen" }
+        info = api.setLightDeviceRoom("0x0000000000000003", kitchen.id)
+        assertEquals(listOf("0x0000000000000003"), info.group(kitchen.id)!!.members)
+        info = api.deleteLightGroup(kitchen.id)
+        assertTrue(info.groups.none { it.name == "Kitchen" })
+
+        // Music lights follow a room.
+        val s = LightsSettingsForTest
+        val saved = api.putLights(true, living.id, s)
+        assertTrue(saved.enabled)
+        assertEquals(living.id, saved.room)
+        assertEquals(s.effect, saved.settings.effect)
+        assertEquals(living.id, api.lights().room)
+        api.identifyLights(listOf("Sofa"))
+        assertTrue(!api.putLights(false, living.id, s).enabled)
+        info = api.deleteScene(living.id, red.id)
+        assertTrue(info.group(living.id)!!.scenes.isEmpty())
     }
 
     private val LightsSettingsForTest = io.github.hofheinz.prmp.api.LightsSettings(effect = "pulse", intensity = 0.5f, leadMs = 80)

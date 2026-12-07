@@ -127,6 +127,55 @@ fn dist(a: &[f32; 3], b: &[f32; 3]) -> f32 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
 }
 
+impl Rgb {
+    /// The colour of CIE 1931 `x`, `y` at full brightness (as bulbs report it).
+    pub fn from_xy(x: f64, y: f64) -> Rgb {
+        if y <= 0.0 {
+            return Rgb(255, 255, 255);
+        }
+        let (cx, cy, cz) = (x / y, 1.0, (1.0 - x - y) / y);
+        let lin = [
+            3.2406 * cx - 1.5372 * cy - 0.4986 * cz,
+            -0.9689 * cx + 1.8758 * cy + 0.0415 * cz,
+            0.0557 * cx - 0.2040 * cy + 1.0570 * cz,
+        ]
+        .map(|c: f64| c.max(0.0));
+        let max = lin.iter().cloned().fold(0.0, f64::max).max(1e-9);
+        let [r, g, b] = lin.map(|c| {
+            let c = c / max;
+            let c = if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+            (c.clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+        Rgb(r, g, b)
+    }
+
+    /// Approximate colour of white light at `mired` (1e6 / kelvin).
+    pub fn from_mired(mired: f64) -> Rgb {
+        // Tanner Helland's fit of the Planckian locus, for display only.
+        let t = (1e6 / mired.max(1.0) / 100.0).clamp(10.0, 400.0);
+        let r = if t <= 66.0 { 255.0 } else { 329.7 * (t - 60.0).powf(-0.1332) };
+        let g = if t <= 66.0 { 99.47 * t.ln() - 161.12 } else { 288.12 * (t - 60.0).powf(-0.0755) };
+        let b = if t >= 66.0 {
+            255.0
+        } else if t <= 19.0 {
+            0.0
+        } else {
+            138.52 * (t - 10.0).ln() - 305.04
+        };
+        Rgb(r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, b.clamp(0.0, 255.0) as u8)
+    }
+
+    /// From `#rrggbb`.
+    pub fn parse(hex: &str) -> Option<Rgb> {
+        let h = hex.strip_prefix('#').unwrap_or(hex);
+        if h.len() != 6 || !h.is_ascii() {
+            return None;
+        }
+        let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+        Some(Rgb(c(0)?, c(2)?, c(4)?))
+    }
+}
+
 /// Colours from an encoded image (JPEG or PNG), scaled down first.
 pub fn from_image(data: &[u8], k: usize) -> Vec<Rgb> {
     let Ok(img) = image::load_from_memory(data) else { return vec![WARM] };
@@ -151,6 +200,18 @@ mod tests {
         }
         assert_eq!(Rgb(128, 0, 0).for_bulb(0.5), Rgb(255, 0, 0));
         assert_eq!(Rgb(255, 0, 128).hex(), "#ff0080");
+        assert_eq!(Rgb::parse("#ff0080"), Some(Rgb(255, 0, 128)));
+        assert_eq!(Rgb::parse("ff0080"), Some(Rgb(255, 0, 128)));
+        assert_eq!(Rgb::parse("#ff00"), None);
+        // sRGB primaries and white.
+        let red = Rgb::from_xy(0.64, 0.33);
+        assert!(red.0 == 255 && red.1 < 10 && red.2 < 10, "{red:?}");
+        let white = Rgb::from_xy(0.3127, 0.3290);
+        assert!(white.0 > 250 && white.1 > 250 && white.2 > 250, "{white:?}");
+        let warm = Rgb::from_mired(454.0); // 2200 K
+        assert!(warm.0 == 255 && warm.2 < 100, "{warm:?}");
+        let cool = Rgb::from_mired(167.0); // 6000 K
+        assert!(cool.2 > 230, "{cool:?}");
     }
 
     #[test]

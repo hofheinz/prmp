@@ -1,4 +1,4 @@
-package io.github.hofheinz.prmp.ui.settings
+package io.github.hofheinz.prmp.ui.lights
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,12 +61,11 @@ private fun effectText(e: String) = when (e) {
     else -> R.string.lights_effect_scene_text
 }
 
-/** Lights that follow the music (Zigbee bulbs through Zigbee2MQTT). */
+/** Lights that follow the music: which lights, effect, intensity, timing. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LightsScreen(onBack: () -> Unit) {
+fun MusicLightsScreen(onBack: () -> Unit) {
     val repo = LocalContext.current.app.repository
-    val server by repo.server.collectAsStateWithLifecycle()
     var info by remember { mutableStateOf<LightsInfo?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
@@ -80,15 +79,16 @@ fun LightsScreen(onBack: () -> Unit) {
             runCatching { repo.api?.lights() }.getOrNull()?.let { info = it }
         }
     }
-    fun save(enabled: Boolean, s: LightsSettings) {
-        info = info?.copy(enabled = enabled, settings = s)
-        scope.launch { runCatching { repo.api?.putLights(enabled, s) }.getOrNull()?.let { info = it } }
+    fun save(enabled: Boolean, s: LightsSettings, room: Long? = info?.room) {
+        info = info?.copy(enabled = enabled, settings = s, room = room)
+        scope.launch { runCatching { repo.api?.putLights(enabled, room, s) }.getOrNull()?.let { info = it } }
     }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.lights_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = { io.github.hofheinz.prmp.ui.help.HelpAction("lights-music") },
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val i = info
@@ -133,39 +133,56 @@ fun LightsScreen(onBack: () -> Unit) {
                 }
 
                 item { LightsHeader(R.string.lights_bulbs) }
-                val bulbs = i.devices.filter { it.brightness || it.color }
-                if (bulbs.isEmpty()) item { LightsHint(stringResource(R.string.lights_none)) }
-                items(bulbs, key = { it.name }) { d ->
-                    val on = d.name in s.lights
-                    ListItem(
-                        leadingContent = {
-                            Checkbox(checked = on, onCheckedChange = { c ->
-                                save(i.enabled, s.copy(lights = if (c) s.lights + d.name else s.lights - d.name))
-                            })
-                        },
-                        headlineContent = { Text(d.name) },
-                        supportingContent = { Text(listOfNotNull(d.vendor, d.description ?: d.model).joinToString(" · ")) },
-                        trailingContent = {
-                            IconButton(onClick = { repo.command { identifyLights(listOf(d.name)) } }) {
-                                Icon(Icons.Filled.Lightbulb, stringResource(R.string.lights_identify))
-                            }
-                        },
-                    )
-                }
-                if (i.groups.isNotEmpty()) {
-                    item { Text(stringResource(R.string.lights_group_text), style = MaterialTheme.typography.bodySmall) }
+                if (i.rooms.isNotEmpty()) {
+                    item { Text(stringResource(R.string.lights_music_room_text), style = MaterialTheme.typography.bodySmall) }
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = s.group == null, onClick = { save(i.enabled, s.copy(group = null)) }, label = { Text(stringResource(R.string.lights_group_none)) })
-                            i.groups.forEach { g ->
-                                FilterChip(
-                                    selected = s.group == g.name,
-                                    onClick = { save(i.enabled, s.copy(group = g.name, lights = g.members.ifEmpty { s.lights })) },
-                                    label = { Text(g.name) },
-                                )
+                            FilterChip(selected = i.room == null, onClick = { save(i.enabled, s, null) }, label = { Text(stringResource(R.string.lights_music_choose)) })
+                            i.rooms.forEach { r ->
+                                FilterChip(selected = i.room == r.id, onClick = { save(i.enabled, s, r.id) }, label = { Text(r.name) })
                             }
                         }
                     }
+                }
+                val bulbs = i.devices.filter { it.isLight }
+                if (bulbs.isEmpty()) item { LightsHint(stringResource(R.string.lights_none)) }
+                if (i.room == null) {
+                    items(bulbs, key = { it.ieee }) { d ->
+                        val on = d.name in s.lights
+                        ListItem(
+                            leadingContent = {
+                                Checkbox(checked = on, onCheckedChange = { c ->
+                                    save(i.enabled, s.copy(lights = if (c) s.lights + d.name else s.lights - d.name))
+                                })
+                            },
+                            headlineContent = { Text(d.name) },
+                            supportingContent = { Text(listOfNotNull(d.vendor, d.description ?: d.model).joinToString(" · ")) },
+                            trailingContent = {
+                                IconButton(onClick = { repo.command { identifyLights(listOf(d.name)) } }) {
+                                    Icon(Icons.Filled.Lightbulb, stringResource(R.string.lights_identify))
+                                }
+                            },
+                        )
+                    }
+                    val groups = i.groups.filter { it.members.isNotEmpty() }
+                    if (groups.isNotEmpty()) {
+                        item { Text(stringResource(R.string.lights_group_text), style = MaterialTheme.typography.bodySmall) }
+                        item {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = s.group == null, onClick = { save(i.enabled, s.copy(group = null)) }, label = { Text(stringResource(R.string.lights_group_none)) })
+                                groups.forEach { g ->
+                                    FilterChip(
+                                        selected = s.group == g.name,
+                                        onClick = { save(i.enabled, s.copy(group = g.name, lights = g.members)) },
+                                        label = { Text(g.name) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val room = i.group(i.room)
+                    item { LightsHint(stringResource(R.string.lights_music_room_lights, room?.members?.joinToString(", ").orEmpty())) }
                 }
 
                 item { LightsHeader(R.string.lights_timing) }
@@ -181,13 +198,7 @@ fun LightsScreen(onBack: () -> Unit) {
                     Text(stringResource(R.string.lights_lead_text), style = MaterialTheme.typography.bodySmall)
                 }
 
-                if (server?.role == "admin") {
-                    item { LightsHeader(R.string.lights_add) }
-                    item { Text(stringResource(R.string.lights_add_text), style = MaterialTheme.typography.bodySmall) }
-                    item {
-                        OutlinedButton(onClick = { repo.command { permitJoin(120) } }) { Text(stringResource(R.string.lights_permit_join)) }
-                    }
-                }
+                item { LightsHint(stringResource(R.string.lights_music_add_hint)) }
             }
         }
     }

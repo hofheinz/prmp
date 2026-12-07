@@ -111,6 +111,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _lightsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val lightsChanged: SharedFlow<Unit> = _lightsChanged.asSharedFlow()
 
+    /** Zigbee network events: devices joining, remote buttons (`type: zigbee`). */
+    private val _zigbee = MutableSharedFlow<kotlinx.serialization.json.JsonObject>(extraBufferCapacity = 32)
+    val zigbee: SharedFlow<kotlinx.serialization.json.JsonObject> = _zigbee.asSharedFlow()
+
     /** Every status as it arrives (unlike [status], never conflated): for the play history. */
     private val _statusUpdates = MutableSharedFlow<StatusSnapshot>(extraBufferCapacity = 64)
     val statusUpdates: SharedFlow<StatusSnapshot> = _statusUpdates.asSharedFlow()
@@ -273,6 +277,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "playlists" -> _playlistsChanged.tryEmit(obj["playlist"]?.jsonPrimitive?.longOrNull)
             "videos" -> _videosChanged.tryEmit(Unit)
             "lights" -> _lightsChanged.tryEmit(Unit)
+            "zigbee" -> _zigbee.tryEmit(obj)
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 _events.tryEmit(UiEvent.Message(msg))
@@ -381,7 +386,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _events.tryEmit(UiEvent.Message(text))
     }
 
-    private fun report(e: ApiException) {
+    fun report(e: ApiException) {
         if (e.status == 401) _unauthorized.value = true
         _events.tryEmit(UiEvent.Message(e.message ?: e.code))
     }

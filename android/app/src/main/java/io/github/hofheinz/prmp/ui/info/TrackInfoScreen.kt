@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.smart.Reasons
 import io.github.hofheinz.prmp.ui.smart.SmartExplanation
 import io.github.hofheinz.prmp.ui.smart.signed
@@ -120,6 +121,7 @@ fun TrackInfoScreen(onBack: () -> Unit) {
         TopAppBar(
             title = { Text(stringResource(R.string.info_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = { HelpAction("track-info") },
         )
         val d = state.detail
         when {

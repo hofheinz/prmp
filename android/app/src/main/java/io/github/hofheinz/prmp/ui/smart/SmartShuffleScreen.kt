@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.smart.Facet
@@ -95,6 +96,7 @@ fun SmartShuffleScreen(onBack: () -> Unit) {
         TopAppBar(
             title = { Text(stringResource(R.string.smart_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = { HelpAction("smart-shuffle") },
         )
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             SmartTab.entries.forEach { t ->

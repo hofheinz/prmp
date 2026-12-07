@@ -100,7 +100,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     LaunchedEffect(Unit) { vm.refresh() }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.nav_settings)) })
+        TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { io.github.hofheinz.prmp.ui.help.HelpAction("settings") })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 840.dp)) {
             Section(stringResource(R.string.settings_player))

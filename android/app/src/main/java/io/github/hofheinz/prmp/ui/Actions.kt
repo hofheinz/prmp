@@ -68,12 +68,15 @@ interface Navigator {
     fun musicBrainz(kind: MbKind, id: String)
     fun lyrics(trackId: Long)
     fun smartShuffle()
+    /** The help on [topic] (see `assets/help`). */
+    fun help(topic: String)
 }
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> {
     object : Navigator {
         override fun album(id: String) {}
         override fun artist(name: String) {}
+        override fun help(topic: String) {}
         override fun trackInfo(id: Long) {}
         override fun playlist(id: Long) {}
         override fun addToPlaylist(source: PlaylistSource) {}

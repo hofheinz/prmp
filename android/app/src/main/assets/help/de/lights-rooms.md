@@ -1,0 +1,19 @@
+# Räume und Szenen
+
+Ein Raum fasst die Lampen eines echten Zimmers zusammen. Jede Lampe gehört zu höchstens einem Raum. Tippen Sie im Reiter [Licht](lights) auf einen Raum, um ihn zu öffnen.
+
+- Schalter und Regler oben steuern **alle Lampen** des Raums gleichzeitig.
+- Darunter lässt sich jede Lampe einzeln schalten, dimmen und einfärben: Tippen Sie auf ihren Farbpunkt, um eine Farbe oder einen Weißton zu wählen.
+- **Lampen wählen** legt fest, welche Lampen zum Raum gehören. Eine hier gewählte Lampe verlässt ihren bisherigen Raum.
+- Das Menü benennt den Raum um oder löscht ihn. Beim Löschen des Raums bleiben die Lampen erhalten.
+
+## Szenen
+Eine Szene merkt sich, wie jede Lampe des Raums eingestellt ist: ein oder aus, Helligkeit und Farbe.
+
+- Stellen Sie die Lampen nach Wunsch ein, tippen Sie dann auf **Aktuellen Zustand als Szene speichern** und geben Sie ihr einen Namen („Abend“, „Lesen“).
+- Tippen Sie auf eine Szene, um sie abzurufen.
+- Im Menü einer Szene speichert **Durch aktuellen Zustand ersetzen** stattdessen die aktuelle Einstellung; dort können Sie sie auch umbenennen oder löschen.
+
+Mit einer IKEA-Fernbedienung im Raum schalten die Pfeiltasten durch die Szenen ([Fernbedienungen](lights-remotes)).
+
+Szenen werden auf dem Player gespeichert. Bis zu 32 Szenen pro Raum sind möglich.

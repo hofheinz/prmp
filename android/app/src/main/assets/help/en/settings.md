@@ -1,0 +1,10 @@
+# Settings
+
+- **Player**: version, address and certificate fingerprint of the player, and the size of the library. **Rescan** looks through the music folder again.
+- **Paired devices**: all devices that may use the player, with their [roles](pairing). Administrators can remove devices.
+- **Sound**: [5.1 surround](surround) and loudness normalisation (ReplayGain). “Automatic” uses album gain, and track gain while shuffling.
+- **Behaviour**: what tapping and long-pressing does, the layout of the [Now playing](now-playing) screen, the queue beside other screens, and what happens when the TV switches off.
+- **Lights**: [lights that follow the music](lights-music).
+- **Online**: [lyrics](lyrics) from LRCLIB and [MusicBrainz](musicbrainz) pages. Both are fetched by this device; the player stays offline.
+
+See also: [Troubleshooting](troubleshooting).

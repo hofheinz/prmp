@@ -88,13 +88,17 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
      `127.0.0.1`.
    - `doas rc-update add mosquitto && doas rc-update add zigbee2mqtt`, start
      both.
-   - IKEA Tradfri bulbs must leave the IKEA gateway: in the app (Settings →
-     Lights → Allow joining), then switch each bulb off and on six times; it
-     blinks and joins. Rename the bulbs in Zigbee2MQTT if you like (the app
-     shows those names); a Zigbee2MQTT group of them makes beats smoother.
-   - Set `lights.mqtt_host = "127.0.0.1"` in `prmp.toml`, restart prmpd,
-     then choose the bulbs and the effect in the app and adjust "Send
-     early by" until the pulses match what you hear.
+   - Set `lights.mqtt_host = "127.0.0.1"` in `prmp.toml` and restart
+     prmpd. The app then shows a Lights tab.
+   - Add bulbs and remotes with Lights → Add device (an administrator
+     device is needed); the guide explains how to reset each kind. IKEA
+     Tradfri bulbs must leave the IKEA gateway: switch each off and on six
+     times, it blinks and joins. Then create rooms, put the lights and
+     remotes into them and save scenes. Rooms, groups and remotes are kept
+     in Zigbee2MQTT and in `state_dir/lights.json`.
+   - For lights that follow the music (Lights → menu → Music), choose a
+     room and the effect and adjust "Send early by" until the pulses match
+     what you hear.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,

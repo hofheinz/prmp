@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.AlbumMenu
@@ -76,6 +77,7 @@ fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
         TopAppBar(
             title = { Text(detail?.album?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = { HelpAction("library") },
         )
         when {
             state.error != null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

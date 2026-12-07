@@ -26,20 +26,18 @@ path = "$w/videos"
 mpv_args = ["--vo=null", "--ao=null"]
 TOML
 fi
-# Lights, if mosquitto is installed: a broker and a fake Zigbee2MQTT with
-# two bulbs (retained, as Zigbee2MQTT publishes them).
+# Lights, if mosquitto is installed: a broker and a fake Zigbee2MQTT
+# (ci/fake-z2m.py: two bulbs in a group and a remote).
 if command -v mosquitto >/dev/null || [ -x /usr/sbin/mosquitto ]; then
 	mq=$(command -v mosquitto || echo /usr/sbin/mosquitto)
 	# -p without a configuration file: loopback only, anonymous.
 	"$mq" -p 17883 > "$w/mosquitto.log" 2>&1 &
 	echo $! > "$w/mosquitto.pid"
 	sleep 1
-	if command -v mosquitto_pub >/dev/null; then
-		bulb='"type":"Router","definition":{"vendor":"IKEA","model":"LED2109G6","description":"TRADFRI bulb E27 CWS 806 lm","exposes":[{"type":"light","features":[{"name":"state"},{"name":"brightness"},{"name":"color_xy"}]}]}'
-		mosquitto_pub -p 17883 -r -t zigbee2mqtt/bridge/devices -m "[{\"friendly_name\":\"Coordinator\",\"type\":\"Coordinator\",\"ieee_address\":\"0x00\"},{\"friendly_name\":\"Sofa\",\"ieee_address\":\"0x01\",$bulb},{\"friendly_name\":\"Shelf\",\"ieee_address\":\"0x02\",$bulb}]"
-		mosquitto_pub -p 17883 -r -t zigbee2mqtt/bridge/groups -m '[{"friendly_name":"Living room","id":1,"members":[{"ieee_address":"0x01"},{"ieee_address":"0x02"}]}]'
-		mosquitto_pub -p 17883 -r -t zigbee2mqtt/Sofa -m '{"state":"OFF","brightness":100}'
-		mosquitto_pub -p 17883 -r -t zigbee2mqtt/Shelf -m '{"state":"ON","brightness":60,"color_temp":370}'
+	if command -v mosquitto_pub >/dev/null && command -v python3 >/dev/null; then
+		python3 "$(dirname "$0")/fake-z2m.py" 17883 > "$w/fake-z2m.log" 2>&1 &
+		echo $! > "$w/fake-z2m.pid"
+		for _ in $(seq 25); do grep -q ready "$w/fake-z2m.log" && break; sleep 0.2; done
 	fi
 	cat >> "$w/prmp.toml" <<TOML
 [lights]

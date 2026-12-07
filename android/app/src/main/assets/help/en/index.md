@@ -1,0 +1,30 @@
+# Help
+
+prmp plays the music library on the player and shows it on this device. The **?** button at the top of a screen opens the help for that screen.
+
+## Music
+- [Now playing](now-playing): the current track and the playback buttons
+- [Library](library): artists, albums, tracks, favourites and search
+- [Queue](queue): what plays next
+- [Playlists](playlists): saved lists, M3U import and export
+- [Smart shuffle](smart-shuffle): a queue that learns what you like
+- [Lyrics](lyrics)
+- [Track info](track-info) and [MusicBrainz](musicbrainz)
+
+## Films
+- [Videos](videos): DVD and Blu-ray images and video files on the TV
+
+## Lights
+- [Lights](lights): an overview
+- [Adding bulbs and remotes](lights-add)
+- [Rooms and scenes](lights-rooms)
+- [Groups](lights-groups)
+- [Remotes](lights-remotes)
+- [Devices](lights-devices)
+- [Lights that follow the music](lights-music)
+
+## Setup
+- [Settings](settings)
+- [Surround sound](surround)
+- [Pairing devices and roles](pairing)
+- [Troubleshooting](troubleshooting)

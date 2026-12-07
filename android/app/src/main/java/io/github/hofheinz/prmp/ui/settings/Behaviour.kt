@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.NowButton
 import io.github.hofheinz.prmp.data.NowLayout
@@ -275,6 +276,7 @@ fun NowLayoutScreen(onBack: () -> Unit) {
             title = { Text(stringResource(R.string.settings_now_layout)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
+                HelpAction("now-playing")
                 TextButton(onClick = { settings.update { it.copy(now = NowLayout.DEFAULT) } }) { Text(stringResource(R.string.action_reset)) }
             },
         )

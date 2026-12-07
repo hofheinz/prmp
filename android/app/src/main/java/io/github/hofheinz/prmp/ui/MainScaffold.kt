@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
@@ -50,6 +51,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Connection
@@ -68,7 +70,6 @@ import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.lyrics.LyricsScreen
 import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
-import io.github.hofheinz.prmp.ui.settings.LightsScreen
 import io.github.hofheinz.prmp.ui.settings.SurroundScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
@@ -95,6 +96,12 @@ import kotlin.reflect.KClass
 @Serializable object SmartRoute
 @Serializable object SurroundRoute
 @Serializable object LightsRoute
+@Serializable object MusicLightsRoute
+@Serializable object LightAddRoute
+@Serializable object LightGroupsRoute
+@Serializable data class LightRoomRoute(val id: Long)
+@Serializable data class LightDeviceRoute(val ieee: String)
+@Serializable data class HelpRoute(val topic: String)
 @Serializable object VideosRoute
 @Serializable data class VideoRoute(val id: Long)
 
@@ -102,6 +109,7 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
     LIBRARY(LibraryRoute, LibraryRoute::class, Icons.Filled.LibraryMusic, R.string.nav_library),
     VIDEOS(VideosRoute, VideosRoute::class, Icons.Filled.Movie, R.string.nav_videos),
+    LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
     QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
@@ -140,6 +148,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             override fun musicBrainz(kind: MbKind, id: String) = nav.navigate(MusicBrainzRoute(kind.path, id))
             override fun lyrics(trackId: Long) = nav.navigate(LyricsRoute(trackId))
             override fun smartShuffle() = nav.navigate(SmartRoute)
+            override fun help(topic: String) = nav.navigate(HelpRoute(topic))
         }
     }
 
@@ -165,8 +174,8 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             // Videos only when the player has a video library.
-            val hasVideo = snap?.status?.server?.capabilities?.contains("video") == true
-            Top.entries.filter { it != Top.VIDEOS || hasVideo }.forEach { t ->
+            val caps = snap?.status?.server?.capabilities.orEmpty()
+            Top.entries.filter { (it != Top.VIDEOS || "video" in caps) && (it != Top.LIGHTS || "lights" in caps) }.forEach { t ->
                 item(
                     selected = t == selected,
                     onClick = {
@@ -227,7 +236,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             tab = Top.NOW
                         })
                     }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }, onLights = { nav.navigate(LightsRoute) }) }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }, onLights = { nav.navigate(MusicLightsRoute) }) }
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
                     composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
@@ -235,7 +244,30 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     composable<LyricsRoute> { LyricsScreen(onBack = nav::popBackStack) }
                     composable<SmartRoute> { SmartShuffleScreen(onBack = nav::popBackStack) }
                     composable<SurroundRoute> { SurroundScreen(onBack = nav::popBackStack) }
-                    composable<LightsRoute> { LightsScreen(onBack = nav::popBackStack) }
+                    composable<LightsRoute> {
+                        io.github.hofheinz.prmp.ui.lights.LightsHome(
+                            onRoom = { nav.navigate(LightRoomRoute(it)) },
+                            onDevice = { nav.navigate(LightDeviceRoute(it)) },
+                            onAdd = { nav.navigate(LightAddRoute) },
+                            onGroups = { nav.navigate(LightGroupsRoute) },
+                            onMusic = { nav.navigate(MusicLightsRoute) },
+                        )
+                    }
+                    composable<MusicLightsRoute> { io.github.hofheinz.prmp.ui.lights.MusicLightsScreen(onBack = nav::popBackStack) }
+                    composable<LightAddRoute> { io.github.hofheinz.prmp.ui.lights.AddDeviceScreen(onBack = nav::popBackStack) }
+                    composable<LightGroupsRoute> {
+                        io.github.hofheinz.prmp.ui.lights.GroupsScreen(onBack = nav::popBackStack, onGroup = { nav.navigate(LightRoomRoute(it)) })
+                    }
+                    composable<LightRoomRoute> {
+                        val r = it.toRoute<LightRoomRoute>()
+                        io.github.hofheinz.prmp.ui.lights.RoomScreen(r.id, onBack = nav::popBackStack, onDevice = { d -> nav.navigate(LightDeviceRoute(d)) })
+                    }
+                    composable<LightDeviceRoute> {
+                        io.github.hofheinz.prmp.ui.lights.DeviceScreen(it.toRoute<LightDeviceRoute>().ieee, onBack = nav::popBackStack)
+                    }
+                    composable<HelpRoute> {
+                        io.github.hofheinz.prmp.ui.help.HelpScreen(it.toRoute<HelpRoute>().topic, onBack = nav::popBackStack)
+                    }
                     composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }

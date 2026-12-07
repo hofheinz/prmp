@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import androidx.compose.material.icons.filled.DragHandle
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.data.TapAction
@@ -382,6 +383,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
+                HelpAction("playlists")
                 IconButton(onClick = { vm.queue(AddMode.REPLACE, null) }, enabled = entries.isNotEmpty()) {
                     Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))
                 }

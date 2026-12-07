@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.runAlbumAction
@@ -76,6 +77,7 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
         TopAppBar(
             title = { Text(stringResource(R.string.nav_library)) },
             actions = {
+                HelpAction("library")
                 IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
                 if (tab == 0) {
                     Box {
@@ -199,6 +201,7 @@ fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
             title = { Text(vm.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
+                HelpAction("library")
                 if (mbid != null) {
                     IconButton(onClick = { openMb(MbKind.ARTIST, mbid) }) { Icon(Icons.Filled.Info, stringResource(R.string.mb_open_artist)) }
                 }

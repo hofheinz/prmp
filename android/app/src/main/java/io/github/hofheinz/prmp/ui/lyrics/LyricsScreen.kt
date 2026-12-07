@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.Track
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Lrc
@@ -127,6 +128,7 @@ fun LyricsScreen(onBack: () -> Unit) {
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
+                HelpAction("lyrics")
                 if (prefs.onlineLyrics && !state.loading) {
                     IconButton(onClick = { vm.load(refresh = true) }) { Icon(Icons.Filled.Refresh, stringResource(R.string.lyrics_search_again)) }
                 }

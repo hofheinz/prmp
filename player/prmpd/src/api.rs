@@ -198,6 +198,14 @@ pub fn router(app: AppState) -> Router {
         .route("/lights", get(lights_get).put(lights_put))
         .route("/lights/identify", post(lights_identify))
         .route("/lights/permit-join", post(lights_permit_join))
+        .route("/lights/control", post(lights_control))
+        .route("/lights/devices/{ieee}", put(lights_device_put).delete(lights_device_delete))
+        .route("/lights/devices/{ieee}/bind", post(lights_device_bind))
+        .route("/lights/groups", post(lights_group_add))
+        .route("/lights/groups/{id}", put(lights_group_put).delete(lights_group_delete))
+        .route("/lights/groups/{id}/scenes", post(lights_scene_add))
+        .route("/lights/groups/{id}/scenes/{sid}", put(lights_scene_put).delete(lights_scene_delete))
+        .route("/lights/groups/{id}/scenes/{sid}/recall", post(lights_scene_recall))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
         .route("/devices", get(devices))
@@ -888,15 +896,182 @@ struct PermitJoinReq {
     seconds: u32,
 }
 
-/// Let new bulbs join the Zigbee network (admin devices only).
+impl From<crate::lights::LightsError> for ApiError {
+    fn from(e: crate::lights::LightsError) -> Self {
+        use crate::lights::LightsError as E;
+        use prmp_lights::RequestError as R;
+        let m = e.to_string();
+        match e {
+            E::NotFound(_) => ApiError::new(StatusCode::NOT_FOUND, "not_found", m),
+            E::Bad(_) => ApiError::bad(m),
+            E::Z2m(R::NotConnected) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "no_broker", m),
+            E::Z2m(R::Timeout) => ApiError::new(StatusCode::GATEWAY_TIMEOUT, "z2m_timeout", m),
+            E::Z2m(R::Failed(_)) => ApiError::new(StatusCode::BAD_GATEWAY, "z2m_error", m),
+            E::Io(_) => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
+        }
+    }
+}
+
+/// Changing the Zigbee setup is for admin devices.
+fn require_admin(dev: &Device) -> Result<(), ApiError> {
+    if dev.role == Role::Admin {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may change the light setup"))
+    }
+}
+
+fn lights_ok(app: &AppState) -> ApiResult {
+    Ok(Json(lights(app)?.json()))
+}
+
+/// Let new devices join the Zigbee network (admin devices only).
 async fn lights_permit_join(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
     let r: PermitJoinReq = body_req(&b)?;
-    if dev.role != Role::Admin {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may add lights"));
+    require_admin(&dev)?;
+    lights(&app)?.permit_join(r.seconds).await?;
+    lights_ok(&app)
+}
+
+#[derive(Deserialize)]
+struct ControlReq {
+    target: String,
+    #[serde(flatten)]
+    state: serde_json::Map<String, Value>,
+}
+
+/// Switch, dim or colour a light or a group.
+async fn lights_control(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: ControlReq = body_req(&b)?;
+    lights(&app)?.control(&r.target, &Value::Object(r.state))?;
+    ok()
+}
+
+/// `name`: rename; `room` (a group ID, or null): move into a room.
+async fn lights_device_put(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(ieee): Path<String>,
+    b: Bytes,
+) -> ApiResult {
+    let r: Value = body_req(&b)?;
+    require_admin(&dev)?;
+    let l = lights(&app)?;
+    if let Some(n) = r.get("name") {
+        l.rename_device(&ieee, n.as_str().ok_or_else(|| ApiError::bad("name: a string"))?).await?;
     }
-    if !lights(&app)?.lights.z2m().permit_join(r.seconds.min(254)) {
-        return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "no_broker", "the MQTT broker is not reachable"));
+    let mut out = json!({});
+    if let Some(room) = r.get("room") {
+        let room = match room {
+            Value::Null => None,
+            v => Some(v.as_u64().ok_or_else(|| ApiError::bad("room: a group ID or null"))? as u32),
+        };
+        out = l.set_device_room(&ieee, room).await?;
     }
+    let mut v = l.json();
+    v["bind_error"] = out["bind_error"].clone();
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct ForceQ {
+    #[serde(default)]
+    force: bool,
+}
+
+async fn lights_device_delete(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(ieee): Path<String>,
+    Query(q): Query<ForceQ>,
+) -> ApiResult {
+    require_admin(&dev)?;
+    lights(&app)?.remove_device(&ieee, q.force).await?;
+    lights_ok(&app)
+}
+
+async fn lights_device_bind(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(ieee): Path<String>,
+) -> ApiResult {
+    require_admin(&dev)?;
+    lights(&app)?.bind_remote(&ieee).await?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct GroupReq {
+    name: Option<String>,
+    members: Option<Vec<String>>,
+    room: Option<bool>,
+}
+
+async fn lights_group_add(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
+    let r: GroupReq = body_req(&b)?;
+    require_admin(&dev)?;
+    let l = lights(&app)?;
+    let id = l.create_group(r.name.as_deref().unwrap_or(""), r.room.unwrap_or(false)).await?;
+    if let Some(m) = &r.members {
+        l.update_group(id, None, Some(m), None).await?;
+    }
+    let mut v = l.json();
+    v["id"] = id.into();
+    Ok(Json(v))
+}
+
+async fn lights_group_put(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(id): Path<u32>,
+    b: Bytes,
+) -> ApiResult {
+    let r: GroupReq = body_req(&b)?;
+    require_admin(&dev)?;
+    lights(&app)?.update_group(id, r.name.as_deref(), r.members.as_deref(), r.room).await?;
+    lights_ok(&app)
+}
+
+async fn lights_group_delete(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    Path(id): Path<u32>,
+) -> ApiResult {
+    require_admin(&dev)?;
+    lights(&app)?.delete_group(id).await?;
+    lights_ok(&app)
+}
+
+#[derive(Deserialize)]
+struct SceneReq {
+    name: Option<String>,
+    /// Store the lights' current state in the scene.
+    #[serde(default)]
+    capture: bool,
+}
+
+async fn lights_scene_add(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: SceneReq = body_req(&b)?;
+    let l = lights(&app)?;
+    let sid = l.save_scene(id, r.name.as_deref().unwrap_or("")).await?;
+    let mut v = l.json();
+    v["scene"] = sid.into();
+    Ok(Json(v))
+}
+
+async fn lights_scene_put(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>, b: Bytes) -> ApiResult {
+    let r: SceneReq = body_req(&b)?;
+    lights(&app)?.update_scene(id, sid, r.name.as_deref(), r.capture).await?;
+    lights_ok(&app)
+}
+
+async fn lights_scene_delete(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>) -> ApiResult {
+    lights(&app)?.delete_scene(id, sid).await?;
+    lights_ok(&app)
+}
+
+async fn lights_scene_recall(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>) -> ApiResult {
+    lights(&app)?.recall_scene(id, sid)?;
     ok()
 }
 

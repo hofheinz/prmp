@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.QueueEntry
 import io.github.hofheinz.prmp.app
@@ -138,6 +139,7 @@ fun QueueScreen() {
                 }
             },
             actions = {
+                HelpAction("queue")
                 IconButton(onClick = nav::smartShuffle) {
                     Icon(Icons.Filled.AutoAwesome, stringResource(R.string.smart_title))
                 }

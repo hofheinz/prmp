@@ -1,0 +1,19 @@
+# Lights
+
+prmp controls Zigbee bulbs, remotes and plugs through a Zigbee stick on the player (Zigbee2MQTT). Nothing is sent to the internet, and no gateway or manufacturer app is needed.
+
+## The Lights tab
+- Each **room** is a card: tap the switch to turn the whole room on or off, the slider to dim it, and the card to open it with its lights and [scenes](lights-rooms).
+- Lights not in any room are listed below the rooms.
+- **Add device** guides you through [pairing bulbs and remotes](lights-add).
+- The menu leads to [groups](lights-groups) and to [lights that follow the music](lights-music).
+
+## Getting started
+- [Add](lights-add) your bulbs, and give each a clear name (“Sofa”, “Shelf”).
+- Create a [room](lights-rooms) for each real room and choose its lights.
+- Add a [remote](lights-remotes) and put it in the room.
+- Set the lights as you like and save the result as a scene.
+
+Everything you set up (rooms, groups, scenes, remotes) is stored on the player, so all paired devices see it. Adding, renaming and removing devices and editing rooms needs the **administrator** [role](pairing); switching lights and recalling scenes works on every paired device.
+
+If the message “Not connected to the MQTT broker” appears, Mosquitto or Zigbee2MQTT is not running on the player; see the installation guide.

@@ -170,17 +170,73 @@ class ApiClient(val server: ServerConfig) {
     /** Audio/subtitle track (id, "no" or "auto"), chapter or disc title of the playing video. */
     suspend fun lights(): LightsInfo = get("lights")
 
-    suspend fun putLights(enabled: Boolean, s: LightsSettings): LightsInfo {
+    suspend fun putLights(enabled: Boolean, room: Long?, s: LightsSettings): LightsInfo {
         val body = ApiJson.encodeToJsonElement(LightsSettings.serializer(), s) as JsonObject
-        return send("PUT", "lights", JsonObject(body + ("enabled" to JsonPrimitive(enabled))))
+        return send("PUT", "lights", JsonObject(body + mapOf("enabled" to JsonPrimitive(enabled), "room" to (room?.let(::JsonPrimitive) ?: JsonNull))))
     }
 
     suspend fun identifyLights(names: List<String>) {
         call("POST", url("lights/identify"), buildJsonObject { put("lights", JsonArray(names.map(::JsonPrimitive))) })
     }
 
-    suspend fun permitJoin(seconds: Int) {
-        call("POST", url("lights/permit-join"), buildJsonObject { put("seconds", seconds) })
+    /** Let new devices join for [seconds] (0 stops). */
+    suspend fun permitJoin(seconds: Int): LightsInfo = send("POST", "lights/permit-join", buildJsonObject { put("seconds", seconds) })
+
+    /** Switch, dim or colour a light or group by name. */
+    suspend fun controlLight(target: String, on: Boolean? = null, brightness: Int? = null, hex: String? = null, colorTemp: Int? = null) {
+        call("POST", url("lights/control"), buildJsonObject {
+            put("target", target)
+            on?.let { put("state", if (it) "ON" else "OFF") }
+            brightness?.let { put("brightness", it.coerceIn(0, 254)) }
+            hex?.let { put("color", buildJsonObject { put("hex", it) }) }
+            colorTemp?.let { put("color_temp", it) }
+        })
+    }
+
+    suspend fun renameLightDevice(ieee: String, name: String): LightsInfo =
+        send("PUT", "lights/devices/$ieee", buildJsonObject { put("name", name) })
+
+    /** Into a room (group ID), or out of all rooms (null). */
+    suspend fun setLightDeviceRoom(ieee: String, room: Long?): LightsInfo =
+        send("PUT", "lights/devices/$ieee", buildJsonObject { put("room", room?.let(::JsonPrimitive) ?: JsonNull) })
+
+    suspend fun removeLightDevice(ieee: String, force: Boolean): LightsInfo =
+        ApiJson.decodeFromString(LightsInfo.serializer(), call("DELETE", url("lights/devices/$ieee", "force" to force)))
+
+    suspend fun bindRemote(ieee: String) {
+        call("POST", url("lights/devices/$ieee/bind"))
+    }
+
+    suspend fun createLightGroup(name: String, room: Boolean, members: List<String>? = null): LightsInfo =
+        send("POST", "lights/groups", buildJsonObject {
+            put("name", name)
+            put("room", room)
+            members?.let { put("members", JsonArray(it.map(::JsonPrimitive))) }
+        })
+
+    /** [members]: IEEE addresses. */
+    suspend fun updateLightGroup(id: Long, name: String? = null, members: List<String>? = null, room: Boolean? = null): LightsInfo =
+        send("PUT", "lights/groups/$id", buildJsonObject {
+            name?.let { put("name", it) }
+            members?.let { put("members", JsonArray(it.map(::JsonPrimitive))) }
+            room?.let { put("room", it) }
+        })
+
+    suspend fun deleteLightGroup(id: Long): LightsInfo = send("DELETE", "lights/groups/$id")
+
+    suspend fun saveScene(group: Long, name: String): LightsInfo =
+        send("POST", "lights/groups/$group/scenes", buildJsonObject { put("name", name) })
+
+    suspend fun updateScene(group: Long, scene: Long, name: String? = null, capture: Boolean = false): LightsInfo =
+        send("PUT", "lights/groups/$group/scenes/$scene", buildJsonObject {
+            name?.let { put("name", it) }
+            put("capture", capture)
+        })
+
+    suspend fun deleteScene(group: Long, scene: Long): LightsInfo = send("DELETE", "lights/groups/$group/scenes/$scene")
+
+    suspend fun recallScene(group: Long, scene: Long) {
+        call("POST", url("lights/groups/$group/scenes/$scene/recall"))
     }
 
     suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null) {

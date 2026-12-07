@@ -10,12 +10,14 @@
 pub mod analysis;
 pub mod effects;
 pub mod palette;
+pub mod setup;
 pub mod z2m;
 
 pub use analysis::{Analyzer, Frame, Grid};
 pub use effects::{Effect, Effects, Settings};
 pub use palette::Rgb;
-pub use z2m::{Device, Group, MqttConfig, Z2m};
+pub use setup::{Scene, Setup};
+pub use z2m::{Device, Group, Kind, MqttConfig, RequestError, Z2m, ZEvent};
 
 use effects::Command;
 use serde_json::{Value, json};

@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.MbidMatches
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.MbException
@@ -141,6 +142,7 @@ fun MusicBrainzScreen(onBack: () -> Unit) {
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
+                HelpAction("musicbrainz")
                 IconButton(onClick = { openUrl(ctx, vm.kind.webUrl(vm.id)) }) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.mb_open_website))
                 }

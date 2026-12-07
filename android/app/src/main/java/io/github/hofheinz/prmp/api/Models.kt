@@ -399,15 +399,29 @@ data class VideoNow(
     @SerialName("disc_titles") val discTitles: List<DiscTitle> = emptyList(),
 )
 
-/** Lights that follow the music (`GET /lights`). */
+/** Lights: music settings, Zigbee devices and groups (`GET /lights`). */
 @Serializable
 data class LightsInfo(
     val enabled: Boolean = false,
+    /** Follow the music with this room's lights. */
+    val room: Long? = null,
     val settings: LightsSettings = LightsSettings(),
     val status: LightsStatus = LightsStatus(),
+    /** Seconds in which new devices may still join. */
+    @SerialName("permit_join") val permitJoin: Int = 0,
     val devices: List<LightDevice> = emptyList(),
     val groups: List<LightGroup> = emptyList(),
-)
+    /** After assigning a remote: why binding it failed (asleep?). */
+    @SerialName("bind_error") val bindError: String? = null,
+    /** After creating a group or scene: its ID. */
+    val id: Long? = null,
+    val scene: Long? = null,
+) {
+    val rooms: List<LightGroup> get() = groups.filter { it.room }
+    fun device(ieee: String) = devices.firstOrNull { it.ieee == ieee }
+    fun byName(name: String) = devices.firstOrNull { it.name == name }
+    fun group(id: Long) = groups.firstOrNull { it.id == id }
+}
 
 @Serializable
 data class LightsSettings(
@@ -429,12 +443,56 @@ data class LightsStatus(
 @Serializable
 data class LightDevice(
     val name: String,
+    val ieee: String = "",
+    /** light, remote, switch, sensor or other. */
+    val kind: String = "other",
     val vendor: String? = null,
     val model: String? = null,
     val description: String? = null,
     val color: Boolean = false,
     val brightness: Boolean = false,
+    /** Colour temperature range [min, max] in mired. */
+    @SerialName("color_temp") val colorTemp: List<Int>? = null,
+    val battery: Boolean = false,
+    val actions: List<String> = emptyList(),
+    val supported: Boolean = true,
+    val interviewed: Boolean = true,
+    val state: LightState? = null,
+    /** The room (group ID) it is in. */
+    val room: Long? = null,
+) {
+    val isLight: Boolean get() = kind == "light"
+    val isRemote: Boolean get() = kind == "remote"
+    val switchable: Boolean get() = kind == "light" || kind == "switch"
+}
+
+@Serializable
+data class LightState(
+    val state: String? = null,
+    val brightness: Int? = null,
+    @SerialName("color_temp") val colorTemp: Int? = null,
+    @SerialName("color_mode") val colorMode: String? = null,
+    /** Display colour, `#rrggbb`. */
+    val rgb: String? = null,
+    val battery: Int? = null,
+    val linkquality: Int? = null,
+) {
+    val on: Boolean get() = state == "ON"
+}
+
+@Serializable
+data class LightGroup(
+    val id: Long = 0,
+    val name: String,
+    val members: List<String> = emptyList(),
+    val room: Boolean = false,
+    val remotes: List<String> = emptyList(),
+    val scenes: List<LightScene> = emptyList(),
+    val state: GroupState = GroupState(),
 )
 
 @Serializable
-data class LightGroup(val name: String, val members: List<String> = emptyList())
+data class GroupState(val on: Boolean = false, val brightness: Int? = null)
+
+@Serializable
+data class LightScene(val id: Long, val name: String)

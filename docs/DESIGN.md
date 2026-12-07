@@ -944,6 +944,87 @@ Tested: the analysis on synthetic drum loops (tempo ±2 BPM, beats within
 Zigbee2MQTT, and the app's API calls against prmpd in CI. Not tested: real
 bulbs; the lead needs to be found by eye with the soundbar.
 
+### 8.5 Managing the Zigbee network: devices, rooms, groups, scenes
+
+Setting up bulbs through Zigbee2MQTT's own frontend is awkward on a TV
+box that never goes online, so the app has a **Lights** tab that does the
+day-to-day management through prmpd.
+
+**Model.** Zigbee2MQTT stays the single source of truth for devices,
+names and group membership; prmpd keeps only what Zigbee2MQTT has no place
+for, in `state_dir/lights.json` (written atomically):
+
+- per group id: whether it is a **room** (a light is in at most one room;
+  other groups may cross rooms), the **remotes** assigned to it (by IEEE
+  address, so renames do not break them) and its **scenes**;
+- a scene is a name and, per member IEEE address, the Zigbee2MQTT `set`
+  payload that restores it (state, brightness, colour as xy or colour
+  temperature), captured from the last reported states.
+
+Entries for groups or devices that disappear from Zigbee2MQTT are pruned.
+Which lights follow the music (§8.4) is stored as before, plus an optional
+room: then the room's members and its group are used.
+
+**Requests.** prmpd sends Zigbee2MQTT's bridge requests
+(`bridge/request/…` with a `transaction`, answered on `bridge/response/…`,
+15 s timeout): `permit_join`, `device/rename`, `device/remove` (with
+`force` for devices that do not answer), `device/bind`/`unbind`,
+`group/add`, `group/remove`, `group/rename`, `group/members/add`/`remove`.
+`bridge/event` (joined, interview, left) and `bridge/info` (permit-join
+countdown) are passed to the app as `{"type":"zigbee", …}` events, which
+the add-device guide follows live. Names are checked before they reach
+Zigbee2MQTT (1–64 characters, no `/ + #`, not `0x…`, not `bridge`).
+
+**Remotes.** Assigning a remote to a room binds it to the room's group, so
+on/off and dimming work over Zigbee even when prmpd is not running.
+Battery remotes are often asleep; a failed bind is reported and can be
+retried after a button press. Button presses arrive as `action` in the
+remote's state; prmpd uses the IKEA arrow clicks to step through the
+room's scenes.
+
+**API** (all under `/api/v1`):
+
+| Request | What | Role |
+|---|---|---|
+| `GET /lights` | settings, status, devices (kind, features, state, room), groups (members, room, remotes, scenes, combined state), permit-join seconds left | any |
+| `POST /lights/control` | `{target, state, brightness, color:{hex}, color_temp, transition}` for a light or group by name | any |
+| `POST /lights/groups/{id}/scenes/{sid}/recall` | recall a scene | any |
+| `POST/PUT/DELETE /lights/groups/{id}/scenes[/{sid}]` | save the current state as a scene, rename or recapture, delete | any |
+| `POST /lights/permit-join` | `{seconds}`, 0 stops | admin |
+| `PUT /lights/devices/{ieee}` | `{name}` or `{room}` (lights move between rooms; remotes are re-bound) | admin |
+| `DELETE /lights/devices/{ieee}?force=` | remove from the network | admin |
+| `POST /lights/devices/{ieee}/bind` | bind a remote to its room again | admin |
+| `POST /lights/groups`, `PUT/DELETE /lights/groups/{id}` | create (`{name, room, members}`), change name, members (IEEE) or room flag, delete | admin |
+
+Errors from Zigbee2MQTT map to 502, a missing answer to 504 and a missing
+broker to 503.
+
+**App.** Room cards with switch and dimmer; a room screen with each
+light's switch, dimmer and colour (colour wheel or white temperature),
+scenes, members and remotes; a device screen (details, signal, battery,
+last button, rename, room, remove); a three-step guide for adding a bulb,
+a remote or another device, with reset instructions per kind, a
+three-minute search and naming and room choice as soon as the device has
+joined; a list of plain groups. The music settings moved behind the Lights
+tab's menu.
+
+**Tests.** Unit tests for the parsing of Zigbee2MQTT messages, events and
+the store; `ci/fake-z2m.py` imitates Zigbee2MQTT (devices, groups, all
+bridge requests used, a bulb that joins during permit-join) for prmpd's
+tests and the app's live API test against the real prmpd.
+
+### 8.6 In-app help
+
+Each screen has a **?** button in its top bar that opens a help page
+about that screen; pages link to each other and to an index. The pages are
+small Markdown files in `android/app/src/main/assets/help/<language>/`
+(`#` title, `##` headings, bullets, `**bold**`, links to other topics),
+rendered by a small parser in the app, so they can be edited without
+touching code. English is the fallback for missing translations. A unit
+test checks that every language has the same topics, that every page
+parses, that every link and every topic used by a **?** button exists, and
+that every page can be reached from the index.
+
 ## 9. Open questions
 
 - Does the CEC re-wake work after the TV's 4-hour *auto*-standby (§2.2)? This

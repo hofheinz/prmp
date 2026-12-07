@@ -1,0 +1,13 @@
+# Now playing
+
+Shows the track that is playing, its cover and the playback buttons.
+
+- **Play/Pause**, **Next** and **Previous** act on the player, not on this device: the sound comes from the TV or soundbar.
+- **Shuffle** plays the queue in random order; **Repeat** repeats the queue or the track.
+- The volume buttons change the player's volume. The TV remote and the soundbar have their own volume as well.
+- The menu leads to the album or artist in the [library](library), to the [lyrics](lyrics) and to [track info](track-info).
+
+## Arranging the screen
+In [Settings](settings), under “Now playing” screen, you choose which buttons appear, in which order, and which details (year, format, position in the queue, next track) are shown. Drag the handle to reorder.
+
+Other settings there decide what tapping or long-pressing a track does, and what happens when the TV switches off during playback.
