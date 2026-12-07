@@ -1,6 +1,6 @@
 # Smart shuffle
 
-Smart shuffle fills the [queue](queue) with tracks from your library: random, but weighted by what you listened to. Finished tracks count in their favour, skipped tracks against them; favourites are preferred.
+Smart shuffle fills the [queue](queue) with tracks from your music library: random, but weighted by what you listened to. Finished tracks count in their favour, skipped tracks against them; favourites are preferred.
 
 - **Adventurousness** moves between familiar music and tracks you rarely or never play.
 - **Keep the queue going** adds ten tracks whenever only two are left.

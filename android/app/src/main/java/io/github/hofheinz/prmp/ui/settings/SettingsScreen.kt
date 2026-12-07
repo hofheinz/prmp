@@ -151,7 +151,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
             Section(stringResource(R.string.settings_behaviour))
             BehaviourSettings(onEditNowPlaying)
 
-            Section(stringResource(R.string.nav_library))
+            Section(stringResource(R.string.settings_music_library))
             ListItem(
                 headlineContent = {
                     Text(

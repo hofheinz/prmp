@@ -1,9 +1,9 @@
 # Live TV
 
-The player can show live TV channels on the TV: those your provider sends over your home network (IPTV), for example as multicast. The channels play like videos, with the same picture and sound settings.
+The Video tab's second part (or the whole tab, without a video library). The player can show live TV channels on the TV: those your provider sends over your home network (IPTV), for example as multicast. The channels play like films, with the same picture and sound settings.
 
 ## Setting it up
-TV is switched on in the player's configuration (**[tv] enabled = true**). Then an administrator device imports the channel list: tap **Channels** (the pencil at the top), and either enter the address of your provider's channel list (an M3U playlist) and tap **Download**, or choose a playlist file. This device downloads the list and passes it on, so the player itself does not need internet access. On the player, **prmpctl tv import** *file* does the same.
+TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device imports the channel list: tap **Channels** (the pencil at the top), and either enter the address of your provider's channel list (an M3U playlist) and tap **Download**, or choose a playlist file. This device downloads the list and passes it on, so the player itself does not need internet access. On the player, **prmpctl tv import** *file* does the same.
 
 Importing again later updates the list: channels that are still there keep their settings.
 

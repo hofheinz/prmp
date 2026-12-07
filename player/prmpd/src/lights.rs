@@ -102,7 +102,7 @@ impl LightsCtl {
             Z2m::start(&Self::mqtt_config(cfg)?)
         };
         if cfg.mqtt() {
-            tracing::info!("lights: Zigbee2MQTT at {}:{} ({})", cfg.mqtt_host, cfg.mqtt_port, cfg.base_topic);
+            tracing::info!("lights: Zigbee2MQTT at {}:{} ({})", cfg.mqtt_host, cfg.mqtt_port, cfg.mqtt_base_topic);
         }
         // Without a room, the stored lights apply as they are; a room's
         // lights are known once the network has told its groups.
@@ -124,10 +124,10 @@ impl LightsCtl {
     }
 
     fn mqtt_config(cfg: &LightsConfig) -> anyhow::Result<MqttConfig> {
-        let password = match &cfg.password_file {
+        let password = match &cfg.mqtt_password_file {
             Some(f) => Some(
                 std::fs::read_to_string(f)
-                    .map_err(|e| anyhow::anyhow!("lights.password_file {}: {e}", f.display()))?
+                    .map_err(|e| anyhow::anyhow!("lights.mqtt_password_file {}: {e}", f.display()))?
                     .trim()
                     .to_string(),
             ),
@@ -136,8 +136,8 @@ impl LightsCtl {
         Ok(MqttConfig {
             host: cfg.mqtt_host.clone(),
             port: cfg.mqtt_port,
-            base_topic: cfg.base_topic.clone(),
-            username: (!cfg.username.is_empty()).then(|| cfg.username.clone()),
+            base_topic: cfg.mqtt_base_topic.clone(),
+            username: (!cfg.mqtt_username.is_empty()).then(|| cfg.mqtt_username.clone()),
             password,
             client_id: "prmpd".into(),
         })

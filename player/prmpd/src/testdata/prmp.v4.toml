@@ -1,0 +1,126 @@
+# prmp configuration (/etc/prmp/prmp.toml). All settings are optional;
+# the values shown are the defaults.
+
+# Format of this file; prmpd updates older files (prmpd --migrate-config).
+version = 4
+
+[library]
+# Root folder of the music library (mounted read-only is fine).
+path = "/srv/music"
+scan_on_start = true
+
+[network]
+# HTTPS API. "[::]" accepts IPv4 and IPv6 connections.
+listen = ["[::]:7443"]
+# Only clients on this interface's own subnets may connect ("*" = all interfaces).
+interface = "eth0"
+# Extra client networks, e.g. a WireGuard VPN: ["10.8.0.0/24"]
+extra_allowed = []
+# Local admin socket used by prmpctl.
+admin_socket = "/run/prmp/admin.sock"
+
+[output]
+# vc4-hdmi needs the "hdmi:" device (plain hw: rejects normal PCM).
+device = "hdmi:CARD=vc4hdmi0,DEV=0"
+# "stereo" (front L/R only) or "5.1" (stereo upmixed to 5.1 LPCM).
+layout = "stereo"
+# Upmix preset for "5.1": "natural", "direct" (no upmix, for comparing),
+# "small_room", "wide", "hall", "cathedral", "vocal", "all_channel" or "night".
+# The app can change the layout and preset at run time, fine-tune every
+# setting ("custom"), and play a speaker test.
+upmix = "natural"
+# Volume buttons in the app: "auto" (CEC if enabled and working, else
+# software), "cec", "software" (a level in the player) or "none".
+volume = "auto"
+
+[cec]
+enabled = true
+device = "/dev/cec0"
+osd_name = "prmp"
+# "tv" or "audio_system": where volume keys are sent.
+volume_target = "tv"
+# Wait after the TV is on before starting audio (eARC link start-up).
+power_on_delay_ms = 3000
+# When the TV goes to standby during playback: "pause", "stop" or "rewake".
+on_tv_standby = "pause"
+# With "rewake", only a standby after this many minutes of the TV being on
+# without a remote key press counts as the automatic one (the S90C default is
+# 4 h); earlier ones are taken as the user switching off, and pause.
+rewake_min_on_minutes = 200
+pause_on_source_change = true
+# Accept play/pause/stop/skip from the TV remote while the Pi's input is shown.
+remote_keys = true
+
+[playback]
+# Loudness normalisation from R128 tags: "auto" (album; track gain in
+# shuffle), "album", "track" or "off".
+replaygain = "auto"
+target_lufs = -18.0
+untagged_gain_db = 0.0
+
+[display]
+black_screen = true
+# connector = "HDMI-A-1"
+# Minutes without playback before the picture stops and the TV goes to
+# standby (if it shows prmp; 0 = never).
+idle_off_minutes = 10
+
+[state]
+dir = "/var/lib/prmp"
+cache_dir = "/var/cache/prmp"
+
+[security]
+# Landlock self-sandbox (file access, no outgoing TCP connections except
+# to the MQTT broker of [lights]).
+sandbox = true
+pairing_minutes = 5
+
+[video]
+# Folder with disc images (.iso, Blu-ray or DVD) and video files, played by
+# mpv (apk add mpv). Empty: no videos. ABC.nfo next to ABC.iso (Kodi format:
+# <movie> with <title>, <plot>, <year>, <uniqueid type="imdb">) gives the
+# details; ABC-poster.jpg or ABC.jpg the poster.
+path = ""
+scan_on_start = true
+mpv = "/usr/bin/mpv"
+# Full screen on the HDMI output without a desktop.
+mpv_args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
+# Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
+# eARC soundbars may also take "truehd" and "dts-hd".
+audio_passthrough = "ac3,eac3,dts"
+# Preferred audio and subtitle languages, e.g. "de,en".
+audio_languages = ""
+subtitle_languages = ""
+
+[lights]
+# Zigbee bulbs that follow the music; devices, rooms and the effect are
+# managed in the app (Lights tab). prmpd's own Zigbee coordinator (no
+# Zigbee2MQTT or MQTT broker needed): the USB stick with deCONZ firmware
+# (ConBee II or III). "auto" finds it; or a path such as "/dev/ttyUSB0";
+# "" = none. Use either this or mqtt_host.
+zigbee_device = "auto"
+# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).
+zigbee_channel = 15
+# Instead of zigbee_device: Zigbee2MQTT and its MQTT broker (Mosquitto).
+mqtt_host = ""
+# mqtt_host = "127.0.0.1"
+mqtt_port = 1883
+base_topic = "zigbee2mqtt"
+username = ""
+# password_file = "/etc/prmp/mqtt-password"
+
+[audible]
+# Your own Audible activation bytes (8 hex digits), needed to play .aax
+# files. Better than writing them here: a file readable only by prmp.
+# activation_bytes = "1a2b3c4d"
+# activation_bytes_file = "/etc/prmp/audible-activation"
+
+[tv]
+# Live TV (IPTV), played by mpv with the [video] settings. Channels come
+# from an M3U playlist (e.g. your provider's), imported with
+# `prmpctl tv import FILE` or from the app.
+enabled = false
+# TCP ports mpv may connect to for http://, https:// or rtsp:// channels
+# (the sandbox blocks all others). Multicast channels (udp://, rtp://)
+# need none.
+tcp_ports = []

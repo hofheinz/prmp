@@ -2,8 +2,8 @@
 
 Playlists are stored on the player and shared by all devices.
 
-- **New playlist** creates an empty one; add tracks from the [library](library) with “Add to playlist…”.
-- **Import M3U** reads an M3U or M3U8 file from this device. Entries are matched to tracks in the library; those not found are listed as missing.
+- **New playlist** creates an empty one; add tracks from the [music library](music) with “Add to playlist…”.
+- **Import M3U** reads an M3U or M3U8 file from this device. Entries are matched to tracks in the music library; those not found are listed as missing.
 - **Export (M3U8)** saves a playlist as a file on this device.
 - **Replace with the queue** overwrites a playlist with the current [queue](queue).
 

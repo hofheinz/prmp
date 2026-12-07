@@ -82,7 +82,7 @@ import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
 
 @Serializable object NowRoute
-@Serializable object LibraryRoute
+@Serializable object MusicRoute
 @Serializable object QueueRoute
 @Serializable object SettingsRoute
 @Serializable object SearchRoute
@@ -102,15 +102,15 @@ import kotlin.reflect.KClass
 @Serializable data class LightRoomRoute(val id: Long)
 @Serializable data class LightDeviceRoute(val ieee: String)
 @Serializable data class HelpRoute(val topic: String)
-@Serializable object VideosRoute
+@Serializable object VideoTabRoute
 @Serializable data class VideoRoute(val id: Long)
 @Serializable data class SeriesRoute(val key: String)
 @Serializable object TvChannelsRoute
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
-    LIBRARY(LibraryRoute, LibraryRoute::class, Icons.Filled.LibraryMusic, R.string.nav_library),
-    VIDEOS(VideosRoute, VideosRoute::class, Icons.Filled.Movie, R.string.nav_videos),
+    MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music),
+    VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video),
     LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
     QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
@@ -175,9 +175,9 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Videos when the player has a video library or live TV.
+            // Video when the player has a video library or live TV.
             val caps = snap?.status?.server?.capabilities.orEmpty()
-            Top.entries.filter { (it != Top.VIDEOS || "video" in caps || "tv" in caps) && (it != Top.LIGHTS || "lights" in caps) }.forEach { t ->
+            Top.entries.filter { (it != Top.VIDEO || "video" in caps || "tv" in caps) && (it != Top.LIGHTS || "lights" in caps) }.forEach { t ->
                 item(
                     selected = t == selected,
                     onClick = {
@@ -185,8 +185,8 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         tab = t
                     },
                     icon = { Icon(t.icon, null) },
-                    // Only live TV: the tab is "TV".
-                    label = { Text(stringResource(if (t == Top.VIDEOS && "video" !in caps) R.string.tv_title else t.label)) },
+                    // Only live TV: the tab is "Live TV".
+                    label = { Text(stringResource(if (t == Top.VIDEO && "video" !in caps) R.string.tv_title else t.label)) },
                 )
             }
         },
@@ -223,7 +223,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     composable<NowRoute> {
                         NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) })
                     }
-                    composable<LibraryRoute> {
+                    composable<MusicRoute> {
                         LibraryScreen(
                             onAlbum = { nav.navigate(AlbumRoute(it)) },
                             onArtist = { nav.navigate(ArtistRoute(it)) },
@@ -232,7 +232,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
-                    composable<VideosRoute> {
+                    composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosTab(
                             caps = snap?.status?.server?.capabilities.orEmpty(),
                             onVideo = { nav.navigate(VideoRoute(it)) },

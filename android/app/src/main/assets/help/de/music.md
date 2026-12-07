@@ -1,6 +1,6 @@
-# Bibliothek
+# Musik
 
-Die Bibliothek umfasst alles, was der Player in seinem Musikordner gefunden hat. Alle gekoppelten Geräte sehen dieselbe Bibliothek.
+Der Reiter Musik zeigt die Musikbibliothek: alles, was der Player in seinem Musikordner gefunden hat. Alle gekoppelten Geräte sehen dieselbe Bibliothek.
 
 - **Interpreten**, **Alben** und **Titel** sind Reiter; die Sortiertaste ändert die Reihenfolge.
 - **Suchen** durchsucht Interpreten, Alben und Titel.

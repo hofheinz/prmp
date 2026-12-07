@@ -2,24 +2,33 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 4
+version = 5
 
-[library]
-# Root folder of the music library (mounted read-only is fine).
+[music]
+# Root folder of the music library (mounted read-only is fine): albums,
+# audiobooks (.m4b, .aax, CUE sheets).
 path = "/srv/music"
 scan_on_start = true
 
-[network]
-# HTTPS API. "[::]" accepts IPv4 and IPv6 connections.
-listen = ["[::]:7443"]
-# Only clients on this interface's own subnets may connect ("*" = all interfaces).
-interface = "eth0"
-# Extra client networks, e.g. a WireGuard VPN: ["10.8.0.0/24"]
-extra_allowed = []
-# Local admin socket used by prmpctl.
-admin_socket = "/run/prmp/admin.sock"
+[video]
+# Folder with disc images (.iso, Blu-ray or DVD) and video files.
+# Empty: no video library. ABC.nfo next to ABC.iso (Kodi format: <movie>
+# with <title>, <plot>, <year>, <uniqueid type="imdb">) gives the details;
+# ABC-poster.jpg or ABC.jpg the poster.
+path = ""
+scan_on_start = true
 
-[output]
+[live_tv]
+# Live TV (IPTV). Channels come from an M3U playlist (e.g. your
+# provider's), imported with `prmpctl live-tv import FILE` or from the app.
+enabled = false
+# TCP ports mpv may connect to for http://, https:// or rtsp:// channels
+# (the sandbox blocks all others). Multicast channels (udp://, rtp://)
+# need none.
+tcp_ports = []
+
+[audio]
+# Music playback (prmpd's own audio engine); mpv uses the same device.
 # vc4-hdmi needs the "hdmi:" device (plain hw: rejects normal PCM).
 device = "hdmi:CARD=vc4hdmi0,DEV=0"
 # "stereo" (front L/R only) or "5.1" (stereo upmixed to 5.1 LPCM).
@@ -32,6 +41,30 @@ upmix = "natural"
 # Volume buttons in the app: "auto" (CEC if enabled and working, else
 # software), "cec", "software" (a level in the player) or "none".
 volume = "auto"
+# Loudness normalisation from R128 tags: "auto" (album; track gain in
+# shuffle), "album", "track" or "off".
+replaygain = "auto"
+target_lufs = -18.0
+untagged_gain_db = 0.0
+
+[mpv]
+# mpv (apk add mpv) plays videos and live TV.
+program = "/usr/bin/mpv"
+# Full screen on the HDMI output without a desktop.
+args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
+# Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
+# eARC soundbars may also take "truehd" and "dts-hd".
+audio_passthrough = "ac3,eac3,dts"
+# Preferred audio and subtitle languages, e.g. "de,en".
+audio_languages = ""
+subtitle_languages = ""
+
+[display]
+black_screen = true
+# connector = "HDMI-A-1"
+# Minutes without playback before the picture stops and the TV goes to
+# standby (if it shows prmp; 0 = never).
+idle_off_minutes = 10
 
 [cec]
 enabled = true
@@ -51,47 +84,6 @@ pause_on_source_change = true
 # Accept play/pause/stop/skip from the TV remote while the Pi's input is shown.
 remote_keys = true
 
-[playback]
-# Loudness normalisation from R128 tags: "auto" (album; track gain in
-# shuffle), "album", "track" or "off".
-replaygain = "auto"
-target_lufs = -18.0
-untagged_gain_db = 0.0
-
-[display]
-black_screen = true
-# connector = "HDMI-A-1"
-# Minutes without playback before the picture stops and the TV goes to
-# standby (if it shows prmp; 0 = never).
-idle_off_minutes = 10
-
-[state]
-dir = "/var/lib/prmp"
-cache_dir = "/var/cache/prmp"
-
-[security]
-# Landlock self-sandbox (file access, no outgoing TCP connections except
-# to the MQTT broker of [lights]).
-sandbox = true
-pairing_minutes = 5
-
-[video]
-# Folder with disc images (.iso, Blu-ray or DVD) and video files, played by
-# mpv (apk add mpv). Empty: no videos. ABC.nfo next to ABC.iso (Kodi format:
-# <movie> with <title>, <plot>, <year>, <uniqueid type="imdb">) gives the
-# details; ABC-poster.jpg or ABC.jpg the poster.
-path = ""
-scan_on_start = true
-mpv = "/usr/bin/mpv"
-# Full screen on the HDMI output without a desktop.
-mpv_args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
-# Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
-# eARC soundbars may also take "truehd" and "dts-hd".
-audio_passthrough = "ac3,eac3,dts"
-# Preferred audio and subtitle languages, e.g. "de,en".
-audio_languages = ""
-subtitle_languages = ""
-
 [lights]
 # Zigbee bulbs that follow the music; devices, rooms and the effect are
 # managed in the app (Lights tab). prmpd's own Zigbee coordinator (no
@@ -105,9 +97,9 @@ zigbee_channel = 15
 mqtt_host = ""
 # mqtt_host = "127.0.0.1"
 mqtt_port = 1883
-base_topic = "zigbee2mqtt"
-username = ""
-# password_file = "/etc/prmp/mqtt-password"
+mqtt_base_topic = "zigbee2mqtt"
+mqtt_username = ""
+# mqtt_password_file = "/etc/prmp/mqtt-password"
 
 [audible]
 # Your own Audible activation bytes (8 hex digits), needed to play .aax
@@ -115,12 +107,22 @@ username = ""
 # activation_bytes = "1a2b3c4d"
 # activation_bytes_file = "/etc/prmp/audible-activation"
 
-[tv]
-# Live TV (IPTV), played by mpv with the [video] settings. Channels come
-# from an M3U playlist (e.g. your provider's), imported with
-# `prmpctl tv import FILE` or from the app.
-enabled = false
-# TCP ports mpv may connect to for http://, https:// or rtsp:// channels
-# (the sandbox blocks all others). Multicast channels (udp://, rtp://)
-# need none.
-tcp_ports = []
+[network]
+# HTTPS API. "[::]" accepts IPv4 and IPv6 connections.
+listen = ["[::]:7443"]
+# Only clients on this interface's own subnets may connect ("*" = all interfaces).
+interface = "eth0"
+# Extra client networks, e.g. a WireGuard VPN: ["10.8.0.0/24"]
+extra_allowed = []
+# Local admin socket used by prmpctl.
+admin_socket = "/run/prmp/admin.sock"
+
+[security]
+# Landlock self-sandbox (file access, no outgoing TCP connections except
+# to the MQTT broker of [lights] and the ports of [live_tv]).
+sandbox = true
+pairing_minutes = 5
+
+[state]
+dir = "/var/lib/prmp"
+cache_dir = "/var/cache/prmp"

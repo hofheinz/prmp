@@ -19,7 +19,7 @@ pub struct Videos {
     pub has_library: bool,
     /// Live TV channels, when TV is enabled.
     pub channels: Option<Arc<crate::tv::Channels>>,
-    cfg: crate::config::VideoConfig,
+    mpv: crate::config::MpvConfig,
     audio_device: String,
     socket: PathBuf,
     cache_dir: PathBuf,
@@ -48,15 +48,16 @@ pub struct Active {
 impl Videos {
     pub fn new(cfg: &Config) -> anyhow::Result<Self> {
         let lib = VideoLibrary::open(&cfg.video.path, &cfg.state.dir)?;
-        let channels = if cfg.tv.enabled { Some(Arc::new(crate::tv::Channels::open(&cfg.state.dir)?)) } else { None };
+        let channels =
+            if cfg.live_tv.enabled { Some(Arc::new(crate::tv::Channels::open(&cfg.state.dir)?)) } else { None };
         let cache_dir = cfg.state.cache_dir.join("mpv");
         std::fs::create_dir_all(&cache_dir)?;
         Ok(Videos {
             lib: Arc::new(lib),
             has_library: cfg.video.enabled(),
             channels,
-            cfg: cfg.video.clone(),
-            audio_device: cfg.output.device.clone(),
+            mpv: cfg.mpv.clone(),
+            audio_device: cfg.audio.device.clone(),
             socket: cfg.state.dir.join("mpv.sock"),
             cache_dir,
             active: Mutex::new(None),
@@ -76,19 +77,19 @@ impl Videos {
 
     /// The mpv command line for `target`.
     pub fn spec(&self, target: Target, start_ms: u64, volume: Option<(f64, bool)>) -> mpv::Spec {
-        let mut args = self.cfg.mpv_args.clone();
+        let mut args = self.mpv.args.clone();
         let has = |a: &[String], p: &str| a.iter().any(|x| x.starts_with(p));
         if !has(&args, "--ao") && !has(&args, "--audio-device") && !self.audio_device.is_empty() {
             args.push(format!("--audio-device=alsa/{}", self.audio_device));
         }
-        if !self.cfg.audio_passthrough.trim().is_empty() {
-            args.push(format!("--audio-spdif={}", self.cfg.audio_passthrough.replace(' ', "")));
+        if !self.mpv.audio_passthrough.trim().is_empty() {
+            args.push(format!("--audio-spdif={}", self.mpv.audio_passthrough.replace(' ', "")));
         }
-        if !self.cfg.audio_languages.trim().is_empty() {
-            args.push(format!("--alang={}", self.cfg.audio_languages.replace(' ', "")));
+        if !self.mpv.audio_languages.trim().is_empty() {
+            args.push(format!("--alang={}", self.mpv.audio_languages.replace(' ', "")));
         }
-        if !self.cfg.subtitle_languages.trim().is_empty() {
-            args.push(format!("--slang={}", self.cfg.subtitle_languages.replace(' ', "")));
+        if !self.mpv.subtitle_languages.trim().is_empty() {
+            args.push(format!("--slang={}", self.mpv.subtitle_languages.replace(' ', "")));
         }
         // A DVD title plays on into the next one (dvdnav): stop at its end.
         if let Target::Dvd(iso, Some(n)) = &target {
@@ -99,7 +100,7 @@ impl Videos {
         }
         let cache = self.cache_dir.display().to_string();
         mpv::Spec {
-            program: self.cfg.mpv.clone(),
+            program: self.mpv.program.clone(),
             args,
             socket: self.socket.clone(),
             target,

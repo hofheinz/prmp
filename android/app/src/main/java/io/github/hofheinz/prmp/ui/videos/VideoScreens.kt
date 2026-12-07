@@ -80,7 +80,7 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
     var sortMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(stringResource(R.string.nav_videos)) },
+            title = { Text(stringResource(R.string.nav_video)) },
             actions = {
                 HelpAction("videos")
                 if (state.scanning) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)

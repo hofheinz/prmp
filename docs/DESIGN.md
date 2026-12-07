@@ -48,7 +48,7 @@ Status: draft for review. Hardware test results are in §2.5.
 ### 2.1 Audio path profiles
 
 Audio output and power control form a swappable **output profile** in the
-player (`[output] profile = "..."` in the config file).
+player (`[audio]` and `[cec]` in the config file).
 
 - **A — `tv-hdmi` (the default, confirmed by M0).** Pi → TV HDMI → eARC →
   soundbar. The TV has to be on and switched to the Pi's input. The Pi shows a
@@ -156,7 +156,7 @@ planned.
 - LFE: the mid signal through a 2nd-order Butterworth magnitude response at
   100 Hz, −10 dB. The soundbar's bass management keeps its own crossover.
 - Presets: `natural` (centre 0.8, width 2, surrounds −6 dB), `wide` (0.5, 3,
-  −3 dB), `vocal` (1.0, 1, −9 dB). The default comes from `[output] upmix`;
+  −3 dB), `vocal` (1.0, 1, −9 dB). The default comes from `[audio] upmix`;
   the app's choice is stored in the state DB. Switching the preset is
   picked up by the running chain within one hop; switching between stereo
   and 5.1 restarts the output at the current position (new ALSA channel
@@ -342,7 +342,7 @@ to them would have to be published), while prmp's code keeps its licence.
 - **Loudness**: R128 gain (Q7.8 dB, relative to −23 LUFS), album mode by
   default, track mode in shuffle; configurable target (e.g. −18 LUFS)
   and a true-peak limiter. With CEC the user's volume is the soundbar's;
-  without it a software volume applies (§8.3, `output.volume`).
+  without it a software volume applies (§8.3, `audio.volume`).
 - Queue: insert/move/remove, shuffle (a shuffled order kept separately, so
   "unshuffle" restores the original), repeat off/all/one, seek, "play next".
 - State (queue, position, settings) is persisted, so playback can be resumed
@@ -583,7 +583,7 @@ prmp/
    browse/search, queue, media notification, volume keys.
 4. **M3 – playlists and favourites** (implemented): playlists and
    favourites in `state.db` (§4.1) with versioned edits (`If-Match`), M3U8
-   import/export (API and `prmpctl import/export`). App: playlists and
+   import/export (API and `prmpctl playlist import/export`). App: playlists and
    favourites in the library, "Add to playlist", save the queue, track info
    with MusicBrainz links, configurable tap and swipe actions, drag to
    reorder the queue and playlists, configurable "Now playing" buttons.
@@ -786,9 +786,9 @@ the file's first bytes, not its extension, choose the reader.
   play. AAXC (the newer per-title key format) is not supported.
 
 **Outputs (M9, implemented).** The existing switches already make the
-output generic: `output.device` takes any ALSA PCM (a USB or HAT DAC as
+output generic: `audio.device` takes any ALSA PCM (a USB or HAT DAC as
 well as `hdmi:`), `cec.enabled` and `display.black_screen` are
-independent, and the layout can be stereo. New is `output.volume`:
+independent, and the layout can be stereo. New is `audio.volume`:
 
 | Value | Volume buttons and media keys in the app |
 |-------|------------------------------------------|
@@ -835,7 +835,7 @@ program, so prmp's licence is unaffected).
   `--dvd-device` for DVDs) full screen on the DRM output
   (`--vo=gpu --gpu-context=drm`), with its audio on the same ALSA device
   (`--audio-device=alsa/hdmi:…`) and AC-3/E-AC-3/DTS passed through to the
-  soundbar (`video.audio_passthrough`). The music engine closes the ALSA
+  soundbar (`mpv.audio_passthrough`). The music engine closes the ALSA
   device when paused, so the two never hold it at the same time. prmpd
   controls mpv over its JSON IPC socket and follows position, pause,
   audio/subtitle tracks, chapters and disc titles, and whether playback
@@ -1138,11 +1138,11 @@ that every page can be reached from the index.
 
 Channels that the provider sends over the home network (Init7, for
 example, as multicast) play in mpv like videos, so the hand-over of
-display, audio device, power and lights is the same. `[tv] enabled = true`
+display, audio device, power and lights is the same. `[live_tv] enabled = true`
 turns it on; it works without a video library.
 
 - *Channel list*: imported from the provider's M3U playlist, either with
-  `prmpctl tv import FILE` or from the app, which downloads the playlist on
+  `prmpctl live-tv import FILE` or from the app, which downloads the playlist on
   the phone (the player stays offline) or reads a file, and sends it to
   `POST /tv/channels/import` (admin devices). Only stream URLs are taken
   (udp, rtp, rtsp, http, https); name, logo (http(s) only) and group come
@@ -1161,9 +1161,9 @@ turns it on; it works without a video library.
   the channel keys on; the number keys choose a channel by number after a
   1.5 s pause.
 - *Sandbox*: multicast needs no TCP; for http/rtsp channels the ports go
-  into `[tv] tcp_ports` (Landlock allows connections only to listed ports).
-- *App*: the Videos tab gets a second part, Live TV (or is called TV when
-  there is no video library): channels with logos, groups and search;
+  into `[live_tv] tcp_ports` (Landlock allows connections only to listed ports).
+- *App*: the Video tab gets a second part, Live TV (or is called Live TV
+  when there is no video library): channels with logos, groups and search;
   admin devices import the list and choose the channels shown. Now playing
   shows the channel, with channel up/down instead of seeking.
 
@@ -1178,7 +1178,26 @@ turns it on; it works without a video library.
   keeping comments and the old file as `prmp.toml.v<N>`; the package runs
   it on upgrade. Version 2 added `[tv]`; version 3 moved `[cec]
   idle_standby_minutes` to `[display] idle_off_minutes`; version 4 added
-  `[lights] zigbee_device`, `zigbee_channel` and `zigbee_log_frames`.
+  `[lights] zigbee_device`, `zigbee_channel` and `zigbee_log_frames`;
+  version 5 named the sections after what they configure (0.4.0, see
+  below).
+- Names (0.4.0): prmp grew from a music player into a player for music,
+  films and live TV that also runs Zigbee lights, so "library" alone no
+  longer said which. The app's tabs are Now playing, **Music** (was
+  Library), **Video** (was Videos; parts "Films & series" and "Live TV"),
+  Lights, Queue and Settings. In the configuration `[library]` became
+  `[music]`; `[output]` and `[playback]` became `[audio]` (prmpd's audio
+  engine); the mpv settings left `[video]` (now only the video library)
+  for a new `[mpv]` (`mpv` → `program`, `mpv_args` → `args`), as they also
+  apply to live TV; `[tv]` became `[live_tv]`, since "TV" elsewhere means
+  the television (CEC); the MQTT settings of `[lights]` got an `mqtt_`
+  prefix. prmpctl groups its commands (`playlist list|import|export`,
+  `live-tv import|list`; the old forms still work), and `rescan` scans
+  both libraries. The HTTP API paths (`/library/...`, `/tv/...`) stay, so
+  app and player of different versions keep working together.
+- The migration of the file's text moves keys with the comment lines
+  right above them and merges sections that became one; `--migrate-config`
+  refuses to write a file that would lose a setting.
 - The app's own settings carry a version too (`settings_version`) with
   the same step-by-step migration; the databases migrate their schema when
   opened.

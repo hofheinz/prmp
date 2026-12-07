@@ -52,7 +52,10 @@ fn host_for_uri(ip: &IpAddr) -> String {
 
 async fn status(State(s): State<AdminState>) -> R {
     let mut st = s.app.player.status();
-    st["library"] = s.app.scan.status();
+    st["music_scan"] = s.app.scan.status();
+    if let Some(v) = s.app.player.videos().filter(|v| v.has_library) {
+        st["video_scan"] = json!({"running": v.scanning.load(std::sync::atomic::Ordering::SeqCst)});
+    }
     st["fingerprint"] = json!(s.identity.fingerprint);
     st["addresses"] = json!(s.filter.local_addresses());
     st["port"] = json!(s.port);
@@ -111,10 +114,46 @@ async fn set_role(State(s): State<AdminState>, Path(id): Path<i64>, Query(q): Qu
     }
 }
 
-async fn rescan(State(s): State<AdminState>) -> R {
-    if s.app.scan.start(s.app.player.clone()) {
-        Ok(Json(json!({"ok": true})))
-    } else {
-        Err((StatusCode::CONFLICT, "a scan is already running".into()))
+#[derive(serde::Deserialize)]
+struct RescanQuery {
+    /// "music", "video" or (default) both.
+    what: Option<String>,
+}
+
+/// Rescan the music and/or video library; says which scans started.
+async fn rescan(State(s): State<AdminState>, Query(q): Query<RescanQuery>) -> R {
+    let what = q.what.as_deref().unwrap_or("all");
+    let (music, video) = match what {
+        "all" => (true, true),
+        "music" => (true, false),
+        "video" => (false, true),
+        _ => return Err((StatusCode::BAD_REQUEST, "what=music, video or all".into())),
+    };
+    let mut started = Vec::new();
+    let mut busy = Vec::new();
+    if music {
+        if s.app.scan.start(s.app.player.clone()) {
+            started.push("music");
+        } else {
+            busy.push("music");
+        }
     }
+    if video {
+        match s.app.player.videos().filter(|v| v.has_library).cloned() {
+            Some(v) if v.scanning.load(std::sync::atomic::Ordering::SeqCst) => busy.push("video"),
+            Some(v) => {
+                let p = s.app.player.clone();
+                tokio::spawn(async move { crate::video::rescan(&p, &v).await });
+                started.push("video");
+            }
+            None if what == "video" => {
+                return Err((StatusCode::NOT_FOUND, "no video library configured ([video] path)".into()));
+            }
+            None => {}
+        }
+    }
+    if started.is_empty() {
+        return Err((StatusCode::CONFLICT, format!("already scanning: {}", busy.join(", "))));
+    }
+    Ok(Json(json!({"started": started, "busy": busy})))
 }

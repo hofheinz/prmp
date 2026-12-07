@@ -77,7 +77,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
     tracing::info!("TLS certificate fingerprint {}", identity.fingerprint_short());
     let db = Arc::new(state::StateDb::open(&cfg.state.dir.join("state.db"))?);
-    let lib = Arc::new(prmp_library::Library::open(&cfg.library.path, cfg.state.cache_dir.join("library.db"))?);
+    let lib = Arc::new(prmp_library::Library::open(&cfg.music.path, cfg.state.cache_dir.join("library.db"))?);
     let covers = Arc::new(prmp_library::Covers::new(cfg.state.cache_dir.join("covers"))?);
 
     // Display: hold a black picture.
@@ -85,7 +85,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         Arc::new(display::Display::new(cfg.display.black_screen && !args.no_display, cfg.display.connector.clone()));
 
     // Videos.
-    let videos = if cfg.video.enabled() || cfg.tv.enabled {
+    let videos = if cfg.video.enabled() || cfg.live_tv.enabled {
         match video::Videos::new(&cfg) {
             Ok(v) => Some(Arc::new(v)),
             Err(e) => {
@@ -141,7 +141,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         tracing::warn!("--null-output: audio is discarded");
         Arc::new(prmp_audio::NullFactory)
     } else {
-        Arc::new(prmp_audio::AlsaFactory { device: cfg.output.device.clone() })
+        Arc::new(prmp_audio::AlsaFactory { device: cfg.audio.device.clone() })
     };
     let (player, mut engine_rx) = player::Player::new(
         &cfg,
@@ -242,7 +242,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         // control socket and caches in the state and cache directories, and
         // opens /dev/null for its standard input.
         rw.push("/dev/null".into());
-        let mut ro = vec![cfg.library.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
+        let mut ro = vec![cfg.music.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
         if cfg.video.enabled() {
             ro.push(cfg.video.path.clone());
             ro.push("/lib".into());
@@ -250,15 +250,15 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         // The MQTT broker for Zigbee2MQTT is the only outgoing connection.
         let mut connect_tcp = if cfg.lights.mqtt() { vec![cfg.lights.mqtt_port] } else { vec![] };
         // Live TV over http(s)/rtsp (multicast needs no TCP).
-        if cfg.tv.enabled {
-            connect_tcp.extend(&cfg.tv.tcp_ports);
+        if cfg.live_tv.enabled {
+            connect_tcp.extend(&cfg.live_tv.tcp_ports);
         }
         if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
             tracing::warn!("sandbox setup failed: {e}");
         }
     }
 
-    if cfg.library.scan_on_start {
+    if cfg.music.scan_on_start {
         scan.start(player.clone());
     }
     if let Some(v) = &videos {

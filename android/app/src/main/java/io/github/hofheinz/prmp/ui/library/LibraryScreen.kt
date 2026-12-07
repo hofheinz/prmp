@@ -75,9 +75,9 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(stringResource(R.string.nav_library)) },
+            title = { Text(stringResource(R.string.nav_music)) },
             actions = {
-                HelpAction("library")
+                HelpAction("music")
                 IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
                 if (tab == 0) {
                     Box {
@@ -201,7 +201,7 @@ fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
             title = { Text(vm.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
-                HelpAction("library")
+                HelpAction("music")
                 if (mbid != null) {
                     IconButton(onClick = { openMb(MbKind.ARTIST, mbid) }) { Icon(Icons.Filled.Info, stringResource(R.string.mb_open_artist)) }
                 }

@@ -77,7 +77,7 @@ fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
         TopAppBar(
             title = { Text(detail?.album?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("library") },
+            actions = { HelpAction("music") },
         )
         when {
             state.error != null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

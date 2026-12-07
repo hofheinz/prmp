@@ -10,31 +10,31 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 4;
+pub const CONFIG_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
     /// Format version of the file (set by [`Config::parse`]).
     pub version: u32,
-    pub library: LibraryConfig,
-    pub network: NetworkConfig,
-    pub output: OutputConfig,
-    pub cec: CecConfig,
-    pub playback: PlaybackConfig,
-    pub display: DisplayConfig,
-    pub state: StateConfig,
-    pub security: SecurityConfig,
-    pub audible: AudibleConfig,
+    pub music: MusicConfig,
     pub video: VideoConfig,
+    pub live_tv: LiveTvConfig,
+    pub audio: AudioConfig,
+    pub mpv: MpvConfig,
+    pub display: DisplayConfig,
+    pub cec: CecConfig,
     pub lights: LightsConfig,
-    pub tv: TvConfig,
+    pub audible: AudibleConfig,
+    pub network: NetworkConfig,
+    pub security: SecurityConfig,
+    pub state: StateConfig,
 }
 
 /// Live TV (IPTV): channels from an M3U playlist, played by mpv.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct TvConfig {
+pub struct LiveTvConfig {
     pub enabled: bool,
     /// TCP ports mpv may connect to for http(s)/rtsp channels; the sandbox
     /// blocks all others. Multicast channels (udp://, rtp://) need none.
@@ -57,10 +57,10 @@ pub struct LightsConfig {
     pub mqtt_host: String,
     pub mqtt_port: u16,
     /// Zigbee2MQTT's base topic.
-    pub base_topic: String,
-    pub username: String,
+    pub mqtt_base_topic: String,
+    pub mqtt_username: String,
     /// File holding the MQTT password (keep it mode 0600).
-    pub password_file: Option<PathBuf>,
+    pub mqtt_password_file: Option<PathBuf>,
 }
 
 impl Default for LightsConfig {
@@ -71,9 +71,9 @@ impl Default for LightsConfig {
             zigbee_log_frames: false,
             mqtt_host: String::new(),
             mqtt_port: 1883,
-            base_topic: "zigbee2mqtt".into(),
-            username: String::new(),
-            password_file: None,
+            mqtt_base_topic: "zigbee2mqtt".into(),
+            mqtt_username: String::new(),
+            mqtt_password_file: None,
         }
     }
 }
@@ -112,31 +112,11 @@ pub struct VideoConfig {
     pub path: PathBuf,
     /// Rescan at start-up.
     pub scan_on_start: bool,
-    /// The mpv program.
-    pub mpv: PathBuf,
-    /// Output and decoding options for mpv (default: full-screen on the
-    /// DRM output without a desktop, hardware decoding where safe).
-    pub mpv_args: Vec<String>,
-    /// Audio formats passed through to the soundbar undecoded
-    /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
-    pub audio_passthrough: String,
-    /// Preferred audio and subtitle languages (mpv `--alang`/`--slang`),
-    /// e.g. "de,en".
-    pub audio_languages: String,
-    pub subtitle_languages: String,
 }
 
 impl Default for VideoConfig {
     fn default() -> Self {
-        VideoConfig {
-            path: PathBuf::new(),
-            scan_on_start: true,
-            mpv: "/usr/bin/mpv".into(),
-            mpv_args: vec!["--vo=gpu".into(), "--gpu-context=drm".into(), "--hwdec=auto-safe".into()],
-            audio_passthrough: "ac3,eac3,dts".into(),
-            audio_languages: String::new(),
-            subtitle_languages: String::new(),
-        }
+        VideoConfig { path: PathBuf::new(), scan_on_start: true }
     }
 }
 
@@ -146,9 +126,39 @@ impl VideoConfig {
     }
 }
 
+/// mpv, which plays videos and live TV.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct LibraryConfig {
+pub struct MpvConfig {
+    /// The mpv program.
+    pub program: PathBuf,
+    /// Output and decoding options for mpv (default: full-screen on the
+    /// DRM output without a desktop, hardware decoding where safe).
+    pub args: Vec<String>,
+    /// Audio formats passed through to the soundbar undecoded
+    /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
+    pub audio_passthrough: String,
+    /// Preferred audio and subtitle languages (mpv `--alang`/`--slang`),
+    /// e.g. "de,en".
+    pub audio_languages: String,
+    pub subtitle_languages: String,
+}
+
+impl Default for MpvConfig {
+    fn default() -> Self {
+        MpvConfig {
+            program: "/usr/bin/mpv".into(),
+            args: vec!["--vo=gpu".into(), "--gpu-context=drm".into(), "--hwdec=auto-safe".into()],
+            audio_passthrough: "ac3,eac3,dts".into(),
+            audio_languages: String::new(),
+            subtitle_languages: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MusicConfig {
     /// Root folder of the music library.
     pub path: PathBuf,
     /// Rescan at start-up.
@@ -171,7 +181,7 @@ pub struct NetworkConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct OutputConfig {
+pub struct AudioConfig {
     /// ALSA device. vc4-hdmi needs the `hdmi:` device (IEC958 conversion).
     pub device: String,
     /// "stereo" or "5.1".
@@ -181,6 +191,13 @@ pub struct OutputConfig {
     /// Volume control: "auto" (HDMI-CEC if available, else software),
     /// "cec", "software" (in the player, for DACs without a remote) or "none".
     pub volume: String,
+    /// Loudness normalisation: "auto" (album gain, track gain in shuffle),
+    /// "album", "track", "off".
+    pub replaygain: String,
+    /// Loudness target in LUFS for R128 normalisation.
+    pub target_lufs: f32,
+    /// Extra gain (dB) for files without loudness tags.
+    pub untagged_gain_db: f32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -244,17 +261,6 @@ pub struct CecConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct PlaybackConfig {
-    /// "auto" (album gain, track gain in shuffle), "album", "track", "off".
-    pub replaygain: String,
-    /// Loudness target in LUFS for R128 normalisation.
-    pub target_lufs: f32,
-    /// Extra gain (dB) for files without loudness tags.
-    pub untagged_gain_db: f32,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields, default)]
 pub struct DisplayConfig {
     /// Hold a black picture on the HDMI output.
     pub black_screen: bool,
@@ -289,9 +295,9 @@ pub struct SecurityConfig {
     pub pairing_minutes: u64,
 }
 
-impl Default for LibraryConfig {
+impl Default for MusicConfig {
     fn default() -> Self {
-        LibraryConfig { path: "/srv/music".into(), scan_on_start: true }
+        MusicConfig { path: "/srv/music".into(), scan_on_start: true }
     }
 }
 
@@ -306,13 +312,16 @@ impl Default for NetworkConfig {
     }
 }
 
-impl Default for OutputConfig {
+impl Default for AudioConfig {
     fn default() -> Self {
-        OutputConfig {
+        AudioConfig {
             device: "hdmi:CARD=vc4hdmi0,DEV=0".into(),
             layout: "stereo".into(),
             upmix: "natural".into(),
             volume: "auto".into(),
+            replaygain: "auto".into(),
+            target_lufs: -18.0,
+            untagged_gain_db: 0.0,
         }
     }
 }
@@ -330,12 +339,6 @@ impl Default for CecConfig {
             pause_on_source_change: true,
             remote_keys: true,
         }
-    }
-}
-
-impl Default for PlaybackConfig {
-    fn default() -> Self {
-        PlaybackConfig { replaygain: "auto".into(), target_lufs: -18.0, untagged_gain_db: 0.0 }
     }
 }
 
@@ -387,6 +390,28 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
             1 => {}
             // 3 → 4: [lights] zigbee_* are new; nothing renamed.
             3 => {}
+            // 4 → 5: sections named after what they configure.
+            4 => {
+                for (old, new) in V5_SECTIONS {
+                    if let Some(toml::Value::Table(old)) = t.remove(*old) {
+                        let dst = t.entry(*new).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                        if let Some(dst) = dst.as_table_mut() {
+                            for (k, v) in old {
+                                dst.entry(k).or_insert(v);
+                            }
+                        }
+                    }
+                }
+                for ((sec, key), (new_sec, new_key)) in V5_KEYS {
+                    let moved = t.get_mut(*sec).and_then(|c| c.as_table_mut()).and_then(|c| c.remove(*key));
+                    if let Some(m) = moved {
+                        let dst = t.entry(*new_sec).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                        if let Some(dst) = dst.as_table_mut() {
+                            dst.entry(*new_key).or_insert(m);
+                        }
+                    }
+                }
+            }
             // 2 → 3: [cec] idle_standby_minutes became [display] idle_off_minutes.
             2 => {
                 let moved =
@@ -419,6 +444,7 @@ fn migrate_text(text: &str, from: u32) -> String {
             }
             2 => out = move_idle_minutes(&out),
             3 => out = add_zigbee_keys(&out),
+            4 => out = restructure(&out, V5_SECTIONS, V5_KEYS, V5_COMMENTS),
             _ => unreachable!("no migration from version {v}"),
         }
     }
@@ -517,6 +543,192 @@ fn add_zigbee_keys(text: &str) -> String {
     s
 }
 
+/// Whether `b` has every value `a` has (tables compared key by key).
+fn kept(a: &toml::Table, b: &toml::Table) -> bool {
+    a.iter().all(|(k, v)| match (v, b.get(k)) {
+        (toml::Value::Table(x), Some(toml::Value::Table(y))) => kept(x, y),
+        (x, Some(y)) => x == y,
+        (_, None) => false,
+    })
+}
+
+/// 4 → 5: renamed sections (merged where two become one).
+const V5_SECTIONS: &[(&str, &str)] =
+    &[("library", "music"), ("output", "audio"), ("playback", "audio"), ("tv", "live_tv")];
+/// 4 → 5: keys that moved or were renamed: (section, key) → (section, key).
+type KeyMove = ((&'static str, &'static str), (&'static str, &'static str));
+const V5_KEYS: &[KeyMove] = &[
+    (("video", "mpv"), ("mpv", "program")),
+    (("video", "mpv_args"), ("mpv", "args")),
+    (("video", "audio_passthrough"), ("mpv", "audio_passthrough")),
+    (("video", "audio_languages"), ("mpv", "audio_languages")),
+    (("video", "subtitle_languages"), ("mpv", "subtitle_languages")),
+    (("lights", "base_topic"), ("lights", "mqtt_base_topic")),
+    (("lights", "username"), ("lights", "mqtt_username")),
+    (("lights", "password_file"), ("lights", "mqtt_password_file")),
+];
+/// 4 → 5: the example's comments that named old sections or commands.
+const V5_COMMENTS: &[(&str, &str)] = &[
+    ("played by mpv with the [video] settings", "played by mpv with the [mpv] settings"),
+    ("`prmpctl tv import FILE`", "`prmpctl live-tv import FILE`"),
+];
+/// Comment heading a section the migration creates.
+fn new_section_comment(name: &str) -> Option<&'static str> {
+    match name {
+        "mpv" => Some("# mpv, which plays videos and live TV."),
+        _ => None,
+    }
+}
+
+/// The key a line sets, also in a commented-out example (`# key = ...`):
+/// (byte offset of the key, key, commented).
+fn line_key(line: &str) -> Option<(usize, &str, bool)> {
+    let lead = line.len() - line.trim_start().len();
+    let mut rest = &line[lead..];
+    let mut at = lead;
+    let commented = rest.starts_with('#');
+    if commented {
+        let after = rest[1..].trim_start();
+        at += rest.len() - after.len();
+        rest = after;
+    }
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
+    if end == 0 || !rest[end..].trim_start().starts_with('=') {
+        return None;
+    }
+    Some((at, &rest[..end], commented))
+}
+
+fn header_name(line: &str) -> Option<String> {
+    let t = line.trim();
+    if !t.starts_with('[') || t.starts_with("[[") {
+        return None;
+    }
+    let end = t.find(']')?;
+    Some(t[1..end].trim().to_string())
+}
+
+/// Rename sections and move keys on the file's text: a moved key takes the
+/// comment lines right above it along; sections that become one are merged;
+/// a section that is new is put after the one its first key came from.
+fn restructure(text: &str, sections: &[(&str, &str)], keys: &[KeyMove], comments: &[(&str, &str)]) -> String {
+    struct Sec {
+        name: String,
+        header: String,
+        body: Vec<String>,
+    }
+    let mut pre = Vec::new();
+    let mut secs: Vec<Sec> = Vec::new();
+    for l in text.lines() {
+        let l = comments.iter().fold(l.to_string(), |l, (a, b)| l.replace(a, b));
+        match header_name(&l) {
+            Some(name) => {
+                let new = sections.iter().find(|(o, _)| *o == name).map(|(_, n)| n.to_string());
+                let header = match &new {
+                    Some(n) => l.replacen(&format!("[{name}]"), &format!("[{n}]"), 1),
+                    None => l.clone(),
+                };
+                secs.push(Sec { name: new.unwrap_or(name), header, body: Vec::new() });
+            }
+            None => match secs.last_mut() {
+                Some(s) => s.body.push(l),
+                None => pre.push(l),
+            },
+        }
+    }
+    // Moves: keys renamed in place, or taken out for another section.
+    let mut moved: Vec<(usize, String, Vec<String>)> = Vec::new(); // (from section, to, lines)
+    let rename =
+        |line: &str, at: usize, old: &str, new: &str| format!("{}{new}{}", &line[..at], &line[at + old.len()..]);
+    for (si, sec) in secs.iter_mut().enumerate() {
+        let mut take = vec![false; sec.body.len()];
+        let mut items: Vec<(String, Vec<usize>)> = Vec::new();
+        for i in 0..sec.body.len() {
+            let Some((at, key, _)) = line_key(&sec.body[i]) else { continue };
+            // Keys are looked up under the section's old name too.
+            let olds: Vec<&str> =
+                sections.iter().filter(|(_, n)| *n == sec.name).map(|(o, _)| *o).chain([sec.name.as_str()]).collect();
+            let Some(((_, old_key), (to_sec, to_key))) = keys.iter().find(|((s, k), _)| *k == key && olds.contains(s))
+            else {
+                continue;
+            };
+            let line = rename(&sec.body[i], at, old_key, to_key);
+            if *to_sec == sec.name {
+                sec.body[i] = line;
+                continue;
+            }
+            sec.body[i] = line;
+            let mut first = i;
+            while first > 0
+                && !take[first - 1]
+                && sec.body[first - 1].trim_start().starts_with('#')
+                && line_key(&sec.body[first - 1]).is_none()
+            {
+                first -= 1;
+            }
+            for t in &mut take[first..=i] {
+                *t = true;
+            }
+            items.push((to_sec.to_string(), (first..=i).collect()));
+        }
+        for (to, idx) in items {
+            moved.push((si, to, idx.iter().map(|&i| sec.body[i].clone()).collect()));
+        }
+        let mut i = 0;
+        sec.body.retain(|_| {
+            i += 1;
+            !take[i - 1]
+        });
+    }
+    for (from, to, lines) in moved {
+        match secs.iter().position(|s| s.name == to) {
+            Some(d) => {
+                let body = &mut secs[d].body;
+                let mut at = body.len();
+                while at > 0 && body[at - 1].trim().is_empty() {
+                    at -= 1;
+                }
+                body.splice(at..at, lines);
+            }
+            None => {
+                let mut body: Vec<String> = new_section_comment(&to).map(str::to_string).into_iter().collect();
+                body.extend(lines);
+                body.push(String::new());
+                // Right after the source section (which ends in a blank line).
+                if secs[from].body.last().is_none_or(|l| !l.trim().is_empty()) {
+                    secs[from].body.push(String::new());
+                }
+                secs.insert(from + 1, Sec { header: format!("[{to}]"), name: to, body });
+            }
+        }
+    }
+    // Merge sections that now have the same name into the first.
+    let mut out: Vec<Sec> = Vec::new();
+    for sec in secs {
+        match out.iter_mut().find(|s| s.name == sec.name) {
+            Some(first) => {
+                let blank = first.body.last().is_some_and(|l| l.trim().is_empty());
+                while first.body.last().is_some_and(|l| l.trim().is_empty()) {
+                    first.body.pop();
+                }
+                first.body.extend(sec.body.into_iter().skip_while(|l| l.trim().is_empty()));
+                if blank && first.body.last().is_some_and(|l| !l.trim().is_empty()) {
+                    first.body.push(String::new());
+                }
+            }
+            None => out.push(sec),
+        }
+    }
+    let mut lines = pre;
+    for sec in out {
+        lines.push(sec.header);
+        lines.extend(sec.body);
+    }
+    let mut s = lines.join("\n");
+    s.push('\n');
+    s
+}
+
 /// Set the top-level `version = N` line, or add it before the first table
 /// (after the leading comments).
 fn set_version_line(text: &str, v: u32) -> String {
@@ -580,6 +792,11 @@ impl Config {
         // The rewritten file must say the same as the migrated old one.
         let (_, check) = Config::parse(&new).map_err(|e| anyhow::anyhow!("migrated file does not parse: {e}"))?;
         anyhow::ensure!(check == CONFIG_VERSION, "migrated file has version {check}");
+        let mut old: toml::Table = toml::from_str(&text)?;
+        migrate_table(&mut old, from);
+        let rewritten: toml::Table = toml::from_str(&new)?;
+        // Every setting of the old file is kept (the rewrite may add defaults).
+        anyhow::ensure!(kept(&old, &rewritten), "the rewritten file would change settings; please update it by hand");
         let backup = path.with_extension(format!("toml.v{from}"));
         std::fs::copy(path, &backup)?;
         // Writing the existing file keeps its owner and mode.
@@ -589,37 +806,37 @@ impl Config {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            matches!(self.output.layout.as_str(), "stereo" | "5.1"),
-            "output.layout must be \"stereo\" or \"5.1\""
+            matches!(self.audio.layout.as_str(), "stereo" | "5.1"),
+            "audio.layout must be \"stereo\" or \"5.1\""
         );
         anyhow::ensure!(
-            prmp_audio::UpmixParams::preset(&self.output.upmix).is_some(),
-            "output.upmix must be one of {}",
+            prmp_audio::UpmixParams::preset(&self.audio.upmix).is_some(),
+            "audio.upmix must be one of {}",
             prmp_audio::UpmixParams::PRESETS.join(", ")
         );
         anyhow::ensure!(
-            matches!(self.output.volume.as_str(), "auto" | "cec" | "software" | "none"),
-            "output.volume must be auto, cec, software or none"
+            matches!(self.audio.volume.as_str(), "auto" | "cec" | "software" | "none"),
+            "audio.volume must be auto, cec, software or none"
         );
         if self.audible.activation_bytes_file.is_none() && !self.audible.activation_bytes.trim().is_empty() {
             self.audible.load()?;
         }
         anyhow::ensure!(
-            matches!(self.playback.replaygain.as_str(), "auto" | "album" | "track" | "off"),
-            "playback.replaygain must be auto, album, track or off"
+            matches!(self.audio.replaygain.as_str(), "auto" | "album" | "track" | "off"),
+            "audio.replaygain must be auto, album, track or off"
         );
         for n in &self.network.extra_allowed {
             crate::netfilter::Cidr::parse(n).ok_or_else(|| anyhow::anyhow!("network.extra_allowed: bad CIDR {n}"))?;
         }
         anyhow::ensure!(!self.network.listen.is_empty(), "network.listen must not be empty");
         anyhow::ensure!(
-            self.video
+            self.mpv
                 .audio_passthrough
                 .split(',')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .all(|c| matches!(c, "ac3" | "eac3" | "dts" | "dts-hd" | "truehd")),
-            "video.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
+            "mpv.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
         );
         anyhow::ensure!(
             !(self.lights.builtin() && self.lights.mqtt()),
@@ -627,12 +844,13 @@ impl Config {
         );
         anyhow::ensure!((11..=26).contains(&self.lights.zigbee_channel), "lights.zigbee_channel must be 11 to 26");
         anyhow::ensure!(
-            !self.lights.mqtt() || (self.lights.mqtt_port > 0 && !self.lights.base_topic.trim_matches('/').is_empty()),
-            "lights: mqtt_port and base_topic must be set"
+            !self.lights.mqtt()
+                || (self.lights.mqtt_port > 0 && !self.lights.mqtt_base_topic.trim_matches('/').is_empty()),
+            "lights: mqtt_port and mqtt_base_topic must be set"
         );
         anyhow::ensure!(
-            !self.lights.base_topic.contains(['+', '#']),
-            "lights.base_topic must not contain MQTT wildcards"
+            !self.lights.mqtt_base_topic.contains(['+', '#']),
+            "lights.mqtt_base_topic must not contain MQTT wildcards"
         );
         Ok(())
     }
@@ -656,17 +874,18 @@ mod tests {
         let old = "# my player\n# comments stay\n\n[library]\npath = \"/m\" # here too\n";
         let (cfg, from) = Config::parse(old).unwrap();
         assert_eq!((from, cfg.version), (1, CONFIG_VERSION));
-        assert!(!cfg.tv.enabled);
-        // Rewritten: comments kept, version added after the leading ones, [tv] appended.
+        assert!(!cfg.live_tv.enabled);
+        // Rewritten: comments kept, version added after the leading ones, [tv] appended (later [live_tv]).
         let new = migrate_text(old, 1);
         assert!(new.starts_with("# my player\n# comments stay\n\n# Format of this file"));
         assert!(
             new.contains(&format!("version = {CONFIG_VERSION}\n"))
                 && new.contains("path = \"/m\" # here too")
-                && new.contains("[tv]")
+                && new.contains("[live_tv]")
+                && new.contains("[music]")
         );
         let (cfg2, v) = Config::parse(&new).unwrap();
-        assert_eq!((v, cfg2.library.path.clone()), (CONFIG_VERSION, cfg.library.path));
+        assert_eq!((v, cfg2.music.path.clone()), (CONFIG_VERSION, cfg.music.path));
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new, "a current file stays as it is");
         // On disk, with a backup.
         let dir = tempfile::tempdir().unwrap();
@@ -705,6 +924,62 @@ mod tests {
         assert_eq!(Config::parse(&new).unwrap().0.display.idle_off_minutes, 0);
         // Not set: the default.
         assert_eq!(Config::parse("version = 2\n").unwrap().0.display.idle_off_minutes, 10);
+    }
+
+    #[test]
+    fn migration_4_to_5_renames_sections() {
+        // The version-4 example, with some values changed, as a user's file.
+        let old = include_str!("testdata/prmp.v4.toml")
+            .replace("path = \"/srv/music\"", "path = \"/m\"")
+            .replace("replaygain = \"auto\"", "replaygain = \"track\"")
+            .replace("mpv_args = [\"--vo=gpu\"", "mpv_args = [\"--vo=x\"")
+            .replace("audio_languages = \"\"", "audio_languages = \"de\"")
+            .replace("# password_file", "password_file")
+            .replace("base_topic = \"zigbee2mqtt\"", "base_topic = \"z\"")
+            .replace("[tv]\n# Live TV (IPTV), played by mpv with the [video] settings. Channels come\n# from an M3U playlist (e.g. your provider's), imported with\n# `prmpctl tv import FILE` or from the app.\nenabled = false", "[tv]\n# Live TV (IPTV), played by mpv with the [video] settings. Channels come\n# from an M3U playlist (e.g. your provider's), imported with\n# `prmpctl tv import FILE` or from the app.\nenabled = true");
+        let (cfg, from) = Config::parse(&old).unwrap();
+        assert_eq!(from, 4);
+        let check = |cfg: &Config| {
+            assert_eq!(cfg.music.path, PathBuf::from("/m"));
+            assert_eq!(cfg.audio.replaygain, "track");
+            assert_eq!(cfg.audio.device, "hdmi:CARD=vc4hdmi0,DEV=0");
+            assert_eq!(cfg.mpv.args[0], "--vo=x");
+            assert_eq!(cfg.mpv.program, PathBuf::from("/usr/bin/mpv"));
+            assert_eq!(cfg.mpv.audio_languages, "de");
+            assert_eq!(cfg.lights.mqtt_base_topic, "z");
+            assert_eq!(cfg.lights.mqtt_password_file, Some(PathBuf::from("/etc/prmp/mqtt-password")));
+            assert!(cfg.live_tv.enabled);
+        };
+        check(&cfg);
+        let new = migrate_text(&old, 4);
+        let (cfg2, v) = Config::parse(&new).unwrap();
+        assert_eq!(v, CONFIG_VERSION);
+        check(&cfg2);
+        let mut t: toml::Table = toml::from_str(&old).unwrap();
+        migrate_table(&mut t, 4);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        // Layout: one section each, comments moved with their keys.
+        for h in ["[music]", "[audio]", "[mpv]", "[live_tv]"] {
+            assert_eq!(new.matches(&format!("\n{h}\n")).count(), 1, "{h}: {new}");
+        }
+        for h in ["[library]", "[output]", "[playback]", "[tv]"] {
+            assert!(!new.contains(&format!("{h}\n")), "{h}: {new}");
+        }
+        assert!(new.contains("[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/usr/bin/mpv\"\n# Full screen on the HDMI output without a desktop.\nargs = [\"--vo=x\""), "{new}");
+        assert!(
+            new.contains("volume = \"auto\"\n\n# Loudness normalisation")
+                || new.contains("volume = \"auto\"\n# Loudness normalisation"),
+            "{new}"
+        );
+        assert!(new.contains("mqtt_base_topic = \"z\"\nmqtt_username = \"\"\nmqtt_password_file = "), "{new}");
+        assert!(new.contains("with the [mpv] settings") && new.contains("`prmpctl live-tv import FILE`"), "{new}");
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
+        // A minimal file.
+        let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
+        assert_eq!(
+            new,
+            "version = 5\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n"
+        );
     }
 
     #[test]

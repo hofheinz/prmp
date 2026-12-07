@@ -12,7 +12,7 @@
 - After switching [5.1 surround](surround), the soundbar sometimes needs a few seconds.
 
 ## A track or album is missing
-Check that the files are in the music folder and in a supported format ([Library](library)), then **Rescan** in [Settings](settings).
+Check that the files are in the music folder and in a supported format ([Music](music)), then **Rescan** in [Settings](settings).
 
 ## Lights do not react
 See [Lights](lights): the message at the top says whether the player is connected to the Zigbee network. Bulbs far from the Zigbee stick may need a mains-powered device (another bulb, a plug) in between.

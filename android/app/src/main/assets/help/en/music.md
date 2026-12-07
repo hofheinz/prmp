@@ -1,6 +1,6 @@
-# Library
+# Music
 
-The library is everything the player found in its music folder. Every paired device sees the same library.
+The Music tab shows the music library: everything the player found in its music folder. Every paired device sees the same library.
 
 - **Artists**, **Albums** and **Tracks** are tabs; the sort button changes the order.
 - **Search** looks through artists, albums and track titles.

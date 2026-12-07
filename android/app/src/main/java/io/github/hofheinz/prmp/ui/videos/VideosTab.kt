@@ -12,7 +12,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.ui.tv.TvScreen
 
-/** The Videos tab: the film library and live TV, as the player offers them. */
+/** The Video tab: films & series and live TV, as the player offers them. */
 @Composable
 fun VideosTab(caps: List<String>, onVideo: (Long) -> Unit, onSeries: (String) -> Unit, onManageChannels: () -> Unit) {
     val films = "video" in caps

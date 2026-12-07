@@ -6,6 +6,8 @@ w=$1
 bin=$2
 mkdir -p "$w/state" "$w/cache" "$w/run"
 "$(dirname "$0")/make-test-library.sh" "$w/music"
+# Deliberately in the oldest format (no version, [library], [video] mpv_args,
+# [tv]): prmpd migrates it when reading, so the tests cover that too.
 cat > "$w/prmp.toml" <<TOML
 [library]
 path = "$w/music"

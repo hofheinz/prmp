@@ -1,6 +1,6 @@
 # Intelligente Zufallswiedergabe
 
-Die intelligente Zufallswiedergabe füllt die [Warteschlange](queue) mit Titeln aus Ihrer Bibliothek: zufällig, aber gewichtet nach dem, was Sie gehört haben. Zu Ende gehörte Titel zählen für, übersprungene gegen einen Titel; Favoriten werden bevorzugt.
+Die intelligente Zufallswiedergabe füllt die [Warteschlange](queue) mit Titeln aus Ihrer Musikbibliothek: zufällig, aber gewichtet nach dem, was Sie gehört haben. Zu Ende gehörte Titel zählen für, übersprungene gegen einen Titel; Favoriten werden bevorzugt.
 
 - **Abenteuerlust** verschiebt die Auswahl zwischen vertrauter Musik und Titeln, die Sie selten oder nie hören.
 - **Warteschlange weiterführen** fügt zehn Titel hinzu, sobald nur noch zwei übrig sind.

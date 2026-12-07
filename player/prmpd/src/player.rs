@@ -354,13 +354,13 @@ impl Player {
         }
         st.status = if st.current.is_some() && st.position_ms > 0 { Status::Paused } else { Status::Stopped };
         if st.replaygain.is_empty() {
-            st.replaygain = cfg.playback.replaygain.clone();
+            st.replaygain = cfg.audio.replaygain.clone();
         }
         if st.layout.is_empty() {
-            st.layout = cfg.output.layout.clone();
+            st.layout = cfg.audio.layout.clone();
         }
         if UpmixParams::preset(&st.upmix).is_none() && st.upmix != "custom" {
-            st.upmix = cfg.output.upmix.clone();
+            st.upmix = cfg.audio.upmix.clone();
         }
         let layout = layout_of(&st.layout);
         let upmix = st.upmix_params();
@@ -368,8 +368,8 @@ impl Player {
         let provider = Arc::new(QueueProvider {
             state: state.clone(),
             lib: lib.clone(),
-            target_lufs: cfg.playback.target_lufs,
-            untagged_gain_db: cfg.playback.untagged_gain_db,
+            target_lufs: cfg.audio.target_lufs,
+            untagged_gain_db: cfg.audio.untagged_gain_db,
         });
         let (etx, erx) = tokio::sync::mpsc::unbounded_channel();
         let engine = Engine::new(
@@ -384,7 +384,7 @@ impl Player {
         if let Some(l) = &lights {
             engine.set_tap(Some(l.tap()));
         }
-        let volume_kind = match cfg.output.volume.as_str() {
+        let volume_kind = match cfg.audio.volume.as_str() {
             "cec" => VolumeKind::Cec,
             "software" => VolumeKind::Software,
             "none" => VolumeKind::None,

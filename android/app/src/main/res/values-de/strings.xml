@@ -2,7 +2,7 @@
 <resources>
     <!-- Navigation -->
     <string name="nav_now_playing">Läuft gerade</string>
-    <string name="nav_library">Bibliothek</string>
+    <string name="nav_music">Musik</string>
     <string name="nav_queue">Warteschlange</string>
     <string name="nav_settings">Einstellungen</string>
     <string name="tab_albums">Alben</string>
@@ -100,7 +100,7 @@
     <string name="action_allow">Erlauben</string>
 
     <!-- Now playing -->
-    <string name="now_nothing">Es läuft nichts.\nWählen Sie etwas in der Bibliothek.</string>
+    <string name="now_nothing">Es läuft nichts.\nWählen Sie Musik, einen Film oder einen Sender.</string>
     <string name="takeover_title">Der Fernseher wird verwendet</string>
     <string name="takeover_text">Der Fernseher zeigt einen anderen Eingang. Auf den Player umschalten und abspielen?</string>
     <string name="takeover_confirm">Umschalten und abspielen</string>
@@ -110,7 +110,8 @@
     <string name="sort_title">Nach Titel</string>
     <string name="sort_year">Nach Jahr</string>
     <string name="sort_added">Zuletzt hinzugefügt</string>
-    <string name="library_empty">Die Bibliothek ist leer.</string>
+    <string name="library_empty">Die Musikbibliothek ist leer.</string>
+    <string name="settings_music_library">Musikbibliothek</string>
     <string name="disc_n">CD %1$d</string>
     <string name="search_hint">Interpreten, Alben, Titel</string>
     <string name="search_nothing">Nichts gefunden.</string>
@@ -145,18 +146,18 @@
     <string name="playlist_name">Name</string>
     <string name="playlist_import">M3U importieren</string>
     <string name="playlist_import_too_big">Die Datei ist zu groß für eine Playlist.</string>
-    <string name="playlist_imported">„%1$s“ importiert: %2$d Einträge, %3$d nicht in der Bibliothek.</string>
+    <string name="playlist_imported">„%1$s“ importiert: %2$d Einträge, %3$d nicht in der Musikbibliothek.</string>
     <string name="playlist_exported">Playlist exportiert.</string>
     <string name="playlists_empty">Noch keine Playlists. Legen Sie eine an, importieren Sie eine M3U-Datei oder speichern Sie die Warteschlange.</string>
-    <string name="playlist_empty">Diese Playlist ist leer. Titel aus der Bibliothek mit „Zur Playlist hinzufügen…“ hinzufügen.</string>
-    <string name="playlist_missing">Nicht in der Bibliothek %1$s</string>
+    <string name="playlist_empty">Diese Playlist ist leer. Titel aus der Musikbibliothek mit „Zur Playlist hinzufügen…“ hinzufügen.</string>
+    <string name="playlist_missing">Nicht in der Musikbibliothek %1$s</string>
     <string name="playlist_delete_title">Playlist löschen?</string>
     <string name="playlist_delete_text">„%1$s“ wird auf dem Player gelöscht, für alle Geräte.</string>
     <string name="favorites_empty">Noch keine Favoriten. Das Herz bei Titeln und Alben verwenden oder „Zu den Favoriten“ in ihren Menüs.</string>
     <string name="favorites_tracks">Titel</string>
     <string name="favorites_albums">Alben</string>
     <string name="favorites_artists">Interpreten</string>
-    <string name="favorites_missing">Nicht in der Bibliothek %1$s</string>
+    <string name="favorites_missing">Nicht in der Musikbibliothek %1$s</string>
 
     <!-- Track info -->
     <string name="info_title">Titelinfo</string>
@@ -173,8 +174,8 @@
     <string name="mb_kind_on_musicbrainz">%1$s auf MusicBrainz</string>
     <string name="mb_open_website">Auf musicbrainz.org öffnen</string>
     <string name="mb_open_artist">Interpret auf MusicBrainz</string>
-    <string name="mb_in_library">In Ihrer Bibliothek</string>
-    <string name="mb_open_artist_in_library">Alben in Ihrer Bibliothek</string>
+    <string name="mb_in_library">In Ihrer Musikbibliothek</string>
+    <string name="mb_open_artist_in_library">Alben in Ihrer Musikbibliothek</string>
     <string name="mb_type">Typ</string>
     <string name="mb_active">Aktiv</string>
     <string name="mb_area">Gebiet</string>
@@ -217,15 +218,15 @@
     <string name="action_lyrics">Liedtext</string>
     <string name="lyrics_search_again">Erneut online suchen</string>
     <string name="lyrics_not_found">Für diesen Titel wurde kein Liedtext gefunden.</string>
-    <string name="lyrics_none_local">In der Bibliothek gibt es keinen Liedtext für diesen Titel (kein Liedtext-Tag, keine .lrc-Datei). Schalten Sie „Liedtexte von LRCLIB“ unter Einstellungen → Bedienung ein, um online zu suchen.</string>
+    <string name="lyrics_none_local">In der Musikbibliothek gibt es keinen Liedtext für diesen Titel (kein Liedtext-Tag, keine .lrc-Datei). Schalten Sie „Liedtexte von LRCLIB“ unter Einstellungen → Bedienung ein, um online zu suchen.</string>
     <string name="lyrics_error">lrclib.net ist nicht erreichbar: %1$s</string>
     <string name="lyrics_instrumental">Dieser Titel ist instrumental.</string>
-    <string name="lyrics_source_file">Liedtext aus einer .lrc-Datei in der Bibliothek</string>
+    <string name="lyrics_source_file">Liedtext aus einer .lrc-Datei in der Musikbibliothek</string>
     <string name="lyrics_source_tag">Liedtext aus der Musikdatei</string>
     <string name="lyrics_source_lrclib">Liedtext von LRCLIB (lrclib.net)</string>
     <string name="lyrics_source_other">Liedtext von einem anderen Gerät</string>
     <string name="settings_online_lyrics">Liedtexte von LRCLIB</string>
-    <string name="settings_online_lyrics_text">Liedtexte, die nicht in der Bibliothek sind, beim Öffnen auf lrclib.net suchen. Dieses Gerät sendet Interpret, Titel, Album und Länge; die Ergebnisse werden hier und auf dem Player zwischengespeichert.</string>
+    <string name="settings_online_lyrics_text">Liedtexte, die nicht in der Musikbibliothek sind, beim Öffnen auf lrclib.net suchen. Dieses Gerät sendet Interpret, Titel, Album und Länge; die Ergebnisse werden hier und auf dem Player zwischengespeichert.</string>
     <string name="settings_clear_lyrics">Liedtext-Zwischenspeicher leeren</string>
     <string name="settings_clear_lyrics_text">Online gesuchte Liedtexte vergessen, auf diesem Gerät und auf dem Player</string>
     <string name="msg_lyrics_cleared">Liedtext-Zwischenspeicher geleert</string>
@@ -312,7 +313,7 @@
     <string name="devices_role_hint">Tippen Sie auf ein Gerät, um seine Rolle zu ändern.</string>
     <string name="device_role_title">Rolle von „%1$s“</string>
     <string name="role_admin_text">Kann zusätzlich die gekoppelten Geräte verwalten und die Lichter einrichten.</string>
-    <string name="role_control_text">Wiedergabe, Warteschlange, Bibliothek und Videos.</string>
+    <string name="role_control_text">Wiedergabe, Warteschlange, Musik, Filme, Fernsehen und Licht.</string>
     <string name="revoke_title">Gerät entfernen?</string>
     <string name="revoke_text">„%1$s“ kann den Player dann nicht mehr steuern.</string>
 
@@ -326,7 +327,7 @@
     <string name="smart_tab_shuffle">Mischen</string>
     <string name="smart_tab_preferences">Vorlieben</string>
     <string name="smart_tab_history">Verlauf</string>
-    <string name="smart_intro">Füllt die Warteschlange mit Titeln aus Ihrer Bibliothek – zufällig, aber gewichtet nach dem, was Sie auf diesem Gerät gehört haben: Titel, Alben, Interpreten, Genres und Jahrzehnte, die Sie zu Ende hören, werden bevorzugt, übersprungene gemieden.</string>
+    <string name="smart_intro">Füllt die Warteschlange mit Titeln aus Ihrer Musikbibliothek – zufällig, aber gewichtet nach dem, was Sie auf diesem Gerät gehört haben: Titel, Alben, Interpreten, Genres und Jahrzehnte, die Sie zu Ende hören, werden bevorzugt, übersprungene gemieden.</string>
     <string name="smart_no_history">Noch kein Hörverlauf: Die Auswahl ist zufällig, Favoriten werden bevorzugt. Sie wird besser, je mehr Sie hören.</string>
     <string name="smart_recording_off">Der Hörverlauf ist ausgeschaltet (Reiter „Verlauf“), neue Wiedergaben fließen also nicht ein.</string>
     <string name="smart_count">Titel</string>
@@ -445,7 +446,7 @@
     <string name="speaker_sl">Surround links</string>
     <string name="speaker_sr">Surround rechts</string>
     <string name="speaker_lfe">Subwoofer</string>
-    <string name="nav_videos">Videos</string>
+    <string name="nav_video">Video</string>
     <string name="videos_empty">Keine Videos gefunden. Der Player sucht Disc-Images und Videodateien im Ordner, der als video.path eingestellt ist.</string>
     <string name="video_on_tv">Auf dem Fernseher</string>
     <string name="video_watched">Gesehen</string>
@@ -622,7 +623,7 @@
     <string name="video_lookup_series">Details und Folgen nachschlagen</string>
     <string name="video_lookup_series_hint">Holt anhand der IMDb-ID Besetzung und ein Plakat von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze (auf Englisch). Die Anfragen stellt dieses Gerät; der Player speichert die Ergebnisse für alle Discs der Serie.</string>
     <string name="video_next_episodes">Danach %1$d weitere</string>
-    <string name="videos_films">Filme</string>
+    <string name="videos_films">Filme &amp; Serien</string>
     <string name="tv_title">Fernsehen</string>
     <string name="tv_manage">Sender</string>
     <string name="tv_all">Alle</string>

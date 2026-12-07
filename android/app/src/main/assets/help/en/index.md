@@ -1,18 +1,18 @@
 # Help
 
-prmp plays the music library on the player and shows it on this device. The **?** button at the top of a screen opens the help for that screen.
+prmp plays music, films and live TV on the player and controls Zigbee lights; this device is the remote. The **?** button at the top of a screen opens the help for that screen.
 
 ## Music
 - [Now playing](now-playing): the current track and the playback buttons
-- [Library](library): artists, albums, tracks, favourites and search
+- [Music](music): artists, albums, tracks, favourites and search
 - [Queue](queue): what plays next
 - [Playlists](playlists): saved lists, M3U import and export
 - [Smart shuffle](smart-shuffle): a queue that learns what you like
 - [Lyrics](lyrics)
 - [Track info](track-info) and [MusicBrainz](musicbrainz)
 
-## Films and TV
-- [Videos](videos): DVD and Blu-ray images and video files on the TV
+## Video
+- [Films and series](videos): DVD and Blu-ray images and video files on the TV
 - [Series on disc](videos-series): episodes, numbering, episode guides
 - [Live TV](tv): TV channels from your provider
 

@@ -7,7 +7,7 @@ An .nfo file next to the image, with **show** instead of **movie** and the seaso
 
 **<show> <title>…</title> <season>2</season> <disc>3</disc> <uniqueid type="imdb">tt0112178</uniqueid> </show>**
 
-Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** works too. All discs of a series appear as one entry in [Videos](videos); open it to see the seasons and discs.
+Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** works too. All discs of a series appear as one entry in [Films and series](videos); open it to see the seasons and discs.
 
 ## Episodes
 - The disc's page lists its episodes. Tap one to play it; it continues where you stopped it. Its menu plays it from the start or marks it as not watched.

@@ -7,7 +7,7 @@ Eine .nfo-Datei neben dem Abbild, mit **show** statt **movie** sowie Staffel und
 
 **<show> <title>…</title> <season>2</season> <disc>3</disc> <uniqueid type="imdb">tt0112178</uniqueid> </show>**
 
-Ohne Staffel und Disc in der .nfo-Datei genügt auch ein Name wie **Serie-S2D3.iso**. Alle Discs einer Serie erscheinen in den [Videos](videos) als ein Eintrag; öffnen Sie ihn, um Staffeln und Discs zu sehen.
+Ohne Staffel und Disc in der .nfo-Datei genügt auch ein Name wie **Serie-S2D3.iso**. Alle Discs einer Serie erscheinen unter [Filme und Serien](videos) als ein Eintrag; öffnen Sie ihn, um Staffeln und Discs zu sehen.
 
 ## Folgen
 - Die Seite einer Disc listet ihre Folgen auf. Tippen Sie auf eine, um sie abzuspielen; sie setzt dort fort, wo Sie sie angehalten haben. Ihr Menü spielt sie von Anfang an ab oder markiert sie als nicht gesehen.

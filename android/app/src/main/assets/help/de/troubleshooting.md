@@ -12,7 +12,7 @@
 - Nach dem Umschalten auf [5.1-Surround](surround) braucht die Soundbar manchmal einige Sekunden.
 
 ## Ein Titel oder Album fehlt
-Prüfen Sie, ob die Dateien im Musikordner liegen und ein unterstütztes Format haben ([Bibliothek](library)), und tippen Sie dann in den [Einstellungen](settings) auf **Neu einlesen**.
+Prüfen Sie, ob die Dateien im Musikordner liegen und ein unterstütztes Format haben ([Musik](music)), und tippen Sie dann in den [Einstellungen](settings) auf **Neu einlesen**.
 
 ## Die Lampen reagieren nicht
 Siehe [Licht](lights): Die Meldung oben zeigt, ob der Player mit dem Zigbee-Netz verbunden ist. Lampen weit weg vom Zigbee-Stick brauchen eventuell ein Gerät mit Netzstrom (eine weitere Lampe, eine Steckdose) dazwischen.

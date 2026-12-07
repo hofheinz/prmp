@@ -49,7 +49,7 @@ restart prmpd.
 
 ## After installing
 
-1. Set `library.path` in `/etc/prmp/prmp.toml`. The `prmp` user needs read
+1. Set `music.path` in `/etc/prmp/prmp.toml`. The `prmp` user needs read
    access to the music folder.
 2. Start the service:
 
@@ -66,10 +66,10 @@ restart prmpd.
    `prmpctl role <id> admin|control` and `prmpctl revoke <id>` manage
    paired devices;
    `prmpctl status` and `prmpctl rescan` do what they say.
-4. Playlists: `prmpctl import list.m3u8 [--name NAME]` imports an M3U/M3U8
+4. Playlists: `prmpctl playlist import list.m3u8 [--name NAME]` imports an M3U/M3U8
    file (paths relative to the library, absolute paths under it, or ending
-   in `Artist_Album/file.opus`); `prmpctl playlists` lists them and
-   `prmpctl export ID [FILE]` writes one as M3U8. The app can do the same.
+   in `Artist_Album/file.opus`); `prmpctl playlist` lists them and
+   `prmpctl playlist export ID [FILE]` writes one as M3U8. The app can do the same.
 
 5. Videos (optional): install mpv (`doas apk add mpv`), set `video.path` to
    the folder with the disc images (`.iso`) and video files, and restart.
@@ -78,7 +78,7 @@ restart prmpd.
    of a TV series use `<show>` instead of `<movie>` and add `<season>` and
    `<disc>` (or name the image like `Show-S2D3.iso`); its episodes can
    then be chosen one by one. The app's
-   Videos tab plays them and can look up more details (on the phone, by
+   Video tab plays them and can look up more details (on the phone, by
    the IMDb ID; the player stores the result). Encrypted Blu-rays need
    libaacs and a `KEYDB.cfg` in `/etc/xdg/aacs/`; decrypted images (such as
    most backups) play as they are.
@@ -123,13 +123,13 @@ restart prmpd.
 
 8. Live TV (optional): channels your provider sends over the home network
    (IPTV), played by mpv (install it as for videos). Set
-   `tv.enabled = true` and restart prmpd. Import the provider's channel
-   list (an M3U playlist): in the app (Videos → Live TV → pencil: enter
+   `live_tv.enabled = true` and restart prmpd. Import the provider's channel
+   list (an M3U playlist): in the app (Video → Live TV → pencil: enter
    the playlist's address, which the phone downloads, or pick a file), or
-   with `doas prmpctl tv import channels.m3u`; `prmpctl tv channels` lists
+   with `doas prmpctl live-tv import channels.m3u`; `prmpctl live-tv list` lists
    them. Multicast channels (`udp://@…`, `rtp://@…`) need a router that
    forwards multicast (IGMP) to the Pi's network; channels over
-   http/https/rtsp need their port in `tv.tcp_ports`. Switch channels in the
+   http/https/rtsp need their port in `live_tv.tcp_ports`. Switch channels in the
    app or with CH+/CH−, the arrows and the number keys of the TV remote.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it

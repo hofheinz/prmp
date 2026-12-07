@@ -22,7 +22,7 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Show player, library and network status.
+    /// Show player, library scan and network status.
     Status,
     /// Pair a new app: shows a QR code and a code to type in. The first
     /// device becomes admin, later ones control, unless --role says otherwise.
@@ -40,12 +40,37 @@ enum Cmd {
     },
     /// Revoke a paired device (it must pair again).
     Revoke { id: i64 },
-    /// Rescan the music library.
-    Rescan,
-    /// List playlists.
-    Playlists,
-    /// Import an M3U/M3U8 playlist (paths relative to the library, absolute
-    /// paths under it, or ending in Artist_Album/file).
+    /// Rescan the music and video libraries (or only one of them).
+    Rescan {
+        #[arg(value_enum, default_value = "all")]
+        what: RescanArg,
+    },
+    /// Music playlists (without a command: list them).
+    #[command(visible_alias = "playlists")]
+    Playlist {
+        #[command(subcommand)]
+        cmd: Option<PlaylistCmd>,
+    },
+    /// Live TV channels ([live_tv] enabled = true).
+    #[command(subcommand, name = "live-tv", alias = "tv")]
+    LiveTv(TvCmd),
+    // Earlier names, still accepted.
+    #[command(hide = true)]
+    Import {
+        file: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    #[command(hide = true)]
+    Export { id: i64, file: Option<PathBuf> },
+}
+
+#[derive(Subcommand)]
+enum PlaylistCmd {
+    /// List the playlists.
+    List,
+    /// Import an M3U/M3U8 playlist (paths relative to the music library,
+    /// absolute paths under it, or ending in Artist_Album/file).
     Import {
         file: PathBuf,
         /// Playlist name (default: from the file, or the file name).
@@ -54,11 +79,13 @@ enum Cmd {
     },
     /// Export a playlist as M3U8 (to standard output without a file).
     Export { id: i64, file: Option<PathBuf> },
-    /// Live TV channels ([tv] enabled = true).
-    Tv {
-        #[command(subcommand)]
-        cmd: TvCmd,
-    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum RescanArg {
+    All,
+    Music,
+    Video,
 }
 
 #[derive(Subcommand)]
@@ -67,7 +94,8 @@ enum TvCmd {
     /// already known keep their settings).
     Import { file: PathBuf },
     /// List the channels.
-    Channels,
+    #[command(visible_alias = "channels")]
+    List,
 }
 
 /// Admin devices may also manage the other paired devices.
@@ -202,11 +230,22 @@ fn main() -> anyhow::Result<()> {
             request(&args.socket, "DELETE", &format!("/admin/devices/{id}"))?;
             println!("Device {id} revoked.");
         }
-        Cmd::Rescan => {
-            request(&args.socket, "POST", "/admin/rescan")?;
-            println!("Rescan started.");
+        Cmd::Rescan { what } => {
+            let what = match what {
+                RescanArg::All => "all",
+                RescanArg::Music => "music",
+                RescanArg::Video => "video",
+            };
+            let r = request(&args.socket, "POST", &format!("/admin/rescan?what={what}"))?;
+            let list = |k: &str| {
+                r[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(" and "))
+            };
+            println!("Rescan started: {}.", list("started").unwrap_or_default());
+            if let Some(b) = list("busy").filter(|b| !b.is_empty()) {
+                println!("Already scanning: {b}.");
+            }
         }
-        Cmd::Playlists => {
+        Cmd::Playlist { cmd: None | Some(PlaylistCmd::List) } => {
             let p = request(&args.socket, "GET", "/admin/api/playlists")?;
             let list = p["playlists"].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
@@ -216,7 +255,7 @@ fn main() -> anyhow::Result<()> {
                 println!("{:>4}  {:>5} tracks  {}", pl["id"], pl["length"], pl["name"].as_str().unwrap_or("?"));
             }
         }
-        Cmd::Import { file, name } => {
+        Cmd::Playlist { cmd: Some(PlaylistCmd::Import { file, name }) } | Cmd::Import { file, name } => {
             let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
             let name = name.or_else(|| {
                 let text = String::from_utf8_lossy(&data);
@@ -227,14 +266,14 @@ fn main() -> anyhow::Result<()> {
             let r = request_with(&args.socket, "POST", &format!("/admin/api/playlists/import{query}"), &data)?;
             let pl = &r["playlist"];
             println!(
-                "Imported \"{}\" (playlist {}): {} entries, {} not found in the library.",
+                "Imported \"{}\" (playlist {}): {} entries, {} not found in the music library.",
                 pl["name"].as_str().unwrap_or("?"),
                 pl["id"],
                 pl["length"],
                 r["missing"]
             );
         }
-        Cmd::Tv { cmd: TvCmd::Import { file } } => {
+        Cmd::LiveTv(TvCmd::Import { file }) => {
             let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
             let r = request_with(&args.socket, "POST", "/admin/api/tv/channels/import", &data)?;
             println!(
@@ -242,11 +281,11 @@ fn main() -> anyhow::Result<()> {
                 r["channels"], r["kept"], r["removed"], r["skipped"]
             );
         }
-        Cmd::Tv { cmd: TvCmd::Channels } => {
+        Cmd::LiveTv(TvCmd::List) => {
             let r = request(&args.socket, "GET", "/admin/api/tv/channels")?;
             let list = r["channels"].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
-                println!("No channels; import a playlist with: prmpctl tv import FILE");
+                println!("No channels; import a playlist with: prmpctl live-tv import FILE");
             }
             for c in list {
                 let number = match c["number"].as_u64() {
@@ -261,7 +300,7 @@ fn main() -> anyhow::Result<()> {
                 );
             }
         }
-        Cmd::Export { id, file } => {
+        Cmd::Playlist { cmd: Some(PlaylistCmd::Export { id, file }) } | Cmd::Export { id, file } => {
             let r = request(&args.socket, "GET", &format!("/admin/api/playlists/{id}/m3u8"))?;
             let text = r.as_str().context("unexpected response")?;
             match file {

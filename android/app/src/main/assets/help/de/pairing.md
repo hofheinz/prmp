@@ -8,7 +8,7 @@ und scannen Sie den angezeigten QR-Code mit dem neuen Gerät (oder geben Sie Adr
 
 ## Rollen
 - **Administrator**: alles, auch Geräte entfernen, die Bibliothek ändern und das [Licht](lights) einrichten (Geräte hinzufügen, Räume, Gruppen).
-- **Steuerung**: Musik und Videos abspielen, Warteschlange und Playlists ändern, Lampen schalten und Szenen abrufen.
+- **Steuerung**: Musik, Filme und Fernsehen abspielen, Warteschlange und Playlists ändern, Lampen schalten und Szenen abrufen.
 
 Das zuerst gekoppelte Gerät wird Administrator, alle weiteren erhalten die Rolle Steuerung. Um die Rolle beim Koppeln festzulegen, führen Sie **prmpctl pair --role admin** (oder **--role control**) aus.
 
