@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp.api
 import io.github.hofheinz.prmp.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -167,6 +168,21 @@ class ApiClient(val server: ServerConfig) {
     }
 
     /** Audio/subtitle track (id, "no" or "auto"), chapter or disc title of the playing video. */
+    suspend fun lights(): LightsInfo = get("lights")
+
+    suspend fun putLights(enabled: Boolean, s: LightsSettings): LightsInfo {
+        val body = ApiJson.encodeToJsonElement(LightsSettings.serializer(), s) as JsonObject
+        return send("PUT", "lights", JsonObject(body + ("enabled" to JsonPrimitive(enabled))))
+    }
+
+    suspend fun identifyLights(names: List<String>) {
+        call("POST", url("lights/identify"), buildJsonObject { put("lights", JsonArray(names.map(::JsonPrimitive))) })
+    }
+
+    suspend fun permitJoin(seconds: Int) {
+        call("POST", url("lights/permit-join"), buildJsonObject { put("seconds", seconds) })
+    }
+
     suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null) {
         call("POST", url("video/select"), buildJsonObject {
             audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }

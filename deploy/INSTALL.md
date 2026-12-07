@@ -76,6 +76,26 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
    digits) into a file only `prmp` can read and point
    `audible.activation_bytes_file` at it.
 
+7. Lights (optional, experimental): Zigbee bulbs through a ConBee III stick
+   and Zigbee2MQTT.
+   - `doas apk add mosquitto zigbee2mqtt` (community repository). In
+     `/etc/mosquitto/mosquitto.conf` keep the broker on the Pi only:
+     `listener 1883 127.0.0.1` and `allow_anonymous true`.
+   - In `/etc/zigbee2mqtt/configuration.yaml` (see the Zigbee2MQTT docs
+     for the ConBee III): `mqtt: {server: mqtt://127.0.0.1}` and
+     `serial: {port: /dev/ttyUSB0, adapter: deconz}`; the `zigbee2mqtt`
+     user needs the `dialout` group. Leave its frontend off or on
+     `127.0.0.1`.
+   - `doas rc-update add mosquitto && doas rc-update add zigbee2mqtt`, start
+     both.
+   - IKEA Tradfri bulbs must leave the IKEA gateway: in the app (Settings →
+     Lights → Allow joining), then switch each bulb off and on six times; it
+     blinks and joins. Rename the bulbs in Zigbee2MQTT if you like (the app
+     shows those names); a Zigbee2MQTT group of them makes beats smoother.
+   - Set `lights.mqtt_host = "127.0.0.1"` in `prmp.toml`, restart prmpd,
+     then choose the bulbs and the effect in the app and adjust "Send
+     early by" until the pulses match what you hear.
+
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
 group `video`) normally need nothing.

@@ -68,6 +68,7 @@ import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.lyrics.LyricsScreen
 import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
+import io.github.hofheinz.prmp.ui.settings.LightsScreen
 import io.github.hofheinz.prmp.ui.settings.SurroundScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
@@ -93,6 +94,7 @@ import kotlin.reflect.KClass
 @Serializable data class LyricsRoute(val id: Long)
 @Serializable object SmartRoute
 @Serializable object SurroundRoute
+@Serializable object LightsRoute
 @Serializable object VideosRoute
 @Serializable data class VideoRoute(val id: Long)
 
@@ -225,7 +227,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             tab = Top.NOW
                         })
                     }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }) }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }, onLights = { nav.navigate(LightsRoute) }) }
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
                     composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
@@ -233,6 +235,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     composable<LyricsRoute> { LyricsScreen(onBack = nav::popBackStack) }
                     composable<SmartRoute> { SmartShuffleScreen(onBack = nav::popBackStack) }
                     composable<SurroundRoute> { SurroundScreen(onBack = nav::popBackStack) }
+                    composable<LightsRoute> { LightsScreen(onBack = nav::popBackStack) }
                     composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }

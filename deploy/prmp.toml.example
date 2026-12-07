@@ -66,7 +66,8 @@ dir = "/var/lib/prmp"
 cache_dir = "/var/cache/prmp"
 
 [security]
-# Landlock self-sandbox (file access, no outgoing TCP connections).
+# Landlock self-sandbox (file access, no outgoing TCP connections except
+# to the MQTT broker of [lights]).
 sandbox = true
 pairing_minutes = 5
 
@@ -86,6 +87,17 @@ audio_passthrough = "ac3,eac3,dts"
 # Preferred audio and subtitle languages, e.g. "de,en".
 audio_languages = ""
 subtitle_languages = ""
+
+[lights]
+# Zigbee bulbs that follow the music, through Zigbee2MQTT and its MQTT
+# broker (Mosquitto on the Pi). Empty host: no lights. Which bulbs and the
+# effect are chosen in the app (Settings → Lights).
+mqtt_host = ""
+# mqtt_host = "127.0.0.1"
+mqtt_port = 1883
+base_topic = "zigbee2mqtt"
+username = ""
+# password_file = "/etc/prmp/mqtt-password"
 
 [audible]
 # Your own Audible activation bytes (8 hex digits), needed to play .aax

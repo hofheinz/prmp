@@ -195,6 +195,9 @@ pub fn router(app: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(crate::video::library::MAX_POSTER + 1024)),
         )
         .route("/video/select", post(video_select))
+        .route("/lights", get(lights_get).put(lights_put))
+        .route("/lights/identify", post(lights_identify))
+        .route("/lights/permit-join", post(lights_permit_join))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
         .route("/devices", get(devices))
@@ -272,6 +275,9 @@ fn server_info(app: &AppState) -> Value {
                             "playlists", "favorites", "software_volume", "formats"]});
     if app.player.videos().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("video".into());
+    }
+    if app.player.lights.is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("lights".into());
     }
     v
 }
@@ -842,6 +848,55 @@ struct VideoSelectReq {
 async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: VideoSelectReq = body_req(&b)?;
     app.player.video_select(r.audio, r.sub, r.chapter, r.title).await?;
+    ok()
+}
+
+// ---- lights ----
+
+fn lights(app: &AppState) -> Result<&Arc<crate::lights::LightsCtl>, ApiError> {
+    app.player.lights.as_ref().ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_lights", "no lights configured"))
+}
+
+async fn lights_get(State(app): State<AppState>) -> ApiResult {
+    Ok(Json(lights(&app)?.json()))
+}
+
+async fn lights_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let l = lights(&app)?;
+    let s: crate::lights::Stored = body_req(&b)?;
+    l.update(s).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    app.player.emit(json!({"type": "lights"}));
+    Ok(Json(l.json()))
+}
+
+#[derive(Deserialize)]
+struct IdentifyReq {
+    lights: Vec<String>,
+}
+
+async fn lights_identify(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: IdentifyReq = body_req(&b)?;
+    if r.lights.is_empty() || r.lights.len() > 32 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "name 1 to 32 lights"));
+    }
+    lights(&app)?.lights.identify(r.lights);
+    ok()
+}
+
+#[derive(Deserialize)]
+struct PermitJoinReq {
+    seconds: u32,
+}
+
+/// Let new bulbs join the Zigbee network (admin devices only).
+async fn lights_permit_join(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
+    let r: PermitJoinReq = body_req(&b)?;
+    if dev.role != Role::Admin {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may add lights"));
+    }
+    if !lights(&app)?.lights.z2m().permit_join(r.seconds.min(254)) {
+        return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "no_broker", "the MQTT broker is not reachable"));
+    }
     ok()
 }
 

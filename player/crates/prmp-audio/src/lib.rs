@@ -12,7 +12,7 @@ pub mod sink;
 pub mod upmix;
 
 pub use dsp::{Layout, SharedUpmix};
-pub use engine::{Engine, Event, EventFn, Provider, TrackSpec};
+pub use engine::{Engine, Event, EventFn, Provider, TapFn, TrackSpec};
 pub use prmp_media::OpenOptions;
 #[cfg(feature = "alsa")]
 pub use sink::{AlsaFactory, AlsaSink};

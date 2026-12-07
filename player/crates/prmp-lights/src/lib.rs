@@ -1,0 +1,333 @@
+//! Lights that follow the music (M11, experimental).
+//!
+//! The audio engine hands over every block it writes to the sound card,
+//! with the time it will be heard. [`Lights`] analyses it (loudness, bands,
+//! onsets, beat grid), turns it into light commands with the chosen effect
+//! and sends each through Zigbee2MQTT ahead of time by the configured lead,
+//! so that the light changes when the sound is heard. When playback stops
+//! or a video starts, the lights go back to how they were.
+
+pub mod analysis;
+pub mod effects;
+pub mod palette;
+pub mod z2m;
+
+pub use analysis::{Analyzer, Frame, Grid};
+pub use effects::{Effect, Effects, Settings};
+pub use palette::Rgb;
+pub use z2m::{Device, Group, MqttConfig, Z2m};
+
+use effects::Command;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+
+/// Lights go back to how they were after this long without audio.
+const IDLE: Duration = Duration::from_secs(4);
+/// Late by more than this, a pulse is dropped.
+const LATE: Duration = Duration::from_millis(60);
+/// Messages per second over the whole Zigbee network (bursts of 6).
+const RATE: f64 = 12.0;
+const BURST: f64 = 6.0;
+
+enum Input {
+    Audio { samples: Vec<f32>, channels: usize, heard_at: Instant },
+    Track { palette: Vec<Rgb>, heard_at: Instant },
+    Suspend(bool),
+    Settings { settings: Settings, enabled: bool },
+    Identify(Vec<String>),
+}
+
+pub struct Lights {
+    tx: mpsc::UnboundedSender<Input>,
+    z2m: Arc<Z2m>,
+    enabled: AtomicBool,
+    status: Arc<Mutex<Value>>,
+}
+
+impl Lights {
+    /// Start (within a Tokio runtime).
+    pub fn start(cfg: &MqttConfig, settings: Settings, enabled: bool) -> Arc<Lights> {
+        let z2m = Z2m::start(cfg);
+        let (tx, rx) = mpsc::unbounded_channel();
+        let status = Arc::new(Mutex::new(json!({"active": false})));
+        tokio::spawn(run(rx, z2m.clone(), settings, enabled, status.clone()));
+        Arc::new(Lights { tx, z2m, enabled: AtomicBool::new(enabled), status })
+    }
+
+    /// A block of output samples, heard from `heard_at` on. Cheap when off.
+    pub fn audio(&self, samples: &[f32], channels: usize, heard_at: Instant) {
+        if self.enabled.load(Ordering::Relaxed) {
+            let _ = self.tx.send(Input::Audio { samples: samples.to_vec(), channels, heard_at });
+        }
+    }
+
+    /// A new track is heard from `heard_at` on; its cover's colours.
+    pub fn track(&self, palette: Vec<Rgb>, heard_at: Instant) {
+        let _ = self.tx.send(Input::Track { palette, heard_at });
+    }
+
+    /// Hand the lights back (e.g. during a video) or take them again.
+    pub fn suspend(&self, on: bool) {
+        let _ = self.tx.send(Input::Suspend(on));
+    }
+
+    pub fn configure(&self, settings: Settings, enabled: bool) {
+        self.enabled.store(enabled, Ordering::Relaxed);
+        let _ = self.tx.send(Input::Settings { settings, enabled });
+    }
+
+    /// Blink each light once, in order (to tell them apart).
+    pub fn identify(&self, names: Vec<String>) {
+        let _ = self.tx.send(Input::Identify(names));
+    }
+
+    pub fn z2m(&self) -> &Z2m {
+        &self.z2m
+    }
+
+    /// Connection, whether the lights are being driven, tempo.
+    pub fn status(&self) -> Value {
+        let mut s = self.status.lock().unwrap().clone();
+        s["connected"] = self.z2m.connected().into();
+        s
+    }
+}
+
+/// A message to send at a given time.
+#[derive(Clone)]
+struct Msg {
+    at: Instant,
+    target: String,
+    payload: Value,
+    droppable: bool,
+}
+
+impl From<Command> for Msg {
+    fn from(c: Command) -> Msg {
+        Msg {
+            at: c.at,
+            payload: serde_json::to_value(&c.state).unwrap_or_default(),
+            target: c.target,
+            droppable: c.droppable,
+        }
+    }
+}
+
+/// Messages waiting for their time, in order.
+#[derive(Default)]
+struct Queue {
+    items: BTreeMap<(Instant, u64), Msg>,
+    seq: u64,
+}
+
+impl Queue {
+    fn push(&mut self, m: impl Into<Msg>) {
+        let m = m.into();
+        self.seq += 1;
+        self.items.insert((m.at, self.seq), m);
+    }
+    fn next_at(&self) -> Option<Instant> {
+        self.items.keys().next().map(|k| k.0)
+    }
+    fn pop_due(&mut self, now: Instant) -> Option<Msg> {
+        let k = *self.items.keys().next()?;
+        (k.0 <= now).then(|| self.items.remove(&k).unwrap())
+    }
+    fn clear(&mut self) {
+        self.items.clear();
+    }
+}
+
+struct Runtime {
+    z2m: Arc<Z2m>,
+    effects: Effects,
+    analyzer: Analyzer,
+    enabled: bool,
+    suspended: bool,
+    /// Lights we drive, with the state to restore.
+    saved: Option<HashMap<String, Value>>,
+    palette: Vec<Rgb>,
+    last_audio: Option<Instant>,
+    queue: Queue,
+    tokens: f64,
+    refill: Instant,
+    status: Arc<Mutex<Value>>,
+}
+
+impl Runtime {
+    fn targets(&self) -> Vec<String> {
+        self.effects.settings.lights.clone()
+    }
+
+    fn activate(&mut self, now: Instant) {
+        if self.saved.is_some() || self.effects.settings.lights.is_empty() {
+            return;
+        }
+        let saved: HashMap<String, Value> =
+            self.targets().into_iter().filter_map(|n| self.z2m.state(&n).map(|s| (n, s))).collect();
+        tracing::info!("lights: following the music on {} lights", self.effects.settings.lights.len());
+        self.saved = Some(saved);
+        self.analyzer.reset();
+        self.effects.track(self.palette.clone(), now, now).into_iter().for_each(|c| self.queue.push(c));
+    }
+
+    fn deactivate(&mut self) {
+        self.queue.clear();
+        self.analyzer.reset();
+        if let Some(saved) = self.saved.take() {
+            tracing::info!("lights: restoring {} lights", saved.len());
+            for (name, state) in saved {
+                if let Some(p) = z2m::restore_payload(&state) {
+                    self.z2m.set(&name, &p);
+                }
+            }
+        }
+    }
+
+    fn send(&mut self, c: &Msg, now: Instant) -> bool {
+        self.tokens = (self.tokens + (now - self.refill).as_secs_f64() * RATE).min(BURST);
+        self.refill = now;
+        if c.droppable && (now > c.at + LATE || self.tokens < 1.0) {
+            return true;
+        }
+        if self.tokens < 1.0 {
+            return false;
+        }
+        self.tokens -= 1.0;
+        self.z2m.set(&c.target, &c.payload);
+        true
+    }
+
+    fn update_status(&self) {
+        let grid = self.analyzer.grid();
+        *self.status.lock().unwrap() = json!({
+            "active": self.saved.is_some(),
+            "suspended": self.suspended,
+            "bpm": grid.filter(|g| g.confidence >= 0.3).map(|g| (g.bpm() * 10.0).round() / 10.0),
+        });
+    }
+}
+
+async fn run(
+    mut rx: mpsc::UnboundedReceiver<Input>,
+    z2m: Arc<Z2m>,
+    settings: Settings,
+    enabled: bool,
+    status: Arc<Mutex<Value>>,
+) {
+    let now = Instant::now();
+    let mut rt = Runtime {
+        z2m,
+        effects: Effects::new(settings),
+        analyzer: Analyzer::new(),
+        enabled,
+        suspended: false,
+        saved: None,
+        palette: vec![palette::WARM],
+        last_audio: None,
+        queue: Queue::default(),
+        tokens: BURST,
+        refill: now,
+        status,
+    };
+    rt.z2m.request_state(&rt.effects.settings.lights);
+    let mut frames = Vec::new();
+    let mut next_poll = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    loop {
+        let wake = rt.queue.next_at().map(tokio::time::Instant::from_std);
+        tokio::select! {
+            input = rx.recv() => {
+                let Some(input) = input else { break };
+                let now = Instant::now();
+                match input {
+                    Input::Audio { samples, channels, heard_at } => {
+                        if !rt.enabled || rt.suspended {
+                            continue;
+                        }
+                        rt.last_audio = Some(now);
+                        rt.activate(now);
+                        frames.clear();
+                        rt.analyzer.push(&samples, channels, heard_at, &mut frames);
+                        let grid = rt.analyzer.grid();
+                        for f in &frames {
+                            for c in rt.effects.frame(f, grid, now) {
+                                rt.queue.push(c);
+                            }
+                        }
+                    }
+                    Input::Track { palette, heard_at } => {
+                        rt.palette = palette.clone();
+                        if rt.saved.is_some() {
+                            for c in rt.effects.track(palette, heard_at, now) {
+                                rt.queue.push(c);
+                            }
+                        }
+                    }
+                    Input::Suspend(on) => {
+                        rt.suspended = on;
+                        if on {
+                            rt.deactivate();
+                        }
+                    }
+                    Input::Settings { settings, enabled } => {
+                        let changed_lights = settings.lights != rt.effects.settings.lights || settings.group != rt.effects.settings.group;
+                        rt.enabled = enabled;
+                        if !enabled || changed_lights {
+                            rt.deactivate();
+                        }
+                        rt.z2m.request_state(&settings.lights);
+                        let active = rt.saved.is_some();
+                        rt.effects.settings = settings;
+                        if active {
+                            rt.queue.clear();
+                            for c in rt.effects.refresh(now) {
+                                rt.queue.push(c);
+                            }
+                        }
+                    }
+                    Input::Identify(names) => {
+                        for (i, n) in names.iter().enumerate() {
+                            let at = now + Duration::from_millis(1500 * i as u64);
+                            let msg = |ms: u64, payload: Value| Msg { at: at + Duration::from_millis(ms), target: n.clone(), payload, droppable: false };
+                            rt.queue.push(msg(0, json!({"state": "ON", "brightness": 254, "transition": 0})));
+                            rt.queue.push(msg(400, json!({"brightness": 10, "transition": 0.2})));
+                            rt.queue.push(msg(800, json!({"brightness": 254, "transition": 0})));
+                            // Back as it was, unless the music drives it.
+                            let back = rt.saved.as_ref().and_then(|s| s.get(n)).is_none().then(|| rt.z2m.state(n)).flatten();
+                            if let Some(p) = back.as_ref().and_then(z2m::restore_payload) {
+                                rt.queue.push(msg(1200, p));
+                            }
+                        }
+                    }
+                }
+            }
+            _ = async { tokio::time::sleep_until(wake.unwrap()).await }, if wake.is_some() => {}
+            _ = tick.tick() => {
+                let now = Instant::now();
+                if rt.saved.is_some() && rt.last_audio.is_none_or(|t| now - t > IDLE) {
+                    rt.deactivate();
+                }
+                // Know how the lights are before taking them over.
+                if rt.enabled && rt.saved.is_none() && rt.z2m.connected() && now >= next_poll {
+                    let missing: Vec<String> = rt.targets().into_iter().filter(|n| rt.z2m.state(n).is_none()).collect();
+                    rt.z2m.request_state(&missing);
+                    next_poll = now + Duration::from_secs(10);
+                }
+                rt.update_status();
+            }
+        }
+        let now = Instant::now();
+        while let Some(c) = rt.queue.pop_due(now) {
+            if !rt.send(&c, now) {
+                // Out of budget: try again shortly.
+                rt.queue.push(Msg { at: now + Duration::from_millis(1000 / RATE as u64), ..c });
+                break;
+            }
+        }
+    }
+}

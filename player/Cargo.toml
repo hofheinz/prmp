@@ -7,6 +7,7 @@ members = [
     "crates/prmp-audio",
     "crates/prmp-cec",
     "crates/prmp-display",
+    "crates/prmp-lights",
     "prmpd",
     "prmpctl",
 ]
@@ -25,6 +26,7 @@ prmp-library = { path = "crates/prmp-library" }
 prmp-audio = { path = "crates/prmp-audio" }
 prmp-cec = { path = "crates/prmp-cec" }
 prmp-display = { path = "crates/prmp-display" }
+prmp-lights = { path = "crates/prmp-lights" }
 anyhow = "1"
 thiserror = "2"
 tracing = "0.1"

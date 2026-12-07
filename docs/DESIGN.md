@@ -276,6 +276,7 @@ Cargo workspace `player/` with crates:
 | `prmp-audio`   | Opus decoding, gapless engine, gain/limiter/DSP chain, 5.1 upmix, ALSA output |
 | `prmp-cec`     | Linux CEC ioctl wrapper (no libcec, no cec-ctl), bus state |
 | `prmp-display` | DRM black screen |
+| `prmp-lights`  | Lights from the music: analysis, cover palettes, effects, Zigbee2MQTT over MQTT |
 | `prmpctl`      | Local admin CLI (pairing, revocation, rescan, status) |
 
 ### 3.1 Key dependencies and licences
@@ -293,6 +294,7 @@ Cargo workspace `player/` with crates:
 | CEC | **Linux kernel CEC API directly** (`ioctl`s via `nix`) | — |
 | DRM | `drm` | MIT |
 | Images | `image` (thumbnails) | MIT/Apache-2.0 |
+| MQTT (lights) | `rumqttc` | Apache-2.0 |
 | Passwords/tokens | `argon2`, `ring`/`rand` | MIT/Apache-2.0/ISC |
 
 We do **not** use libcec, because it is GPL-2.0 and would pull the binary under
@@ -602,8 +604,11 @@ prmp/
     images and video files with Kodi `.nfo` details, played by mpv under
     prmpd's control (display, audio and remote hand-over, tracks,
     chapters, resume), details and posters looked up by IMDb ID on request.
-12. **M11 – lighting** (experimental, §8.4): Hue Entertainment or
-    Zigbee2MQTT, colours from the music, beats with latency compensation.
+12. **M11 – lighting** (implemented, experimental, §8.4; to be judged by
+    eye on the real bulbs): Zigbee bulbs through a ConBee III and
+    Zigbee2MQTT; colours from the cover, brightness from the loudness or
+    pulses on predicted beats, sent ahead by a calibrated lead; lights
+    restored after the music and during videos.
 
 ### 8.1 Lyrics (M6)
 
@@ -897,6 +902,47 @@ hardware; that can be the second backend.
 stick: per-track colour scenes, then loudness, then beats with the
 calibrated offset; judge by eye whether the beats look right before
 building the full settings.
+
+**Implemented (M11)**. The hardware at hand is IKEA Tradfri bulbs, a
+Tradfri gateway and a ConBee III stick; no Hue bridge. The gateway is too
+slow for rhythm, so the bulbs are re-paired to **Zigbee2MQTT** on the Pi
+(ConBee III, adapter `deconz`), with Mosquitto on `127.0.0.1` as broker.
+The crate `prmp-lights` does the rest:
+
+- *Tap*: the engine's output thread hands each block (before the software
+  volume, so loudness does not depend on it) with the time it will be
+  heard: now + the ALSA delay (about 170 ms of buffer). That lookahead
+  already covers most of the bulbs' latency.
+- *Analysis* per 10 ms hop: loudness, bass/mid/high energy (biquads),
+  onsets by spectral-flux-like energy rise with an adaptive threshold,
+  tempo by autocorrelation of the onset curve (60–180 BPM, weighted towards
+  120) and the beat phase by a comb, giving a beat grid with a confidence.
+- *Colours*: k-means on a 48-pixel thumbnail of the cover, greys dropped,
+  similar hues merged; a warm white without a cover.
+- *Effects*: **Cover colours** (one colour per bulb per track, 2 s fade),
+  **Breathing** (brightness from loudness relative to the track average,
+  at most 2.5 changes/s) and **Beat** (a peak on predicted beats when the
+  grid is confident, else on strong onsets; at most 2.5 pulses/s; colours
+  move on every 8 beats). Intensity scales brightness and swing.
+- *Timing*: every command is scheduled at `heard − lead`; the lead (default
+  120 ms) is set in the app by eye. Late pulses (> 60 ms) are dropped; a
+  token bucket keeps the whole network below 12 messages/s. A Zigbee group
+  moves several bulbs with one message.
+- *Hand-back*: the bulbs' states (from Zigbee2MQTT's reports, requested
+  with `/get`) are saved when the music starts driving them and restored
+  4 s after the audio stops, when a video starts, or when the bulbs are
+  deselected or the feature switched off.
+- *API*: `GET/PUT /lights` (settings, status with tempo, bulbs and groups
+  from `bridge/devices` and `bridge/groups`), `POST /lights/identify`
+  (blink, then restore), `POST /lights/permit-join` (admin devices). An
+  event `{"type":"lights"}` tells other clients about changes.
+- *Sandbox*: Landlock allows outgoing TCP to the configured MQTT port
+  only.
+
+Tested: the analysis on synthetic drum loops (tempo ±2 BPM, beats within
+30 ms), the effects' rates and the restore with a real broker and a fake
+Zigbee2MQTT, and the app's API calls against prmpd in CI. Not tested: real
+bulbs; the lead needs to be found by eye with the soundbar.
 
 ## 9. Open questions
 

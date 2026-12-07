@@ -107,6 +107,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _videosChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val videosChanged: SharedFlow<Unit> = _videosChanged.asSharedFlow()
 
+    /** The lights' settings changed (by any client). */
+    private val _lightsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val lightsChanged: SharedFlow<Unit> = _lightsChanged.asSharedFlow()
+
     /** Every status as it arrives (unlike [status], never conflated): for the play history. */
     private val _statusUpdates = MutableSharedFlow<StatusSnapshot>(extraBufferCapacity = 64)
     val statusUpdates: SharedFlow<StatusSnapshot> = _statusUpdates.asSharedFlow()
@@ -268,6 +272,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "favorites" -> scope.launch { refreshFavorites() }
             "playlists" -> _playlistsChanged.tryEmit(obj["playlist"]?.jsonPrimitive?.longOrNull)
             "videos" -> _videosChanged.tryEmit(Unit)
+            "lights" -> _lightsChanged.tryEmit(Unit)
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 _events.tryEmit(UiEvent.Message(msg))

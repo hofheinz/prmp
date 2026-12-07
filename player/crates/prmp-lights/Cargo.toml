@@ -1,0 +1,20 @@
+[package]
+name = "prmp-lights"
+description = "Lights that follow the music: audio analysis, colours from covers, effects, Zigbee2MQTT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rumqttc = { version = "0.25", default-features = false }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process"] }

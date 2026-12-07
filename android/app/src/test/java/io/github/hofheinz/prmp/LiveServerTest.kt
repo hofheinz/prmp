@@ -165,6 +165,7 @@ class LiveServerTest {
 
         // Videos, when the test player has mpv (it plays without picture or sound).
         if (status.server?.capabilities?.contains("video") == true) videos(api)
+        if (status.server?.capabilities?.contains("lights") == true) lights(api)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
         val first = detail.tracks.first()
@@ -226,6 +227,31 @@ class LiveServerTest {
         }
         throw AssertionError("timed out waiting for $what: ${api.status()}")
     }
+
+    private suspend fun lights(api: ApiClient) {
+        // The test broker has a fake Zigbee2MQTT with two bulbs in a group.
+        var info = api.lights()
+        for (i in 0 until 50) {
+            if (info.status.connected && info.devices.size == 2 && info.groups.isNotEmpty()) break
+            kotlinx.coroutines.delay(100)
+            info = api.lights()
+        }
+        assertTrue("connected: $info", info.status.connected)
+        assertEquals(setOf("Sofa", "Shelf"), info.devices.map { it.name }.toSet())
+        assertTrue(info.devices.all { it.color && it.brightness })
+        assertEquals(listOf("Sofa", "Shelf"), info.groups.single { it.name == "Living room" }.members)
+        assertTrue(!info.enabled)
+        val s = LightsSettingsForTest.copy(lights = listOf("Sofa", "Shelf"), group = "Living room")
+        val saved = api.putLights(true, s)
+        assertTrue(saved.enabled)
+        assertEquals(s, saved.settings)
+        assertEquals(s, api.lights().settings)
+        api.identifyLights(listOf("Sofa"))
+        api.permitJoin(0)
+        assertTrue(!api.putLights(false, s).enabled)
+    }
+
+    private val LightsSettingsForTest = io.github.hofheinz.prmp.api.LightsSettings(effect = "pulse", intensity = 0.5f, leadMs = 80)
 
     private suspend fun videos(api: ApiClient) {
         val v = api.videos().videos.single()

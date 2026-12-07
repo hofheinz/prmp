@@ -34,7 +34,7 @@ private fun tvStandbyLabel(t: String) = when (t) {
 
 /** Player-side sound options, stored on the player (shared by all devices). */
 @Composable
-fun SoundSettings(onSurround: () -> Unit) {
+fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
@@ -55,6 +55,13 @@ fun SoundSettings(onSurround: () -> Unit) {
             headlineContent = { Text(stringResource(R.string.surround_title)) },
             supportingContent = { Text(stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix))) },
             modifier = Modifier.clickable(onClick = onSurround),
+        )
+    }
+    if ("lights" in caps) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.lights_title)) },
+            supportingContent = { Text(stringResource(R.string.lights_summary)) },
+            modifier = Modifier.clickable(onClick = onLights),
         )
     }
     ListItem(

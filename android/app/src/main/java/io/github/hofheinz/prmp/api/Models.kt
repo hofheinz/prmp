@@ -398,3 +398,43 @@ data class VideoNow(
     @SerialName("disc_title") val discTitle: Long? = null,
     @SerialName("disc_titles") val discTitles: List<DiscTitle> = emptyList(),
 )
+
+/** Lights that follow the music (`GET /lights`). */
+@Serializable
+data class LightsInfo(
+    val enabled: Boolean = false,
+    val settings: LightsSettings = LightsSettings(),
+    val status: LightsStatus = LightsStatus(),
+    val devices: List<LightDevice> = emptyList(),
+    val groups: List<LightGroup> = emptyList(),
+)
+
+@Serializable
+data class LightsSettings(
+    val effect: String = "scene",
+    val intensity: Float = 0.6f,
+    val lights: List<String> = emptyList(),
+    val group: String? = null,
+    @SerialName("lead_ms") val leadMs: Int = 120,
+)
+
+@Serializable
+data class LightsStatus(
+    val connected: Boolean = false,
+    val active: Boolean = false,
+    val suspended: Boolean = false,
+    val bpm: Double? = null,
+)
+
+@Serializable
+data class LightDevice(
+    val name: String,
+    val vendor: String? = null,
+    val model: String? = null,
+    val description: String? = null,
+    val color: Boolean = false,
+    val brightness: Boolean = false,
+)
+
+@Serializable
+data class LightGroup(val name: String, val members: List<String> = emptyList())

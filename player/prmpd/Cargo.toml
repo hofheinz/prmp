@@ -12,6 +12,7 @@ prmp-library.workspace = true
 prmp-audio.workspace = true
 prmp-cec.workspace = true
 prmp-display.workspace = true
+prmp-lights.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

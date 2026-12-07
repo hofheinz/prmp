@@ -73,6 +73,9 @@ impl Player {
             _ => (0, title),
         };
         self.display.release();
+        if let Some(l) = &self.lights {
+            l.suspend(true);
+        }
         let mut target = videos.target(&video, title);
         let mut switched = false;
         let mut started = Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await;
@@ -87,6 +90,7 @@ impl Player {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
+                self.lights_resume();
                 return Err(PlayerError::Video(format!("{}: {e}", video.title)));
             }
         };
@@ -167,6 +171,7 @@ impl Player {
             *cur = None;
             drop(cur);
             self.display.acquire();
+            self.lights_resume();
             self.power.playback_idle();
             self.emit(json!({"type": "videos", "changed": a.video.id}));
             self.emit_status();
@@ -189,6 +194,7 @@ impl Player {
         if let Some(v) = self.videos.clone() {
             if self.video_end(&v).await {
                 self.display.acquire();
+                self.lights_resume();
                 self.power.playback_idle();
                 self.emit(json!({"type": "videos"}));
                 self.emit_status();
@@ -305,5 +311,14 @@ impl Player {
             "disc_title": st.disc_title,
             "disc_titles": st.disc_titles,
         }))
+    }
+}
+
+impl Player {
+    /// Music again after a video: the lights may follow it.
+    fn lights_resume(&self) {
+        if let Some(l) = &self.lights {
+            l.suspend(false);
+        }
     }
 }

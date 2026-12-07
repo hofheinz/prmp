@@ -4,7 +4,7 @@
 //! session; resuming starts a new one at the remembered position.
 
 use crate::dsp::{Chain, Layout, SharedUpmix};
-use crate::resample::Resampler;
+use crate::resample::{OUT_RATE, Resampler};
 use crate::sink::SinkFactory;
 use crate::upmix::UpmixParams;
 use prmp_media::OpenOptions;
@@ -70,6 +70,11 @@ pub enum Event {
 /// into the engine (forward the event to a channel instead).
 pub type EventFn = Arc<dyn Fn(Event) + Send + Sync>;
 
+/// Sees every block sent to the output (interleaved, before the volume),
+/// with its channel count and the time it will be heard. Runs on the output
+/// thread: it must return at once.
+pub type TapFn = Arc<dyn Fn(&[f32], usize, std::time::Instant) + Send + Sync>;
+
 enum Msg {
     Track { item: u64, start_ms: u64, duration_ms: Option<u64> },
     Audio(Vec<f32>),
@@ -109,6 +114,7 @@ pub struct Engine {
     open: Mutex<Arc<OpenOptions>>,
     /// Software volume (linear gain as `f32` bits), applied at the output.
     volume: Arc<AtomicU32>,
+    tap: Mutex<Option<TapFn>>,
     session: Mutex<Option<Session>>,
 }
 
@@ -122,6 +128,7 @@ impl Engine {
             upmix: Arc::new(Mutex::new(UpmixParams::default())),
             open: Mutex::new(Arc::new(OpenOptions::default())),
             volume: Arc::new(AtomicU32::new(1f32.to_bits())),
+            tap: Mutex::new(None),
             session: Mutex::new(None),
         }
     }
@@ -140,6 +147,11 @@ impl Engine {
     /// How files are opened (Audible activation bytes), from the next session.
     pub fn set_open_options(&self, o: OpenOptions) {
         *self.open.lock().unwrap() = Arc::new(o);
+    }
+
+    /// Watch the output of sessions started from now on (not speaker tests).
+    pub fn set_tap(&self, tap: Option<TapFn>) {
+        *self.tap.lock().unwrap() = tap;
     }
 
     /// Output layout for sessions started from now on.
@@ -175,9 +187,10 @@ impl Engine {
             let factory = self.factory.clone();
             let finished = finished.clone();
             let volume = self.volume.clone();
+            let tap = self.tap.lock().unwrap().clone();
             std::thread::Builder::new()
                 .name("prmp-output".into())
-                .spawn(move || output_thread(rx, layout.channels(), factory, events, pos, stop, finished, volume))
+                .spawn(move || output_thread(rx, layout.channels(), factory, events, pos, stop, finished, volume, tap))
                 .expect("spawn output thread")
         };
         *guard = Some(Session { stop, pos, threads: vec![dec, out], finished });
@@ -219,7 +232,7 @@ impl Engine {
             let volume = self.volume.clone();
             std::thread::Builder::new()
                 .name("prmp-output".into())
-                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished, volume))
+                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished, volume, None))
                 .expect("spawn output thread")
         };
         *guard = Some(Session { stop, pos, threads: vec![source, out], finished });
@@ -499,6 +512,7 @@ fn output_thread(
     stop: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
     volume: Arc<AtomicU32>,
+    tap: Option<TapFn>,
 ) {
     let mut gain = f32::from_bits(volume.load(Ordering::Relaxed));
     let mut sink = None;
@@ -543,7 +557,6 @@ fn output_thread(
                 markers.push_back(Marker { frame_at: written, item, start_ms, duration_ms });
             }
             Msg::Audio(mut buf) => {
-                apply_volume(&mut buf, channels, &mut gain, f32::from_bits(volume.load(Ordering::Relaxed)));
                 if sink.is_none() {
                     match factory.open(channels) {
                         Ok(s) => sink = Some(s),
@@ -555,6 +568,11 @@ fn output_thread(
                     }
                 }
                 let s = sink.as_mut().unwrap();
+                if let Some(tap) = &tap {
+                    let ahead = Duration::from_secs_f64(s.delay() as f64 / OUT_RATE as f64);
+                    tap(&buf, channels, std::time::Instant::now() + ahead);
+                }
+                apply_volume(&mut buf, channels, &mut gain, f32::from_bits(volume.load(Ordering::Relaxed)));
                 if let Err(e) = s.write(&buf) {
                     s.abort();
                     events(Event::OutputError(e.to_string()));

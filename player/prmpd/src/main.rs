@@ -5,6 +5,7 @@ mod api;
 mod auth;
 mod config;
 mod display;
+mod lights;
 mod lyrics;
 mod netfilter;
 mod player;
@@ -79,6 +80,15 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         None
     };
 
+    // Lights.
+    let lights = match lights::LightsCtl::new(&cfg.lights, db.clone(), lib.clone(), &cfg.state.cache_dir) {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::warn!("lights unavailable: {e}");
+            None
+        }
+    };
+
     // CEC.
     let (bus_tx, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
     let cec = if cfg.cec.enabled && !args.no_cec {
@@ -108,8 +118,16 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     } else {
         Arc::new(prmp_audio::AlsaFactory { device: cfg.output.device.clone() })
     };
-    let (player, mut engine_rx) =
-        player::Player::new(&cfg, lib.clone(), power.clone(), db.clone(), sink, display.clone(), videos.clone());
+    let (player, mut engine_rx) = player::Player::new(
+        &cfg,
+        lib.clone(),
+        power.clone(),
+        db.clone(),
+        sink,
+        display.clone(),
+        videos.clone(),
+        lights,
+    );
 
     // Event loops.
     {
@@ -197,7 +215,9 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             ro.push(cfg.video.path.clone());
             ro.push("/lib".into());
         }
-        if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw }) {
+        // The MQTT broker for the lights is the only outgoing connection.
+        let connect_tcp = if cfg.lights.enabled() { vec![cfg.lights.mqtt_port] } else { vec![] };
+        if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
             tracing::warn!("sandbox setup failed: {e}");
         }
     }

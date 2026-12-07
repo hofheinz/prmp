@@ -32,7 +32,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config ffmpeg mpv
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config ffmpeg mpv mosquitto
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -147,7 +147,7 @@ jobs:
           name: prmp-android
           path: bin
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64 ffmpeg mpv
+        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64 ffmpeg mpv mosquitto mosquitto-clients
       - name: Start the test player
         run: |
           chmod +x bin/prmpd

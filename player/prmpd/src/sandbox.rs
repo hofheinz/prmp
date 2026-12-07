@@ -3,10 +3,11 @@
 //! After start-up (sockets bound, devices opened), the daemon restricts
 //! itself to: read-only access to the music library and system files,
 //! read-write access to its state/cache directories and the audio, DRM and
-//! CEC device nodes, and no new TCP binds or outgoing TCP connections.
+//! CEC device nodes, and no new TCP binds or outgoing TCP connections
+//! except to the given ports (the MQTT broker for the lights).
 
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, PathBeneath, PathFd, Ruleset, RulesetAttr,
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr,
     RulesetCreatedAttr, RulesetStatus,
 };
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub struct Paths {
     pub read_only: Vec<PathBuf>,
     pub read_write: Vec<PathBuf>,
+    pub connect_tcp: Vec<u16>,
 }
 
 pub fn restrict(paths: &Paths) -> anyhow::Result<()> {
@@ -42,6 +44,9 @@ pub fn restrict(paths: &Paths) -> anyhow::Result<()> {
         if let Some(r) = rule(p, true) {
             rs = rs.add_rule(r)?;
         }
+    }
+    for &port in &paths.connect_tcp {
+        rs = rs.add_rule(NetPort::new(port, AccessNet::ConnectTcp))?;
     }
     let status = rs.restrict_self()?;
     match status.ruleset {

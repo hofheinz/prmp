@@ -249,6 +249,7 @@ pub struct Player {
     volume_kind: VolumeKind,
     display: Arc<crate::display::Display>,
     videos: Option<Arc<crate::video::Videos>>,
+    pub lights: Option<Arc<crate::lights::LightsCtl>>,
 }
 
 #[path = "player_video.rs"]
@@ -327,6 +328,7 @@ fn blocking<T>(f: impl FnOnce() -> T) -> T {
 }
 
 impl Player {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         cfg: &Config,
         lib: Arc<Library>,
@@ -335,6 +337,7 @@ impl Player {
         sink: Arc<dyn prmp_audio::SinkFactory>,
         display: Arc<crate::display::Display>,
         videos: Option<Arc<crate::video::Videos>>,
+        lights: Option<Arc<crate::lights::LightsCtl>>,
     ) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<EngineEvent>) {
         let mut st: PState = db.get("player").unwrap_or_default();
         st.items.retain(|i| lib.track(i.track_id).is_ok());
@@ -372,6 +375,9 @@ impl Player {
         );
         engine.set_layout(layout);
         engine.set_upmix(upmix);
+        if let Some(l) = &lights {
+            engine.set_tap(Some(l.tap()));
+        }
         let volume_kind = match cfg.output.volume.as_str() {
             "cec" => VolumeKind::Cec,
             "software" => VolumeKind::Software,
@@ -402,6 +408,7 @@ impl Player {
             volume_kind,
             display,
             videos,
+            lights,
         });
         (p, erx)
     }
@@ -1027,6 +1034,9 @@ impl Player {
                     let mut st = self.state.lock().unwrap();
                     if st.status == Status::Playing {
                         st.current = Some(item);
+                    }
+                    if let (Some(l), Some(t)) = (&self.lights, st.track_of(item)) {
+                        l.track_started(t);
                     }
                 }
                 self.emit_status();

@@ -236,3 +236,40 @@ fn segments_of_one_file_join_seamlessly() {
     assert_eq!(started, vec![(1, Some(1000)), (2, Some(1267)), (3, Some(732))]);
     assert_eq!(parts, whole, "identical to playing the file in one go");
 }
+
+#[test]
+fn tap_sees_the_output_before_the_volume() {
+    if !have_opusenc() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let a = encode(tmp.path(), "a", 24_000, 8000);
+    let queue = Arc::new(Queue(Mutex::new(vec![spec(1, &a)])));
+    let factory = MemoryFactory::default();
+    let data = factory.sink.data.clone();
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let engine = Engine::new(
+        Arc::new(factory),
+        queue,
+        Arc::new(move |e| {
+            let _ = tx.lock().unwrap().send(e);
+        }),
+    );
+    let seen = Arc::new(Mutex::new((0usize, 0f32)));
+    let s = seen.clone();
+    let start = std::time::Instant::now();
+    engine.set_tap(Some(Arc::new(move |buf: &[f32], ch: usize, at: std::time::Instant| {
+        assert_eq!(ch, 2);
+        assert!(at >= start);
+        let mut s = s.lock().unwrap();
+        s.0 += buf.len();
+        s.1 = buf.iter().fold(s.1, |m, v| m.max(v.abs()));
+    })));
+    engine.set_volume(0.0);
+    engine.play(spec(1, &a), 0);
+    while !matches!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), Event::Finished) {}
+    let (n, peak) = *seen.lock().unwrap();
+    assert_eq!(n, data.lock().unwrap().len(), "every sample passes the tap");
+    assert!(peak > 0.1, "before the volume (muted output): peak {peak}");
+}

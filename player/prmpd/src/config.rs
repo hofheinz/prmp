@@ -17,6 +17,38 @@ pub struct Config {
     pub security: SecurityConfig,
     pub audible: AudibleConfig,
     pub video: VideoConfig,
+    pub lights: LightsConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LightsConfig {
+    /// MQTT broker that Zigbee2MQTT uses; empty: no lights.
+    pub mqtt_host: String,
+    pub mqtt_port: u16,
+    /// Zigbee2MQTT's base topic.
+    pub base_topic: String,
+    pub username: String,
+    /// File holding the MQTT password (keep it mode 0600).
+    pub password_file: Option<PathBuf>,
+}
+
+impl Default for LightsConfig {
+    fn default() -> Self {
+        LightsConfig {
+            mqtt_host: String::new(),
+            mqtt_port: 1883,
+            base_topic: "zigbee2mqtt".into(),
+            username: String::new(),
+            password_file: None,
+        }
+    }
+}
+
+impl LightsConfig {
+    pub fn enabled(&self) -> bool {
+        !self.mqtt_host.trim().is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -311,6 +343,15 @@ impl Config {
                 .filter(|s| !s.is_empty())
                 .all(|c| matches!(c, "ac3" | "eac3" | "dts" | "dts-hd" | "truehd")),
             "video.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
+        );
+        anyhow::ensure!(
+            !self.lights.enabled()
+                || (self.lights.mqtt_port > 0 && !self.lights.base_topic.trim_matches('/').is_empty()),
+            "lights: mqtt_port and base_topic must be set"
+        );
+        anyhow::ensure!(
+            !self.lights.base_topic.contains(['+', '#']),
+            "lights.base_topic must not contain MQTT wildcards"
         );
         Ok(())
     }
