@@ -68,6 +68,9 @@ data class VideoUi(
     /** The titles of a disc of a series. */
     val titles: DiscTitles? = null,
     val titlesLoading: Boolean = false,
+    /** Search by title (for a disc without an IMDb ID): running, and what was found. */
+    val searching: Boolean = false,
+    val hits: List<MovieLookup.Hit>? = null,
 )
 
 class VideoViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
@@ -87,7 +90,7 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
             try {
                 val info = repo.api!!.video(id)
                 _state.update { it.copy(info = info, error = null) }
-                if (info.video.series) loadTitles()
+                if (info.video.series || _state.value.titles != null) loadTitles()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(error = e.message ?: e.toString()) }
@@ -106,20 +109,46 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
         }
     }
 
-    /** Look the film (or series) up by its IMDb ID and store what was found on the player. */
-    fun lookup() {
-        val video = _state.value.info?.video ?: return
-        val imdb = video.imdb ?: return
-        if (_state.value.looking) return
-        _state.update { it.copy(looking = true) }
+    private fun lang() = if (Locale.getDefault().language == "de") "de" else "en"
+
+    /** Search Wikidata by title; the user then picks one of [VideoUi.hits]. */
+    fun search(query: String) {
+        if (_state.value.searching) return
+        _state.update { it.copy(searching = true, hits = null) }
         viewModelScope.launch {
             try {
-                val lang = if (Locale.getDefault().language == "de") "de" else "en"
+                val hits = app.movies.search(query, lang())
+                _state.update { it.copy(searching = false, hits = hits) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update { it.copy(searching = false, hits = emptyList()) }
+                repo.report(e.message ?: e.toString())
+            }
+        }
+    }
+
+    fun clearSearch() = _state.update { it.copy(hits = null) }
+
+    /**
+     * Look the film (or series) up by its IMDb ID: the disc's, else [picked]
+     * (from a title search), else the one found before. The player stores
+     * what was found.
+     */
+    fun lookup(picked: String? = null) {
+        val video = _state.value.info?.video ?: return
+        val imdb = picked ?: video.imdb ?: _state.value.info?.details?.imdb ?: return
+        if (_state.value.looking) return
+        _state.update { it.copy(looking = true, hits = null) }
+        viewModelScope.launch {
+            try {
+                val lang = lang()
                 val (details, poster) = if (video.series) seriesLookup(video, imdb, lang) else app.movies.lookup(imdb, lang)
                 val api = repo.api!!
                 api.putVideoDetails(id, details)
+                // A poster is added, not replaced, unless a different pick corrects an earlier one.
                 val hadPoster = _state.value.info?.video?.hasPoster == true
-                if (poster != null && !hadPoster) api.putPoster(id, poster.bytes, poster.mime)
+                val correcting = picked != null && _state.value.info?.details?.imdb.let { it != null && it != picked }
+                if (poster != null && (!hadPoster || correcting)) api.putPoster(id, poster.bytes, poster.mime)
                 _state.update { it.copy(looking = false, posterVersion = it.posterVersion + 1) }
                 load()
             } catch (e: Exception) {
@@ -139,7 +168,7 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
         val episodes: Result<List<EpisodeInfo>> = runCatching { app.movies.episodes(imdb, seasons) }
         if (wiki.isFailure && episodes.isFailure) throw wiki.exceptionOrNull()!!
         val (details, poster) = wiki.getOrNull() ?: (VideoDetails(source = "tvmaze") to null)
-        return details.copy(episodes = episodes.getOrDefault(emptyList())) to poster
+        return details.copy(imdb = imdb, episodes = episodes.getOrDefault(emptyList())) to poster
     }
 
     fun clearDetails() {
@@ -158,6 +187,26 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
     }
 
     /** Number the episodes from [first]; null counts them again. */
+    /** A film disc's titles, on demand (a Blu-ray is opened to read them). */
+    fun showTitles() {
+        if (_state.value.titlesLoading) return
+        viewModelScope.launch { loadTitles() }
+    }
+
+    /** Play [title] by default on this film disc; null: the player's guess again. */
+    fun setMainTitle(title: Long?) {
+        viewModelScope.launch {
+            try {
+                val t = repo.api!!.setMainTitle(id, title)
+                _state.update { it.copy(titles = t) }
+            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
+                repo.report(e)
+            } catch (e: java.io.IOException) {
+                repo.report(e.message ?: e.toString())
+            }
+        }
+    }
+
     fun setFirstEpisode(first: Int?) {
         viewModelScope.launch {
             try {

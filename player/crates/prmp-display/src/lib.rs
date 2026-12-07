@@ -150,6 +150,13 @@ impl BlackScreen {
     pub fn refresh(&mut self) -> Result<()> {
         self.apply()
     }
+
+    /// Stop sending a picture (the CRTC is switched off; the TV sees no
+    /// signal). [`BlackScreen::refresh`] brings the black picture back.
+    pub fn blank(&mut self) -> Result<()> {
+        self.card.set_crtc(self.crtc, None, (0, 0), &[], None)?;
+        Ok(())
+    }
 }
 
 impl Drop for BlackScreen {

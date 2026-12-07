@@ -13,6 +13,12 @@ const MIN_RESUME_MS: u64 = 30_000;
 const WATCHED_FRACTION: f64 = 0.95;
 const SEEK_STEP_MS: i64 = 10_000;
 
+/// Chapter keys within this pause count as one jump.
+const CHAPTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(350);
+
+/// Back from further into a chapter than this: to its start (as mpv does).
+const CHAPTER_BACK_MS: u64 = 5_000;
+
 impl Player {
     pub fn videos(&self) -> Option<&Arc<Videos>> {
         self.videos.as_ref()
@@ -43,7 +49,8 @@ impl Player {
     }
 
     /// Play video `id`, from where it was left (`resume`) or from the
-    /// start; `title` picks a disc title (default: the longest, or on a
+    /// start; `title` picks a disc title (default: the main title the user
+    /// chose, else the player's (libbluray's, libdvdnav's) choice, or on a
     /// disc of a series the first episode not yet watched). After an
     /// episode the next one on the disc follows.
     pub async fn video_play(
@@ -58,7 +65,16 @@ impl Player {
         let _op = self.op.lock().await;
         let video =
             videos.lib.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
-        let titles = if video.series { videos.titles(&video).await.ok() } else { None };
+        // A series disc: its episodes (probed if need be). A film disc: the
+        // titles as far as known, for a main title the user chose.
+        let titles = if video.series {
+            videos.titles(&video).await.ok()
+        } else if video.kind != crate::video::Kind::File {
+            let (lib, v) = (videos.lib.clone(), video.clone());
+            tokio::task::spawn_blocking(move || lib.titles(&v)).await.ok().and_then(|r| r.ok())
+        } else {
+            None
+        };
         let (start, title, next) = choose_start(&video, titles.as_ref(), resume, title);
         // Another video: end it without giving the display back.
         self.video_end(&videos).await;
@@ -299,14 +315,49 @@ impl Player {
         Ok(())
     }
 
-    /// Next/previous chapter; without chapters, ±10 s.
-    pub(super) async fn video_step(&self, a: &Active, forward: bool) -> Result<(), PlayerError> {
+    /// Next/previous chapter; without chapters, ±10 s. Presses in quick
+    /// succession are added up and make one jump: a burst of chapter
+    /// changes on a disc can upset the audio (seen with Blu-rays).
+    pub(super) async fn video_step(self: &Arc<Self>, a: &Active, forward: bool) -> Result<(), PlayerError> {
         let st = a.mpv.state();
-        if st.chapters.len() > 1 && a.mpv.command(json!(["add", "chapter", if forward { 1 } else { -1 }])).await.is_ok()
-        {
+        if st.chapters.len() > 1 {
+            let seq = {
+                let mut c = self.chapter_steps.lock().unwrap();
+                if c.1 == 0 {
+                    // A new burst: count from the current chapter; back from
+                    // well into a chapter goes to its start first.
+                    let cur = st.chapter.unwrap_or(0);
+                    let start = usize::try_from(cur).ok().and_then(|i| st.chapters.get(i)).map(|ch| ch.start_ms);
+                    let into = start.zip(st.position_ms).map(|(s, p)| p.saturating_sub(s)).unwrap_or(0);
+                    c.0 = if !forward && into > CHAPTER_BACK_MS { cur + 1 } else { cur };
+                }
+                c.1 += if forward { 1 } else { -1 };
+                c.2 += 1;
+                c.2
+            };
+            let (p, a) = (self.clone(), a.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(CHAPTER_PAUSE).await;
+                let target = {
+                    let mut c = p.chapter_steps.lock().unwrap();
+                    if c.2 != seq {
+                        return; // another press came
+                    }
+                    let t = c.0 + std::mem::take(&mut c.1);
+                    t.clamp(0, a.mpv.state().chapters.len() as i64 - 1)
+                };
+                if !p.active_video().is_some_and(|x| Arc::ptr_eq(&x.mpv, &a.mpv)) {
+                    return; // the video ended meanwhile
+                }
+                tracing::debug!("chapter {target}");
+                if let Err(e) = p.video_select(None, None, Some(target), None).await {
+                    tracing::warn!("chapter {target}: {e}");
+                }
+                p.emit_status();
+            });
             return Ok(());
         }
-        // No chapters, or mpv cannot step through them here.
+        // No chapters: ±10 s.
         a.mpv
             .command(json!(["seek", if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0, "relative"]))
             .await
@@ -411,7 +462,8 @@ fn choose_start(
             let e = if resume { episodes.iter().find(|e| !e.watched).unwrap_or(&episodes[0]) } else { &episodes[0] };
             (if resume { title_resume(e.id) } else { 0 }, Some(e.id))
         }
-        (None, _, _) => (0, None),
+        // A film disc whose main title the user chose.
+        (None, _, _) => (0, titles.filter(|t| t.main_title_set).and_then(|t| t.main_title)),
     };
     let next = match episodes.iter().position(|e| Some(e.id) == title) {
         Some(i) => episodes[i + 1..].iter().map(|e| e.id).collect(),
@@ -480,7 +532,15 @@ mod tests {
                 watched: *w,
             });
         }
-        Titles { known: true, titles, first_episode: Some(9), first_episode_from: None }
+        Titles {
+            known: true,
+            titles,
+            first_episode: Some(9),
+            first_episode_from: None,
+            main_title: None,
+            main_title_set: false,
+            main_ambiguous: false,
+        }
     }
 
     #[test]

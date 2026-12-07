@@ -643,4 +643,19 @@
     <string name="tv_imported">%1$d Sender importiert (%2$d bereits bekannt, %3$d entfernt, %4$d Einträge übersprungen).</string>
     <string name="tv_shown">Angezeigte Sender</string>
     <string name="tv_shown_text">Ausgeblendete Sender fehlen in der Liste, beim Umschalten und in der Nummerierung.</string>
+    <string name="video_find">Details suchen</string>
+    <string name="video_find_hint">Diese Disc hat keine IMDb-ID. Suchen Sie den Titel in Wikidata und wählen Sie den Film oder die Serie aus; danach werden Besetzung, Genres und ein Plakat abgerufen. Die Anfragen stellt dieses Gerät; der Player speichert das Ergebnis.</string>
+    <string name="video_find_other">Anderen Film wählen</string>
+    <string name="video_find_query">Titel (und Jahr)</string>
+    <string name="video_find_none">Nichts gefunden. Versuchen Sie den Originaltitel oder lassen Sie das Jahr weg.</string>
+    <string name="video_find_privacy">Die Suche geht von diesem Gerät an Wikidata.</string>
+    <string name="video_titles_show">Titel der Disc</string>
+    <string name="video_titles">Titel auf der Disc</string>
+    <string name="video_titles_unreadable">Der Player konnte die Titel dieser Disc nicht lesen.</string>
+    <string name="video_main_set">Sie haben den Haupttitel gewählt: Abspielen startet ihn.</string>
+    <string name="video_main_guessed">Der Haupttitel ist nach der Länge geschätzt. Startet Abspielen den falschen, machen Sie den richtigen Titel zum Haupttitel.</string>
+    <string name="video_main_ambiguous">Mehrere Titel sind etwa so lang wie der Film (oft Täuschtitel gegen das Kopieren). Startet Abspielen den falschen, probieren Sie die anderen und machen Sie den richtigen zum Haupttitel.</string>
+    <string name="video_main_title">Haupttitel</string>
+    <string name="video_make_main">Haupttitel</string>
+    <string name="video_main_reset">Wieder den Player wählen lassen</string>
 </resources>

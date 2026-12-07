@@ -289,6 +289,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("videos", "disc", "INTEGER"),
     ("videos", "skey", "TEXT"),
     ("video_state", "first_episode", "INTEGER"),
+    ("video_state", "main_title", "INTEGER"),
 ];
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -376,6 +377,15 @@ pub struct Titles {
     pub first_episode: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_episode_from: Option<FirstEpisode>,
+    /// A film disc: the title played by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_title: Option<i64>,
+    /// The user chose the main title (else it is guessed from the lengths).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub main_title_set: bool,
+    /// Several titles are about as long as the guessed main title.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub main_ambiguous: bool,
 }
 
 impl Titles {
@@ -610,7 +620,10 @@ impl VideoLibrary {
                     "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, watched = 0 WHERE key = ?1",
                     [&key],
                 )?;
-                conn.execute("DELETE FROM video_state WHERE key = ?1 AND first_episode IS NULL", [&key])?;
+                conn.execute(
+                    "DELETE FROM video_state WHERE key = ?1 AND first_episode IS NULL AND main_title IS NULL",
+                    [&key],
+                )?;
             }
         }
         Ok(())
@@ -623,6 +636,17 @@ impl VideoLibrary {
             "INSERT INTO video_state(key, first_episode, updated) VALUES(?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET first_episode=?2, updated=?3",
             params![Self::skey(v), first, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Set (or with `None` clear) the title played by default on a film disc.
+    pub fn set_main_title(&self, v: &Video, title: Option<i64>) -> anyhow::Result<()> {
+        anyhow::ensure!(title.is_none_or(|t| (0..10_000).contains(&t)), "title out of range");
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO video_state(key, main_title, updated) VALUES(?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET main_title=?2, updated=?3",
+            params![Self::skey(v), title, now()],
         )?;
         Ok(())
     }
@@ -699,20 +723,37 @@ impl VideoLibrary {
         let raw = self.raw_titles(v);
         let known = raw.is_some();
         let raw = raw.unwrap_or_default();
-        let roles = classify(&raw.iter().map(|t| t.length_ms).collect::<Vec<_>>(), v.series);
+        let lengths: Vec<_> = raw.iter().map(|t| t.length_ms).collect();
+        let mut roles = classify(&lengths, v.series);
         let key = Self::skey(v);
-        let (state, set_first): (HashMap<i64, TitleState>, Option<i32>) = {
+        let (state, set_first, set_main): (HashMap<i64, TitleState>, Option<i32>, Option<i64>) = {
             let conn = self.conn.lock().unwrap();
             let mut q = conn.prepare("SELECT title, resume_ms, watched FROM title_state WHERE key = ?1")?;
             let state = q
                 .query_map([&key], |r| Ok((r.get(0)?, (r.get(1)?, r.get::<_, i64>(2)? != 0))))?
                 .collect::<rusqlite::Result<_>>()?;
-            let first = conn
-                .query_row("SELECT first_episode FROM video_state WHERE key = ?1", [&key], |r| r.get(0))
+            let (first, main) = conn
+                .query_row("SELECT first_episode, main_title FROM video_state WHERE key = ?1", [&key], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
                 .optional()?
-                .flatten();
-            (state, first)
+                .unwrap_or((None, None));
+            (state, first, main)
         };
+        // A film disc: the main title the user chose, else the guess.
+        let (mut main_title, mut main_ambiguous) = (None, false);
+        if !v.series {
+            let (guess, ambiguous) = super::series::main_title(&lengths);
+            main_title = guess.map(|i| raw[i].id);
+            main_ambiguous = ambiguous;
+            if let Some(m) = set_main {
+                for (t, role) in raw.iter().zip(roles.iter_mut()) {
+                    *role = if t.id == m { Role::Main } else { Role::Extra };
+                }
+                main_title = Some(m);
+                main_ambiguous = false;
+            }
+        }
         let count = roles.iter().filter(|r| **r == Role::Episode).count();
         let (first, from) = if !v.series || count == 0 {
             (None, None)
@@ -759,7 +800,15 @@ impl VideoLibrary {
                 }
             })
             .collect();
-        Ok(Titles { known, titles, first_episode: first, first_episode_from: from })
+        Ok(Titles {
+            known,
+            titles,
+            first_episode: first,
+            first_episode_from: from,
+            main_title,
+            main_title_set: set_main.is_some(),
+            main_ambiguous,
+        })
     }
 
     /// Details fetched by the app (from Wikidata/Wikipedia, by IMDb ID).

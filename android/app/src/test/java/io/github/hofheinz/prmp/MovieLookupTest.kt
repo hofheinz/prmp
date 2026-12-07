@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp
 
+import io.github.hofheinz.prmp.data.MovieLookup
 import io.github.hofheinz.prmp.data.WikidataParse
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -74,5 +75,25 @@ class MovieLookupTest {
         assertEquals("https://upload.wikimedia.org/a/Poster.jpg", WikidataParse.posterUrl(ok))
         assertNull(WikidataParse.posterUrl(obj("""{"originalimage": {"source": "https://x/Logo.svg", "width": 200}}""")))
         assertNull(WikidataParse.posterUrl(obj("""{"title": "No image"}""")))
+    }
+
+    @Test
+    fun titleSearchHits() {
+        val search = obj("""{"query": {"search": [{"title": "Q2"}, {"title": "Property:P1"}, {"title": "Q1"}, {"title": "Q3"}]}}""")
+        assertEquals(listOf("Q2", "Q1", "Q3"), WikidataParse.searchHits(search))
+        fun imdb(id: String) = """{"mainsnak": {"datavalue": {"value": "$id"}}}"""
+        val entities = obj(
+            """{"entities": {
+              "Q1": {"labels": {"en": {"value": "Das Boot"}}, "descriptions": {"de": {"value": "Film von 1981"}},
+                     "claims": {"P345": [${imdb("tt0082096")}], "P577": [{"mainsnak": {"datavalue": {"value": {"time": "+1982-02-10T00:00:00Z"}}}},
+                                                                    {"mainsnak": {"datavalue": {"value": {"time": "+1981-09-17T00:00:00Z"}}}}]}},
+              "Q2": {"labels": {"de": {"value": "Das Boot (Serie)"}}, "claims": {"P345": [${imdb("tt5830254")}]}},
+              "Q3": {"labels": {"en": {"value": "A person"}}, "claims": {"P345": [${imdb("nm0000001")}]}}
+            }}""",
+        )
+        val hits = WikidataParse.hits(entities, listOf("Q2", "Q1", "Q3"), listOf("de", "en"))
+        assertEquals("search order kept; names (nm…) left out", listOf("Q2", "Q1"), hits.map { it.qid })
+        assertEquals(MovieLookup.Hit("Q1", "tt0082096", "Das Boot", "Film von 1981", 1981), hits[1])
+        assertNull(hits[0].year)
     }
 }

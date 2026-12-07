@@ -356,9 +356,14 @@ State machine per device (TV = logical address 0, audio system = 5):
   source* → refuse with error `tv_in_use`; the app shows "TV in use" with an
   **override** button, which retries with `force=true`.
 - Remember which devices *prmp* switched on (`owned_power`).
-- **Idle timeout** (default 10 min after stop or pause): send `<Standby>`
-  only to the devices in `owned_power`, and only if the Pi is still the active
-  source.
+- **Idle timeout** (`[display] idle_off_minutes`, default 10 min after stop
+  or pause, also right after start-up): the black screen's CRTC is switched
+  off, so the TV sees no signal (TVs without CEC then go to sleep by
+  themselves), and `<Standby>` goes to the TV if the Pi is its active source,
+  whoever switched it on (or, with no active source known, if prmp switched
+  it on). Another active source is left alone. The next playback brings the
+  picture back. (Up to config version 2 this was `[cec]
+  idle_standby_minutes` and applied only to a TV prmp had switched on.)
 - **Volume**: `<User Control Pressed>` Volume Up/Down/Mute, followed at once by
   `<User Control Released>`. The target is configurable: TV (0) or audio
   system (5); both reached the soundbar in M0. Sending to the TV (0) was the
@@ -818,10 +823,15 @@ program, so prmp's licence is unaffected).
   makes these requests, only when the user asks; the player stays offline
   and stores the result (`PUT /videos/{id}/details`, `/poster`), so every
   device sees it. Keyed by the IMDb ID, the cache survives renaming.
+  Without an IMDb ID in the `.nfo`, the app searches Wikidata by title
+  (`<title> haswbstatement:P345`, again without a trailing year if that
+  finds nothing), the user picks the film, and its IMDb ID is kept in the
+  stored details.
 - *Playback*: `POST /videos/{id}/play` pauses the music, wakes the TV
   (as for music), releases the black screen (only one process can be DRM
-  master) and starts `mpv --bluray-device=ABC.iso bd://` (longest title;
-  `dvd://` and `--dvd-device` for DVDs) full screen on the DRM output
+  master) and starts `mpv --bluray-device=ABC.iso bd://` (libbluray's main
+  title, or `bd://N` for a main title the user chose; `dvd://` and
+  `--dvd-device` for DVDs) full screen on the DRM output
   (`--vo=gpu --gpu-context=drm`), with its audio on the same ALSA device
   (`--audio-device=alsa/hdmi:…`) and AC-3/E-AC-3/DTS passed through to the
   soundbar (`video.audio_passthrough`). The music engine closes the ALSA
@@ -833,10 +843,22 @@ program, so prmp's licence is unaffected).
   answers once mpv has jumped (at most 1 s later), so the returned status
   shows the new position. Where mpv refuses to set a chapter (DVDs with
   some versions), prmpd seeks to the chapter's start instead. When mpv
-  exits, prmpd takes the display back.
+  exits, prmpd takes the display back, retrying for up to 10 s while the
+  kernel still holds it (meanwhile its console may show).
+- *Main title of a film disc*: guessed from the title lengths (the longest
+  title of at most 5 h, since decoy or looping playlists can be longer);
+  when other titles are within 2 s of it (decoy playlists on copy-protected
+  discs, or several cuts) the titles API says so (`main_ambiguous`). Only
+  lengths are known (no playlist reader), so such titles cannot be told
+  apart automatically. The app lists a disc's titles on request (a Blu-ray
+  is opened by mpv once to read them), plays any of them, and can make one
+  the main title (`PUT /videos/{id}/main_title {title|null}`), which Play
+  then uses.
 - *Transport*: while a video plays, the existing commands go to mpv:
   play/pause/toggle, seek, stop; next/previous move by chapter (previous
-  first returns to the chapter start), the TV remote's arrow keys seek by
+  first returns to the chapter start; presses within 350 ms are added up
+  into one jump, since bursts of chapter changes upset the audio on some
+  Blu-rays), the TV remote's arrow keys seek by
   ten seconds. `POST /video/select` chooses the audio track, subtitles
   (or none), a chapter or a disc title. Software volume sets mpv's volume;
   with CEC the soundbar's volume is used as for music. Starting music
@@ -1113,7 +1135,8 @@ turns it on; it works without a video library.
   older files step by step in memory when it reads them (and warns), and
   `prmpd --migrate-config` rewrites the file in the current format,
   keeping comments and the old file as `prmp.toml.v<N>`; the package runs
-  it on upgrade. Version 2 added `[tv]`.
+  it on upgrade. Version 2 added `[tv]`; version 3 moved `[cec]
+  idle_standby_minutes` to `[display] idle_off_minutes`.
 - The app's own settings carry a version too (`settings_version`) with
   the same step-by-step migration; the databases migrate their schema when
   opened.

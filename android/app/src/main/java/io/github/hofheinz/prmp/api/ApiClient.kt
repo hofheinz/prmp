@@ -159,6 +159,9 @@ class ApiClient(val server: ServerConfig) {
     suspend fun setFirstEpisode(id: Long, first: Int?): DiscTitles =
         send("PUT", "videos/$id/episodes", buildJsonObject { put("first", first?.let(::JsonPrimitive) ?: JsonNull) })
 
+    suspend fun setMainTitle(id: Long, title: Long?): DiscTitles =
+        send("PUT", "videos/$id/main_title", buildJsonObject { put("title", title?.let(::JsonPrimitive) ?: JsonNull) })
+
     suspend fun putVideoDetails(id: Long, d: VideoDetails) {
         call("PUT", url("videos/$id/details"), ApiJson.encodeToJsonElement(VideoDetails.serializer(), d.copy(fetched = null)) as JsonObject)
     }

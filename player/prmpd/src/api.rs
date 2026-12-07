@@ -196,6 +196,7 @@ pub fn router(app: AppState) -> Router {
         .route("/videos/{id}/play", post(video_play))
         .route("/videos/{id}/state", delete(video_reset))
         .route("/videos/{id}/titles", get(video_titles))
+        .route("/videos/{id}/main_title", put(video_main_title))
         .route("/videos/{id}/episodes", put(video_episodes))
         .route("/videos/{id}/details", put(video_details_put).delete(video_details_delete))
         .route(
@@ -857,6 +858,33 @@ async fn video_titles(State(app): State<AppState>, Path(id): Path<i64>) -> ApiRe
 struct EpisodesReq {
     /// Number of the first episode on the disc; null: count again.
     first: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct MainTitleReq {
+    /// The title to play by default; null: guess again.
+    title: Option<i64>,
+}
+
+async fn video_main_title(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: MainTitleReq = body_req(&b)?;
+    let video = {
+        let v = v.clone();
+        tokio::task::spawn_blocking(move || {
+            let video = video_of(&v, id)?;
+            if video.series || video.kind == crate::video::Kind::File {
+                return Err(ApiError::bad("not a film disc"));
+            }
+            v.lib.set_main_title(&video, r.title).map_err(|e| ApiError::bad(e.to_string()))?;
+            Ok(video)
+        })
+        .await
+        .map_err(internal)??
+    };
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    let t = v.titles(&video).await.map_err(internal)?;
+    Ok(Json(serde_json::to_value(t).map_err(internal)?))
 }
 
 async fn video_episodes(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {

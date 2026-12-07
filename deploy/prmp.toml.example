@@ -2,7 +2,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 2
+version = 3
 
 [library]
 # Root folder of the music library (mounted read-only is fine).
@@ -39,8 +39,6 @@ device = "/dev/cec0"
 osd_name = "prmp"
 # "tv" or "audio_system": where volume keys are sent.
 volume_target = "tv"
-# Switch off what prmp switched on after this many idle minutes (0 = never).
-idle_standby_minutes = 10
 # Wait after the TV is on before starting audio (eARC link start-up).
 power_on_delay_ms = 3000
 # When the TV goes to standby during playback: "pause", "stop" or "rewake".
@@ -63,6 +61,9 @@ untagged_gain_db = 0.0
 [display]
 black_screen = true
 # connector = "HDMI-A-1"
+# Minutes without playback before the picture stops and the TV goes to
+# standby (if it shows prmp; 0 = never).
+idle_off_minutes = 10
 
 [state]
 dir = "/var/lib/prmp"

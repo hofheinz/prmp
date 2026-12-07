@@ -1,45 +1,145 @@
 //! The black screen, which mpv needs to take over for videos: only one
-//! process can be DRM master.
+//! process can be DRM master. After mpv exits the kernel may still hold the
+//! output for a moment (and shows its console), so taking it back is retried.
+//! After a long idle time the picture is switched off altogether.
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How long to keep trying to get the display back after mpv.
+const RETRY_FOR: Duration = Duration::from_secs(10);
+const RETRY_EVERY: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct Screen {
+    black: Option<prmp_display::BlackScreen>,
+    /// The picture is switched off (idle).
+    blanked: bool,
+}
 
 pub struct Display {
     enabled: bool,
     connector: Option<String>,
-    screen: Mutex<Option<prmp_display::BlackScreen>>,
+    screen: Mutex<Screen>,
+    /// Bumped by every acquire and release: a retry loop from an older
+    /// acquire gives up.
+    generation: AtomicU64,
 }
 
 impl Display {
     pub fn new(enabled: bool, connector: Option<String>) -> Self {
-        let d = Display { enabled, connector, screen: Mutex::new(None) };
-        d.acquire();
+        let d = Display { enabled, connector, screen: Mutex::default(), generation: AtomicU64::new(0) };
+        if let Err(e) = d.try_acquire(None) {
+            if d.enabled {
+                tracing::warn!("black screen unavailable: {e}");
+            }
+        }
         d
     }
 
-    /// Show black (again), if configured.
-    pub fn acquire(&self) {
+    /// Take the output; with `generation`, only if no acquire or release
+    /// came since (checked under the lock, which release holds too).
+    fn try_acquire(&self, generation: Option<u64>) -> Result<(), prmp_display::Error> {
+        if !self.enabled {
+            return Ok(());
+        }
+        let mut s = self.screen.lock().unwrap();
+        if generation.is_some_and(|g| g != self.generation.load(Ordering::SeqCst)) {
+            return Ok(());
+        }
+        if s.black.is_none() {
+            s.black = Some(prmp_display::BlackScreen::new(self.connector.as_deref())?);
+            s.blanked = false;
+        }
+        Ok(())
+    }
+
+    /// Show black (again), if configured; retried in the background while
+    /// the output is still busy (mpv just exited).
+    pub fn acquire(self: &Arc<Self>) {
         if !self.enabled {
             return;
         }
-        let mut s = self.screen.lock().unwrap();
-        if s.is_none() {
-            match prmp_display::BlackScreen::new(self.connector.as_deref()) {
-                Ok(b) => *s = Some(b),
-                Err(e) => tracing::warn!("black screen unavailable: {e}"),
-            }
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.try_acquire(None).is_ok() {
+            return;
         }
+        let d = self.clone();
+        std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            loop {
+                std::thread::sleep(RETRY_EVERY);
+                if d.generation.load(Ordering::SeqCst) != generation {
+                    return; // released or acquired again meanwhile
+                }
+                match d.try_acquire(Some(generation)) {
+                    Ok(()) => {
+                        tracing::debug!("black screen back after {:?}", start.elapsed());
+                        return;
+                    }
+                    Err(e) if start.elapsed() >= RETRY_FOR => {
+                        tracing::warn!("black screen unavailable: {e}");
+                        return;
+                    }
+                    Err(_) => {}
+                }
+            }
+        });
     }
 
     /// Give the display up (for mpv).
     pub fn release(&self) {
-        drop(self.screen.lock().unwrap().take());
+        let mut s = self.screen.lock().unwrap();
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        drop(s.black.take());
+        s.blanked = false;
     }
 
-    /// Re-set the mode after the TV came back (HDMI hot-plug).
+    /// Re-set the mode after the TV came back (HDMI hot-plug); not while
+    /// the picture is switched off.
     pub fn refresh(&self) {
-        if let Some(d) = self.screen.lock().unwrap().as_mut() {
+        let mut s = self.screen.lock().unwrap();
+        if s.blanked {
+            return;
+        }
+        if let Some(d) = s.black.as_mut() {
             if let Err(e) = d.refresh() {
                 tracing::debug!("display refresh: {e}");
+            }
+        }
+    }
+
+    /// Switch the picture off (idle): the TV sees no signal.
+    pub fn blank(&self) {
+        let mut s = self.screen.lock().unwrap();
+        if s.blanked {
+            return;
+        }
+        if let Some(d) = s.black.as_mut() {
+            match d.blank() {
+                Ok(()) => {
+                    s.blanked = true;
+                    tracing::info!("display off");
+                }
+                Err(e) => tracing::warn!("could not switch the display off: {e}"),
+            }
+        }
+    }
+
+    /// The black picture again after [`Display::blank`].
+    pub fn wake(&self) {
+        let mut s = self.screen.lock().unwrap();
+        if !s.blanked {
+            return;
+        }
+        if let Some(d) = s.black.as_mut() {
+            match d.refresh() {
+                Ok(()) => {
+                    s.blanked = false;
+                    tracing::info!("display on");
+                }
+                Err(e) => tracing::warn!("could not switch the display on: {e}"),
             }
         }
     }

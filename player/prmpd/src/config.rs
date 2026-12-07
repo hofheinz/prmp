@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 2;
+pub const CONFIG_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -196,8 +196,6 @@ pub struct CecConfig {
     pub osd_name: String,
     /// Where volume keys go (the M0 test found the TV the more reliable).
     pub volume_target: VolumeTarget,
-    /// Switch off what we switched on after this many idle minutes (0 = never).
-    pub idle_standby_minutes: u64,
     /// Wait this long after the TV reports "on" before starting audio, so the
     /// eARC link to the soundbar is up and the first second is not lost.
     pub power_on_delay_ms: u64,
@@ -230,6 +228,15 @@ pub struct DisplayConfig {
     pub black_screen: bool,
     /// Connector name such as "HDMI-A-1" (default: first connected HDMI).
     pub connector: Option<String>,
+    /// After this many minutes without playback, stop the HDMI picture and
+    /// put the TV in standby (if prmp is what it shows). 0 = never.
+    pub idle_off_minutes: u64,
+}
+
+impl Default for DisplayConfig {
+    fn default() -> Self {
+        DisplayConfig { black_screen: true, connector: None, idle_off_minutes: 10 }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -285,7 +292,6 @@ impl Default for CecConfig {
             device: "/dev/cec0".into(),
             osd_name: "prmp".into(),
             volume_target: VolumeTarget::Tv,
-            idle_standby_minutes: 10,
             power_on_delay_ms: 3000,
             on_tv_standby: OnTvStandby::Pause,
             rewake_min_on_minutes: 200,
@@ -298,12 +304,6 @@ impl Default for CecConfig {
 impl Default for PlaybackConfig {
     fn default() -> Self {
         PlaybackConfig { replaygain: "auto".into(), target_lufs: -18.0, untagged_gain_db: 0.0 }
-    }
-}
-
-impl Default for DisplayConfig {
-    fn default() -> Self {
-        DisplayConfig { black_screen: true, connector: None }
     }
 }
 
@@ -353,6 +353,19 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
         match v {
             // 1 → 2: the [tv] section is new; nothing renamed.
             1 => {}
+            // 2 → 3: [cec] idle_standby_minutes became [display] idle_off_minutes.
+            2 => {
+                let moved = t
+                    .get_mut("cec")
+                    .and_then(|c| c.as_table_mut())
+                    .and_then(|c| c.remove("idle_standby_minutes"));
+                if let Some(m) = moved {
+                    let d = t.entry("display").or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                    if let Some(d) = d.as_table_mut() {
+                        d.entry("idle_off_minutes").or_insert(m);
+                    }
+                }
+            }
             _ => unreachable!("no migration from version {v}"),
         }
     }
@@ -372,10 +385,67 @@ fn migrate_text(text: &str, from: u32) -> String {
                     out.push_str(TV_SECTION);
                 }
             }
+            2 => out = move_idle_minutes(&out),
             _ => unreachable!("no migration from version {v}"),
         }
     }
     set_version_line(&out, CONFIG_VERSION)
+}
+
+/// The section (`[name]`) a line index lies in.
+fn section_of(lines: &[String], i: usize) -> Option<String> {
+    lines[..=i].iter().rev().find_map(|l| {
+        let t = l.trim();
+        (t.starts_with('[') && !t.starts_with("[[")).then(|| t.trim_matches(|c| c == '[' || c == ']').trim().to_string())
+    })
+}
+
+/// 2 → 3 on the text: `idle_standby_minutes` leaves [cec] (with its comment)
+/// and becomes `idle_off_minutes` in [display] (added if missing).
+fn move_idle_minutes(text: &str) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let is_key = |l: &str, k: &str| {
+        let t = l.trim_start();
+        t.starts_with(k) && t[k.len()..].trim_start().starts_with('=')
+    };
+    let Some(i) = (0..lines.len())
+        .find(|&i| is_key(&lines[i], "idle_standby_minutes") && section_of(&lines, i).as_deref() == Some("cec"))
+    else {
+        return text.to_string();
+    };
+    let value = lines[i].split_once('=').map(|(_, v)| v.trim().to_string()).unwrap_or_default();
+    lines.remove(i);
+    if i > 0 && lines[i - 1].trim_start().starts_with("# Switch off what prmp switched on") {
+        lines.remove(i - 1);
+    }
+    let comment = "# Minutes without playback before the picture stops and the TV goes to\n# standby (if it shows prmp; 0 = never).";
+    let entry = format!("{comment}\nidle_off_minutes = {value}");
+    let display = lines.iter().position(|l| l.trim() == "[display]");
+    match display {
+        Some(d) => {
+            let already = (d + 1..lines.len())
+                .take_while(|&j| !lines[j].trim_start().starts_with('['))
+                .any(|j| is_key(&lines[j], "idle_off_minutes"));
+            if !already {
+                let end = (d + 1..lines.len()).find(|&j| lines[j].trim_start().starts_with('[')).unwrap_or(lines.len());
+                // After the section's last non-empty line.
+                let mut at = end;
+                while at > d + 1 && lines[at - 1].trim().is_empty() {
+                    at -= 1;
+                }
+                lines.insert(at, entry);
+            }
+        }
+        None => {
+            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push(format!("[display]\n{entry}"));
+        }
+    }
+    let mut s = lines.join("\n");
+    s.push('\n');
+    s
 }
 
 /// Set the top-level `version = N` line, or add it before the first table
@@ -517,7 +587,7 @@ mod tests {
         // Rewritten: comments kept, version added after the leading ones, [tv] appended.
         let new = migrate_text(old, 1);
         assert!(new.starts_with("# my player\n# comments stay\n\n# Format of this file"));
-        assert!(new.contains("version = 2\n") && new.contains("path = \"/m\" # here too") && new.contains("[tv]"));
+        assert!(new.contains(&format!("version = {CONFIG_VERSION}\n")) && new.contains("path = \"/m\" # here too") && new.contains("[tv]"));
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!((v, cfg2.library.path.clone()), (CONFIG_VERSION, cfg.library.path));
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new, "a current file stays as it is");
@@ -541,6 +611,23 @@ mod tests {
         let bad: Config = toml::from_str("[audible]\nactivation_bytes = \"xyz\"").unwrap();
         assert!(bad.validate().is_err());
         assert_eq!(Config::default().audible.load().unwrap(), None);
+    }
+
+    #[test]
+    fn migration_2_to_3_moves_idle_minutes() {
+        let old = "version = 2\n\n[cec]\n# Switch off what prmp switched on after this many idle minutes (0 = never).\nidle_standby_minutes = 25\npower_on_delay_ms = 1\n\n[display]\nblack_screen = false\n\n[state]\ndir = \"/x\"\n";
+        let (cfg, from) = Config::parse(old).unwrap();
+        assert_eq!((from, cfg.display.idle_off_minutes, cfg.display.black_screen), (2, 25, false));
+        let new = migrate_text(old, 2);
+        assert!(!new.contains("idle_standby_minutes") && !new.contains("Switch off what prmp"), "{new}");
+        assert!(new.contains("black_screen = false\n# Minutes without playback"), "{new}");
+        let (cfg2, v) = Config::parse(&new).unwrap();
+        assert_eq!((v, cfg2.display.idle_off_minutes, cfg2.cec.power_on_delay_ms), (CONFIG_VERSION, 25, 1));
+        // Without a [display] section, one is added.
+        let new = migrate_text("version = 2\n[cec]\nidle_standby_minutes = 0\n", 2);
+        assert_eq!(Config::parse(&new).unwrap().0.display.idle_off_minutes, 0);
+        // Not set: the default.
+        assert_eq!(Config::parse("version = 2\n").unwrap().0.display.idle_off_minutes, 10);
     }
 
     #[test]

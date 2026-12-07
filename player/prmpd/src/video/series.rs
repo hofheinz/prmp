@@ -22,6 +22,25 @@ fn close(a: u64, b: u64) -> bool {
     a.abs_diff(b) <= tol
 }
 
+/// Longer than this: a looping or decoy playlist, not the film.
+const MAX_FILM_MS: u64 = 5 * 3600 * 1000;
+
+/// Titles this close to the longest one cannot be told apart by length.
+const SAME_LENGTH_MS: u64 = 2_000;
+
+/// The film on a film disc: the longest title that is not implausibly long.
+/// Also says whether other titles are about as long (as on discs with
+/// decoy playlists, or the film in several cuts): then only the user can
+/// tell which is right.
+pub fn main_title(lengths: &[Option<u64>]) -> (Option<usize>, bool) {
+    let all: Vec<(usize, u64)> = lengths.iter().enumerate().filter_map(|(i, l)| l.filter(|&l| l > 0).map(|l| (i, l))).collect();
+    let plausible: Vec<(usize, u64)> = all.iter().copied().filter(|&(_, l)| l <= MAX_FILM_MS).collect();
+    let cand = if plausible.is_empty() { all } else { plausible };
+    let Some(max) = cand.iter().map(|&(_, l)| l).max() else { return (None, false) };
+    let near: Vec<usize> = cand.iter().filter(|&&(_, l)| max - l <= SAME_LENGTH_MS).map(|&(i, _)| i).collect();
+    (near.first().copied(), near.len() > 1)
+}
+
 fn median(mut v: Vec<u64>) -> Option<u64> {
     if v.is_empty() {
         return None;
@@ -40,7 +59,7 @@ pub fn classify(lengths: &[Option<u64>], series: bool) -> Vec<Role> {
         return roles;
     }
     if !series {
-        if let Some(i) = lengths.iter().position(|l| *l == Some(max)) {
+        if let (Some(i), _) = main_title(lengths) {
             roles[i] = Role::Main;
         }
         return roles;
@@ -104,6 +123,23 @@ mod tests {
 
     fn min(m: f64) -> Option<u64> {
         Some((m * 60_000.0) as u64)
+    }
+
+    #[test]
+    fn film_main_title() {
+        // Extras and the film.
+        let l = [min(2.0), min(118.0), min(12.0)];
+        assert_eq!(main_title(&l), (Some(1), false));
+        assert_eq!(classify(&l, false), [Extra, Main, Extra]);
+        // A looping 11-hour playlist is not the film.
+        let l = [min(660.0), min(101.0), min(3.0)];
+        assert_eq!(main_title(&l), (Some(1), false));
+        // Decoy playlists of (nearly) the same length: ambiguous.
+        let l = [min(1.0), min(132.0), min(132.01), min(131.99), min(95.0)];
+        assert_eq!(main_title(&l), (Some(1), true));
+        // Only one title, however long; nothing known.
+        assert_eq!(main_title(&[min(400.0)]), (Some(0), false));
+        assert_eq!(main_title(&[None]), (None, false));
     }
 
     #[test]

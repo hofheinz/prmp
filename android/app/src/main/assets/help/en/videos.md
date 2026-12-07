@@ -3,8 +3,10 @@
 The player plays DVD and Blu-ray disc images (ISO) and video files from its video folder on the TV. Films with an .nfo file (for example from a media manager) show title, year and plot.
 
 - Tap a film to see its details; **Play** starts it on the TV. If you stopped it before, you can resume where you left off.
-- While a film plays, this device is the remote: pause, skip 10 seconds, chapters, audio track and subtitles.
-- **Look up details** fetches cast, genres and a poster from Wikidata and Wikipedia using the IMDb ID in the .nfo file. This device makes the request; the player only stores the result.
+- While a film plays, this device is the remote: pause, skip 10 seconds, chapters, audio track and subtitles. Several chapter skips in quick succession make one jump.
+- After a film the TV shows black. After 10 minutes without playback the player stops the picture and switches the TV off if it shows the player (configurable: `idle_off_minutes` in `[display]`).
+- **Look up details** fetches cast, genres and a poster from Wikidata and Wikipedia using the IMDb ID in the .nfo file. Without an IMDb ID, **Find details** searches by title and you pick the right film (the menu offers **Choose a different film** if it was the wrong one). This device makes the requests; the player only stores the result.
+- **Disc titles** lists all titles of a disc with their lengths. Any title can be played, and **Main title** makes one the title that Play starts: useful when the player picks the wrong one, for example on Blu-rays with many decoy titles of the same length.
 - A film played to the end is marked as **watched**; you can reset this.
 - Discs of a TV series are grouped, and their episodes can be chosen one by one: see [Series on disc](videos-series).
 

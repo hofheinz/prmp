@@ -352,6 +352,8 @@ data class VideoInfo(val video: Video, val details: VideoDetails? = null)
 data class VideoDetails(
     val source: String = "wikidata",
     val wikidata: String? = null,
+    /** The IMDb ID the details were found by (also when the disc has none and the user picked the film). */
+    val imdb: String? = null,
     /** Language of the texts below (de, en). */
     val language: String? = null,
     val label: String? = null,
@@ -393,6 +395,12 @@ data class DiscTitles(
     @SerialName("first_episode") val firstEpisode: Int? = null,
     /** set, counted or guessed. */
     @SerialName("first_episode_from") val firstEpisodeFrom: String? = null,
+    /** A film disc: the title played by default. */
+    @SerialName("main_title") val mainTitle: Long? = null,
+    /** The user chose it (else it is guessed from the lengths). */
+    @SerialName("main_title_set") val mainTitleSet: Boolean = false,
+    /** Several titles are about as long as the guessed main title. */
+    @SerialName("main_ambiguous") val mainAmbiguous: Boolean = false,
 ) {
     val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }
     val others: List<TitleInfo> get() = titles.filter { it.role != "episode" && it.role != "main" }

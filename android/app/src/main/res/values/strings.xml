@@ -645,4 +645,19 @@
     <string name="tv_imported">%1$d channels imported (%2$d known before, %3$d removed, %4$d entries skipped).</string>
     <string name="tv_shown">Channels shown</string>
     <string name="tv_shown_text">Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
+    <string name="video_find">Find details</string>
+    <string name="video_find_hint">This disc has no IMDb ID. Search Wikidata by title and pick the film or series; its cast, genres and a poster are then fetched. The requests are made by this device; the player stores the result.</string>
+    <string name="video_find_other">Choose a different film</string>
+    <string name="video_find_query">Title (and year)</string>
+    <string name="video_find_none">Nothing found. Try the original title, or leave out the year.</string>
+    <string name="video_find_privacy">The search goes from this device to Wikidata.</string>
+    <string name="video_titles_show">Disc titles</string>
+    <string name="video_titles">Titles on the disc</string>
+    <string name="video_titles_unreadable">The player could not read the titles of this disc.</string>
+    <string name="video_main_set">You chose the main title: Play starts it.</string>
+    <string name="video_main_guessed">The main title is guessed from the lengths. If Play starts the wrong one, make the right title the main title.</string>
+    <string name="video_main_ambiguous">Several titles are about as long as the film (often decoy titles against copying). If Play starts the wrong one, try the others and make the right one the main title.</string>
+    <string name="video_main_title">main title</string>
+    <string name="video_make_main">Main title</string>
+    <string name="video_main_reset">Let the player choose again</string>
 </resources>

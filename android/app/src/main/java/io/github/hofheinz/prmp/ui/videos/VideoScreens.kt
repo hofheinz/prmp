@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -39,12 +42,15 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -205,6 +211,15 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
     val details = state.info?.details
     var menu by remember { mutableStateOf(false) }
     var numbering by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
+    if (finding && v != null) {
+        FindVideoDialog(
+            v, state.searching, state.hits, state.looking,
+            onSearch = vm::search,
+            onPick = { imdb -> vm.lookup(imdb); finding = false },
+            onDismiss = { vm.clearSearch(); finding = false },
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(v?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -214,8 +229,13 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                 if (v != null) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (v.imdb != null && details != null) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.video_lookup_again)) }, onClick = { menu = false; vm.lookup() })
+                        if (details != null) {
+                            if ((v.imdb ?: details.imdb) != null) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.video_lookup_again)) }, onClick = { menu = false; vm.lookup() })
+                            }
+                            if (v.imdb == null) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.video_find_other)) }, onClick = { menu = false; finding = true })
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.video_forget_details)) }, onClick = { menu = false; vm.clearDetails() })
                         }
                         if (v.series && state.titles?.episodes?.isNotEmpty() == true) {
@@ -238,7 +258,7 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                 val wide = maxWidth > 700.dp
                 val poster: @Composable (Modifier) -> Unit = { m -> Poster(v.id, v.hasPoster, 512, m, corner = 10.dp, version = state.posterVersion) }
                 val body: @Composable () -> Unit = {
-                    VideoBody(v, details, state.looking, onLookup = vm::lookup, onPlay = { resume ->
+                    VideoBody(v, details, state.looking, onLookup = { vm.lookup() }, onFind = { finding = true }, onPlay = { resume ->
                         vm.play(resume)
                         onPlaying()
                     }, series = {
@@ -264,6 +284,18 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                                 onNumbering = { numbering = it },
                             )
                             Spacer(Modifier.height(16.dp))
+                        }
+                    }, filmTitles = {
+                        if (v.kind != "file") {
+                            FilmTitles(
+                                state.titles, state.titlesLoading,
+                                onShow = vm::showTitles,
+                                onPlayTitle = { title ->
+                                    vm.play(false, title)
+                                    onPlaying()
+                                },
+                                onMain = vm::setMainTitle,
+                            )
                         }
                     })
                 }
@@ -313,8 +345,10 @@ private fun VideoBody(
     d: VideoDetails?,
     looking: Boolean,
     onLookup: () -> Unit,
+    onFind: () -> Unit,
     onPlay: (resume: Boolean) -> Unit,
     series: @Composable () -> Unit,
+    filmTitles: @Composable () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     BoxWithConstraints {
@@ -342,6 +376,7 @@ private fun VideoBody(
         }
     }
     if (!v.series) {
+        filmTitles()
         Spacer(Modifier.height(16.dp))
         v.plot?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium)
@@ -359,7 +394,7 @@ private fun VideoBody(
             d.wikipediaUrl?.let { url ->
                 TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }) { Text(stringResource(R.string.video_wikipedia)) }
             }
-            v.imdb?.let { id ->
+            (v.imdb ?: d.imdb)?.let { id ->
                 TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, "https://www.imdb.com/title/$id/".toUri())) }) { Text("IMDb") }
             }
         }
@@ -377,7 +412,156 @@ private fun VideoBody(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp).widthIn(max = 480.dp),
         )
+    } else {
+        // No IMDb ID on the disc: search by title, the user picks the film.
+        FilledTonalButton(onClick = onFind, enabled = !looking) {
+            if (looking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Search, null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.video_find))
+        }
+        Text(
+            stringResource(R.string.video_find_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp).widthIn(max = 480.dp),
+        )
     }
+}
+
+/**
+ * The titles of a film disc, on demand: play any of them, or make one the
+ * main title (played by default) when the player picked the wrong one.
+ */
+@Composable
+private fun FilmTitles(
+    titles: io.github.hofheinz.prmp.api.DiscTitles?,
+    loading: Boolean,
+    onShow: () -> Unit,
+    onPlayTitle: (Long) -> Unit,
+    onMain: (Long?) -> Unit,
+) {
+    if (titles == null) {
+        Spacer(Modifier.height(4.dp))
+        TextButton(onClick = onShow, enabled = !loading) {
+            if (loading) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(R.string.video_titles_show))
+        }
+        return
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(stringResource(R.string.video_titles), style = MaterialTheme.typography.titleSmall)
+    when {
+        !titles.known || titles.titles.isEmpty() -> Text(
+            stringResource(R.string.video_titles_unreadable),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        else -> {
+            Text(
+                stringResource(
+                    when {
+                        titles.mainTitleSet -> R.string.video_main_set
+                        titles.mainAmbiguous -> R.string.video_main_ambiguous
+                        else -> R.string.video_main_guessed
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (titles.mainAmbiguous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 480.dp),
+            )
+            titles.titles.forEach { t ->
+                val main = t.id == titles.mainTitle
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            listOfNotNull(
+                                stringResource(R.string.video_title_n, t.id),
+                                t.lengthMs?.let(::formatDuration),
+                                if (main) stringResource(R.string.video_main_title) else null,
+                            ).joinToString(" · "),
+                            fontWeight = if (main) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                        )
+                    },
+                    supportingContent = t.resumeMs?.let { { Text(stringResource(R.string.video_resume_at, formatDuration(it))) } },
+                    trailingContent = {
+                        Row {
+                            if (!main) {
+                                TextButton(onClick = { onMain(t.id) }) { Text(stringResource(R.string.video_make_main)) }
+                            }
+                            IconButton(onClick = { onPlayTitle(t.id) }) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play)) }
+                        }
+                    },
+                    modifier = Modifier.widthIn(max = 560.dp),
+                )
+            }
+            if (titles.mainTitleSet) {
+                TextButton(onClick = { onMain(null) }) { Text(stringResource(R.string.video_main_reset)) }
+            }
+        }
+    }
+}
+
+/** Search Wikidata by title (prefilled from the disc) and pick the film or series. */
+@Composable
+private fun FindVideoDialog(
+    v: Video,
+    searching: Boolean,
+    hits: List<io.github.hofheinz.prmp.data.MovieLookup.Hit>?,
+    looking: Boolean,
+    onSearch: (String) -> Unit,
+    onPick: (imdb: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf(listOfNotNull(v.title, v.year?.toString()).joinToString(" ")) }
+    LaunchedEffect(Unit) { if (hits == null) onSearch(query) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.video_find)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.video_find_query)) },
+                    trailingIcon = {
+                        IconButton(onClick = { onSearch(query) }, enabled = !searching && query.isNotBlank()) {
+                            Icon(Icons.Filled.Search, stringResource(R.string.action_search))
+                        }
+                    },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (query.isNotBlank()) onSearch(query) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                when {
+                    searching -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    hits == null -> {}
+                    hits.isEmpty() -> Text(stringResource(R.string.video_find_none), style = MaterialTheme.typography.bodyMedium)
+                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        hits.forEach { h ->
+                            ListItem(
+                                headlineContent = { Text(listOfNotNull(h.label, h.year?.let { "($it)" }).joinToString(" ")) },
+                                supportingContent = h.description?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+                                modifier = Modifier.clickable(enabled = !looking) { onPick(h.imdb) },
+                            )
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.video_find_privacy),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable

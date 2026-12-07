@@ -252,6 +252,8 @@ pub struct Player {
     pub lights: Option<Arc<crate::lights::LightsCtl>>,
     /// Channel number being typed on the remote, and a counter per digit.
     tv_number: Mutex<(u32, u64)>,
+    /// Chapter keys pressed in a row: (chapter to count from, steps, press counter).
+    chapter_steps: Mutex<(i64, i64, u64)>,
 }
 
 #[path = "player_tv.rs"]
@@ -414,6 +416,7 @@ impl Player {
             videos,
             lights,
             tv_number: Mutex::new((0, 0)),
+            chapter_steps: Mutex::new((0, 0, 0)),
         });
         (p, erx)
     }

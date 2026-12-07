@@ -35,6 +35,8 @@ struct PowerState {
     owned_tv: bool,
     /// Playback has been idle since then (`None` while playing).
     idle_since: Option<Instant>,
+    /// The idle switch-off has happened for this idle period.
+    idle_done: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -49,11 +51,25 @@ pub struct Power {
     cec: Option<Arc<Cec>>,
     cfg: CecConfig,
     state: Mutex<PowerState>,
+    display: Arc<crate::display::Display>,
+    /// Minutes without playback before the picture and the TV go off (0 = never).
+    idle_off_minutes: u64,
 }
 
 impl Power {
-    pub fn new(cec: Option<Arc<Cec>>, cfg: CecConfig) -> Self {
-        Power { cec, cfg, state: Mutex::new(PowerState { owned_tv: false, idle_since: Some(Instant::now()) }) }
+    pub fn new(
+        cec: Option<Arc<Cec>>,
+        cfg: CecConfig,
+        display: Arc<crate::display::Display>,
+        idle_off_minutes: u64,
+    ) -> Self {
+        Power {
+            cec,
+            cfg,
+            state: Mutex::new(PowerState { owned_tv: false, idle_since: Some(Instant::now()), idle_done: false }),
+            display,
+            idle_off_minutes,
+        }
     }
 
     pub fn cec(&self) -> Option<&Arc<Cec>> {
@@ -121,40 +137,50 @@ impl Power {
     }
 
     pub fn playback_started(&self) {
-        self.state.lock().unwrap().idle_since = None;
+        {
+            let mut s = self.state.lock().unwrap();
+            s.idle_since = None;
+            s.idle_done = false;
+        }
+        self.display.wake();
     }
 
     pub fn playback_idle(&self) {
         let mut s = self.state.lock().unwrap();
         if s.idle_since.is_none() {
             s.idle_since = Some(Instant::now());
+            s.idle_done = false;
         }
     }
 
-    /// Called periodically: switch off after the idle timeout.
+    /// Called periodically: after the idle time, stop the picture (the TV
+    /// sees no signal) and put the TV in standby if it shows prmp, whoever
+    /// switched it on; another active source is left alone.
     pub fn idle_tick_blocking(&self) {
-        let Some(cec) = &self.cec else { return };
-        if self.cfg.idle_standby_minutes == 0 {
+        let minutes = self.idle_off_minutes;
+        if minutes == 0 {
             return;
         }
-        let due = {
-            let s = self.state.lock().unwrap();
-            s.owned_tv
-                && s.idle_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(self.cfg.idle_standby_minutes * 60))
+        let owned = {
+            let mut s = self.state.lock().unwrap();
+            let due = !s.idle_done && s.idle_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(minutes * 60));
+            if !due {
+                return;
+            }
+            s.idle_done = true;
+            std::mem::take(&mut s.owned_tv)
         };
-        if !due {
-            return;
-        }
+        tracing::info!("idle for {minutes} min: switching the display off");
+        self.display.blank();
+        let Some(cec) = &self.cec else { return };
         let st = cec.state();
-        if st.we_are_active() || st.active_source.is_none() {
-            tracing::info!("idle for {} min: switching the TV off", self.cfg.idle_standby_minutes);
+        if st.we_are_active() || (owned && st.active_source.is_none()) {
             if let Err(e) = cec.standby(LA_TV) {
                 tracing::warn!("standby failed: {e}");
             }
-        } else {
+        } else if st.active_source.is_some() {
             tracing::info!("idle, but another source is active: leaving the TV on");
         }
-        self.state.lock().unwrap().owned_tv = false;
     }
 
     /// The TV went to standby by itself or by the user: it is no longer ours.

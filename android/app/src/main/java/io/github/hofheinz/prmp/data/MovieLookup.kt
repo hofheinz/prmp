@@ -37,6 +37,32 @@ class MovieLookup(private val userAgent: String) {
 
     class NotFound(imdb: String) : IOException("$imdb is not in Wikidata")
 
+    /** A film or series found by title: shown for the user to pick. */
+    data class Hit(val qid: String, val imdb: String, val label: String, val description: String?, val year: Int?)
+
+    /**
+     * Films and series in Wikidata matching [query] (a title, perhaps with a
+     * year), best first; only items with an IMDb ID, which the details are
+     * then looked up by.
+     */
+    suspend fun search(query: String, lang: String): List<Hit> = withContext(Dispatchers.IO) {
+        val q = query.replace(Regex("[\"\\\\]"), " ").trim()
+        if (q.isEmpty()) return@withContext emptyList()
+        fun find(text: String) = WikidataParse.searchHits(
+            getJson(WIKIDATA, "action" to "query", "list" to "search", "srsearch" to "$text haswbstatement:P345", "srlimit" to "12"),
+        )
+        // A year helps only if Wikidata's texts mention it: else search without it.
+        val withoutYear = q.replace(Regex("\\s*\\(?(19|20)\\d\\d\\)?$"), "")
+        val ids = find(q).ifEmpty { if (withoutYear != q && withoutYear.isNotBlank()) find(withoutYear) else emptyList() }
+        if (ids.isEmpty()) return@withContext emptyList()
+        val langs = listOf(lang, "en").distinct()
+        val entities = getJson(
+            WIKIDATA, "action" to "wbgetentities", "ids" to ids.joinToString("|"),
+            "props" to "labels|descriptions|claims", "languages" to langs.joinToString("|"),
+        )
+        WikidataParse.hits(entities, ids, langs)
+    }
+
     /** Details in [lang] (falling back to English), and the poster if there is one. */
     suspend fun lookup(imdb: String, lang: String): Pair<VideoDetails, PosterImage?> = withContext(Dispatchers.IO) {
         val search = getJson(WIKIDATA, "action" to "query", "list" to "search", "srsearch" to "haswbstatement:P345=$imdb", "srlimit" to "1")
@@ -51,7 +77,7 @@ class MovieLookup(private val userAgent: String) {
             getJson(WIKIDATA, "action" to "wbgetentities", "ids" to refs.take(50).joinToString("|"), "props" to "labels", "languages" to langs.joinToString("|")),
             langs,
         )
-        var details = WikidataParse.details(qid, entity, labels, langs)
+        var details = WikidataParse.details(qid, entity, labels, langs).copy(imdb = imdb)
         // Wikipedia: the summary in the first language with an article.
         val sitelinks = entity["sitelinks"] as? JsonObject
         val article = langs.firstNotNullOfOrNull { l -> WikidataParse.sitelink(sitelinks, l)?.let { l to it } }
@@ -170,11 +196,29 @@ object WikidataParse {
     private const val COUNTRY = "P495"
     private const val DURATION = "P2047"
     private const val PUBLISHED = "P577"
+    private const val IMDB = "P345"
     private const val MAX_CAST = 12
 
-    fun searchHit(o: JsonObject): String? =
-        (o["query"] as? JsonObject)?.get("search")?.jsonArray?.firstOrNull()?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull
-            ?.takeIf { it.startsWith("Q") }
+    fun searchHit(o: JsonObject): String? = searchHits(o).firstOrNull()
+
+    fun searchHits(o: JsonObject): List<String> =
+        ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { t -> t.startsWith("Q") } }
+
+    /** Search hits in the search's order, each with its IMDb ID (title IDs only) and year. */
+    fun hits(entities: JsonObject, order: List<String>, langs: List<String>): List<MovieLookup.Hit> {
+        val all = entities["entities"] as? JsonObject ?: return emptyList()
+        return order.mapNotNull { qid ->
+            val e = all[qid] as? JsonObject ?: return@mapNotNull null
+            val imdb = claims(e, IMDB).firstNotNullOfOrNull { value(it)?.jsonPrimitive?.contentOrNull?.takeIf { v -> v.startsWith("tt") } }
+                ?: return@mapNotNull null
+            val label = label(e, "labels", langs) ?: return@mapNotNull null
+            val year = claims(e, PUBLISHED).mapNotNull { c ->
+                ((value(c) as? JsonObject)?.get("time")?.jsonPrimitive?.contentOrNull)?.trimStart('+')?.take(4)?.toIntOrNull()
+            }.minOrNull()
+            MovieLookup.Hit(qid, imdb, label, label(e, "descriptions", langs), year)
+        }
+    }
 
     private fun claims(entity: JsonObject, prop: String): JsonArray =
         (entity["claims"] as? JsonObject)?.get(prop) as? JsonArray ?: JsonArray(emptyList())

@@ -127,7 +127,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     } else {
         None
     };
-    let power = Arc::new(power::Power::new(cec, cfg.cec.clone()));
+    let power = Arc::new(power::Power::new(cec, cfg.cec.clone(), display.clone(), cfg.display.idle_off_minutes));
 
     // Audio.
     let sink: Arc<dyn prmp_audio::SinkFactory> = if args.null_output {
