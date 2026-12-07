@@ -67,7 +67,7 @@ import io.github.hofheinz.prmp.ui.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideosScreen(onVideo: (Long) -> Unit) {
+fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}) {
     val vm: VideosViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
@@ -114,7 +114,12 @@ fun VideosScreen(onVideo: (Long) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(state.videos, key = { it.id }) { v -> VideoCard(v) { onVideo(v.id) } }
+                items(groupVideos(state.videos), key = { it.key }) { e ->
+                    when (e) {
+                        is VideoEntry.Single -> VideoCard(e.video) { onVideo(e.video.id) }
+                        is VideoEntry.Series -> SeriesCard(e) { if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.seriesKey) }
+                    }
+                }
             }
         }
     }
@@ -148,6 +153,42 @@ private fun VideoCard(v: Video, onClick: () -> Unit) {
 }
 
 @Composable
+private fun SeriesCard(e: VideoEntry.Series, onClick: () -> Unit) {
+    val v = e.first
+    Column(Modifier.clickable(onClick = onClick)) {
+        Box {
+            Poster(v.id, v.hasPoster, 256, Modifier.fillMaxWidth(), version = v.added + (if (v.hasDetails) 1 else 0))
+            if (e.watched) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    stringResource(R.string.video_watched),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                )
+            }
+        }
+        if (e.discs.any { it.resumeMs != null }) {
+            LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {})
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val seasons = e.seasons
+        Text(
+            listOfNotNull(
+                when (seasons.size) {
+                    0 -> null
+                    1 -> stringResource(R.string.video_season, seasons[0])
+                    else -> "${stringResource(R.string.video_season, seasons.first())}–${seasons.last()}"
+                },
+                if (e.discs.size > 1) androidx.compose.ui.res.pluralStringResource(R.plurals.video_discs, e.discs.size, e.discs.size) else discLabel(v),
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun kindLabel(kind: String): String? = when (kind) {
     "bluray" -> stringResource(R.string.video_kind_bluray)
     "dvd" -> stringResource(R.string.video_kind_dvd)
@@ -162,12 +203,13 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
     val v = state.info?.video
     val details = state.info?.details
     var menu by remember { mutableStateOf(false) }
+    var numbering by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(v?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
-                HelpAction("videos")
+                HelpAction(if (v?.series == true) "videos-series" else "videos")
                 if (v != null) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -175,7 +217,10 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.video_lookup_again)) }, onClick = { menu = false; vm.lookup() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.video_forget_details)) }, onClick = { menu = false; vm.clearDetails() })
                         }
-                        if (v.resumeMs != null || v.watched) {
+                        if (v.series && state.titles?.episodes?.isNotEmpty() == true) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.video_set_first_episode)) }, onClick = { menu = false; numbering = true })
+                        }
+                        if (v.resumeMs != null || v.watched || state.titles?.titles?.any { it.watched || it.resumeMs != null } == true) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.video_reset)) }, onClick = { menu = false; vm.resetState() })
                         }
                     }
@@ -195,6 +240,30 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                     VideoBody(v, details, state.looking, onLookup = vm::lookup, onPlay = { resume ->
                         vm.play(resume)
                         onPlaying()
+                    }, series = {
+                        if (v.series) {
+                            SeriesPlayButtons(v, state.titles) { resume ->
+                                vm.play(resume)
+                                onPlaying()
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            v.plot?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium)
+                                Spacer(Modifier.height(16.dp))
+                            }
+                            EpisodeList(
+                                v, state.titles, state.titlesLoading, details,
+                                onPlayTitle = { title, resume ->
+                                    vm.play(resume, title)
+                                    onPlaying()
+                                },
+                                onReset = vm::resetTitle,
+                                onFirstEpisode = vm::setFirstEpisode,
+                                numbering = numbering,
+                                onNumbering = { numbering = it },
+                            )
+                            Spacer(Modifier.height(16.dp))
+                        }
                     })
                 }
                 if (wide) {
@@ -226,8 +295,9 @@ private fun Headline(v: Video, d: VideoDetails?) {
     }
     Text(
         listOfNotNull(
+            discLabel(v),
             v.year?.toString(),
-            d?.durationMin?.let { stringResource(R.string.video_minutes, it) },
+            d?.durationMin?.takeUnless { v.series }?.let { stringResource(R.string.video_minutes, it) },
             kindLabel(v.kind),
         ).joinToString(" · "),
         style = MaterialTheme.typography.bodyMedium,
@@ -237,13 +307,20 @@ private fun Headline(v: Video, d: VideoDetails?) {
 }
 
 @Composable
-private fun VideoBody(v: Video, d: VideoDetails?, looking: Boolean, onLookup: () -> Unit, onPlay: (resume: Boolean) -> Unit) {
+private fun VideoBody(
+    v: Video,
+    d: VideoDetails?,
+    looking: Boolean,
+    onLookup: () -> Unit,
+    onPlay: (resume: Boolean) -> Unit,
+    series: @Composable () -> Unit,
+) {
     val ctx = LocalContext.current
     BoxWithConstraints {
         if (maxWidth > 500.dp) Column { Headline(v, d) }
     }
     Spacer(Modifier.height(12.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (v.series) series() else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (v.resumeMs != null) {
             Button(onClick = { onPlay(true) }) {
                 Icon(Icons.Filled.PlayArrow, null)
@@ -263,10 +340,12 @@ private fun VideoBody(v: Video, d: VideoDetails?, looking: Boolean, onLookup: ()
             }
         }
     }
-    Spacer(Modifier.height(16.dp))
-    v.plot?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium)
+    if (!v.series) {
         Spacer(Modifier.height(16.dp))
+        v.plot?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(16.dp))
+        }
     }
     if (d != null) {
         Facts(d)
@@ -289,10 +368,10 @@ private fun VideoBody(v: Video, d: VideoDetails?, looking: Boolean, onLookup: ()
         FilledTonalButton(onClick = onLookup, enabled = !looking) {
             if (looking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Refresh, null)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.video_lookup))
+            Text(stringResource(if (v.series) R.string.video_lookup_series else R.string.video_lookup))
         }
         Text(
-            stringResource(R.string.video_lookup_hint),
+            stringResource(if (v.series) R.string.video_lookup_series_hint else R.string.video_lookup_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp).widthIn(max = 480.dp),

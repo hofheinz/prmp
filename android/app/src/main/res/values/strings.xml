@@ -590,4 +590,34 @@
     <string name="lights_music_choose">Choose bulbs</string>
     <string name="lights_music_room_lights">Lights: %1$s</string>
     <string name="lights_music_room_text">Follow the music with a room’s lights, or choose bulbs one by one.</string>
+    <plurals name="video_discs">
+        <item quantity="one">%1$d disc</item>
+        <item quantity="other">%1$d discs</item>
+    </plurals>
+    <string name="video_season">Season %1$d</string>
+    <string name="video_disc">Disc %1$d</string>
+    <string name="video_season_disc">Season %1$d · disc %2$d</string>
+    <string name="video_episodes">Episodes</string>
+    <string name="video_episode_n">Episode %1$d</string>
+    <string name="video_episodes_range">Episodes %1$d–%2$d</string>
+    <string name="video_season_episode">Season %1$d, episode %2$d</string>
+    <string name="video_continue_episode">Continue: episode %1$d</string>
+    <string name="video_continue_episode_at">Continue: episode %1$d at %2$s</string>
+    <string name="video_first_episode">From the first episode</string>
+    <string name="video_other_titles">Other titles</string>
+    <string name="video_play_all">All episodes in one</string>
+    <string name="video_extra">Extra</string>
+    <string name="video_numbering_guessed">The numbers assume that the earlier discs of this season hold as many episodes. Tap to correct them.</string>
+    <string name="video_set_first_episode">Number the episodes…</string>
+    <string name="video_first_episode_title">First episode on this disc</string>
+    <string name="video_first_episode_text">Which episode of season %1$d comes first on this disc?</string>
+    <string name="video_count_again">Count automatically</string>
+    <string name="video_titles_unknown">The titles of this disc are not known yet. They are read when it plays.</string>
+    <string name="video_titles_loading">Reading the disc…</string>
+    <string name="video_episode_reset">Mark as not watched</string>
+    <string name="video_episode_from_start">Play from the start</string>
+    <string name="video_episodes_source">Episodes: TVmaze (CC BY-SA)</string>
+    <string name="video_lookup_series">Look up details and episodes</string>
+    <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The requests are made by this device; the player stores the results for all discs of the series.</string>
+    <string name="video_next_episodes">Then %1$d more</string>
 </resources>

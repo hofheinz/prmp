@@ -588,4 +588,34 @@
     <string name="lights_music_choose">Lampen wählen</string>
     <string name="lights_music_room_lights">Lampen: %1$s</string>
     <string name="lights_music_room_text">Folgen Sie der Musik mit den Lampen eines Raums, oder wählen Sie Lampen einzeln.</string>
+    <plurals name="video_discs">
+        <item quantity="one">%1$d Disc</item>
+        <item quantity="other">%1$d Discs</item>
+    </plurals>
+    <string name="video_season">Staffel %1$d</string>
+    <string name="video_disc">Disc %1$d</string>
+    <string name="video_season_disc">Staffel %1$d · Disc %2$d</string>
+    <string name="video_episodes">Folgen</string>
+    <string name="video_episode_n">Folge %1$d</string>
+    <string name="video_episodes_range">Folgen %1$d–%2$d</string>
+    <string name="video_season_episode">Staffel %1$d, Folge %2$d</string>
+    <string name="video_continue_episode">Weiter: Folge %1$d</string>
+    <string name="video_continue_episode_at">Weiter: Folge %1$d bei %2$s</string>
+    <string name="video_first_episode">Ab der ersten Folge</string>
+    <string name="video_other_titles">Weitere Titel</string>
+    <string name="video_play_all">Alle Folgen am Stück</string>
+    <string name="video_extra">Extra</string>
+    <string name="video_numbering_guessed">Die Nummern nehmen an, dass die früheren Discs dieser Staffel gleich viele Folgen enthalten. Tippen Sie, um sie zu korrigieren.</string>
+    <string name="video_set_first_episode">Folgen nummerieren…</string>
+    <string name="video_first_episode_title">Erste Folge auf dieser Disc</string>
+    <string name="video_first_episode_text">Welche Folge der Staffel %1$d kommt auf dieser Disc zuerst?</string>
+    <string name="video_count_again">Automatisch zählen</string>
+    <string name="video_titles_unknown">Die Titel dieser Disc sind noch nicht bekannt. Sie werden beim Abspielen gelesen.</string>
+    <string name="video_titles_loading">Disc wird gelesen…</string>
+    <string name="video_episode_reset">Als nicht gesehen markieren</string>
+    <string name="video_episode_from_start">Von Anfang an abspielen</string>
+    <string name="video_episodes_source">Folgen: TVmaze (CC BY-SA)</string>
+    <string name="video_lookup_series">Details und Folgen nachschlagen</string>
+    <string name="video_lookup_series_hint">Holt anhand der IMDb-ID Besetzung und ein Plakat von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze (auf Englisch). Die Anfragen stellt dieses Gerät; der Player speichert die Ergebnisse für alle Discs der Serie.</string>
+    <string name="video_next_episodes">Danach %1$d weitere</string>
 </resources>

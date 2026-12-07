@@ -13,6 +13,7 @@ prmp plays the music library on the player and shows it on this device. The **?*
 
 ## Films
 - [Videos](videos): DVD and Blu-ray images and video files on the TV
+- [Series on disc](videos-series): episodes, numbering, episode guides
 
 ## Lights
 - [Lights](lights): an overview

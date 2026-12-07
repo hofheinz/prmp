@@ -147,9 +147,17 @@ class ApiClient(val server: ServerConfig) {
         })
 
     /** Forget the resume position and the watched mark. */
-    suspend fun resetVideo(id: Long) {
-        call("DELETE", url("videos/$id/state"))
+    /** Forget where playback stopped and what was watched (of one disc [title], or all). */
+    suspend fun resetVideo(id: Long, title: Long? = null) {
+        call("DELETE", if (title == null) url("videos/$id/state") else url("videos/$id/state", "title" to title))
     }
+
+    /** The titles of a disc; for a Blu-ray the player may need a few seconds. */
+    suspend fun videoTitles(id: Long): DiscTitles = get("videos/$id/titles")
+
+    /** Number of the first episode on a disc of a series; null: count again. */
+    suspend fun setFirstEpisode(id: Long, first: Int?): DiscTitles =
+        send("PUT", "videos/$id/episodes", buildJsonObject { put("first", first?.let(::JsonPrimitive) ?: JsonNull) })
 
     suspend fun putVideoDetails(id: Long, d: VideoDetails) {
         call("PUT", url("videos/$id/details"), ApiJson.encodeToJsonElement(VideoDetails.serializer(), d.copy(fetched = null)) as JsonObject)

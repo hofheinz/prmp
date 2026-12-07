@@ -329,7 +329,14 @@ data class Video(
     val watched: Boolean = false,
     @SerialName("has_poster") val hasPoster: Boolean = false,
     @SerialName("has_details") val hasDetails: Boolean = false,
-)
+    /** A disc of a TV series, with season and disc number from its .nfo file or name. */
+    val series: Boolean = false,
+    val season: Int? = null,
+    val disc: Int? = null,
+) {
+    /** Discs of one series belong together. */
+    val seriesKey: String get() = imdb ?: "title:$title"
+}
 
 @Serializable
 data class VideoList(val videos: List<Video> = emptyList(), val scanning: Boolean = false)
@@ -357,8 +364,50 @@ data class VideoDetails(
     @SerialName("release_date") val releaseDate: String? = null,
     val summary: String? = null,
     @SerialName("wikipedia_url") val wikipediaUrl: String? = null,
+    /** Episodes of a series (from TVmaze), for the seasons in the library. */
+    val episodes: List<EpisodeInfo> = emptyList(),
     /** Set by the player: when it was stored (Unix seconds). */
     val fetched: Long? = null,
+) {
+    fun episode(season: Int?, number: Int?): EpisodeInfo? =
+        if (season == null || number == null) null else episodes.firstOrNull { it.season == season && it.number == number }
+}
+
+/** An episode as TVmaze describes it. */
+@Serializable
+data class EpisodeInfo(
+    val season: Int,
+    val number: Int,
+    val name: String? = null,
+    val summary: String? = null,
+    val airdate: String? = null,
+    @SerialName("runtime_min") val runtimeMin: Int? = null,
+)
+
+/** The titles of a disc (`GET /videos/{id}/titles`). */
+@Serializable
+data class DiscTitles(
+    /** The titles could be read (always for DVDs; Blu-rays once mpv opened them). */
+    val known: Boolean = false,
+    val titles: List<TitleInfo> = emptyList(),
+    @SerialName("first_episode") val firstEpisode: Int? = null,
+    /** set, counted or guessed. */
+    @SerialName("first_episode_from") val firstEpisodeFrom: String? = null,
+) {
+    val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }
+    val others: List<TitleInfo> get() = titles.filter { it.role != "episode" && it.role != "main" }
+}
+
+@Serializable
+data class TitleInfo(
+    val id: Long,
+    @SerialName("length_ms") val lengthMs: Long? = null,
+    val chapters: Int = 0,
+    /** main, episode, play_all or extra. */
+    val role: String = "extra",
+    val episode: Int? = null,
+    @SerialName("resume_ms") val resumeMs: Long? = null,
+    val watched: Boolean = false,
 )
 
 @Serializable
@@ -397,6 +446,14 @@ data class VideoNow(
     val chapter: Int? = null,
     @SerialName("disc_title") val discTitle: Long? = null,
     @SerialName("disc_titles") val discTitles: List<DiscTitle> = emptyList(),
+    val season: Int? = null,
+    val disc: Int? = null,
+    /** The disc title being played. */
+    @SerialName("playing_title") val playingTitle: Long? = null,
+    /** Episodes of the disc that follow this one. */
+    @SerialName("episodes_left") val episodesLeft: Int = 0,
+    /** Episode number of the title being played (discs of a series). */
+    val episode: Int? = null,
 )
 
 /** Lights: music settings, Zigbee devices and groups (`GET /lights`). */

@@ -67,7 +67,10 @@ doas apk add --allow-untrusted ./prmp-alpine-aarch64.apk
 5. Videos (optional): install mpv (`doas apk add mpv`), set `video.path` to
    the folder with the disc images (`.iso`) and video files, and restart.
    A Kodi-style `ABC.nfo` next to `ABC.iso` gives title, year, plot and the
-   IMDb ID; `ABC-poster.jpg` or `ABC.jpg` is used as the poster. The app's
+   IMDb ID; `ABC-poster.jpg` or `ABC.jpg` is used as the poster. For a disc
+   of a TV series use `<show>` instead of `<movie>` and add `<season>` and
+   `<disc>` (or name the image like `Show-S2D3.iso`); its episodes can
+   then be chosen one by one. The app's
    Videos tab plays them and can look up more details (on the phone, by
    the IMDb ID; the player stores the result). Encrypted Blu-rays need
    libaacs and a `KEYDB.cfg` in `/etc/xdg/aacs/`; decrypted images (such as

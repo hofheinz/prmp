@@ -1,8 +1,10 @@
 //! Videos (M10): a separate library of disc images and video files, played
 //! by mpv, which prmpd starts and controls.
 
+pub mod dvd;
 pub mod library;
 pub mod mpv;
+pub mod series;
 
 pub use library::{Kind, Video, VideoLibrary};
 pub use mpv::{Mpv, Target};
@@ -19,6 +21,8 @@ pub struct Videos {
     cache_dir: PathBuf,
     pub(crate) active: Mutex<Option<Active>>,
     pub(crate) scanning: std::sync::atomic::AtomicBool,
+    /// One title probe at a time.
+    probing: tokio::sync::Mutex<()>,
 }
 
 /// The video mpv is playing.
@@ -27,6 +31,10 @@ pub struct Active {
     pub video: Video,
     pub mpv: Arc<Mpv>,
     pub target: Target,
+    /// Episodes still to play after this one (titles of the same disc).
+    pub next: Vec<i64>,
+    /// Episode numbers of the disc's titles.
+    pub episodes: Arc<Vec<(i64, i32)>>,
     /// Ended by us (stop, another video, music); not a natural end.
     pub stopping: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -44,6 +52,7 @@ impl Videos {
             cache_dir,
             active: Mutex::new(None),
             scanning: Default::default(),
+            probing: Default::default(),
         })
     }
 
@@ -72,6 +81,13 @@ impl Videos {
         if !self.cfg.subtitle_languages.trim().is_empty() {
             args.push(format!("--slang={}", self.cfg.subtitle_languages.replace(' ', "")));
         }
+        // A DVD title plays on into the next one (dvdnav): stop at its end.
+        if let Target::Dvd(iso, Some(n)) = &target {
+            let len = dvd::read_titles(iso).and_then(|t| t.into_iter().find(|t| t.id == *n)?.length_ms);
+            if let Some(ms) = len {
+                args.push(format!("--end={:.3}", ms as f64 / 1000.0));
+            }
+        }
         let cache = self.cache_dir.display().to_string();
         mpv::Spec {
             program: self.cfg.mpv.clone(),
@@ -94,6 +110,60 @@ impl Videos {
     pub fn active(&self) -> Option<Active> {
         self.active.lock().unwrap().clone()
     }
+
+    /// The titles of a disc, with their roles and state. Blu-ray titles
+    /// are found by letting mpv open the disc without showing it.
+    pub async fn titles(self: &Arc<Self>, v: &Video) -> anyhow::Result<library::Titles> {
+        let (lib, video) = (self.lib.clone(), v.clone());
+        let t = tokio::task::spawn_blocking(move || lib.titles(&video)).await??;
+        if t.known || v.kind != Kind::Bluray {
+            return Ok(t);
+        }
+        if let Some(found) = self.probe_bluray(v).await {
+            self.lib.store_titles(v, &found);
+            let (lib, video) = (self.lib.clone(), v.clone());
+            return tokio::task::spawn_blocking(move || lib.titles(&video)).await?;
+        }
+        Ok(t)
+    }
+
+    async fn probe_bluray(&self, v: &Video) -> Option<Vec<dvd::Title>> {
+        let _one = self.probing.lock().await;
+        // The disc that is playing: mpv already knows.
+        if let Some(a) = self.active().filter(|a| a.video.id == v.id) {
+            let st = a.mpv.state();
+            if !st.disc_titles.is_empty() {
+                return Some(to_titles(&st.disc_titles));
+            }
+        }
+        let mut spec = self.spec(Target::Bluray(self.lib.absolute(v), None), 0, None);
+        spec.args = vec!["--vo=null".into(), "--ao=null".into(), "--pause".into()];
+        spec.socket = self.socket.with_file_name("mpv-probe.sock");
+        let mpv = Mpv::start(&spec).await.ok()?;
+        let mut ch = mpv.changes();
+        let found = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let st = mpv.state();
+                if !st.disc_titles.is_empty() {
+                    return Some(to_titles(&st.disc_titles));
+                }
+                if st.end.is_some() || ch.changed().await.is_err() {
+                    return None;
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten();
+        mpv.quit().await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), mpv.wait()).await;
+        found
+    }
+}
+
+/// Titles as mpv reports them (it does not count chapters per title).
+pub fn to_titles(t: &[mpv::DiscTitle]) -> Vec<dvd::Title> {
+    t.iter().map(|t| dvd::Title { id: t.id, length_ms: t.length_ms, chapters: 0 }).collect()
 }
 
 /// Rescan the video folder and tell the clients.

@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.data
 
+import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.VideoDetails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,6 +72,30 @@ class MovieLookup(private val userAgent: String) {
         details to poster
     }
 
+    /**
+     * The episodes of a series from TVmaze (free, no account), by IMDb ID,
+     * for [seasons] (all if empty). Texts are in English.
+     */
+    suspend fun episodes(imdb: String, seasons: Set<Int>): List<EpisodeInfo> = withContext(Dispatchers.IO) {
+        val show = get("$TVMAZE/lookup/shows".toHttpUrl().newBuilder().addQueryParameter("imdb", imdb).build())
+            ?: throw NotFound(imdb)
+        val id = TvMazeParse.showId(json.parseToJsonElement(show).jsonObject) ?: throw NotFound(imdb)
+        val list = get("$TVMAZE/shows/$id/episodes".toHttpUrl()) ?: return@withContext emptyList()
+        TvMazeParse.episodes(json.parseToJsonElement(list).jsonArray).filter { seasons.isEmpty() || it.season in seasons }
+    }
+
+    /** The body, or null for 404. */
+    private fun get(url: okhttp3.HttpUrl): String? {
+        val req = Request.Builder().url(url).header("User-Agent", userAgent).build()
+        return http.newCall(req).execute().use { r ->
+            when {
+                r.code == 404 -> null
+                !r.isSuccessful -> throw IOException("${url.host}: HTTP ${r.code}")
+                else -> r.body.string()
+            }
+        }
+    }
+
     private fun summary(lang: String, title: String): JsonObject? {
         val url = "https://$lang.wikipedia.org/api/rest_v1/page/summary/".toHttpUrl().newBuilder().addPathSegment(title).build()
         val req = Request.Builder().url(url).header("User-Agent", userAgent).build()
@@ -105,7 +130,36 @@ class MovieLookup(private val userAgent: String) {
 
     companion object {
         const val WIKIDATA = "https://www.wikidata.org/w/api.php"
+        const val TVMAZE = "https://api.tvmaze.com"
     }
+}
+
+/** Reading TVmaze answers (pure, for tests). */
+object TvMazeParse {
+    fun showId(o: JsonObject): Long? = o["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+
+    fun episodes(a: JsonArray): List<EpisodeInfo> = a.mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        fun str(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val season = str("season")?.toIntOrNull() ?: return@mapNotNull null
+        val number = str("number")?.toIntOrNull() ?: return@mapNotNull null
+        EpisodeInfo(
+            season = season,
+            number = number,
+            name = str("name"),
+            summary = str("summary")?.let(::plainText)?.takeIf { it.isNotEmpty() }?.take(2000),
+            airdate = str("airdate"),
+            runtimeMin = str("runtime")?.toIntOrNull(),
+        )
+    }
+
+    /** TVmaze summaries are HTML (`<p>…</p>`): plain text, paragraphs kept. */
+    fun plainText(html: String): String = html
+        .replace(Regex("(?i)</p>\\s*<p>|<br\\s*/?>"), "\n")
+        .replace(Regex("<[^>]*>"), "")
+        .replace("&nbsp;", " ").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        .lines().joinToString("\n") { it.trim() }.trim()
 }
 
 /** Reading Wikidata and Wikipedia answers (pure, for tests). */

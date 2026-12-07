@@ -37,6 +37,23 @@ impl Target {
         }
     }
 
+    /// The disc title, if one was chosen.
+    pub fn title(&self) -> Option<i64> {
+        match self {
+            Target::Bluray(_, n) | Target::Dvd(_, n) => *n,
+            Target::File(_) => None,
+        }
+    }
+
+    /// The same disc with another title.
+    pub fn with_title(&self, title: i64) -> Target {
+        match self {
+            Target::Bluray(p, _) => Target::Bluray(p.clone(), Some(title)),
+            Target::Dvd(p, _) => Target::Dvd(p.clone(), Some(title)),
+            Target::File(p) => Target::File(p.clone()),
+        }
+    }
+
     /// The same image as the other kind of disc.
     pub fn other_disc(&self) -> Option<Target> {
         match self {

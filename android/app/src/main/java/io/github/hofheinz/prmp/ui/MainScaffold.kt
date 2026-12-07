@@ -104,6 +104,7 @@ import kotlin.reflect.KClass
 @Serializable data class HelpRoute(val topic: String)
 @Serializable object VideosRoute
 @Serializable data class VideoRoute(val id: Long)
+@Serializable data class SeriesRoute(val key: String)
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
@@ -229,7 +230,12 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
-                    composable<VideosRoute> { io.github.hofheinz.prmp.ui.videos.VideosScreen(onVideo = { nav.navigate(VideoRoute(it)) }) }
+                    composable<VideosRoute> {
+                        io.github.hofheinz.prmp.ui.videos.VideosScreen(onVideo = { nav.navigate(VideoRoute(it)) }, onSeries = { nav.navigate(SeriesRoute(it)) })
+                    }
+                    composable<SeriesRoute> {
+                        io.github.hofheinz.prmp.ui.videos.SeriesScreen(onBack = nav::popBackStack, onDisc = { nav.navigate(VideoRoute(it)) })
+                    }
                     composable<VideoRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideoScreen(onBack = nav::popBackStack, onPlaying = {
                             nav.goTop(NowRoute)

@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.VideoDetails
@@ -164,7 +165,10 @@ class LiveServerTest {
         assertEquals("bad_request", badVolume?.code)
 
         // Videos, when the test player has mpv (it plays without picture or sound).
-        if (status.server?.capabilities?.contains("video") == true) videos(api)
+        if (status.server?.capabilities?.contains("video") == true) {
+            videos(api)
+            seriesDisc(api)
+        }
         if (status.server?.capabilities?.contains("lights") == true) lights(api)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
@@ -315,7 +319,8 @@ class LiveServerTest {
     private val LightsSettingsForTest = io.github.hofheinz.prmp.api.LightsSettings(effect = "pulse", intensity = 0.5f, leadMs = 80)
 
     private suspend fun videos(api: ApiClient) {
-        val v = api.videos().videos.single()
+        val all = api.videos().videos
+        val v = all.single { !it.series }
         assertEquals("Test Pattern", v.title)
         assertEquals(1981, v.year)
         assertEquals("tt0082096", v.imdb)
@@ -378,5 +383,55 @@ class LiveServerTest {
         val cleared = api.video(v.id)
         assertEquals(null, cleared.details)
         assertTrue(!cleared.video.hasPoster)
+    }
+
+    /** A DVD of a series (made by ci/make-test-videos.sh when dvdauthor is installed). */
+    private suspend fun seriesDisc(api: ApiClient) {
+        val disc = api.videos().videos.singleOrNull { it.series } ?: return
+        assertEquals(Triple("Test Series", 1, 1), Triple(disc.title, disc.season, disc.disc))
+        assertEquals("dvd", disc.kind)
+        val t = api.videoTitles(disc.id)
+        assertTrue(t.known)
+        assertEquals(listOf("play_all", "episode", "episode", "episode", "extra"), t.titles.map { it.role })
+        assertEquals(listOf(1, 2, 3), t.episodes.map { it.episode })
+        assertEquals(listOf(20_000L, 21_000L, 22_000L), t.episodes.map { it.lengthMs })
+
+        // Play: the first episode; at its end the next one follows.
+        api.playVideo(disc.id)
+        var s = poll(api, "episode 1") { it.video?.state == "playing" && it.video?.playingTitle == 1L }
+        assertEquals(1, s.video!!.episode)
+        assertEquals(2, s.video!!.episodesLeft)
+        api.seek(18_500)
+        s = poll(api, "episode 2") { it.video?.playingTitle == 2L && it.video?.state == "playing" }
+        assertEquals(2, s.video!!.episode)
+        api.stop()
+        poll(api, "music mode") { it.mode == "music" }
+        var after = api.videoTitles(disc.id)
+        assertEquals(listOf(true, false, false), after.episodes.map { it.watched })
+
+        // Continue: the first episode not watched; a chosen one; from the start.
+        api.playVideo(disc.id)
+        poll(api, "continue with episode 2") { it.video?.playingTitle == 2L && it.video?.state == "playing" }
+        api.playVideo(disc.id, resume = true, title = 3)
+        s = poll(api, "episode 3") { it.video?.playingTitle == 3L && it.video?.state == "playing" }
+        assertEquals(0, s.video!!.episodesLeft)
+        api.playVideo(disc.id, resume = false)
+        poll(api, "from episode 1") { it.video?.playingTitle == 1L && it.video?.state == "playing" }
+        api.stop()
+        poll(api, "music mode") { it.mode == "music" }
+
+        // Numbering, and forgetting one episode.
+        after = api.setFirstEpisode(disc.id, 7)
+        assertEquals(Pair(listOf(7, 8, 9), "set"), after.episodes.map { it.episode } to after.firstEpisodeFrom)
+        after = api.setFirstEpisode(disc.id, null)
+        assertEquals("counted", after.firstEpisodeFrom)
+        api.resetVideo(disc.id, title = 1)
+        assertTrue(api.videoTitles(disc.id).episodes.none { it.watched })
+
+        // Episode guides are stored with the details of the series.
+        api.putVideoDetails(disc.id, VideoDetails(source = "tvmaze", episodes = listOf(EpisodeInfo(1, 1, "Pilot", "It begins."))))
+        assertEquals("Pilot", api.video(disc.id).details?.episode(1, 1)?.name)
+        api.deleteVideoDetails(disc.id)
+        api.resetVideo(disc.id)
     }
 }

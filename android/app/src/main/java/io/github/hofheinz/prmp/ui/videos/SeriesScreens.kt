@@ -1,0 +1,366 @@
+package io.github.hofheinz.prmp.ui.videos
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.DiscTitles
+import io.github.hofheinz.prmp.api.TitleInfo
+import io.github.hofheinz.prmp.api.Video
+import io.github.hofheinz.prmp.api.VideoDetails
+import io.github.hofheinz.prmp.ui.components.Poster
+import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.help.HelpAction
+
+/** One entry of the video grid: a film, or the discs of a series. */
+sealed interface VideoEntry {
+    val key: String
+
+    data class Single(val video: Video) : VideoEntry {
+        override val key get() = "v${video.id}"
+    }
+
+    data class Series(val discs: List<Video>) : VideoEntry {
+        override val key get() = "s${discs.first().seriesKey}"
+        val first: Video get() = discs.first()
+        val watched: Boolean get() = discs.all { it.watched }
+        val seasons: List<Int> get() = discs.mapNotNull { it.season }.distinct().sorted()
+    }
+}
+
+/** Discs of one series become one entry, where the first of them stood. */
+fun groupVideos(videos: List<Video>): List<VideoEntry> {
+    val bySeries = videos.filter { it.series }.groupBy { it.seriesKey }
+    val seen = mutableSetOf<String>()
+    return videos.mapNotNull { v ->
+        when {
+            !v.series -> VideoEntry.Single(v)
+            seen.add(v.seriesKey) -> VideoEntry.Series(bySeries.getValue(v.seriesKey).sortedWith(compareBy({ it.season ?: 0 }, { it.disc ?: 0 })))
+            else -> null
+        }
+    }
+}
+
+/** "Season 2 · disc 3", or what is known of it. */
+@Composable
+fun discLabel(v: Video): String? = when {
+    v.season != null && v.disc != null -> stringResource(R.string.video_season_disc, v.season, v.disc)
+    v.season != null -> stringResource(R.string.video_season, v.season)
+    v.disc != null -> stringResource(R.string.video_disc, v.disc)
+    else -> null
+}
+
+@Composable
+private fun episodeRange(t: DiscTitles?): String? {
+    val numbers = t?.episodes?.mapNotNull { it.episode } ?: return null
+    return when {
+        numbers.isEmpty() -> null
+        numbers.size == 1 -> stringResource(R.string.video_episode_n, numbers[0])
+        else -> stringResource(R.string.video_episodes_range, numbers.first(), numbers.last())
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
+    val vm: SeriesViewModel = viewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val first = state.discs.firstOrNull()
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(first?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = { HelpAction("videos-series") },
+        )
+        when {
+            state.error != null && first == null -> Column(Modifier.padding(24.dp)) {
+                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                Button(onClick = vm::load) { Text(stringResource(R.string.action_retry)) }
+            }
+            first == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (state.loading) CircularProgressIndicator() }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Poster(first.id, first.hasPoster, 512, Modifier.width(120.dp), corner = 8.dp, version = first.added + (if (first.hasDetails) 1 else 0))
+                        Column(Modifier.weight(1f)) {
+                            Text(first.title, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                listOfNotNull(first.year?.toString(), pluralStringResource(R.plurals.video_discs, state.discs.size, state.discs.size)).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            state.details?.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                    first.plot?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                for ((season, discs) in state.discs.groupBy { it.season }) {
+                    item(key = "season$season") {
+                        Text(
+                            season?.let { stringResource(R.string.video_season, it) } ?: stringResource(R.string.video_episodes),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(discs, key = { it.id }) { d ->
+                        val t = state.titles[d.id]
+                        val names = t?.episodes?.mapNotNull { e -> state.details?.episode(d.season, e.episode)?.name }.orEmpty()
+                        ListItem(
+                            headlineContent = { Text(d.disc?.let { stringResource(R.string.video_disc, it) } ?: d.title) },
+                            supportingContent = {
+                                val range = episodeRange(t)
+                                val text = listOfNotNull(range, names.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(": ")
+                                if (text.isNotEmpty()) Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            },
+                            trailingContent = {
+                                when {
+                                    d.watched -> Icon(Icons.Filled.CheckCircle, stringResource(R.string.video_watched), tint = MaterialTheme.colorScheme.primary)
+                                    t != null && t.episodes.any { it.watched || it.resumeMs != null } -> {
+                                        val done = t.episodes.count { it.watched }
+                                        Text("$done/${t.episodes.size}", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.clickable { onDisc(d.id) },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Buttons for a disc of a series: continue with the next episode, or from the first. */
+@Composable
+fun SeriesPlayButtons(v: Video, t: DiscTitles?, onPlay: (resume: Boolean) -> Unit) {
+    val eps = t?.episodes.orEmpty()
+    val resumeTitle = eps.firstOrNull { it.id == v.resumeTitle }?.takeIf { v.resumeMs != null }
+    val next = resumeTitle ?: eps.firstOrNull { !it.watched }
+    val started = eps.any { it.watched || it.resumeMs != null }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { onPlay(true) }) {
+            Icon(androidx.compose.material.icons.Icons.Filled.PlayCircle, null)
+            Spacer(Modifier.width(6.dp))
+            val n = next?.episode
+            val at = if (resumeTitle != null) v.resumeMs else next?.resumeMs
+            Text(
+                when {
+                    n == null || !started -> stringResource(R.string.action_play)
+                    at != null -> stringResource(R.string.video_continue_episode_at, n, formatDuration(at))
+                    else -> stringResource(R.string.video_continue_episode, n)
+                },
+            )
+        }
+        if (started) {
+            TextButton(onClick = { onPlay(false) }) { Text(stringResource(R.string.video_first_episode)) }
+        }
+    }
+}
+
+/** The titles of a disc of a series: episodes with names and summaries, then the rest. */
+@Composable
+fun EpisodeList(
+    v: Video,
+    t: DiscTitles?,
+    loading: Boolean,
+    details: VideoDetails?,
+    onPlayTitle: (title: Long, resume: Boolean) -> Unit,
+    onReset: (title: Long) -> Unit,
+    onFirstEpisode: (Int?) -> Unit,
+    numbering: Boolean,
+    onNumbering: (Boolean) -> Unit,
+) {
+    var others by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.video_episodes), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (t != null && t.firstEpisodeFrom == "guessed") {
+            TextButton(onClick = { onNumbering(true) }) { Text(stringResource(R.string.video_set_first_episode)) }
+
+        }
+    }
+    when {
+        t == null && loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.video_titles_loading), style = MaterialTheme.typography.bodySmall)
+        }
+        t == null || !t.known -> Text(stringResource(R.string.video_titles_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> {
+            if (t.firstEpisodeFrom == "guessed") {
+                Text(
+                    stringResource(R.string.video_numbering_guessed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { onNumbering(true) }.padding(vertical = 4.dp),
+                )
+            }
+            for (e in t.episodes) {
+                EpisodeRow(v, e, details, onPlayTitle, onReset)
+            }
+            if (t.others.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().clickable { others = !others }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.video_other_titles), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Icon(if (others) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
+                }
+                if (others) for (o in t.others) {
+                    ListItem(
+                        headlineContent = {
+                            Text(if (o.role == "play_all") stringResource(R.string.video_play_all) else stringResource(R.string.video_title_n, o.id + 1))
+                        },
+                        supportingContent = {
+                            Text(listOfNotNull(o.lengthMs?.let(::formatDuration), if (o.role == "extra") stringResource(R.string.video_extra) else null).joinToString(" · "))
+                        },
+                        modifier = Modifier.clickable { onPlayTitle(o.id, true) },
+                    )
+                }
+            }
+            if (details?.episodes?.isNotEmpty() == true) {
+                Text(stringResource(R.string.video_episodes_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (numbering && t != null) {
+        FirstEpisodeDialog(v.season ?: 1, t.firstEpisode ?: 1, onDismiss = { onNumbering(false) }, onSet = {
+            onNumbering(false)
+            onFirstEpisode(it)
+        })
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    v: Video,
+    e: TitleInfo,
+    details: VideoDetails?,
+    onPlayTitle: (title: Long, resume: Boolean) -> Unit,
+    onReset: (title: Long) -> Unit,
+) {
+    val info = details?.episode(v.season, e.episode)
+    var expanded by rememberSaveable(e.id) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clickable { onPlayTitle(e.id, true) }.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    listOfNotNull(e.episode?.toString(), info?.name ?: e.episode?.let { stringResource(R.string.video_episode_n, it) })
+                        .distinct().joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    listOfNotNull(e.lengthMs?.let(::formatDuration), info?.airdate).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (e.watched) Icon(Icons.Filled.CheckCircle, stringResource(R.string.video_watched), tint = MaterialTheme.colorScheme.primary)
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_from_start)) }, onClick = { menu = false; onPlayTitle(e.id, false) })
+                    if (e.watched || e.resumeMs != null) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_reset)) }, onClick = { menu = false; onReset(e.id) })
+                    }
+                }
+            }
+        }
+        val len = e.lengthMs
+        if (e.resumeMs != null && len != null && len > 0) {
+            LinearProgressIndicator(progress = { (e.resumeMs.toFloat() / len).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), drawStopIndicator = {})
+        }
+        info?.summary?.let { s ->
+            Text(
+                s,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp).widthIn(max = 720.dp).clickable { expanded = !expanded },
+            )
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun FirstEpisodeDialog(season: Int, current: Int, onDismiss: () -> Unit, onSet: (Int?) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current.toString()) }
+    val n = text.trim().toIntOrNull()?.takeIf { it in 0..9999 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.video_first_episode_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.video_first_episode_text, season))
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter(Char::isDigit).take(4) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSet(n) }, enabled = n != null) { Text(stringResource(R.string.action_ok)) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSet(null) }) { Text(stringResource(R.string.video_count_again)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
+    )
+}

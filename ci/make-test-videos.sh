@@ -1,7 +1,9 @@
 #!/bin/sh
 # Create a tiny video library for end-to-end tests: one clip with two audio
-# tracks, subtitles and two chapters, with a Kodi .nfo file.
-# Usage: make-test-videos.sh DIR   (needs ffmpeg)
+# tracks, subtitles and two chapters, with a Kodi .nfo file, and a DVD of a
+# series.
+# Usage: make-test-videos.sh DIR   (needs ffmpeg; dvdauthor and genisoimage
+# for the DVD)
 set -eu
 dir=$1
 mkdir -p "$dir"
@@ -26,3 +28,42 @@ cat > "$dir/Test_Pattern.nfo" <<'XML'
   <uniqueid type="imdb">tt0082096</uniqueid>
 </movie>
 XML
+
+# A disc of a TV series (if dvdauthor and genisoimage are installed): a
+# "play all" title, three episodes of 20 s and a short extra.
+if command -v dvdauthor >/dev/null && command -v genisoimage >/dev/null; then
+	for i in 1 2 3; do
+		ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc=size=720x576:rate=25:duration=$((19 + i))" \
+			-f lavfi -i "sine=frequency=$((300 * i)):duration=$((19 + i))" -target pal-dvd -aspect 16:9 "$tmp/ep$i.mpg"
+	done
+	ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=blue:size=720x576:rate=25:duration=4" \
+		-f lavfi -i "sine=duration=4" -target pal-dvd "$tmp/extra.mpg"
+	cat > "$tmp/dvd.xml" <<XML
+<dvdauthor dest="$tmp/DVD">
+  <vmgm/>
+  <titleset>
+    <titles>
+      <video format="pal" aspect="16:9"/>
+      <pgc><vob file="$tmp/ep1.mpg"/><vob file="$tmp/ep2.mpg"/><vob file="$tmp/ep3.mpg"/></pgc>
+      <pgc><vob file="$tmp/ep1.mpg"/></pgc>
+      <pgc><vob file="$tmp/ep2.mpg"/></pgc>
+      <pgc><vob file="$tmp/ep3.mpg"/></pgc>
+      <pgc><vob file="$tmp/extra.mpg"/></pgc>
+    </titles>
+  </titleset>
+</dvdauthor>
+XML
+	VIDEO_FORMAT=PAL dvdauthor -x "$tmp/dvd.xml" >/dev/null 2>&1
+	genisoimage -quiet -dvd-video -udf -V TEST_SERIES -o "$dir/Test_Series-S1D1.iso" "$tmp/DVD"
+	cat > "$dir/Test_Series-S1D1.nfo" <<'XML'
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<show>
+<title>Test Series</title>
+<plot>Three short episodes.</plot>
+<year>1995</year>
+<season>1</season>
+<disc>1</disc>
+<uniqueid type="imdb">tt0112178</uniqueid>
+</show>
+XML
+fi

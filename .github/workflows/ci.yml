@@ -147,7 +147,7 @@ jobs:
           name: prmp-android
           path: bin
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64 ffmpeg mpv mosquitto mosquitto-clients
+        run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64 ffmpeg mpv mosquitto mosquitto-clients dvdauthor genisoimage
       - name: Start the test player
         run: |
           chmod +x bin/prmpd

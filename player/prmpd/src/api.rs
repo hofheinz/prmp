@@ -187,6 +187,8 @@ pub fn router(app: AppState) -> Router {
         .route("/videos/{id}", get(video_get))
         .route("/videos/{id}/play", post(video_play))
         .route("/videos/{id}/state", delete(video_reset))
+        .route("/videos/{id}/titles", get(video_titles))
+        .route("/videos/{id}/episodes", put(video_episodes))
         .route("/videos/{id}/details", put(video_details_put).delete(video_details_delete))
         .route(
             "/videos/{id}/poster",
@@ -769,13 +771,59 @@ async fn video_play(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) 
     Ok(Json(app.player.status()))
 }
 
-async fn video_reset(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+#[derive(Deserialize)]
+struct TitleQ {
+    title: Option<i64>,
+}
+
+async fn video_reset(State(app): State<AppState>, Path(id): Path<i64>, Query(q): Query<TitleQ>) -> ApiResult {
     let v = videos(&app)?;
-    tokio::task::spawn_blocking(move || v.lib.reset_state(&video_of(&v, id)?).map_err(internal))
+    tokio::task::spawn_blocking(move || v.lib.reset_state(&video_of(&v, id)?, q.title).map_err(internal))
         .await
         .map_err(internal)??;
     app.player.emit(json!({"type": "videos", "changed": id}));
     ok()
+}
+
+async fn video_titles(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let v = videos(&app)?;
+    let video = {
+        tokio::task::spawn_blocking({
+            let v = v.clone();
+            move || video_of(&v, id)
+        })
+    }
+    .await
+    .map_err(internal)??;
+    let t = v.titles(&video).await.map_err(internal)?;
+    Ok(Json(serde_json::to_value(t).map_err(internal)?))
+}
+
+#[derive(Deserialize)]
+struct EpisodesReq {
+    /// Number of the first episode on the disc; null: count again.
+    first: Option<i32>,
+}
+
+async fn video_episodes(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: EpisodesReq = body_req(&b)?;
+    let video = {
+        let v = v.clone();
+        tokio::task::spawn_blocking(move || {
+            let video = video_of(&v, id)?;
+            if !video.series {
+                return Err(ApiError::bad("not a disc of a series"));
+            }
+            v.lib.set_first_episode(&video, r.first).map_err(|e| ApiError::bad(e.to_string()))?;
+            Ok(video)
+        })
+        .await
+        .map_err(internal)??
+    };
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    let t = v.titles(&video).await.map_err(internal)?;
+    Ok(Json(serde_json::to_value(t).map_err(internal)?))
 }
 
 async fn video_details_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {

@@ -43,7 +43,9 @@ impl Player {
     }
 
     /// Play video `id`, from where it was left (`resume`) or from the
-    /// start; `title` picks a disc title (default: the longest).
+    /// start; `title` picks a disc title (default: the longest, or on a
+    /// disc of a series the first episode not yet watched). After an
+    /// episode the next one on the disc follows.
     pub async fn video_play(
         self: &Arc<Self>,
         id: i64,
@@ -56,6 +58,8 @@ impl Player {
         let _op = self.op.lock().await;
         let video =
             videos.lib.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
+        let titles = if video.series { videos.titles(&video).await.ok() } else { None };
+        let (start, title, next) = choose_start(&video, titles.as_ref(), resume, title);
         // Another video: end it without giving the display back.
         self.video_end(&videos).await;
         if self.state.lock().unwrap().status == Status::Playing {
@@ -66,12 +70,6 @@ impl Player {
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
-        let (start, title) = match (resume, video.resume_ms) {
-            (true, Some(ms)) if title.is_none() || title == video.resume_title => {
-                (ms.max(0) as u64, video.resume_title)
-            }
-            _ => (0, title),
-        };
         self.display.release();
         if let Some(l) = &self.lights {
             l.suspend(true);
@@ -94,7 +92,9 @@ impl Player {
                 return Err(PlayerError::Video(format!("{}: {e}", video.title)));
             }
         };
-        let active = Active { video, mpv, target, stopping: Arc::default() };
+        let episodes =
+            titles.map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?))).collect()).unwrap_or_default();
+        let active = Active { video, mpv, target, next, episodes: Arc::new(episodes), stopping: Arc::default() };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         tokio::spawn(self.clone().video_watch(videos, active, start, switched));
@@ -120,6 +120,24 @@ impl Player {
             let fin = a.mpv.wait().await;
             fwd.abort();
             let stopping = a.stopping.load(Ordering::SeqCst);
+            // An episode ended: the next one on the disc.
+            if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
+                self.video_record(&videos, &a, &fin);
+                let target = a.target.with_title(a.next[0]);
+                if let Ok(m) = Mpv::start(&videos.spec(target.clone(), 0, self.mpv_volume())).await {
+                    let next = Active { mpv: m, target, next: a.next[1..].to_vec(), ..a.clone() };
+                    let mut cur = videos.active.lock().unwrap();
+                    if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
+                        *cur = Some(next.clone());
+                        drop(cur);
+                        a = next;
+                        tried_other = true;
+                        self.emit(json!({"type": "videos", "changed": a.video.id}));
+                        self.emit_status();
+                        continue;
+                    }
+                }
+            }
             // An image of the other kind of disc than we guessed: try that.
             if !fin.started && !stopping && !tried_other && fin.end.as_deref() != Some("quit") {
                 if let Some(other) = a.target.other_disc() {
@@ -142,24 +160,49 @@ impl Player {
         }
     }
 
-    fn video_finished(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
-        if fin.started {
-            let pos = fin.position_ms.unwrap_or(0);
-            let watched = fin.end.as_deref() == Some("eof")
-                || fin.duration_ms.is_some_and(|d| d > 0 && pos as f64 >= d as f64 * WATCHED_FRACTION);
-            let r = if watched {
-                videos.lib.set_resume(&a.video, None)
+    /// Keep where one mpv run stopped: per title, and for the disc.
+    fn video_record(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
+        let lib = &videos.lib;
+        let v = &a.video;
+        if v.kind == crate::video::Kind::Bluray && !fin.disc_titles.is_empty() {
+            lib.store_titles(v, &crate::video::to_titles(&fin.disc_titles));
+        }
+        if !fin.started {
+            return;
+        }
+        let pos = fin.position_ms.unwrap_or(0);
+        let watched = fin.end.as_deref() == Some("eof")
+            || fin.duration_ms.is_some_and(|d| d > 0 && pos as f64 >= d as f64 * WATCHED_FRACTION);
+        // mpv does not always report the title of a DVD; we chose it.
+        let title = a.target.title().or(fin.disc_title).filter(|_| v.kind != crate::video::Kind::File);
+        let r = (|| -> anyhow::Result<()> {
+            if let Some(t) = title {
+                if watched {
+                    lib.set_title_resume(v, t, None)?;
+                } else if pos >= MIN_RESUME_MS {
+                    lib.set_title_resume(v, t, Some(pos as i64))?;
+                }
+            }
+            if watched && v.series {
+                // The disc is watched when all its episodes are.
+                let all = lib.titles(v)?.episodes().iter().all(|e| e.watched);
+                if all { lib.set_resume(v, None) } else { lib.clear_resume(v) }
+            } else if watched {
+                lib.set_resume(v, None)
             } else if pos >= MIN_RESUME_MS {
-                videos.lib.set_resume(
-                    &a.video,
-                    Some((pos as i64, fin.disc_title.filter(|_| a.video.kind != crate::video::Kind::File))),
-                )
+                lib.set_resume(v, Some((pos as i64, title)))
             } else {
                 Ok(())
-            };
-            if let Err(e) = r {
-                tracing::warn!("cannot save the video position: {e}");
             }
+        })();
+        if let Err(e) = r {
+            tracing::warn!("cannot save the video position: {e}");
+        }
+    }
+
+    fn video_finished(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
+        self.video_record(videos, a, fin);
+        if fin.started {
         } else if !a.stopping.load(Ordering::SeqCst) {
             let msg = fin.error.clone().unwrap_or_else(|| "mpv could not play it".into());
             tracing::warn!("{}: {msg}", a.video.path);
@@ -299,6 +342,11 @@ impl Player {
         Some(json!({
             "id": v.id,
             "title": v.title,
+            "season": v.season,
+            "disc": v.disc,
+            "playing_title": a.target.title().or(st.disc_title),
+            "episode": a.target.title().or(st.disc_title).and_then(|t| a.episodes.iter().find(|e| e.0 == t).map(|e| e.1)),
+            "episodes_left": a.next.len(),
             "year": v.year,
             "kind": v.kind,
             "has_poster": v.has_poster,
@@ -314,11 +362,117 @@ impl Player {
     }
 }
 
+/// Where to start: (position, title, episodes to follow).
+fn choose_start(
+    v: &crate::video::Video,
+    titles: Option<&crate::video::library::Titles>,
+    resume: bool,
+    title: Option<i64>,
+) -> (u64, Option<i64>, Vec<i64>) {
+    let episodes: Vec<&crate::video::library::TitleInfo> = titles.map(|t| t.episodes()).unwrap_or_default();
+    let title_resume = |t: i64| {
+        titles.and_then(|ts| ts.titles.iter().find(|x| x.id == t)).and_then(|x| x.resume_ms).unwrap_or(0).max(0) as u64
+    };
+    let (start, title) = match (title, resume, v.resume_ms) {
+        // The title (or the disc) where playback stopped.
+        (t, true, Some(ms)) if t.is_none() || t == v.resume_title => (ms.max(0) as u64, v.resume_title),
+        (Some(t), true, _) => (title_resume(t), Some(t)),
+        (Some(t), false, _) => (0, Some(t)),
+        // A series disc: the first episode not yet watched.
+        (None, _, _) if !episodes.is_empty() => {
+            let e = if resume { episodes.iter().find(|e| !e.watched).unwrap_or(&episodes[0]) } else { &episodes[0] };
+            (if resume { title_resume(e.id) } else { 0 }, Some(e.id))
+        }
+        (None, _, _) => (0, None),
+    };
+    let next = match episodes.iter().position(|e| Some(e.id) == title) {
+        Some(i) => episodes[i + 1..].iter().map(|e| e.id).collect(),
+        None => Vec::new(),
+    };
+    (start, title, next)
+}
+
 impl Player {
     /// Music again after a video: the lights may follow it.
     fn lights_resume(&self) {
         if let Some(l) = &self.lights {
             l.suspend(false);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_start;
+    use crate::video::library::{TitleInfo, Titles};
+    use crate::video::series::Role;
+    use crate::video::{Kind, Video};
+
+    fn disc(resume: Option<(i64, i64)>) -> Video {
+        Video {
+            id: 1,
+            path: "s2d3.iso".into(),
+            kind: Kind::Dvd,
+            title: "Show".into(),
+            original_title: None,
+            year: None,
+            plot: None,
+            imdb: None,
+            size: 0,
+            added: 0,
+            resume_ms: resume.map(|r| r.0),
+            resume_title: resume.map(|r| r.1),
+            watched: false,
+            has_poster: false,
+            has_details: false,
+            series: true,
+            season: Some(2),
+            disc: Some(3),
+        }
+    }
+
+    fn titles(watched: &[bool]) -> Titles {
+        let mut titles = vec![TitleInfo {
+            id: 0,
+            length_ms: Some(1),
+            chapters: 1,
+            role: Role::PlayAll,
+            episode: None,
+            resume_ms: None,
+            watched: false,
+        }];
+        for (i, w) in watched.iter().enumerate() {
+            titles.push(TitleInfo {
+                id: i as i64 + 1,
+                length_ms: Some(1),
+                chapters: 1,
+                role: Role::Episode,
+                episode: Some(i as i32 + 9),
+                resume_ms: (i == 2).then_some(5_000),
+                watched: *w,
+            });
+        }
+        Titles { known: true, titles, first_episode: Some(9), first_episode_from: None }
+    }
+
+    #[test]
+    fn where_to_start() {
+        let t = titles(&[true, false, false]);
+        // Continue: the first episode not watched, then the rest.
+        assert_eq!(choose_start(&disc(None), Some(&t), true, None), (0, Some(2), vec![3]));
+        // From the start: the first episode.
+        assert_eq!(choose_start(&disc(None), Some(&t), false, None), (0, Some(1), vec![2, 3]));
+        // Where the disc stopped.
+        assert_eq!(choose_start(&disc(Some((70_000, 3))), Some(&t), true, None), (70_000, Some(3), vec![]));
+        // A chosen episode, with its own resume position.
+        assert_eq!(choose_start(&disc(None), Some(&t), true, Some(3)), (5_000, Some(3), vec![]));
+        assert_eq!(choose_start(&disc(None), Some(&t), false, Some(1)), (0, Some(1), vec![2, 3]));
+        // The play-all title: nothing follows.
+        assert_eq!(choose_start(&disc(None), Some(&t), false, Some(0)), (0, Some(0), vec![]));
+        // All watched: from the first again.
+        let all = titles(&[true, true, true]);
+        assert_eq!(choose_start(&disc(None), Some(&all), true, None).1, Some(1));
+        // A film: mpv's choice.
+        assert_eq!(choose_start(&disc(None), None, true, None), (0, None, vec![]));
     }
 }

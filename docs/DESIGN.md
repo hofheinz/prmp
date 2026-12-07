@@ -403,7 +403,8 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/favorites`, `PUT/DELETE /api/v1/favorites/{track,album,artist}/{id}` | Favourites (PUT with a library ID, DELETE with a key or ID); events `playlists`, `favorites` |
 | `GET /api/v1/videos?sort=`, `GET /api/v1/videos/{id}`, `POST /api/v1/videos/rescan` | Video library (§8.3), with resume position and stored details |
 | `POST /api/v1/videos/{id}/play` | Play a video (`resume`, `title`, `force`); transport commands then go to mpv |
-| `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state` | Details and poster looked up by the app; forget resume/watched |
+| `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state[?title=]` | Details and poster looked up by the app; forget resume/watched (of the disc or one title) |
+| `GET /api/v1/videos/{id}/titles`, `PUT …/episodes` | Titles of a disc with roles, episode numbers and state; set the first episode number (§8.3) |
 | `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video |
 | `POST /api/v1/pair`, `GET/DELETE /api/v1/devices[...]` | Pairing, device admin |
 
@@ -838,8 +839,40 @@ program, so prmp's licence is unaffected).
   video folder and system files, write only its socket and caches in
   prmpd's state and cache directories, and has no network access.
   Encrypted Blu-rays need libaacs and keys in `/etc/xdg/aacs/`.
+- *Series on disc*: a `.nfo` with `<show>` (or `<tvshow>`) and `<season>`,
+  `<disc>` marks a disc of a TV series; without them a name like
+  `Show-S2D3.iso` gives season and disc. The discs of a series share
+  details and poster (by IMDb ID) but each keeps its own state.
+  - *Titles*: mpv 0.37 does not list DVD titles (and plays on past the
+    end of a chosen one), so prmpd reads them itself: `VIDEO_TS.IFO` is
+    found by its signature near the start of the image, its title table
+    gives each title's title set (whose IFO starts at a sector counted
+    from `VIDEO_TS.IFO`) and the set's PTT and PGC tables give the
+    length. That takes a few sectors and is cached per image. Blu-ray
+    titles come from mpv (`disc-title-list`), opened once without
+    picture or sound when the app first asks, or seen while playing;
+    this path is untested for lack of a Blu-ray image.
+  - *Episodes*: titles that a run of consecutive other titles adds up to,
+    and that are clearly longer than each, are "play all"; the rest
+    around the typical length of the long titles (0.5–2.2 × the median,
+    so double episodes count) are episodes, in disc order, except exact
+    duplicates; everything else is an extra. Episode numbers continue
+    over the earlier discs of the season in the library ("counted"); if
+    one is missing, each earlier disc is assumed to hold as many as this
+    one ("guessed"); the app can set the first number (`PUT
+    /videos/{id}/episodes`).
+  - *Playing*: a DVD title is played with `--end` at its length, so it
+    stops there. After an episode ends, the next episode of the disc
+    starts (the display stays with mpv). Resume and watched are kept per
+    title as well as per disc; "continue" picks the title where the disc
+    stopped, else the first episode not watched. The status names the
+    title, the episode and how many follow.
+  - *Episode guides*: the app asks TVmaze (`/lookup/shows?imdb=`,
+    `/shows/{id}/episodes`: free, no key, CC BY-SA) for names, air dates
+    and summaries of the seasons in the library and stores them with the
+    series' details, next to what Wikidata knows of the series.
 - Not included: video files in the music queue (videos are played one at
-  a time, from the Videos tab), TV series with seasons and episodes, and
+  a time, from the Videos tab), and
   menus of Blu-ray/DVD discs (BD-J needs Java; DVD menus would need a
   remote-controlled cursor). Upmix and R128 apply only to music.
 

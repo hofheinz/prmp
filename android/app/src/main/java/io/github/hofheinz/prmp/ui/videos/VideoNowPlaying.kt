@@ -74,6 +74,16 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
         Poster(v.id, v.hasPoster, 512, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 330.dp), corner = 10.dp)
         Spacer(Modifier.height(16.dp))
         Text(v.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        if (v.episode != null) {
+            Text(
+                listOfNotNull(
+                    if (v.season != null) stringResource(R.string.video_season_episode, v.season, v.episode) else stringResource(R.string.video_episode_n, v.episode),
+                    if (v.episodesLeft > 0) stringResource(R.string.video_next_episodes, v.episodesLeft) else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Movie, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Text(
@@ -148,8 +158,9 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 ) { i -> repo.command { videoSelect(chapter = i) } }
             }
             // Blu-ray/DVD titles: the main film is chosen; extras are other titles.
+            // (A series disc: episodes are chosen on the disc's page.)
             val titles = v.discTitles.filter { (it.lengthMs ?: 0) >= 60_000 }
-            if (titles.size > 1) {
+            if (titles.size > 1 && v.season == null) {
                 Picker(
                     Icons.Filled.Movie,
                     stringResource(R.string.video_title_n, (v.discTitle ?: 0) + 1),
