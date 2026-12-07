@@ -95,7 +95,7 @@ adb shell pidof $pkg >/dev/null || { echo "App is not running"; exit 1; }
 [ "$paired" = yes ] || { echo "The app did not pair"; tail -50 "$w/prmpd.log"; exit 1; }
 grep -q "Now playing" "$out/ui.xml" || { echo "Main screen not shown"; exit 1; }
 # Visit the other screens; none of them may crash.
-for label in Library Playlists Favourites Artists Queue Settings; do
+for label in Music Playlists Favourites Artists Queue Settings; do
 	tap "$label" || echo "(could not tap $label)"
 	sleep 2
 done
@@ -127,7 +127,7 @@ fi
 # its album and pause it in the mini player, so there is a current track
 # (the lyrics button needs one).
 screen_texts() { python3 -c 'import re,sys; print(" | ".join(re.findall(r"(?:text|content-desc)=\"([^\"]+)\"", open(sys.argv[1]).read())))' "$1"; }
-tap Library && sleep 2
+tap Music && sleep 2
 tap "First Album" || { tap Albums && sleep 2 && tap "First Album"; } || screen_texts "$out/ui.xml"
 sleep 2
 tap One && tap Pause && sleep 1
@@ -135,8 +135,8 @@ tap "Now playing" && sleep 2
 tap Lyrics && sleep 3
 grep_screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-nav.xml" >/dev/null && grep -q "$1" "$out/ui-nav.xml"; }
 grep_screen 'content-desc="Back"' || { echo "Lyrics screen did not open; on screen:"; screen_texts "$out/ui-nav.xml"; exit 1; }
-tap Library && sleep 2
-grep_screen 'content-desc="Back"' && { echo "Library tab did not replace the lyrics"; exit 1; }
+tap Music && sleep 2
+grep_screen 'content-desc="Back"' && { echo "Music tab did not replace the lyrics"; exit 1; }
 tap "Now playing" && sleep 2
 grep_screen 'content-desc="Back"' && { echo "Now playing still shows the lyrics"; exit 1; }
 # Surround screen: presets and a speaker test (skipped if not on screen).
