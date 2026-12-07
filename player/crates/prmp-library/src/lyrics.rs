@@ -1,5 +1,5 @@
 //! Lyrics that come with the music: an `.lrc` file next to the track, or a
-//! lyrics tag in the Opus file.
+//! lyrics tag in the audio file.
 
 use crate::{Library, Result};
 use serde::Serialize;
@@ -58,17 +58,26 @@ impl Library {
     /// Lyrics for a track from the library itself, if any. A `.lrc` file
     /// wins over tags; synced tag lyrics win over plain ones.
     pub fn lyrics(&self, id: i64) -> Result<Option<Lyrics>> {
-        let t = self.track(id)?;
-        let path = self.root().join(&t.path);
-        if let Some(text) = sidecar(&path) {
+        let src = self.track_source(id)?;
+        let whole = src.seg_start == 0 && src.seg_end.is_none();
+        // An .lrc next to a disc image or book would not fit one track.
+        if let Some(text) = whole.then(|| sidecar(&src.file)).flatten() {
             let synced = is_lrc(&text);
             return Ok(Some(Lyrics { text, synced, source: "file" }));
         }
-        let Ok(f) = std::fs::File::open(&path) else { return Ok(None) };
-        let Ok(info) = prmp_ogg::probe(std::io::BufReader::new(f)) else { return Ok(None) };
         let mut found: Vec<String> = Vec::new();
-        for key in TAG_KEYS {
-            found.extend(info.tags.get_all(key).filter_map(clean));
+        if whole {
+            // From the file itself: the index keeps only short tag values.
+            let Ok(info) = prmp_media::probe(&src.file) else { return Ok(None) };
+            for key in TAG_KEYS {
+                found.extend(info.tags.get_all(key).filter_map(clean));
+            }
+        } else {
+            for (k, v) in self.track_tags(id)? {
+                if TAG_KEYS.contains(&k.as_str()) {
+                    found.extend(clean(&v));
+                }
+            }
         }
         let best = found.iter().find(|t| is_lrc(t)).or(found.first()).cloned();
         Ok(best.map(|text| Lyrics { synced: is_lrc(&text), text, source: "tag" }))

@@ -31,6 +31,8 @@ data class Track(
     @SerialName("release_mbid") val releaseMbid: String? = null,
     @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
     @SerialName("artist_mbid") val artistMbid: String? = null,
+    /** Codec: opus, vorbis, flac, mp3, aac or aax. */
+    val format: String? = null,
 ) {
     /** Key of a track favourite (same rule as the player). */
     val favoriteKey: String get() = recordingMbid ?: "path:$path"
@@ -108,6 +110,17 @@ data class PowerInfo(
     @SerialName("active_source") val activeSource: Boolean = false,
 )
 
+/** How the player controls the volume: `cec`, `software` (with a level) or `none`. */
+@Serializable
+data class VolumeInfo(
+    val kind: String = "cec",
+    val level: Int? = null,
+    val muted: Boolean = false,
+) {
+    val adjustable: Boolean get() = kind == "cec" || kind == "software"
+    val software: Boolean get() = kind == "software"
+}
+
 @Serializable
 data class ServerInfo(
     val name: String = "prmp",
@@ -137,9 +150,13 @@ data class PlayerStatus(
     @SerialName("queue_version") val queueVersion: Long = 0,
     @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),
+    /** Absent on older players: CEC volume if [PowerInfo.cec]. */
+    val volume: VolumeInfo? = null,
     val server: ServerInfo? = null,
     val library: LibraryScan? = null,
-)
+) {
+    val volumeControl: VolumeInfo get() = volume ?: VolumeInfo(if (power.cec) "cec" else "none")
+}
 
 /** One adjustable upmix setting (`GET /player/upmix`). */
 @Serializable

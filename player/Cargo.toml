@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/prmp-ogg",
+    "crates/prmp-media",
     "crates/prmp-library",
     "crates/prmp-audio",
     "crates/prmp-cec",
@@ -19,6 +20,7 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 prmp-ogg = { path = "crates/prmp-ogg" }
+prmp-media = { path = "crates/prmp-media" }
 prmp-library = { path = "crates/prmp-library" }
 prmp-audio = { path = "crates/prmp-audio" }
 prmp-cec = { path = "crates/prmp-cec" }

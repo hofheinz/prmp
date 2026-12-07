@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-prmp-ogg.workspace = true
+prmp-media.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 thiserror.workspace = true

@@ -1,6 +1,6 @@
 //! Engine tests with real Opus files (requires `opusenc`) and a memory sink.
 
-use prmp_audio::{Engine, Event, MemoryFactory, Provider, TrackSpec, decode::TrackDecoder};
+use prmp_audio::{Engine, Event, MemoryFactory, Provider, TrackSpec};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -50,7 +50,7 @@ impl Provider for Queue {
 }
 
 fn spec(item: u64, path: &Path) -> TrackSpec {
-    TrackSpec { item, path: path.to_path_buf(), gain_db: 0.0 }
+    TrackSpec::file(item, path, 0.0)
 }
 
 fn wait_finished(rx: &mpsc::Receiver<Event>) -> Vec<Event> {
@@ -72,13 +72,13 @@ fn decoder_is_sample_exact() {
     }
     let tmp = tempfile::tempdir().unwrap();
     let f = encode(tmp.path(), "a", 48_000 + 123, 8000);
-    let mut d = TrackDecoder::open(&f, 0).unwrap();
+    let mut d = prmp_media::open(&f, &Default::default(), 0, None, 0).unwrap();
     assert_eq!(d.duration_ms(), Some(1002));
     let mut buf = Vec::new();
     while d.next_chunk(&mut buf).unwrap() {}
     assert_eq!(buf.len(), (48_000 + 123) * 2);
     // Seek to 250 ms: exactly the remaining samples come out.
-    let mut d = TrackDecoder::open(&f, 250).unwrap();
+    let mut d = prmp_media::open(&f, &Default::default(), 0, None, 250).unwrap();
     let mut rest = Vec::new();
     while d.next_chunk(&mut rest).unwrap() {}
     assert_eq!(rest.len(), (48_000 + 123 - 12_000) * 2);
@@ -175,4 +175,64 @@ fn speaker_test_bursts_one_channel_at_a_time() {
     assert_eq!(rms(burst, per, 3), 0.0, "then a gap");
     assert!(rms(per, per + burst, 2) > 0.01, "LFE burst");
     assert_eq!(rms(per, per + burst, 3), 0.0);
+}
+
+fn run_queue(specs: Vec<TrackSpec>) -> (Vec<f32>, Vec<Event>) {
+    let first = specs[0].clone();
+    let queue = Arc::new(Queue(Mutex::new(specs)));
+    let factory = MemoryFactory::default();
+    let data = factory.sink.data.clone();
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let engine = Engine::new(
+        Arc::new(factory),
+        queue,
+        Arc::new(move |e| {
+            let _ = tx.lock().unwrap().send(e);
+        }),
+    );
+    engine.play(first, 0);
+    let evs = wait_finished(&rx);
+    let d = data.lock().unwrap().clone();
+    (d, evs)
+}
+
+/// A CUE-style disc: one 44.1 kHz FLAC file in three tracks plays exactly
+/// like the whole file (same decoder and resampler throughout), resampled
+/// to 48 kHz.
+#[test]
+fn segments_of_one_file_join_seamlessly() {
+    let ok = Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success());
+    if !ok {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("disc.flac");
+    let st = Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100:duration=3",
+        ])
+        .args(["-ac", "2", "-c:a", "flac"])
+        .arg(&f)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let seg = |item, a: u64, b: Option<u64>| TrackSpec { seg_start: a, seg_end: b, ..TrackSpec::file(item, &f, 0.0) };
+    let (whole, _) = run_queue(vec![TrackSpec::file(1, &f, 0.0)]);
+    assert_eq!(whole.len(), 3 * 48_000 * 2, "3 s at 44.1 kHz become 3 s at 48 kHz");
+    let (parts, evs) = run_queue(vec![seg(1, 0, Some(44_100)), seg(2, 44_100, Some(100_000)), seg(3, 100_000, None)]);
+    let started: Vec<(u64, Option<u64>)> = evs
+        .iter()
+        .filter_map(|e| {
+            if let Event::TrackStarted { item, duration_ms, .. } = e { Some((*item, *duration_ms)) } else { None }
+        })
+        .collect();
+    assert_eq!(started, vec![(1, Some(1000)), (2, Some(1267)), (3, Some(732))]);
+    assert_eq!(parts, whole, "identical to playing the file in one go");
 }

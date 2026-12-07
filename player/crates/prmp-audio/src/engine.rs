@@ -3,13 +3,14 @@
 //! the next one and continues without a gap. Pause, seek and stop end the
 //! session; resuming starts a new one at the remembered position.
 
-use crate::decode::TrackDecoder;
 use crate::dsp::{Chain, Layout, SharedUpmix};
+use crate::resample::Resampler;
 use crate::sink::SinkFactory;
 use crate::upmix::UpmixParams;
+use prmp_media::OpenOptions;
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -29,6 +30,22 @@ pub struct TrackSpec {
     pub path: PathBuf,
     /// Total gain to apply (normalisation, preamp), in dB.
     pub gain_db: f32,
+    /// The part of the file that is the track, in samples at the file's
+    /// rate (CUE sheet tracks, chapters); `0, None` for the whole file.
+    pub seg_start: u64,
+    pub seg_end: Option<u64>,
+}
+
+impl TrackSpec {
+    /// A whole file.
+    pub fn file(item: u64, path: impl Into<PathBuf>, gain_db: f32) -> Self {
+        TrackSpec { item, path: path.into(), gain_db, seg_start: 0, seg_end: None }
+    }
+
+    /// True if `next` directly follows this track in the same file.
+    fn followed_by(&self, next: &TrackSpec) -> bool {
+        self.path == next.path && self.seg_end == Some(next.seg_start)
+    }
 }
 
 /// Supplies the next track for gapless playback. Called from the decoder
@@ -89,6 +106,9 @@ pub struct Engine {
     events: EventFn,
     layout: Mutex<Layout>,
     upmix: SharedUpmix,
+    open: Mutex<Arc<OpenOptions>>,
+    /// Software volume (linear gain as `f32` bits), applied at the output.
+    volume: Arc<AtomicU32>,
     session: Mutex<Option<Session>>,
 }
 
@@ -100,6 +120,8 @@ impl Engine {
             events,
             layout: Mutex::new(Layout::Stereo),
             upmix: Arc::new(Mutex::new(UpmixParams::default())),
+            open: Mutex::new(Arc::new(OpenOptions::default())),
+            volume: Arc::new(AtomicU32::new(1f32.to_bits())),
             session: Mutex::new(None),
         }
     }
@@ -107,6 +129,17 @@ impl Engine {
     /// Upmix settings; also applied to a running session, without a gap.
     pub fn set_upmix(&self, p: UpmixParams) {
         *self.upmix.lock().unwrap() = p;
+    }
+
+    /// Software volume as a linear gain (1 = unchanged); takes effect
+    /// within one output chunk, with a short ramp.
+    pub fn set_volume(&self, gain: f32) {
+        self.volume.store(gain.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// How files are opened (Audible activation bytes), from the next session.
+    pub fn set_open_options(&self, o: OpenOptions) {
+        *self.open.lock().unwrap() = Arc::new(o);
     }
 
     /// Output layout for sessions started from now on.
@@ -129,9 +162,10 @@ impl Engine {
             let stop = stop.clone();
             let provider = self.provider.clone();
             let chain = Chain::with_upmix(layout, self.upmix.clone());
+            let open = self.open.lock().unwrap().clone();
             std::thread::Builder::new()
                 .name("prmp-decode".into())
-                .spawn(move || decode_thread(spec, start_ms, chain, provider, tx, stop))
+                .spawn(move || decode_thread(spec, start_ms, chain, provider, open, tx, stop))
                 .expect("spawn decoder thread")
         };
         let out = {
@@ -140,9 +174,10 @@ impl Engine {
             let events = self.events.clone();
             let factory = self.factory.clone();
             let finished = finished.clone();
+            let volume = self.volume.clone();
             std::thread::Builder::new()
                 .name("prmp-output".into())
-                .spawn(move || output_thread(rx, layout.channels(), factory, events, pos, stop, finished))
+                .spawn(move || output_thread(rx, layout.channels(), factory, events, pos, stop, finished, volume))
                 .expect("spawn output thread")
         };
         *guard = Some(Session { stop, pos, threads: vec![dec, out], finished });
@@ -181,9 +216,10 @@ impl Engine {
             let pos = pos.clone();
             let factory = self.factory.clone();
             let finished = finished.clone();
+            let volume = self.volume.clone();
             std::thread::Builder::new()
                 .name("prmp-output".into())
-                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished))
+                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished, volume))
                 .expect("spawn output thread")
         };
         *guard = Some(Session { stop, pos, threads: vec![source, out], finished });
@@ -219,23 +255,96 @@ impl Drop for Engine {
     }
 }
 
+/// Converts decoded audio to 48 kHz and runs the output chain; keeps the
+/// resampler across tracks of the same rate so they join without a click.
+struct Feed {
+    chain: Chain,
+    rs: Option<Resampler>,
+    rate: u32,
+    tmp: Vec<f32>,
+}
+
+impl Feed {
+    /// Switch to `rate`, flushing the previous resampler if it changes.
+    fn set_rate(&mut self, rate: u32, tx: &SyncSender<Msg>) -> bool {
+        if rate == self.rate {
+            return true;
+        }
+        let mut tail = Vec::new();
+        if let Some(rs) = &mut self.rs {
+            rs.flush(&mut tail);
+        }
+        self.rate = rate;
+        self.rs = Resampler::new(rate);
+        tail.is_empty() || self.send(&tail, tx)
+    }
+
+    /// Resample (if needed) and process `stereo`, then send it.
+    fn push(&mut self, stereo: &[f32], tx: &SyncSender<Msg>) -> bool {
+        match &mut self.rs {
+            Some(rs) => {
+                let mut tmp = std::mem::take(&mut self.tmp);
+                tmp.clear();
+                rs.process(stereo, &mut tmp);
+                let ok = self.send(&tmp, tx);
+                self.tmp = tmp;
+                ok
+            }
+            None => self.send(stereo, tx),
+        }
+    }
+
+    fn send(&mut self, stereo48: &[f32], tx: &SyncSender<Msg>) -> bool {
+        if stereo48.is_empty() {
+            return true;
+        }
+        let mut out = Vec::with_capacity(stereo48.len() / 2 * self.chain.layout.channels());
+        self.chain.process(stereo48, &mut out);
+        tx.send(Msg::Audio(out)).is_ok()
+    }
+
+    /// End of the stream: drain the resampler and the chain.
+    fn finish(&mut self, tx: &SyncSender<Msg>) -> bool {
+        let mut tail = Vec::new();
+        if let Some(rs) = &mut self.rs {
+            rs.flush(&mut tail);
+        }
+        if !self.send(&tail, tx) {
+            return false;
+        }
+        let mut tail = Vec::new();
+        self.chain.flush(&mut tail);
+        tail.is_empty() || tx.send(Msg::Audio(tail)).is_ok()
+    }
+}
+
 fn decode_thread(
     first: TrackSpec,
     start_ms: u64,
-    mut chain: Chain,
+    chain: Chain,
     provider: Arc<dyn Provider>,
+    open: Arc<OpenOptions>,
     tx: SyncSender<Msg>,
     stop: Arc<AtomicBool>,
 ) {
-    let layout = chain.layout;
+    let mut feed = Feed { chain, rs: None, rate: 48_000, tmp: Vec::new() };
     let mut spec = first;
     let mut start = start_ms;
     let mut errors = 0usize;
-    let mut stereo = Vec::with_capacity(CHUNK_FRAMES * 2 + 5760 * 2);
+    let mut stereo = Vec::with_capacity(CHUNK_FRAMES * 2 + 8192 * 2);
+    // A decoder that may continue into the next track of the same file.
+    let mut carry: Option<Box<dyn prmp_media::Decoder>> = None;
     loop {
-        match TrackDecoder::open(&spec.path, start) {
+        let opened = match carry.take() {
+            Some(d) => Ok(d),
+            None => prmp_media::open(&spec.path, &open, spec.seg_start, spec.seg_end, start),
+        };
+        match opened {
             Ok(mut dec) => {
-                chain.set_gain_db(spec.gain_db);
+                feed.chain.set_gain_db(spec.gain_db);
+                if !feed.set_rate(dec.sample_rate(), &tx) {
+                    return;
+                }
                 if tx.send(Msg::Track { item: spec.item, start_ms: start, duration_ms: dec.duration_ms() }).is_err() {
                     return;
                 }
@@ -256,18 +365,17 @@ fn decode_thread(
                             }
                         }
                     }
-                    if !stereo.is_empty() {
-                        let mut out = Vec::with_capacity(stereo.len() / 2 * layout.channels());
-                        chain.process(&stereo, &mut out);
-                        if tx.send(Msg::Audio(out)).is_err() {
-                            return;
-                        }
+                    if !feed.push(&stereo, &tx) {
+                        return;
                     }
                     if !more {
                         break;
                     }
                 }
                 errors = if ok { 0 } else { errors + 1 };
+                if ok {
+                    carry = Some(dec);
+                }
             }
             Err(e) => {
                 errors += 1;
@@ -279,14 +387,18 @@ fn decode_thread(
         let next = if errors >= MAX_CONSECUTIVE_ERRORS { None } else { provider.next_after(spec.item) };
         start = 0;
         match next {
-            Some(next) => spec = next,
-            None => {
-                let mut tail = Vec::new();
-                chain.flush(&mut tail);
-                if !tail.is_empty() && tx.send(Msg::Audio(tail)).is_err() {
-                    return;
+            Some(next) => {
+                // The next track continues the same file: keep decoding.
+                let cont = spec.followed_by(&next);
+                if !(cont && carry.as_mut().is_some_and(|d| d.continue_to(next.seg_end))) {
+                    carry = None;
                 }
-                let _ = tx.send(Msg::End);
+                spec = next;
+            }
+            None => {
+                if feed.finish(&tx) {
+                    let _ = tx.send(Msg::End);
+                }
                 return;
             }
         }
@@ -361,6 +473,23 @@ struct Marker {
     duration_ms: Option<u64>,
 }
 
+/// Scale `buf` by the volume, ramping from `*cur` to `target` over the chunk.
+fn apply_volume(buf: &mut [f32], channels: usize, cur: &mut f32, target: f32) {
+    if *cur == 1.0 && target == 1.0 {
+        return;
+    }
+    let frames = (buf.len() / channels.max(1)).max(1);
+    let step = (target - *cur) / frames as f32;
+    for f in buf.chunks_mut(channels.max(1)) {
+        *cur += step;
+        for s in f {
+            *s *= *cur;
+        }
+    }
+    *cur = target;
+}
+
+#[allow(clippy::too_many_arguments)]
 fn output_thread(
     rx: Receiver<Msg>,
     channels: usize,
@@ -369,7 +498,9 @@ fn output_thread(
     pos: Arc<Mutex<Pos>>,
     stop: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
+    volume: Arc<AtomicU32>,
 ) {
+    let mut gain = f32::from_bits(volume.load(Ordering::Relaxed));
     let mut sink = None;
     let mut written: u64 = 0;
     let mut markers: VecDeque<Marker> = VecDeque::new();
@@ -411,7 +542,8 @@ fn output_thread(
             Msg::Track { item, start_ms, duration_ms } => {
                 markers.push_back(Marker { frame_at: written, item, start_ms, duration_ms });
             }
-            Msg::Audio(buf) => {
+            Msg::Audio(mut buf) => {
+                apply_volume(&mut buf, channels, &mut gain, f32::from_bits(volume.load(Ordering::Relaxed)));
                 if sink.is_none() {
                     match factory.open(channels) {
                         Ok(s) => sink = Some(s),

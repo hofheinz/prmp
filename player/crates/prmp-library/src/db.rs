@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -41,8 +41,16 @@ CREATE TABLE IF NOT EXISTS tracks(
     track_gain_db REAL,
     album_gain_db REAL,
     has_picture INTEGER NOT NULL DEFAULT 0,
-    album_key TEXT NOT NULL
+    album_key TEXT NOT NULL,
+    -- The audio file (relative); `path` adds `#n` for tracks that are a
+    -- segment of it (CUE sheets, chapters).
+    file TEXT NOT NULL,
+    seg_start INTEGER,
+    seg_end INTEGER,
+    format TEXT,
+    sample_rate INTEGER
 );
+CREATE INDEX IF NOT EXISTS tracks_file ON tracks(file);
 CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_key, disc_no, track_no);
 CREATE INDEX IF NOT EXISTS tracks_recording ON tracks(recording_mbid);
 CREATE INDEX IF NOT EXISTS tracks_release_track ON tracks(release_track_mbid);
@@ -131,6 +139,16 @@ pub struct Track {
     /// `MUSICBRAINZ_RELEASEGROUPID`.
     pub release_group_mbid: Option<String>,
     pub artist_mbid: Option<String>,
+    /// "opus", "flac", "vorbis", "mp3", "aac" or "aax".
+    pub format: Option<String>,
+}
+
+/// Where a track's audio is: a file, or a segment of it in samples.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackSource {
+    pub file: PathBuf,
+    pub seg_start: u64,
+    pub seg_end: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -207,7 +225,7 @@ pub(crate) fn open_conn(db_path: &Path) -> Result<Connection> {
 /// Track columns; queries must alias the tracks table as `t`.
 const TRACK_COLS: &str = "t.id, t.path, coalesce(t.title, ''), coalesce(t.artist, ''), coalesce(t.album, ''), \
      t.album_key, coalesce(t.albumartist, t.artist, ''), t.track_no, t.disc_no, t.duration_ms, t.date, t.genre, \
-     t.recording_mbid, t.release_track_mbid, t.release_mbid, t.release_group_mbid, t.artist_mbid";
+     t.recording_mbid, t.release_track_mbid, t.release_mbid, t.release_group_mbid, t.artist_mbid, t.format";
 
 fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -228,6 +246,7 @@ fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
         release_mbid: r.get(14)?,
         release_group_mbid: r.get(15)?,
         artist_mbid: r.get(16)?,
+        format: r.get(17)?,
     })
 }
 
@@ -317,14 +336,16 @@ impl Library {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Absolute path of a track's file.
-    pub fn track_file(&self, track_id: i64) -> Result<PathBuf> {
-        let rel: String = self
+    /// The file (absolute) and segment of a track.
+    pub fn track_source(&self, track_id: i64) -> Result<TrackSource> {
+        let (rel, a, b): (String, Option<i64>, Option<i64>) = self
             .conn()
-            .query_row("SELECT path FROM tracks WHERE id = ?1", [track_id], |r| r.get(0))
+            .query_row("SELECT file, seg_start, seg_end FROM tracks WHERE id = ?1", [track_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .optional()?
             .ok_or(Error::NotFound)?;
-        Ok(self.root.join(rel))
+        Ok(TrackSource { file: self.root.join(rel), seg_start: a.unwrap_or(0) as u64, seg_end: b.map(|b| b as u64) })
     }
 
     pub fn track(&self, id: i64) -> Result<Track> {
@@ -535,7 +556,7 @@ impl Library {
     pub(crate) fn cover_source(&self, album_id: &str) -> Result<(String, Option<String>, String, bool)> {
         self.conn()
             .query_row(
-                "SELECT a.dir, d.cover, t.path, t.has_picture FROM albums a
+                "SELECT a.dir, d.cover, t.file, t.has_picture FROM albums a
                  JOIN tracks t ON t.id = a.first_track LEFT JOIN dirs d ON d.dir = a.dir WHERE a.id = ?1",
                 [album_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)),

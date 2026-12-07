@@ -1,7 +1,8 @@
 //! Music library index for prmp.
 //!
-//! Scans a directory tree of Ogg Opus files into an SQLite database (only the
-//! headers and comment packets are read), and answers browse/search queries.
+//! Scans a directory tree of audio files (see `prmp-media`; CUE sheets and
+//! chapters become separate tracks) into an SQLite database (only headers
+//! and tags are read), and answers browse/search queries.
 //! The index is a cache: it can always be rebuilt from the files.
 
 mod catalog;
@@ -12,7 +13,7 @@ mod scan;
 
 pub use catalog::{Catalog, CatalogAlbum, CatalogTrack};
 pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES};
-pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains};
+pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains, TrackSource};
 pub use lyrics::{Lyrics, is_lrc};
 pub use scan::{ScanProgress, ScanStats};
 

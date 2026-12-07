@@ -67,6 +67,27 @@ pub struct PState {
     /// Reaction to the TV going to standby during playback.
     #[serde(default)]
     pub tv_standby: Option<OnTvStandby>,
+    /// Software volume 0–100 (default 50) and mute.
+    #[serde(default)]
+    pub volume: Option<u8>,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+/// How the volume is controlled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeKind {
+    /// The TV or soundbar, by HDMI-CEC.
+    Cec,
+    /// A gain in the player.
+    Software,
+    None,
+}
+
+/// Software volume steps of 2.5 dB: 100 = 0 dB, 50 = −25 dB, 0 = silent.
+pub fn volume_gain(level: u8, muted: bool) -> f32 {
+    if muted || level == 0 { 0.0 } else { 10f32.powf((level.min(100) as f32 - 100.0) * 0.5 / 20.0) }
 }
 
 impl PState {
@@ -168,10 +189,10 @@ struct QueueProvider {
 impl QueueProvider {
     fn spec(&self, st: &PState, item: u64) -> Option<TrackSpec> {
         let track = st.track_of(item)?;
-        let path = self.lib.track_file(track).ok()?;
+        let src = self.lib.track_source(track).ok()?;
         let gains = self.lib.gains(track).unwrap_or_default();
         let gain_db = track_gain_db(&gains, &st.replaygain, st.shuffle, self.target_lufs, self.untagged_gain_db);
-        Some(TrackSpec { item, path, gain_db })
+        Some(TrackSpec { seg_start: src.seg_start, seg_end: src.seg_end, ..TrackSpec::file(item, src.file, gain_db) })
     }
 }
 
@@ -223,6 +244,7 @@ pub struct Player {
     pub db: Arc<StateDb>,
     cfg: Config,
     tv: Mutex<TvWatch>,
+    volume_kind: VolumeKind,
 }
 
 /// What we saw of the TV, to tell an automatic standby from the user's.
@@ -341,6 +363,21 @@ impl Player {
         );
         engine.set_layout(layout);
         engine.set_upmix(upmix);
+        let volume_kind = match cfg.output.volume.as_str() {
+            "cec" => VolumeKind::Cec,
+            "software" => VolumeKind::Software,
+            "none" => VolumeKind::None,
+            _ if power.status().cec => VolumeKind::Cec,
+            _ => VolumeKind::Software,
+        };
+        if volume_kind == VolumeKind::Software {
+            let st = state.lock().unwrap();
+            engine.set_volume(volume_gain(st.volume.unwrap_or(50), st.muted));
+        }
+        match cfg.audible.load() {
+            Ok(activation_bytes) => engine.set_open_options(prmp_audio::OpenOptions { activation_bytes }),
+            Err(e) => tracing::warn!("{e}; Audible files will not play"),
+        }
         let (events, _) = broadcast::channel(256);
         let p = Arc::new(Player {
             lib,
@@ -353,6 +390,7 @@ impl Player {
             db,
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
+            volume_kind,
         });
         (p, erx)
     }
@@ -411,7 +449,55 @@ impl Player {
             "queue_version": st.version,
             "queue_length": st.items.len(),
             "power": self.power.status(),
+            "volume": match self.volume_kind {
+                VolumeKind::Software => json!({"kind": "software", "level": st.volume.unwrap_or(50), "muted": st.muted}),
+                k => json!({"kind": k}),
+            },
         })
+    }
+
+    pub fn volume_kind(&self) -> VolumeKind {
+        self.volume_kind
+    }
+
+    /// Volume command: `up`, `down`, `mute` (toggle), `unmute`, or a level
+    /// 0–100 (software volume only).
+    pub async fn volume(&self, cmd: &str) -> Result<(), PlayerError> {
+        match self.volume_kind {
+            VolumeKind::Cec => {
+                let c = match cmd {
+                    "up" => crate::power::VolumeCmd::Up,
+                    "down" => crate::power::VolumeCmd::Down,
+                    "mute" => crate::power::VolumeCmd::Mute,
+                    _ => return Err(PlayerError::BadRequest("CEC volume: up, down or mute".into())),
+                };
+                let power = self.power.clone();
+                tokio::task::spawn_blocking(move || power.volume_blocking(c))
+                    .await
+                    .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+            }
+            VolumeKind::Software => {
+                {
+                    let mut st = self.state.lock().unwrap();
+                    let level = st.volume.unwrap_or(50);
+                    match cmd {
+                        "up" => (st.volume, st.muted) = (Some(level.saturating_add(5).min(100)), false),
+                        "down" => st.volume = Some(level.saturating_sub(5)),
+                        "mute" => st.muted = !st.muted,
+                        "unmute" => st.muted = false,
+                        n => match n.parse::<u8>() {
+                            Ok(v) if v <= 100 => (st.volume, st.muted) = (Some(v), false),
+                            _ => return Err(PlayerError::BadRequest(format!("bad volume command {n:?}"))),
+                        },
+                    }
+                    self.engine.set_volume(volume_gain(st.volume.unwrap_or(50), st.muted));
+                }
+                self.save();
+                self.emit_status();
+            }
+            VolumeKind::None => return Err(PlayerError::BadRequest("no volume control configured".into())),
+        }
+        Ok(())
     }
 
     pub fn queue(&self) -> Value {
@@ -1033,6 +1119,14 @@ mod tests {
         sorted.sort();
         assert_eq!(sorted, (1..=50).collect::<Vec<_>>());
         assert_eq!(s.order(), s.shuffled);
+    }
+
+    #[test]
+    fn software_volume_curve() {
+        assert_eq!(volume_gain(100, false), 1.0);
+        assert!((volume_gain(50, false) - 0.0562).abs() < 1e-3, "−25 dB");
+        assert_eq!(volume_gain(0, false), 0.0);
+        assert_eq!(volume_gain(80, true), 0.0);
     }
 
     #[test]

@@ -164,3 +164,157 @@ fn scan_and_query() {
     assert_eq!(lib.counts().unwrap(), (2, 1, 1));
     assert_ne!(lib.catalog_version().unwrap(), cat.version);
 }
+
+fn have_ffmpeg() -> bool {
+    Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success())
+}
+
+fn ffmpeg(args: &[&str]) {
+    let o = Command::new("ffmpeg").args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).output().unwrap();
+    assert!(o.status.success(), "ffmpeg {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+}
+
+/// `secs` of a tone at 44.1 kHz into `out` with extra arguments.
+fn tone(out: &Path, secs: u32, extra: &[&str]) {
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    let src = format!("sine=frequency=440:sample_rate=44100:duration={secs}");
+    let mut args = vec!["-f", "lavfi", "-i", &src, "-ac", "2"];
+    args.extend_from_slice(extra);
+    let o = out.to_str().unwrap();
+    args.push(o);
+    ffmpeg(&args);
+}
+
+#[test]
+fn other_formats_cue_sheets_and_chapters() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg not installed; skipping");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("music");
+    // A disc image with a CUE sheet that still names the .wav it was made from.
+    let disc = root.join("Band - Live");
+    tone(&disc.join("Band - Live.flac"), 6, &["-c:a", "flac", "-metadata", "REPLAYGAIN_ALBUM_GAIN=-3.00 dB"]);
+    let cue = "REM DATE 1977\nREM GENRE Rock\nREM MUSICBRAINZ_ALBUMID 0a1b2c3d-0000-4000-8000-000000000001\n\
+               PERFORMER \"Band\"\nTITLE \"Live\"\nFILE \"Band - Live.wav\" WAVE\n\
+               \x20 TRACK 01 AUDIO\n    TITLE \"Intro\"\n    INDEX 01 00:00:00\n\
+               \x20 TRACK 02 AUDIO\n    TITLE \"Song\"\n    PERFORMER \"Band feat. Guest\"\n    INDEX 01 00:02:37\n\
+               \x20 TRACK 03 AUDIO\n    TITLE \"Encore\"\n    INDEX 01 00:04:00\n";
+    std::fs::write(disc.join("Band - Live.cue"), cue).unwrap();
+    // MP3 with Picard-style ID3 tags (TXXX).
+    let mp3dir = root.join("Mp3");
+    tone(
+        &mp3dir.join("01.mp3"),
+        2,
+        &[
+            "-c:a",
+            "libmp3lame",
+            "-id3v2_version",
+            "4",
+            "-metadata",
+            "title=Mp3 Song",
+            "-metadata",
+            "artist=Someone",
+            "-metadata",
+            "album=Mp3 Album",
+            "-metadata",
+            "track=1/1",
+            "-metadata",
+            "MusicBrainz Album Id=0a1b2c3d-0000-4000-8000-000000000002",
+        ],
+    );
+    // An audiobook with chapters (FFmpeg writes them as a chapter track).
+    let book = root.join("Books");
+    std::fs::create_dir_all(&book).unwrap();
+    let meta = book.join("meta.txt");
+    std::fs::write(
+        &meta,
+        ";FFMETADATA1\ntitle=The Book\nartist=The Author\n\
+         [CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=Prologue\n\
+         [CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=5000\ntitle=Chapter One\n",
+    )
+    .unwrap();
+    let src = "sine=frequency=440:sample_rate=44100:duration=5";
+    let m4b = book.join("The Book.m4b");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        src,
+        "-i",
+        meta.to_str().unwrap(),
+        "-map_metadata",
+        "1",
+        "-map_chapters",
+        "1",
+        "-ac",
+        "2",
+        "-c:a",
+        "aac",
+        m4b.to_str().unwrap(),
+    ]);
+    std::fs::remove_file(&meta).unwrap();
+
+    let lib = Library::open(&root, tmp.path().join("lib.db")).unwrap();
+    let st = lib.scan(&|_| {}).unwrap();
+    assert_eq!(st.errors, 0, "{st:?}");
+    assert_eq!(st.added, 3 + 1 + 2, "{st:?}");
+
+    let live = lib
+        .albums(None, None, AlbumSort::Title, 0, 100)
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|a| a.title == "Live")
+        .unwrap();
+    assert_eq!(live.id, "0a1b2c3d-0000-4000-8000-000000000001");
+    assert_eq!((live.albumartist.as_str(), live.track_count, live.date.as_deref()), ("Band", 3, Some("1977")));
+    let tracks = lib.album_tracks(&live.id).unwrap();
+    let titles: Vec<_> = tracks.iter().map(|t| (t.title.as_str(), t.artist.as_str(), t.track_no)).collect();
+    assert_eq!(
+        titles,
+        [("Intro", "Band", Some(1)), ("Song", "Band feat. Guest", Some(2)), ("Encore", "Band", Some(3))]
+    );
+    assert_eq!(tracks[0].format.as_deref(), Some("flac"));
+    assert_eq!(tracks[1].duration_ms, Some(1506), "from 2 s + 37/75 to 4 s");
+    let src = lib.track_source(tracks[1].id).unwrap();
+    assert_eq!((src.seg_start, src.seg_end), (2 * 44_100 + 37 * 588, Some(4 * 44_100)));
+    assert!(src.file.ends_with("Band - Live.flac"));
+    assert_eq!(lib.track_source(tracks[2].id).unwrap().seg_end, None);
+    assert!(lib.gains(tracks[0].id).unwrap().album_gain_db.is_some(), "album gain from the image's tags");
+
+    let mp3 = lib.search("Mp3 Song", 10).unwrap().1;
+    assert_eq!(mp3.len(), 1);
+    assert_eq!(mp3[0].format.as_deref(), Some("mp3"));
+    assert_eq!(mp3[0].release_mbid.as_deref(), Some("0a1b2c3d-0000-4000-8000-000000000002"));
+
+    let book = lib
+        .albums(None, None, AlbumSort::Title, 0, 100)
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|a| a.title == "The Book")
+        .unwrap();
+    assert_eq!((book.albumartist.as_str(), book.genre.as_deref()), ("The Author", Some("Audiobook")));
+    let chapters = lib.album_tracks(&book.id).unwrap();
+    assert_eq!(chapters.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Prologue", "Chapter One"]);
+    assert_eq!(chapters[0].duration_ms, Some(2000));
+
+    // Unchanged: nothing is read again. A changed sheet re-indexes the disc.
+    let st = lib.scan(&|_| {}).unwrap();
+    assert_eq!((st.added, st.updated, st.removed), (0, 0, 0));
+    std::fs::write(
+        disc.join("Band - Live.cue"),
+        cue.replace("    TITLE \"Encore\"\n    INDEX 01 00:04:00\n", "").replace("  TRACK 03 AUDIO\n", ""),
+    )
+    .unwrap();
+    let mtime = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(disc.join("Band - Live.cue")).unwrap().set_modified(mtime).unwrap();
+    let st = lib.scan(&|_| {}).unwrap();
+    assert_eq!((st.updated, st.removed), (2, 1), "{st:?}");
+    // Without the sheet the image is one track.
+    std::fs::remove_file(disc.join("Band - Live.cue")).unwrap();
+    let st = lib.scan(&|_| {}).unwrap();
+    assert_eq!((st.added, st.removed), (1, 2), "{st:?}");
+}

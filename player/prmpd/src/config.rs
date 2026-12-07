@@ -15,6 +15,7 @@ pub struct Config {
     pub display: DisplayConfig,
     pub state: StateConfig,
     pub security: SecurityConfig,
+    pub audible: AudibleConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -47,8 +48,33 @@ pub struct OutputConfig {
     pub device: String,
     /// "stereo" or "5.1".
     pub layout: String,
-    /// Upmix preset for the 5.1 layout: "natural", "wide" or "vocal".
+    /// Upmix preset for the 5.1 layout (see `deploy/prmp.toml.example`).
     pub upmix: String,
+    /// Volume control: "auto" (HDMI-CEC if available, else software),
+    /// "cec", "software" (in the player, for DACs without a remote) or "none".
+    pub volume: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AudibleConfig {
+    /// Activation bytes for playing your own Audible `.aax` files: 8 hex digits.
+    pub activation_bytes: String,
+    /// Or a file holding them (read once at start-up; keep it mode 0600).
+    pub activation_bytes_file: Option<PathBuf>,
+}
+
+impl AudibleConfig {
+    pub fn load(&self) -> anyhow::Result<Option<[u8; 4]>> {
+        let text = match (&self.activation_bytes_file, self.activation_bytes.trim()) {
+            (Some(f), _) => std::fs::read_to_string(f).map_err(|e| anyhow::anyhow!("{}: {e}", f.display()))?,
+            (None, "") => return Ok(None),
+            (None, s) => s.to_string(),
+        };
+        prmp_media::parse_activation_bytes(&text)
+            .map(Some)
+            .ok_or_else(|| anyhow::anyhow!("audible: activation bytes must be 8 hex digits"))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -147,7 +173,12 @@ impl Default for NetworkConfig {
 
 impl Default for OutputConfig {
     fn default() -> Self {
-        OutputConfig { device: "hdmi:CARD=vc4hdmi0,DEV=0".into(), layout: "stereo".into(), upmix: "natural".into() }
+        OutputConfig {
+            device: "hdmi:CARD=vc4hdmi0,DEV=0".into(),
+            layout: "stereo".into(),
+            upmix: "natural".into(),
+            volume: "auto".into(),
+        }
     }
 }
 
@@ -215,6 +246,13 @@ impl Config {
             prmp_audio::UpmixParams::PRESETS.join(", ")
         );
         anyhow::ensure!(
+            matches!(self.output.volume.as_str(), "auto" | "cec" | "software" | "none"),
+            "output.volume must be auto, cec, software or none"
+        );
+        if self.audible.activation_bytes_file.is_none() && !self.audible.activation_bytes.trim().is_empty() {
+            self.audible.load()?;
+        }
+        anyhow::ensure!(
             matches!(self.playback.replaygain.as_str(), "auto" | "album" | "track" | "off"),
             "playback.replaygain must be auto, album, track or off"
         );
@@ -236,6 +274,16 @@ mod tests {
         let cfg: Config = toml::from_str(text).unwrap();
         cfg.validate().unwrap();
         assert_eq!(cfg.cec.volume_target, VolumeTarget::Tv);
+    }
+
+    #[test]
+    fn audible_key() {
+        let cfg: Config = toml::from_str("[audible]\nactivation_bytes = \"1CEB00DA\"").unwrap();
+        cfg.validate().unwrap();
+        assert_eq!(cfg.audible.load().unwrap(), Some([0x1c, 0xeb, 0x00, 0xda]));
+        let bad: Config = toml::from_str("[audible]\nactivation_bytes = \"xyz\"").unwrap();
+        assert!(bad.validate().is_err());
+        assert_eq!(Config::default().audible.load().unwrap(), None);
     }
 
     #[test]

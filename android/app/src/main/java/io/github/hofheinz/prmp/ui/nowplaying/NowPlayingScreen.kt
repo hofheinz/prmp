@@ -244,11 +244,26 @@ private fun Transport(s: PlayerStatus, position: Long, buttons: List<NowButton>,
                 NowButton.ADD_TO_PLAYLIST -> IconButton(onClick = { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) }) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_add_to_playlist))
                 }
-                NowButton.VOLUME -> if (s.power.cec) {
-                    Row {
-                        IconButton(onClick = { repo.volume("down") }) { Icon(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down)) }
-                        IconButton(onClick = { repo.volume("mute") }) { Icon(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.action_mute)) }
-                        IconButton(onClick = { repo.volume("up") }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up)) }
+                NowButton.VOLUME -> {
+                    val vol = s.volumeControl
+                    if (vol.adjustable) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { repo.volume("down") }) { Icon(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down)) }
+                            IconButton(onClick = { repo.volume("mute") }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.VolumeOff,
+                                    stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+                                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                )
+                            }
+                            if (vol.software && vol.level != null) {
+                                Text(
+                                    stringResource(R.string.volume_level, vol.level),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                            IconButton(onClick = { repo.volume("up") }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up)) }
+                        }
                     }
                 }
             }

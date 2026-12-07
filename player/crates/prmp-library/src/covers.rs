@@ -66,8 +66,7 @@ impl Covers {
         if has_picture {
             let path = lib.root().join(&first_track);
             let md = fs::metadata(&path)?;
-            let info = prmp_ogg::probe(fs::File::open(&path)?).map_err(|_| CoverError::NotFound)?;
-            if let Some(p) = prmp_ogg::picture::best_picture(info.tags.get_all("METADATA_BLOCK_PICTURE")) {
+            if let Some(p) = prmp_media::picture(&path).map_err(|_| CoverError::NotFound)? {
                 let mime = if p.mime.is_empty() { "image/jpeg".to_string() } else { p.mime };
                 return Ok(CoverImage { mime, data: p.data, modified: md.modified()? });
             }

@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-prmp-ogg.workspace = true
+prmp-media.workspace = true
 prmp-library.workspace = true
 prmp-audio.workspace = true
 prmp-cec.workspace = true

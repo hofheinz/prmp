@@ -21,6 +21,8 @@
     <string name="action_volume_up">Lauter</string>
     <string name="action_volume_down">Leiser</string>
     <string name="action_mute">Stumm</string>
+    <string name="action_unmute">Ton ein</string>
+    <string name="volume_level">%1$d</string>
     <string name="action_add">Hinzufügen</string>
     <string name="action_play_next">Als Nächstes abspielen</string>
     <string name="action_add_to_queue">Zur Warteschlange hinzufügen</string>
@@ -161,6 +163,7 @@
     <string name="info_musicbrainz">MusicBrainz</string>
     <string name="info_tags">Tags</string>
     <string name="info_file">Datei</string>
+    <string name="info_format">Format</string>
     <string name="mb_recording">Aufnahme</string>
     <string name="mb_release">Veröffentlichung</string>
     <string name="mb_release_group">Veröffentlichungsgruppe</string>

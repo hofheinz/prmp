@@ -149,9 +149,18 @@ class LiveServerTest {
         assertEquals(queue.items.size - 1, api.queue().items.size)
         api.stop()
 
-        // Volume without CEC reports a CEC error, not a crash.
-        val vol = runCatching { api.volume("up") }.exceptionOrNull() as? ApiException
-        assertEquals("cec_error", vol?.code)
+        // Without CEC the player uses its own (software) volume.
+        val before = api.status().volumeControl
+        assertEquals("software", before.kind)
+        api.volume("up")
+        assertEquals(((before.level ?: 50) + 5).coerceAtMost(100), api.status().volume?.level)
+        api.volume("mute")
+        assertTrue(api.status().volume!!.muted)
+        api.volume("unmute")
+        api.volume((before.level ?: 50).toString())
+        assertEquals(before.level, api.status().volume?.level)
+        val badVolume = runCatching { api.volume("loud") }.exceptionOrNull() as? ApiException
+        assertEquals("bad_request", badVolume?.code)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
         val first = detail.tracks.first()

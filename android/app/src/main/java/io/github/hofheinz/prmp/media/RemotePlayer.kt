@@ -52,6 +52,7 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
         COMMAND_SET_REPEAT_MODE,
         COMMAND_GET_DEVICE_VOLUME,
         COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
+        COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
     ).build()
 
     private val deviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
@@ -67,12 +68,14 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
     override fun getState(): State {
         val snap = repo.status.value
         val api = repo.api
+        val vol = snap?.status?.volumeControl
         val builder = State.Builder()
             .setAvailableCommands(commands)
             .setDeviceInfo(deviceInfo)
-            // The real volume is unknown (CEC has no reliable reading); keep the
-            // slider in the middle so that both directions always work.
-            .setDeviceVolume(50)
+            // With CEC the real volume is unknown (no reliable reading); keep
+            // the slider in the middle so that both directions always work.
+            .setDeviceVolume(if (vol?.software == true) vol.level ?: 50 else 50)
+            .setIsDeviceMuted(vol?.software == true && vol.muted)
         val s = snap?.status
         val current = s?.current
         if (s == null || current == null || api == null) {
@@ -177,7 +180,15 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
 
     override fun handleDecreaseDeviceVolume(flags: Int) = run { repo.exec { volume("down") } }
 
-    override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = run { repo.exec { volume("mute") } }
+    override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = run {
+        val vol = repo.status.value?.status?.volumeControl
+        // Software volume knows its state; CEC only toggles.
+        repo.exec { volume(if (vol?.software == true && !muted) "unmute" else "mute") }
+    }
+
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int) = run {
+        if (repo.status.value?.status?.volumeControl?.software == true) repo.exec { volume(deviceVolume.coerceIn(0, 100).toString()) }
+    }
 
     override fun handleRelease() = run { }
 }

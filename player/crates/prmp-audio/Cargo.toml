@@ -1,16 +1,15 @@
 [package]
 name = "prmp-audio"
-description = "Gapless Ogg Opus playback to ALSA for prmp"
+description = "Gapless audio playback to ALSA for prmp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-prmp-ogg.workspace = true
+prmp-media.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-opus = "0.4"
 alsa = { version = "0.12", optional = true }
 realfft = "3.5.1"
 

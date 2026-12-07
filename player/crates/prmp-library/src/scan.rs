@@ -2,7 +2,7 @@
 
 use crate::db::{REBUILD_DERIVED, open_conn};
 use crate::{Library, Result};
-use prmp_ogg::Tags;
+use prmp_media::{CueSheet, MediaInfo, Tags};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -36,6 +36,52 @@ struct Existing {
     id: i64,
     size: i64,
     mtime: i64,
+}
+
+/// Tags that belong to one track, not to a whole disc image or book.
+const PER_TRACK: &[&str] = &[
+    "TITLE",
+    "TRACKNUMBER",
+    "TRACKTOTAL",
+    "TOTALTRACKS",
+    "MUSICBRAINZ_TRACKID",
+    "MUSICBRAINZ_RELEASETRACKID",
+    "ISRC",
+    "LYRICS",
+    "CUESHEET",
+    "R128_TRACK_GAIN",
+    "REPLAYGAIN_TRACK_GAIN",
+    "REPLAYGAIN_TRACK_PEAK",
+];
+
+/// Largest `.cue` file read.
+const MAX_CUE: u64 = 1024 * 1024;
+
+/// Album-level tags of `base`, then `layers` in order (later ones replace
+/// earlier values of the same key).
+fn merge_tags(base: &Tags, layers: &[&[(String, String)]]) -> Tags {
+    let mut entries: Vec<(String, String)> =
+        base.entries.iter().filter(|(k, _)| !PER_TRACK.contains(&k.as_str())).cloned().collect();
+    for layer in layers {
+        for (k, _) in layer.iter() {
+            entries.retain(|(e, _)| e != k);
+        }
+        entries.extend(layer.iter().cloned());
+    }
+    Tags { vendor: String::new(), entries }
+}
+
+/// One library track to write.
+struct Row<'a> {
+    path: String,
+    file: &'a str,
+    rel_dir: &'a str,
+    size: i64,
+    mtime: i64,
+    tags: Tags,
+    info: &'a MediaInfo,
+    seg: Option<(u64, Option<u64>)>,
+    duration_ms: Option<i64>,
 }
 
 /// FNV-1a 64-bit: a stable hash for album keys of untagged albums.
@@ -128,7 +174,7 @@ pub(crate) fn parse_tags(t: &Tags) -> Parsed {
         albumartist_mbid: mbid(t.get("MUSICBRAINZ_ALBUMARTISTID")),
         track_gain: t.r128_db("R128_TRACK_GAIN").or_else(|| replaygain_as_r128(t.get("REPLAYGAIN_TRACK_GAIN"))),
         album_gain: t.r128_db("R128_ALBUM_GAIN").or_else(|| replaygain_as_r128(t.get("REPLAYGAIN_ALBUM_GAIN"))),
-        has_picture: t.get("METADATA_BLOCK_PICTURE").is_some(),
+        has_picture: false,
     }
 }
 
@@ -155,6 +201,8 @@ struct Scanner<'a> {
     root: &'a Path,
     conn: Connection,
     existing: HashMap<String, Existing>,
+    /// Library paths of the tracks of each file.
+    by_file: HashMap<String, Vec<String>>,
     seen: HashSet<String>,
     stats: ScanStats,
     in_batch: usize,
@@ -192,6 +240,7 @@ impl Scanner<'_> {
         };
         let mut subdirs = Vec::new();
         let mut files = Vec::new();
+        let mut cues = Vec::new();
         let mut covers: Vec<(usize, String)> = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -205,14 +254,18 @@ impl Scanner<'_> {
                 subdirs.push(path);
             } else if md.is_file() {
                 let lower = name.to_ascii_lowercase();
-                if lower.ends_with(".opus") || lower.ends_with(".ogg") || lower.ends_with(".oga") {
-                    files.push((path, md));
+                if prmp_media::is_audio_name(&lower) {
+                    files.push((name.to_string(), path, md));
+                } else if lower.ends_with(".cue") {
+                    cues.push((path, md));
                 } else if let Some(rank) = COVER_NAMES.iter().position(|c| *c == lower) {
                     covers.push((rank, name.to_string()));
                 }
             }
         }
         covers.sort();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        cues.sort_by(|a, b| a.0.cmp(&b.0));
         if let Some(rel_dir) = rel_string(self.root, dir) {
             if !files.is_empty() {
                 self.conn.execute(
@@ -220,8 +273,31 @@ impl Scanner<'_> {
                     params![rel_dir, covers.first().map(|c| c.1.clone())],
                 )?;
             }
-            for (path, md) in files {
-                self.file(&path, &md, &rel_dir)?;
+            // CUE sheets claim the audio files they describe.
+            let mut claimed = HashSet::new();
+            for (cue_path, cue_md) in &cues {
+                let Some(sheet) = read_cue(cue_path) else {
+                    self.stats.errors += 1;
+                    continue;
+                };
+                for cf in &sheet.files {
+                    let Some(i) = find_audio(&files, &cf.name) else {
+                        tracing::debug!("{}: {} not found", cue_path.display(), cf.name);
+                        continue;
+                    };
+                    if !claimed.insert(i) {
+                        continue;
+                    }
+                    let (_, path, md) = &files[i];
+                    let size = md.len() as i64 + cue_md.len() as i64;
+                    let mtime = mtime_secs(md).max(mtime_secs(cue_md));
+                    self.unit(path, size, mtime, &rel_dir, Some((&sheet, cf)))?;
+                }
+            }
+            for (i, (_, path, md)) in files.iter().enumerate() {
+                if !claimed.contains(&i) {
+                    self.unit(path, md.len() as i64, mtime_secs(md), &rel_dir, None)?;
+                }
             }
         }
         subdirs.sort();
@@ -231,20 +307,29 @@ impl Scanner<'_> {
         Ok(())
     }
 
-    fn file(&mut self, path: &Path, md: &fs::Metadata, rel_dir: &str) -> Result<()> {
+    /// Index one audio file: as one track, as the tracks of a CUE sheet
+    /// (external, or embedded as a `CUESHEET` tag), or as its chapters.
+    fn unit(
+        &mut self,
+        path: &Path,
+        size: i64,
+        mtime: i64,
+        rel_dir: &str,
+        cue: Option<(&CueSheet, &prmp_media::CueFile)>,
+    ) -> Result<()> {
         let Some(rel) = rel_string(self.root, path) else { return Ok(()) };
         self.stats.files_seen += 1;
-        let size = md.len() as i64;
-        let mtime = mtime_secs(md);
-        let existing_id = match self.existing.get(&rel) {
-            Some(e) if e.size == size && e.mtime == mtime => {
-                self.seen.insert(rel);
+        if let Some(paths) = self.by_file.get(&rel) {
+            let unchanged = !paths.is_empty()
+                && paths.iter().all(|p| self.existing.get(p).is_some_and(|e| e.size == size && e.mtime == mtime));
+            if unchanged {
+                for p in paths.clone() {
+                    self.seen.insert(p);
+                }
                 return Ok(());
             }
-            Some(e) => Some(e.id),
-            None => None,
-        };
-        let info = match fs::File::open(path).map_err(prmp_ogg::opus::Error::from).and_then(prmp_ogg::probe) {
+        }
+        let info = match prmp_media::probe(path) {
             Ok(i) => i,
             Err(e) => {
                 tracing::debug!("skipping {}: {e}", path.display());
@@ -252,17 +337,97 @@ impl Scanner<'_> {
                 return Ok(());
             }
         };
+        let embedded = match cue {
+            Some(_) => None,
+            None => info.tags.get("CUESHEET").map(CueSheet::parse).filter(|s| s.files.len() == 1),
+        };
+        let row = |path: String, tags: Tags, seg, duration_ms| Row {
+            path,
+            file: &rel,
+            rel_dir,
+            size,
+            mtime,
+            tags,
+            info: &info,
+            seg,
+            duration_ms,
+        };
+        let rate = info.sample_rate.max(1) as u64;
+        let ms = |frames: u64| (frames * 1000 / rate) as i64;
+        let mut rows = Vec::new();
+        if let Some((sheet, cf)) = cue.or(embedded.as_ref().map(|s| (s, &s.files[0]))) {
+            let n = cf.tracks.len();
+            for (i, t) in cf.tracks.iter().enumerate() {
+                let start = t.start_sample(info.sample_rate);
+                let end = cf.tracks.get(i + 1).map(|nt| nt.start_sample(info.sample_rate));
+                let numbers = [("TRACKNUMBER".to_string(), t.number.to_string()), ("TRACKTOTAL".into(), n.to_string())];
+                let mut tags = merge_tags(&info.tags, &[&sheet.tags, &t.tags, &numbers]);
+                if tags.get("ARTIST").is_none() {
+                    if let Some(a) = tags.get("ALBUMARTIST").map(str::to_string) {
+                        tags.entries.push(("ARTIST".into(), a));
+                    }
+                }
+                let len = end.or(info.frames).map(|e| ms(e.saturating_sub(start)));
+                if n == 1 && start == 0 {
+                    rows.push(row(rel.clone(), tags, None, len));
+                } else {
+                    rows.push(row(format!("{rel}#{}", t.number), tags, Some((start, end)), len));
+                }
+            }
+        } else if info.chapters.len() > 1 {
+            let book = [(
+                "ALBUM".to_string(),
+                info.tags.get("ALBUM").or(info.tags.get("TITLE")).unwrap_or_default().to_string(),
+            )];
+            let genre = [("GENRE".to_string(), "Audiobook".to_string())];
+            let n = info.chapters.len();
+            for (i, c) in info.chapters.iter().enumerate() {
+                let own = [
+                    ("TITLE".to_string(), c.title.clone()),
+                    ("TRACKNUMBER".into(), (i + 1).to_string()),
+                    ("TRACKTOTAL".into(), n.to_string()),
+                ];
+                let base = merge_tags(&info.tags, &[&book]);
+                let tags = if base.get("GENRE").is_some() {
+                    merge_tags(&base, &[&own])
+                } else {
+                    merge_tags(&base, &[&genre, &own])
+                };
+                let end = if i + 1 == n { None } else { Some(c.end) };
+                rows.push(row(format!("{rel}#{}", i + 1), tags, Some((c.start, end)), Some(ms(c.end - c.start))));
+            }
+        } else {
+            let mut tags = info.tags.clone();
+            if tags.get("ALBUM").is_none() && matches!(info.format, prmp_media::Format::Aax) {
+                if let Some(t) = tags.get("TITLE").map(str::to_string) {
+                    tags.entries.push(("ALBUM".into(), t));
+                }
+            }
+            rows.push(row(rel.clone(), tags, None, info.duration_ms().map(|d| d as i64)));
+        }
+        for r in rows {
+            self.insert(r)?;
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, r: Row) -> Result<()> {
         self.begin_if_needed()?;
-        let p = parse_tags(&info.tags);
-        let key = album_key(&p, rel_dir);
-        let output_gain_db = info.head.output_gain as f64 / 256.0;
-        let duration_ms = info.duration_ms().map(|d| d as i64);
+        let mut p = parse_tags(&r.tags);
+        p.has_picture = r.info.has_picture;
+        let key = album_key(&p, r.rel_dir);
+        let (seg_start, seg_end) = match r.seg {
+            Some((a, b)) => (Some(a as i64), b.map(|b| b as i64)),
+            None => (None, None),
+        };
         let id: i64 = self.conn.query_row(
             "INSERT INTO tracks(path, dir, size, mtime, title, artist, artist_sort, album, albumartist,
                 albumartist_sort, track_no, track_total, disc_no, disc_total, date, original_date, genre,
                 duration_ms, channels, recording_mbid, release_track_mbid, release_mbid, release_group_mbid,
-                artist_mbid, albumartist_mbid, output_gain_db, track_gain_db, album_gain_db, has_picture, album_key)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30)
+                artist_mbid, albumartist_mbid, output_gain_db, track_gain_db, album_gain_db, has_picture, album_key,
+                file, seg_start, seg_end, format, sample_rate)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,
+                ?31,?32,?33,?34,?35)
              ON CONFLICT(path) DO UPDATE SET dir=excluded.dir, size=excluded.size, mtime=excluded.mtime,
                 title=excluded.title, artist=excluded.artist, artist_sort=excluded.artist_sort, album=excluded.album,
                 albumartist=excluded.albumartist, albumartist_sort=excluded.albumartist_sort,
@@ -273,36 +438,59 @@ impl Scanner<'_> {
                 release_mbid=excluded.release_mbid, release_group_mbid=excluded.release_group_mbid,
                 artist_mbid=excluded.artist_mbid, albumartist_mbid=excluded.albumartist_mbid,
                 output_gain_db=excluded.output_gain_db, track_gain_db=excluded.track_gain_db,
-                album_gain_db=excluded.album_gain_db, has_picture=excluded.has_picture, album_key=excluded.album_key
+                album_gain_db=excluded.album_gain_db, has_picture=excluded.has_picture, album_key=excluded.album_key,
+                file=excluded.file, seg_start=excluded.seg_start, seg_end=excluded.seg_end, format=excluded.format,
+                sample_rate=excluded.sample_rate
              RETURNING id",
             params![
-                rel, rel_dir, size, mtime, p.title, p.artist, p.artist_sort, p.album, p.albumartist,
+                r.path, r.rel_dir, r.size, r.mtime, p.title, p.artist, p.artist_sort, p.album, p.albumartist,
                 p.albumartist_sort, p.track.0, p.track.1, p.disc.0, p.disc.1, p.date, p.original_date, p.genre,
-                duration_ms, info.head.channels, p.recording_mbid, p.release_track_mbid, p.release_mbid,
-                p.release_group_mbid, p.artist_mbid, p.albumartist_mbid, output_gain_db, p.track_gain, p.album_gain,
-                p.has_picture, key
+                r.duration_ms, r.info.channels, p.recording_mbid, p.release_track_mbid, p.release_mbid,
+                p.release_group_mbid, p.artist_mbid, p.albumartist_mbid, r.info.output_gain_db, p.track_gain,
+                p.album_gain, p.has_picture, key, r.file, seg_start, seg_end, r.info.format.as_str(),
+                r.info.sample_rate
             ],
-            |r| r.get(0),
+            |row| row.get(0),
         )?;
         self.conn.execute("DELETE FROM track_tags WHERE track_id = ?1", [id])?;
         {
             let mut stmt =
                 self.conn.prepare_cached("INSERT INTO track_tags(track_id, key, value) VALUES(?1, ?2, ?3)")?;
-            for (k, v) in &info.tags.entries {
-                if k == "METADATA_BLOCK_PICTURE" || v.len() > 4096 {
+            for (k, v) in &r.tags.entries {
+                if k == "METADATA_BLOCK_PICTURE" || k == "CUESHEET" || v.len() > 4096 {
                     continue;
                 }
                 stmt.execute(params![id, k, v])?;
             }
         }
-        if existing_id.is_some() {
+        if self.existing.contains_key(&r.path) {
             self.stats.updated += 1;
         } else {
             self.stats.added += 1;
         }
-        self.seen.insert(rel);
+        self.seen.insert(r.path);
         Ok(())
     }
+}
+
+fn read_cue(path: &Path) -> Option<CueSheet> {
+    use std::io::Read;
+    let mut b = Vec::new();
+    fs::File::open(path).ok()?.take(MAX_CUE).read_to_end(&mut b).ok()?;
+    let sheet = CueSheet::parse(&prmp_media::decode_cue_text(&b));
+    (!sheet.files.is_empty()).then_some(sheet)
+}
+
+/// The audio file a sheet's `FILE` line means: the same name, else the same
+/// name with another extension (sheets often still say `.wav`).
+fn find_audio(files: &[(String, std::path::PathBuf, fs::Metadata)], name: &str) -> Option<usize> {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if let Some(i) = files.iter().position(|f| f.0.eq_ignore_ascii_case(name)) {
+        return Some(i);
+    }
+    let stem = |n: &str| n.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| n.to_string());
+    let want = stem(name);
+    files.iter().position(|f| stem(&f.0).eq_ignore_ascii_case(&want))
 }
 
 impl Library {
@@ -313,13 +501,19 @@ impl Library {
         let start = Instant::now();
         let conn = open_conn(self.db_path())?;
         let mut existing = HashMap::new();
+        let mut by_file: HashMap<String, Vec<String>> = HashMap::new();
         {
-            let mut stmt = conn.prepare("SELECT id, path, size, mtime FROM tracks")?;
+            let mut stmt = conn.prepare("SELECT id, path, size, mtime, file FROM tracks")?;
             let rows = stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(1)?, Existing { id: r.get(0)?, size: r.get(2)?, mtime: r.get(3)? }))
+                Ok((
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(4)?,
+                    Existing { id: r.get(0)?, size: r.get(2)?, mtime: r.get(3)? },
+                ))
             })?;
             for row in rows {
-                let (p, e) = row?;
+                let (p, f, e) = row?;
+                by_file.entry(f).or_default().push(p.clone());
                 existing.insert(p, e);
             }
         }
@@ -327,6 +521,7 @@ impl Library {
             root: self.root(),
             conn,
             existing,
+            by_file,
             seen: HashSet::new(),
             stats: ScanStats::default(),
             in_batch: 0,

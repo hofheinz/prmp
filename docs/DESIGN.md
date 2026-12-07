@@ -287,6 +287,8 @@ Cargo workspace `player/` with crates:
 | DB | `rusqlite` (bundled SQLite) | MIT / public domain |
 | Ogg demux | `ogg` | BSD-3 |
 | Opus decode | `libopus` via `opus`/`audiopus` | BSD-3 |
+| FLAC, Vorbis, MP3, AAC decode | `symphonia` (pure Rust) | MPL-2.0 |
+| AAX decryption | `aes`, `cbc`, `sha1` (RustCrypto) | MIT/Apache-2.0 |
 | Audio out | `alsa` (alsa-lib, dynamically linked) | MIT / LGPL-2.1 |
 | CEC | **Linux kernel CEC API directly** (`ioctl`s via `nix`) | — |
 | DRM | `drm` | MIT |
@@ -295,7 +297,9 @@ Cargo workspace `player/` with crates:
 
 We do **not** use libcec, because it is GPL-2.0 and would pull the binary under
 the GPL. The kernel CEC framework (`/dev/cec0`, `/dev/cec1` on the Pi 5) does
-everything we need. Everything above is MIT-compatible.
+everything we need. Everything above is MIT-compatible: MPL-2.0 is a
+file-level copyleft, so Symphonia's own files stay under MPL-2.0 (changes
+to them would have to be published), while prmp's code keeps its licence.
 
 ### 3.2 Library
 
@@ -304,6 +308,8 @@ everything we need. Everything above is MIT-compatible.
   comment packets (a few KB per file), so it is fast even on USB.
   - Rescans are incremental, by (path, size, mtime). `inotify` picks up
     changes while running.
+- Opus is the reference format; FLAC, Vorbis, MP3, AAC and AAX files and
+  CUE sheets are read too (§8.3), with their tags mapped to the same fields.
 - Tags read from the Opus `OpusTags` Vorbis comments: `TITLE`, `ARTIST`,
   `ARTISTS`, `ALBUM`, `ALBUMARTIST`, `TRACKNUMBER`/`TRACKTOTAL`,
   `DISCNUMBER`/`DISCTOTAL`, `DATE`/`ORIGINALDATE`, `GENRE`,
@@ -332,8 +338,8 @@ everything we need. Everything above is MIT-compatible.
   positions; the next track is pre-opened and pre-decoded before the end.
 - **Loudness**: R128 gain (Q7.8 dB, relative to −23 LUFS), album mode by
   default, track mode in shuffle; configurable target (e.g. −18 LUFS)
-  and a true-peak limiter. Volume in software is used only for normalisation.
-  The user's volume is the soundbar's, set over CEC.
+  and a true-peak limiter. With CEC the user's volume is the soundbar's;
+  without it a software volume applies (§8.3, `output.volume`).
 - Queue: insert/move/remove, shuffle (a shuffled order kept separately, so
   "unshuffle" restores the original), repeat off/all/one, seek, "play next".
 - State (queue, position, settings) is persisted, so playback can be resumed
@@ -583,9 +589,11 @@ prmp/
    live from the app and kept as "Custom", a synthetic room (FDN reverb)
    for the surrounds, a speaker test. App: navigation fix (the rail always
    switches screens), interface size scaled to the device.
-10. **M9 – more formats and outputs** (planned, §8.3): FLAC and other
-    codecs through Symphonia, CUE sheets for one-file-per-disc rips, a
-    generic ALSA output with HDMI/CEC/black screen as optional parts.
+10. **M9 – more formats and outputs** (implemented, §8.3): FLAC, Ogg
+    Vorbis, MP3, AAC (M4A/M4B) and Audible AAX besides Opus, with
+    MusicBrainz tags from Vorbis comments, ID3v2 and MP4 atoms; CUE sheets
+    (one file per disc) and audiobook chapters as gapless library tracks;
+    a resampler to 48 kHz; a software volume for setups without CEC.
 11. **M10 – video** (planned, §8.3): mpv managed by prmpd, one queue and one
     remote for music and video.
 12. **M11 – lighting** (experimental, §8.4): Hue Entertainment or
@@ -700,56 +708,74 @@ Original proposal:
 
 ### 8.3 Other inputs and outputs (M9, M10)
 
-So far the player assumes Ogg Opus files, the HDMI output with CEC and the
-black screen. The code is already split along those lines (`prmp-ogg`
+Until M9 the player assumed Ogg Opus files, the HDMI output with CEC and
+the black screen. The code is already split along those lines (`prmp-ogg`
 decodes, `prmp-display` and `prmp-cec` are separate crates), so the plan is
 to widen each seam without changing the reference setup.
 
-**Audio formats (M9).**
-- *Decoding*: keep the current Opus path (libopus, exact pre-skip and
-  gapless handling) and add [Symphonia](https://github.com/pdeljanov/Symphonia)
-  (MPL-2.0, pure Rust) for FLAC, WAV/AIFF, ALAC/AAC in MP4 and MP3. The
-  engine already works in 48 kHz float; other rates are resampled once at
-  decode time (`rubato`, MIT), so the upmixer, R128 gain and the HDMI
-  output stay as they are. Bit-perfect stereo for 44.1 kHz material can be
-  an option later (the output would have to reopen at the file's rate,
-  which costs gapless transitions between rates).
-- *Tags*: Vorbis comments are shared by Opus and FLAC, so FLAC files with
-  MusicBrainz tags work with the existing tag mapping; ID3v2/MP4 atoms get
-  a mapping table to the same fields (MusicBrainz Picard writes the same
-  IDs into all of them). Covers: `METADATA_BLOCK_PICTURE` (FLAC, as in
-  Opus), `APIC`, `covr`, or `cover.jpg`/`folder.jpg` next to the files.
-- *One file per disc with a CUE sheet*: the scanner parses the `.cue`
-  (`FILE`, `TRACK`, `INDEX 01`, `TITLE`, `PERFORMER`, `REM` lines,
-  including `REM MUSICBRAINZ_*` where present) and creates one library
-  track per `TRACK` with a start and end offset into the image. In the
-  database a track gets `start_ms`/`end_ms` columns (null for ordinary
-  files); the decoder seeks to the start (FLAC seek tables make that
-  sample-exact) and stops at the end, and consecutive tracks of the same
-  image play gaplessly as one stream. Embedded cue sheets (`CUESHEET`
-  Vorbis comment) are read the same way. Favourites and playlists already
-  use the recording MBID or the path as key; for CUE tracks the path key
-  becomes `path#track`.
-- *Scanning*: the file extension selects the prober; unknown files are
-  skipped as now, so mixed libraries are fine.
+**Audio formats (M9, implemented).** The crate `prmp-media` probes and
+decodes every format behind one interface (`probe`, `open`, `Decoder`);
+the file's first bytes, not its extension, choose the reader.
+- *Decoding*: Opus keeps its own path (libopus, exact pre-skip and end
+  trimming). [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0,
+  pure Rust) decodes FLAC, Ogg Vorbis, MP3 (with LAME/Xing gapless
+  information) and AAC-LC. MP4 files (`.m4a`, `.m4b`, `.mp4`, `.aax`) are
+  read by our own small box parser, which feeds Symphonia's AAC decoder and
+  handles the encoder delay (edit list, else `iTunSMPB`). WAV/AIFF and ALAC
+  are not included (rare in tagged libraries; easy to add later).
+- *Resampling*: the engine stays at 48 kHz. Other rates go through a
+  polyphase windowed-sinc resampler (Kaiser window, 32 zero crossings,
+  better than 80 dB SNR in the tests), which keeps its state from one
+  track to the next of the same rate, so 44.1 kHz albums stay gapless.
+  The upmixer, R128 gain and the output are unchanged.
+- *Tags*: Vorbis comments (Opus, FLAC, Vorbis), ID3v2.2–2.4 (`TXXX` frames
+  under Picard's names, `UFID` for the recording ID, `USLT` lyrics, `APIC`
+  covers) and MP4 atoms (`©nam`, `aART`, `trkn`, `----:com.apple.iTunes:…`,
+  `covr`) are mapped to the same fields, so MusicBrainz IDs work in every
+  format. The track info in the app shows the format.
+- *One file per disc with a CUE sheet*: the scanner reads `.cue` files
+  (UTF-8 or Windows-1252; `FILE`, `TRACK`, `INDEX 01`, `TITLE`,
+  `PERFORMER`, `REM` including `REM MUSICBRAINZ_*`), also when embedded as
+  a `CUESHEET` tag. The sheet's `FILE` name is matched to the audio file
+  next to it, also when it names the original `.wav` and the rip is a
+  `.flac` with the same stem. Each `TRACK` becomes a library track with a
+  segment (`seg_start`, `seg_end` in samples) of that file and the path
+  `file#n`, which is also its favourite/playlist key. Tags come from the
+  sheet, falling back to the file's own.
+- *Gapless segments*: consecutive tracks of the same file continue in the
+  same decoder without a seek, so the output is bit-identical to playing
+  the whole file (tested); a seek into a segment lands sample-exactly for
+  FLAC and within the codec's frame (with a pre-roll) for lossy codecs.
+- *Audiobooks*: chapters of M4B/AAX files (a chapter text track or a Nero
+  `chpl` box) become tracks of an album named after the book, with genre
+  "Audiobook", so they can be browsed, resumed and queued like music.
+- *Audible AAX*: the samples are AES-128-CBC encrypted with a key derived
+  from the account's four *activation bytes*. prmp decrypts them in
+  process (the scheme FFmpeg implements for `-activation_bytes`; checked
+  against FFmpeg in the tests), so no FFmpeg is needed on the Pi. The
+  activation bytes are a server-side secret: `[audible] activation_bytes`
+  in `prmp.toml`, or better `activation_bytes_file` pointing to a file
+  readable only by the service. They are never logged or sent to the app.
+  prmp does not obtain them; without them AAX files are listed but do not
+  play. AAXC (the newer per-title key format) is not supported.
 
-**Outputs (M9).** The output becomes a configuration choice in
-`prmp.toml`:
+**Outputs (M9, implemented).** The existing switches already make the
+output generic: `output.device` takes any ALSA PCM (a USB or HAT DAC as
+well as `hdmi:`), `cec.enabled` and `display.black_screen` are
+independent, and the layout can be stereo. New is `output.volume`:
 
-| Output | Use | Parts |
-|--------|-----|-------|
-| `hdmi` (default) | TV/soundbar, as now | ALSA `hdmi:`, CEC power/volume (optional), black screen (optional), multichannel |
-| `alsa` | USB DAC, HAT DAC, analogue | any ALSA PCM name, stereo (or N channels), software or ALSA mixer volume |
-| `null` | tests | as now |
+| Value | Volume buttons and media keys in the app |
+|-------|------------------------------------------|
+| `auto` (default) | CEC if it is enabled and works, else software |
+| `cec` | key presses to the TV or soundbar, as before |
+| `software` | a level 0–100 in the player (2.5 dB steps, 100 = 0 dB, 50 = −25 dB), applied after R128 gain and upmix with a short ramp; kept across restarts |
+| `none` | hidden (an amplifier with its own volume knob) |
 
-CEC and the black screen become independent switches (`cec = true|false`,
-`display = "black"|"off"|"video"`); without CEC the app's volume buttons
-use a software volume (applied in the engine, after the upmix) or an ALSA
-mixer control. The API reports which features exist (`capabilities`
-already does this), and the app hides what is missing. Network outputs
-(Snapcast, AirPlay, UPnP renderers) are out of scope for now: they need
-the Pi to talk to other devices beyond the app, and add latency that
-CEC-style volume control cannot fix.
+The status reports `volume: {kind, level, muted}`; the app shows the
+level for software volume and the phone's volume keys and lock-screen
+slider set it directly. Network outputs (Snapcast, AirPlay, UPnP
+renderers) stay out of scope, as do an ALSA mixer control and
+bit-perfect output at the file's rate.
 
 **Video (M10).** Video stays with mpv, which already plays everything
 well on the Pi 5 (hardware HEVC decoding via V4L2, DRM output without a
@@ -777,9 +803,8 @@ desktop). prmpd *manages* mpv rather than decoding video itself:
   track selection). Upmix and R128 apply only to music; for video the
   soundbar decodes the surround stream itself.
 
-**Order.** FLAC and the generic output first (they are small and testable
-in CI with generated files), CUE next, video last, since it needs the
-hardware to test the hand-over between prmpd and mpv.
+**Order.** Formats and outputs (M9) are done; video (M10) comes next,
+then lighting (M11).
 
 ### 8.4 Lighting from the music (M11, experimental)
 

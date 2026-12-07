@@ -6,7 +6,7 @@ use crate::auth::{Auth, PairError};
 use crate::netfilter::NetFilter;
 use crate::player::{AddMode, Player, PlayerError, Repeat};
 use crate::playlists::{self, Entry, FavKind, PlError};
-use crate::power::{PowerError, VolumeCmd};
+use crate::power::PowerError;
 use crate::state::{Device, Role};
 use axum::body::Bytes;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
@@ -255,7 +255,7 @@ async fn device_delete(
 fn server_info() -> Value {
     json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
            "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog", "upmix_custom", "speaker_test",
-                            "playlists", "favorites"]})
+                            "playlists", "favorites", "software_volume", "formats"]})
 }
 
 async fn status(State(app): State<AppState>) -> ApiResult {
@@ -429,17 +429,7 @@ async fn speaker_test(State(app): State<AppState>, b: Bytes) -> ApiResult {
 }
 
 async fn volume(State(app): State<AppState>, Path(cmd): Path<String>) -> ApiResult {
-    let cmd = match cmd.as_str() {
-        "up" => VolumeCmd::Up,
-        "down" => VolumeCmd::Down,
-        "mute" => VolumeCmd::Mute,
-        _ => return Err(ApiError::not_found()),
-    };
-    let power = app.player.power.clone();
-    tokio::task::spawn_blocking(move || power.volume_blocking(cmd))
-        .await
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?
-        .map_err(|e| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "cec_error", e.to_string()))?;
+    app.player.volume(&cmd).await?;
     ok()
 }
 

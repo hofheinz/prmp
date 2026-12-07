@@ -23,6 +23,8 @@
     <string name="action_volume_up">Volume up</string>
     <string name="action_volume_down">Volume down</string>
     <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="volume_level">%1$d</string>
     <string name="action_add">Add</string>
     <string name="action_play_next">Play next</string>
     <string name="action_add_to_queue">Add to queue</string>
@@ -163,6 +165,7 @@
     <string name="info_musicbrainz">MusicBrainz</string>
     <string name="info_tags">Tags</string>
     <string name="info_file">File</string>
+    <string name="info_format">Format</string>
     <string name="mb_recording">Recording</string>
     <string name="mb_release">Release</string>
     <string name="mb_release_group">Release group</string>

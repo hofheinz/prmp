@@ -220,11 +220,29 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                             headlineContent = { SelectionContainer { Text(t.path, fontFamily = FontFamily.Monospace) } },
                         )
                     }
+                    t.format?.let { f ->
+                        item {
+                            ListItem(
+                                overlineContent = { Text(stringResource(R.string.info_format)) },
+                                headlineContent = { Text(formatName(f)) },
+                            )
+                        }
+                    }
                 }
                 }
             }
         }
     }
+}
+
+private fun formatName(f: String) = when (f) {
+    "opus" -> "Opus"
+    "vorbis" -> "Ogg Vorbis"
+    "flac" -> "FLAC"
+    "mp3" -> "MP3"
+    "aac" -> "AAC"
+    "aax" -> "Audible (AAX)"
+    else -> f
 }
 
 @Composable
