@@ -54,6 +54,30 @@
             </intent-filter>
         </service>
 
+        <!-- The lights widget on the home screen, and choosing its buttons. -->
+        <receiver
+            android:name=".widget.LightsWidget"
+            android:exported="false"
+            android:label="@string/widget_lights_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lights_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.LightsWidgetConfigure"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/widget_lights_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Download the barcode model with the app (Google Play services). -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"

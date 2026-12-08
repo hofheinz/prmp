@@ -179,7 +179,7 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         supportingContent = { Text(stringResource(R.string.settings_clear_lyrics_text)) },
         modifier = Modifier.clickable {
             scope.launch {
-                app.lyrics.clear(alsoPlayer = true)
+                app.lyrics.clear()
                 app.repository.message(cleared)
             }
         },
@@ -191,6 +191,7 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         modifier = Modifier.clickable { settings.update { it.copy(onlineMetadata = !it.onlineMetadata) } },
     )
     TvGuideSettings(p.tvGuide, p.tvGuideUrl) { dialog = "guideUrl" }
+    MetadataFillItem()
 
     when (dialog) {
         "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->
@@ -397,5 +398,36 @@ private fun GuideUrlDialog(url: String, onDismiss: () -> Unit, onSave: (String) 
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
+    )
+}
+
+/** Settings → Online: fetch everything still missing, once, onto the player. */
+@Composable
+private fun MetadataFillItem() {
+    val app = LocalContext.current.app
+    val fill by app.metadataFill.state.collectAsStateWithLifecycle()
+    ListItem(
+        headlineContent = { Text(stringResource(if (fill.running) R.string.settings_fill_running else R.string.settings_fill)) },
+        supportingContent = {
+            Column {
+                Text(
+                    when {
+                        fill.running -> stringResource(R.string.settings_fill_progress, fill.done, fill.total)
+                        fill.error != null -> stringResource(R.string.settings_fill_failed, fill.error.orEmpty())
+                        fill.finished -> stringResource(R.string.settings_fill_done, fill.videos, fill.lyrics, fill.failed)
+                        else -> stringResource(R.string.settings_fill_text)
+                    },
+                    color = if (fill.error != null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                )
+                if (fill.running && fill.total > 0) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { fill.done.toFloat() / fill.total },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
+                }
+            }
+        },
+        trailingContent = if (fill.running) ({ TextButton(onClick = { app.metadataFill.cancel() }) { Text(stringResource(R.string.action_cancel)) } }) else null,
+        modifier = Modifier.clickable(enabled = !fill.running) { app.metadataFill.start() },
     )
 }

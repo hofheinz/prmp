@@ -359,6 +359,19 @@ class ApiClient(val server: ServerConfig) {
     private fun favUrl(kind: FavKind, id: String): HttpUrl =
         base.newBuilder().addPathSegment("favorites").addPathSegment(kind.wire).addPathSegment(id).build()
 
+    // ---- metadata folder ----
+    /** A MusicBrainz page fetched before by some device; null: not yet. */
+    suspend fun mbPage(kind: String, id: String): String? = try {
+        call("GET", url("metadata/musicbrainz/$kind/$id"))
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+    suspend fun putMbPage(kind: String, id: String, json: String) {
+        call("PUT", url("metadata/musicbrainz/$kind/$id"), raw = json.toRequestBody(JSON_TYPE))
+    }
+    /** Tracks nobody has looked up lyrics for yet. */
+    suspend fun lyricsMissing(): List<Track> = get<TrackList>("lyrics/missing").tracks
+
     // ---- live TV ----
     suspend fun channels(): ChannelList = get("tv/channels")
     suspend fun importChannels(m3u: String): ChannelImport =
@@ -384,6 +397,26 @@ class ApiClient(val server: ServerConfig) {
             id?.let { put("channel", it) }
             number?.let { put("number", it) }
             step?.let { put("step", it) }
+            put("force", force)
+        })
+
+    // ---- recordings ----
+    suspend fun recordings(): RecordingList = get("recordings")
+    /** Record channel [channel] from [start] to [stop] (a start in the past: from now). */
+    suspend fun record(channel: Long, start: Long, stop: Long, title: String?, desc: String?): Recording =
+        send("POST", "recordings", buildJsonObject {
+            put("channel", channel)
+            put("start", start)
+            put("stop", stop)
+            title?.let { put("title", it) }
+            desc?.let { put("desc", it) }
+        })
+    /** End a running recording (kept) or cancel a planned one. */
+    suspend fun stopRecording(id: Long) { call("POST", url("recordings/$id/stop")) }
+    suspend fun deleteRecording(id: Long) { call("DELETE", url("recordings/$id")) }
+    suspend fun playRecording(id: Long, resume: Boolean = true, force: Boolean = false): PlayerStatus =
+        send("POST", "recordings/$id/play", buildJsonObject {
+            put("resume", resume)
             put("force", force)
         })
 

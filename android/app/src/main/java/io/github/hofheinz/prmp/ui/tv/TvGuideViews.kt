@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -112,7 +115,7 @@ private fun Programme.details(): String? =
 
 /** One programme; tap to show or hide its description. */
 @Composable
-private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onToggle: () -> Unit) {
+private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onRecord: (() -> Unit)?, onToggle: () -> Unit) {
     val on = p.runsAt(now)
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onToggle).animateContentSize().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -152,6 +155,13 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onToggle: (
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (expanded && onRecord != null) {
+                    androidx.compose.material3.TextButton(onClick = onRecord) {
+                        Icon(Icons.Filled.FiberManualRecord, null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (on) R.string.rec_record_rest else R.string.rec_record))
+                    }
+                }
             }
         }
     }
@@ -160,7 +170,7 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onToggle: (
 /** A channel's programmes, by day. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit) {
+fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit, onRecord: ((Programme) -> Unit)? = null) {
     val repo = LocalContext.current.app.repository
     val now = rememberNow()
     val guide by produceState<List<Programme>?>(null, channel.id) {
@@ -207,7 +217,9 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                     LaunchedEffect(shownDay) { state.scrollToItem(0) }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 2000.dp), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
                         items(shown, key = { it.start }) { p ->
-                            ProgrammeRow(p, now, open == p.start) { open = if (open == p.start) null else p.start }
+                            ProgrammeRow(p, now, open == p.start, onRecord?.takeIf { p.stop > now }?.let { r -> { r(p) } }) {
+                                open = if (open == p.start) null else p.start
+                            }
                         }
                     }
                 }

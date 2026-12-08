@@ -7,10 +7,13 @@ mod config;
 mod display;
 mod lights;
 mod lyrics;
+mod metadata;
 mod netfilter;
+mod places;
 mod player;
 mod playlists;
 mod power;
+mod recordings;
 mod sandbox;
 mod scan;
 mod state;
@@ -29,9 +32,10 @@ use std::time::Duration;
 #[derive(Parser)]
 #[command(version, about = "prmp music player daemon")]
 struct Args {
-    /// Configuration file.
-    #[arg(short, long, default_value = "/etc/prmp/prmp.toml")]
-    config: PathBuf,
+    /// Configuration file (default: $XDG_CONFIG_HOME/prmp/prmp.toml when a
+    /// user starts prmpd and has one, else /etc/prmp/prmp.toml).
+    #[arg(short, long, env = "PRMP_CONFIG")]
+    config: Option<PathBuf>,
     /// Discard audio instead of using ALSA (testing without audio hardware).
     #[arg(long)]
     null_output: bool,
@@ -55,19 +59,29 @@ fn main() -> anyhow::Result<()> {
     // SAFETY: umask has no memory-safety implications.
     unsafe { libc::umask(0o077) };
     let args = Args::parse();
+    let (config_path, user) = places::config(args.config.clone());
     if args.migrate_config {
-        match config::Config::migrate_file(&args.config)? {
+        match config::Config::migrate_file(&config_path)? {
             Some(from) => println!(
                 "{}: updated from format version {from} to {} (the old file is {}.v{from})",
-                args.config.display(),
+                config_path.display(),
                 config::CONFIG_VERSION,
-                args.config.display()
+                config_path.display()
             ),
-            None => println!("{}: already format version {}", args.config.display(), config::CONFIG_VERSION),
+            None => println!("{}: already format version {}", config_path.display(), config::CONFIG_VERSION),
         }
         return Ok(());
     }
-    let cfg = config::Config::load(&args.config)?;
+    let mut cfg = config::Config::load(&config_path)?;
+    if user {
+        cfg.use_user_dirs();
+        tracing::info!(
+            "configuration {}, state {}, admin socket {}",
+            config_path.display(),
+            cfg.state.dir.display(),
+            cfg.network.admin_socket.display()
+        );
+    }
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg))
 }
 
@@ -80,6 +94,11 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     let db = Arc::new(state::StateDb::open(&cfg.state.dir.join("state.db"))?);
     let lib = Arc::new(prmp_library::Library::open(&cfg.music.path, cfg.state.cache_dir.join("library.db"))?);
     let covers = Arc::new(prmp_library::Covers::new(cfg.state.cache_dir.join("covers"))?);
+    let meta = Arc::new(metadata::MetaStore::open(&cfg.metadata_dir())?);
+    tracing::info!("metadata folder {}", meta.root().display());
+    if let Err(e) = lyrics::move_to_metadata(&db, &lib, &meta) {
+        tracing::warn!("lyrics: moving to the metadata folder: {e}");
+    }
 
     // Display: hold a black picture.
     let display =
@@ -87,7 +106,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
 
     // Videos.
     let videos = if cfg.video.enabled() || cfg.live_tv.enabled {
-        match video::Videos::new(&cfg) {
+        match video::Videos::new(&cfg, meta.clone()) {
             Ok(v) => Some(Arc::new(v)),
             Err(e) => {
                 tracing::warn!("video library unavailable: {e}");
@@ -198,7 +217,14 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     let filter = Arc::new(netfilter::NetFilter::new(&cfg.network.interface, &cfg.network.extra_allowed));
     let auth = Arc::new(auth::Auth::new(db.clone()));
     let scan = Arc::new(ScanControl::default());
-    let app = api::AppState { player: player.clone(), auth: auth.clone(), covers, scan: scan.clone() };
+    // Recordings: start planned ones when due; tell the apps of changes.
+    if let Some(rec) = player.videos().and_then(|v| v.recorder.clone()) {
+        let p = player.clone();
+        rec.set_notify(move || p.emit(serde_json::json!({"type": "recordings"})));
+        tokio::spawn(rec.run());
+    }
+    let app =
+        api::AppState { player: player.clone(), auth: auth.clone(), covers, scan: scan.clone(), meta: meta.clone() };
     let router = api::router(app.clone());
     let tls_cfg = identity.server_config()?;
     let mut listeners = Vec::new();
@@ -231,7 +257,13 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     // Sandbox: from here on, no new files outside these paths, no new TCP
     // listeners and no outgoing TCP connections.
     if cfg.security.sandbox {
-        let mut rw = vec![cfg.state.dir.clone(), cfg.state.cache_dir.clone(), "/dev/snd".into(), "/dev/dri".into()];
+        let mut rw = vec![
+            cfg.state.dir.clone(),
+            cfg.state.cache_dir.clone(),
+            meta.root().to_path_buf(),
+            "/dev/snd".into(),
+            "/dev/dri".into(),
+        ];
         rw.push(cfg.cec.device.clone());
         if let Some(z) = &zigbee {
             rw.push(z.clone());
@@ -243,6 +275,9 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         // control socket and caches in the state and cache directories, and
         // opens /dev/null for its standard input.
         rw.push("/dev/null".into());
+        if let Some(dir) = player.videos().and_then(|v| v.recorder.as_ref().map(|r| r.dir().to_path_buf())) {
+            rw.push(dir);
+        }
         let mut ro = vec![cfg.music.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
         if cfg.video.enabled() {
             ro.push(cfg.video.path.clone());
@@ -266,7 +301,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         if cfg.video.scan_on_start && v.has_library {
             let p = player.clone();
             let v = v.clone();
-            tokio::spawn(async move { video::rescan(&p, &v).await });
+            tokio::spawn(async move { video::rescan(&p, &v, false).await });
         }
     }
     for l in listeners {

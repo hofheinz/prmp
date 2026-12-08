@@ -19,6 +19,8 @@ pub struct Videos {
     pub has_library: bool,
     /// Live TV channels, when TV is enabled.
     pub channels: Option<Arc<crate::tv::Channels>>,
+    /// Live TV recordings (when `[recordings] path` is set).
+    pub recorder: Option<Arc<crate::recordings::Recorder>>,
     mpv: crate::config::MpvConfig,
     audio_device: String,
     socket: PathBuf,
@@ -43,16 +45,29 @@ pub struct Active {
     pub stopping: Arc<std::sync::atomic::AtomicBool>,
     /// The TV channel, when live TV plays.
     pub channel: Option<crate::tv::Channel>,
+    /// The recording, when one plays.
+    pub recording: Option<i64>,
 }
 
 impl Videos {
-    pub fn new(cfg: &Config) -> anyhow::Result<Self> {
-        let lib = VideoLibrary::open(&cfg.video.path, &cfg.state.dir)?;
-        let channels =
-            if cfg.live_tv.enabled { Some(Arc::new(crate::tv::Channels::open(&cfg.state.dir)?)) } else { None };
+    pub fn new(cfg: &Config, meta: Arc<crate::metadata::MetaStore>) -> anyhow::Result<Self> {
+        let guide_dir = meta.tv_dir();
+        let lib = VideoLibrary::open(&cfg.video.path, &cfg.state.dir, meta)?;
+        let channels = if cfg.live_tv.enabled {
+            Some(Arc::new(crate::tv::Channels::open(&cfg.state.dir, &guide_dir)?))
+        } else {
+            None
+        };
+        let recorder = match &channels {
+            Some(ch) => {
+                crate::recordings::Recorder::open(&cfg.recordings, &cfg.state.dir, ch.clone(), cfg.mpv.program.clone())?
+            }
+            None => None,
+        };
         let cache_dir = cfg.state.cache_dir.join("mpv");
         std::fs::create_dir_all(&cache_dir)?;
         Ok(Videos {
+            recorder,
             lib: Arc::new(lib),
             has_library: cfg.video.enabled(),
             channels,
@@ -182,13 +197,21 @@ pub fn to_titles(t: &[mpv::DiscTitle]) -> Vec<dvd::Title> {
 }
 
 /// Rescan the video folder and tell the clients.
-pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>) {
+/// Scan the video library; `reread`: read every `.nfo` again (a rescan the
+/// user asked for), not only changed ones.
+pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>, reread: bool) {
     use std::sync::atomic::Ordering;
     if videos.scanning.swap(true, Ordering::SeqCst) {
         return;
     }
     let lib = videos.lib.clone();
-    let r = tokio::task::spawn_blocking(move || lib.scan()).await;
+    let r = tokio::task::spawn_blocking(move || {
+        if reread {
+            lib.reread_nfo()?;
+        }
+        lib.scan()
+    })
+    .await;
     videos.scanning.store(false, Ordering::SeqCst);
     match r {
         Ok(Ok(s)) => {

@@ -80,7 +80,7 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
     var sortMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(stringResource(R.string.nav_video)) },
+            title = { Text(stringResource(R.string.videos_films)) },
             actions = {
                 HelpAction("videos")
                 if (state.scanning) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
@@ -383,6 +383,7 @@ private fun VideoBody(
             Spacer(Modifier.height(16.dp))
         }
     }
+    NfoLine(v)
     if (d != null) {
         Facts(d)
         d.summary?.takeIf { it != v.plot }?.let {
@@ -579,4 +580,20 @@ private fun Facts(d: VideoDetails) {
     fact(R.string.video_genres, d.genres)
     fact(R.string.video_countries, d.countries)
     fact(R.string.video_released, listOfNotNull(d.releaseDate))
+}
+
+/** Which .nfo file the player read, the IMDb ID from it, or why it gave nothing. */
+@Composable
+private fun NfoLine(v: Video) {
+    val text = when {
+        v.nfo == null -> stringResource(R.string.video_nfo_none)
+        v.nfoProblem != null -> stringResource(R.string.video_nfo_problem, v.nfo, v.nfoProblem)
+        else -> stringResource(R.string.video_nfo_read, v.nfo, v.imdb.orEmpty())
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (v.nfoProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
 }

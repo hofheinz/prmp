@@ -441,6 +441,45 @@ class LiveServerTest {
         poll(api, "music mode") { it.mode == "music" }
         // The last channel is remembered.
         assertEquals(list[1].id, api.channels().last)
+        if (api.status().server?.capabilities?.contains("recordings") == true) recordings(api, list[0])
+    }
+
+    /** Record a channel for a few seconds, play the recording, delete it. */
+    private suspend fun recordings(api: ApiClient, c: io.github.hofheinz.prmp.api.Channel) {
+        val now = System.currentTimeMillis() / 1000
+        val bad = runCatching { api.record(c.id, now - 100, now - 50, "Over", null) }.exceptionOrNull() as ApiException
+        assertEquals("bad_request", bad.code)
+        val planned = api.record(c.id, now + 3600, now + 7200, "Later", null)
+        assertEquals("scheduled", planned.state)
+        // The same programme twice: one recording.
+        assertEquals(planned.id, api.record(c.id, now + 3600, now + 7200, "Later", null).id)
+        api.stopRecording(planned.id)
+        // Cancelled: gone from the list.
+        assertTrue(api.recordings().recordings.none { it.id == planned.id })
+
+        val r = api.record(c.id, now, now + 4, "Test recording", "A pattern")
+        var rec = r
+        for (i in 0 until 150) {
+            rec = api.recordings().recordings.first { it.id == r.id }
+            if (rec.state == "done" || rec.state == "failed") break
+            kotlinx.coroutines.delay(200)
+        }
+        assertEquals("done: ${rec.error}", "done", rec.state)
+        assertTrue(rec.bytes > 0)
+        assertTrue(rec.file!!.endsWith("Pattern One - Test recording.ts"))
+        val list = api.recordings()
+        assertTrue(list.space.used >= rec.bytes)
+        assertEquals(2_000_000_000L, list.space.max)
+
+        api.playRecording(rec.id)
+        poll(api, "the recording plays") { it.video?.state == "playing" && it.video?.title?.contains("Test recording") == true }
+        assertEquals(rec.id, api.recordings().playing)
+        api.stop()
+        poll(api, "music mode") { it.mode == "music" }
+
+        api.deleteRecording(rec.id)
+        assertTrue(api.recordings().recordings.isEmpty())
+        assertEquals(404, (runCatching { api.playRecording(rec.id) }.exceptionOrNull() as ApiException).status)
     }
 
     /** The guide as the app prepares it: XMLTV read here, matched by tvg-id and by name, sent to the player. */

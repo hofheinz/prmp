@@ -7,14 +7,15 @@ prmp spielt Musik, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lamp
 - [Musik](music): Interpreten, Alben, Titel, Favoriten und Suche
 - [Warteschlange](queue): was als Nächstes läuft
 - [Playlists](playlists): gespeicherte Listen, M3U-Import und -Export
-- [Intelligente Zufallswiedergabe](smart-shuffle): eine Warteschlange, die lernt, was Ihnen gefällt
+- [Intelligente Zufallswiedergabe](smart-shuffle): eine Warteschlange, die lernt, was dir gefällt
 - [Liedtexte](lyrics)
 - [Titelinfo](track-info) und [MusicBrainz](musicbrainz)
 
 ## Video
 - [Filme und Serien](videos): DVD- und Blu-ray-Abbilder und Videodateien auf dem Fernseher
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
-- [Fernsehen](tv): Fernsehsender Ihres Anbieters
+- [Fernsehen](tv): Fernsehsender deines Anbieters
+- [Aufnahmen](recordings): Sendungen aufnehmen
 
 ## Licht
 - [Licht](lights): eine Übersicht

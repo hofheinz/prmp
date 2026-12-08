@@ -1,8 +1,9 @@
-# prmp configuration (/etc/prmp/prmp.toml). All settings are optional;
+# prmp configuration (/etc/prmp/prmp.toml, or ~/.config/prmp/prmp.toml
+# when a user starts prmpd). All settings are optional;
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 5
+version = 6
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
@@ -126,3 +127,23 @@ pairing_minutes = 5
 [state]
 dir = "/var/lib/prmp"
 cache_dir = "/var/cache/prmp"
+
+[metadata]
+# Details, posters, lyrics, MusicBrainz pages and the TV guide that the apps
+# fetched online (the player stays offline), as plain files that can be
+# backed up. The libraries themselves are never written to.
+# Default: "metadata" in the state directory.
+#path = "/srv/prmp-metadata"
+
+[recordings]
+# Live TV recordings, stored as sent (MPEG-TS, no transcoding). Set a
+# folder to switch recording on.
+#path = "/srv/recordings"
+# Most space all recordings may take, and space to leave free (GB).
+max_gb = 300
+keep_free_gb = 20
+# Recordings at the same time.
+max_parallel = 2
+# Minutes recorded before a programme's start and after its end.
+start_early_minutes = 2
+end_late_minutes = 5

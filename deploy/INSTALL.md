@@ -80,7 +80,7 @@ restart prmpd.
    and Kodi's `movie.nfo`/`tvshow.nfo` (for the only video in a folder)
    work too; its episodes can
    then be chosen one by one. The app's
-   Video tab plays them and can look up more details (on the phone, by
+   Films tab plays them and can look up more details (on the phone, by
    the IMDb ID; the player stores the result). Encrypted Blu-rays need
    libaacs and a `KEYDB.cfg` in `/etc/xdg/aacs/`; decrypted images (such as
    most backups) play as they are.
@@ -126,7 +126,7 @@ restart prmpd.
 8. Live TV (optional): channels your provider sends over the home network
    (IPTV), played by mpv (install it as for videos). Set
    `live_tv.enabled = true` and restart prmpd. Import the provider's channel
-   list (an M3U playlist): in the app (Video → Live TV → pencil: enter
+   list (an M3U playlist): in the app (Live TV → pencil: enter
    the playlist's address, which the phone downloads, or pick a file), or
    with `doas prmpctl live-tv import channels.m3u`; `prmpctl live-tv list` lists
    them. Multicast channels (`udp://@…`, `rtp://@…`) need a router that
@@ -136,6 +136,30 @@ restart prmpd.
    For a programme guide, switch on Settings → Online → TV guide in the
    app: the phone downloads it daily and sends the coming week to the
    player.
+
+9. Recordings (optional): set `recordings.path` to a folder on a disk
+   with room (a USB 3 SSD is ideal) that the `prmp` user can write, and
+   restart. The app then offers Record in the programme guide and a list
+   of recordings under Live TV. Programmes are stored as sent (MPEG-TS, no
+   transcoding): multicast channels are received by prmpd itself, others
+   through `mpv --stream-dump`. Each recording writes 1–2.5 MB/s (about
+   4–9 GB per hour in HD), which neither the Pi 5's CPU nor a USB 3 SSD
+   notices; 300 GB hold roughly 35–75 hours. `recordings.max_gb` caps the
+   space all recordings take, `keep_free_gb` keeps space free on the disk
+   (a recording stops when either is reached), `max_parallel` limits
+   simultaneous recordings, `start_early_minutes`/`end_late_minutes` pad
+   each programme. Next to every `.ts` file a `.ts.json` note keeps the
+   channel, title and times, so a reinstalled player finds its recordings
+   again.
+
+10. Metadata folder: details, posters, lyrics, MusicBrainz pages and the TV
+   guide that the apps fetch online are kept by the player as plain files
+   in `metadata.path` (default `/var/lib/prmp/metadata`; see its
+   `README.txt`). The music and video libraries are never written to.
+   Point `metadata.path` at a folder your backups include to keep the
+   fetched data across reinstalls; apps then only read it from the
+   player, and Settings → Online → "Fetch all metadata now" fills it in
+   one go.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
@@ -151,7 +175,46 @@ The API can also be tried with curl. Get a token with
 `POST /api/v1/pair` and `{"code":"…","device_name":"curl"}`, then e.g.
 `curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
 
+## Running prmpd as your own user
+
+Besides the system service (user `prmp`, `/etc/prmp/prmp.toml`), prmpd can
+be started by hand under any user:
+
+```sh
+mkdir -p ~/.config/prmp
+cp /etc/prmp/prmp.toml ~/.config/prmp/prmp.toml   # and edit it
+prmpd                       # or: prmpd --config FILE, or PRMP_CONFIG=FILE
+prmpctl pair                # finds this user's prmpd
+```
+
+A user who is not root reads `$XDG_CONFIG_HOME/prmp/prmp.toml`
+(`~/.config/prmp/prmp.toml`) when it exists (or when there is no
+`/etc/prmp/prmp.toml`). Then the state, cache and admin socket default to
+`$XDG_STATE_HOME/prmp` (`~/.local/state/prmp`), `$XDG_CACHE_HOME/prmp`
+(`~/.cache/prmp`) and `$XDG_RUNTIME_DIR/prmp/admin.sock`, unless the file
+sets them. prmpctl uses that socket when it exists (else
+`/run/prmp/admin.sock`; `--socket` or `PRMP_ADMIN_SOCKET` choose).
+The user needs the groups `audio`, `video` (and `dialout` for a Zigbee
+stick), and the port (7443) must be free: do not run both at once.
+
+| | System service | Own user |
+|---|---|---|
+| Starts | at boot, restarted by OpenRC | when you start it (or your own autostart) |
+| Rights | dedicated user with only what it needs; other users' files out of reach | everything your user may read and write |
+| Devices | groups and `/dev/cec*` set up by the package; console cleared | add yourself to the groups; console left as is |
+| Config, state | `/etc/prmp`, `/var/lib/prmp`, logs in `/var/log/prmp` | in your home directory; log on the terminal |
+| Good for | everyday use | trying things out, development, a second configuration |
+
+Pairings, library database and metadata are separate per state folder;
+copy `state.dir` (and `metadata.path`) to move from one to the other.
+
 ## Troubleshooting
+
+- *A film's .nfo is not used*: the app shows under the film which `.nfo`
+  was read or why not (unreadable for the `prmp` user, neither XML nor an
+  IMDb link, no IMDb ID); the log has the same as a warning. A rescan
+  (the refresh button in Films, or `prmpctl rescan video`) reads all `.nfo` files
+  again. UTF-8, UTF-16 and Latin-1 files are understood.
 
 - *Choppy video sound after seeking or switching the audio track*
   (regular noise–silence bursts): a vc4-hdmi kernel problem

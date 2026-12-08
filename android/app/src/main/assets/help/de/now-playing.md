@@ -8,6 +8,6 @@ Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten.
 - Das Menü führt zum Album oder Interpreten in der [Musikbibliothek](music), zu den [Liedtexten](lyrics) und zur [Titelinfo](track-info).
 
 ## Die Ansicht einrichten
-In den [Einstellungen](settings) wählen Sie unter Ansicht „Läuft gerade“, welche Tasten in welcher Reihenfolge erscheinen und welche Angaben (Jahr, Format, Position in der Warteschlange, nächster Titel) angezeigt werden. Ziehen Sie am Griff, um die Reihenfolge zu ändern.
+In den [Einstellungen](settings) wählst du unter Ansicht „Läuft gerade“, welche Tasten in welcher Reihenfolge erscheinen und welche Angaben (Jahr, Format, Position in der Warteschlange, nächster Titel) angezeigt werden. Zieh am Griff, um die Reihenfolge zu ändern.
 
 Weitere Einstellungen dort legen fest, was Tippen oder langes Drücken auf einen Titel bewirkt und was geschieht, wenn sich der Fernseher während der Wiedergabe ausschaltet.

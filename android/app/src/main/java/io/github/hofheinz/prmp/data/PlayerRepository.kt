@@ -77,9 +77,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         private set
 
     private val _tvChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val _recordingsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** The channel list changed (imported, a channel hidden). */
     val tvChanged: SharedFlow<Unit> = _tvChanged.asSharedFlow()
+    val recordingsChanged: SharedFlow<Unit> = _recordingsChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** A device was paired, removed or given another role. */
@@ -299,6 +301,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "lights" -> _lightsChanged.tryEmit(Unit)
             "zigbee" -> _zigbee.tryEmit(obj)
             "tv" -> _tvChanged.tryEmit(Unit)
+            "recordings" -> _recordingsChanged.tryEmit(Unit)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
@@ -420,6 +423,13 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     fun report(e: ApiException) {
         if (e.status == 401) _unauthorized.value = true
         _events.tryEmit(UiEvent.Message(e.message ?: e.code))
+    }
+
+    /** Record a programme on the player; say so when it is planned. */
+    fun scheduleRecording(channel: Long, start: Long, stop: Long, title: String, desc: String?) {
+        scope.launch {
+            if (exec { record(channel, start, stop, title, desc) }) message(ctxString(R.string.rec_planned).format(title))
+        }
     }
 
     fun command(block: suspend ApiClient.() -> Any?) {

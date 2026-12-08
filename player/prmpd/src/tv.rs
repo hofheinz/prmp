@@ -152,7 +152,7 @@ pub struct Channels {
 }
 
 impl Channels {
-    pub fn open(state_dir: &Path) -> anyhow::Result<Self> {
+    pub fn open(state_dir: &Path, guide_dir: &Path) -> anyhow::Result<Self> {
         let conn = Connection::open(state_dir.join("tv.db"))?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(SCHEMA)?;
@@ -160,7 +160,7 @@ impl Channels {
         if !has {
             conn.execute_batch("ALTER TABLE channels ADD COLUMN epg_id TEXT")?;
         }
-        Ok(Channels { conn: Mutex::new(conn), guide: crate::tv_guide::GuideStore::open(state_dir) })
+        Ok(Channels { conn: Mutex::new(conn), guide: crate::tv_guide::GuideStore::open(guide_dir, state_dir) })
     }
 
     /// All channels in list order, with their numbers.
@@ -315,7 +315,7 @@ http://192.168.1.5:8001/1:0:19:1
     #[test]
     fn store() {
         let dir = tempfile::tempdir().unwrap();
-        let ch = Channels::open(dir.path()).unwrap();
+        let ch = Channels::open(dir.path(), &dir.path().join("tv")).unwrap();
         let (e, skipped) = parse_m3u(PLAYLIST);
         let s = ch.import(&e, skipped).unwrap();
         assert_eq!(s, ImportStats { channels: 3, kept: 0, removed: 0, skipped: 1 });

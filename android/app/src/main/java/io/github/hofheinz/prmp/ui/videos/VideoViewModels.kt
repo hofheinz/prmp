@@ -141,14 +141,11 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
         _state.update { it.copy(looking = true, hits = null) }
         viewModelScope.launch {
             try {
-                val lang = lang()
-                val (details, poster) = if (video.series) seriesLookup(video, imdb, lang) else app.movies.lookup(imdb, lang)
-                val api = repo.api!!
-                api.putVideoDetails(id, details)
                 // A poster is added, not replaced, unless a different pick corrects an earlier one.
                 val hadPoster = _state.value.info?.video?.hasPoster == true
                 val correcting = picked != null && _state.value.info?.details?.imdb.let { it != null && it != picked }
-                if (poster != null && (!hadPoster || correcting)) api.putPoster(id, poster.bytes, poster.mime)
+                val all = if (video.series) runCatching { repo.api!!.videos().videos }.getOrDefault(listOf(video)) else listOf(video)
+                io.github.hofheinz.prmp.data.fetchVideoDetails(app.movies, repo, video, imdb, all, putPoster = !hadPoster || correcting)
                 _state.update { it.copy(looking = false, posterVersion = it.posterVersion + 1) }
                 load()
             } catch (e: Exception) {
@@ -158,17 +155,6 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
                 repo.report(msg)
             }
         }
-    }
-
-    /** Wikidata for the series, TVmaze for its episodes: either may know it. */
-    private suspend fun seriesLookup(video: Video, imdb: String, lang: String): Pair<VideoDetails, io.github.hofheinz.prmp.data.PosterImage?> {
-        val seasons = runCatching { repo.api!!.videos().videos.filter { it.seriesKey == video.seriesKey }.mapNotNull { it.season }.toSet() }
-            .getOrDefault(setOfNotNull(video.season))
-        val wiki = runCatching { app.movies.lookup(imdb, lang) }
-        val episodes: Result<List<EpisodeInfo>> = runCatching { app.movies.episodes(imdb, seasons) }
-        if (wiki.isFailure && episodes.isFailure) throw wiki.exceptionOrNull()!!
-        val (details, poster) = wiki.getOrNull() ?: (VideoDetails(source = "tvmaze") to null)
-        return details.copy(imdb = imdb, episodes = episodes.getOrDefault(emptyList())) to poster
     }
 
     fun clearDetails() {

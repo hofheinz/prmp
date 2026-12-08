@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
@@ -103,14 +104,17 @@ import kotlin.reflect.KClass
 @Serializable data class LightDeviceRoute(val ieee: String)
 @Serializable data class HelpRoute(val topic: String)
 @Serializable object VideoTabRoute
+@Serializable object LiveTvRoute
 @Serializable data class VideoRoute(val id: Long)
 @Serializable data class SeriesRoute(val key: String)
 @Serializable object TvChannelsRoute
+@Serializable object RecordingsRoute
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
     MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music),
     VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video),
+    TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv),
     LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
     QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
@@ -175,9 +179,16 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Video when the player has a video library or live TV.
+            // Films, live TV and lights only when the player offers them.
             val caps = snap?.status?.server?.capabilities.orEmpty()
-            Top.entries.filter { (it != Top.VIDEO || "video" in caps || "tv" in caps) && (it != Top.LIGHTS || "lights" in caps) }.forEach { t ->
+            Top.entries.filter {
+                when (it) {
+                    Top.VIDEO -> "video" in caps
+                    Top.TV -> "tv" in caps
+                    Top.LIGHTS -> "lights" in caps
+                    else -> true
+                }
+            }.forEach { t ->
                 item(
                     selected = t == selected,
                     onClick = {
@@ -185,8 +196,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         tab = t
                     },
                     icon = { Icon(t.icon, null) },
-                    // Only live TV: the tab is "Live TV".
-                    label = { Text(stringResource(if (t == Top.VIDEO && "video" !in caps) R.string.tv_title else t.label)) },
+                    label = { Text(stringResource(t.label), maxLines = 1) },
                 )
             }
         },
@@ -233,12 +243,22 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     }
                     composable<QueueRoute> { QueueScreen() }
                     composable<VideoTabRoute> {
-                        io.github.hofheinz.prmp.ui.videos.VideosTab(
-                            caps = snap?.status?.server?.capabilities.orEmpty(),
+                        io.github.hofheinz.prmp.ui.videos.VideosScreen(
                             onVideo = { nav.navigate(VideoRoute(it)) },
                             onSeries = { nav.navigate(SeriesRoute(it)) },
-                            onManageChannels = { nav.navigate(TvChannelsRoute) },
                         )
+                    }
+                    composable<LiveTvRoute> {
+                        io.github.hofheinz.prmp.ui.tv.TvScreen(
+                            onManage = { nav.navigate(TvChannelsRoute) },
+                            onRecordings = { nav.navigate(RecordingsRoute) },
+                        )
+                    }
+                    composable<RecordingsRoute> {
+                        io.github.hofheinz.prmp.ui.tv.RecordingsScreen(onBack = nav::popBackStack, onPlaying = {
+                            nav.goTop(NowRoute)
+                            tab = Top.NOW
+                        })
                     }
                     composable<TvChannelsRoute> {
                         io.github.hofheinz.prmp.ui.tv.TvChannelsScreen(onBack = nav::popBackStack)

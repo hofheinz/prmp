@@ -110,8 +110,18 @@ pub struct GuideStore {
 }
 
 impl GuideStore {
-    pub fn open(state_dir: &Path) -> Self {
-        let path = state_dir.join("tv-guide.json");
+    /// The guide in `dir` (the metadata folder's `tv`); one kept in the
+    /// state directory before 0.6.0 moves there.
+    pub fn open(dir: &Path, state_dir: &Path) -> Self {
+        let path = dir.join("guide.json");
+        let legacy = state_dir.join("tv-guide.json");
+        if !path.exists() && legacy.exists() {
+            let moved =
+                std::fs::read(&legacy).map_err(anyhow::Error::from).and_then(|b| crate::metadata::write(&path, &b));
+            if moved.is_ok() {
+                let _ = std::fs::remove_file(&legacy);
+            }
+        }
         let guide = std::fs::read(&path)
             .ok()
             .and_then(|b| match serde_json::from_slice::<Guide>(&b) {
@@ -132,9 +142,7 @@ impl GuideStore {
     /// Replace the guide (and save it).
     pub fn put(&self, g: Guide) -> anyhow::Result<Stats> {
         let stats = Stats { channels: g.channels.len(), programmes: g.channels.values().map(Vec::len).sum() };
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(&g)?)?;
-        std::fs::rename(&tmp, &self.path)?;
+        crate::metadata::write(&self.path, &serde_json::to_vec(&g)?)?;
         *self.guide.lock().unwrap() = Arc::new(g);
         Ok(stats)
     }
@@ -211,10 +219,10 @@ mod tests {
         assert_eq!(g.programmes(1, at + 3600, at + 3700)[0].title, "Next");
 
         let dir = tempfile::tempdir().unwrap();
-        let store = GuideStore::open(dir.path());
+        let store = GuideStore::open(dir.path(), dir.path());
         assert_eq!(store.get().fetched, 0);
         assert_eq!(store.put(g).unwrap(), Stats { channels: 1, programmes: 2 });
-        let again = GuideStore::open(dir.path());
+        let again = GuideStore::open(dir.path(), dir.path());
         assert_eq!(
             again.get().channels[&1][0],
             p(at - 600, at + 3600, "Now").with(|x| {
@@ -223,7 +231,7 @@ mod tests {
             })
         );
         again.clear().unwrap();
-        assert!(GuideStore::open(dir.path()).get().channels.is_empty());
+        assert!(GuideStore::open(dir.path(), dir.path()).get().channels.is_empty());
     }
 
     trait With: Sized {

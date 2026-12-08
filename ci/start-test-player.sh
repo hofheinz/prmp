@@ -29,7 +29,14 @@ mpv_args = ["--vo=null", "--ao=null"]
 [tv]
 enabled = true
 tcp_ports = [17880]
+[recordings]
+path = "$w/recordings"
+max_gb = 2
+keep_free_gb = 0
+start_early_minutes = 0
+end_late_minutes = 0
 TOML
+	mkdir -p "$w/recordings"
 	# Live TV: the test video over HTTP stands in for a channel
 	# (http://127.0.0.1:17880/Test_Pattern.mkv).
 	python3 -m http.server 17880 --bind 127.0.0.1 --directory "$w/videos" > "$w/http.log" 2>&1 &

@@ -247,6 +247,9 @@ enum class AlbumSort(val wire: String) { ARTIST("artist"), TITLE("title"), YEAR(
 data class TrackDetail(val track: Track, val tags: List<List<String>> = emptyList())
 
 @Serializable
+data class TrackList(val tracks: List<Track> = emptyList())
+
+@Serializable
 data class PlaylistSummary(
     val id: Long,
     val name: String,
@@ -333,6 +336,10 @@ data class Video(
     val series: Boolean = false,
     val season: Int? = null,
     val disc: Int? = null,
+    /** The .nfo file the player read, relative to the video folder. */
+    val nfo: String? = null,
+    /** Why the .nfo gave nothing (unreadable, not XML, no IMDb ID). */
+    @SerialName("nfo_problem") val nfoProblem: String? = null,
 ) {
     /** Discs of one series belong together. */
     val seriesKey: String get() = imdb ?: "title:$title"
@@ -483,6 +490,44 @@ data class Channel(
     @SerialName("epg_id") val epgId: String? = null,
     /** What runs now and next, from the guide (in `GET /tv/channels`). */
     val upcoming: List<Programme> = emptyList(),
+)
+
+/** A recording of a TV programme on the player; times in unix seconds. */
+@Serializable
+data class Recording(
+    val id: Long,
+    @SerialName("channel_id") val channelId: Long = 0,
+    val channel: String = "",
+    val title: String = "",
+    val desc: String? = null,
+    /** Planned, without the extra minutes before and after. */
+    val start: Long = 0,
+    val stop: Long = 0,
+    /** scheduled, recording, done or failed. */
+    val state: String = "scheduled",
+    val file: String? = null,
+    val bytes: Long = 0,
+    val began: Long? = null,
+    val ended: Long? = null,
+    val error: String? = null,
+    @SerialName("resume_ms") val resumeMs: Long? = null,
+)
+
+/** Bytes: recordings take [used]; [free] on the disk; at most [max]; [keepFree] stay free. */
+@Serializable
+data class RecordingSpace(
+    val used: Long = 0,
+    val free: Long = 0,
+    val max: Long = 0,
+    @SerialName("keep_free") val keepFree: Long = 0,
+)
+
+@Serializable
+data class RecordingList(
+    val recordings: List<Recording> = emptyList(),
+    val space: RecordingSpace = RecordingSpace(),
+    /** The recording playing now. */
+    val playing: Long? = null,
 )
 
 /** A programme in the TV guide; times in unix seconds. */

@@ -10,11 +10,24 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+/// A user's prmpd: `$XDG_RUNTIME_DIR/prmp/admin.sock` or
+/// `$XDG_STATE_HOME/prmp/admin.sock` (as prmpd chooses), if it exists.
+fn default_socket() -> PathBuf {
+    let env = |v: &str| std::env::var_os(v).map(PathBuf::from).filter(|p| p.is_absolute());
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let candidates = [
+        env("XDG_RUNTIME_DIR").map(|d| d.join("prmp/admin.sock")),
+        env("XDG_STATE_HOME").or_else(|| home.map(|h| h.join(".local/state"))).map(|d| d.join("prmp/admin.sock")),
+    ];
+    candidates.into_iter().flatten().find(|p| p.exists()).unwrap_or_else(|| "/run/prmp/admin.sock".into())
+}
+
 #[derive(Parser)]
 #[command(version, about = "Administer the prmp player daemon")]
 struct Args {
-    /// prmpd admin socket.
-    #[arg(long, default_value = "/run/prmp/admin.sock")]
+    /// prmpd admin socket (default: the socket of a prmpd started by this
+    /// user, if there is one, else the system service's /run/prmp/admin.sock).
+    #[arg(long, env = "PRMP_ADMIN_SOCKET", default_value_os_t = default_socket())]
     socket: PathBuf,
     #[command(subcommand)]
     cmd: Cmd,

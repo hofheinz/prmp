@@ -43,10 +43,6 @@ impl From<super::dvd::Title> for TitleJson {
 
 pub const VIDEO_EXTENSIONS: &[&str] = &["iso", "mkv", "mp4", "m4v", "avi", "webm", "ts", "m2ts", "mov", "mpg"];
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png"];
-/// Largest poster the app may upload.
-pub const MAX_POSTER: usize = 8 << 20;
-/// Largest details document the app may upload (series carry episodes).
-pub const MAX_DETAILS: usize = 768 << 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -90,7 +86,7 @@ pub struct Nfo {
 /// Root elements that mean a TV series (Kodi: `tvshow`, `episodedetails`).
 const SERIES_ROOTS: &[&str] = &["show", "tvshow", "series", "season", "episodedetails", "episode"];
 
-fn is_imdb(s: &str) -> bool {
+pub fn is_imdb(s: &str) -> bool {
     (9..=12).contains(&s.len()) && s.starts_with("tt") && s[2..].bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -184,6 +180,42 @@ pub fn parse_nfo(text: &str) -> Option<Nfo> {
             .or_else(|| field("premiered").or_else(|| field("aired")).and_then(|d| d.get(..4)?.parse().ok())),
         imdb,
     })
+}
+
+/// Text of a `.nfo` file: UTF-8 (with or without BOM), UTF-16 (by BOM, or
+/// by the zero bytes of ASCII text without one), else Latin-1.
+pub fn decode_text(b: &[u8]) -> String {
+    let utf16 = |b: &[u8], le: bool| {
+        let units: Vec<u16> = b
+            .chunks_exact(2)
+            .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match b {
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [0xff, 0xfe, rest @ ..] => utf16(rest, true),
+        [0xfe, 0xff, rest @ ..] => utf16(rest, false),
+        [a, 0, ..] if *a != 0 => utf16(b, true),
+        [0, a, ..] if *a != 0 => utf16(b, false),
+        _ => match std::str::from_utf8(b) {
+            Ok(s) => s.to_string(),
+            Err(_) => b.iter().map(|&c| c as char).collect(),
+        },
+    }
+}
+
+/// Read and parse a `.nfo`; the second value says what went wrong.
+fn read_nfo(p: &Path) -> (Option<Nfo>, Option<String>) {
+    let b = match std::fs::read(p) {
+        Ok(b) => b,
+        Err(e) => return (None, Some(format!("cannot read the .nfo file: {e}"))),
+    };
+    match parse_nfo(&decode_text(&b)) {
+        None => (None, Some("the .nfo file is neither XML nor has an IMDb link".into())),
+        Some(n) if n.imdb.is_none() => (Some(n), Some("no IMDb ID in the .nfo file".into())),
+        Some(n) => (Some(n), None),
+    }
 }
 
 /// The `.nfo` for a video: `ABC.nfo` (any case) next to `ABC.iso`; for the
@@ -303,6 +335,12 @@ pub struct Video {
     pub season: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disc: Option<i32>,
+    /// The `.nfo` file read (relative to the video root).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nfo: Option<String>,
+    /// Why the `.nfo` gave nothing (unreadable, not XML, no IMDb ID).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nfo_problem: Option<String>,
 }
 
 impl Video {
@@ -327,6 +365,8 @@ impl Video {
             series: false,
             season: None,
             disc: None,
+            nfo: None,
+            nfo_problem: None,
         }
     }
 }
@@ -334,7 +374,8 @@ impl Video {
 pub struct VideoLibrary {
     root: PathBuf,
     conn: Mutex<Connection>,
-    posters: PathBuf,
+    /// Details and posters the apps fetched (the metadata folder).
+    meta: std::sync::Arc<crate::metadata::MetaStore>,
 }
 
 const SCHEMA: &str = "
@@ -358,11 +399,13 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("videos", "season", "INTEGER"),
     ("videos", "disc", "INTEGER"),
     ("videos", "skey", "TEXT"),
+    ("videos", "nfo", "TEXT"),
+    ("videos", "nfo_problem", "TEXT"),
     ("video_state", "first_episode", "INTEGER"),
     ("video_state", "main_title", "INTEGER"),
 ];
 
-const NFO_READER: i64 = 2;
+const NFO_READER: i64 = 3;
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let mut reread = false;
@@ -375,10 +418,55 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         }
     }
     // The .nfo reader's version: a newer one reads every .nfo again
-    // (1: series files; 2: any root element, nested tags, movie.nfo).
+    // (1: series files; 2: any root element, nested tags, movie.nfo;
+    // 3: UTF-16 and Latin-1 files, problems reported).
     let reader: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if reread || reader < NFO_READER {
         conn.execute_batch(&format!("UPDATE videos SET nfo_mtime = -1; PRAGMA user_version = {NFO_READER};"))?;
+    }
+    Ok(())
+}
+
+/// Before 0.6.0 details lived in `videos.db` and posters in
+/// `state_dir/posters`: move both to the metadata folder (once).
+fn move_to_metadata(conn: &Connection, posters: &Path, meta: &crate::metadata::MetaStore) -> anyhow::Result<()> {
+    let old_poster = |key: &str| {
+        let name: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let hash = &crate::auth::sha256_hex(key.as_bytes())[..12];
+        posters.join(format!("{name:.40}-{hash}.img"))
+    };
+    let details: Vec<(String, String)> = conn
+        .prepare("SELECT key, json FROM video_details")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut keys: Vec<String> = conn
+        .prepare("SELECT DISTINCT coalesce(imdb, 'path:' || path) FROM videos")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut moved = 0;
+    for (key, json) in &details {
+        if let Ok(v) = serde_json::from_str::<Value>(json) {
+            if !meta.has_video_details(key) && meta.set_video_details(key, &v).is_ok() {
+                moved += 1;
+            }
+        }
+        keys.push(key.clone());
+    }
+    if posters.is_dir() {
+        for key in &keys {
+            let f = old_poster(key);
+            if let Ok(data) = std::fs::read(&f) {
+                if meta.video_poster(key).is_some() || meta.set_video_poster(key, &data).is_ok() {
+                    let _ = std::fs::remove_file(&f);
+                    moved += 1;
+                }
+            }
+        }
+        let _ = std::fs::remove_dir(posters);
+    }
+    conn.execute("DELETE FROM video_details", [])?;
+    if moved > 0 {
+        tracing::info!("video library: {moved} details and posters moved to {}", meta.root().display());
     }
     Ok(())
 }
@@ -478,14 +566,17 @@ pub struct ScanStats {
 }
 
 impl VideoLibrary {
-    pub fn open(root: impl Into<PathBuf>, state_dir: &Path) -> anyhow::Result<Self> {
+    pub fn open(
+        root: impl Into<PathBuf>,
+        state_dir: &Path,
+        meta: std::sync::Arc<crate::metadata::MetaStore>,
+    ) -> anyhow::Result<Self> {
         let conn = Connection::open(state_dir.join("videos.db"))?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
-        let posters = state_dir.join("posters");
-        std::fs::create_dir_all(&posters)?;
-        Ok(VideoLibrary { root: root.into(), conn: Mutex::new(conn), posters })
+        move_to_metadata(&conn, &state_dir.join("posters"), &meta)?;
+        Ok(VideoLibrary { root: root.into(), conn: Mutex::new(conn), meta })
     }
 
     pub fn root(&self) -> &Path {
@@ -525,10 +616,14 @@ impl VideoLibrary {
             if previous == Some((size, mt, nfo_mt)) {
                 continue;
             }
-            let nfo = nfo_path
-                .as_ref()
-                .and_then(|p| std::fs::read(p).ok())
-                .and_then(|b| parse_nfo(&String::from_utf8_lossy(&b)));
+            let (nfo, nfo_problem) = match &nfo_path {
+                None => (None, None),
+                Some(p) => read_nfo(p),
+            };
+            if let (Some(p), Some(problem)) = (&nfo_path, &nfo_problem) {
+                tracing::warn!("video library: {}: {problem}", p.display());
+            }
+            let nfo_rel = nfo_path.as_ref().and_then(|p| p.strip_prefix(&self.root).ok()?.to_str().map(str::to_string));
             let nfo = nfo.unwrap_or_default();
             let (name_title, name_year) = title_from_name(abs);
             let title = nfo.title.clone().unwrap_or(name_title);
@@ -551,11 +646,11 @@ impl VideoLibrary {
                 .optional()?;
             tx.execute(
                 "INSERT INTO videos(path, size, mtime, nfo_mtime, kind, title, sort_title, original_title, year, plot, imdb,
-                   local_poster, added, series, season, disc, skey)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                   local_poster, added, series, season, disc, skey, nfo, nfo_problem)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT(path) DO UPDATE SET size=?2, mtime=?3, nfo_mtime=?4, kind=?5, title=?6, sort_title=?7,
                    original_title=?8, year=?9, plot=?10, imdb=?11, local_poster=?12, series=?14, season=?15, disc=?16,
-                   skey=?17",
+                   skey=?17, nfo=?18, nfo_problem=?19",
                 params![
                     rel,
                     size,
@@ -573,7 +668,9 @@ impl VideoLibrary {
                     series,
                     season,
                     disc,
-                    skey
+                    skey,
+                    nfo_rel,
+                    nfo_problem
                 ],
             )?;
             if let Some((old_state, old_details)) = old_keys {
@@ -583,7 +680,7 @@ impl VideoLibrary {
                 }
                 let details = key_of(rel, nfo.imdb.as_deref());
                 if old_details != details {
-                    tx.execute("UPDATE OR IGNORE video_details SET key = ?2 WHERE key = ?1", [&old_details, &details])?;
+                    self.meta.move_video(&old_details, &details);
                 }
             }
             if previous.is_some() { stats.updated += 1 } else { stats.added += 1 }
@@ -601,15 +698,17 @@ impl VideoLibrary {
     const SELECT: &'static str =
         "SELECT v.id, v.path, v.kind, v.title, v.original_title, v.year, v.plot, v.imdb, v.size, v.added,
             s.resume_ms, s.resume_title, coalesce(s.watched, 0), v.local_poster,
-            (SELECT 1 FROM video_details d WHERE d.key = coalesce(v.imdb, 'path:' || v.path)),
-            v.series, v.season, v.disc
+            NULL,
+            v.series, v.season, v.disc, v.nfo, v.nfo_problem
          FROM videos v LEFT JOIN video_state s ON s.key = coalesce(v.skey, v.imdb, 'path:' || v.path)";
 
     fn row(&self, r: &rusqlite::Row) -> rusqlite::Result<Video> {
         let path: String = r.get(1)?;
         let imdb: Option<String> = r.get(7)?;
         let local: Option<String> = r.get(13)?;
-        let has_poster = local.is_some() || self.poster_file(&key_of(&path, imdb.as_deref())).exists();
+        let key = key_of(&path, imdb.as_deref());
+        let has_poster = local.is_some() || self.meta.video_poster(&key).is_some();
+        let has_details = self.meta.has_video_details(&key);
         Ok(Video {
             id: r.get(0)?,
             kind: Kind::parse(&r.get::<_, String>(2)?),
@@ -624,10 +723,12 @@ impl VideoLibrary {
             resume_title: r.get(11)?,
             watched: r.get::<_, i64>(12)? != 0,
             has_poster,
-            has_details: r.get::<_, Option<i64>>(14)?.is_some(),
+            has_details,
             series: r.get::<_, i64>(15)? != 0,
             season: r.get(16)?,
             disc: r.get(17)?,
+            nfo: r.get(18)?,
+            nfo_problem: r.get(19)?,
             path,
         })
     }
@@ -644,6 +745,12 @@ impl VideoLibrary {
         let mut q = conn.prepare(&format!("{} ORDER BY {order}", Self::SELECT))?;
         let rows = q.query_map([], |r| self.row(r))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Have the next scan read every `.nfo` again.
+    pub fn reread_nfo(&self) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE videos SET nfo_mtime = -1", [])?;
+        Ok(())
     }
 
     pub fn get(&self, id: i64) -> anyhow::Result<Option<Video>> {
@@ -906,42 +1013,17 @@ impl VideoLibrary {
 
     /// Details fetched by the app (from Wikidata/Wikipedia, by IMDb ID).
     pub fn details(&self, v: &Video) -> anyhow::Result<Option<Value>> {
-        let conn = self.conn.lock().unwrap();
-        let s: Option<(String, i64)> = conn
-            .query_row("SELECT json, fetched FROM video_details WHERE key = ?1", [Self::key(v)], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .optional()?;
-        Ok(s.and_then(|(j, fetched)| {
-            let mut v: Value = serde_json::from_str(&j).ok()?;
-            v.as_object_mut()?.insert("fetched".into(), fetched.into());
-            Some(v)
-        }))
+        self.meta.video_details(&Self::key(v))
     }
 
     pub fn set_details(&self, v: &Video, details: &Value) -> anyhow::Result<()> {
-        anyhow::ensure!(details.is_object(), "details must be a JSON object");
-        let text = serde_json::to_string(details)?;
-        anyhow::ensure!(text.len() <= MAX_DETAILS, "details too large");
-        self.conn.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO video_details(key, json, fetched) VALUES(?1, ?2, ?3)",
-            params![Self::key(v), text, now()],
-        )?;
-        Ok(())
+        self.meta.set_video_details(&Self::key(v), details)
     }
 
     /// Drop cached details and the fetched poster of one video.
     pub fn clear_details(&self, v: &Video) -> anyhow::Result<()> {
-        let key = Self::key(v);
-        self.conn.lock().unwrap().execute("DELETE FROM video_details WHERE key = ?1", [&key])?;
-        let _ = std::fs::remove_file(self.poster_file(&key));
+        self.meta.clear_video(&Self::key(v));
         Ok(())
-    }
-
-    fn poster_file(&self, key: &str) -> PathBuf {
-        let name: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-        let hash = &crate::auth::sha256_hex(key.as_bytes())[..12];
-        self.posters.join(format!("{name:.40}-{hash}.img"))
     }
 
     /// The poster: an image next to the video, else one the app fetched.
@@ -953,20 +1035,14 @@ impl VideoLibrary {
             .query_row("SELECT local_poster FROM videos WHERE id = ?1", [v.id], |r| r.get(0))
             .ok()
             .flatten();
-        let file = local.map(|p| self.root.join(p)).unwrap_or_else(|| self.poster_file(&Self::key(v)));
+        let file = local.map(|p| self.root.join(p)).or_else(|| self.meta.video_poster(&Self::key(v)))?;
         let md = std::fs::metadata(&file).ok()?;
         Some((std::fs::read(&file).ok()?, md.modified().unwrap_or(UNIX_EPOCH)))
     }
 
     /// Store a poster fetched by the app (JPEG or PNG).
     pub fn set_poster(&self, v: &Video, data: &[u8]) -> anyhow::Result<()> {
-        anyhow::ensure!(data.len() <= MAX_POSTER, "poster too large");
-        anyhow::ensure!(data.starts_with(&[0xff, 0xd8]) || data.starts_with(b"\x89PNG"), "poster must be JPEG or PNG");
-        let file = self.poster_file(&Self::key(v));
-        let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, data)?;
-        std::fs::rename(tmp, file)?;
-        Ok(())
+        self.meta.set_video_poster(&Self::key(v), data)
     }
 }
 
@@ -1092,7 +1168,7 @@ https://www.imdb.com/title/tt0082096/
         let r = root.path();
         std::fs::create_dir(r.join("Alien")).unwrap();
         std::fs::write(r.join("Alien/film.mkv"), b"x").unwrap();
-        let lib = VideoLibrary::open(r, state.path()).unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
         let v = lib.list("title").unwrap().remove(0);
         assert_eq!(v.imdb, None);
@@ -1109,6 +1185,45 @@ https://www.imdb.com/title/tt0082096/
         assert_eq!(v.imdb.as_deref(), Some("tt0078748"));
         assert_eq!(v.resume_ms, Some(60_000));
         assert!(lib.details(&v).unwrap().is_some());
+    }
+
+    fn test_meta(state: &Path) -> std::sync::Arc<crate::metadata::MetaStore> {
+        std::sync::Arc::new(crate::metadata::MetaStore::open(&state.join("metadata")).unwrap())
+    }
+
+    #[test]
+    fn real_series_nfo() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let mut dvd = vec![0u8; 40_000];
+        dvd[32_800..32_808].copy_from_slice(b"VIDEO_TS");
+        std::fs::write(r.join("StarTrekVoyager-S2D3-tt0112178.iso"), &dvd).unwrap();
+        std::fs::write(r.join("StarTrekVoyager-S2D3-tt0112178.nfo"), include_str!("../testdata/voyager.nfo")).unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        let v = lib.list("title").unwrap().remove(0);
+        assert_eq!(v.imdb.as_deref(), Some("tt0112178"));
+        assert!(v.series);
+        assert_eq!(v.nfo.as_deref(), Some("StarTrekVoyager-S2D3-tt0112178.nfo"));
+        assert_eq!(v.nfo_problem, None);
+
+        // The same file saved as UTF-16 (with and without BOM) and as Latin-1.
+        let text = include_str!("../testdata/voyager.nfo").replace("Star Trek", "Stär Trek");
+        let le: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let be: Vec<u8> = [0xfe, 0xff].into_iter().chain(text.encode_utf16().flat_map(|u| u.to_be_bytes())).collect();
+        let latin1: Vec<u8> = text.chars().map(|c| c as u32 as u8).collect();
+        for b in [le, be, latin1] {
+            let n = parse_nfo(&decode_text(&b)).unwrap();
+            assert_eq!((n.imdb.as_deref(), n.title.as_deref()), (Some("tt0112178"), Some("Stär Trek: Voyager")));
+        }
+
+        // A problem is reported, and a user's rescan reads the file again.
+        std::fs::write(r.join("StarTrekVoyager-S2D3-tt0112178.nfo"), "<show><title>X</title></show>").unwrap();
+        lib.reread_nfo().unwrap();
+        lib.scan().unwrap();
+        let v = lib.list("title").unwrap().remove(0);
+        assert_eq!(v.nfo_problem.as_deref(), Some("no IMDb ID in the .nfo file"));
     }
 
     #[test]
@@ -1143,7 +1258,7 @@ https://www.imdb.com/title/tt0082096/
         std::fs::write(r.join("clip.mkv"), b"x").unwrap();
         std::fs::write(r.join("notes.txt"), b"x").unwrap();
 
-        let lib = VideoLibrary::open(r, state.path()).unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         let s = lib.scan().unwrap();
         assert_eq!((s.added, s.total), (3, 3));
         let all = lib.list("title").unwrap();
@@ -1197,7 +1312,7 @@ https://www.imdb.com/title/tt0082096/
         // Disc 3: found by its name; disc 1 is missing at first.
         std::fs::write(r.join("Voyager-S2D3.iso"), &img).unwrap();
         std::fs::write(r.join("Voyager-S2D3.nfo"), SHOW.replace("<disc>3</disc>", "")).unwrap();
-        let lib = VideoLibrary::open(r, state.path()).unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
         let all = lib.list("title").unwrap();
         assert_eq!(

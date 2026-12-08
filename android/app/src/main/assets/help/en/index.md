@@ -15,6 +15,7 @@ prmp plays music, films and live TV on the player and controls Zigbee lights; th
 - [Films and series](videos): DVD and Blu-ray images and video files on the TV
 - [Series on disc](videos-series): episodes, numbering, episode guides
 - [Live TV](tv): TV channels from your provider
+- [Recordings](recordings): recording TV programmes
 
 ## Lights
 - [Lights](lights): an overview

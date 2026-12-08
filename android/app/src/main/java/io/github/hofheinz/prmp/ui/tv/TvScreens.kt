@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -203,11 +204,12 @@ fun ChannelLogo(c: Channel, size: Int = 40) {
 /** The channel list: tap to watch on the TV. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit) {
+fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecordings: () -> Unit = {}) {
     val vm: TvViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
     val playing = snap?.status?.video?.channel?.id
+    val recording = snap?.status?.server?.capabilities?.contains("recordings") == true
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -221,7 +223,12 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit) {
         }
     }
     state.channels.firstOrNull { it.id == guideFor }?.let { c ->
-        ChannelGuideSheet(c, onDismiss = { guideFor = null }, onWatch = { vm.play(c) })
+        ChannelGuideSheet(
+            c,
+            onDismiss = { guideFor = null },
+            onWatch = { vm.play(c) },
+            onRecord = if (recording) ({ p -> vm.repo.record(c, p) }) else null,
+        )
     }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -231,6 +238,7 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit) {
                 IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                     Icon(Icons.Filled.Search, stringResource(R.string.action_search))
                 }
+                if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
                 if (vm.admin) IconButton(onClick = onManage) { Icon(Icons.Filled.Edit, stringResource(R.string.tv_manage)) }
             },
         )

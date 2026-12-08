@@ -113,8 +113,16 @@ impl Player {
         };
         let episodes =
             titles.map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?))).collect()).unwrap_or_default();
-        let active =
-            Active { video, mpv, target, next, episodes: Arc::new(episodes), stopping: Arc::default(), channel: None };
+        let active = Active {
+            video,
+            mpv,
+            target,
+            next,
+            episodes: Arc::new(episodes),
+            stopping: Arc::default(),
+            channel: None,
+            recording: None,
+        };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         tokio::spawn(self.clone().video_watch(videos, active, start, switched));
@@ -191,6 +199,15 @@ impl Player {
         if a.channel.is_some() {
             return;
         }
+        if let Some(id) = a.recording {
+            if let (Some(rec), true) = (&videos.recorder, fin.started) {
+                let pos = fin.position_ms.unwrap_or(0);
+                let watched = fin.end.as_deref() == Some("eof")
+                    || fin.duration_ms.is_some_and(|d| d > 0 && pos as f64 >= d as f64 * WATCHED_FRACTION);
+                rec.set_resume(id, (!watched && pos >= MIN_RESUME_MS).then_some(pos as i64));
+            }
+            return;
+        }
         let lib = &videos.lib;
         let v = &a.video;
         if v.kind == crate::video::Kind::Bluray && !fin.disc_titles.is_empty() {
@@ -245,7 +262,9 @@ impl Player {
             self.display.acquire();
             self.lights_resume();
             self.power.playback_idle();
-            if a.channel.is_none() {
+            if a.recording.is_some() {
+                self.emit(json!({"type": "recordings"}));
+            } else if a.channel.is_none() {
                 self.emit(json!({"type": "videos", "changed": a.video.id}));
             }
             self.emit_status();
@@ -518,6 +537,8 @@ mod tests {
             series: true,
             season: Some(2),
             disc: Some(3),
+            nfo: None,
+            nfo_problem: None,
         }
     }
 

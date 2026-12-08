@@ -143,7 +143,7 @@ async fn rescan(State(s): State<AdminState>, Query(q): Query<RescanQuery>) -> R 
             Some(v) if v.scanning.load(std::sync::atomic::Ordering::SeqCst) => busy.push("video"),
             Some(v) => {
                 let p = s.app.player.clone();
-                tokio::spawn(async move { crate::video::rescan(&p, &v).await });
+                tokio::spawn(async move { crate::video::rescan(&p, &v, true).await });
                 started.push("video");
             }
             None if what == "video" => {

@@ -2,7 +2,7 @@
 
 Playlists werden auf dem Player gespeichert und gelten für alle Geräte.
 
-- **Neue Playlist** legt eine leere an; Titel fügen Sie in der [Musikbibliothek](music) mit „Zur Playlist hinzufügen…“ hinzu.
+- **Neue Playlist** legt eine leere an; Titel fügst du in der [Musikbibliothek](music) mit „Zur Playlist hinzufügen…“ hinzu.
 - **M3U importieren** liest eine M3U- oder M3U8-Datei von diesem Gerät. Die Einträge werden Titeln der Musikbibliothek zugeordnet; nicht gefundene werden als fehlend angezeigt.
 - **Exportieren (M3U8)** speichert eine Playlist als Datei auf diesem Gerät.
 - **Durch die Warteschlange ersetzen** überschreibt eine Playlist mit der aktuellen [Warteschlange](queue).

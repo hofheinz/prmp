@@ -5,15 +5,18 @@ prmp steuert Zigbee-Lampen, -Fernbedienungen und -Steckdosen über einen Zigbee-
 ## Der Reiter Licht
 - Jeder **Raum** ist eine Karte: Der Schalter schaltet den ganzen Raum ein oder aus, der Regler dimmt ihn, und ein Tippen auf die Karte öffnet ihn mit seinen Lampen und [Szenen](lights-rooms).
 - Lampen, die in keinem Raum sind, stehen unter den Räumen.
-- **Gerät hinzufügen** führt Sie durch das [Koppeln von Lampen und Fernbedienungen](lights-add).
+- **Gerät hinzufügen** führt dich durch das [Koppeln von Lampen und Fernbedienungen](lights-add).
 - Das Menü führt zu den [Gruppen](lights-groups) und zum [Licht zur Musik](lights-music).
 
 ## Erste Schritte
-- [Fügen Sie](lights-add) Ihre Lampen hinzu und geben Sie jeder einen eindeutigen Namen („Sofa“, „Regal“).
-- Legen Sie für jedes echte Zimmer einen [Raum](lights-rooms) an und wählen Sie seine Lampen.
-- Fügen Sie eine [Fernbedienung](lights-remotes) hinzu und ordnen Sie sie dem Raum zu.
-- Stellen Sie die Lampen nach Wunsch ein und speichern Sie das Ergebnis als Szene.
+- [Füge](lights-add) deine Lampen hinzu und gib jeder einen eindeutigen Namen („Sofa“, „Regal“).
+- Lege für jedes echte Zimmer einen [Raum](lights-rooms) an und wähle seine Lampen.
+- Füge eine [Fernbedienung](lights-remotes) hinzu und ordne sie dem Raum zu.
+- Stelle die Lampen nach Wunsch ein und speichere das Ergebnis als Szene.
 
-Alles, was Sie einrichten (Räume, Gruppen, Szenen, Fernbedienungen), wird auf dem Player gespeichert, sodass alle gekoppelten Geräte es sehen. Geräte hinzufügen, umbenennen und entfernen sowie Räume bearbeiten erfordert die [Rolle](pairing) **Administrator**; Lampen schalten und Szenen abrufen geht mit jedem gekoppelten Gerät.
+Alles, was du einrichtest (Räume, Gruppen, Szenen, Fernbedienungen), wird auf dem Player gespeichert, sodass alle gekoppelten Geräte es sehen. Geräte hinzufügen, umbenennen und entfernen sowie Räume bearbeiten erfordert die [Rolle](pairing) **Administrator**; Lampen schalten und Szenen abrufen geht mit jedem gekoppelten Gerät.
 
-Erscheint die Meldung „Das Zigbee-Netz ist nicht erreichbar“, ist der Stick nicht eingesteckt oder wurde an einen anderen Anschluss umgesteckt (starten Sie den Player dann neu), oder bei Zigbee2MQTT läuft Mosquitto nicht; siehe Installationsanleitung.
+Erscheint die Meldung „Das Zigbee-Netz ist nicht erreichbar“, ist der Stick nicht eingesteckt oder wurde an einen anderen Anschluss umgesteckt (starte den Player dann neu), oder bei Zigbee2MQTT läuft Mosquitto nicht; siehe Installationsanleitung.
+
+## Widget auf dem Startbildschirm
+Lege das Widget **prmp-Licht** auf deinen Startbildschirm (lange auf den Startbildschirm tippen → Widgets → prmp) und wähle die Lampen, Räume und Gruppen, die es schaltet; jede bekommt eine Taste. Ein Tipp schaltet sie an oder aus; leuchtende Tasten sind bernsteinfarben. Um die Tasten zu ändern, tippe auf den Rand des Widgets oder halte es auf den meisten Telefonen gedrückt und wähle seine Einstellungen. Das Widget braucht, wie die App, Verbindung zum Player.

@@ -1182,8 +1182,8 @@ turns it on; it works without a video library.
   1.5 s pause.
 - *Sandbox*: multicast needs no TCP; for http/rtsp channels the ports go
   into `[live_tv] tcp_ports` (Landlock allows connections only to listed ports).
-- *App*: the Video tab gets a second part, Live TV (or is called Live TV
-  when there is no video library): channels with logos, groups and search;
+- *App*: a top-level tab Live TV (0.6.0; before, a part of the Video tab):
+  channels with logos, groups and search;
   admin devices import the list and choose the channels shown. Now playing
   shows the channel, with channel up/down instead of seeking.
 - *Programme guide (0.5.0)*: the player stays offline, so the app fetches
@@ -1195,7 +1195,7 @@ turns it on; it works without a video library.
   (letters and digits, without "HD"), keeps 3 h back to 7 days ahead and
   sends that to `PUT /tv/guide` (any paired device; at most 48 MiB). The
   player checks it (known channels, sane times, clipped texts), keeps 12 h
-  back to 16 days ahead in `state_dir/tv-guide.json` and serves it:
+  back to 16 days ahead in `<metadata>/tv/guide.json` (0.6.0; was `state_dir/tv-guide.json`) and serves it:
   `GET /tv/channels` adds the next three programmes per channel and when
   the guide was sent; `GET /tv/guide?channel=&from=&to=` lists one
   channel's programmes; `DELETE /tv/guide` (admin) removes it. The app
@@ -1204,7 +1204,89 @@ turns it on; it works without a video library.
   day with descriptions, and Now playing the programme on air; the TV
   shows channel and programme on switching (mpv `show-text`).
 
-### 8.8 Versions
+- *Recordings (0.6.0)*: `[recordings] path` switches them on. A planned
+  recording (`POST /recordings` with channel, start, stop, title; from the
+  guide, or "record the rest" of what runs) is started by a 2 s scheduler
+  `start_early_minutes` before and ended `end_late_minutes` after the
+  programme (at most 8 h). The stream is stored as sent: for `udp://@` and
+  `rtp://@` channels prmpd joins the multicast group itself (socket2,
+  `SO_REUSEADDR`/`SO_REUSEPORT`, so mpv can show the same channel at the
+  same time), strips RTP headers and writes the MPEG-TS packets; other
+  URLs go through `mpv --stream-dump`. Load: one UDP socket and sequential
+  writes of 1–2.5 MB/s per recording, no decoding; a USB 3 SSD writes
+  >300 MB/s. Before and during a recording the space is checked against
+  `max_gb` (all recordings) and `keep_free_gb` (the disk); a recording
+  that would exceed either ends as `failed` with the reason, and no more
+  than `max_parallel` run at once. A channel sending nothing for 20 s
+  fails the recording too. The list (`state_dir/recordings.db`) has the
+  states scheduled, recording, done, failed; recordings running when
+  prmpd stopped are marked done with what they got. Files are named
+  `YYYY-MM-DD HH.MM Channel - Title.ts` with a `.ts.json` note, and
+  notes found without a database entry are adopted (after a reinstall).
+  `GET /recordings` (list, space, the one playing), `POST
+  /recordings/{id}/stop`, `DELETE /recordings/{id}`, `POST
+  /recordings/{id}/play` (resume position kept per recording); event
+  `recordings`; capability `recordings`. The app lists them under Live TV
+  and offers Record per programme in the guide.
+
+### 8.8 Metadata folder (0.6.0)
+
+Until 0.5.0 each phone kept its own copies of data fetched online (lyrics,
+MusicBrainz pages); film details and posters were in the player's state.
+Now the player keeps all of it in one folder of plain files,
+`[metadata] path` (default `state_dir/metadata`), which is meant to be
+backed up and survives reinstalls; the libraries are never written to:
+
+- `video/imdb/<tt…>/details.json`, `poster.jpg|png` (films and series by
+  IMDb ID, shared by all discs of a series), `video/files/<video path>/…`
+  (videos without an IMDb ID);
+- `music/<track path without extension>.lrc` (synced), `.txt` (plain) or
+  `.none` (looked up, nothing found / instrumental), with the source in the
+  first line;
+- `musicbrainz/<kind>/<mbid>.json` (pages the app showed);
+- `tv/guide.json`.
+
+Phones fetch online (the player stays offline) and store the result on
+the player (`PUT /videos/{id}/details|poster`, `PUT
+/library/tracks/{id}/lyrics`, `PUT /metadata/musicbrainz/{kind}/{id}`);
+every other phone then reads it from there, so each item is fetched once
+for the household. Settings → Online → "Fetch all metadata now" fills the
+folder in one run (films and series with an IMDb ID and no details; lyrics
+of tracks never looked up, `GET /lyrics/missing`). prmpd moves the old
+places (video_details in videos.db, the posters folder, the lyrics table,
+tv-guide.json) into the folder once. A later version may offer the folder
+as a source next to the libraries' own files.
+
+### 8.9 Running as a user (0.6.0)
+
+prmpd chooses its configuration: `--config`/`PRMP_CONFIG`; else, for a
+user other than root, `$XDG_CONFIG_HOME/prmp/prmp.toml` if it exists or if
+`/etc/prmp/prmp.toml` does not; else `/etc/prmp/prmp.toml`. A
+configuration outside `/etc` puts the default state, cache and admin
+socket in the XDG directories (`$XDG_STATE_HOME/prmp`,
+`$XDG_CACHE_HOME/prmp`, `$XDG_RUNTIME_DIR/prmp/admin.sock`); prmpctl finds
+that socket. The Landlock sandbox works the same for any user. See
+INSTALL.md for the trade-offs.
+
+### 8.10 Films: .nfo diagnostics (0.6.0)
+
+A `.nfo` that is not used is now reported: the video carries `nfo` (the
+file read) and `nfo_problem` (unreadable, neither XML nor an IMDb link, no
+IMDb ID), shown in the app and logged. Files in UTF-16 (with or without
+BOM) and Latin-1 are decoded; manual rescans re-read every `.nfo`, not only
+changed ones (a file whose timestamp did not change, or that became
+readable only after a permissions fix, was skipped before).
+
+### 8.11 Home-screen widget (0.6.0)
+
+An Android app widget (RemoteViews, no extra library) with one button per
+chosen light, room or group (kept per widget on the phone by IEEE address
+or group id, so renames follow). A tap reads the current state
+(`GET /lights`) and sends the opposite (`POST /lights/control`); buttons
+show on/off/unknown. Widgets are redrawn after a tap, every 30 min, and
+on `lights` events while the app is connected.
+
+### 8.12 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
   (Gradle reads it); CI appends its build number to the app's version name
@@ -1221,11 +1303,12 @@ turns it on; it works without a video library.
   idle_standby_minutes` to `[display] idle_off_minutes`; version 4 added
   `[lights] zigbee_device`, `zigbee_channel` and `zigbee_log_frames`;
   version 5 named the sections after what they configure (0.4.0, see
-  below).
+  below); version 6 added `[metadata]` and `[recordings]` (0.6.0).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was
-  Library), **Video** (was Videos; parts "Films & series" and "Live TV"),
+  Library), **Video** (was Videos; parts "Films & series" and "Live TV";
+  0.6.0 split them into the tabs **Films** and **Live TV**),
   Lights, Queue and Settings. In the configuration `[library]` became
   `[music]`; `[output]` and `[playback]` became `[audio]` (prmpd's audio
   engine); the mpv settings left `[video]` (now only the video library)

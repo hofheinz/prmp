@@ -1,9 +1,9 @@
 # Fernsehen
 
-Der zweite Teil des Reiters Video (ohne Videobibliothek der ganze Reiter). Der Player kann Fernsehsender live auf dem Fernseher zeigen: die Sender, die Ihr Anbieter über Ihr Heimnetz schickt (IPTV), zum Beispiel als Multicast. Die Sender laufen wie Filme, mit denselben Bild- und Toneinstellungen.
+Der Reiter Fernsehen. Der Player kann Fernsehsender live auf dem Fernseher zeigen: die Sender, die dein Anbieter über dein Heimnetz schickt (IPTV), zum Beispiel als Multicast. Die Sender laufen wie Filme, mit denselben Bild- und Toneinstellungen.
 
 ## Einrichten
-Das Fernsehen wird in der Konfiguration des Players eingeschaltet (**[live_tv] enabled = true**). Dann importiert ein Administrator-Gerät die Senderliste: Tippen Sie auf **Sender** (den Stift oben) und geben Sie entweder die Adresse der Senderliste Ihres Anbieters (eine M3U-Playlist) ein und tippen auf **Herunterladen**, oder wählen Sie eine Playlist-Datei. Dieses Gerät lädt die Liste herunter und gibt sie weiter; der Player selbst braucht also keinen Internetzugang. Auf dem Player tut **prmpctl live-tv import** *Datei* dasselbe.
+Das Fernsehen wird in der Konfiguration des Players eingeschaltet (**[live_tv] enabled = true**). Dann importiert ein Administrator-Gerät die Senderliste: Tippe auf **Sender** (den Stift oben) und gib entweder die Adresse der Senderliste deines Anbieters (eine M3U-Playlist) ein und tippe auf **Herunterladen**, oder wähle eine Playlist-Datei. Dieses Gerät lädt die Liste herunter und gibt sie weiter; der Player selbst braucht also keinen Internetzugang. Auf dem Player tut **prmpctl live-tv import** *Datei* dasselbe.
 
 Ein erneuter Import aktualisiert die Liste: Sender, die noch darin sind, behalten ihre Einstellungen.
 
@@ -11,7 +11,7 @@ Ein erneuter Import aktualisiert die Liste: Sender, die noch darin sind, behalte
 Unter **Sender** blendet ein Schalter neben jedem Sender diesen ein oder aus. Ausgeblendete Sender fehlen in der Liste und beim Umschalten, und die übrigen werden ohne sie nummeriert.
 
 ## Fernsehen
-Tippen Sie auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Seite [Wiedergabe](now-playing) zeigt dann den Sender; die Sprungtasten schalten zum nächsten oder vorherigen Sender. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.
+Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Seite [Wiedergabe](now-playing) zeigt dann den Sender; die Sprungtasten schalten zum nächsten oder vorherigen Sender. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.
 
 Mit der Fernbedienung des Fernsehers (HDMI-CEC, siehe [Einstellungen](settings)):
 - **CH+** und **CH−**, oder die Pfeile **nach oben** und **nach unten**, während das Fernsehen läuft, schalten um; **CH+/CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender.
@@ -23,7 +23,10 @@ Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter; d
 ## Programm
 Unter [Einstellungen](settings) → Online holt **TV-Programm** einmal täglich das aktuelle und kommende Programm und sendet es an den Player (dieses Gerät lädt das Programm herunter; der Player bleibt offline). Das vorgegebene Programm umfasst Schweizer Sender; jede XMLTV-Adresse funktioniert. Sender werden über die tvg-id der Senderliste oder über ihren Namen zugeordnet.
 
-Mit Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt; die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen: Tippen Sie auf eine Sendung für ihre Beschreibung oder auf **Ansehen**, um zum Sender zu wechseln. [Wiedergabe](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt, und der Fernseher blendet beim Umschalten Sender und Sendung ein.
+Mit Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt; die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen: Tippe auf eine Sendung für ihre Beschreibung oder auf **Ansehen**, um zum Sender zu wechseln. [Wiedergabe](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt, und der Fernseher blendet beim Umschalten Sender und Sendung ein.
+
+## Aufnehmen
+Ist das Aufnehmen auf dem Player eingerichtet, kann das Programm Sendungen aufnehmen; siehe [Aufnahmen](recordings).
 
 ## Kein Bild?
 Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht. Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet. Sender, die über HTTP kommen, brauchen ihren Port in **[live_tv] tcp_ports** in der Konfiguration. Siehe auch [Fehlerbehebung](troubleshooting).

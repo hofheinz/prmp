@@ -16,6 +16,8 @@ import io.github.hofheinz.prmp.smart.SmartShuffle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -25,6 +27,14 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         CrashLog.install(this)
         smartShuffle.start()
+        // Light changes seen by the app (any client): redraw the widgets.
+        // At most every two seconds (effects that follow the music change them often).
+        scope.launch {
+            repository.lightsChanged.conflate().collect {
+                io.github.hofheinz.prmp.widget.LightsWidget.refreshAll(this@PrmpApp)
+                kotlinx.coroutines.delay(2000)
+            }
+        }
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -39,6 +49,10 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         io.github.hofheinz.prmp.data.TvGuideUpdater(repository, settings, scope) { android.util.Xml.newPullParser() }
     }
 
+    val metadataFill: io.github.hofheinz.prmp.data.MetadataFiller by lazy {
+        io.github.hofheinz.prmp.data.MetadataFiller(repository, movies, lyrics, settings, scope)
+    }
+
     val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
 
     val lyrics: LyricsRepository by lazy {
@@ -47,7 +61,15 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     }
 
     val musicBrainz: MusicBrainz by lazy {
-        MusicBrainz("prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )")
+        MusicBrainz(
+            "prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )",
+            store = object : io.github.hofheinz.prmp.data.MbStore {
+                override suspend fun load(kind: String, id: String) = repository.api?.mbPage(kind, id)
+                override suspend fun save(kind: String, id: String, json: String) {
+                    repository.api?.putMbPage(kind, id, json)
+                }
+            },
+        )
     }
 
     val movies: io.github.hofheinz.prmp.data.MovieLookup by lazy {

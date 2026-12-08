@@ -32,6 +32,8 @@ pub struct AppState {
     pub auth: Arc<Auth>,
     pub covers: Arc<Covers>,
     pub scan: Arc<crate::ScanControl>,
+    /// What the apps fetched online (the metadata folder).
+    pub meta: Arc<crate::metadata::MetaStore>,
 }
 
 /// API error: JSON body `{"error": code, "message": text}`.
@@ -189,6 +191,11 @@ pub fn router(app: AppState) -> Router {
         .route("/library/catalog", get(lib_catalog))
         .route("/library/tracks/{id}/lyrics", get(lyrics_get).put(lyrics_put).delete(lyrics_delete))
         .route("/lyrics", delete(lyrics_clear))
+        .route("/lyrics/missing", get(lyrics_missing))
+        .route(
+            "/metadata/musicbrainz/{kind}/{id}",
+            get(mb_get).put(mb_put).layer(axum::extract::DefaultBodyLimit::max(crate::metadata::MAX_MB_PAGE)),
+        )
         .route("/library/rescan", post(lib_rescan))
         .route("/videos", get(videos_list))
         .route("/videos/rescan", post(videos_rescan))
@@ -203,7 +210,7 @@ pub fn router(app: AppState) -> Router {
             "/videos/{id}/poster",
             get(video_poster)
                 .put(video_poster_put)
-                .layer(axum::extract::DefaultBodyLimit::max(crate::video::library::MAX_POSTER + 1024)),
+                .layer(axum::extract::DefaultBodyLimit::max(crate::metadata::MAX_POSTER + 1024)),
         )
         .route("/video/select", post(video_select))
         .route("/tv/channels", get(tv_channels))
@@ -220,6 +227,10 @@ pub fn router(app: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(crate::tv_guide::MAX_GUIDE_BYTES)),
         )
         .route("/tv/play", post(tv_play))
+        .route("/recordings", get(rec_list).post(rec_add))
+        .route("/recordings/{id}", delete(rec_delete))
+        .route("/recordings/{id}/stop", post(rec_stop))
+        .route("/recordings/{id}/play", post(rec_play))
         .route("/lights", get(lights_get).put(lights_put))
         .route("/lights/identify", post(lights_identify))
         .route("/lights/permit-join", post(lights_permit_join))
@@ -350,6 +361,9 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.tv_enabled() {
         v["capabilities"].as_array_mut().unwrap().push("tv".into());
+    }
+    if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
+        v["capabilities"].as_array_mut().unwrap().push("recordings".into());
     }
     v
 }
@@ -672,19 +686,18 @@ async fn lib_mbid(State(app): State<AppState>, Path(mbid): Path<String>) -> ApiR
     Ok(Json(json!(m)))
 }
 
-/// Lyrics from the library (`.lrc` file or tag), else from the cache the
-/// apps fill. `found: false, cached: false` means nobody has looked yet.
+/// Lyrics from the library (`.lrc` file or tag), else from the metadata
+/// folder the apps fill. `found: false, cached: false`: nobody looked yet.
 async fn lyrics_get(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
     let lib = app.player.lib.clone();
-    let db = app.player.db.clone();
+    let meta = app.meta.clone();
     tokio::task::spawn_blocking(move || {
         let track = lib.track(id)?;
         if let Some(l) = lib.lyrics(id)? {
             return Ok(json!({"found": true, "cached": false, "text": l.text, "synced": l.synced,
                              "instrumental": false, "source": l.source}));
         }
-        let key = crate::playlists::track_key(&track);
-        Ok(match db.lyrics_get(&key).map_err(internal)? {
+        Ok(match meta.lyrics(&track.path) {
             Some(c) => json!({"found": c.text.is_some(), "cached": true, "text": c.text, "synced": c.synced,
                               "instrumental": c.instrumental, "source": c.source, "fetched": c.fetched}),
             None => json!({"found": false, "cached": false}),
@@ -699,10 +712,9 @@ async fn lyrics_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) 
     let c: crate::lyrics::Cached = body_req(&b)?;
     c.check().map_err(ApiError::bad)?;
     let lib = app.player.lib.clone();
-    let db = app.player.db.clone();
+    let meta = app.meta.clone();
     tokio::task::spawn_blocking(move || {
-        let key = crate::playlists::track_key(&lib.track(id)?);
-        db.lyrics_put(&key, &c).map_err(internal)?;
+        meta.set_lyrics(&lib.track(id)?.path, &c).map_err(internal)?;
         Ok(json!({"ok": true}))
     })
     .await
@@ -712,20 +724,51 @@ async fn lyrics_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) 
 
 async fn lyrics_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
     let lib = app.player.lib.clone();
-    let db = app.player.db.clone();
-    tokio::task::spawn_blocking(move || {
-        let key = crate::playlists::track_key(&lib.track(id)?);
-        Ok(json!({"deleted": db.lyrics_delete(&key).map_err(internal)?}))
-    })
-    .await
-    .map_err(internal)?
-    .map(Json)
+    let meta = app.meta.clone();
+    tokio::task::spawn_blocking(move || Ok(json!({"deleted": meta.delete_lyrics(&lib.track(id)?.path)})))
+        .await
+        .map_err(internal)?
+        .map(Json)
 }
 
 async fn lyrics_clear(State(app): State<AppState>) -> ApiResult {
-    let db = app.player.db.clone();
-    let n = tokio::task::spawn_blocking(move || db.lyrics_clear()).await.map_err(internal)?.map_err(internal)?;
+    let meta = app.meta.clone();
+    let n = tokio::task::spawn_blocking(move || meta.clear_lyrics()).await.map_err(internal)?;
     Ok(Json(json!({"deleted": n})))
+}
+
+/// Tracks nobody has looked up lyrics for yet (none in the metadata
+/// folder; lyrics in the files themselves are not checked here).
+async fn lyrics_missing(State(app): State<AppState>) -> ApiResult {
+    let lib = app.player.lib.clone();
+    let meta = app.meta.clone();
+    let tracks = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let ids: Vec<i64> =
+            lib.track_paths()?.into_iter().filter(|(_, p, _)| meta.lyrics(p).is_none()).map(|(id, _, _)| id).collect();
+        Ok(lib.tracks(&ids)?)
+    })
+    .await
+    .map_err(internal)?
+    .map_err(internal)?;
+    Ok(Json(json!({"tracks": tracks})))
+}
+
+/// A MusicBrainz page an app fetched earlier (404: not yet).
+async fn mb_get(State(app): State<AppState>, Path((kind, id)): Path<(String, String)>) -> Result<Response, ApiError> {
+    let meta = app.meta.clone();
+    match tokio::task::spawn_blocking(move || meta.musicbrainz(&kind, &id)).await.map_err(internal)? {
+        Some(b) => Ok(([(header::CONTENT_TYPE, "application/json")], b).into_response()),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, "not_found", "not fetched yet")),
+    }
+}
+
+async fn mb_put(State(app): State<AppState>, Path((kind, id)): Path<(String, String)>, b: Bytes) -> ApiResult {
+    let meta = app.meta.clone();
+    tokio::task::spawn_blocking(move || meta.set_musicbrainz(&kind, &id, &b))
+        .await
+        .map_err(internal)?
+        .map_err(|e| ApiError::bad(e.to_string()))?;
+    ok()
 }
 
 async fn lib_album(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
@@ -797,7 +840,7 @@ async fn videos_rescan(State(app): State<AppState>) -> ApiResult {
         return Err(ApiError::new(StatusCode::CONFLICT, "busy", "a scan is already running"));
     }
     let p = app.player.clone();
-    tokio::spawn(async move { crate::video::rescan(&p, &v).await });
+    tokio::spawn(async move { crate::video::rescan(&p, &v, true).await });
     ok()
 }
 
@@ -1147,6 +1190,88 @@ async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
         _ => return Err(ApiError::bad("give one of channel, number or step")),
     };
     app.player.tv_play(pick, r.force).await?;
+    Ok(Json(app.player.status()))
+}
+
+// ---- recordings ----
+
+fn recorder(app: &AppState) -> Result<Arc<crate::recordings::Recorder>, ApiError> {
+    app.player
+        .videos()
+        .and_then(|v| v.recorder.clone())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_recordings", "recording is not enabled"))
+}
+
+/// The recordings, newest first, and the space they take.
+async fn rec_list(State(app): State<AppState>) -> ApiResult {
+    let rec = recorder(&app)?;
+    let playing = app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording);
+    blocking(move || {
+        let list = rec.list().map_err(internal)?;
+        Ok(Json(json!({"recordings": list, "space": rec.space(), "playing": playing})))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecAddReq {
+    channel: i64,
+    /// Unix seconds; the configured extra minutes are added.
+    start: i64,
+    stop: i64,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    desc: Option<String>,
+}
+
+/// Plan a recording (or start one now: a start in the past).
+async fn rec_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: RecAddReq = body_req(&b)?;
+    let rec = recorder(&app)?;
+    let added = blocking(move || {
+        rec.add(r.channel, r.start, r.stop, r.title, r.desc).map_err(|e| ApiError::bad(e.to_string()))
+    })
+    .await?;
+    Ok(Json(json!(added)))
+}
+
+/// End a running recording (it is kept), or cancel a planned one.
+async fn rec_stop(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let rec = recorder(&app)?;
+    blocking(move || {
+        rec.get(id).map_err(internal)?.ok_or_else(ApiError::not_found)?;
+        rec.stop(id).map_err(internal)
+    })
+    .await?;
+    ok()
+}
+
+/// Delete a recording and its file.
+async fn rec_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    if app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording) == Some(id) {
+        app.player.stop().await;
+    }
+    let rec = recorder(&app)?;
+    match blocking(move || rec.delete(id).map_err(internal)).await? {
+        true => ok(),
+        false => Err(ApiError::not_found()),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct RecPlayReq {
+    /// From where it was left (default) or from the start.
+    resume: Option<bool>,
+    force: bool,
+}
+
+async fn rec_play(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let r: RecPlayReq = body(&b)?;
+    recorder(&app)?;
+    app.player.recording_play(id, r.resume.unwrap_or(true), r.force).await?;
     Ok(Json(app.player.status()))
 }
 

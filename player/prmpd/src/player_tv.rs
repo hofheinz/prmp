@@ -115,6 +115,7 @@ impl Player {
             episodes: Arc::default(),
             stopping: Arc::default(),
             channel: Some(channel),
+            recording: None,
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
@@ -147,6 +148,61 @@ impl Player {
             });
         }
         tokio::spawn(self.clone().video_watch(videos, active, 0, true));
+        self.emit_status();
+        Ok(())
+    }
+
+    /// Play recording `id`, from where it was left (`resume`) or from the
+    /// start. One still being recorded plays as far as written.
+    pub async fn recording_play(self: &Arc<Self>, id: i64, resume: bool, force: bool) -> Result<(), PlayerError> {
+        let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
+        let rec = videos.recorder.clone().ok_or_else(|| PlayerError::BadRequest("recording is off".into()))?;
+        let _op = self.op.lock().await;
+        let r = rec.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
+        let path = rec.path(&r).filter(|p| p.is_file()).ok_or(PlayerError::NoSuchItem)?;
+        let start = if resume { r.resume_ms.unwrap_or(0).max(0) as u64 } else { 0 };
+        let switching = self.video_end(&videos).await;
+        if switching {
+            self.display.acquire();
+        }
+        if self.state.lock().unwrap().status == Status::Playing {
+            self.halt(Status::Paused);
+            self.save();
+        }
+        let power = self.power.clone();
+        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
+            .await
+            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        self.display.release();
+        if let Some(l) = &self.lights {
+            l.suspend(true);
+        }
+        let target = crate::video::Target::File(path.clone());
+        let title = format!("{} – {}", r.channel, r.title);
+        let mpv = match Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await {
+            Ok(m) => m,
+            Err(e) => {
+                self.display.acquire();
+                self.lights_resume();
+                self.power.playback_idle();
+                self.emit_status();
+                return Err(PlayerError::Video(format!("{title}: {e}")));
+            }
+        };
+        tracing::info!("playing the recording \"{title}\"");
+        let active = Active {
+            video: Video::for_stream(&title, &path.to_string_lossy()),
+            mpv,
+            target,
+            next: Vec::new(),
+            episodes: Arc::default(),
+            stopping: Arc::default(),
+            channel: None,
+            recording: Some(id),
+        };
+        *videos.active.lock().unwrap() = Some(active.clone());
+        self.power.playback_started();
+        tokio::spawn(self.clone().video_watch(videos, active, start, true));
         self.emit_status();
         Ok(())
     }

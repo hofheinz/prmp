@@ -31,12 +31,13 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 ring = "0.17"
 toml = "0.9"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 nix = { version = "0.30", features = ["net", "hostname"] }
 base64 = "0.22"
 futures-util = "0.3"
 landlock = "0.4"
 libc = "0.2"
+socket2 = { version = "0.6", features = ["all"] }
 roxmltree = "0.20"
 
 [dev-dependencies]

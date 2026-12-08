@@ -62,12 +62,24 @@ data class MbPage(
     val sections: List<MbSection> = emptyList(),
 )
 
+/** Where fetched pages are kept for every device: the player's metadata folder. */
+interface MbStore {
+    /** The stored page (`{"entity":…, "groups":…}`), or null. */
+    suspend fun load(kind: String, id: String): String?
+    suspend fun save(kind: String, id: String, json: String)
+}
+
 /**
- * Reads musicbrainz.org's web service (ws/2, JSON) directly from the tablet;
- * the player itself stays offline. Requests are spaced at least 1.1 s apart
- * (MusicBrainz allows one per second) and recent pages are cached.
+ * Reads musicbrainz.org's web service (ws/2, JSON) from the tablet (the
+ * player itself stays offline), once per page: what was fetched goes to
+ * the player ([store]) and is read from there afterwards. Requests are
+ * spaced at least 1.1 s apart (MusicBrainz allows one per second).
  */
-class MusicBrainz(private val userAgent: String, private val base: String = "https://musicbrainz.org/ws/2/") {
+class MusicBrainz(
+    private val userAgent: String,
+    private val base: String = "https://musicbrainz.org/ws/2/",
+    private val store: MbStore? = null,
+) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
@@ -80,12 +92,23 @@ class MusicBrainz(private val userAgent: String, private val base: String = "htt
     suspend fun page(kind: MbKind, id: String): MbPage {
         val key = "${kind.path}/$id"
         cache.get(key)?.let { return it }
+        val stored = runCatching { store?.load(kind.path, id) }.getOrNull()
+            ?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        val entity = stored?.get("entity") as? JsonObject
+        if (stored != null && entity != null) {
+            return MbParse.page(kind, id, entity, stored["groups"] as? JsonObject).also { cache.put(key, it) }
+        }
         val obj = get(kind.path + "/" + id, mapOf("inc" to kind.inc))
         val groups = if (kind == MbKind.ARTIST) {
             get("release-group", mapOf("artist" to id, "limit" to "100"))
         } else {
             null
         }
+        val saved = kotlinx.serialization.json.buildJsonObject {
+            put("entity", obj)
+            groups?.let { put("groups", it) }
+        }
+        runCatching { store?.save(kind.path, id, saved.toString()) }
         return MbParse.page(kind, id, obj, groups).also { cache.put(key, it) }
     }
 

@@ -17,3 +17,6 @@ prmp controls Zigbee bulbs, remotes and plugs through a Zigbee USB stick on the 
 Everything you set up (rooms, groups, scenes, remotes) is stored on the player, so all paired devices see it. Adding, renaming and removing devices and editing rooms needs the **administrator** [role](pairing); switching lights and recalling scenes works on every paired device.
 
 If the message “The Zigbee network is not reachable” appears, the stick is not plugged in or was moved to another port (restart the player then), or, with Zigbee2MQTT, Mosquitto is not running; see the installation guide.
+
+## Home-screen widget
+Add the **prmp lights** widget to your home screen (long-press the home screen → Widgets → prmp) and choose the lights, rooms and groups it switches; each gets a button. A tap switches it on or off; lit buttons are amber. To change the buttons, tap the widget's edge or, on most phones, long-press it and choose its settings. The widget needs the player to be reachable, like the app.

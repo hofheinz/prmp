@@ -355,6 +355,14 @@ impl Library {
             .ok_or(Error::NotFound)
     }
 
+    /// Every track's ID, path and recording MBID.
+    pub fn track_paths(&self) -> Result<Vec<(i64, String, Option<String>)>> {
+        let conn = self.conn();
+        let mut q = conn.prepare("SELECT id, path, recording_mbid FROM tracks ORDER BY id")?;
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     /// Tracks for the given IDs, in the same order; unknown IDs are skipped.
     pub fn tracks(&self, ids: &[i64]) -> Result<Vec<Track>> {
         let conn = self.conn();

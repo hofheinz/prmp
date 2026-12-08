@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 5;
+pub const CONFIG_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -29,6 +29,54 @@ pub struct Config {
     pub network: NetworkConfig,
     pub security: SecurityConfig,
     pub state: StateConfig,
+    pub metadata: MetadataConfig,
+    pub recordings: RecordingsConfig,
+}
+
+/// The metadata folder: details, posters, lyrics, MusicBrainz pages and
+/// the TV guide the apps fetched (see `metadata.rs`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MetadataConfig {
+    /// Default: `metadata` in the state directory.
+    pub path: Option<PathBuf>,
+}
+
+/// Live TV recordings: the stream as sent (no transcoding).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RecordingsConfig {
+    /// Folder for recordings; none: recording is off.
+    pub path: Option<PathBuf>,
+    /// Most space all recordings may take (GB); 0: no limit but `keep_free_gb`.
+    pub max_gb: u64,
+    /// Space to leave free on the disk (GB): no recording starts below it,
+    /// and a running one stops.
+    pub keep_free_gb: u64,
+    /// Recordings at the same time.
+    pub max_parallel: usize,
+    /// Minutes recorded before a programme's start and after its end.
+    pub start_early_minutes: u32,
+    pub end_late_minutes: u32,
+}
+
+impl Default for RecordingsConfig {
+    fn default() -> Self {
+        RecordingsConfig {
+            path: None,
+            max_gb: 300,
+            keep_free_gb: 20,
+            max_parallel: 2,
+            start_early_minutes: 2,
+            end_late_minutes: 5,
+        }
+    }
+}
+
+impl Config {
+    pub fn metadata_dir(&self) -> PathBuf {
+        self.metadata.path.clone().unwrap_or_else(|| self.state.dir.join("metadata"))
+    }
 }
 
 /// Live TV (IPTV): channels from an M3U playlist, played by mpv.
@@ -354,7 +402,31 @@ impl Default for SecurityConfig {
     }
 }
 
-/// The `[tv]` section as `--migrate-config` adds it (version 2).
+/// The `[metadata]` section as `--migrate-config` adds it (version 6).
+const METADATA_SECTION: &str = r#"
+[metadata]
+# Details, posters, lyrics, MusicBrainz pages and the TV guide that the apps
+# fetched online (the player stays offline), as plain files that can be
+# backed up. The libraries themselves are never written to.
+# Default: "metadata" in the state directory.
+#path = "/srv/prmp-metadata"
+"#;
+
+const RECORDINGS_SECTION: &str = r#"
+[recordings]
+# Live TV recordings, stored as sent (MPEG-TS, no transcoding). Set a
+# folder to switch recording on.
+#path = "/srv/recordings"
+# Most space all recordings may take, and space to leave free (GB).
+max_gb = 300
+keep_free_gb = 20
+# Recordings at the same time.
+max_parallel = 2
+# Minutes recorded before a programme's start and after its end.
+start_early_minutes = 2
+end_late_minutes = 5
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -390,6 +462,19 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
             1 => {}
             // 3 → 4: [lights] zigbee_* are new; nothing renamed.
             3 => {}
+            // 5 → 6: [metadata] and [recordings] are new; nothing renamed
+            // (the text gets them with comments, so the table does too).
+            5 => {
+                for (name, text) in [("metadata", METADATA_SECTION), ("recordings", RECORDINGS_SECTION)] {
+                    if !t.contains_key(name) {
+                        if let Ok(mut s) = toml::from_str::<toml::Table>(text) {
+                            if let Some(v) = s.remove(name) {
+                                t.insert(name.into(), v);
+                            }
+                        }
+                    }
+                }
+            }
             // 4 → 5: sections named after what they configure.
             4 => {
                 for (old, new) in V5_SECTIONS {
@@ -445,6 +530,16 @@ fn migrate_text(text: &str, from: u32) -> String {
             2 => out = move_idle_minutes(&out),
             3 => out = add_zigbee_keys(&out),
             4 => out = restructure(&out, V5_SECTIONS, V5_KEYS, V5_COMMENTS),
+            5 => {
+                for (name, text) in [("metadata", METADATA_SECTION), ("recordings", RECORDINGS_SECTION)] {
+                    if !out.lines().any(|l| l.trim_start().starts_with(&format!("[{name}]"))) {
+                        if !out.ends_with('\n') {
+                            out.push('\n');
+                        }
+                        out.push_str(text);
+                    }
+                }
+            }
             _ => unreachable!("no migration from version {v}"),
         }
     }
@@ -752,6 +847,22 @@ fn set_version_line(text: &str, v: u32) -> String {
 }
 
 impl Config {
+    /// For prmpd started by a user: state, cache and admin socket left at
+    /// the system service's defaults move to the user's directories.
+    pub fn use_user_dirs(&mut self) {
+        let Some(u) = crate::places::user_dirs() else { return };
+        let (state, network) = (StateConfig::default(), NetworkConfig::default());
+        if self.state.dir == state.dir {
+            self.state.dir = u.state;
+        }
+        if self.state.cache_dir == state.cache_dir {
+            self.state.cache_dir = u.cache;
+        }
+        if self.network.admin_socket == network.admin_socket {
+            self.network.admin_socket = u.admin_socket;
+        }
+    }
+
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
             tracing::warn!("{} not found, using defaults", path.display());
@@ -976,9 +1087,11 @@ mod tests {
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
         // A minimal file.
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
-        assert_eq!(
-            new,
-            "version = 5\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n"
+        assert!(
+            new.starts_with(
+                "version = 6\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
+            ),
+            "{new}"
         );
     }
 
@@ -994,7 +1107,8 @@ mod tests {
         );
         cfg.validate().unwrap();
         let new = migrate_text("version = 3\n[state]\ndir = \"/x\"\n", 3);
-        assert!(new.ends_with("[lights]\n# prmpd's own Zigbee coordinator (no Zigbee2MQTT or MQTT broker needed):\n# the USB stick with deCONZ firmware (ConBee II or III). \"auto\" finds it;\n# or a path such as \"/dev/ttyUSB0\"; \"\" = none. Use either this or mqtt_host.\nzigbee_device = \"\"\n# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).\nzigbee_channel = 15\n"), "{new}");
+        assert!(new.contains("[lights]\n# prmpd's own Zigbee coordinator (no Zigbee2MQTT or MQTT broker needed):\n# the USB stick with deCONZ firmware (ConBee II or III). \"auto\" finds it;\n# or a path such as \"/dev/ttyUSB0\"; \"\" = none. Use either this or mqtt_host.\nzigbee_device = \"\"\n# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).\nzigbee_channel = 15\n"), "{new}");
+        assert!(new.contains("\n[metadata]\n") && new.contains("\n[recordings]\n"), "{new}");
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
         let both: Config = toml::from_str("[lights]\nzigbee_device = \"auto\"\nmqtt_host = \"x\"").unwrap();
         assert!(both.validate().is_err());

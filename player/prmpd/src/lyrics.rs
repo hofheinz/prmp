@@ -1,8 +1,7 @@
-//! Lyrics cache: lyrics the apps fetched online (the player itself stays
-//! offline), shared by all devices and kept in `state.db`.
+//! Lyrics the apps fetched online (the player itself stays offline),
+//! shared by all devices and kept in the metadata folder.
 
-use crate::state::{StateDb, now};
-use rusqlite::{OptionalExtension, params};
+use crate::state::StateDb;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_TEXT: usize = 256 * 1024;
@@ -32,38 +31,52 @@ impl Cached {
     }
 }
 
-impl StateDb {
-    pub fn lyrics_get(&self, key: &str) -> anyhow::Result<Option<Cached>> {
-        Ok(self
-            .conn()
-            .query_row("SELECT text, synced, instrumental, source, fetched FROM lyrics WHERE key = ?1", [key], |r| {
-                Ok(Cached {
-                    text: r.get(0)?,
-                    synced: r.get(1)?,
-                    instrumental: r.get(2)?,
-                    source: r.get(3)?,
-                    fetched: r.get(4)?,
-                })
-            })
-            .optional()?)
+/// Before 0.6.0 lyrics lived in `state.db`, keyed by recording MBID or
+/// path: move them to the metadata folder, next to the track's path (once).
+pub fn move_to_metadata(
+    db: &StateDb,
+    lib: &prmp_library::Library,
+    meta: &crate::metadata::MetaStore,
+) -> anyhow::Result<()> {
+    let conn = db.conn();
+    let has: bool = conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lyrics'")?.exists([])?;
+    if !has {
+        return Ok(());
     }
-
-    pub fn lyrics_put(&self, key: &str, c: &Cached) -> anyhow::Result<()> {
-        self.conn().execute(
-            "INSERT OR REPLACE INTO lyrics(key, text, synced, instrumental, source, fetched) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-            params![key, c.text, c.synced, c.instrumental, c.source, now()],
-        )?;
-        Ok(())
+    let mut old: std::collections::HashMap<String, Cached> = std::collections::HashMap::new();
+    {
+        let mut q = conn.prepare("SELECT key, text, synced, instrumental, source, fetched FROM lyrics")?;
+        for r in q.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Cached {
+                    text: r.get(1)?,
+                    synced: r.get(2)?,
+                    instrumental: r.get(3)?,
+                    source: r.get(4)?,
+                    fetched: r.get(5)?,
+                },
+            ))
+        })? {
+            let (k, c) = r?;
+            old.insert(k, c);
+        }
     }
-
-    pub fn lyrics_delete(&self, key: &str) -> anyhow::Result<bool> {
-        Ok(self.conn().execute("DELETE FROM lyrics WHERE key = ?1", [key])? > 0)
+    if old.is_empty() {
+        return Ok(());
     }
-
-    /// Forget all cached lyrics; returns how many.
-    pub fn lyrics_clear(&self) -> anyhow::Result<usize> {
-        Ok(self.conn().execute("DELETE FROM lyrics", [])?)
+    let mut moved = 0;
+    for (_, path, mbid) in lib.track_paths()? {
+        let key = mbid.unwrap_or_else(|| format!("path:{path}"));
+        if let Some(c) = old.get(&key) {
+            if meta.lyrics(&path).is_none() && meta.set_lyrics(&path, c).is_ok() {
+                moved += 1;
+            }
+        }
     }
+    conn.execute("DELETE FROM lyrics", [])?;
+    tracing::info!("lyrics: {moved} moved to {}", meta.root().display());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -71,26 +84,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = StateDb::open(&dir.path().join("state.db")).unwrap();
-        assert_eq!(db.lyrics_get("k").unwrap(), None);
-        let c = Cached {
-            text: Some("[00:01.00]Hi".into()),
-            synced: true,
-            instrumental: false,
-            source: "lrclib".into(),
-            fetched: 0,
-        };
-        db.lyrics_put("k", &c).unwrap();
-        let got = db.lyrics_get("k").unwrap().unwrap();
-        assert_eq!((got.text.as_deref(), got.synced, got.source.as_str()), (Some("[00:01.00]Hi"), true, "lrclib"));
-        assert!(got.fetched > 0);
-        db.lyrics_put("none", &Cached { text: None, source: "lrclib".into(), ..c.clone() }).unwrap();
-        assert_eq!(db.lyrics_get("none").unwrap().unwrap().text, None);
-        assert!(db.lyrics_delete("k").unwrap());
-        assert_eq!(db.lyrics_clear().unwrap(), 1);
-        assert!(Cached { source: "bad source".into(), ..c.clone() }.check().is_err());
-        assert!(Cached { text: Some("x".repeat(MAX_TEXT + 1)), ..c }.check().is_err());
+    fn check() {
+        let c =
+            Cached { text: Some("x".into()), synced: false, instrumental: false, source: "lrclib".into(), fetched: 0 };
+        assert!(c.check().is_ok());
+        assert!(Cached { source: "a b".into(), ..c.clone() }.check().is_err());
     }
 }
