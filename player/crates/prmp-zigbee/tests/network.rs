@@ -58,6 +58,7 @@ async fn whole_network() {
     assert_eq!(sim.param(param::CHANNEL_MASK), Some((1u32 << 20).to_le_bytes().to_vec()));
     let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&cfg.store).unwrap()).unwrap();
     let pan = stored["network"]["pan_id"].as_u64().unwrap() as u16;
+    assert_eq!(stored["version"], 2);
     assert_eq!(sim.param(param::NWK_PANID), Some(pan.to_le_bytes().to_vec()));
     // The trust centre link key joining devices expect, with our address;
     // we are the coordinator (0x0000) with our endpoint in the first slot.

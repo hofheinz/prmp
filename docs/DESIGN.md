@@ -1329,6 +1329,19 @@ unsecured frames like the stick; a failed permit-join broadcast is
 reported to the app instead of searching in vain. Formation now pauses
 2 s between leaving and starting the network, as zigpy-deconz does.
 
+That did not suffice (0.6.3): the broadcast still came back with 0xA7,
+and closing joining on that failure made things worse. Now a failed
+broadcast is only a warning and the stick's own permit (0x21) stays
+open; the request carries trust-centre significance 0, as zigpy sends
+it. A network the stick already runs is checked at every start (NWK
+address 0x0000, designed coordinator, our network key) and the result
+logged with the security mode; if anything is off it is formed afresh
+with the stored parameters. The Zigbee store (`zigbee.json`) now has a
+`version` (2): a store without one comes from 0.6.2 or earlier, whose
+networks on a ConBee III could run with the security mode written, so
+the network is formed afresh once (same PAN, channel and key, so paired
+devices stay) and the store is marked version 2.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

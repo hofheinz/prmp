@@ -89,9 +89,9 @@ pub fn zdo_leave(tsn: u8, ieee: u64) -> Vec<u8> {
     b
 }
 
-/// Mgmt_Permit_Joining_req (trust centre significance set).
+/// Mgmt_Permit_Joining_req (trust centre significance clear, as zigpy).
 pub fn zdo_permit_join(tsn: u8, seconds: u8) -> Vec<u8> {
-    vec![tsn, seconds, 1]
+    vec![tsn, seconds, 0]
 }
 
 /// A device announcing itself (after joining or rejoining).

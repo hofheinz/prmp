@@ -26,6 +26,11 @@ const WATCHDOG_EVERY: Duration = Duration::from_secs(240);
 /// Endpoint of the coordinator for HA frames.
 const OUR_EP: u8 = 1;
 
+/// The store's version. 1 (or none): networks formed by prmp 0.6.2 and
+/// earlier, which on a ConBee III may run with settings that keep devices
+/// from joining; they are formed afresh, with the same parameters, once.
+const STORE_VERSION: u32 = 2;
+
 /// The platform byte of a ConBee III's firmware version.
 const PLATFORM_CONBEE_III: u8 = 0x09;
 
@@ -220,6 +225,9 @@ pub struct GroupRec {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Store {
+    /// Format and history of the store; see `STORE_VERSION`.
+    #[serde(default)]
+    version: u32,
     #[serde(default)]
     network: Option<NetParams>,
     #[serde(default)]
@@ -407,13 +415,14 @@ impl Network {
         if let Err(e) = link.write_param(param::LINK_KEY, &lk).await {
             tracing::warn!("zigbee: cannot set the trust centre link key: {e}");
         }
-        let params = {
+        let (params, migrate) = {
             let mut s = self.store.lock().unwrap();
+            let migrate = s.version < STORE_VERSION && s.network.is_some();
             if s.network.is_none() {
                 s.network = Some(NetParams::generate(self.cfg.channel));
                 tracing::info!("zigbee: new network parameters");
             }
-            s.network.clone().unwrap()
+            (s.network.clone().unwrap(), migrate)
         };
         self.save();
         let running = link.device_state().await? & state::NETWORK_MASK == state::CONNECTED;
@@ -424,11 +433,39 @@ impl Network {
             let same = pan.as_deref().and_then(|b| b.get(..2)) == Some(&params.pan_id.to_le_bytes()[..])
                 && ext.as_deref().and_then(|b| b.get(..8)) == Some(&params.ext_pan_id.to_le_bytes()[..])
                 && ch.as_deref().and_then(|b| b.first()) == Some(&params.channel);
-            if same {
+            // Our network, but is the stick its coordinator with our key?
+            let nwk = link.read_param(param::NWK_ADDRESS, &[]).await.ok();
+            let coord = link.read_param(param::APS_DESIGNED_COORDINATOR, &[]).await.ok();
+            let key = link.read_param(param::NETWORK_KEY, &[0]).await.ok();
+            let sec = link.read_param(param::SECURITY_MODE, &[]).await.ok();
+            tracing::info!(
+                "zigbee: stick address {}, coordinator {}, security mode {}, network key {}",
+                nwk.as_deref()
+                    .and_then(|b| b.get(..2))
+                    .map_or("?".into(), |b| format!("0x{:04x}", u16::from_le_bytes([b[0], b[1]]))),
+                coord.as_deref().and_then(|b| b.first()).map_or("?".into(), |b| b.to_string()),
+                sec.as_deref().and_then(|b| b.first()).map_or("?".into(), |b| b.to_string()),
+                match &key {
+                    None => "unreadable",
+                    Some(k) if k.windows(16).any(|w| w == params.key_bytes()) => "ours",
+                    Some(_) => "different",
+                }
+            );
+            let sound = nwk.as_deref().and_then(|b| b.get(..2)).is_none_or(|b| b == [0, 0])
+                && coord.as_deref().and_then(|b| b.first()).is_none_or(|&b| b == 1)
+                && key.as_deref().is_none_or(|k| k.windows(16).any(|w| w == params.key_bytes()));
+            if same && sound && !migrate {
                 tracing::info!("zigbee: network up (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
+                self.mark_current();
                 return Ok(());
             }
-            tracing::info!("zigbee: the stick runs another network; switching to ours");
+            if !same {
+                tracing::info!("zigbee: the stick runs another network; switching to ours");
+            } else if !sound {
+                tracing::info!("zigbee: the stick's network settings are off; forming it afresh");
+            } else {
+                tracing::info!("zigbee: forming the network afresh once (settings of an earlier prmp)");
+            }
         }
         tracing::info!("zigbee: starting the network (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
         link.change_network_state(state::OFFLINE).await?;
@@ -466,7 +503,19 @@ impl Network {
         link.change_network_state(state::CONNECTED).await?;
         wait_state(link, state::CONNECTED, Duration::from_secs(30)).await?;
         tracing::info!("zigbee: network up (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
+        self.mark_current();
         Ok(())
+    }
+
+    /// The network runs as this version of prmp forms it.
+    fn mark_current(&self) {
+        let changed = {
+            let mut s = self.store.lock().unwrap();
+            std::mem::replace(&mut s.version, STORE_VERSION) != STORE_VERSION
+        };
+        if changed {
+            self.save();
+        }
     }
 
     /// Our endpoint in the stick's first slot, so that devices find a
@@ -969,14 +1018,10 @@ impl Network {
             tx_options: 0,
             radius: 0,
         };
-        // The broadcast reaches routers and the stick itself; some firmware
-        // (ConBee III) opens joining only on it. Failing, nothing can join.
+        // The broadcast opens routers (and, on some firmware, the stick
+        // itself). Failing, the stick's own permit above still holds.
         if let Err(e) = link.send(req, Duration::from_secs(5)).await {
-            tracing::warn!("zigbee: permit join broadcast: {e}");
-            if s > 0 {
-                let _ = link.write_param(param::PERMIT_JOIN, &[0]).await;
-                return Err(NetError::Failed(format!("the Zigbee stick did not open the network for joining: {e}")));
-            }
+            tracing::warn!("zigbee: permit join broadcast: {e} (the stick itself stays open)");
         }
         if s > 0 {
             tracing::info!("zigbee: devices may join for {s} s");

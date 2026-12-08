@@ -211,9 +211,13 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
 ## Troubleshooting
 
 - *A Zigbee bulb does not join* (an IKEA bulb keeps pulsing after the
-  six switches): before 0.6.2, a ConBee III never opened the network
-  (`permit join broadcast: … status 0xa7` in the log); update. Check the log for `zigbee: network up`
-  and, while searching, `zigbee: devices may join for … s`. Keep the
+  six switches): update to 0.6.3 or later, which re-forms a network set
+  up by an earlier version once at start (`forming the network afresh`
+  in the log; paired devices stay). Check the log for `zigbee: network up`,
+  the line `zigbee: stick address 0x0000, coordinator 1, …, network key
+  ours` and, while searching, `zigbee: devices may join for … s`. A
+  warning `permit join broadcast: … status 0xa7` alone is harmless: the
+  stick itself stays open. Keep the
   stick on a USB 2 port on an extension cable, away from USB 3 ports and
   the USB 3 SSD (USB 3 noise drowns 2.4 GHz radio). If it still fails,
   set `lights.zigbee_log_frames = true`, restart, try once and send the
