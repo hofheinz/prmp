@@ -87,53 +87,123 @@ pub struct Nfo {
     pub disc: Option<i32>,
 }
 
-const NFO_ROOTS: &[&str] = &["movie", "show", "tvshow"];
+/// Root elements that mean a TV series (Kodi: `tvshow`, `episodedetails`).
+const SERIES_ROOTS: &[&str] = &["show", "tvshow", "series", "season", "episodedetails", "episode"];
 
-/// Parse a Kodi movie `.nfo`, or a series one with season and disc. Kodi
-/// allows a URL after the XML; anything after the closing root tag is
-/// ignored.
+fn is_imdb(s: &str) -> bool {
+    (9..=12).contains(&s.len()) && s.starts_with("tt") && s[2..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The first IMDb id (`tt` and 7 or more digits) anywhere in `text`, as in
+/// `https://www.imdb.com/title/tt0082096/` after Kodi's XML.
+fn imdb_in_text(text: &str) -> Option<String> {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while let Some(off) = text[i..].find("tt") {
+        let at = i + off;
+        let digits = b[at + 2..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let before_ok = at == 0 || !b[at - 1].is_ascii_alphanumeric();
+        if before_ok && (7..=10).contains(&digits) {
+            return Some(text[at..at + 2 + digits].to_string());
+        }
+        i = at + 2;
+    }
+    None
+}
+
+/// The XML part of an `.nfo`: from the first element to the end of the
+/// root (Kodi allows a URL after it; some tools write more than one root).
+fn nfo_xml(text: &str) -> Option<&str> {
+    let mut from = 0;
+    // Skip the declaration, comments and a doctype to the first element.
+    loop {
+        let lt = from + text[from..].find('<')?;
+        let rest = &text[lt..];
+        if rest.starts_with("<?") {
+            from = lt + rest.find("?>")? + 2;
+        } else if rest.starts_with("<!--") {
+            from = lt + rest.find("-->")? + 3;
+        } else if rest.starts_with("<!") {
+            from = lt + rest.find('>')? + 1;
+        } else {
+            let name: String = rest[1..].chars().take_while(|c| !c.is_whitespace() && *c != '>' && *c != '/').collect();
+            if name.is_empty() {
+                return None;
+            }
+            let close = format!("</{name}>");
+            let end = rest.find(&close).map(|i| i + close.len()).unwrap_or(rest.len());
+            return Some(&text[..lt + end]);
+        }
+    }
+}
+
+/// Parse a Kodi-style `.nfo` for a film or a series disc, whatever its root
+/// element (`<movie>`, `<tvshow>`, `<show>`, ...): the fields are taken from
+/// the root's children, else from anywhere below it. Text that is not XML
+/// (or not well-formed) still gives an IMDb id if one appears in it.
 pub fn parse_nfo(text: &str) -> Option<Nfo> {
     let text = text.trim_start_matches('\u{feff}');
-    let end = NFO_ROOTS
-        .iter()
-        .filter_map(|r| text.find(&format!("</{r}>")).map(|i| i + r.len() + 3))
-        .min()
-        .unwrap_or(text.len());
-    let doc = roxmltree::Document::parse(&text[..end]).ok()?;
-    let root = doc.root_element();
-    if !NFO_ROOTS.iter().any(|r| root.has_tag_name(*r)) {
-        return None;
-    }
-    let child = |name: &str| {
-        root.children()
-            .find(|n| n.has_tag_name(name))
-            .and_then(|n| n.text())
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty())
+    let doc = nfo_xml(text).and_then(|x| roxmltree::Document::parse(x).ok());
+    let Some(doc) = doc else {
+        return imdb_in_text(text).map(|imdb| Nfo { imdb: Some(imdb), ..Nfo::default() });
     };
-    let is_imdb = |s: &str| s.len() >= 9 && s.starts_with("tt") && s[2..].bytes().all(|b| b.is_ascii_digit());
+    let root = doc.root_element();
+    let clean = |n: roxmltree::Node| n.text().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    // Not from inside cast or set entries (their <name>, <title>, ...).
+    let skip = ["actor", "set", "director", "credits", "fileinfo", "ratings", "thumb", "fanart"];
+    let inside_skipped =
+        |n: roxmltree::Node| n.ancestors().any(|a| a != root && skip.iter().any(|s| a.has_tag_name(*s)));
+    let tag = |n: roxmltree::Node, name: &str| n.tag_name().name().eq_ignore_ascii_case(name);
+    let field = |name: &str| {
+        root.children()
+            .filter(|n| tag(*n, name))
+            .find_map(clean)
+            .or_else(|| root.descendants().filter(|n| tag(*n, name) && !inside_skipped(*n)).find_map(clean))
+    };
     let imdb = root
-        .children()
-        .filter(|n| n.has_tag_name("uniqueid"))
-        .find(|n| n.attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("imdb")))
-        .and_then(|n| n.text())
-        .map(|t| t.trim().to_string())
-        .filter(|s| is_imdb(s))
-        .or_else(|| child("imdbid").filter(|s| is_imdb(s)))
-        .or_else(|| child("id").filter(|s| is_imdb(s)));
-    let number = |name: &str| child(name).and_then(|s| s.parse::<i32>().ok()).filter(|n| (0..1000).contains(n));
+        .descendants()
+        .filter(|n| tag(*n, "uniqueid"))
+        .filter(|n| n.attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("imdb")))
+        .filter_map(clean)
+        .find(|s| is_imdb(s))
+        .or_else(|| ["imdbid", "imdb_id", "imdb", "id"].iter().find_map(|t| field(t).filter(|s| is_imdb(s))))
+        .or_else(|| root.descendants().filter(|n| tag(*n, "uniqueid")).filter_map(clean).find(|s| is_imdb(s)))
+        .or_else(|| imdb_in_text(text));
+    let number = |name: &str| field(name).and_then(|s| s.parse::<i32>().ok()).filter(|n| (0..1000).contains(n));
+    let season = number("season");
+    let series = SERIES_ROOTS.iter().any(|r| tag(root, r)) || (!tag(root, "movie") && season.is_some());
     Some(Nfo {
-        series: !root.has_tag_name("movie"),
-        season: number("season"),
+        series,
+        season,
         disc: number("disc"),
-        title: child("title"),
-        original_title: child("originaltitle"),
-        plot: child("plot").or_else(|| child("outline")),
-        year: child("year")
-            .and_then(|y| y.parse().ok())
-            .or_else(|| child("premiered").and_then(|d| d.get(..4)?.parse().ok())),
+        title: field("title").or_else(|| field("showtitle")),
+        original_title: field("originaltitle"),
+        plot: field("plot").or_else(|| field("outline")),
+        year: field("year")
+            .and_then(|y| y.get(..4)?.parse().ok())
+            .or_else(|| field("premiered").or_else(|| field("aired")).and_then(|d| d.get(..4)?.parse().ok())),
         imdb,
     })
+}
+
+/// The `.nfo` for a video: `ABC.nfo` (any case) next to `ABC.iso`; for the
+/// only video in a folder also `movie.nfo`, `tvshow.nfo` or `<folder>.nfo`
+/// (Kodi's names).
+fn nfo_path(video: &Path, single_in_folder: bool) -> Option<PathBuf> {
+    let dir = video.parent()?;
+    let stem = video.file_stem()?.to_str()?;
+    let mut names = vec![format!("{stem}.nfo")];
+    if single_in_folder {
+        names.push("movie.nfo".into());
+        names.push("tvshow.nfo".into());
+        if let Some(d) = dir.file_name().and_then(|d| d.to_str()) {
+            names.push(format!("{d}.nfo"));
+        }
+    }
+    let entries: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+        .unwrap_or_default();
+    names.iter().find_map(|n| entries.iter().find(|e| e.eq_ignore_ascii_case(n)).map(|e| dir.join(e)))
 }
 
 /// Tell a Blu-ray image from a DVD image by the directory names in its file
@@ -292,6 +362,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("video_state", "main_title", "INTEGER"),
 ];
 
+const NFO_READER: i64 = 2;
+
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let mut reread = false;
     for (table, col, ty) in ADDED_COLUMNS {
@@ -302,9 +374,11 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             reread |= *table == "videos";
         }
     }
-    if reread {
-        // Series .nfo files were ignored before: read every .nfo again.
-        conn.execute_batch("UPDATE videos SET nfo_mtime = -1")?;
+    // The .nfo reader's version: a newer one reads every .nfo again
+    // (1: series files; 2: any root element, nested tags, movie.nfo).
+    let reader: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if reread || reader < NFO_READER {
+        conn.execute_batch(&format!("UPDATE videos SET nfo_mtime = -1; PRAGMA user_version = {NFO_READER};"))?;
     }
     Ok(())
 }
@@ -443,15 +517,17 @@ impl VideoLibrary {
             let Ok(rel) = abs.strip_prefix(&self.root) else { continue };
             let Some(rel) = rel.to_str() else { continue };
             let Ok(md) = std::fs::metadata(abs) else { continue };
-            let nfo_path = abs.with_extension("nfo");
-            let nfo_md = std::fs::metadata(&nfo_path).ok();
+            let single = per_dir.get(abs.parent().unwrap_or(Path::new(""))).copied() == Some(1);
+            let nfo_path = nfo_path(abs, single);
+            let nfo_md = nfo_path.as_ref().and_then(|p| std::fs::metadata(p).ok());
             let (size, mt, nfo_mt) = (md.len() as i64, mtime(&md), nfo_md.as_ref().map(mtime).unwrap_or(0));
             let previous = known.remove(rel);
             if previous == Some((size, mt, nfo_mt)) {
                 continue;
             }
-            let nfo = nfo_md
-                .and_then(|_| std::fs::read(&nfo_path).ok())
+            let nfo = nfo_path
+                .as_ref()
+                .and_then(|p| std::fs::read(p).ok())
                 .and_then(|b| parse_nfo(&String::from_utf8_lossy(&b)));
             let nfo = nfo.unwrap_or_default();
             let (name_title, name_year) = title_from_name(abs);
@@ -463,9 +539,16 @@ impl VideoLibrary {
             let skey = state_key(rel, nfo.imdb.as_deref(), season, disc);
             let ext = abs.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             let kind = if ext == "iso" { disc_kind(abs) } else { Kind::File };
-            let single = per_dir.get(abs.parent().unwrap_or(Path::new(""))).copied() == Some(1);
             let poster =
                 local_poster(abs, single).and_then(|p| p.strip_prefix(&self.root).ok()?.to_str().map(str::to_string));
+            // Keys the state and details had (an IMDb id read now changes them).
+            let old_keys: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT coalesce(skey, imdb, 'path:' || path), coalesce(imdb, 'path:' || path) FROM videos WHERE path = ?1",
+                    [rel],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
             tx.execute(
                 "INSERT INTO videos(path, size, mtime, nfo_mtime, kind, title, sort_title, original_title, year, plot, imdb,
                    local_poster, added, series, season, disc, skey)
@@ -493,6 +576,16 @@ impl VideoLibrary {
                     skey
                 ],
             )?;
+            if let Some((old_state, old_details)) = old_keys {
+                if old_state != skey {
+                    tx.execute("UPDATE OR IGNORE video_state SET key = ?2 WHERE key = ?1", [&old_state, &skey])?;
+                    tx.execute("UPDATE OR IGNORE title_state SET key = ?2 WHERE key = ?1", [&old_state, &skey])?;
+                }
+                let details = key_of(rel, nfo.imdb.as_deref());
+                if old_details != details {
+                    tx.execute("UPDATE OR IGNORE video_details SET key = ?2 WHERE key = ?1", [&old_details, &details])?;
+                }
+            }
             if previous.is_some() { stats.updated += 1 } else { stats.added += 1 }
         }
         for gone in known.keys() {
@@ -948,8 +1041,33 @@ https://www.imdb.com/title/tt0082096/
         );
         assert!(!n.series);
         assert!(parse_nfo("<tvshow><title>x</title></tvshow>").unwrap().series);
-        assert!(parse_nfo("<episodedetails><title>x</title></episodedetails>").is_none());
+        assert!(parse_nfo("<episodedetails><title>x</title></episodedetails>").unwrap().series);
         assert!(parse_nfo("not xml").is_none());
+        // Other roots, nested and differently cased tags, junk around it.
+        let n = parse_nfo(
+            "<?xml version=\"1.0\"?>\n<!-- by a tool -->\n<video><info><Title>Alien</Title><ids>\
+             <uniqueid type=\"IMDB\">tt0078748</uniqueid></ids></info><actor><name>Sigourney</name>\
+             <title>Ripley</title></actor><year>1979-05-25</year></video>\n<video>second root</video>",
+        )
+        .unwrap();
+        assert_eq!(
+            (n.title.as_deref(), n.imdb.as_deref(), n.year, n.series),
+            (Some("Alien"), Some("tt0078748"), Some(1979), false)
+        );
+        // A show without a season is still a series; a URL-only file or
+        // broken XML still gives the IMDb id.
+        let n = parse_nfo("<tvshow><title>Lost</title><uniqueid type=\"imdb\">tt0411008</uniqueid></tvshow>").unwrap();
+        assert!(n.series && n.imdb.as_deref() == Some("tt0411008"));
+        assert_eq!(parse_nfo("https://www.imdb.com/title/tt0082096/\n").unwrap().imdb.as_deref(), Some("tt0082096"));
+        assert_eq!(
+            parse_nfo("<movie><title>A & B</title><id>tt0082096</id>").unwrap().imdb.as_deref(),
+            Some("tt0082096")
+        );
+        assert_eq!(
+            parse_nfo("<movie><uniqueid type=\"tmdb\">tt0082096</uniqueid></movie>").unwrap().imdb.as_deref(),
+            Some("tt0082096")
+        );
+        assert_eq!(imdb_in_text("attt1234567 tt12"), None);
         let old = parse_nfo("<movie><title>Old</title><id>tt1234567</id></movie>").unwrap();
         assert_eq!(old.imdb.as_deref(), Some("tt1234567"));
         let bad = parse_nfo("<movie><uniqueid type=\"imdb\">12</uniqueid></movie>").unwrap();
@@ -966,6 +1084,32 @@ https://www.imdb.com/title/tt0082096/
 <uniqueid type="imdb">tt0112178</uniqueid>
 </show>
 "#;
+
+    #[test]
+    fn nfo_found_later_keeps_state() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        std::fs::create_dir(r.join("Alien")).unwrap();
+        std::fs::write(r.join("Alien/film.mkv"), b"x").unwrap();
+        let lib = VideoLibrary::open(r, state.path()).unwrap();
+        lib.scan().unwrap();
+        let v = lib.list("title").unwrap().remove(0);
+        assert_eq!(v.imdb, None);
+        lib.set_resume(&v, Some((60_000, None))).unwrap();
+        lib.set_details(&v, &serde_json::json!({"label": "Alien"})).unwrap();
+        // Kodi's movie.nfo in the film's folder, with a <video> root.
+        std::fs::write(
+            r.join("Alien/MOVIE.NFO"),
+            "<video><title>Alien</title><uniqueid type=\"imdb\">tt0078748</uniqueid></video>",
+        )
+        .unwrap();
+        lib.scan().unwrap();
+        let v = lib.list("title").unwrap().remove(0);
+        assert_eq!(v.imdb.as_deref(), Some("tt0078748"));
+        assert_eq!(v.resume_ms, Some(60_000));
+        assert!(lib.details(&v).unwrap().is_some());
+    }
 
     #[test]
     fn names() {

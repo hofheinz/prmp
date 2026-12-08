@@ -661,4 +661,23 @@
     <string name="video_main_title">main title</string>
     <string name="video_make_main">Main title</string>
     <string name="video_main_reset">Let the player choose again</string>
+    <string name="tv_guide">Programme guide</string>
+    <string name="tv_guide_none">No programme information for this channel. Switch on the TV guide in Settings → Online.</string>
+    <string name="tv_guide_watch">Watch</string>
+    <string name="tv_guide_now">Now: %1$s</string>
+    <string name="tv_guide_next">%1$s %2$s</string>
+    <string name="tv_guide_until">until %1$s</string>
+    <string name="tv_guide_left">%1$d min left</string>
+    <string name="tv_guide_today">Today</string>
+    <string name="tv_guide_tomorrow">Tomorrow</string>
+    <string name="tv_guide_then">Next</string>
+    <string name="settings_tv_guide">TV guide</string>
+    <string name="settings_tv_guide_text">Fetch current and coming programmes once a day from the address below and send them to the player. This device downloads the guide (about 12 MB); the player stays offline.</string>
+    <string name="settings_tv_guide_url">Guide address (XMLTV)</string>
+    <string name="settings_tv_guide_url_default">The default guide covers Swiss channels (TV7 EPG data, updated nightly). Any XMLTV address (.xml or .xml.gz) works; channels are matched by their tvg-id or name.</string>
+    <string name="settings_tv_guide_update">Update the guide now</string>
+    <string name="settings_tv_guide_updating">Updating the guide…</string>
+    <string name="settings_tv_guide_result">Guide sent: %1$d programmes for %2$d channels</string>
+    <string name="settings_tv_guide_failed">The guide could not be updated: %1$s</string>
+    <string name="settings_tv_guide_clear">Remove the guide from the player</string>
 </resources>

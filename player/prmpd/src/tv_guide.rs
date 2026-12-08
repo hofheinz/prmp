@@ -1,0 +1,236 @@
+//! The TV programme guide. The player stays offline: an app downloads a
+//! guide (XMLTV), keeps the player's channels and the coming days, and
+//! sends that here; every device then reads it from the player.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// Largest guide upload accepted (bytes).
+pub const MAX_GUIDE_BYTES: usize = 48 << 20;
+const MAX_CHANNELS: usize = 3000;
+const MAX_PER_CHANNEL: usize = 3000;
+/// Programmes kept: from this long ago...
+const KEEP_PAST_S: i64 = 12 * 3600;
+/// ...to this far ahead.
+const KEEP_AHEAD_S: i64 = 16 * 86400;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Programme {
+    /// Unix time, seconds.
+    pub start: i64,
+    pub stop: i64,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Episode as shown, e.g. "S2 E5".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+}
+
+/// What an app sends: programmes per channel id (as in `/tv/channels`).
+#[derive(Debug, Deserialize)]
+pub struct Upload {
+    #[serde(default)]
+    pub source: Option<String>,
+    pub channels: HashMap<String, Vec<Programme>>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Guide {
+    /// When it was sent (unix seconds); 0: no guide.
+    pub fetched: i64,
+    #[serde(default)]
+    pub source: Option<String>,
+    pub channels: HashMap<i64, Vec<Programme>>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Stats {
+    pub channels: usize,
+    pub programmes: usize,
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn clip(s: Option<String>, max: usize) -> Option<String> {
+    let s: String = s?.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect();
+    let s = s.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// Check and trim an upload: known channels only, sane times and lengths,
+/// sorted, without overlaps from duplicates.
+pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
+    anyhow::ensure!(up.channels.len() <= MAX_CHANNELS, "too many channels");
+    let mut channels = HashMap::new();
+    for (id, list) in up.channels {
+        let Ok(id) = id.parse::<i64>() else { continue };
+        if !known.contains(&id) {
+            continue;
+        }
+        let mut out: Vec<Programme> = list
+            .into_iter()
+            .filter(|p| p.stop > p.start && p.stop - p.start <= 86400)
+            .filter(|p| p.stop > at - KEEP_PAST_S && p.start < at + KEEP_AHEAD_S)
+            .filter_map(|p| {
+                Some(Programme {
+                    title: clip(Some(p.title), 300)?,
+                    subtitle: clip(p.subtitle, 300),
+                    desc: clip(p.desc, 4000),
+                    category: clip(p.category, 100),
+                    episode: clip(p.episode, 50),
+                    year: p.year.filter(|y| (1880..=2200).contains(y)),
+                    ..p
+                })
+            })
+            .collect();
+        out.sort_by_key(|p| p.start);
+        out.dedup_by(|b, a| b.start < a.stop && b.start == a.start);
+        out.truncate(MAX_PER_CHANNEL);
+        if !out.is_empty() {
+            channels.insert(id, out);
+        }
+    }
+    Ok(Guide { fetched: at, source: clip(up.source, 500), channels })
+}
+
+pub struct GuideStore {
+    path: PathBuf,
+    guide: Mutex<Arc<Guide>>,
+}
+
+impl GuideStore {
+    pub fn open(state_dir: &Path) -> Self {
+        let path = state_dir.join("tv-guide.json");
+        let guide = std::fs::read(&path)
+            .ok()
+            .and_then(|b| match serde_json::from_slice::<Guide>(&b) {
+                Ok(g) => Some(g),
+                Err(e) => {
+                    tracing::warn!("{}: {e}; ignored", path.display());
+                    None
+                }
+            })
+            .unwrap_or_default();
+        GuideStore { path, guide: Mutex::new(Arc::new(guide)) }
+    }
+
+    pub fn get(&self) -> Arc<Guide> {
+        self.guide.lock().unwrap().clone()
+    }
+
+    /// Replace the guide (and save it).
+    pub fn put(&self, g: Guide) -> anyhow::Result<Stats> {
+        let stats = Stats { channels: g.channels.len(), programmes: g.channels.values().map(Vec::len).sum() };
+        let tmp = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(&g)?)?;
+        std::fs::rename(&tmp, &self.path)?;
+        *self.guide.lock().unwrap() = Arc::new(g);
+        Ok(stats)
+    }
+
+    pub fn clear(&self) -> anyhow::Result<()> {
+        if self.path.exists() {
+            std::fs::remove_file(&self.path)?;
+        }
+        *self.guide.lock().unwrap() = Arc::new(Guide::default());
+        Ok(())
+    }
+}
+
+impl Guide {
+    /// The channel's programmes that end after `from` and start before `to`.
+    pub fn programmes(&self, channel: i64, from: i64, to: i64) -> Vec<Programme> {
+        self.channels
+            .get(&channel)
+            .map(|l| l.iter().filter(|p| p.stop > from && p.start < to).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// What runs at `at` and the following programmes (up to `n` in all).
+    pub fn upcoming(&self, channel: i64, at: i64, n: usize) -> Vec<Programme> {
+        self.channels
+            .get(&channel)
+            .map(|l| l.iter().filter(|p| p.stop > at).take(n).cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(start: i64, stop: i64, title: &str) -> Programme {
+        Programme {
+            start,
+            stop,
+            title: title.into(),
+            subtitle: None,
+            desc: None,
+            category: None,
+            episode: None,
+            year: None,
+        }
+    }
+
+    #[test]
+    fn clean_store_query() {
+        let at = 1_000_000;
+        let up: Upload = serde_json::from_value(serde_json::json!({
+            "source": "https://example.org/guide.xml.gz",
+            "channels": {
+                "1": [
+                    {"start": at + 3600, "stop": at + 7200, "title": "Next", "desc": "Later\u{0007}on"},
+                    {"start": at - 600, "stop": at + 3600, "title": "  Now  ", "year": 1981, "episode": "S1 E2"},
+                    {"start": at - 100_000, "stop": at - 99_000, "title": "Long gone"},
+                    {"start": at + 7200, "stop": at + 7000, "title": "Backwards"},
+                    {"start": at + 7200, "stop": at + 9000, "title": ""}
+                ],
+                "2": [{"start": at, "stop": at + 60, "title": "Unknown channel"}],
+                "x": []
+            }
+        }))
+        .unwrap();
+        let g = clean(up, &[1], at).unwrap();
+        assert_eq!(g.channels.len(), 1);
+        let l = &g.channels[&1];
+        assert_eq!(l.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Now", "Next"]);
+        assert_eq!(l[1].desc.as_deref(), Some("Lateron"));
+        assert_eq!((l[0].year, l[0].episode.as_deref()), (Some(1981), Some("S1 E2")));
+        assert_eq!(g.upcoming(1, at, 1)[0].title, "Now");
+        assert_eq!(g.programmes(1, at + 3600, at + 3700)[0].title, "Next");
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = GuideStore::open(dir.path());
+        assert_eq!(store.get().fetched, 0);
+        assert_eq!(store.put(g).unwrap(), Stats { channels: 1, programmes: 2 });
+        let again = GuideStore::open(dir.path());
+        assert_eq!(
+            again.get().channels[&1][0],
+            p(at - 600, at + 3600, "Now").with(|x| {
+                x.year = Some(1981);
+                x.episode = Some("S1 E2".into());
+            })
+        );
+        again.clear().unwrap();
+        assert!(GuideStore::open(dir.path()).get().channels.is_empty());
+    }
+
+    trait With: Sized {
+        fn with(mut self, f: impl FnOnce(&mut Self)) -> Self {
+            f(&mut self);
+            self
+        }
+    }
+    impl With for Programme {}
+}

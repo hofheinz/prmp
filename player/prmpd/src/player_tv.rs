@@ -72,8 +72,12 @@ impl Player {
                 return Ok(());
             }
         }
-        // Another video or channel: end it without giving the display back.
+        // Another video or channel: end it, and show black until the next
+        // one has the display.
         let switching = self.video_end(&videos).await;
+        if switching {
+            self.display.acquire();
+        }
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
@@ -127,6 +131,21 @@ impl Player {
                 }
             });
         }
+        // On the TV: the channel and what runs on it, once the picture is up.
+        if let Some(ch) = videos.channels.clone() {
+            let (mpv, c) = (active.mpv.clone(), active.channel.clone().unwrap());
+            tokio::spawn(async move {
+                let mut changes = mpv.changes();
+                let _ = tokio::time::timeout(Duration::from_secs(10), async {
+                    while !mpv.state().started && changes.changed().await.is_ok() {}
+                })
+                .await;
+                let at = crate::tv_guide::now();
+                let now = ch.guide.get().upcoming(c.id, at, 1).into_iter().find(|p| p.start <= at);
+                let text = osd_text(&c, now.as_ref(), at);
+                let _ = mpv.command(json!(["show-text", text, 5000])).await;
+            });
+        }
         tokio::spawn(self.clone().video_watch(videos, active, 0, true));
         self.emit_status();
         Ok(())
@@ -154,5 +173,18 @@ impl Player {
                 tracing::debug!("channel {number}: {e}");
             }
         });
+    }
+}
+
+/// The on-screen note when a channel starts: "12  SRF 1" and, from the
+/// guide, "Tagesschau  (14 min left)".
+fn osd_text(c: &crate::tv::Channel, now: Option<&crate::tv_guide::Programme>, at: i64) -> String {
+    let head = if c.number > 0 { format!("{}  {}", c.number, c.name) } else { c.name.clone() };
+    match now {
+        Some(p) => {
+            let left = ((p.stop - at).max(0) + 59) / 60;
+            format!("{head}\n{}  ({left} min left)", p.title)
+        }
+        None => head,
     }
 }

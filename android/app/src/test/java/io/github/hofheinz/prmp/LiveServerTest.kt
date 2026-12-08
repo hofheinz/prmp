@@ -399,7 +399,7 @@ class LiveServerTest {
     private suspend fun liveTv(api: ApiClient) {
         val m3u = """
             #EXTM3U
-            #EXTINF:-1 tvg-logo="https://logos.example/one.png" group-title="Test",Pattern One
+            #EXTINF:-1 tvg-id="test.one" tvg-logo="https://logos.example/one.png" group-title="Test",Pattern One
             http://127.0.0.1:17880/Test_Pattern.mkv
             #EXTINF:-1 group-title="Test",Pattern Two
             http://127.0.0.1:17880/Test_Pattern.mkv?two
@@ -412,6 +412,8 @@ class LiveServerTest {
         assertEquals(listOf("Pattern One", "Pattern Two"), list.map { it.name })
         assertEquals(listOf(1, 2), list.map { it.number })
         assertEquals("https://logos.example/one.png", list[0].logo)
+        assertEquals("test.one", list[0].epgId)
+        tvGuide(api, list)
 
         // Watch, switch with next/previous and by number; no seeking.
         api.tvPlay(number = 1)
@@ -439,6 +441,35 @@ class LiveServerTest {
         poll(api, "music mode") { it.mode == "music" }
         // The last channel is remembered.
         assertEquals(list[1].id, api.channels().last)
+    }
+
+    /** The guide as the app prepares it: XMLTV read here, matched by tvg-id and by name, sent to the player. */
+    private suspend fun tvGuide(api: ApiClient, list: List<io.github.hofheinz.prmp.api.Channel>) {
+        val now = System.currentTimeMillis() / 1000
+        fun t(s: Long) = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.ROOT)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("Europe/Zurich") }.format(java.util.Date(s * 1000))
+        val xml = """<?xml version="1.0" encoding="UTF-8"?>
+            <tv>
+              <channel id="test.one"><display-name>Something else</display-name></channel>
+              <channel id="p2"><display-name>Pattern Two HD</display-name></channel>
+              <programme start="${t(now - 600)}" stop="${t(now + 1200)}" channel="test.one"><title>Now on one</title><desc>About it</desc></programme>
+              <programme start="${t(now + 1200)}" stop="${t(now + 4800)}" channel="test.one"><title>Next on one</title></programme>
+              <programme start="${t(now - 60)}" stop="${t(now + 60)}" channel="p2"><title>Two</title></programme>
+              <programme start="${t(now + 60)}" stop="${t(now + 120)}" channel="nobody"><title>Lost</title></programme>
+            </tv>
+        """.trimIndent()
+        val p = org.kxml2.io.KXmlParser().apply { setInput(java.io.StringReader(xml)) }
+        val read = io.github.hofheinz.prmp.data.XmlTv.read(p, io.github.hofheinz.prmp.data.GuideMatcher(list), now - 3 * 3600, now + 7 * 86400)
+        val stats = api.putGuide(io.github.hofheinz.prmp.data.XmlTv.upload("test", read.programmes))
+        assertEquals(listOf(2, 3), listOf(stats.channels, stats.programmes))
+        val l = api.channels()
+        assertEquals("test", l.guide.source)
+        assertTrue(l.guide.fetched > 0)
+        assertEquals(listOf("Now on one", "Next on one"), l.channels[0].upcoming.map { it.title })
+        assertEquals(listOf("Two"), l.channels[1].upcoming.map { it.title })
+        val g = api.guide(list[0].id)
+        assertEquals("About it", g.programmes.first().desc)
+        assertEquals(now + 1200, g.programmes.first().stop)
     }
 
     private suspend fun seriesDisc(api: ApiClient) {

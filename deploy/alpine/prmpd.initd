@@ -28,5 +28,10 @@ start_pre() {
 			chgrp video "$dev" && chmod g+rw "$dev"
 		fi
 	done
+	# The kernel console shows on the TV for a moment when no program holds
+	# the display (between two videos): keep it empty, without a cursor.
+	if [ "${PRMPD_CLEAR_CONSOLE:-yes}" = yes ] && [ -c /dev/tty1 ]; then
+		printf '\033[H\033[2J\033[?25l' > /dev/tty1 2>/dev/null || true
+	fi
 	return 0
 }

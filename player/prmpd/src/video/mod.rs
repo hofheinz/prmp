@@ -82,6 +82,11 @@ impl Videos {
         if !has(&args, "--ao") && !has(&args, "--audio-device") && !self.audio_device.is_empty() {
             args.push(format!("--audio-device=alsa/{}", self.audio_device));
         }
+        // A larger ALSA buffer than mpv's 0.2 s: underruns restart the HDMI
+        // audio stream, which the Pi's vc4-hdmi handles badly.
+        if !has(&args, "--audio-buffer") {
+            args.push("--audio-buffer=0.5".into());
+        }
         if !self.mpv.audio_passthrough.trim().is_empty() {
             args.push(format!("--audio-spdif={}", self.mpv.audio_passthrough.replace(' ', "")));
         }

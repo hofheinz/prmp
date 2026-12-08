@@ -1,0 +1,283 @@
+package io.github.hofheinz.prmp.ui.tv
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Channel
+import io.github.hofheinz.prmp.api.Programme
+import io.github.hofheinz.prmp.app
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+
+/** Unix seconds, renewed every [everyMs]. */
+@Composable
+fun rememberNow(everyMs: Long = 30_000): Long {
+    val now by produceState(System.currentTimeMillis() / 1000) {
+        while (true) {
+            delay(everyMs)
+            value = System.currentTimeMillis() / 1000
+        }
+    }
+    return now
+}
+
+fun clock(t: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(t * 1000))
+
+private fun dayStart(t: Long): Long = Calendar.getInstance().run {
+    timeInMillis = t * 1000
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    timeInMillis / 1000
+}
+
+@Composable
+private fun dayLabel(day: Long, today: Long): String = when ((day - today + 3600) / 86400) {
+    0L -> stringResource(R.string.tv_guide_today)
+    1L -> stringResource(R.string.tv_guide_tomorrow)
+    else -> java.text.SimpleDateFormat("EEE d. MMM", androidx.compose.ui.platform.LocalLocale.current.platformLocale).format(Date(day * 1000))
+}
+
+fun Programme.progress(now: Long): Float =
+    if (stop > start) ((now - start).toFloat() / (stop - start)).coerceIn(0f, 1f) else 0f
+
+/** Under a channel in the list: what runs now (with progress) and next. */
+@Composable
+fun NowNext(list: List<Programme>, now: Long) {
+    val current = list.firstOrNull { it.runsAt(now) }
+    val next = list.firstOrNull { it.start >= (current?.stop ?: now) }
+    Column {
+        if (current != null) {
+            Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LinearProgressIndicator(
+                progress = { current.progress(now) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                drawStopIndicator = {},
+            )
+        }
+        if (next != null) {
+            Text(
+                stringResource(R.string.tv_guide_next, clock(next.start), next.title),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun Programme.details(): String? =
+    listOfNotNull(episode, category, year?.toString()).joinToString(" · ").ifEmpty { null }
+
+/** One programme; tap to show or hide its description. */
+@Composable
+private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onToggle: () -> Unit) {
+    val on = p.runsAt(now)
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).animateContentSize().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                clock(p.start),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(64.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    p.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (on) FontWeight.SemiBold else null,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                listOfNotNull(p.subtitle, p.details()).forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (on) {
+                    LinearProgressIndicator(
+                        progress = { p.progress(now) },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        drawStopIndicator = {},
+                    )
+                }
+                val desc = p.desc
+                if (desc != null) {
+                    Text(
+                        desc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A channel's programmes, by day. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val now = rememberNow()
+    val guide by produceState<List<Programme>?>(null, channel.id) {
+        value = try {
+            repo.api?.guide(channel.id)?.programmes.orEmpty()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            emptyList()
+        }
+    }
+    val today = dayStart(now)
+    var day by rememberSaveable(channel.id) { mutableStateOf(today) }
+    var open by rememberSaveable(channel.id) { mutableStateOf<Long?>(null) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 760.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                ChannelLogo(channel)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(channel.name, style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.tv_guide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(onClick = { onWatch(); onDismiss() }) { Text(stringResource(R.string.tv_guide_watch)) }
+            }
+            Spacer(Modifier.height(8.dp))
+            val list = guide
+            when {
+                list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                list.none { it.stop > now } -> Text(
+                    stringResource(R.string.tv_guide_none),
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                )
+                else -> {
+                    val byDay = list.filter { it.stop > now }.groupBy { dayStart(it.start) }.toSortedMap()
+                    val days = byDay.keys.toList()
+                    val shownDay = if (day in byDay) day else days.first()
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(days) { d -> FilterChip(selected = d == shownDay, onClick = { day = d }, label = { Text(dayLabel(d, today)) }) }
+                    }
+                    val shown = byDay.getValue(shownDay)
+                    val state = rememberLazyListState()
+                    LaunchedEffect(shownDay) { state.scrollToItem(0) }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 2000.dp), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
+                        items(shown, key = { it.start }) { p ->
+                            ProgrammeRow(p, now, open == p.start) { open = if (open == p.start) null else p.start }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** On "Now playing" for live TV: the programme on air, its description, and what follows. */
+@Composable
+fun OnAir(channel: Channel) {
+    val app = LocalContext.current.app
+    val now = rememberNow()
+    // Fetched again on a guide update and when the programme ends.
+    var refresh by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { app.repository.tvChanged.collect { refresh++ } }
+    val list by produceState<List<Programme>>(emptyList(), channel.id, refresh) {
+        value = try {
+            app.repository.api?.guide(channel.id, now - 3600, now + 12 * 3600)?.programmes.orEmpty()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            emptyList()
+        }
+    }
+    val current = list.firstOrNull { it.runsAt(now) }
+    val next = list.firstOrNull { it.start >= (current?.stop ?: now) }
+    LaunchedEffect(current?.start, list.isEmpty()) { if (list.isNotEmpty() && current == null && next == null) refresh++ }
+    if (current == null && next == null) return
+    var expanded by rememberSaveable(current?.start) { mutableStateOf(false) }
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().clickable { expanded = !expanded }.animateContentSize().padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (current != null) {
+            Text(current.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            listOfNotNull(current.subtitle, current.details()).forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LinearProgressIndicator(
+                progress = { current.progress(now) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                drawStopIndicator = {},
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(clock(current.start), style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.tv_guide_left, ((current.stop - now + 59) / 60).toInt()) + " · " +
+                        stringResource(R.string.tv_guide_until, clock(current.stop)),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            current.desc?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        if (next != null) {
+            Text(
+                stringResource(R.string.tv_guide_then) + ": " + clock(next.start) + "  " + next.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}

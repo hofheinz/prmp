@@ -5,3 +5,7 @@
 
 # Extra options, e.g. "--no-display" or "--no-cec".
 #PRMPD_OPTS=""
+
+# Clear the kernel console on tty1 (and hide its cursor) at start, so the
+# moment between two videos shows black rather than text: "yes" or "no".
+#PRMPD_CLEAR_CONSOLE="yes"

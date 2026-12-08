@@ -76,8 +76,11 @@ impl Player {
             None
         };
         let (start, title, next) = choose_start(&video, titles.as_ref(), resume, title);
-        // Another video: end it without giving the display back.
-        self.video_end(&videos).await;
+        // Another video: end it, and show black until the next one has the
+        // display (preparing the TV and opening a disc take a while).
+        if self.video_end(&videos).await {
+            self.display.acquire();
+        }
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
@@ -305,6 +308,7 @@ impl Player {
             .command(json!(["seek", position_ms as f64 / 1000.0, "absolute"]))
             .await
             .map_err(|e| PlayerError::Video(e.to_string()))?;
+        a.mpv.reopen_audio_soon();
         // mpv answers before it moves: wait (briefly) for the jump, so the
         // status returned shows the new position.
         let near = |st: &crate::video::mpv::State| st.position_ms.is_some_and(|p| p.abs_diff(position_ms) < 1_500);
@@ -361,14 +365,17 @@ impl Player {
         a.mpv
             .command(json!(["seek", if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0, "relative"]))
             .await
-            .map(|_| ())
-            .map_err(|e| PlayerError::Video(e.to_string()))
+            .map_err(|e| PlayerError::Video(e.to_string()))?;
+        a.mpv.reopen_audio_soon();
+        Ok(())
     }
 
     /// Relative seek by remote keys (left/right).
     pub(super) async fn video_nudge(&self, a: &Active, forward: bool) {
         let s = if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0;
-        let _ = a.mpv.command(json!(["seek", s, "relative"])).await;
+        if a.mpv.command(json!(["seek", s, "relative"])).await.is_ok() {
+            a.mpv.reopen_audio_soon();
+        }
     }
 
     /// Choose audio and subtitle tracks (`"no"` turns subtitles off, `"auto"`
@@ -408,6 +415,9 @@ impl Player {
         }
         if let Some(t) = title {
             a.mpv.set("disc-title", json!(t.to_string())).await.map_err(err)?;
+        }
+        if audio.is_some() || chapter.is_some() || title.is_some() {
+            a.mpv.reopen_audio_soon();
         }
         Ok(())
     }

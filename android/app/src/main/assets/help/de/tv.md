@@ -3,7 +3,7 @@
 Der zweite Teil des Reiters Video (ohne Videobibliothek der ganze Reiter). Der Player kann Fernsehsender live auf dem Fernseher zeigen: die Sender, die Ihr Anbieter über Ihr Heimnetz schickt (IPTV), zum Beispiel als Multicast. Die Sender laufen wie Filme, mit denselben Bild- und Toneinstellungen.
 
 ## Einrichten
-Das Fernsehen wird in der Konfiguration des Players eingeschaltet (**[live_tv] enabled = true**). Dann importiert ein Administrator-Gerät die Senderliste: Tippen Sie auf **Sender** (den Stift oben) und geben Sie entweder die Adresse der Senderliste Ihres Anbieters (eine M3U-Playlist) ein und tippen auf **Herunterladen**, oder wählen Sie eine Playlist-Datei. Dieses Gerät lädt die Liste herunter und gibt sie weiter; der Player selbst braucht also keinen Internetzugang. Auf dem Player tut **prmpctl tv import** *Datei* dasselbe.
+Das Fernsehen wird in der Konfiguration des Players eingeschaltet (**[live_tv] enabled = true**). Dann importiert ein Administrator-Gerät die Senderliste: Tippen Sie auf **Sender** (den Stift oben) und geben Sie entweder die Adresse der Senderliste Ihres Anbieters (eine M3U-Playlist) ein und tippen auf **Herunterladen**, oder wählen Sie eine Playlist-Datei. Dieses Gerät lädt die Liste herunter und gibt sie weiter; der Player selbst braucht also keinen Internetzugang. Auf dem Player tut **prmpctl live-tv import** *Datei* dasselbe.
 
 Ein erneuter Import aktualisiert die Liste: Sender, die noch darin sind, behalten ihre Einstellungen.
 
@@ -20,5 +20,10 @@ Mit der Fernbedienung des Fernsehers (HDMI-CEC, siehe [Einstellungen](settings))
 
 Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter; die Pfeile funktionieren meist.
 
+## Programm
+Unter [Einstellungen](settings) → Online holt **TV-Programm** einmal täglich das aktuelle und kommende Programm und sendet es an den Player (dieses Gerät lädt das Programm herunter; der Player bleibt offline). Das vorgegebene Programm umfasst Schweizer Sender; jede XMLTV-Adresse funktioniert. Sender werden über die tvg-id der Senderliste oder über ihren Namen zugeordnet.
+
+Mit Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt; die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen: Tippen Sie auf eine Sendung für ihre Beschreibung oder auf **Ansehen**, um zum Sender zu wechseln. [Wiedergabe](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt, und der Fernseher blendet beim Umschalten Sender und Sendung ein.
+
 ## Kein Bild?
-Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht. Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet. Sender, die über HTTP kommen, brauchen ihren Port in **[tv] tcp_ports** in der Konfiguration. Siehe auch [Fehlerbehebung](troubleshooting).
+Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht. Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet. Sender, die über HTTP kommen, brauchen ihren Port in **[live_tv] tcp_ports** in der Konfiguration. Siehe auch [Fehlerbehebung](troubleshooting).

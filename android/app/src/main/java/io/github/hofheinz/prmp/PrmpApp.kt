@@ -35,6 +35,10 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
 
     val settings: UiSettings by lazy { UiSettings(this) }
 
+    val tvGuide: io.github.hofheinz.prmp.data.TvGuideUpdater by lazy {
+        io.github.hofheinz.prmp.data.TvGuideUpdater(repository, settings, scope) { android.util.Xml.newPullParser() }
+    }
+
     val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
 
     val lyrics: LyricsRepository by lazy {

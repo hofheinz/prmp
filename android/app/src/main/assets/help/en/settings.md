@@ -6,6 +6,6 @@
 - **Sound**: [5.1 surround](surround) and loudness normalisation (ReplayGain). “Automatic” uses album gain, and track gain while shuffling.
 - **Behaviour**: what tapping and long-pressing does, the layout of the [Now playing](now-playing) screen, the queue beside other screens, and what happens when the TV switches off.
 - **Lights**: [lights that follow the music](lights-music).
-- **Online**: [lyrics](lyrics) from LRCLIB and [MusicBrainz](musicbrainz) pages. Both are fetched by this device; the player stays offline.
+- **Online**: [lyrics](lyrics) from LRCLIB, [MusicBrainz](musicbrainz) pages and the [TV guide](tv). All are fetched by this device; the player stays offline.
 
 See also: [Troubleshooting](troubleshooting).

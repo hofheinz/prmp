@@ -16,6 +16,7 @@ mod scan;
 mod state;
 mod tls;
 mod tv;
+mod tv_guide;
 mod video;
 
 pub use scan::ScanControl;

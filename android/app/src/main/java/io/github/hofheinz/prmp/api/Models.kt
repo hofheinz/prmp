@@ -479,7 +479,43 @@ data class Channel(
     val logo: String? = null,
     val group: String? = null,
     val hidden: Boolean = false,
+    /** The playlist's tvg-id: the channel's id in programme guides. */
+    @SerialName("epg_id") val epgId: String? = null,
+    /** What runs now and next, from the guide (in `GET /tv/channels`). */
+    val upcoming: List<Programme> = emptyList(),
 )
+
+/** A programme in the TV guide; times in unix seconds. */
+@Serializable
+data class Programme(
+    val start: Long,
+    val stop: Long,
+    val title: String,
+    val subtitle: String? = null,
+    val desc: String? = null,
+    val category: String? = null,
+    /** As shown, e.g. "S2 E5". */
+    val episode: String? = null,
+    val year: Int? = null,
+) {
+    fun runsAt(t: Long): Boolean = t in start until stop
+}
+
+/** When the player's guide was sent (unix seconds; 0: no guide), and from where. */
+@Serializable
+data class GuideInfo(val fetched: Long = 0, val source: String? = null)
+
+/** `GET /tv/guide?channel=`: one channel's programmes. */
+@Serializable
+data class ChannelGuide(
+    val channel: Long = 0,
+    val fetched: Long = 0,
+    val source: String? = null,
+    val programmes: List<Programme> = emptyList(),
+)
+
+@Serializable
+data class GuideStats(val channels: Int = 0, val programmes: Int = 0)
 
 /** `GET /tv/channels`: all channels in list order. */
 @Serializable
@@ -489,6 +525,7 @@ data class ChannelList(
     val current: Long? = null,
     /** Watched last. */
     val last: Long? = null,
+    val guide: GuideInfo = GuideInfo(),
 )
 
 @Serializable

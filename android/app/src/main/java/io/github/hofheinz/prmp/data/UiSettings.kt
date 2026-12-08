@@ -91,6 +91,9 @@ data class UiPrefs(
     val onlineMetadata: Boolean = false,
     /** Look up missing lyrics on lrclib.net (this device contacts it). */
     val onlineLyrics: Boolean = false,
+    /** Fetch a TV guide (this device contacts [tvGuideUrl]) and send it to the player. */
+    val tvGuide: Boolean = false,
+    val tvGuideUrl: String = DEFAULT_GUIDE_URL,
     /** On wide screens, show the queue beside the other screens. */
     val sideQueue: Boolean = true,
     /** Keep a listening history on this device, for smart shuffle. */
@@ -147,6 +150,8 @@ class UiSettings(context: Context) {
             now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
             onlineMetadata = prefs.getBoolean("online_metadata", d.onlineMetadata),
             onlineLyrics = prefs.getBoolean("online_lyrics", d.onlineLyrics),
+            tvGuide = prefs.getBoolean("tv_guide", d.tvGuide),
+            tvGuideUrl = prefs.getString("tv_guide_url", null) ?: d.tvGuideUrl,
             sideQueue = prefs.getBoolean("side_queue", d.sideQueue),
             recordHistory = prefs.getBoolean("record_history", d.recordHistory),
             smartAdventure = prefs.getFloat("smart_adventure", d.smartAdventure),
@@ -169,6 +174,8 @@ class UiSettings(context: Context) {
             putBoolean("now_details", p.now.details)
             putBoolean("online_metadata", p.onlineMetadata)
             putBoolean("online_lyrics", p.onlineLyrics)
+            putBoolean("tv_guide", p.tvGuide)
+            putString("tv_guide_url", p.tvGuideUrl)
             putBoolean("side_queue", p.sideQueue)
             putBoolean("record_history", p.recordHistory)
             putFloat("smart_adventure", p.smartAdventure)

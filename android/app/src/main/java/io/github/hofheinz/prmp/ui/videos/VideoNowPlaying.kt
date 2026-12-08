@@ -105,6 +105,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
         Spacer(Modifier.height(16.dp))
         if (channel == null) Column(Modifier.widthIn(max = 640.dp)) {
             val duration = v.durationMs ?: 0L

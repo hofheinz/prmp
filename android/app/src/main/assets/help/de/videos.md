@@ -1,6 +1,6 @@
 # Filme und Serien
 
-Der Reiter Video zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbilder (ISO) und Videodateien aus seinem Videoordner auf dem Fernseher ab. Filme mit einer .nfo-Datei (etwa aus einer Medienverwaltung) zeigen Titel, Jahr und Handlung.
+Der Reiter Video zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbilder (ISO) und Videodateien aus seinem Videoordner auf dem Fernseher ab. Filme mit einer .nfo-Datei (etwa aus einer Medienverwaltung) zeigen Titel, Jahr und Handlung (Kodis movie.nfo oder tvshow.nfo funktionieren auch für einen Ordner mit nur einem Video).
 
 - Tippen Sie auf einen Film, um seine Details zu sehen; **Abspielen** startet ihn auf dem Fernseher. Haben Sie ihn vorher angehalten, können Sie an der gleichen Stelle fortsetzen.
 - Während ein Film läuft, ist dieses Gerät die Fernbedienung: Pause, 10 Sekunden springen, Kapitel, Tonspur und Untertitel. Mehrere Kapitelsprünge kurz nacheinander ergeben einen Sprung.

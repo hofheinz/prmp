@@ -659,4 +659,23 @@
     <string name="video_main_title">Haupttitel</string>
     <string name="video_make_main">Haupttitel</string>
     <string name="video_main_reset">Wieder den Player wählen lassen</string>
+    <string name="tv_guide">Programm</string>
+    <string name="tv_guide_none">Keine Programminformationen für diesen Sender. Schalten Sie das TV-Programm unter Einstellungen → Online ein.</string>
+    <string name="tv_guide_watch">Ansehen</string>
+    <string name="tv_guide_now">Jetzt: %1$s</string>
+    <string name="tv_guide_next">%1$s %2$s</string>
+    <string name="tv_guide_until">bis %1$s</string>
+    <string name="tv_guide_left">noch %1$d Min.</string>
+    <string name="tv_guide_today">Heute</string>
+    <string name="tv_guide_tomorrow">Morgen</string>
+    <string name="tv_guide_then">Danach</string>
+    <string name="settings_tv_guide">TV-Programm</string>
+    <string name="settings_tv_guide_text">Einmal täglich das aktuelle und kommende Programm von der unten stehenden Adresse holen und an den Player senden. Dieses Gerät lädt das Programm herunter (etwa 12 MB); der Player bleibt offline.</string>
+    <string name="settings_tv_guide_url">Adresse des Programms (XMLTV)</string>
+    <string name="settings_tv_guide_url_default">Das vorgegebene Programm umfasst Schweizer Sender (TV7-EPG-Daten, jede Nacht aktualisiert). Jede XMLTV-Adresse (.xml oder .xml.gz) funktioniert; Sender werden über ihre tvg-id oder ihren Namen zugeordnet.</string>
+    <string name="settings_tv_guide_update">Programm jetzt aktualisieren</string>
+    <string name="settings_tv_guide_updating">Programm wird aktualisiert…</string>
+    <string name="settings_tv_guide_result">Programm gesendet: %1$d Sendungen für %2$d Sender</string>
+    <string name="settings_tv_guide_failed">Das Programm konnte nicht aktualisiert werden: %1$s</string>
+    <string name="settings_tv_guide_clear">Programm vom Player entfernen</string>
 </resources>

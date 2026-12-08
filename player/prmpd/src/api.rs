@@ -212,6 +212,13 @@ pub fn router(app: AppState) -> Router {
             post(tv_import_api).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
         )
         .route("/tv/channels/{id}", put(tv_channel_put))
+        .route(
+            "/tv/guide",
+            get(tv_guide_get)
+                .put(tv_guide_put)
+                .delete(tv_guide_delete)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::tv_guide::MAX_GUIDE_BYTES)),
+        )
         .route("/tv/play", post(tv_play))
         .route("/lights", get(lights_get).put(lights_put))
         .route("/lights/identify", post(lights_identify))
@@ -998,12 +1005,71 @@ fn channels(app: &AppState) -> Result<Arc<crate::tv::Channels>, ApiError> {
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_tv", "live TV is not enabled"))
 }
 
+/// The channels, each with what runs now and next (from the guide).
 async fn tv_channels(State(app): State<AppState>) -> ApiResult {
     let ch = channels(&app)?;
     let list = blocking(move || ch.list().map_err(internal)).await?;
     let current = app.player.videos().and_then(|v| v.active()).and_then(|a| a.channel.map(|c| c.id));
-    let last = channels(&app)?.last();
-    Ok(Json(json!({"channels": list, "current": current, "last": last})))
+    let ch = channels(&app)?;
+    let last = ch.last();
+    let guide = ch.guide.get();
+    let at = crate::tv_guide::now();
+    let list: Vec<Value> = list
+        .into_iter()
+        .map(|c| {
+            let upcoming = guide.upcoming(c.id, at, 3);
+            let mut v = json!(c);
+            if !upcoming.is_empty() {
+                v["upcoming"] = json!(upcoming);
+            }
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "channels": list,
+        "current": current,
+        "last": last,
+        "guide": {"fetched": guide.fetched, "source": guide.source},
+    })))
+}
+
+#[derive(Deserialize)]
+struct GuideQ {
+    channel: i64,
+    /// Unix seconds; default: 3 hours ago to 8 days ahead.
+    from: Option<i64>,
+    to: Option<i64>,
+}
+
+async fn tv_guide_get(State(app): State<AppState>, Query(q): Query<GuideQ>) -> ApiResult {
+    let guide = channels(&app)?.guide.get();
+    let at = crate::tv_guide::now();
+    let list = guide.programmes(q.channel, q.from.unwrap_or(at - 3 * 3600), q.to.unwrap_or(at + 8 * 86400));
+    Ok(Json(json!({"channel": q.channel, "fetched": guide.fetched, "source": guide.source, "programmes": list})))
+}
+
+/// A guide prepared by an app (any paired device: it only describes the
+/// channels).
+async fn tv_guide_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let ch = channels(&app)?;
+    let up: crate::tv_guide::Upload = serde_json::from_slice(&b).map_err(|e| ApiError::bad(format!("guide: {e}")))?;
+    let stats = blocking(move || {
+        let known: Vec<i64> = ch.list().map_err(internal)?.iter().map(|c| c.id).collect();
+        let g = crate::tv_guide::clean(up, &known, crate::tv_guide::now()).map_err(|e| ApiError::bad(e.to_string()))?;
+        ch.guide.put(g).map_err(internal)
+    })
+    .await?;
+    tracing::info!("tv guide: {} programmes for {} channels", stats.programmes, stats.channels);
+    app.player.emit(json!({"type": "tv"}));
+    Ok(Json(json!(stats)))
+}
+
+async fn tv_guide_delete(State(app): State<AppState>, Extension(dev): Extension<Device>) -> ApiResult {
+    require_admin(&dev)?;
+    let ch = channels(&app)?;
+    blocking(move || ch.guide.clear().map_err(internal)).await?;
+    app.player.emit(json!({"type": "tv"}));
+    ok()
 }
 
 async fn tv_import_api(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {

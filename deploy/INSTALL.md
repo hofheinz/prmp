@@ -76,7 +76,9 @@ restart prmpd.
    A Kodi-style `ABC.nfo` next to `ABC.iso` gives title, year, plot and the
    IMDb ID; `ABC-poster.jpg` or `ABC.jpg` is used as the poster. For a disc
    of a TV series use `<show>` instead of `<movie>` and add `<season>` and
-   `<disc>` (or name the image like `Show-S2D3.iso`); its episodes can
+   `<disc>` (or name the image like `Show-S2D3.iso`). Any root element
+   and Kodi's `movie.nfo`/`tvshow.nfo` (for the only video in a folder)
+   work too; its episodes can
    then be chosen one by one. The app's
    Video tab plays them and can look up more details (on the phone, by
    the IMDb ID; the player stores the result). Encrypted Blu-rays need
@@ -131,6 +133,9 @@ restart prmpd.
    forwards multicast (IGMP) to the Pi's network; channels over
    http/https/rtsp need their port in `live_tv.tcp_ports`. Switch channels in the
    app or with CH+/CH−, the arrows and the number keys of the TV remote.
+   For a programme guide, switch on Settings → Online → TV guide in the
+   app: the phone downloads it daily and sends the coming week to the
+   player.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
@@ -147,6 +152,17 @@ The API can also be tried with curl. Get a token with
 `curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
 
 ## Troubleshooting
+
+- *Choppy video sound after seeking or switching the audio track*
+  (regular noise–silence bursts): a vc4-hdmi kernel problem
+  (raspberrypi/linux#7118). prmpd reopens mpv's audio output after such
+  changes; a kernel with the fix (raspberrypi/linux#7751) avoids it. If it
+  persists, try `mpv.audio_passthrough = ""` and look for `mpv:` warnings
+  in the log.
+- *Console visible between videos*: the init script clears tty1 at start
+  (`PRMPD_CLEAR_CONSOLE` in `/etc/conf.d/prmpd`); adding
+  `consoleblank=0 vt.global_cursor_default=0` to `cmdline.txt` hides the
+  cursor at boot as well.
 
 Extra options go into `PRMPD_OPTS` in `/etc/conf.d/prmpd`: `--no-cec`,
 `--no-display` and `--null-output` switch off the corresponding parts, which

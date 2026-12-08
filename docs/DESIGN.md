@@ -814,7 +814,15 @@ program, so prmp's licence is unaffected).
   open it as one, the other is tried. A Kodi-style `ABC.nfo` next to
   `ABC.iso` (`<movie>` with `<title>`, `<originaltitle>`, `<plot>`,
   `<year>`, `<uniqueid type="imdb">`) gives the details, else the file
-  name ("Title (1999)"). Posters: `ABC-poster.jpg`, `ABC.jpg`, or
+  name ("Title (1999)"). The reader takes any root element (Kodi writes
+  `<movie>`, `<tvshow>`, `<episodedetails>`, other tools `<show>` and
+  more), finds tags at any depth and in any letter case (skipping
+  `<actor>`, `<set>` and similar subtrees), and also takes an IMDb ID
+  (`tt` and 7–10 digits) from `<imdbid>`, `<id>` or an IMDb link in the
+  text. Besides `ABC.nfo`, the only video of a folder may use `movie.nfo`,
+  `tvshow.nfo` or `<folder>.nfo`. A newer reader re-reads every `.nfo`
+  once (`PRAGMA user_version`); state and stored details move along when
+  a video's key changes because its `.nfo` now gives an IMDb ID. Posters: `ABC-poster.jpg`, `ABC.jpg`, or
   `poster.jpg`/`folder.jpg` in a folder with only that video. Rescans are
   incremental by size and modification time of the image and the `.nfo`.
 - *More details on request*: the app looks the IMDb ID up in Wikidata
@@ -845,7 +853,19 @@ program, so prmp's licence is unaffected).
   shows the new position. Where mpv refuses to set a chapter (DVDs with
   some versions), prmpd seeks to the chapter's start instead. When mpv
   exits, prmpd takes the display back, retrying for up to 10 s while the
-  kernel still holds it (meanwhile its console may show).
+  kernel still holds it (meanwhile its console may show). Between two
+  videos or channels prmpd takes the black screen back at once, mpv opens
+  its window immediately (`--force-window=immediate`), and the init
+  script clears tty1 and hides its cursor, so a gap shows black rather
+  than the console.
+- *Audio after seeks and track changes*: vc4-hdmi can lose the IEC958
+  framing when ALSA restarts the stream in place (a seek or an audio track
+  switch: prepare/start without closing the PCM), which sounds like
+  regular noise–silence bursts; closing and reopening the device fixes it
+  (raspberrypi/linux#7118, kernel fix in #7751). prmpd therefore has mpv
+  reopen its audio output (`ao-reload`) 0.7 s after the last seek or
+  audio/chapter/title change (debounced), gives mpv a 0.5 s audio buffer
+  (unless `mpv.args` sets one) and logs mpv's `ao`/`spdif` warnings.
 - *Main title of a film disc*: guessed from the title lengths (the longest
   title of at most 5 h, since decoy or looping playlists can be longer);
   when other titles are within 2 s of it (decoy playlists on copy-protected
@@ -1166,6 +1186,23 @@ turns it on; it works without a video library.
   when there is no video library): channels with logos, groups and search;
   admin devices import the list and choose the channels shown. Now playing
   shows the channel, with channel up/down instead of seeking.
+- *Programme guide (0.5.0)*: the player stays offline, so the app fetches
+  a guide when the user switches it on (Settings → Online; default: the
+  TV7 EPG data for Swiss channels, an XMLTV file rebuilt nightly,
+  github.com/mathewmeconry/TV7_EPG_Data; any XMLTV address works). It
+  reads the file as a stream on the phone, pairs guide channels with the
+  player's by the playlist's `tvg-id` (kept as `epg_id`) or by name
+  (letters and digits, without "HD"), keeps 3 h back to 7 days ahead and
+  sends that to `PUT /tv/guide` (any paired device; at most 48 MiB). The
+  player checks it (known channels, sane times, clipped texts), keeps 12 h
+  back to 16 days ahead in `state_dir/tv-guide.json` and serves it:
+  `GET /tv/channels` adds the next three programmes per channel and when
+  the guide was sent; `GET /tv/guide?channel=&from=&to=` lists one
+  channel's programmes; `DELETE /tv/guide` (admin) removes it. The app
+  fetches again when the guide is older than 20 h and the TV list is
+  opened. The list shows now/next with progress, a per-channel guide by
+  day with descriptions, and Now playing the programme on air; the TV
+  shows channel and programme on switching (mpv `show-text`).
 
 ### 8.8 Versions
 

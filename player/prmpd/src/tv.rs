@@ -19,6 +19,8 @@ pub struct Entry {
     pub url: String,
     pub logo: Option<String>,
     pub group: Option<String>,
+    /// The programme guide's id for the channel (`tvg-id`).
+    pub epg_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,6 +34,8 @@ pub struct Channel {
     pub logo: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub epg_id: Option<String>,
     pub hidden: bool,
 }
 
@@ -84,7 +88,7 @@ fn clean(s: &str, max: usize) -> Option<String> {
 pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
     let mut out = Vec::new();
     let mut skipped = 0;
-    let (mut name, mut logo, mut group, mut grp_line) = (None, None, None, None);
+    let (mut name, mut logo, mut group, mut grp_line, mut epg_id) = (None, None, None, None, None);
     for line in text.lines() {
         let line = line.trim().trim_start_matches('\u{feff}');
         if line.is_empty() {
@@ -96,6 +100,7 @@ pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
             name = clean(&title, 200).or_else(|| attr("tvg-name"));
             logo = attr("tvg-logo").filter(|l| l.starts_with("https://") || l.starts_with("http://"));
             group = attr("group-title");
+            epg_id = attr("tvg-id").and_then(|i| clean(&i, 200));
         } else if let Some(g) = line.strip_prefix("#EXTGRP:") {
             grp_line = clean(g, 200);
         } else if line.starts_with('#') {
@@ -108,11 +113,12 @@ pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
                     url: line.to_string(),
                     logo: logo.take(),
                     group: group.take().or_else(|| grp_line.take()).and_then(|g| clean(&g, 200)),
+                    epg_id: epg_id.take(),
                 });
             } else {
                 skipped += 1;
             }
-            (name, logo, group, grp_line) = (None, None, None, None);
+            (name, logo, group, grp_line, epg_id) = (None, None, None, None, None);
         }
     }
     (out, skipped)
@@ -142,6 +148,7 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 pub struct Channels {
     conn: Mutex<Connection>,
+    pub guide: crate::tv_guide::GuideStore,
 }
 
 impl Channels {
@@ -149,13 +156,17 @@ impl Channels {
         let conn = Connection::open(state_dir.join("tv.db"))?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Channels { conn: Mutex::new(conn) })
+        let has: bool = conn.prepare("SELECT 1 FROM pragma_table_info('channels') WHERE name = 'epg_id'")?.exists([])?;
+        if !has {
+            conn.execute_batch("ALTER TABLE channels ADD COLUMN epg_id TEXT")?;
+        }
+        Ok(Channels { conn: Mutex::new(conn), guide: crate::tv_guide::GuideStore::open(state_dir) })
     }
 
     /// All channels in list order, with their numbers.
     pub fn list(&self) -> anyhow::Result<Vec<Channel>> {
         let conn = self.conn.lock().unwrap();
-        let mut q = conn.prepare("SELECT id, name, url, logo, grp, hidden FROM channels ORDER BY position")?;
+        let mut q = conn.prepare("SELECT id, name, url, logo, grp, hidden, epg_id FROM channels ORDER BY position")?;
         let mut n = 0;
         let rows = q.query_map([], |r| {
             Ok(Channel {
@@ -166,6 +177,7 @@ impl Channels {
                 logo: r.get(3)?,
                 group: r.get(4)?,
                 hidden: r.get::<_, i64>(5)? != 0,
+                epg_id: r.get(6)?,
             })
         })?;
         let mut out = Vec::new();
@@ -219,16 +231,16 @@ impl Channels {
             match old.iter().find(|(id, u)| *u == e.url && !keep.contains(id)) {
                 Some((id, _)) => {
                     tx.execute(
-                        "UPDATE channels SET position = ?2, name = ?3, logo = ?4, grp = ?5 WHERE id = ?1",
-                        params![id, pos as i64, e.name, e.logo, e.group],
+                        "UPDATE channels SET position = ?2, name = ?3, logo = ?4, grp = ?5, epg_id = ?6 WHERE id = ?1",
+                        params![id, pos as i64, e.name, e.logo, e.group, e.epg_id],
                     )?;
                     keep.push(*id);
                     stats.kept += 1;
                 }
                 None => {
                     tx.execute(
-                        "INSERT INTO channels(position, name, url, logo, grp) VALUES(?1, ?2, ?3, ?4, ?5)",
-                        params![pos as i64, e.name, e.url, e.logo, e.group],
+                        "INSERT INTO channels(position, name, url, logo, grp, epg_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![pos as i64, e.name, e.url, e.logo, e.group, e.epg_id],
                     )?;
                     keep.push(tx.last_insert_rowid());
                 }
@@ -320,7 +332,13 @@ http://192.168.1.5:8001/1:0:19:1
         // A new playlist: same URLs keep id and hidden flag, others go.
         let (mut e2, _) = parse_m3u(PLAYLIST);
         e2.remove(0);
-        e2.push(Entry { name: "New".into(), url: "udp://@239.77.0.9:5000".into(), logo: None, group: None });
+        e2.push(Entry {
+            name: "New".into(),
+            url: "udp://@239.77.0.9:5000".into(),
+            logo: None,
+            group: None,
+            epg_id: None,
+        });
         let s = ch.import(&e2, 0).unwrap();
         assert_eq!((s.kept, s.removed), (2, 1));
         let l2 = ch.list().unwrap();

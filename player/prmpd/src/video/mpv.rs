@@ -169,7 +169,13 @@ pub struct Mpv {
     changed: watch::Receiver<u64>,
     exited: watch::Receiver<bool>,
     child: Mutex<Option<tokio::process::Child>>,
+    /// Bumped by [`Mpv::reopen_audio_soon`]: only the last of a burst acts.
+    audio_reopen: AtomicU64,
 }
+
+/// How long after a jump or track change the audio device is reopened
+/// (long enough for mpv to have restarted playback, and to collect bursts).
+const AUDIO_REOPEN_AFTER: Duration = Duration::from_millis(700);
 
 /// Properties we follow, with their observer ids.
 const OBSERVED: &[&str] = &[
@@ -280,11 +286,14 @@ impl Mpv {
         let mut cmd = tokio::process::Command::new(&spec.program);
         cmd.arg("--no-config")
             .arg("--no-terminal")
-            .arg("--msg-level=all=error")
+            .arg("--msg-level=all=error,ao=warn,spdif=warn")
             .arg(format!("--input-ipc-server={}", spec.socket.display()))
             .arg("--idle=no")
             .arg("--keep-open=no")
             .arg("--fullscreen")
+            // Take the display at once (black), not only once the disc or
+            // stream is open: otherwise the kernel console shows meanwhile.
+            .arg("--force-window=immediate")
             .arg("--input-default-bindings=no")
             .arg("--input-vo-keyboard=no")
             .arg("--save-position-on-quit=no")
@@ -325,6 +334,7 @@ impl Mpv {
             changed: crx,
             exited: erx,
             child: Mutex::new(Some(child)),
+            audio_reopen: AtomicU64::new(0),
         });
         // Reader: replies and events.
         {
@@ -422,6 +432,26 @@ impl Mpv {
             }
         }
         self.state()
+    }
+
+    /// Close and reopen the audio device shortly (once for a burst of
+    /// calls). After a seek or a track change mpv restarts the ALSA stream in
+    /// place; on the Pi's HDMI (vc4-hdmi, IEC958 frames) that can leave the
+    /// receiver out of step, heard as noise and silence alternating several
+    /// times a second, until the device is closed. `ao-reload` closes it.
+    pub fn reopen_audio_soon(self: &Arc<Self>) {
+        let generation = self.audio_reopen.fetch_add(1, Ordering::SeqCst) + 1;
+        let mpv = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(AUDIO_REOPEN_AFTER).await;
+            if mpv.audio_reopen.load(Ordering::SeqCst) != generation || mpv.has_exited() {
+                return;
+            }
+            match mpv.command(json!(["ao-reload"])).await {
+                Ok(_) => tracing::debug!("mpv: audio output reopened"),
+                Err(e) => tracing::debug!("mpv: ao-reload: {e}"),
+            }
+        });
     }
 
     pub fn has_exited(&self) -> bool {

@@ -370,6 +370,14 @@ class ApiClient(val server: ServerConfig) {
         call("PUT", url("tv/channels/$id"), buildJsonObject { put("hidden", hidden) })
     }
 
+    /** Programmes of channel [id] between [from] and [to] (unix seconds; default: 3 h ago to 8 days ahead). */
+    suspend fun guide(id: Long, from: Long? = null, to: Long? = null): ChannelGuide =
+        get("tv/guide", "channel" to id, "from" to from, "to" to to)
+    /** [json]: `{"source":…,"channels":{"<channel id>":[programme…]}}`. */
+    suspend fun putGuide(json: ByteArray): GuideStats =
+        ApiJson.decodeFromString(GuideStats.serializer(), call("PUT", url("tv/guide"), raw = json.toRequestBody(JSON_TYPE)))
+    suspend fun deleteGuide() { call("DELETE", url("tv/guide")) }
+
     /** Play channel [id], or the channel [number], or one [step] up/down; none: the last one. */
     suspend fun tvPlay(id: Long? = null, number: Int? = null, step: Int? = null, force: Boolean = false): PlayerStatus =
         send("POST", "tv/play", buildJsonObject {

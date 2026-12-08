@@ -101,6 +101,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)
+    // An XmlPullParser for the TV guide reader (Android has its own).
+    testImplementation(libs.kxml2)
 }
 
 // The live end-to-end test depends on the player it is pointed at.

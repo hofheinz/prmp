@@ -3,7 +3,7 @@
 The Video tab's second part (or the whole tab, without a video library). The player can show live TV channels on the TV: those your provider sends over your home network (IPTV), for example as multicast. The channels play like films, with the same picture and sound settings.
 
 ## Setting it up
-TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device imports the channel list: tap **Channels** (the pencil at the top), and either enter the address of your provider's channel list (an M3U playlist) and tap **Download**, or choose a playlist file. This device downloads the list and passes it on, so the player itself does not need internet access. On the player, **prmpctl tv import** *file* does the same.
+TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device imports the channel list: tap **Channels** (the pencil at the top), and either enter the address of your provider's channel list (an M3U playlist) and tap **Download**, or choose a playlist file. This device downloads the list and passes it on, so the player itself does not need internet access. On the player, **prmpctl live-tv import** *file* does the same.
 
 Importing again later updates the list: channels that are still there keep their settings.
 
@@ -20,5 +20,10 @@ With the TV remote (HDMI-CEC, see [Settings](settings)):
 
 Not every TV passes the channel and number keys on to the player; the arrows usually work.
 
+## Programme guide
+Under [Settings](settings) → Online, **TV guide** fetches the current and coming programmes once a day and sends them to the player (this device downloads the guide; the player stays offline). The default guide covers Swiss channels; any XMLTV address works. Channels are matched by the playlist's tvg-id or by name.
+
+With a guide, the channel list shows what runs now (with a progress bar) and next; the calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
+
 ## No picture?
-If a channel shows "no signal", the stream does not reach the player. Multicast channels need a router that forwards them to the player's network. Channels sent over HTTP need their port in **[tv] tcp_ports** in the configuration. See also [Troubleshooting](troubleshooting).
+If a channel shows "no signal", the stream does not reach the player. Multicast channels need a router that forwards them to the player's network. Channels sent over HTTP need their port in **[live_tv] tcp_ports** in the configuration. See also [Troubleshooting](troubleshooting).

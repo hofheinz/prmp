@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LiveTv
@@ -42,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,9 +66,11 @@ import coil3.compose.SubcomposeAsyncImage
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.ChannelImport
+import io.github.hofheinz.prmp.api.GuideInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +84,7 @@ import java.util.concurrent.TimeUnit
 
 data class TvUi(
     val channels: List<Channel> = emptyList(),
+    val guide: GuideInfo = GuideInfo(),
     val loading: Boolean = true,
     val error: String? = null,
     /** Import running, and its result. */
@@ -119,7 +124,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val l = repo.api!!.channels()
-                _state.update { it.copy(channels = l.channels, loading = false, error = null) }
+                _state.update { it.copy(channels = l.channels, guide = l.guide, loading = false, error = null) }
+                getApplication<Application>().app.tvGuide.updateIfStale(l.guide.fetched)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
@@ -205,6 +211,18 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit) {
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var guideFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    val now = rememberNow()
+    // Now/next come with the list: fetch it again now and then.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5 * 60_000L)
+            vm.load(quiet = true)
+        }
+    }
+    state.channels.firstOrNull { it.id == guideFor }?.let { c ->
+        ChannelGuideSheet(c, onDismiss = { guideFor = null }, onWatch = { vm.play(c) })
+    }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.tv_title)) },
@@ -268,8 +286,18 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit) {
                                     }
                                 },
                                 headlineContent = { Text(c.name) },
-                                supportingContent = c.group?.let { g -> { Text(g) } },
-                                trailingContent = if (on) ({ Icon(Icons.Filled.GraphicEq, stringResource(R.string.tv_on_now), tint = MaterialTheme.colorScheme.primary) }) else null,
+                                supportingContent = when {
+                                    c.upcoming.any { it.stop > now } -> ({ NowNext(c.upcoming, now) })
+                                    else -> c.group?.let { g -> { Text(g) } }
+                                },
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (on) Icon(Icons.Filled.GraphicEq, stringResource(R.string.tv_on_now), tint = MaterialTheme.colorScheme.primary)
+                                        if (state.guide.fetched > 0) {
+                                            IconButton(onClick = { guideFor = c.id }) { Icon(Icons.Filled.DateRange, stringResource(R.string.tv_guide)) }
+                                        }
+                                    }
+                                },
                                 colors = if (on) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
                                 modifier = Modifier.clickable { vm.play(c) },
                             )

@@ -1,6 +1,6 @@
 # Films and series
 
-The Video tab lists films and series. The player plays DVD and Blu-ray disc images (ISO) and video files from its video folder on the TV. Films with an .nfo file (for example from a media manager) show title, year and plot.
+The Video tab lists films and series. The player plays DVD and Blu-ray disc images (ISO) and video files from its video folder on the TV. Films with an .nfo file (for example from a media manager) show title, year and plot (Kodi's movie.nfo or tvshow.nfo also work for a folder with a single video).
 
 - Tap a film to see its details; **Play** starts it on the TV. If you stopped it before, you can resume where you left off.
 - While a film plays, this device is the remote: pause, skip 10 seconds, chapters, audio track and subtitles. Several chapter skips in quick succession make one jump.
