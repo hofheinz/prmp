@@ -1342,6 +1342,18 @@ networks on a ConBee III could run with the security mode written, so
 the network is formed afresh once (same PAN, channel and key, so paired
 devices stay) and the store is marked version 2.
 
+Still no join with 0.6.3 (0.6.5). Zigbee2MQTT users see the same on
+ConBee III firmware 0x2653…–0x2655…: the permit-join broadcast fails
+with ApsNoAck (0xA7), and joining starts only when the request goes to
+the coordinator alone (Koenkk/zigbee2mqtt#29711). Parameter 0x21 does
+not open this firmware's stack. So `permit_join` now first sends the
+Mgmt_Permit_Joining_req unicast to 0x0000 and waits for the stick's
+Mgmt_Permit_Joining_rsp (logged: accepted, refused with status, or no
+answer), then broadcasts to routers as before; the broadcast's failure
+is only a warning when the stick did not accept. The simulator behaves
+like that firmware: the broadcast fails, the unicast to itself is
+answered and recorded.
+
 ### 8.13a Devices and stalled playback (0.6.4)
 
 Running as a user, mpv started but showed nothing: the user lacked the

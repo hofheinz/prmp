@@ -136,6 +136,8 @@ async fn whole_network() {
     // Joining is permitted for a while.
     net.permit_join(60).await.unwrap();
     assert_eq!(sim.param(param::PERMIT_JOIN), Some(vec![60]));
+    // The stick itself was asked (the broadcast fails on a ConBee III).
+    assert_eq!(sim.permit(), Some(60));
     assert!(net.permit_join_left() > 50);
 
     // A device that does not answer is removed only by force.

@@ -83,6 +83,8 @@ struct State {
     requests: Vec<ApsRequest>,
     /// Do not deliver to these short addresses (a sleeping device).
     unreachable: Vec<u16>,
+    /// Seconds of the last Mgmt_Permit_Joining_req sent to the stick itself.
+    permit: Option<u8>,
 }
 
 impl State {
@@ -180,8 +182,33 @@ impl Sim {
                 st.requests.push(req.clone());
                 // Like a ConBee III: frames without network security are dropped.
                 let secured = req.tx_options & proto::tx::NWK_SECURITY != 0;
-                let reachable = secured && !matches!(req.dst, Addr::Nwk(n) if st.unreachable.contains(&n));
+                // Like ConBee III firmware 0x2655…: the permit-join
+                // broadcast fails; the request to the stick itself works.
+                let permit_broadcast = req.cluster == zdo::MGMT_PERMIT_JOIN_REQ
+                    && req.profile == zcl::PROFILE_ZDO
+                    && matches!(req.dst, Addr::Nwk(n) if n >= 0xFFF8);
+                let reachable =
+                    secured && !permit_broadcast && !matches!(req.dst, Addr::Nwk(n) if st.unreachable.contains(&n));
                 let status = if reachable { 0 } else { 0xA7 };
+                if reachable
+                    && req.profile == zcl::PROFILE_ZDO
+                    && req.cluster == zdo::MGMT_PERMIT_JOIN_REQ
+                    && req.dst == Addr::Nwk(0)
+                    && req.asdu.len() >= 2
+                {
+                    st.permit = Some(req.asdu[1]);
+                    st.indications.push_back(Indication {
+                        dst: Addr::Nwk(0),
+                        dst_ep: 0,
+                        src: Addr::NwkIeee(0, STICK_IEEE),
+                        src_ep: 0,
+                        profile: zcl::PROFILE_ZDO,
+                        cluster: zdo::MGMT_PERMIT_JOIN_REQ | zdo::RESPONSE,
+                        asdu: vec![req.asdu[0], 0],
+                        lqi: 255,
+                        rssi: 0,
+                    });
+                }
                 st.confirms.push_back((Confirm { request_id: req.request_id, status }, req.dst, req.dst_ep));
                 if reachable {
                     deliver(&mut st, &req);
@@ -233,6 +260,11 @@ impl Sim {
         st.indications.push_back(from(&d, 1, 1, zcl::PROFILE_HA, cl, asdu));
         drop(st);
         self.notify();
+    }
+
+    /// Seconds of the last permit-join request the stick itself received.
+    pub fn permit(&self) -> Option<u8> {
+        self.state.lock().unwrap().permit
     }
 
     pub fn device(&self, ieee: u64) -> Option<SimDevice> {

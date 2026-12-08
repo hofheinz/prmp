@@ -225,7 +225,9 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
 ## Troubleshooting
 
 - *A Zigbee bulb does not join* (an IKEA bulb keeps pulsing after the
-  six switches): update to 0.6.3 or later, which re-forms a network set
+  six switches): update to 0.6.5 or later (it asks the ConBee III's own
+  stack to open, which its firmware needs; the log says `the stick
+  accepted the permit join request`). 0.6.3 and later also which re-forms a network set
   up by an earlier version once at start (`forming the network afresh`
   in the log; paired devices stay). Check the log for `zigbee: network up`,
   the line `zigbee: stick address 0x0000, coordinator 1, …, network key

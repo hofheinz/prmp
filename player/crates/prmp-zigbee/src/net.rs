@@ -1007,6 +1007,12 @@ impl Network {
         let link = self.link()?;
         let s = seconds.min(254) as u8;
         link.write_param(param::PERMIT_JOIN, &[s]).await?;
+        // The stick's own Zigbee stack opens on a Mgmt_Permit_Joining_req
+        // addressed to it: ConBee III firmware ignores parameter 0x21 for
+        // that and fails the broadcast below with 0xA7, so nothing could
+        // join (as in Zigbee2MQTT, where only "coordinator" works there).
+        let opened = self.permit_coordinator(&link, s).await;
+        // Routers (mains-powered lights) by broadcast.
         let req = ApsRequest {
             request_id: 0,
             dst: Addr::Nwk(zcl::BROADCAST_ROUTERS),
@@ -1018,10 +1024,12 @@ impl Network {
             tx_options: 0,
             radius: 0,
         };
-        // The broadcast opens routers (and, on some firmware, the stick
-        // itself). Failing, the stick's own permit above still holds.
         if let Err(e) = link.send(req, Duration::from_secs(5)).await {
-            tracing::warn!("zigbee: permit join broadcast: {e} (the stick itself stays open)");
+            if opened {
+                tracing::debug!("zigbee: permit join broadcast: {e}");
+            } else {
+                tracing::warn!("zigbee: permit join broadcast: {e}");
+            }
         }
         if s > 0 {
             tracing::info!("zigbee: devices may join for {s} s");
@@ -1031,6 +1039,51 @@ impl Network {
         *self.permit_until.lock().unwrap() = (s > 0).then(|| Instant::now() + Duration::from_secs(s as u64));
         let _ = self.events.send(Event::PermitJoin { seconds: s as u32 });
         Ok(())
+    }
+
+    /// Mgmt_Permit_Joining_req to the stick itself (0x0000); true when
+    /// it answered with success.
+    async fn permit_coordinator(&self, link: &Arc<Link>, s: u8) -> bool {
+        let tsn = self.next_tsn();
+        let key = (0x0000, zdo::MGMT_PERMIT_JOIN_REQ | zdo::RESPONSE, tsn);
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().unwrap().insert(key, tx);
+        let req = ApsRequest {
+            request_id: 0,
+            dst: Addr::Nwk(0x0000),
+            dst_ep: 0,
+            profile: zcl::PROFILE_ZDO,
+            cluster: zdo::MGMT_PERMIT_JOIN_REQ,
+            src_ep: 0,
+            asdu: zcl::zdo_permit_join(tsn, s),
+            tx_options: 0,
+            radius: 0,
+        };
+        let sent = link.send(req, Duration::from_secs(5)).await;
+        let answer = match sent {
+            Ok(()) => tokio::time::timeout(Duration::from_secs(3), rx).await.ok().and_then(Result::ok),
+            Err(ref e) => {
+                tracing::warn!("zigbee: permit join on the stick: {e}");
+                None
+            }
+        };
+        self.waiting.lock().unwrap().remove(&key);
+        match answer.as_deref().and_then(|a| a.get(1)) {
+            Some(0) => {
+                tracing::info!("zigbee: the stick accepted the permit join request");
+                true
+            }
+            Some(st) => {
+                tracing::warn!("zigbee: the stick refused the permit join request (status 0x{st:02x})");
+                false
+            }
+            None => {
+                if sent.is_ok() {
+                    tracing::info!("zigbee: the stick did not answer the permit join request");
+                }
+                false
+            }
+        }
     }
 
     pub fn rename(&self, ieee: u64, to: &str) -> Result<(), NetError> {
