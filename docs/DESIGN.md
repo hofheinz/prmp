@@ -1356,11 +1356,11 @@ answered and recorded.
 
 ### 8.13a Devices and stalled playback (0.6.4)
 
-Running as a user, mpv started but showed nothing: the user lacked the
-group `render` (`/dev/dri/renderD128`, the GPU mesa needs for
-`--vo=gpu`), and `/dev/cec0` stayed root-only because only the service's
-start script hands it to `video`. Without HDMI output mpv never reported
-a position and the app showed "loading" indefinitely. Now prmpd checks at
+Running as a user, mpv started but showed nothing, and without HDMI
+output mpv never reported a position, so the app showed "loading"
+indefinitely. Missing groups were the first suspect (`render` does not
+exist on every Alpine system, and `/dev/cec0` was already `video`), so
+the cause is still open; the checks below make it visible. Now prmpd checks at
 start that it can open the DRM nodes, sound devices, CEC device and
 Zigbee stick and logs each one it cannot open with the group to join;
 and an mpv run that has not started playing after 60 s is ended with

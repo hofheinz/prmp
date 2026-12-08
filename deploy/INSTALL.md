@@ -194,8 +194,9 @@ A user who is not root reads `$XDG_CONFIG_HOME/prmp/prmp.toml`
 (`~/.cache/prmp`) and `$XDG_RUNTIME_DIR/prmp/admin.sock`, unless the file
 sets them. prmpctl uses that socket when it exists (else
 `/run/prmp/admin.sock`; `--socket` or `PRMP_ADMIN_SOCKET` choose).
-The user needs the groups `audio`, `video`, `render` (the GPU: without
-it mpv shows no picture) and `dialout` for a Zigbee stick; log in again
+The user needs the groups `audio`, `video`, `render` where it exists
+(it owns `/dev/dri/renderD*` on some systems; elsewhere that is `video`)
+and `dialout` for a Zigbee stick; log in again
 after adding them (`id` lists them). The port (7443) must be free: do not
 run both at once. The service gives `/dev/cec0` to the group `video` when
 it starts; without the service, a device manager may leave it to root
@@ -240,8 +241,11 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   `zigbee:` lines.
 - *Running as a user, videos load for ever and the TV stays off*: look
   for warnings about `/dev/dri/…`, `/dev/snd/…` or `/dev/cec0` at the
-  start of the log and for `mpv:` lines; see "Own user" above (usually
-  the group `render`, or `/dev/cec0` owned by root). Since 0.6.4 prmpd
+  start of the log and for `mpv:` lines; see "Own user" above. Make sure
+  the service is stopped (`rc-service prmpd stop`): its prmpd and mpv
+  keep the display and HDMI sound busy. Running
+  `mpv --no-config --vo=gpu --gpu-context=drm --hwdec=auto-safe FILE`
+  as the same user, outside any desktop session, shows mpv's own errors. Since 0.6.4 prmpd
   gives up after a minute without picture and the app shows the error.
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read or why not (unreadable for the `prmp` user, neither XML nor an
