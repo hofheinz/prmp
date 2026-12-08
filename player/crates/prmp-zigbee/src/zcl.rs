@@ -89,9 +89,11 @@ pub fn zdo_leave(tsn: u8, ieee: u64) -> Vec<u8> {
     b
 }
 
-/// Mgmt_Permit_Joining_req (trust centre significance clear, as zigpy).
+/// Mgmt_Permit_Joining_req. The specification wants trust-centre
+/// significance always 1; EmberZNet-based sticks (ConBee III) answer a 0
+/// with INV_REQUESTTYPE (0x80).
 pub fn zdo_permit_join(tsn: u8, seconds: u8) -> Vec<u8> {
-    vec![tsn, seconds, 0]
+    vec![tsn, seconds, 1]
 }
 
 /// A device announcing itself (after joining or rejoining).

@@ -263,6 +263,12 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   deCONZ_ConBeeIII_0x26550900.bin.GCF` (`GCFFlasher -h` for the exact
   options of your version; `-l` lists sticks). The network stays in the
   stick and in prmp's store.
+- *Zigbee devices still do not join*: put the stick on a USB extension
+  cable (about 1 m) away from the Pi; the Pi 5 and USB 3 devices emit
+  2.4 GHz noise right next to its ports. Try another channel: set
+  `lights.zigbee_channel = 25` (or 20, 11) and restart; while no device
+  is paired, prmpd moves the network there (`moving the network from
+  channel …`).
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read or why not (unreadable for the `prmp` user, neither XML nor an
   IMDb link, no IMDb ID); the log has the same as a warning. A rescan

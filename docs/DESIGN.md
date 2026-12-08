@@ -1363,6 +1363,18 @@ and rejoin attempts" for 0x26540900, so prmpd warns about ConBee III
 firmware older than the current stable 0x26550900 and INSTALL.md
 describes the update.
 
+With firmware 0x26550900 (0.6.7) the stick's own ZDO answers the
+unicast itself, with 0x80, INV_REQUESTTYPE (not NOT_SUPPORTED as
+assumed before): 0.6.3 had switched trust-centre significance to 0
+after zigpy, while the specification wants it always 1 (as
+zigbee-herdsman sends it). It is 1 again; the simulator refuses 0 like
+the stick. The broadcast's 0xA7 is likely harmless: the older
+zigbee-herdsman that users report working on ConBee III ignored it and
+opened joining with parameter 0x21 alone. Parameter 0x21 cannot be read
+back (status 4). To rule out radio trouble, a `lights.zigbee_channel`
+other than the stored one now moves the network there while no device
+is paired (same PAN and key); with paired devices it stays and warns.
+
 ### 8.13a Devices and stalled playback (0.6.4)
 
 Running as a user, mpv started but showed nothing, and without HDMI

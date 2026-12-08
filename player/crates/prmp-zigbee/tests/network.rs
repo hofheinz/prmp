@@ -164,3 +164,23 @@ async fn whole_network() {
     net2.remove_group(g).await.unwrap();
     assert!(net2.groups().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channel_follows_the_configuration_while_nothing_is_paired() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("zigbee.json");
+    std::fs::write(
+        &store,
+        json!({"version": 2, "network": {"pan_id": 0x1234, "ext_pan_id": 77, "channel": 15, "key": "00112233445566778899aabbccddeeff"}})
+            .to_string(),
+    )
+    .unwrap();
+    let cfg = Config { device: "/dev/null".into(), channel: 25, store: store.clone(), log_frames: false };
+    let net = Network::new(cfg);
+    let (sim, _s) = connect(&net);
+    until("the network", || net.connected()).await;
+    assert_eq!(sim.param(param::CHANNEL_MASK), Some((1u32 << 25).to_le_bytes().to_vec()));
+    assert_eq!(sim.param(param::NWK_PANID), Some(0x1234u16.to_le_bytes().to_vec()));
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    assert_eq!(stored["network"]["channel"], 25);
+}

@@ -196,7 +196,11 @@ impl Sim {
                     && req.dst == Addr::Nwk(0)
                     && req.asdu.len() >= 2
                 {
-                    st.permit = Some(req.asdu[1]);
+                    // EmberZNet: trust-centre significance 0 is refused.
+                    let ok = req.asdu.get(2) == Some(&1);
+                    if ok {
+                        st.permit = Some(req.asdu[1]);
+                    }
                     st.indications.push_back(Indication {
                         dst: Addr::Nwk(0),
                         dst_ep: 0,
@@ -204,7 +208,7 @@ impl Sim {
                         src_ep: 0,
                         profile: zcl::PROFILE_ZDO,
                         cluster: zdo::MGMT_PERMIT_JOIN_REQ | zdo::RESPONSE,
-                        asdu: vec![req.asdu[0], 0],
+                        asdu: vec![req.asdu[0], if ok { 0 } else { 0x80 }],
                         lqi: 255,
                         rssi: 0,
                     });

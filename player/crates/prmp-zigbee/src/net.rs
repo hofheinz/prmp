@@ -432,6 +432,22 @@ impl Network {
                 s.network = Some(NetParams::generate(self.cfg.channel));
                 tracing::info!("zigbee: new network parameters");
             }
+            // Another channel in the configuration: move there while no
+            // device is paired (paired ones would have to join again).
+            let want = self.cfg.channel.clamp(11, 26);
+            let paired = !s.nodes.is_empty();
+            if let Some(n) = s.network.as_mut().filter(|n| n.channel != want) {
+                if paired {
+                    tracing::warn!(
+                        "zigbee: the network stays on channel {} (configured: {want}) while devices are paired; \
+                         remove them to move it",
+                        n.channel
+                    );
+                } else {
+                    tracing::info!("zigbee: moving the network from channel {} to {want}", n.channel);
+                    n.channel = want;
+                }
+            }
             (s.network.clone().unwrap(), migrate)
         };
         self.save();
@@ -1086,12 +1102,6 @@ impl Network {
             Some(0) => {
                 tracing::info!("zigbee: the stick accepted the permit join request");
                 true
-            }
-            Some(0x80) => {
-                // NOT_SUPPORTED: this firmware hands such requests to the
-                // host; parameter 0x21 is what opens it.
-                tracing::info!("zigbee: the stick leaves permit join to its parameter (status 0x80)");
-                false
             }
             Some(st) => {
                 tracing::warn!("zigbee: the stick refused the permit join request (status 0x{st:02x})");
