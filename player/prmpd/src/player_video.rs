@@ -9,6 +9,8 @@ use std::sync::atomic::Ordering;
 
 /// Resume positions closer than this to the start are not kept.
 const MIN_RESUME_MS: u64 = 30_000;
+/// How long mpv may take to start playing before we give up.
+const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Stopped in the last 5 % (credits): watched.
 const WATCHED_FRACTION: f64 = 0.95;
 const SEEK_STEP_MS: i64 = 10_000;
@@ -151,7 +153,25 @@ impl Player {
                     }
                 })
             };
+            // No picture or sound for a minute (no display, no sound
+            // device, a stream that never comes): end it with an error
+            // rather than loading for ever.
+            let stall = {
+                let mpv = a.mpv.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(START_TIMEOUT).await;
+                    if !mpv.state().started && !mpv.has_exited() {
+                        tracing::warn!(
+                            "mpv has not started playing after {} s; giving up (see the mpv: lines above; \
+                             running as a user, check the groups video, render and audio)",
+                            START_TIMEOUT.as_secs()
+                        );
+                        mpv.give_up("playback did not start (no picture or sound output?)").await;
+                    }
+                })
+            };
             let fin = a.mpv.wait().await;
+            stall.abort();
             fwd.abort();
             let stopping = a.stopping.load(Ordering::SeqCst);
             // An episode ended: the next one on the disc.
@@ -173,7 +193,7 @@ impl Player {
                 }
             }
             // An image of the other kind of disc than we guessed: try that.
-            if !fin.started && !stopping && !tried_other && fin.end.as_deref() != Some("quit") {
+            if !fin.started && !stopping && !fin.gave_up && !tried_other && fin.end.as_deref() != Some("quit") {
                 if let Some(other) = a.target.other_disc() {
                     tried_other = true;
                     tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);

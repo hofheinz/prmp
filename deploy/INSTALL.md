@@ -194,8 +194,22 @@ A user who is not root reads `$XDG_CONFIG_HOME/prmp/prmp.toml`
 (`~/.cache/prmp`) and `$XDG_RUNTIME_DIR/prmp/admin.sock`, unless the file
 sets them. prmpctl uses that socket when it exists (else
 `/run/prmp/admin.sock`; `--socket` or `PRMP_ADMIN_SOCKET` choose).
-The user needs the groups `audio`, `video` (and `dialout` for a Zigbee
-stick), and the port (7443) must be free: do not run both at once.
+The user needs the groups `audio`, `video`, `render` (the GPU: without
+it mpv shows no picture) and `dialout` for a Zigbee stick; log in again
+after adding them (`id` lists them). The port (7443) must be free: do not
+run both at once. The service gives `/dev/cec0` to the group `video` when
+it starts; without the service, a device manager may leave it to root
+alone, and the TV is not switched on. Then let it belong to `video`
+for good, with udev in `/etc/udev/rules.d/60-cec.rules`:
+
+```
+SUBSYSTEM=="cec", GROUP="video", MODE="0660"
+```
+
+or with mdev, a line `cec[0-9]* root:video 0660` in `/etc/mdev.conf`
+(once by hand: `chgrp video /dev/cec0 && chmod g+rw /dev/cec0` as root).
+At start prmpd logs a warning for every device it cannot open, with the
+group to join.
 
 | | System service | Own user |
 |---|---|---|
@@ -222,6 +236,11 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   the USB 3 SSD (USB 3 noise drowns 2.4 GHz radio). If it still fails,
   set `lights.zigbee_log_frames = true`, restart, try once and send the
   `zigbee:` lines.
+- *Running as a user, videos load for ever and the TV stays off*: look
+  for warnings about `/dev/dri/…`, `/dev/snd/…` or `/dev/cec0` at the
+  start of the log and for `mpv:` lines; see "Own user" above (usually
+  the group `render`, or `/dev/cec0` owned by root). Since 0.6.4 prmpd
+  gives up after a minute without picture and the app shows the error.
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read or why not (unreadable for the `prmp` user, neither XML nor an
   IMDb link, no IMDb ID); the log has the same as a warning. A rescan

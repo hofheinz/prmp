@@ -4,6 +4,7 @@ mod admin;
 mod api;
 mod auth;
 mod config;
+mod devices;
 mod display;
 mod lights;
 mod lyrics;
@@ -134,6 +135,13 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             None
         }
     };
+
+    // Devices this user cannot open (a missing group) show in the log.
+    devices::check(&devices::wanted(
+        cfg.video.enabled() || cfg.live_tv.enabled,
+        (cfg.cec.enabled && !args.no_cec).then_some(cfg.cec.device.as_path()),
+        zigbee.as_deref(),
+    ));
 
     // CEC.
     let (bus_tx, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();

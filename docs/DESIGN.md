@@ -1342,6 +1342,19 @@ networks on a ConBee III could run with the security mode written, so
 the network is formed afresh once (same PAN, channel and key, so paired
 devices stay) and the store is marked version 2.
 
+### 8.13a Devices and stalled playback (0.6.4)
+
+Running as a user, mpv started but showed nothing: the user lacked the
+group `render` (`/dev/dri/renderD128`, the GPU mesa needs for
+`--vo=gpu`), and `/dev/cec0` stayed root-only because only the service's
+start script hands it to `video`. Without HDMI output mpv never reported
+a position and the app showed "loading" indefinitely. Now prmpd checks at
+start that it can open the DRM nodes, sound devices, CEC device and
+Zigbee stick and logs each one it cannot open with the group to join;
+and an mpv run that has not started playing after 60 s is ended with
+an error (`video_error`) instead of loading for ever (and not retried as
+the other disc format).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -132,6 +132,9 @@ pub struct State {
     pub end: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Ended by us because playback never started (see `give_up`).
+    #[serde(skip)]
+    pub gave_up: bool,
 }
 
 impl State {
@@ -360,7 +363,9 @@ impl Mpv {
                             Some("property-change") => apply(&mut st, v["name"].as_str().unwrap_or(""), &v["data"]),
                             Some("end-file") => {
                                 st.end = v["reason"].as_str().map(str::to_string);
-                                st.error = v["file_error"].as_str().map(str::to_string);
+                                if !st.gave_up {
+                                    st.error = v["file_error"].as_str().map(str::to_string);
+                                }
                                 true
                             }
                             Some("seek") | Some("playback-restart") => true,
@@ -456,6 +461,16 @@ impl Mpv {
 
     pub fn has_exited(&self) -> bool {
         *self.exited.borrow()
+    }
+
+    /// Playback did not start: end this run, reporting `why`.
+    pub async fn give_up(&self, why: &str) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.gave_up = true;
+            st.error = Some(why.to_string());
+        }
+        self.quit().await;
     }
 
     /// Ask mpv to quit; kill it if it does not within 3 s.
