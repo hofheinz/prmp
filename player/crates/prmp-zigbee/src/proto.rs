@@ -36,8 +36,12 @@ pub mod param {
     pub const APS_EXTENDED_PANID: u8 = 0x0B;
     pub const TRUST_CENTER_ADDRESS: u8 = 0x0E;
     pub const SECURITY_MODE: u8 = 0x10;
+    /// An endpoint slot of the stick: slot index, then a simple descriptor.
+    pub const CONFIGURE_ENDPOINT: u8 = 0x13;
     pub const USE_PREDEFINED_NWK_PANID: u8 = 0x15;
     pub const NETWORK_KEY: u8 = 0x18;
+    /// A link key: the partner's IEEE address, then the key.
+    pub const LINK_KEY: u8 = 0x19;
     pub const CURRENT_CHANNEL: u8 = 0x1C;
     pub const PERMIT_JOIN: u8 = 0x21;
     pub const PROTOCOL_VERSION: u8 = 0x22;

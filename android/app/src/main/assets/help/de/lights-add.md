@@ -16,6 +16,7 @@ Neue Geräte dürfen dem Zigbee-Netz nur beitreten, während der Player sucht. D
 - Bring das Gerät näher an den Player; das erste Koppeln gelingt am besten innerhalb eines Meters (Fernbedienungen: etwa 10 cm).
 - Der Beitritt kann bis zu einer Minute dauern. Geschieht nichts, setze das Gerät erneut zurück und tippe auf **Erneut suchen**.
 - „Der Beitritt ist fehlgeschlagen“ bedeutet, dass das Gerät begonnen, aber nicht abgeschlossen hat: Setze es zurück und versuche es nahe am Player erneut.
+- Eine Lampe, die weiter pulsiert, hat das Netz nie gefunden. Halte den Zigbee-Stick fern von USB-3-Anschlüssen und USB-3-Datenträgern (ihr Rauschen überdeckt den 2,4-GHz-Funk): an einen USB-2-Anschluss, am besten mit Verlängerungskabel. Das Protokoll des Players zeigt beim Suchen „devices may join“.
 - prmp kennt Lampen, Steckdosen und Fernbedienungen, die dem Zigbee-Standard folgen (Licht, Ein/Aus, Helligkeit, Farbe); andere Geräte funktionieren eventuell nur teilweise.
 
 Die Suche erfordert die [Rolle](pairing) **Administrator**.

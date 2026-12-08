@@ -1286,7 +1286,39 @@ or group id, so renames follow). A tap reads the current state
 show on/off/unknown. Widgets are redrawn after a tap, every 30 min, and
 on `lights` events while the app is connected.
 
-### 8.12 Versions
+### 8.12 Watching the libraries, keeping clients in step (0.6.1)
+
+prmpd watches the music and video folders with inotify (the `notify`
+crate, recursive). Changes (created, written, moved, removed; not access
+times, not hidden partial files such as rsync's, not prmpd's own state,
+metadata and recordings folders) start the usual incremental scan once
+nothing changed for 5 s, at the latest 2 min after the first change; a
+running scan delays it. The scans announce themselves as before
+(`library`/`videos` events), so open apps reload. Where inotify is not
+available (some network file systems) or the watch limit
+(`fs.inotify.max_user_watches`) is reached, prmpd says so in the log and
+rescans stay manual. Landlock does not restrict inotify.
+
+Every change made through the API is announced over the event socket
+(`status`, `queue`, `library`, `favorites`, `playlists`, `videos`, `tv`,
+`recordings`, `lights`, `devices`, and since 0.6.1 `lyrics` with the
+track). Apps hold the socket only while in the foreground; after a
+reconnect they reload everything shown, since events sent meanwhile were
+missed.
+
+### 8.13 Zigbee network setup (0.6.1)
+
+Compared with zigpy-deconz, formation lacked three things: the trust
+centre link key (`ZigBeeAlliance09`, parameter 0x19 with the stick's
+address), which bulbs need to receive the network key when joining; the
+coordinator's NWK address 0x0000; and an endpoint descriptor in the
+stick's first slot (parameter 0x13: endpoint 1, HA, configuration tool).
+Also, like zigpy-deconz, the security mode is no longer written on a
+ConBee III (firmware platform 0x09). The link key and endpoint are
+written on every start, so a network formed by an earlier version is
+fixed without forming it anew. Permit-join is logged.
+
+### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
   (Gradle reads it); CI appends its build number to the app's version name

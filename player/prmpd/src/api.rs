@@ -713,27 +713,32 @@ async fn lyrics_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) 
     c.check().map_err(ApiError::bad)?;
     let lib = app.player.lib.clone();
     let meta = app.meta.clone();
-    tokio::task::spawn_blocking(move || {
+    let r = tokio::task::spawn_blocking(move || {
         meta.set_lyrics(&lib.track(id)?.path, &c).map_err(internal)?;
-        Ok(json!({"ok": true}))
+        Ok::<_, ApiError>(json!({"ok": true}))
     })
     .await
-    .map_err(internal)?
-    .map(Json)
+    .map_err(internal)??;
+    app.player.emit(json!({"type": "lyrics", "track": id}));
+    Ok(Json(r))
 }
 
 async fn lyrics_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
     let lib = app.player.lib.clone();
     let meta = app.meta.clone();
-    tokio::task::spawn_blocking(move || Ok(json!({"deleted": meta.delete_lyrics(&lib.track(id)?.path)})))
-        .await
-        .map_err(internal)?
-        .map(Json)
+    let r = tokio::task::spawn_blocking(move || {
+        Ok::<_, ApiError>(json!({"deleted": meta.delete_lyrics(&lib.track(id)?.path)}))
+    })
+    .await
+    .map_err(internal)??;
+    app.player.emit(json!({"type": "lyrics", "track": id}));
+    Ok(Json(r))
 }
 
 async fn lyrics_clear(State(app): State<AppState>) -> ApiResult {
     let meta = app.meta.clone();
     let n = tokio::task::spawn_blocking(move || meta.clear_lyrics()).await.map_err(internal)?;
+    app.player.emit(json!({"type": "lyrics"}));
     Ok(Json(json!({"deleted": n})))
 }
 

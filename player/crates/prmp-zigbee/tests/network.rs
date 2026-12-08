@@ -59,6 +59,14 @@ async fn whole_network() {
     let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&cfg.store).unwrap()).unwrap();
     let pan = stored["network"]["pan_id"].as_u64().unwrap() as u16;
     assert_eq!(sim.param(param::NWK_PANID), Some(pan.to_le_bytes().to_vec()));
+    // The trust centre link key joining devices expect, with our address;
+    // we are the coordinator (0x0000) with our endpoint in the first slot.
+    let mut lk = prmp_zigbee::sim::STICK_IEEE.to_le_bytes().to_vec();
+    lk.extend_from_slice(b"ZigBeeAlliance09");
+    assert_eq!(sim.param(param::LINK_KEY), Some(lk));
+    assert_eq!(sim.param(param::SECURITY_MODE), Some(vec![3]));
+    assert_eq!(sim.param(param::NWK_ADDRESS), Some(vec![0, 0]));
+    assert_eq!(sim.param(param::CONFIGURE_ENDPOINT).map(|v| v[..6].to_vec()), Some(vec![0, 1, 0x04, 0x01, 0x05, 0x00]));
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(std::fs::metadata(&cfg.store).unwrap().permissions().mode() & 0o777, 0o600);
 

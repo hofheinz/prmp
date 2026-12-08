@@ -26,6 +26,28 @@ const WATCHDOG_EVERY: Duration = Duration::from_secs(240);
 /// Endpoint of the coordinator for HA frames.
 const OUR_EP: u8 = 1;
 
+/// The platform byte of a ConBee III's firmware version.
+const PLATFORM_CONBEE_III: u8 = 0x09;
+
+/// The default trust centre link key of Zigbee 3.0 / HA ("ZigBeeAlliance09").
+const TC_LINK_KEY: &[u8; 16] = b"ZigBeeAlliance09";
+
+/// Simple descriptor of our endpoint: home automation, configuration tool;
+/// the clusters lights and remotes talk to.
+fn endpoint_descriptor() -> Vec<u8> {
+    let inputs: [u16; 3] = [cluster::BASIC, 0x0003, cluster::ON_OFF];
+    let outputs: [u16; 7] = [cluster::BASIC, 0x0003, 0x0004, 0x0005, cluster::ON_OFF, cluster::LEVEL, cluster::COLOR];
+    let mut d = vec![OUR_EP];
+    d.extend_from_slice(&zcl::PROFILE_HA.to_le_bytes());
+    d.extend_from_slice(&0x0005u16.to_le_bytes());
+    d.push(0);
+    d.push(inputs.len() as u8);
+    inputs.iter().for_each(|c| d.extend_from_slice(&c.to_le_bytes()));
+    d.push(outputs.len() as u8);
+    outputs.iter().for_each(|c| d.extend_from_slice(&c.to_le_bytes()));
+    d
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// The serial device (resolved, e.g. /dev/ttyUSB0).
@@ -373,6 +395,18 @@ impl Network {
                 .unwrap_or_default()
         );
         let _ = link.write_param(param::WATCHDOG_TTL, &WATCHDOG_TTL.to_le_bytes()).await;
+        // The second byte of the version names the stick (0x09: ConBee III).
+        let conbee3 = (version >> 8) as u8 == PLATFORM_CONBEE_III;
+        self.configure_endpoint(link).await;
+        // The well-known trust centre link key: joining devices get the
+        // network key encrypted with it. Without it in the stick's key
+        // table, bulbs associate but never receive the key and keep
+        // searching. Written on every start (it can change while running).
+        let mut lk = mac.to_le_bytes().to_vec();
+        lk.extend_from_slice(TC_LINK_KEY);
+        if let Err(e) = link.write_param(param::LINK_KEY, &lk).await {
+            tracing::warn!("zigbee: cannot set the trust centre link key: {e}");
+        }
         let params = {
             let mut s = self.store.lock().unwrap();
             if s.network.is_none() {
@@ -402,7 +436,8 @@ impl Network {
         link.write_param(param::APS_DESIGNED_COORDINATOR, &[1]).await?;
         link.write_param(param::NWK_PANID, &params.pan_id.to_le_bytes()).await?;
         link.write_param(param::APS_EXTENDED_PANID, &params.ext_pan_id.to_le_bytes()).await?;
-        let optional: [(u8, Vec<u8>); 3] = [
+        let optional: [(u8, Vec<u8>); 4] = [
+            (param::NWK_ADDRESS, vec![0, 0]),
             (param::USE_PREDEFINED_NWK_PANID, vec![1]),
             (param::NWK_UPDATE_ID, vec![0]),
             (param::TRUST_CENTER_ADDRESS, mac.to_le_bytes().to_vec()),
@@ -415,12 +450,39 @@ impl Network {
         let mut key = vec![0u8];
         key.extend_from_slice(&params.key_bytes());
         link.write_param(param::NETWORK_KEY, &key).await?;
-        link.write_param(param::SECURITY_MODE, &[3]).await?;
+        // Trust centre link key only (no preconfigured keys); the ConBee III
+        // firmware sets this itself (zigpy-deconz does not write it there).
+        if !conbee3 {
+            link.write_param(param::SECURITY_MODE, &[3]).await?;
+        }
+        if let Err(e) = link.write_param(param::LINK_KEY, &lk).await {
+            tracing::warn!("zigbee: cannot set the trust centre link key: {e}");
+        }
         link.write_param(param::CHANNEL_MASK, &(1u32 << params.channel).to_le_bytes()).await?;
         link.change_network_state(state::CONNECTED).await?;
         wait_state(link, state::CONNECTED, Duration::from_secs(30)).await?;
         tracing::info!("zigbee: network up (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
         Ok(())
+    }
+
+    /// Our endpoint in the stick's first slot, so that devices find a
+    /// home-automation controller there (and remotes' commands to it arrive).
+    async fn configure_endpoint(&self, link: &Arc<Link>) {
+        let want = endpoint_descriptor();
+        match link.read_param(param::CONFIGURE_ENDPOINT, &[0]).await {
+            Ok(v) if v.get(1..) == Some(&want[..]) => return,
+            Ok(_) => {}
+            Err(e) => {
+                tracing::debug!("zigbee: endpoint slots: {e}");
+                return;
+            }
+        }
+        let mut v = vec![0u8];
+        v.extend_from_slice(&want);
+        match link.write_param(param::CONFIGURE_ENDPOINT, &v).await {
+            Ok(()) => tracing::info!("zigbee: endpoint {OUR_EP} configured"),
+            Err(e) => tracing::warn!("zigbee: cannot configure endpoint {OUR_EP}: {e}"),
+        }
     }
 
     fn save(&self) {
@@ -904,7 +966,12 @@ impl Network {
             radius: 0,
         };
         if let Err(e) = link.send(req, Duration::from_secs(5)).await {
-            tracing::debug!("zigbee: permit join broadcast: {e}");
+            tracing::warn!("zigbee: permit join broadcast: {e}");
+        }
+        if s > 0 {
+            tracing::info!("zigbee: devices may join for {s} s");
+        } else {
+            tracing::info!("zigbee: joining closed");
         }
         *self.permit_until.lock().unwrap() = (s > 0).then(|| Instant::now() + Duration::from_secs(s as u64));
         let _ = self.events.send(Event::PermitJoin { seconds: s as u32 });

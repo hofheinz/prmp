@@ -21,6 +21,7 @@ mod tls;
 mod tv;
 mod tv_guide;
 mod video;
+mod watch;
 
 pub use scan::ScanControl;
 
@@ -304,6 +305,33 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             tokio::spawn(async move { video::rescan(&p, &v, false).await });
         }
     }
+    // Changes in the libraries (new albums, films): rescan by themselves.
+    let mut watchers = Vec::new();
+    let ignore: Vec<std::path::PathBuf> =
+        [Some(cfg.state.dir.clone()), Some(cfg.metadata_dir()), cfg.recordings.path.clone()]
+            .into_iter()
+            .flatten()
+            .map(|p| watch::real(&p))
+            .collect();
+    {
+        let (scan, p) = (scan.clone(), player.clone());
+        let root = watch::real(&cfg.music.path);
+        watchers.extend(watch::spawn("music", root, ignore.clone(), move || scan.start(p.clone())).await);
+    }
+    if let Some(v) = videos.clone().filter(|v| v.has_library) {
+        let p = player.clone();
+        let root = watch::real(&cfg.video.path);
+        let w = watch::spawn("video", root, ignore.clone(), move || {
+            if v.scanning.load(std::sync::atomic::Ordering::SeqCst) {
+                return false;
+            }
+            let (p, v) = (p.clone(), v.clone());
+            tokio::spawn(async move { video::rescan(&p, &v, false).await });
+            true
+        })
+        .await;
+        watchers.extend(w);
+    }
     for l in listeners {
         tokio::spawn(api::serve_tls(l, filter.clone(), tls_cfg.clone(), router.clone()));
     }
@@ -320,6 +348,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         _ = term.recv() => {},
     }
     tracing::info!("shutting down");
+    drop(watchers);
     player.save_position();
     player.video_shutdown().await;
     let _ = std::fs::remove_file(sock);

@@ -81,6 +81,10 @@ class LyricsViewModel(application: Application, handle: SavedStateHandle) : Andr
 
     init {
         load(refresh = false)
+        // Looked up or edited on another device (or by this one): read again.
+        viewModelScope.launch {
+            app.repository.lyricsChanged.collect { t -> if ((t == null || t == id) && !_state.value.loading) load(refresh = false) }
+        }
     }
 
     fun load(refresh: Boolean) {

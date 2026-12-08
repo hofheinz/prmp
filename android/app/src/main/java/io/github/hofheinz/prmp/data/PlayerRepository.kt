@@ -78,6 +78,13 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     private val _tvChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val _recordingsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val _lyricsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
+
+    /** Lyrics of a track changed on the player (null: possibly of any track). */
+    val lyricsChanged: SharedFlow<Long?> = _lyricsChanged.asSharedFlow()
+
+    /** Connected before: a reconnect may have missed events. */
+    private var everConnected = false
 
     /** The channel list changed (imported, a channel hidden). */
     val tvChanged: SharedFlow<Unit> = _tvChanged.asSharedFlow()
@@ -142,6 +149,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         store.save(config)
         disconnect()
         api = ApiClient(config)
+        everConnected = false
         _server.value = config
         _unauthorized.value = false
         _status.value = null
@@ -214,6 +222,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                             backoff = 1_000L
                             refreshQueue()
                             refreshRole()
+                            if (everConnected) catchUp()
+                            everConnected = true
                         }
                         is WsEvent.Text -> handle(ev.text)
                         is WsEvent.Failure -> code = ev.code
@@ -228,6 +238,22 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 backoff = (backoff * 2).coerceAtMost(30_000L)
             }
         }
+    }
+
+    /**
+     * After a reconnect (app in the background, network gone): events sent
+     * meanwhile were missed, so everything shown is loaded again.
+     */
+    private suspend fun catchUp() {
+        _libraryChanged.tryEmit(Unit)
+        _playlistsChanged.tryEmit(null)
+        _videosChanged.tryEmit(Unit)
+        _lightsChanged.tryEmit(Unit)
+        _tvChanged.tryEmit(Unit)
+        _recordingsChanged.tryEmit(Unit)
+        _lyricsChanged.tryEmit(null)
+        _devicesChanged.tryEmit(Unit)
+        refreshFavorites()
     }
 
     /** The role may have changed since pairing (by an admin device or `prmpctl role`). */
@@ -302,6 +328,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "zigbee" -> _zigbee.tryEmit(obj)
             "tv" -> _tvChanged.tryEmit(Unit)
             "recordings" -> _recordingsChanged.tryEmit(Unit)
+            "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
