@@ -293,6 +293,8 @@ mod tests {
     fn bytes_roundtrip() {
         let m = Message::new(4, 0, op::IMAGE_VIEW_ON, &[]);
         assert_eq!(m.to_bytes(), vec![0x40, 0x04]);
+        // Waking a TV without an address of our own: from Unregistered.
+        assert_eq!(Message::new(LA_BROADCAST, LA_TV, op::IMAGE_VIEW_ON, &[]).to_bytes(), vec![0xf0, 0x04]);
         assert_eq!(Message::from_bytes(&[0x0f, 0x82, 0x40, 0x00]).unwrap().phys_addr(), Some(0x4000));
         assert_eq!(pa_string(0x3100), "3.1.0.0");
     }

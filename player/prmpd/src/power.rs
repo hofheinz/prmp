@@ -93,7 +93,25 @@ impl Power {
         let tv = match cec.tv_power() {
             Ok(s) => s,
             Err(prmp_cec::Error::NotConnected) => {
-                tracing::warn!("CEC not connected; playing without power control");
+                // No address: usually a TV in standby that dropped hotplug.
+                tracing::info!("waking the TV (no CEC address yet: TV in standby?)");
+                if let Err(e) = cec.wake_tv_unregistered() {
+                    tracing::warn!("CEC: cannot wake the TV ({e}); playing without power control");
+                    return Ok(());
+                }
+                self.state.lock().unwrap().owned_tv = true;
+                // The TV turns on, raises hotplug, the kernel claims our
+                // address; then switch it to us.
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !cec.has_address() {
+                    if Instant::now() > deadline {
+                        tracing::warn!("CEC: no address 20 s after waking the TV; continuing");
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                let _ = cec.set_active_source();
+                std::thread::sleep(Duration::from_millis(self.cfg.power_on_delay_ms));
                 return Ok(());
             }
             Err(e) => {

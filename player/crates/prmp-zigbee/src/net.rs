@@ -31,6 +31,9 @@ const OUR_EP: u8 = 1;
 /// from joining; they are formed afresh, with the same parameters, once.
 const STORE_VERSION: u32 = 2;
 
+/// The current stable ConBee III firmware (dresden elektronik, 2025).
+const CONBEE_III_CURRENT: u32 = 0x2655_0900;
+
 /// The platform byte of a ConBee III's firmware version.
 const PLATFORM_CONBEE_III: u8 = 0x09;
 
@@ -405,6 +408,13 @@ impl Network {
         let _ = link.write_param(param::WATCHDOG_TTL, &WATCHDOG_TTL.to_le_bytes()).await;
         // The second byte of the version names the stick (0x09: ConBee III).
         let conbee3 = (version >> 8) as u8 == PLATFORM_CONBEE_III;
+        if conbee3 && version >> 16 < CONBEE_III_CURRENT >> 16 {
+            tracing::warn!(
+                "zigbee: ConBee III firmware 0x{version:08x} is older than 0x{CONBEE_III_CURRENT:08x}, \
+                 whose changes include fixes for failed joins; if devices do not join, update the \
+                 stick's firmware (GCFFlasher, see INSTALL.md)"
+            );
+        }
         self.configure_endpoint(link).await;
         // The well-known trust centre link key: joining devices get the
         // network key encrypted with it. Without it in the stick's key
@@ -1007,6 +1017,10 @@ impl Network {
         let link = self.link()?;
         let s = seconds.min(254) as u8;
         link.write_param(param::PERMIT_JOIN, &[s]).await?;
+        match link.read_param(param::PERMIT_JOIN, &[]).await {
+            Ok(v) => tracing::info!("zigbee: the stick reports permit join {:?}", v.first()),
+            Err(e) => tracing::debug!("zigbee: reading permit join: {e}"),
+        }
         // The stick's own Zigbee stack opens on a Mgmt_Permit_Joining_req
         // addressed to it: ConBee III firmware ignores parameter 0x21 for
         // that and fails the broadcast below with 0xA7, so nothing could
@@ -1072,6 +1086,12 @@ impl Network {
             Some(0) => {
                 tracing::info!("zigbee: the stick accepted the permit join request");
                 true
+            }
+            Some(0x80) => {
+                // NOT_SUPPORTED: this firmware hands such requests to the
+                // host; parameter 0x21 is what opens it.
+                tracing::info!("zigbee: the stick leaves permit join to its parameter (status 0x80)");
+                false
             }
             Some(st) => {
                 tracing::warn!("zigbee: the stick refused the permit join request (status 0x{st:02x})");

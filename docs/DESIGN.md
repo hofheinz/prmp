@@ -1354,13 +1354,32 @@ is only a warning when the stick did not accept. The simulator behaves
 like that firmware: the broadcast fails, the unicast to itself is
 answered and recorded.
 
+The answer to that unicast (0.6.6) on firmware 0x26510900: the stick
+passes the request up to the host as an indication and answers 0x80
+(NOT_SUPPORTED), so on this firmware parameter 0x21 is what opens it
+(read back and logged now); the broadcast still fails with 0xA7. The
+stick's firmware changelog lists "Fixed a bug relating to failed join
+and rejoin attempts" for 0x26540900, so prmpd warns about ConBee III
+firmware older than the current stable 0x26550900 and INSTALL.md
+describes the update.
+
 ### 8.13a Devices and stalled playback (0.6.4)
 
 Running as a user, mpv started but showed nothing, and without HDMI
 output mpv never reported a position, so the app showed "loading"
 indefinitely. Missing groups were the first suspect (`render` does not
 exist on every Alpine system, and `/dev/cec0` was already `video`), so
-the cause is still open; the checks below make it visible. Now prmpd checks at
+the cause is still open; the checks below make it visible.
+
+The cause (0.6.6): the TV was in standby and had dropped HDMI hotplug,
+so the CEC adapter had no physical, hence no logical address;
+`wake_tv` failed with "not connected" and prmpd played without power
+control, into a TV that was off. The Linux CEC framework lets an
+unconfigured adapter (without `CEC_CAP_NEEDS_HPD`) transmit from
+Unregistered to the TV (header 0xF0), which is enough for
+`<Image View On>`. prmpd now does that, waits up to 20 s for the
+kernel to claim an address after hotplug, then makes itself the active
+source. Now prmpd checks at
 start that it can open the DRM nodes, sound devices, CEC device and
 Zigbee stick and logs each one it cannot open with the group to join;
 and an mpv run that has not started playing after 60 s is ended with

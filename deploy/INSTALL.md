@@ -239,6 +239,11 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   the USB 3 SSD (USB 3 noise drowns 2.4 GHz radio). If it still fails,
   set `lights.zigbee_log_frames = true`, restart, try once and send the
   `zigbee:` lines.
+- *The TV does not switch on* and the log says `CEC physical address
+  invalid, logical address None`: the TV drops HDMI hotplug in standby, so
+  the Pi has no CEC address. Since 0.6.6 prmpd then wakes it as
+  "unregistered" (`waking the TV (no CEC address yet …)`) and takes the
+  address once the TV is on. Before, it played without switching it on.
 - *Running as a user, videos load for ever and the TV stays off*: look
   for warnings about `/dev/dri/…`, `/dev/snd/…` or `/dev/cec0` at the
   start of the log and for `mpv:` lines; see "Own user" above. Make sure
@@ -247,6 +252,17 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   `mpv --no-config --vo=gpu --gpu-context=drm --hwdec=auto-safe FILE`
   as the same user, outside any desktop session, shows mpv's own errors. Since 0.6.4 prmpd
   gives up after a minute without picture and the app shows the error.
+- *ConBee III: devices still do not join* and the log warns that the
+  firmware is older than 0x26550900: update the stick. Its firmware
+  0x26540900 fixed failed joins. On a computer with internet access, get
+  `deCONZ_ConBeeIII_0x26550900.bin.GCF` from
+  https://deconz.dresden-elektronik.de/deconz-firmware/ and GCFFlasher
+  (https://github.com/dresden-elektronik/gcfflasher; builds on Alpine
+  with `make`, or use its Windows/macOS/Linux builds on that computer).
+  Stop prmpd, then flash: `GCFFlasher -d /dev/ttyUSB0 -f
+  deCONZ_ConBeeIII_0x26550900.bin.GCF` (`GCFFlasher -h` for the exact
+  options of your version; `-l` lists sticks). The network stays in the
+  stick and in prmp's store.
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read or why not (unreadable for the `prmp` user, neither XML nor an
   IMDb link, no IMDb ID); the log has the same as a warning. A rescan

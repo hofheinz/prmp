@@ -187,9 +187,22 @@ impl Cec {
 
     /// Wake the TV and make us the active source.
     pub fn wake_tv(&self) -> Result<()> {
-        let (me, _) = self.me()?;
+        let Ok((me, _)) = self.me() else { return self.wake_tv_unregistered() };
         self.transmit(&Message::new(me, LA_TV, op::IMAGE_VIEW_ON, &[]))?;
         self.set_active_source()
+    }
+
+    /// Without addresses (a TV in standby that drops hotplug, so the Pi
+    /// has no physical address): the kernel lets an unconfigured adapter
+    /// send from Unregistered to the TV, which is enough for
+    /// `<Image View On>`. Once the TV is on, hotplug gives us addresses.
+    pub fn wake_tv_unregistered(&self) -> Result<()> {
+        self.transmit(&Message::new(LA_BROADCAST, LA_TV, op::IMAGE_VIEW_ON, &[]))
+    }
+
+    /// Whether we have a logical and physical address.
+    pub fn has_address(&self) -> bool {
+        self.me().is_ok()
     }
 
     /// Broadcast `<Active Source>` for our address.
