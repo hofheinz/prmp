@@ -178,7 +178,9 @@ impl Sim {
             cmd::APS_DATA_REQUEST => {
                 let Some(req) = ApsRequest::parse(p) else { return };
                 st.requests.push(req.clone());
-                let reachable = !matches!(req.dst, Addr::Nwk(n) if st.unreachable.contains(&n));
+                // Like a ConBee III: frames without network security are dropped.
+                let secured = req.tx_options & proto::tx::NWK_SECURITY != 0;
+                let reachable = secured && !matches!(req.dst, Addr::Nwk(n) if st.unreachable.contains(&n));
                 let status = if reachable { 0 } else { 0xA7 };
                 st.confirms.push_back((Confirm { request_id: req.request_id, status }, req.dst, req.dst_ep));
                 if reachable {

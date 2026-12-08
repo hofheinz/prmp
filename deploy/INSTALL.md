@@ -211,10 +211,8 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
 ## Troubleshooting
 
 - *A Zigbee bulb does not join* (an IKEA bulb keeps pulsing after the
-  six switches): since 0.6.1 prmpd sets the trust centre link key that
-  bulbs expect, configures its endpoint, and on a ConBee III leaves the
-  security mode to the firmware; earlier versions may have left bulbs
-  unable to get the network key. Check the log for `zigbee: network up`
+  six switches): before 0.6.2, a ConBee III never opened the network
+  (`permit join broadcast: … status 0xa7` in the log); update. Check the log for `zigbee: network up`
   and, while searching, `zigbee: devices may join for … s`. Keep the
   stick on a USB 2 port on an extension cable, away from USB 3 ports and
   the USB 3 SSD (USB 3 noise drowns 2.4 GHz radio). If it still fails,

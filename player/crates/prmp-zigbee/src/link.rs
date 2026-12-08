@@ -335,6 +335,7 @@ impl Link {
             }
         };
         req.request_id = id;
+        req.tx_options |= proto::tx::NWK_SECURITY;
         let (tx, rx) = oneshot::channel();
         self.confirms.lock().unwrap().insert(id, tx);
         // No free slot: wait a little and try again.

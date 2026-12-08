@@ -459,6 +459,10 @@ impl Network {
             tracing::warn!("zigbee: cannot set the trust centre link key: {e}");
         }
         link.write_param(param::CHANNEL_MASK, &(1u32 << params.channel).to_le_bytes()).await?;
+        // As zigpy-deconz: written settings apply after leave and start;
+        // the ConBee III needs a moment between the two.
+        link.change_network_state(state::OFFLINE).await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;
         link.change_network_state(state::CONNECTED).await?;
         wait_state(link, state::CONNECTED, Duration::from_secs(30)).await?;
         tracing::info!("zigbee: network up (channel {}, PAN 0x{:04x})", params.channel, params.pan_id);
@@ -965,8 +969,14 @@ impl Network {
             tx_options: 0,
             radius: 0,
         };
+        // The broadcast reaches routers and the stick itself; some firmware
+        // (ConBee III) opens joining only on it. Failing, nothing can join.
         if let Err(e) = link.send(req, Duration::from_secs(5)).await {
             tracing::warn!("zigbee: permit join broadcast: {e}");
+            if s > 0 {
+                let _ = link.write_param(param::PERMIT_JOIN, &[0]).await;
+                return Err(NetError::Failed(format!("the Zigbee stick did not open the network for joining: {e}")));
+            }
         }
         if s > 0 {
             tracing::info!("zigbee: devices may join for {s} s");

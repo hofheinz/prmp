@@ -1318,6 +1318,17 @@ ConBee III (firmware platform 0x09). The link key and endpoint are
 written on every start, so a network formed by an earlier version is
 fixed without forming it anew. Permit-join is logged.
 
+The actual cause of bulbs not joining on a ConBee III (0.6.2): APS data
+requests were sent without the transmit option "use network key
+security" (0x02), which zigpy-deconz sets on every frame. The ConBee III
+(EmberZNet underneath) drops such frames with confirm 0xA7, among them
+the Mgmt_Permit_Joining_req broadcast, which on this firmware is what
+opens the network (writing parameter 0x21 alone does not). The link
+layer now sets the option on every request; the simulator drops
+unsecured frames like the stick; a failed permit-join broadcast is
+reported to the app instead of searching in vain. Formation now pauses
+2 s between leaving and starting the network, as zigpy-deconz does.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -291,6 +291,10 @@ impl Addr {
 
 /// Transmit options of an APS data request.
 pub mod tx {
+    /// Encrypt with the network key. Every frame in our (secured) network
+    /// needs it: without it the ConBee III drops frames (confirm 0xA7),
+    /// among them the permit-join broadcast that opens the network.
+    pub const NWK_SECURITY: u8 = 0x02;
     pub const APS_ACK: u8 = 0x04;
 }
 
