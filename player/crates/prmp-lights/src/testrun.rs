@@ -84,8 +84,7 @@ impl Plan {
     pub fn new(kind: TestKind) -> Plan {
         let mut changes = Vec::new();
         let mut steps = Vec::new();
-        let seconds;
-        match kind {
+        let seconds = match kind {
             TestKind::Sync => {
                 for k in 0..FLASHES {
                     let t = LEAD_IN + k as f64;
@@ -93,7 +92,7 @@ impl Plan {
                     changes.push(Change { t: t + FLASH, brightness: 1, click: None, step: 0 });
                 }
                 steps.push(Step { rate: 1.0, check_at: None });
-                seconds = LEAD_IN + FLASHES as f64 + 0.5;
+                LEAD_IN + FLASHES as f64 + 0.5
             }
             TestKind::Rate => {
                 let mut t = LEAD_IN;
@@ -113,9 +112,9 @@ impl Plan {
                     steps.push(Step { rate, check_at: Some(last + CHECK_AFTER) });
                     t = last + STEP_GAP;
                 }
-                seconds = t;
+                t
             }
-        }
+        };
         Plan { kind, changes, steps, seconds }
     }
 
