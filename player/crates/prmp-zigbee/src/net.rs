@@ -4,6 +4,7 @@
 //! dimmed and coloured one by one or as Zigbee groups, remotes bound to
 //! groups, and remote buttons reported as actions.
 
+use crate::diag::{Diag, Problem};
 use crate::link::{Link, LinkError};
 use crate::proto::{self, Addr, ApsRequest, Indication, param, state};
 use crate::zcl::{self, BindDst, Endpoint, attr, cluster, zdo};
@@ -267,6 +268,11 @@ pub enum Event {
         seconds: u32,
     },
     Connected(bool),
+    /// A frame was not delivered, or only slowly; the stick disconnected.
+    Problem {
+        target: String,
+        what: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -279,6 +285,18 @@ pub enum NetError {
     Link(#[from] LinkError),
     #[error("{0}")]
     Failed(String),
+}
+
+impl NetError {
+    /// A stable key for statistics (see [`crate::diag::kind`]).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            NetError::NotConnected => "disconnected",
+            NetError::NotFound(_) => "unknown_target",
+            NetError::Link(e) => crate::diag::kind(e).0,
+            NetError::Failed(_) => "failed",
+        }
+    }
 }
 
 type Key = (u16, u16, u8);
@@ -294,6 +312,7 @@ pub struct Network {
     permit_until: Mutex<Option<Instant>>,
     coordinator: Mutex<u64>,
     interviewing: Mutex<HashSet<u64>>,
+    diag: Arc<Diag>,
 }
 
 impl Network {
@@ -344,6 +363,7 @@ impl Network {
             permit_until: Mutex::new(None),
             coordinator: Mutex::new(0),
             interviewing: Mutex::default(),
+            diag: Arc::default(),
         })
     }
 
@@ -369,6 +389,7 @@ impl Network {
             return Err(e);
         }
         *self.link.lock().unwrap() = Some(link.clone());
+        self.diag.connection(true);
         let _ = self.events.send(Event::Connected(true));
         // Devices that did not finish their interview: try again.
         let pending: Vec<u64> =
@@ -385,6 +406,9 @@ impl Network {
             }
         }
         *self.link.lock().unwrap() = None;
+        if let Some(p) = self.diag.connection(false) {
+            self.problem(p);
+        }
         let _ = self.events.send(Event::Connected(false));
         tracing::warn!("zigbee: the stick is gone");
         Ok(())
@@ -654,6 +678,9 @@ impl Network {
                 (n.ieee, n.nwk, n.name.clone())
             })
         };
+        if let Some((ieee, _, _)) = &node {
+            self.diag.heard(*ieee, i.lqi, i.rssi);
+        }
         if i.profile == zcl::PROFILE_ZDO {
             if i.cluster == zdo::DEVICE_ANNCE {
                 if let Some(a) = zcl::parse_annce(&i.asdu) {
@@ -777,7 +804,14 @@ impl Network {
             tx_options: proto::tx::APS_ACK,
             radius: 0,
         };
-        if let Err(e) = link.send(req, DELIVERY_TIMEOUT).await {
+        let t0 = Instant::now();
+        let sent = link.send(req, DELIVERY_TIMEOUT).await;
+        let ieee = self.store.lock().unwrap().nodes.iter().find(|n| n.nwk == dst).map(|n| (n.ieee, n.name.clone()));
+        let target = ieee.as_ref().map_or_else(|| format!("0x{dst:04x}"), |x| x.1.clone());
+        if let Some(p) = self.diag.record(ieee.map(|x| x.0), &target, &sent, t0.elapsed()) {
+            self.problem(p);
+        }
+        if let Err(e) = sent {
             self.waiting.lock().unwrap().remove(&key);
             return Err(e.into());
         }
@@ -956,20 +990,34 @@ impl Network {
     /// Switch, dim or colour a light or a group by name, with a Zigbee2MQTT
     /// `set` payload. Sent in the background; false if it cannot be sent.
     pub fn set(&self, target: &str, p: &Value) -> bool {
-        let Ok(link) = self.link() else { return false };
-        let (dst, ep, group, members) = if let Some(n) = self.node_by_name(target) {
-            let Some(ep) = n.light_ep() else { return false };
-            (Addr::Nwk(n.nwk), ep, false, vec![n.ieee])
-        } else if let Some(g) = self.group_by_name(target) {
-            (Addr::Group(g.id), 0, true, g.members.clone())
+        let Some(job) = self.set_job(target, p) else { return false };
+        tokio::spawn(job.run());
+        true
+    }
+
+    /// Like [`Network::set`], but waits until the stick confirmed every
+    /// frame (for unicasts: the device acknowledged it); how long it took.
+    pub async fn set_checked(&self, target: &str, p: &Value) -> Result<Duration, NetError> {
+        self.link()?;
+        let job = self.set_job(target, p).ok_or(NetError::NotFound("light or group"))?;
+        let t0 = Instant::now();
+        job.run().await?;
+        Ok(t0.elapsed())
+    }
+
+    fn set_job(&self, target: &str, p: &Value) -> Option<SetJob> {
+        let link = self.link().ok()?;
+        let (dst, ep, group, members, ieee) = if let Some(n) = self.node_by_name(target) {
+            let ep = n.light_ep()?;
+            (Addr::Nwk(n.nwk), ep, false, vec![n.ieee], Some(n.ieee))
         } else {
-            return false;
+            let g = self.group_by_name(target)?;
+            (Addr::Group(g.id), 0, true, g.members.clone(), None)
         };
         let cmds = set_commands(p);
-        if cmds.is_empty() {
-            return true;
+        if !cmds.is_empty() {
+            self.assume(&members, p);
         }
-        self.assume(&members, p);
         let frames: Vec<ApsRequest> = cmds
             .into_iter()
             .map(|(cl, c, payload)| ApsRequest {
@@ -984,15 +1032,46 @@ impl Network {
                 radius: 0,
             })
             .collect();
-        let target = target.to_string();
-        tokio::spawn(async move {
-            for f in frames {
-                if let Err(e) = link.send(f, Duration::from_secs(5)).await {
-                    tracing::debug!("zigbee: {target}: {e}");
-                }
-            }
-        });
-        true
+        Some(SetJob {
+            link,
+            frames,
+            target: target.to_string(),
+            ieee,
+            diag: self.diag.clone(),
+            events: self.events.clone(),
+        })
+    }
+
+    /// A light's brightness as it reports it now (0–254).
+    pub async fn read_level(&self, name: &str) -> Result<u8, NetError> {
+        let n = self.node_by_name(name).ok_or(NetError::NotFound("light"))?;
+        let ep = n.light_ep().ok_or(NetError::NotFound("light"))?;
+        let a = self.read_attrs(n.nwk, ep, cluster::LEVEL, &[attr::CURRENT_LEVEL]).await?;
+        a.iter()
+            .find(|(id, _)| *id == attr::CURRENT_LEVEL)
+            .and_then(|(_, v)| v.as_u64())
+            .map(|v| v.min(254) as u8)
+            .ok_or_else(|| NetError::Failed("no level in the answer".into()))
+    }
+
+    /// What happened to the frames sent (see [`crate::diag`]).
+    pub fn diagnostics(&self) -> Value {
+        let names: HashMap<u64, String> =
+            self.store.lock().unwrap().nodes.iter().map(|n| (n.ieee, n.name.clone())).collect();
+        let waits = self.link().map(|l| l.slot_waits()).unwrap_or(0);
+        let mut v = self.diag.json(|i| names.get(&i).cloned(), waits);
+        v["connected"] = self.connected().into();
+        v
+    }
+
+    /// Count afresh.
+    pub fn reset_diagnostics(&self) {
+        self.diag.reset();
+    }
+
+    fn problem(&self, p: Problem) {
+        tracing::debug!("zigbee: {}: {}", p.target, p.what);
+        let _ = self.events.send(Event::Problem { target: p.target, what: p.what });
     }
 
     /// Take a command as done (the device will report otherwise).
@@ -1293,6 +1372,34 @@ fn xy_of(c: &Value) -> Option<(f64, f64)> {
 }
 
 /// ZCL commands for a Zigbee2MQTT `set` payload: (cluster, command, payload).
+/// The frames of one `set`, sent in order.
+struct SetJob {
+    link: Arc<Link>,
+    frames: Vec<ApsRequest>,
+    target: String,
+    ieee: Option<u64>,
+    diag: Arc<Diag>,
+    events: broadcast::Sender<Event>,
+}
+
+impl SetJob {
+    async fn run(self) -> Result<(), NetError> {
+        let mut result = Ok(());
+        for f in self.frames {
+            let t0 = Instant::now();
+            let r = self.link.send(f, Duration::from_secs(5)).await;
+            if let Some(p) = self.diag.record(self.ieee, &self.target, &r, t0.elapsed()) {
+                tracing::debug!("zigbee: {}: {}", p.target, p.what);
+                let _ = self.events.send(Event::Problem { target: p.target, what: p.what });
+            }
+            if let Err(e) = r {
+                result = Err(e.into());
+            }
+        }
+        result
+    }
+}
+
 pub fn set_commands(p: &Value) -> Vec<(u16, u8, Vec<u8>)> {
     let tenths = p["transition"].as_f64().map(|t| (t.clamp(0.0, 600.0) * 10.0).round() as u16).unwrap_or(0);
     let state = p["state"].as_str();

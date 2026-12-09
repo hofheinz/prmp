@@ -1033,6 +1033,55 @@ Tested: the analysis on synthetic drum loops (tempo ±2 BPM, beats within
 Zigbee2MQTT, and the app's API calls against prmpd in CI. Not tested: real
 bulbs; the lead needs to be found by eye with the soundbar.
 
+**Tests and diagnostics (0.6.8).** With real bulbs the Beat effect pulsed
+only now and then. Three tools find out why, and set the lead:
+
+- *Sync test*: the engine plays a generated signal (`Engine::signal`:
+  mono on the front pair, with its own tap) of a 1 kHz click per second
+  for a minute; with each click the lights flash (254, then 1 after
+  250 ms, transition 0), sent at `click heard − lead`. The click times
+  come from the signal's plan and the time its first frame is heard
+  (from the tap), and each flash is scheduled only shortly before it is
+  due, so a lead changed in the app applies from the next flash. The
+  user moves the lead until flash and click coincide.
+- *Rate test*: steps of 1, 2, 4 and 8 changes per second (8 each,
+  brightness 220/40, a 1.2 kHz or 800 Hz click with each). Every change
+  is sent with an APS acknowledgement and timed
+  (`Network::set_checked`); 0.8 s after each step the lights are asked
+  for their level (`read_level`), which must be the last one sent.
+  Results per step: due, sent, acknowledged, failed by cause, late,
+  skipped, acknowledgement latency, read-back.
+- *Statistics, always counted*: the lights runtime counts its commands
+  (sent, dropped as late, dropped over the budget, delayed) and what the
+  effects made of the music (onsets, strong onsets, pulses on predicted
+  beats and on onsets, skipped as too close), with the beat grid's tempo
+  and confidence. The Zigbee network (`prmp_zigbee::diag`) counts every
+  frame: delivered or not by cause (no APS ack 0xA7, no MAC ack 0xE9,
+  channel busy 0xE1, no route, no confirm, …), the stick's confirm
+  latency (median, 90 %, max), per device with its last LQI/RSSI, waits
+  for a free slot in the stick, disconnects, and the last 50 problems
+  (failures, deliveries slower than 500 ms).
+- *Debug mode* (`POST /lights/debug {on}`, ends after 30 min): each
+  problem is sent to the app at once as `{"type":"lights_problem",
+  target, what}` and shown as a message.
+
+The statistics showed the likely cause on paper already: a pulse needed a
+grid confidence of 0.3 or an onset of strength 0.5 (1.5 times the
+adaptive threshold), and an onset is only known when analysed, often
+later than `heard − lead`, so its pulse was dropped as late. Onset pulses
+now need strength 0.35 and, when analysed too late for the full lead, go
+out at once (counted as "behind the lead") rather than being dropped.
+
+API: `POST /lights/test {kind: sync|rate|stop, force}`, `GET
+/lights/diagnostics` (settings, status, music statistics, the running or
+last test, Zigbee statistics), `POST /lights/diagnostics/reset`; on the
+player `prmpctl lights diag [--reset] [--watch]` and `prmpctl lights test
+sync|rate|stop`. The app has a screen for all of it behind the music
+lights' settings. Tested: the test plans and click signal, the scheduling
+against the lead, the signal playback in the engine, and a rate test end
+to end against the simulated stick (acknowledged, read back, restored;
+unreachable: every change and the read-back fail, problems reported).
+
 ### 8.5 Managing the Zigbee network: devices, rooms, groups, scenes
 
 Setting up bulbs through Zigbee2MQTT's own frontend is awkward on a TV

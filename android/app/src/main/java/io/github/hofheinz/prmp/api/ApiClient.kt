@@ -190,6 +190,17 @@ class ApiClient(val server: ServerConfig) {
         call("POST", url("lights/identify"), buildJsonObject { put("lights", JsonArray(names.map(::JsonPrimitive))) })
     }
 
+    suspend fun lightsDiagnostics(): LightsDiagnostics = get("lights/diagnostics")
+
+    suspend fun resetLightsDiagnostics(): LightsDiagnostics = send("POST", "lights/diagnostics/reset", buildJsonObject { })
+
+    /** Debug mode: Zigbee problems arrive as `lights_problem` events (ends by itself after 30 minutes). */
+    suspend fun lightsDebug(on: Boolean): LightsDiagnostics = send("POST", "lights/debug", buildJsonObject { put("on", on) })
+
+    /** [kind]: sync, rate or stop. */
+    suspend fun lightsTest(kind: String, force: Boolean = false): LightsDiagnostics =
+        send("POST", "lights/test", buildJsonObject { put("kind", kind); put("force", force) })
+
     /** Let new devices join for [seconds] (0 stops). */
     suspend fun permitJoin(seconds: Int): LightsInfo = send("POST", "lights/permit-join", buildJsonObject { put("seconds", seconds) })
 

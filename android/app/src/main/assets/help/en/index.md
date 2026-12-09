@@ -25,6 +25,7 @@ prmp plays music, films and live TV on the player and controls Zigbee lights; th
 - [Remotes](lights-remotes)
 - [Devices](lights-devices)
 - [Lights that follow the music](lights-music)
+  - [Test and diagnostics](lights-diagnostics)
 
 ## Setup
 - [Settings](settings)

@@ -75,6 +75,10 @@ pub type EventFn = Arc<dyn Fn(Event) + Send + Sync>;
 /// thread: it must return at once.
 pub type TapFn = Arc<dyn Fn(&[f32], usize, std::time::Instant) + Send + Sync>;
 
+/// Makes a generated signal: fills the buffer with the frames from the given
+/// one on (mono, 48 kHz).
+pub type RenderFn = Box<dyn FnMut(u64, &mut [f32]) + Send>;
+
 enum Msg {
     Track { item: u64, start_ms: u64, duration_ms: Option<u64> },
     Audio(Vec<f32>),
@@ -200,22 +204,62 @@ impl Engine {
     /// LFE) on each channel of `channels` in turn, in the current layout.
     /// Replaces any session; ends by itself. No track events are sent.
     pub fn speaker_test(&self, channels: Vec<usize>) {
+        let layout = *self.layout.lock().unwrap();
+        let n = layout.channels();
+        self.generated("prmp-testtone", n, None, move |tx, stop| test_signal_thread(channels, n, layout, tx, stop));
+    }
+
+    /// Play a generated mono signal of `total_frames` (48 kHz) on the front
+    /// left and right, e.g. clicks to test the lights against.
+    /// `render(first, out)` fills `out` with the frames from `first` on.
+    /// `tap` sees what is played, like the playback tap.
+    pub fn signal(&self, total_frames: u64, mut render: RenderFn, tap: Option<TapFn>) {
+        let n = self.layout.lock().unwrap().channels();
+        self.generated("prmp-signal", n, tap, move |tx, stop| {
+            let mut done = 0u64;
+            let mut mono = vec![0f32; CHUNK_FRAMES];
+            while done < total_frames {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                let frames = (CHUNK_FRAMES as u64).min(total_frames - done) as usize;
+                let mono = &mut mono[..frames];
+                mono.fill(0.0);
+                render(done, mono);
+                let mut buf = vec![0f32; frames * n];
+                for (f, x) in mono.iter().enumerate() {
+                    for c in 0..n.min(2) {
+                        buf[f * n + c] = *x;
+                    }
+                }
+                done += frames as u64;
+                if tx.send(Msg::Audio(buf)).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(Msg::End);
+        });
+    }
+
+    /// A session that plays what `source` makes (on its own thread).
+    fn generated(
+        &self,
+        name: &str,
+        n: usize,
+        tap: Option<TapFn>,
+        source: impl FnOnce(SyncSender<Msg>, Arc<AtomicBool>) + Send + 'static,
+    ) {
         let mut guard = self.session.lock().unwrap();
         if let Some(s) = guard.take() {
             s.shutdown();
         }
-        let layout = *self.layout.lock().unwrap();
-        let n = layout.channels();
         let stop = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
         let pos = Arc::new(Mutex::new(Pos::default()));
         let (tx, rx) = sync_channel::<Msg>(CHANNEL_DEPTH);
         let source = {
             let stop = stop.clone();
-            std::thread::Builder::new()
-                .name("prmp-testtone".into())
-                .spawn(move || test_signal_thread(channels, n, layout, tx, stop))
-                .expect("spawn test thread")
+            std::thread::Builder::new().name(name.into()).spawn(move || source(tx, stop)).expect("spawn test thread")
         };
         // Only output errors matter here; a finished test is no queue event.
         let events = self.events.clone();
@@ -232,7 +276,7 @@ impl Engine {
             let volume = self.volume.clone();
             std::thread::Builder::new()
                 .name("prmp-output".into())
-                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished, volume, None))
+                .spawn(move || output_thread(rx, n, factory, events, pos, stop, finished, volume, tap))
                 .expect("spawn output thread")
         };
         *guard = Some(Session { stop, pos, threads: vec![source, out], finished });

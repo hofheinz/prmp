@@ -73,10 +73,27 @@ pub struct Command {
     pub droppable: bool,
 }
 
+/// What the effects made of the music (for diagnostics).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct EffectStats {
+    /// Onsets seen, and those strong enough for a pulse without a grid.
+    pub onsets: u64,
+    pub strong_onsets: u64,
+    /// Pulses on predicted beats and on onsets.
+    pub grid_pulses: u64,
+    pub onset_pulses: u64,
+    /// Beats skipped: too close to the previous pulse.
+    pub too_close: u64,
+    /// Onset pulses that could not be sent ahead by the full lead.
+    pub onset_pulses_behind: u64,
+}
+
 const MIN_PULSE_GAP: Duration = Duration::from_millis(400);
+/// Onsets at least this strong pulse when there is no beat grid.
+const STRONG_ONSET: f32 = 0.35;
 const AMBIENT_GAP: Duration = Duration::from_millis(400);
 /// Beats from the grid are used when it is at least this sure.
-const GRID_CONFIDENCE: f32 = 0.3;
+pub(crate) const GRID_CONFIDENCE: f32 = 0.3;
 
 pub struct Effects {
     pub settings: Settings,
@@ -87,6 +104,8 @@ pub struct Effects {
     loud_avg: Option<f32>,
     last_level: Option<(Instant, u8)>,
     last_pulse: Option<Instant>,
+    last_skip: Option<Instant>,
+    pub stats: EffectStats,
 }
 
 impl Effects {
@@ -99,6 +118,8 @@ impl Effects {
             loud_avg: None,
             last_level: None,
             last_pulse: None,
+            last_skip: None,
+            stats: EffectStats::default(),
         }
     }
 
@@ -123,7 +144,7 @@ impl Effects {
     }
 
     /// Targets for changes that are the same on every light.
-    fn all(&self) -> Vec<String> {
+    pub fn all(&self) -> Vec<String> {
         match &self.settings.group {
             Some(g) => vec![g.clone()],
             None => self.settings.lights.clone(),
@@ -172,6 +193,12 @@ impl Effects {
         let avg = self.loud_avg.get_or_insert(f.loudness_db);
         *avg += 0.002 * (f.loudness_db - *avg);
         let avg = *avg;
+        if let Some(o) = f.onset {
+            self.stats.onsets += 1;
+            if o >= STRONG_ONSET {
+                self.stats.strong_onsets += 1;
+            }
+        }
         match self.settings.effect {
             Effect::Scene => vec![],
             Effect::Ambient => self.ambient(f, avg, now),
@@ -199,20 +226,38 @@ impl Effects {
         let latency = self.lead();
         // The beat to show: a predicted one far enough ahead to be sent in
         // time, or else this frame's onset if it is strong.
-        let beat = match grid.filter(|g| g.confidence >= GRID_CONFIDENCE) {
+        let (beat, from_grid) = match grid.filter(|g| g.confidence >= GRID_CONFIDENCE) {
             Some(g) => {
                 let b = g.next_after(now + latency);
-                (b < now + latency + g.period).then_some(b)
+                ((b < now + latency + g.period).then_some(b), true)
             }
-            None => f.onset.filter(|s| *s >= 0.5).map(|_| f.at),
+            None => (f.onset.filter(|s| *s >= STRONG_ONSET).map(|_| f.at), false),
         };
         let Some(beat) = beat else { return vec![] };
-        if self.last_pulse.is_some_and(|p| beat < p + MIN_PULSE_GAP) {
+        if let Some(p) = self.last_pulse.filter(|p| beat < *p + MIN_PULSE_GAP) {
+            // The grid names the same beat frame after frame: count it once.
+            let near = |t: Instant| beat < t + Duration::from_millis(50);
+            if !from_grid || !(near(p) || self.last_skip.is_some_and(near)) {
+                self.stats.too_close += 1;
+                self.last_skip = Some(beat);
+            }
             return vec![];
         }
         self.last_pulse = Some(beat);
         self.beats += 1;
-        let at = self.send_at(beat);
+        // An onset is known only when it is analysed: if that is too late
+        // for the lead, the pulse goes out at once (a little late) rather
+        // than being dropped.
+        let mut at = self.send_at(beat);
+        if from_grid {
+            self.stats.grid_pulses += 1;
+        } else {
+            self.stats.onset_pulses += 1;
+            if at < now {
+                self.stats.onset_pulses_behind += 1;
+                at = now;
+            }
+        }
         let base = self.base();
         let swing = (80.0 * self.settings.intensity.clamp(0.0, 1.0)) as u8;
         let peak = base.saturating_add(swing).min(254);
@@ -325,7 +370,18 @@ mod tests {
         assert!(n <= 6, "{n} pulses in 2 s");
         // Without a grid, strong onsets pulse at once.
         let mut e = Effects::new(settings(Effect::Pulse));
-        assert!(e.frame(&frame(now, -15.0, Some(0.3)), None, now).is_empty(), "weak onset");
+        assert!(e.frame(&frame(now, -15.0, Some(0.25)), None, now).is_empty(), "weak onset");
         assert!(!e.frame(&frame(now + Duration::from_millis(500), -15.0, Some(0.9)), None, now).is_empty());
+        // Analysed too late for the lead (150 ms): sent at once, not dropped.
+        let late = e.frame(
+            &frame(now + Duration::from_millis(1050), -15.0, Some(0.9)),
+            None,
+            now + Duration::from_millis(1000),
+        );
+        assert_eq!(late[0].at, now + Duration::from_millis(1000));
+        assert_eq!(
+            (e.stats.onset_pulses, e.stats.onset_pulses_behind, e.stats.onsets, e.stats.strong_onsets),
+            (2, 1, 3, 2)
+        );
     }
 }

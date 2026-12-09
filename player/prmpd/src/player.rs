@@ -656,6 +656,48 @@ impl Player {
         Ok(())
     }
 
+    /// Test the lights against clicks (`None`: stop the test).
+    pub async fn lights_test(&self, kind: Option<prmp_lights::TestKind>, force: bool) -> Result<(), PlayerError> {
+        let Some(l) = self.lights.clone() else {
+            return Err(PlayerError::BadRequest("no lights configured".into()));
+        };
+        let _op = self.op.lock().await;
+        let Some(kind) = kind else {
+            l.lights.stop_test();
+            // The engine plays the signal unless music took over.
+            if self.state.lock().unwrap().status != Status::Playing {
+                blocking(|| {
+                    self.engine.stop();
+                });
+            }
+            return Ok(());
+        };
+        if self.video_active() {
+            return Err(PlayerError::BadRequest("a video is playing".into()));
+        }
+        l.test_ready().map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+        if self.state.lock().unwrap().status == Status::Playing {
+            self.halt(Status::Paused);
+            self.save();
+            self.emit_status();
+        }
+        let power = self.power.clone();
+        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
+            .await
+            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        let plan = l.lights.test(kind);
+        let frames = plan.frames();
+        let lights = l.lights.clone();
+        let pos = std::sync::atomic::AtomicU64::new(0);
+        let tap: prmp_audio::TapFn = Arc::new(move |buf: &[f32], ch: usize, at: std::time::Instant| {
+            let p = pos.fetch_add((buf.len() / ch.max(1)) as u64, std::sync::atomic::Ordering::Relaxed);
+            lights.test_signal(p, at);
+        });
+        let render: prmp_audio::RenderFn = Box::new(move |first, out| plan.render(first, out));
+        blocking(|| self.engine.signal(frames, render, Some(tap)));
+        Ok(())
+    }
+
     pub async fn pause(&self) {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {

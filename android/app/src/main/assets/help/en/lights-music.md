@@ -14,3 +14,5 @@ Choose a [room](lights-rooms): all its lights then follow the music, and using t
 
 ## Timing
 Bulbs react 100–200 ms after a command, and the soundbar delays the sound too. If the pulses come late, increase **Send early**; if they come early, decrease it.
+
+To tune it with clicks, use [test and diagnostics](lights-diagnostics).

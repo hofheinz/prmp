@@ -14,3 +14,5 @@ Wähle einen [Raum](lights-rooms): Alle seine Lampen folgen dann der Musik, und 
 
 ## Zeitabgleich
 Lampen reagieren 100–200 ms nach einem Befehl, und die Soundbar verzögert den Ton ebenfalls. Kommen die Pulse zu spät, erhöhe **Früher senden** (in ms); kommen sie zu früh, verringere den Wert.
+
+Zum Abstimmen mit Klicks nutze [Test und Diagnose](lights-diagnostics).

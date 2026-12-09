@@ -184,3 +184,44 @@ async fn channel_follows_the_configuration_while_nothing_is_paired() {
     let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
     assert_eq!(stored["network"]["channel"], 25);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deliveries_are_counted_and_problems_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg =
+        Config { device: "/dev/null".into(), channel: 20, store: dir.path().join("zigbee.json"), log_frames: false };
+    let net = Network::new(cfg);
+    let mut ev = net.subscribe();
+    let (sim, _s) = connect(&net);
+    until("the network", || net.connected()).await;
+    sim.join(SimDevice::light(LIGHT, 0x1111));
+    event(&mut ev, "interview", |e| matches!(e, Event::Interview { ieee, status: "successful", .. } if *ieee == LIGHT))
+        .await;
+    net.rename(LIGHT, "Lamp").unwrap();
+    net.reset_diagnostics();
+
+    // Confirmed: the light acknowledged it, and reports the new level.
+    let took = net.set_checked("Lamp", &json!({"state": "ON", "brightness": 77, "transition": 0})).await.unwrap();
+    assert!(took < Duration::from_secs(1));
+    assert_eq!(net.read_level("Lamp").await.unwrap(), 77);
+    assert!(net.set_checked("nothing", &json!({"brightness": 1})).await.is_err());
+
+    // Out of reach: not acknowledged, counted, reported.
+    sim.set_unreachable(0x1111, true);
+    let e = net.set_checked("Lamp", &json!({"brightness": 200})).await.unwrap_err();
+    assert_eq!(e.kind(), "no_aps_ack");
+    let p = event(&mut ev, "a problem", |e| matches!(e, Event::Problem { .. })).await;
+    assert!(matches!(&p, Event::Problem { target, what } if target == "Lamp" && what.contains("acknowledge")), "{p:?}");
+    assert!(net.read_level("Lamp").await.is_err());
+    let d = net.diagnostics();
+    assert!(d["failed"]["no_aps_ack"].as_u64().unwrap() >= 1, "{d}");
+    assert!(d["delivered"].as_u64().unwrap() >= 2, "the set and the read: {d}");
+    let lamp = &d["devices"][0];
+    assert_eq!(lamp["name"], "Lamp");
+    assert!(lamp["failed"].as_u64().unwrap() >= 1);
+    assert!(lamp["lqi"].is_u64(), "heard with its link quality: {lamp}");
+    assert_eq!(d["problems"][0]["target"], "Lamp");
+    assert_eq!(d["connected"], true);
+    net.reset_diagnostics();
+    assert_eq!(net.diagnostics()["sent"], 0);
+}

@@ -39,6 +39,8 @@ pub struct Link {
     closed_tx: Arc<watch::Sender<bool>>,
     /// Tells the reader thread to end.
     stop: Arc<AtomicBool>,
+    /// Times a frame had to wait for a free slot in the stick.
+    slot_waits: Arc<std::sync::atomic::AtomicU64>,
     /// One command at a time: the stick's buffers are small.
     one: tokio::sync::Mutex<()>,
     log_frames: bool,
@@ -141,6 +143,7 @@ impl Link {
             closed,
             closed_tx,
             stop,
+            slot_waits: Arc::default(),
             one: tokio::sync::Mutex::new(()),
             log_frames,
         });
@@ -207,6 +210,11 @@ impl Link {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.closed_tx.send(true);
         self.pending.lock().unwrap().clear();
+    }
+
+    /// Times a frame waited for a free slot in the stick.
+    pub fn slot_waits(&self) -> u64 {
+        self.slot_waits.load(Ordering::Relaxed)
     }
 
     pub fn is_closed(&self) -> bool {
@@ -344,6 +352,7 @@ impl Link {
             match self.cmd(cmd::APS_DATA_REQUEST, &req.payload()).await {
                 Err(LinkError::Status(2)) if tries < 40 => {
                     tries += 1;
+                    self.slot_waits.fetch_add(1, Ordering::Relaxed);
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
                 r => break r,

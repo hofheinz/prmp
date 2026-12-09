@@ -60,6 +60,7 @@ fn convert(e: Event) -> Option<ZEvent> {
         Event::Left { ieee, name } => ZEvent::Left { name, ieee: ieee_str(ieee) },
         Event::Action { ieee, name, action } => ZEvent::Action { name, ieee: ieee_str(ieee), action },
         Event::PermitJoin { seconds } => ZEvent::PermitJoin { seconds },
+        Event::Problem { target, what } => ZEvent::Problem { target, what },
     })
 }
 

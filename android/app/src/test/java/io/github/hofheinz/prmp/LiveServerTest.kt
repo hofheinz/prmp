@@ -320,6 +320,23 @@ class LiveServerTest {
         assertEquals(s.effect, saved.settings.effect)
         assertEquals(living.id, api.lights().room)
         api.identifyLights(listOf("Sofa"))
+        // Diagnostics and tests (Zigbee statistics only with the own stick).
+        var d = api.lightsDiagnostics()
+        assertEquals("pulse", d.settings?.effect)
+        assertEquals(null, d.zigbee)
+        assertTrue(api.lightsDebug(true).debug)
+        assertTrue(!api.lightsDebug(false).debug)
+        d = api.lightsTest("sync")
+        assertEquals("sync", d.test?.kind)
+        assertEquals("running", d.test?.state)
+        api.lightsTest("stop")
+        for (i in 0 until 50) {
+            d = api.lightsDiagnostics()
+            if (d.test?.state != "running") break
+            kotlinx.coroutines.delay(100)
+        }
+        assertEquals("stopped", d.test?.state)
+        assertTrue(api.resetLightsDiagnostics().music != null)
         assertTrue(!api.putLights(false, living.id, s).enabled)
         info = api.deleteScene(living.id, red.id)
         assertTrue(info.group(living.id)!!.scenes.isEmpty())

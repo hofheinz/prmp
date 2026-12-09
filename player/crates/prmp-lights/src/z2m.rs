@@ -134,6 +134,11 @@ pub enum ZEvent {
     PermitJoin {
         seconds: u32,
     },
+    /// A frame was not delivered (or only slowly), or the stick went away.
+    Problem {
+        target: String,
+        what: String,
+    },
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]

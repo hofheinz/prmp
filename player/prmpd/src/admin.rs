@@ -38,7 +38,10 @@ pub fn router(s: AdminState) -> Router {
         .route("/admin/rescan", post(rescan))
         .nest(
             "/admin/api",
-            crate::api::playlist_routes().merge(crate::api::tv_admin_routes()).with_state(s.app.clone()),
+            crate::api::playlist_routes()
+                .merge(crate::api::tv_admin_routes())
+                .merge(crate::api::lights_test_routes())
+                .with_state(s.app.clone()),
         )
         .with_state(s)
 }

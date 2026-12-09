@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 const KEY: &str = "lights";
@@ -68,7 +68,12 @@ pub struct LightsCtl {
     /// Music settings last given to the effects (after resolving the room).
     applied: Mutex<Option<(Settings, bool)>>,
     events: OnceLock<broadcast::Sender<Value>>,
+    /// Debug mode (problems are sent to the app) until then.
+    debug_until: Mutex<Option<Instant>>,
 }
+
+/// Debug mode ends by itself after this long.
+const DEBUG_FOR: Duration = Duration::from_secs(30 * 60);
 
 impl LightsCtl {
     /// `None` when no MQTT broker is configured.
@@ -120,6 +125,7 @@ impl LightsCtl {
             current_scene: Mutex::new(HashMap::new()),
             applied: Mutex::new(None),
             events: OnceLock::new(),
+            debug_until: Mutex::new(None),
         })))
     }
 
@@ -163,6 +169,12 @@ impl LightsCtl {
                         continue;
                     }
                     ZEvent::Action { ieee, action, .. } => me.remote_action(ieee, action),
+                    ZEvent::Problem { target, what } => {
+                        if me.debug_on() {
+                            me.emit(json!({"type": "lights_problem", "target": target, "what": what}));
+                        }
+                        continue;
+                    }
                     _ => {}
                 }
                 let mut v = serde_json::to_value(&ev).unwrap_or_default();
@@ -227,6 +239,59 @@ impl LightsCtl {
             if self.send_scene(group, id).is_ok() {
                 tracing::info!("lights: remote {ieee} recalled scene {id} of group {group}");
             }
+        }
+    }
+
+    /// Debug mode: Zigbee problems are sent to the app as they happen.
+    pub fn set_debug(&self, on: bool) {
+        *self.debug_until.lock().unwrap() = on.then(|| Instant::now() + DEBUG_FOR);
+        tracing::info!("lights: debug mode {}", if on { "on" } else { "off" });
+    }
+
+    pub fn debug_on(&self) -> bool {
+        self.debug_until.lock().unwrap().is_some_and(|u| Instant::now() < u)
+    }
+
+    /// What happens to the light commands: the music analysis and what
+    /// became of its commands, the running or last test, and (with prmp's
+    /// own coordinator) every frame's delivery, per device, with the
+    /// recent problems.
+    pub fn diagnostics(&self) -> Value {
+        let left = self.debug_until.lock().unwrap().map(|u| u.saturating_duration_since(Instant::now()).as_secs());
+        let applied = self.applied.lock().unwrap().clone();
+        let mut status = self.lights.status();
+        let music = status["music"].take();
+        let test = status["test"].take();
+        json!({
+            "debug": self.debug_on(),
+            "debug_left_s": left.filter(|l| *l > 0),
+            "settings": applied.as_ref().map(|(s, enabled)| json!({
+                "enabled": enabled,
+                "effect": s.effect,
+                "lead_ms": s.lead_ms,
+                "lights": s.lights,
+                "group": s.group,
+            })),
+            "status": status,
+            "music": music,
+            "test": test,
+            "zigbee": self.lights.z2m().network().map(|n| n.diagnostics()),
+        })
+    }
+
+    pub fn reset_diagnostics(&self) {
+        self.lights.reset_stats();
+        if let Some(n) = self.lights.z2m().network() {
+            n.reset_diagnostics();
+        }
+    }
+
+    /// The lights a test drives (those following the music), or why none.
+    pub fn test_ready(&self) -> Res<()> {
+        let applied = self.applied.lock().unwrap().clone();
+        match applied {
+            Some((s, _)) if !s.lights.is_empty() => Ok(()),
+            _ => bad("choose the lights for the music (or a room) first"),
         }
     }
 

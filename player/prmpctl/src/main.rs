@@ -64,6 +64,9 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<PlaylistCmd>,
     },
+    /// Lights following the music: diagnostics and tests.
+    #[command(subcommand)]
+    Lights(LightsCmd),
     /// Live TV channels ([live_tv] enabled = true).
     #[command(subcommand, name = "live-tv", alias = "tv")]
     LiveTv(TvCmd),
@@ -92,6 +95,35 @@ enum PlaylistCmd {
     },
     /// Export a playlist as M3U8 (to standard output without a file).
     Export { id: i64, file: Option<PathBuf> },
+}
+
+#[derive(Subcommand)]
+enum LightsCmd {
+    /// What happens to the light commands: music analysis, dropped
+    /// commands, Zigbee deliveries per device and recent problems.
+    Diag {
+        /// Count afresh first.
+        #[arg(long)]
+        reset: bool,
+        /// Show it again every 2 seconds.
+        #[arg(long)]
+        watch: bool,
+    },
+    /// Play clicks and change the lights with them, then show the results:
+    /// sync (a flash per second for a minute: change the lead in the app
+    /// until flash and click coincide) or rate (1 to 8 changes per second:
+    /// does the light follow?). The rate test flickers.
+    Test {
+        #[arg(value_enum)]
+        kind: TestArg,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum TestArg {
+    Sync,
+    Rate,
+    Stop,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -212,6 +244,145 @@ fn print_qr(data: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn ms(v: &Value) -> String {
+    v.as_u64().map(|m| format!("{m} ms")).unwrap_or_else(|| "-".into())
+}
+
+/// The lights' diagnostics, readably.
+fn print_diagnostics(d: &Value) {
+    let s = &d["settings"];
+    println!(
+        "Music lights: {} ({}), lead {} ms, lights: {}",
+        if s["enabled"].as_bool() == Some(true) { "on" } else { "off" },
+        s["effect"].as_str().unwrap_or("?"),
+        s["lead_ms"],
+        s["lights"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "))
+            .unwrap_or_default()
+    );
+    let m = &d["music"];
+    if m.is_object() {
+        let e = &m["effect"];
+        let g = &m["grid"];
+        println!(
+            "  last {} s: {} onsets ({} strong), {} pulses on beats, {} on onsets ({} behind the lead), {} too close",
+            m["seconds"],
+            e["onsets"],
+            e["strong_onsets"],
+            e["grid_pulses"],
+            e["onset_pulses"],
+            e["onset_pulses_behind"],
+            e["too_close"]
+        );
+        println!(
+            "  commands: {} sent, {} dropped (late), {} dropped (budget), {} waited",
+            m["sent"], m["dropped_late"], m["dropped_budget"], m["deferred"]
+        );
+        if g.is_object() {
+            println!(
+                "  tempo {} BPM, confidence {} ({})",
+                g["bpm"],
+                g["confidence"],
+                if g["used"] == true { "used" } else { "too unsure, onsets used" }
+            );
+        } else {
+            println!("  no tempo found");
+        }
+    }
+    let t = &d["test"];
+    if t.is_object() {
+        println!(
+            "Test: {} ({}), lead {} ms",
+            t["kind"].as_str().unwrap_or("?"),
+            t["state"].as_str().unwrap_or("?"),
+            t["lead_ms"]
+        );
+        for st in t["steps"].as_array().into_iter().flatten() {
+            let rate = st["rate"].as_f64().unwrap_or(0.0);
+            let mut line = format!("  {rate}/s: {} due, {} sent", st["due"], st["sent"]);
+            if st["unconfirmed"].as_u64().unwrap_or(0) > 0 {
+                line += " without confirmation (Zigbee2MQTT)";
+            } else {
+                line += &format!(
+                    ", {} acknowledged (median {}, max {})",
+                    st["delivered"],
+                    ms(&st["latency"]["median_ms"]),
+                    ms(&st["latency"]["max_ms"])
+                );
+            }
+            if st["failed"].as_u64().unwrap_or(0) > 0 {
+                line += &format!(", {} FAILED {}", st["failed"], st["errors"]);
+            }
+            for k in ["late", "missed"] {
+                if st[k].as_u64().unwrap_or(0) > 0 {
+                    line += &format!(", {} {k}", st[k]);
+                }
+            }
+            println!("{line}");
+            for r in st["readback"].as_array().into_iter().flatten() {
+                let light = r["light"].as_str().unwrap_or("?");
+                match (r["level"].as_u64(), r["error"].as_str()) {
+                    (Some(l), _) => println!(
+                        "    {light} reports {l}, last sent {} {}",
+                        r["expected"],
+                        if r["ok"] == true { "(ok)" } else { "(MISSED A CHANGE)" }
+                    ),
+                    (None, Some("not_available")) => {}
+                    (None, e) => println!("    {light}: no answer ({})", e.unwrap_or("?")),
+                }
+            }
+        }
+    }
+    let z = &d["zigbee"];
+    if z.is_object() {
+        println!(
+            "Zigbee ({}, last {} s): {} frames, {} confirmed, failed {}, confirm median {} / p90 {} / max {}, stick busy {}x, disconnects {}",
+            if z["connected"] == true { "connected" } else { "NOT CONNECTED" },
+            z["seconds"],
+            z["sent"],
+            z["delivered"],
+            z["failed"],
+            ms(&z["latency"]["median_ms"]),
+            ms(&z["latency"]["p90_ms"]),
+            ms(&z["latency"]["max_ms"]),
+            z["slot_waits"],
+            z["disconnects"]
+        );
+        for dev in z["devices"].as_array().into_iter().flatten() {
+            println!(
+                "  {}: {} sent, {} confirmed, {} failed, median {}, link quality {}, rssi {}, heard {} s ago",
+                dev["name"].as_str().unwrap_or("?"),
+                dev["sent"],
+                dev["delivered"],
+                dev["failed"],
+                ms(&dev["latency"]["median_ms"]),
+                dev["lqi"],
+                dev["rssi"],
+                dev["heard_s_ago"]
+            );
+        }
+        let problems = z["problems"].as_array().cloned().unwrap_or_default();
+        if !problems.is_empty() {
+            println!("  recent problems (newest first):");
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        for p in problems.iter().take(10) {
+            let ago = now.saturating_sub(p["at"].as_u64().unwrap_or(0)) / 1000;
+            println!(
+                "    {ago:>5} s ago  {}: {}",
+                p["target"].as_str().unwrap_or("?"),
+                p["what"].as_str().unwrap_or("?")
+            );
+        }
+    } else {
+        println!("Zigbee: delivery statistics only with prmp's own coordinator.");
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     match args.cmd {
@@ -285,6 +456,51 @@ fn main() -> anyhow::Result<()> {
                 pl["length"],
                 r["missing"]
             );
+        }
+        Cmd::Lights(LightsCmd::Diag { reset, watch }) => {
+            if reset {
+                request(&args.socket, "POST", "/admin/api/lights/diagnostics/reset")?;
+            }
+            loop {
+                let d = request(&args.socket, "GET", "/admin/api/lights/diagnostics")?;
+                print_diagnostics(&d);
+                if !watch {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                println!();
+            }
+        }
+        Cmd::Lights(LightsCmd::Test { kind }) => {
+            let k = match kind {
+                TestArg::Sync => "sync",
+                TestArg::Rate => "rate",
+                TestArg::Stop => "stop",
+            };
+            let body = serde_json::json!({"kind": k}).to_string();
+            request_with(&args.socket, "POST", "/admin/api/lights/test", body.as_bytes())?;
+            if kind == TestArg::Stop {
+                println!("Test stopped.");
+                return Ok(());
+            }
+            println!("Test running (prmpctl lights test stop to end it)…");
+            let mut last = String::new();
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let d = request(&args.socket, "GET", "/admin/api/lights/diagnostics")?;
+                let t = &d["test"];
+                let state = t["state"].as_str().unwrap_or("?");
+                let line = format!("  {}/{} changes, lead {} ms", t["done"], t["changes"], t["lead_ms"]);
+                if line != last {
+                    println!("{line}");
+                    last = line;
+                }
+                if state != "running" {
+                    println!("Test {state}.");
+                    print_diagnostics(&d);
+                    break;
+                }
+            }
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {
             let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;

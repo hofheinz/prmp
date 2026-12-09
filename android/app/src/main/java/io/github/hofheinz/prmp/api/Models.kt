@@ -609,6 +609,128 @@ data class LightsSettings(
     @SerialName("lead_ms") val leadMs: Int = 120,
 )
 
+/** GET lights/diagnostics: what happens to the light commands. */
+@Serializable
+data class LightsDiagnostics(
+    /** Zigbee problems are sent as `lights_problem` events. */
+    val debug: Boolean = false,
+    @SerialName("debug_left_s") val debugLeftS: Long? = null,
+    val settings: DiagSettings? = null,
+    val music: MusicStats? = null,
+    val test: LightsTest? = null,
+    /** Only with prmp's own coordinator. */
+    val zigbee: ZigbeeDiag? = null,
+)
+
+@Serializable
+data class DiagSettings(
+    val enabled: Boolean = false,
+    val effect: String = "scene",
+    @SerialName("lead_ms") val leadMs: Int = 0,
+    val lights: List<String> = emptyList(),
+    val group: String? = null,
+)
+
+@Serializable
+data class MusicStats(
+    val seconds: Long = 0,
+    val sent: Long = 0,
+    @SerialName("dropped_late") val droppedLate: Long = 0,
+    @SerialName("dropped_budget") val droppedBudget: Long = 0,
+    val deferred: Long = 0,
+    val effect: EffectStats = EffectStats(),
+    val grid: GridInfo? = null,
+)
+
+@Serializable
+data class EffectStats(
+    val onsets: Long = 0,
+    @SerialName("strong_onsets") val strongOnsets: Long = 0,
+    @SerialName("grid_pulses") val gridPulses: Long = 0,
+    @SerialName("onset_pulses") val onsetPulses: Long = 0,
+    @SerialName("onset_pulses_behind") val onsetPulsesBehind: Long = 0,
+    @SerialName("too_close") val tooClose: Long = 0,
+)
+
+@Serializable
+data class GridInfo(val bpm: Double = 0.0, val confidence: Double = 0.0, val used: Boolean = false)
+
+@Serializable
+data class LightsTest(
+    /** sync or rate. */
+    val kind: String = "",
+    /** running, done, stopped, interrupted, no_sound, no_lights. */
+    val state: String = "",
+    val seconds: Double = 0.0,
+    val length: Double = 0.0,
+    val done: Int = 0,
+    val changes: Int = 0,
+    @SerialName("lead_ms") val leadMs: Int = 0,
+    val steps: List<TestStep> = emptyList(),
+)
+
+@Serializable
+data class TestStep(
+    val rate: Double = 0.0,
+    val due: Int = 0,
+    val sent: Int = 0,
+    val delivered: Int = 0,
+    val failed: Int = 0,
+    val unconfirmed: Int = 0,
+    val late: Int = 0,
+    val missed: Int = 0,
+    val errors: Map<String, Int> = emptyMap(),
+    val latency: Latency = Latency(),
+    val readback: List<Readback> = emptyList(),
+)
+
+@Serializable
+data class Latency(
+    @SerialName("median_ms") val medianMs: Long? = null,
+    @SerialName("p90_ms") val p90Ms: Long? = null,
+    @SerialName("max_ms") val maxMs: Long? = null,
+)
+
+@Serializable
+data class Readback(
+    val light: String = "",
+    val level: Int? = null,
+    val expected: Int? = null,
+    val ok: Boolean? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class ZigbeeDiag(
+    val connected: Boolean = false,
+    val seconds: Long = 0,
+    val sent: Long = 0,
+    val delivered: Long = 0,
+    /** Failures by kind (no_aps_ack, channel_busy, no_route, …). */
+    val failed: Map<String, Long> = emptyMap(),
+    val latency: Latency = Latency(),
+    @SerialName("slot_waits") val slotWaits: Long = 0,
+    val disconnects: Int = 0,
+    val devices: List<ZigbeeDeviceDiag> = emptyList(),
+    val problems: List<ZigbeeProblem> = emptyList(),
+)
+
+@Serializable
+data class ZigbeeDeviceDiag(
+    val name: String = "",
+    val sent: Long = 0,
+    val delivered: Long = 0,
+    val failed: Long = 0,
+    val latency: Latency = Latency(),
+    val lqi: Int? = null,
+    val rssi: Int? = null,
+    @SerialName("heard_s_ago") val heardSAgo: Long? = null,
+)
+
+/** [at]: epoch milliseconds. */
+@Serializable
+data class ZigbeeProblem(val at: Long = 0, val target: String = "", val what: String = "")
+
 @Serializable
 data class LightsStatus(
     val connected: Boolean = false,

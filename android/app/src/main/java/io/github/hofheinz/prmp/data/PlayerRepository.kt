@@ -326,6 +326,12 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "videos" -> _videosChanged.tryEmit(Unit)
             "lights" -> _lightsChanged.tryEmit(Unit)
             "zigbee" -> _zigbee.tryEmit(obj)
+            // Only while debug mode is on (Lights → music → diagnostics).
+            "lights_problem" -> {
+                val target = obj["target"]?.jsonPrimitive?.content ?: return
+                val what = obj["what"]?.jsonPrimitive?.content.orEmpty()
+                _events.tryEmit(UiEvent.Message(ctxString(R.string.lights_diag_problem).format(target, what)))
+            }
             "tv" -> _tvChanged.tryEmit(Unit)
             "recordings" -> _recordingsChanged.tryEmit(Unit)
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)

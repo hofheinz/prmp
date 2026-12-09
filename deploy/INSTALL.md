@@ -121,7 +121,9 @@ restart prmpd.
      in the Zigbee devices themselves and in `state_dir/lights.json`.
    - For lights that follow the music (Lights → menu → Music), choose a
      room and the effect and adjust "Send early by" until the pulses match
-     what you hear.
+     what you hear. The easiest way: Music → Test and diagnostics → sync
+     test (a click and a flash every second; move the slider until they
+     coincide), or `prmpctl lights test sync` on the player.
 
 8. Live TV (optional): channels your provider sends over the home network
    (IPTV), played by mpv (install it as for videos). Set
@@ -269,6 +271,17 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   `lights.zigbee_channel = 25` (or 20, 11) and restart; while no device
   is paired, prmpd moves the network there (`moving the network from
   channel …`).
+- *The lights do not keep up with the music* (the Beat effect pulses only
+  now and then): Lights → menu → Music → Test and diagnostics, or
+  `prmpctl lights diag --watch` while music plays. "Dropped (too late)"
+  means the lead is larger than the time the player has; lower it, or
+  find it with the sync test. Few "strong" onsets and a tempo certainty
+  below 30 % mean the music gives the effect little to go on. The rate
+  test (`prmpctl lights test rate`) shows up to which rate the bulb
+  acknowledges and keeps every change. Failures such as "not
+  acknowledged" or "no radio answer" under Zigbee point to reception:
+  see the extension cable above. Switch on "Report Zigbee problems" to
+  see each one in the app as it happens.
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read or why not (unreadable for the `prmp` user, neither XML nor an
   IMDb link, no IMDb ID); the log has the same as a warning. A rescan

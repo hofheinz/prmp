@@ -156,6 +156,15 @@ pub fn playlist_routes() -> Router<AppState> {
 }
 
 /// Channel list and import without a device check, for the admin socket.
+/// Tests and diagnostics of the lights (also on the admin socket, for prmpctl).
+pub fn lights_test_routes() -> Router<AppState> {
+    Router::new()
+        .route("/lights/test", post(lights_test))
+        .route("/lights/diagnostics", get(lights_diagnostics))
+        .route("/lights/diagnostics/reset", post(lights_diagnostics_reset))
+        .route("/lights/debug", post(lights_debug))
+}
+
 pub fn tv_admin_routes() -> Router<AppState> {
     Router::new().route("/tv/channels", get(tv_channels)).route(
         "/tv/channels/import",
@@ -233,6 +242,7 @@ pub fn router(app: AppState) -> Router {
         .route("/recordings/{id}/play", post(rec_play))
         .route("/lights", get(lights_get).put(lights_put))
         .route("/lights/identify", post(lights_identify))
+        .merge(lights_test_routes())
         .route("/lights/permit-join", post(lights_permit_join))
         .route("/lights/control", post(lights_control))
         .route("/lights/devices/{ieee}", put(lights_device_put).delete(lights_device_delete))
@@ -358,6 +368,7 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.lights.is_some() {
         v["capabilities"].as_array_mut().unwrap().push("lights".into());
+        v["capabilities"].as_array_mut().unwrap().push("lights_test".into());
     }
     if app.player.tv_enabled() {
         v["capabilities"].as_array_mut().unwrap().push("tv".into());
@@ -1310,6 +1321,51 @@ async fn lights_identify(State(app): State<AppState>, b: Bytes) -> ApiResult {
     }
     lights(&app)?.lights.identify(r.lights);
     ok()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LightsTestReq {
+    /// sync, rate or stop.
+    kind: String,
+    #[serde(default)]
+    force: bool,
+}
+
+async fn lights_test(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: LightsTestReq = body_req(&b)?;
+    let kind = match r.kind.as_str() {
+        "sync" => Some(prmp_lights::TestKind::Sync),
+        "rate" => Some(prmp_lights::TestKind::Rate),
+        "stop" => None,
+        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "kind must be sync, rate or stop")),
+    };
+    let l = lights(&app)?.clone();
+    app.player.lights_test(kind, r.force).await?;
+    Ok(Json(l.diagnostics()))
+}
+
+async fn lights_diagnostics(State(app): State<AppState>) -> ApiResult {
+    Ok(Json(lights(&app)?.diagnostics()))
+}
+
+async fn lights_diagnostics_reset(State(app): State<AppState>) -> ApiResult {
+    let l = lights(&app)?;
+    l.reset_diagnostics();
+    Ok(Json(l.diagnostics()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DebugReq {
+    on: bool,
+}
+
+async fn lights_debug(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: DebugReq = body_req(&b)?;
+    let l = lights(&app)?;
+    l.set_debug(r.on);
+    Ok(Json(l.diagnostics()))
 }
 
 #[derive(Deserialize)]

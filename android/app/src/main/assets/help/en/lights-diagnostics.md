@@ -1,0 +1,19 @@
+# Lights: test and diagnostics
+
+Open it from [lights that follow the music](lights-music) → **Test and diagnostics**. The tests use the lights chosen for the music; playback pauses while they run.
+
+## Timing (sync test)
+For a minute, the speakers click once a second and the lights flash with each click. Move the **Send early** slider while it runs until flash and click come together: if the flash comes after the click, increase it; if before, decrease it. The new value applies from the next flash and is kept for the music.
+
+## Keeping up (rate test)
+Steps of 1, 2, 4 and 8 changes per second, each marked by a click. For every change the light must acknowledge receipt; after each step it is asked for its brightness, which must be the last one sent. If a light misses changes or stops acknowledging them at some rate, effects that change more often than that cannot work well on it. The test flickers quickly: don't run it if flashing light bothers anyone present.
+
+## Music analysis
+While music plays with the lights on, it shows what the **Beat** effect finds in the music: onsets (notes and drum hits), the tempo and how certain it is, and how many pulses resulted. Beats are predicted from the tempo only when it is at least 30 % certain; otherwise strong onsets pulse. Commands dropped as late or as too many point to a lead that is too large or to too many lights without a [group](lights-groups).
+
+## Zigbee
+With prmp's own Zigbee stick: how many frames were sent and acknowledged, how long acknowledgements took, failures by cause, each device's link quality, and the recent problems. **Report Zigbee problems** shows each problem as a message as it happens, for 30 minutes at most.
+
+Frequent "not acknowledged" or "no radio answer" failures mean the light is hard to reach: move the stick away from the player on a USB extension cable, or add a mains-powered Zigbee device in between. "Radio channel busy" means interference (Wi-Fi on the same frequencies).
+
+On the player, `prmpctl lights diag` and `prmpctl lights test sync|rate|stop` show the same.

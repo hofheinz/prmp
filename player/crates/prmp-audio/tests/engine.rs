@@ -177,6 +177,41 @@ fn speaker_test_bursts_one_channel_at_a_time() {
     assert_eq!(rms(per, per + burst, 3), 0.0);
 }
 
+#[test]
+fn generated_signal_on_the_front_pair_with_tap() {
+    let factory = MemoryFactory::default();
+    let data = factory.sink.data.clone();
+    let engine = Engine::new(Arc::new(factory), Arc::new(Queue(Mutex::new(Vec::new()))), Arc::new(|_| {}));
+    engine.set_layout(prmp_audio::Layout::Surround51);
+    let tapped = Arc::new(Mutex::new(0usize));
+    let t = tapped.clone();
+    let tap: prmp_audio::TapFn = Arc::new(move |buf, ch, _| *t.lock().unwrap() += buf.len() / ch);
+    // A ramp: frame i is i / total.
+    let total = 10_000u64;
+    engine.signal(
+        total,
+        Box::new(move |first, out| {
+            for (k, x) in out.iter_mut().enumerate() {
+                *x = (first + k as u64) as f32 / total as f32;
+            }
+        }),
+        Some(tap),
+    );
+    let t0 = std::time::Instant::now();
+    while engine.is_active() {
+        assert!(t0.elapsed() < Duration::from_secs(10), "signal did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let d = data.lock().unwrap();
+    assert_eq!(d.len(), total as usize * 6);
+    assert_eq!(*tapped.lock().unwrap(), total as usize);
+    for f in [0usize, 4095, 4096, 9999] {
+        let want = f as f32 / total as f32;
+        assert_eq!((d[f * 6], d[f * 6 + 1]), (want, want), "frame {f}");
+        assert_eq!(d[f * 6 + 2], 0.0, "only the front pair");
+    }
+}
+
 fn run_queue(specs: Vec<TrackSpec>) -> (Vec<f32>, Vec<Event>) {
     let first = specs[0].clone();
     let queue = Arc::new(Queue(Mutex::new(specs)));

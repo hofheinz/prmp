@@ -64,7 +64,7 @@ private fun effectText(e: String) = when (e) {
 /** Lights that follow the music: which lights, effect, intensity, timing. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MusicLightsScreen(onBack: () -> Unit) {
+fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit = {}) {
     val repo = LocalContext.current.app.repository
     var info by remember { mutableStateOf<LightsInfo?>(null) }
     val scope = rememberCoroutineScope()
@@ -196,6 +196,16 @@ fun MusicLightsScreen(onBack: () -> Unit) {
                         onValueChangeFinished = { save(i.enabled, s.copy(leadMs = v.roundToInt())) },
                     )
                     Text(stringResource(R.string.lights_lead_text), style = MaterialTheme.typography.bodySmall)
+                }
+                val caps = repo.status.value?.status?.server?.capabilities.orEmpty()
+                if ("lights_test" in caps) {
+                    item {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.lights_diag_title)) },
+                            supportingContent = { Text(stringResource(R.string.lights_diag_open_text)) },
+                            trailingContent = { OutlinedButton(onClick = onDiagnostics) { Text(stringResource(R.string.lights_diag_open)) } },
+                        )
+                    }
                 }
 
                 item { LightsHint(stringResource(R.string.lights_music_add_hint)) }

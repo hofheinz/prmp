@@ -13,12 +13,14 @@ pub mod effects;
 pub mod native;
 pub mod palette;
 pub mod setup;
+pub mod testrun;
 pub mod z2m;
 
 pub use analysis::{Analyzer, Frame, Grid};
 pub use effects::{Effect, Effects, Settings};
 pub use palette::Rgb;
 pub use setup::{Scene, Setup};
+pub use testrun::{Plan, TestKind};
 pub use z2m::{Device, Group, Kind, MqttConfig, RequestError, Z2m, ZEvent};
 
 use effects::Command;
@@ -38,11 +40,29 @@ const RATE: f64 = 12.0;
 const BURST: f64 = 6.0;
 
 enum Input {
-    Audio { samples: Vec<f32>, channels: usize, heard_at: Instant },
-    Track { palette: Vec<Rgb>, heard_at: Instant },
+    Audio {
+        samples: Vec<f32>,
+        channels: usize,
+        heard_at: Instant,
+    },
+    Track {
+        palette: Vec<Rgb>,
+        heard_at: Instant,
+    },
     Suspend(bool),
-    Settings { settings: Settings, enabled: bool },
+    Settings {
+        settings: Settings,
+        enabled: bool,
+    },
     Identify(Vec<String>),
+    Test(Arc<Plan>),
+    /// The test signal's frame `pos` is heard at `heard_at`.
+    TestSignal {
+        pos: u64,
+        heard_at: Instant,
+    },
+    TestStop,
+    ResetStats,
 }
 
 pub struct Lights {
@@ -86,6 +106,37 @@ impl Lights {
     /// Blink each light once, in order (to tell them apart).
     pub fn identify(&self, names: Vec<String>) {
         let _ = self.tx.send(Input::Identify(names));
+    }
+
+    /// Start a test of the lights: play `Plan::frames` of `Plan::render`
+    /// and report each block with [`Lights::test_signal`].
+    pub fn test(&self, kind: TestKind) -> Arc<Plan> {
+        self.test_plan(Plan::new(kind))
+    }
+
+    /// A test with a plan of one's own.
+    pub fn test_plan(&self, plan: Plan) -> Arc<Plan> {
+        let plan = Arc::new(plan);
+        // Seen as running at once (the runtime takes it over shortly).
+        self.status.lock().unwrap()["test"] = json!({
+            "kind": plan.kind, "state": "running", "done": 0, "changes": plan.changes.len(), "steps": [],
+        });
+        let _ = self.tx.send(Input::Test(plan.clone()));
+        plan
+    }
+
+    /// The test signal's frame `pos` is heard at `heard_at`.
+    pub fn test_signal(&self, pos: u64, heard_at: Instant) {
+        let _ = self.tx.send(Input::TestSignal { pos, heard_at });
+    }
+
+    pub fn stop_test(&self) {
+        let _ = self.tx.send(Input::TestStop);
+    }
+
+    /// Count the music statistics afresh.
+    pub fn reset_stats(&self) {
+        let _ = self.tx.send(Input::ResetStats);
     }
 
     pub fn z2m(&self) -> &Z2m {
@@ -159,6 +210,21 @@ struct Runtime {
     tokens: f64,
     refill: Instant,
     status: Arc<Mutex<Value>>,
+    test: Option<testrun::TestRun>,
+    stats: Stats,
+}
+
+/// What became of the music's light commands.
+#[derive(Default, serde::Serialize)]
+struct Stats {
+    #[serde(skip)]
+    since: Option<Instant>,
+    sent: u64,
+    /// Dropped: too late to be worth showing; over the message budget.
+    dropped_late: u64,
+    dropped_budget: u64,
+    /// Waited for the budget (not droppable).
+    deferred: u64,
 }
 
 impl Runtime {
@@ -166,14 +232,19 @@ impl Runtime {
         self.effects.settings.lights.clone()
     }
 
+    /// Remember how the lights are, to restore them later.
+    fn take_over(&mut self) {
+        let saved: HashMap<String, Value> =
+            self.targets().into_iter().filter_map(|n| self.z2m.state(&n).map(|s| (n, s))).collect();
+        self.saved = Some(saved);
+    }
+
     fn activate(&mut self, now: Instant) {
         if self.saved.is_some() || self.effects.settings.lights.is_empty() {
             return;
         }
-        let saved: HashMap<String, Value> =
-            self.targets().into_iter().filter_map(|n| self.z2m.state(&n).map(|s| (n, s))).collect();
         tracing::info!("lights: following the music on {} lights", self.effects.settings.lights.len());
-        self.saved = Some(saved);
+        self.take_over();
         self.analyzer.reset();
         self.effects.track(self.palette.clone(), now, now).into_iter().for_each(|c| self.queue.push(c));
     }
@@ -194,24 +265,79 @@ impl Runtime {
     fn send(&mut self, c: &Msg, now: Instant) -> bool {
         self.tokens = (self.tokens + (now - self.refill).as_secs_f64() * RATE).min(BURST);
         self.refill = now;
-        if c.droppable && (now > c.at + LATE || self.tokens < 1.0) {
+        if c.droppable && now > c.at + LATE {
+            self.stats.dropped_late += 1;
+            return true;
+        }
+        if c.droppable && self.tokens < 1.0 {
+            self.stats.dropped_budget += 1;
             return true;
         }
         if self.tokens < 1.0 {
+            self.stats.deferred += 1;
             return false;
         }
         self.tokens -= 1.0;
+        self.stats.sent += 1;
         self.z2m.set(&c.target, &c.payload);
         true
     }
 
-    fn update_status(&self) {
+    fn update_status(&mut self, now: Instant) {
         let grid = self.analyzer.grid();
+        let test = match &self.test {
+            Some(t) => t.json(now),
+            None => self.status.lock().unwrap()["test"].clone(),
+        };
+        let since = *self.stats.since.get_or_insert(now);
+        let mut music = serde_json::to_value(&self.stats).unwrap_or_default();
+        music["seconds"] = (now - since).as_secs().into();
+        music["effect"] = serde_json::to_value(&self.effects.stats).unwrap_or_default();
+        music["grid"] = json!(grid.map(|g| json!({
+            "bpm": (g.bpm() * 10.0).round() / 10.0,
+            "confidence": (g.confidence * 100.0).round() / 100.0,
+            "used": g.confidence >= effects::GRID_CONFIDENCE,
+        })));
         *self.status.lock().unwrap() = json!({
             "active": self.saved.is_some(),
             "suspended": self.suspended,
-            "bpm": grid.filter(|g| g.confidence >= 0.3).map(|g| (g.bpm() * 10.0).round() / 10.0),
+            "bpm": grid.filter(|g| g.confidence >= effects::GRID_CONFIDENCE).map(|g| (g.bpm() * 10.0).round() / 10.0),
+            "music": music,
+            "test": test,
         });
+    }
+
+    fn start_test(&mut self, plan: Arc<Plan>, now: Instant) {
+        self.end_test("stopped", now);
+        let targets = self.effects.all();
+        let lights = self.effects.settings.lights.clone();
+        tracing::info!("lights: {:?} test on {}", plan.kind, targets.join(", "));
+        if targets.is_empty() {
+            let mut t = testrun::TestRun::new(plan, targets, lights, now);
+            t.state = "no_lights";
+            self.test = Some(t);
+            self.end_test("no_lights", now);
+            return;
+        }
+        // The music's commands make way.
+        self.queue.clear();
+        if self.saved.is_none() {
+            self.take_over();
+        }
+        self.test = Some(testrun::TestRun::new(plan, targets, lights, now));
+        self.update_status(now);
+    }
+
+    /// End the test (if one runs) and give the lights back.
+    fn end_test(&mut self, state: &'static str, now: Instant) {
+        let Some(mut t) = self.test.take() else { return };
+        if t.running() {
+            t.state = state;
+        }
+        tracing::info!("lights: test {}", t.state);
+        self.status.lock().unwrap()["test"] = t.json(now);
+        self.deactivate();
+        self.update_status(now);
     }
 }
 
@@ -236,19 +362,24 @@ async fn run(
         tokens: BURST,
         refill: now,
         status,
+        test: None,
+        stats: Stats::default(),
     };
     rt.z2m.request_state(&rt.effects.settings.lights);
     let mut frames = Vec::new();
     let mut next_poll = Instant::now();
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     loop {
-        let wake = rt.queue.next_at().map(tokio::time::Instant::from_std);
+        let test_wake = rt.test.as_ref().and_then(|t| t.wake(rt.effects.settings.lead_ms));
+        let wake = [rt.queue.next_at(), test_wake].into_iter().flatten().min().map(tokio::time::Instant::from_std);
         tokio::select! {
             input = rx.recv() => {
                 let Some(input) = input else { break };
                 let now = Instant::now();
                 match input {
                     Input::Audio { samples, channels, heard_at } => {
+                        // Music again: the test is over.
+                        rt.end_test("interrupted", now);
                         if !rt.enabled || rt.suspended {
                             continue;
                         }
@@ -274,12 +405,21 @@ async fn run(
                     Input::Suspend(on) => {
                         rt.suspended = on;
                         if on {
+                            rt.end_test("interrupted", now);
                             rt.deactivate();
                         }
                     }
                     Input::Settings { settings, enabled } => {
                         let changed_lights = settings.lights != rt.effects.settings.lights || settings.group != rt.effects.settings.group;
                         rt.enabled = enabled;
+                        if rt.test.is_some() {
+                            // A new lead applies to the test's next changes.
+                            if changed_lights {
+                                rt.end_test("interrupted", now);
+                            }
+                            rt.effects.settings = settings;
+                            continue;
+                        }
                         if !enabled || changed_lights {
                             rt.deactivate();
                         }
@@ -307,12 +447,23 @@ async fn run(
                             }
                         }
                     }
+                    Input::Test(plan) => rt.start_test(plan, now),
+                    Input::TestSignal { pos, heard_at } => {
+                        if let Some(t) = rt.test.as_mut() {
+                            t.heard(pos, heard_at);
+                        }
+                    }
+                    Input::TestStop => rt.end_test("stopped", now),
+                    Input::ResetStats => {
+                        rt.stats = Stats::default();
+                        rt.effects.stats = Default::default();
+                    }
                 }
             }
             _ = async { tokio::time::sleep_until(wake.unwrap()).await }, if wake.is_some() => {}
             _ = tick.tick() => {
                 let now = Instant::now();
-                if rt.saved.is_some() && rt.last_audio.is_none_or(|t| now - t > IDLE) {
+                if rt.test.is_none() && rt.saved.is_some() && rt.last_audio.is_none_or(|t| now - t > IDLE) {
                     rt.deactivate();
                 }
                 // Know how the lights are before taking them over.
@@ -321,10 +472,17 @@ async fn run(
                     rt.z2m.request_state(&missing);
                     next_poll = now + Duration::from_secs(10);
                 }
-                rt.update_status();
+                rt.update_status(now);
             }
         }
         let now = Instant::now();
+        let lead = rt.effects.settings.lead_ms;
+        if let Some(t) = rt.test.as_mut() {
+            if t.poll(now, lead, &rt.z2m) {
+                let state = t.state;
+                rt.end_test(state, now);
+            }
+        }
         while let Some(c) = rt.queue.pop_due(now) {
             if !rt.send(&c, now) {
                 // Out of budget: try again shortly.

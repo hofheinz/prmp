@@ -7,6 +7,7 @@
 //! Layers: [`proto`] (the stick's serial protocol), [`zcl`] (Zigbee
 //! messages), [`link`] (talking to the stick), [`net`] (the network).
 
+pub mod diag;
 pub mod link;
 pub mod net;
 pub mod proto;
