@@ -12,7 +12,11 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// How long the stick has to answer a command.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
+/// The stick answers a command within milliseconds; one that got lost
+/// should not hold up the commands behind it for long.
+const COMMAND_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Tries when the stick has no free slot for a frame (50 ms apart).
+pub const BUSY_TRIES: u32 = 40;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {
@@ -184,21 +188,36 @@ impl Link {
                         r = st.changed() => if r.is_err() { break },
                         _ = closed.changed() => break,
                     }
-                    l.drain(indications.clone()).await;
+                    // Until the flags are clear: a read that failed is
+                    // tried again soon, not at the next state change.
+                    for _ in 0..20 {
+                        l.drain(indications.clone()).await;
+                        if l.is_closed() || l.state() & (state::APS_INDICATION | state::APS_CONFIRM) == 0 {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        let _ = l.device_state().await;
+                    }
                 }
             });
         }
-        // Ask for the state now and then, in case a change was missed.
+        // Ask for the state now and then, in case a change was missed:
+        // every second while confirms are awaited, else every 5 seconds.
         {
             let l = Arc::downgrade(&link);
             tokio::spawn(async move {
+                let mut quiet = 0;
                 loop {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
                     let Some(l) = l.upgrade() else { break };
                     if l.is_closed() {
                         break;
                     }
-                    let _ = l.device_state().await;
+                    quiet += 1;
+                    if quiet >= 5 || !l.confirms.lock().unwrap().is_empty() {
+                        quiet = 0;
+                        let _ = l.device_state().await;
+                    }
                 }
             });
         }
@@ -255,7 +274,6 @@ impl Link {
                     },
                     Err(e) => {
                         tracing::debug!("zigbee: reading an indication: {e}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
                         return;
                     }
                 }
@@ -270,7 +288,6 @@ impl Link {
                     }
                     Err(e) => {
                         tracing::debug!("zigbee: reading a confirm: {e}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
                         return;
                     }
                 }
@@ -335,7 +352,13 @@ impl Link {
 
     /// Send a Zigbee frame; waits for the stick's confirm (delivery to the
     /// device with an APS acknowledgement, or just sent) up to `wait`.
-    pub async fn send(&self, mut req: ApsRequest, wait: Duration) -> Result<(), LinkError> {
+    pub async fn send(&self, req: ApsRequest, wait: Duration) -> Result<(), LinkError> {
+        self.send_with(req, wait, BUSY_TRIES).await
+    }
+
+    /// As [`Link::send`]; while the stick has no free slot, try `busy_tries`
+    /// times, 50 ms apart.
+    pub async fn send_with(&self, mut req: ApsRequest, wait: Duration, busy_tries: u32) -> Result<(), LinkError> {
         let id = loop {
             let id = self.request_id.fetch_add(1, Ordering::Relaxed);
             if !self.confirms.lock().unwrap().contains_key(&id) {
@@ -350,7 +373,7 @@ impl Link {
         let mut tries = 0;
         let sent = loop {
             match self.cmd(cmd::APS_DATA_REQUEST, &req.payload()).await {
-                Err(LinkError::Status(2)) if tries < 40 => {
+                Err(LinkError::Status(2)) if tries < busy_tries => {
                     tries += 1;
                     self.slot_waits.fetch_add(1, Ordering::Relaxed);
                     tokio::time::sleep(Duration::from_millis(50)).await;

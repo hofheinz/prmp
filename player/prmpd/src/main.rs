@@ -51,6 +51,10 @@ struct Args {
     /// one is kept next to it) and exit.
     #[arg(long)]
     migrate_config: bool,
+    /// Print the titles prmpd reads from a disc image (Blu-ray playlists or
+    /// DVD titles) and exit.
+    #[arg(long, value_name = "IMAGE")]
+    disc_titles: Option<PathBuf>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -61,6 +65,10 @@ fn main() -> anyhow::Result<()> {
     // SAFETY: umask has no memory-safety implications.
     unsafe { libc::umask(0o077) };
     let args = Args::parse();
+    if let Some(image) = &args.disc_titles {
+        print!("{}", video::describe_disc(image));
+        return Ok(());
+    }
     let (config_path, user) = places::config(args.config.clone());
     if args.migrate_config {
         match config::Config::migrate_file(&config_path)? {

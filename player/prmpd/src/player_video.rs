@@ -113,6 +113,12 @@ impl Player {
                 return Err(PlayerError::Video(format!("{}: {e}", video.title)));
             }
         };
+        let playlists = match &titles {
+            Some(t) if t.playlists => {
+                t.titles.iter().map(|x| crate::video::mpv::DiscTitle { id: x.id, length_ms: x.length_ms }).collect()
+            }
+            _ => Vec::new(),
+        };
         let episodes =
             titles.map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?))).collect()).unwrap_or_default();
         let active = Active {
@@ -124,6 +130,7 @@ impl Player {
             stopping: Arc::default(),
             channel: None,
             recording: None,
+            playlists: Arc::new(playlists),
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
@@ -231,7 +238,7 @@ impl Player {
         let lib = &videos.lib;
         let v = &a.video;
         if v.kind == crate::video::Kind::Bluray && !fin.disc_titles.is_empty() {
-            lib.store_titles(v, &crate::video::to_titles(&fin.disc_titles));
+            lib.store_seen_titles(v, &crate::video::to_titles(&fin.disc_titles));
         }
         if !fin.started {
             return;
@@ -240,7 +247,7 @@ impl Player {
         let watched = fin.end.as_deref() == Some("eof")
             || fin.duration_ms.is_some_and(|d| d > 0 && pos as f64 >= d as f64 * WATCHED_FRACTION);
         // mpv does not always report the title of a DVD; we chose it.
-        let title = a.target.title().or(fin.disc_title).filter(|_| v.kind != crate::video::Kind::File);
+        let title = a.playing_title(fin).filter(|_| v.kind != crate::video::Kind::File);
         let r = (|| -> anyhow::Result<()> {
             if let Some(t) = title {
                 if watched {
@@ -420,7 +427,7 @@ impl Player {
     /// Choose audio and subtitle tracks (`"no"` turns subtitles off, `"auto"`
     /// restores mpv's choice), a chapter, or a disc title.
     pub async fn video_select(
-        &self,
+        self: &Arc<Self>,
         audio: Option<Value>,
         sub: Option<Value>,
         chapter: Option<i64>,
@@ -453,6 +460,10 @@ impl Player {
             }
         }
         if let Some(t) = title {
+            if !a.playlists.is_empty() {
+                // A Blu-ray playlist: mpv opens the disc again with it.
+                return self.video_play(a.video.id, true, Some(t), false).await;
+            }
             a.mpv.set("disc-title", json!(t.to_string())).await.map_err(err)?;
         }
         if audio.is_some() || chapter.is_some() || title.is_some() {
@@ -471,8 +482,8 @@ impl Player {
             "title": v.title,
             "season": v.season,
             "disc": v.disc,
-            "playing_title": a.target.title().or(st.disc_title),
-            "episode": a.target.title().or(st.disc_title).and_then(|t| a.episodes.iter().find(|e| e.0 == t).map(|e| e.1)),
+            "playing_title": a.playing_title(&st),
+            "episode": a.playing_title(&st).and_then(|t| a.episodes.iter().find(|e| e.0 == t).map(|e| e.1)),
             "episodes_left": a.next.len(),
             "year": v.year,
             "kind": v.kind,
@@ -483,8 +494,9 @@ impl Player {
             "tracks": st.tracks,
             "chapters": st.chapters,
             "chapter": st.chapter,
-            "disc_title": st.disc_title,
-            "disc_titles": st.disc_titles,
+            "disc_title": if a.playlists.is_empty() { st.disc_title } else { a.playing_title(&st) },
+            "disc_titles": if a.playlists.is_empty() { &st.disc_titles } else { a.playlists.as_ref() },
+            "playlists": !a.playlists.is_empty(),
             "channel": a.channel,
         }))
     }
@@ -591,6 +603,8 @@ mod tests {
             main_title: None,
             main_title_set: false,
             main_ambiguous: false,
+            playlists: false,
+            episodes_set: false,
         }
     }
 

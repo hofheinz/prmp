@@ -225,13 +225,17 @@ fun EpisodeList(
     onFirstEpisode: (Int?) -> Unit,
     numbering: Boolean,
     onNumbering: (Boolean) -> Unit,
+    onTitleEpisode: (title: Long, episode: Int?) -> Unit = { _, _ -> },
+    /** The player keeps episode numbers per title. */
+    perTitle: Boolean = false,
 ) {
     var others by rememberSaveable { mutableStateOf(false) }
+    // The title whose episode number is being set.
+    var numberTitle by rememberSaveable { mutableStateOf<Long?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.video_episodes), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        if (t != null && t.firstEpisodeFrom == "guessed") {
+        if (t != null && t.firstEpisodeFrom == "guessed" && !t.episodesSet) {
             TextButton(onClick = { onNumbering(true) }) { Text(stringResource(R.string.video_set_first_episode)) }
-
         }
     }
     when {
@@ -242,7 +246,7 @@ fun EpisodeList(
         }
         t == null || !t.known -> Text(stringResource(R.string.video_titles_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
-            if (t.firstEpisodeFrom == "guessed") {
+            if (t.firstEpisodeFrom == "guessed" && !t.episodesSet) {
                 Text(
                     stringResource(R.string.video_numbering_guessed),
                     style = MaterialTheme.typography.bodySmall,
@@ -251,7 +255,7 @@ fun EpisodeList(
                 )
             }
             for (e in t.episodes) {
-                EpisodeRow(v, e, details, onPlayTitle, onReset)
+                EpisodeRow(v, e, details, onPlayTitle, onReset, onNumber = if (perTitle) ({ numberTitle = e.id }) else null)
             }
             if (t.others.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().clickable { others = !others }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -261,11 +265,20 @@ fun EpisodeList(
                 if (others) for (o in t.others) {
                     ListItem(
                         headlineContent = {
-                            Text(if (o.role == "play_all") stringResource(R.string.video_play_all) else stringResource(R.string.video_title_n, o.id + 1))
+                            Text(if (o.role == "play_all") stringResource(R.string.video_play_all) else titleLabel(t, o.id))
                         },
                         supportingContent = {
-                            Text(listOfNotNull(o.lengthMs?.let(::formatDuration), if (o.role == "extra") stringResource(R.string.video_extra) else null).joinToString(" · "))
+                            Text(
+                                listOfNotNull(
+                                    if (o.role == "play_all") titleLabel(t, o.id) else null,
+                                    o.lengthMs?.let(::formatDuration),
+                                    if (o.role == "extra") stringResource(R.string.video_extra) else null,
+                                ).joinToString(" · "),
+                            )
                         },
+                        trailingContent = if (perTitle) {
+                            { TextButton(onClick = { numberTitle = o.id }) { Text(stringResource(R.string.video_make_episode)) } }
+                        } else null,
                         modifier = Modifier.clickable { onPlayTitle(o.id, true) },
                     )
                 }
@@ -274,6 +287,19 @@ fun EpisodeList(
                 Text(stringResource(R.string.video_episodes_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+    val numbered = numberTitle?.let { id -> t?.titles?.firstOrNull { it.id == id } }
+    if (numbered != null && t != null) {
+        TitleEpisodeDialog(
+            label = titleLabel(t, numbered.id),
+            current = numbered.episode,
+            isEpisode = numbered.role == "episode",
+            onDismiss = { numberTitle = null },
+            onSet = {
+                numberTitle = null
+                onTitleEpisode(numbered.id, it)
+            },
+        )
     }
     if (numbering && t != null) {
         FirstEpisodeDialog(v.season ?: 1, t.firstEpisode ?: 1, onDismiss = { onNumbering(false) }, onSet = {
@@ -290,6 +316,7 @@ private fun EpisodeRow(
     details: VideoDetails?,
     onPlayTitle: (title: Long, resume: Boolean) -> Unit,
     onReset: (title: Long) -> Unit,
+    onNumber: (() -> Unit)?,
 ) {
     val info = details?.episode(v.season, e.episode)
     var expanded by rememberSaveable(e.id) { mutableStateOf(false) }
@@ -316,6 +343,9 @@ private fun EpisodeRow(
                     if (e.watched || e.resumeMs != null) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_reset)) }, onClick = { menu = false; onReset(e.id) })
                     }
+                    if (onNumber != null) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_number)) }, onClick = { menu = false; onNumber() })
+                    }
                 }
             }
         }
@@ -334,6 +364,43 @@ private fun EpisodeRow(
         }
     }
     HorizontalDivider()
+}
+
+/** How a title is named: Blu-ray playlists by number, other titles counted from 1. */
+@Composable
+fun titleLabel(playlists: Boolean, id: Long): String =
+    if (playlists) stringResource(R.string.video_playlist_n, id) else stringResource(R.string.video_title_n, id + 1)
+
+@Composable
+fun titleLabel(t: DiscTitles, id: Long): String = titleLabel(t.playlists, id)
+
+/** Set the episode number of one title: a number, no episode (0), or counted (null). */
+@Composable
+private fun TitleEpisodeDialog(label: String, current: Int?, isEpisode: Boolean, onDismiss: () -> Unit, onSet: (Int?) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current?.toString().orEmpty()) }
+    val n = text.trim().toIntOrNull()?.takeIf { it in 1..9999 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.video_episode_number_title, label)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.video_episode_number_text))
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter(Char::isDigit).take(4) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Row {
+                    if (isEpisode) TextButton(onClick = { onSet(0) }) { Text(stringResource(R.string.video_no_episode)) }
+                    TextButton(onClick = { onSet(null) }) { Text(stringResource(R.string.video_count_again)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSet(n) }, enabled = n != null) { Text(stringResource(R.string.action_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable

@@ -279,7 +279,11 @@ impl Runtime {
         }
         self.tokens -= 1.0;
         self.stats.sent += 1;
-        self.z2m.set(&c.target, &c.payload);
+        if c.droppable {
+            self.z2m.set_music(&c.target, &c.payload);
+        } else {
+            self.z2m.set(&c.target, &c.payload);
+        }
         true
     }
 

@@ -313,6 +313,58 @@ pub struct Network {
     coordinator: Mutex<u64>,
     interviewing: Mutex<HashSet<u64>>,
     diag: Arc<Diag>,
+    /// Per light or group: changes waiting for the one being sent.
+    lanes: Lanes,
+}
+
+/// How a change is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// The device acknowledges each frame (APS); the stick repeats it if
+    /// need be, which can take a second or more. For changes that must
+    /// arrive.
+    Acknowledged,
+    /// Sent once with the radio's own acknowledgement and repeats (MAC),
+    /// confirmed within milliseconds; a frame that does not arrive is not
+    /// sent again later. For music, where a late change is worse than a
+    /// missed one.
+    Prompt,
+}
+
+type Lanes = Arc<Mutex<HashMap<String, Lane>>>;
+
+#[derive(Default)]
+struct Lane {
+    /// Changes still to send after the current one: the payload (merged
+    /// with later changes while waiting), how, and its frames.
+    queue: std::collections::VecDeque<(Value, Delivery, SetJob)>,
+}
+
+/// A change merged into one still waiting: later values win; brightness
+/// or colour after "off" switch on again.
+fn merge_set(old: &Value, new: &Value) -> Option<Value> {
+    let (Some(o), Some(n)) = (old.as_object(), new.as_object()) else { return None };
+    let toggles = |m: &serde_json::Map<String, Value>| m.get("state").and_then(Value::as_str) == Some("TOGGLE");
+    if toggles(o) || toggles(n) {
+        return None;
+    }
+    let mut m = o.clone();
+    let lights = ["brightness", "color", "color_temp"].iter().any(|k| n.contains_key(*k));
+    if lights && !n.contains_key("state") && m.get("state").and_then(Value::as_str) == Some("OFF") {
+        m.remove("state");
+    }
+    if n.get("state").and_then(Value::as_str) == Some("OFF") {
+        m.clear();
+    }
+    if n.contains_key("color") {
+        m.remove("color_temp");
+    } else if n.contains_key("color_temp") {
+        m.remove("color");
+    }
+    for (k, v) in n {
+        m.insert(k.clone(), v.clone());
+    }
+    Some(Value::Object(m))
 }
 
 impl Network {
@@ -364,6 +416,7 @@ impl Network {
             coordinator: Mutex::new(0),
             interviewing: Mutex::default(),
             diag: Arc::default(),
+            lanes: Arc::default(),
         })
     }
 
@@ -990,22 +1043,65 @@ impl Network {
     /// Switch, dim or colour a light or a group by name, with a Zigbee2MQTT
     /// `set` payload. Sent in the background; false if it cannot be sent.
     pub fn set(&self, target: &str, p: &Value) -> bool {
-        let Some(job) = self.set_job(target, p) else { return false };
-        tokio::spawn(job.run());
+        self.set_with(target, p, Delivery::Acknowledged)
+    }
+
+    /// As [`Network::set`], sent as `how` says. The changes for one light
+    /// or group go out in order, one after the other; changes that come
+    /// while one is being sent wait, merged into one.
+    pub fn set_with(&self, target: &str, p: &Value, how: Delivery) -> bool {
+        let mut lanes = self.lanes.lock().unwrap();
+        if let Some(lane) = lanes.get_mut(target) {
+            if let Some((old, old_how, _)) = lane.queue.back() {
+                if let Some(m) = merge_set(old, p) {
+                    let how = if *old_how == Delivery::Prompt { how } else { Delivery::Acknowledged };
+                    let Some(job) = self.set_job(target, &m, how) else { return false };
+                    self.diag.merged();
+                    *lane.queue.back_mut().unwrap() = (m, how, job);
+                    return true;
+                }
+            }
+            let Some(job) = self.set_job(target, p, how) else { return false };
+            lane.queue.push_back((p.clone(), how, job));
+            return true;
+        }
+        let Some(job) = self.set_job(target, p, how) else { return false };
+        lanes.insert(target.to_string(), Lane::default());
+        let (lanes, target) = (self.lanes.clone(), target.to_string());
+        tokio::spawn(async move {
+            let mut job = job;
+            loop {
+                let _ = job.run().await;
+                let mut l = lanes.lock().unwrap();
+                match l.get_mut(&target).and_then(|lane| lane.queue.pop_front()) {
+                    Some((_, _, next)) => job = next,
+                    None => {
+                        l.remove(&target);
+                        return;
+                    }
+                }
+            }
+        });
         true
     }
 
+    /// Changes for `target` are being sent.
+    pub fn busy(&self, target: &str) -> bool {
+        self.lanes.lock().unwrap().contains_key(target)
+    }
+
     /// Like [`Network::set`], but waits until the stick confirmed every
-    /// frame (for unicasts: the device acknowledged it); how long it took.
-    pub async fn set_checked(&self, target: &str, p: &Value) -> Result<Duration, NetError> {
+    /// frame (for unicasts sent [`Delivery::Acknowledged`]: the device
+    /// acknowledged it); how long it took.
+    pub async fn set_checked(&self, target: &str, p: &Value, how: Delivery) -> Result<Duration, NetError> {
         self.link()?;
-        let job = self.set_job(target, p).ok_or(NetError::NotFound("light or group"))?;
+        let job = self.set_job(target, p, how).ok_or(NetError::NotFound("light or group"))?;
         let t0 = Instant::now();
         job.run().await?;
         Ok(t0.elapsed())
     }
 
-    fn set_job(&self, target: &str, p: &Value) -> Option<SetJob> {
+    fn set_job(&self, target: &str, p: &Value, how: Delivery) -> Option<SetJob> {
         let link = self.link().ok()?;
         let (dst, ep, group, members, ieee) = if let Some(n) = self.node_by_name(target) {
             let ep = n.light_ep()?;
@@ -1028,12 +1124,13 @@ impl Network {
                 cluster: cl,
                 src_ep: OUR_EP,
                 asdu: zcl::command(self.next_tsn(), c, &payload, group),
-                tx_options: if group { 0 } else { proto::tx::APS_ACK },
+                tx_options: if group || how == Delivery::Prompt { 0 } else { proto::tx::APS_ACK },
                 radius: 0,
             })
             .collect();
         Some(SetJob {
             link,
+            how,
             frames,
             target: target.to_string(),
             ieee,
@@ -1375,6 +1472,7 @@ fn xy_of(c: &Value) -> Option<(f64, f64)> {
 /// The frames of one `set`, sent in order.
 struct SetJob {
     link: Arc<Link>,
+    how: Delivery,
     frames: Vec<ApsRequest>,
     target: String,
     ieee: Option<u64>,
@@ -1387,7 +1485,12 @@ impl SetJob {
         let mut result = Ok(());
         for f in self.frames {
             let t0 = Instant::now();
-            let r = self.link.send(f, Duration::from_secs(5)).await;
+            // A prompt frame that cannot go out within a fraction of a
+            // second is stale: the next change will do.
+            let r = match self.how {
+                Delivery::Acknowledged => self.link.send(f, Duration::from_secs(5)).await,
+                Delivery::Prompt => self.link.send_with(f, Duration::from_secs(1), 4).await,
+            };
             if let Some(p) = self.diag.record(self.ieee, &self.target, &r, t0.elapsed()) {
                 tracing::debug!("zigbee: {}: {}", p.target, p.what);
                 let _ = self.events.send(Event::Problem { target: p.target, what: p.what });

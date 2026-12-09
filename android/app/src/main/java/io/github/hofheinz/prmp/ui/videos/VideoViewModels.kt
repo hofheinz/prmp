@@ -172,7 +172,6 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
         viewModelScope.launch { if (repo.exec { resetVideo(id, title) }) load() }
     }
 
-    /** Number the episodes from [first]; null counts them again. */
     /** A film disc's titles, on demand (a Blu-ray is opened to read them). */
     fun showTitles() {
         if (_state.value.titlesLoading) return
@@ -193,6 +192,24 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
         }
     }
 
+    /** The player keeps episode numbers per title (0.6.9 on). */
+    val titleEpisodes: Boolean get() = "title_episodes" in repo.status.value?.status?.server?.capabilities.orEmpty()
+
+    /** Set the episode number of [title] (0: not an episode; null: counted). */
+    fun setTitleEpisode(title: Long, episode: Int?) {
+        viewModelScope.launch {
+            try {
+                val t = repo.api!!.setTitleEpisode(id, title, episode)
+                _state.update { it.copy(titles = t) }
+            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
+                repo.report(e)
+            } catch (e: java.io.IOException) {
+                repo.report(e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** Number the episodes from [first]; null counts them again. */
     fun setFirstEpisode(first: Int?) {
         viewModelScope.launch {
             try {

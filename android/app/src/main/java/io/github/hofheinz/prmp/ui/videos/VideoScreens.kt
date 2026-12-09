@@ -280,6 +280,8 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                                 },
                                 onReset = vm::resetTitle,
                                 onFirstEpisode = vm::setFirstEpisode,
+                                onTitleEpisode = vm::setTitleEpisode,
+                                perTitle = vm.titleEpisodes,
                                 numbering = numbering,
                                 onNumbering = { numbering = it },
                             )
@@ -479,7 +481,7 @@ private fun FilmTitles(
                     headlineContent = {
                         Text(
                             listOfNotNull(
-                                stringResource(R.string.video_title_n, t.id),
+                                titleLabel(titles, t.id),
                                 t.lengthMs?.let(::formatDuration),
                                 if (main) stringResource(R.string.video_main_title) else null,
                             ).joinToString(" · "),

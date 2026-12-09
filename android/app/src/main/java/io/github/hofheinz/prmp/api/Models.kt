@@ -408,8 +408,13 @@ data class DiscTitles(
     @SerialName("main_title_set") val mainTitleSet: Boolean = false,
     /** Several titles are about as long as the guessed main title. */
     @SerialName("main_ambiguous") val mainAmbiguous: Boolean = false,
+    /** The ids are Blu-ray playlist numbers (else titles count from 0). */
+    val playlists: Boolean = false,
+    /** Episode numbers were set for single titles. */
+    @SerialName("episodes_set") val episodesSet: Boolean = false,
 ) {
-    val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }
+    /** Episodes by number (else in the order on the disc). */
+    val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }.sortedBy { it.episode ?: Int.MAX_VALUE }
     val others: List<TitleInfo> get() = titles.filter { it.role != "episode" && it.role != "main" }
 }
 
@@ -461,6 +466,8 @@ data class VideoNow(
     val chapter: Int? = null,
     @SerialName("disc_title") val discTitle: Long? = null,
     @SerialName("disc_titles") val discTitles: List<DiscTitle> = emptyList(),
+    /** The titles are Blu-ray playlists, by number (else they count from 0). */
+    val playlists: Boolean = false,
     val season: Int? = null,
     val disc: Int? = null,
     /** The disc title being played. */
@@ -710,6 +717,8 @@ data class ZigbeeDiag(
     val failed: Map<String, Long> = emptyMap(),
     val latency: Latency = Latency(),
     @SerialName("slot_waits") val slotWaits: Long = 0,
+    /** Changes merged into one still waiting to be sent (0.6.9 on). */
+    val merged: Long = 0,
     val disconnects: Int = 0,
     val devices: List<ZigbeeDeviceDiag> = emptyList(),
     val problems: List<ZigbeeProblem> = emptyList(),

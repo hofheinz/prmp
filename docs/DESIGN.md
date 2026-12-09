@@ -905,9 +905,9 @@ program, so prmp's licence is unaffected).
     gives each title's title set (whose IFO starts at a sector counted
     from `VIDEO_TS.IFO`) and the set's PTT and PGC tables give the
     length. That takes a few sectors and is cached per image. Blu-ray
-    titles come from mpv (`disc-title-list`), opened once without
-    picture or sound when the app first asks, or seen while playing;
-    this path is untested for lack of a Blu-ray image.
+    titles are its playlists (0.6.9, see below); only if they cannot be
+    read do they come from mpv (`disc-title-list`), opened once without
+    picture or sound when the app first asks, or seen while playing.
   - *Episodes*: titles that a run of consecutive other titles adds up to,
     and that are clearly longer than each, are "play all"; the rest
     around the typical length of the long titles (0.5–2.2 × the median,
@@ -934,6 +934,50 @@ program, so prmp's licence is unaffected).
 
 **Order.** Formats and outputs (M9) and video (M10) are done; lighting
 (M11) is next.
+
+**Blu-ray playlists (0.6.9).** On some series discs libbluray (and so
+mpv's `disc-title-list`) lists no titles, so only `bd://` played: mpv's
+choice, one episode. prmpd now reads the titles itself
+(`video/bluray.rs`): a minimal UDF reader (anchor at sector 256, the
+partition and logical volume descriptors, type 1 partition maps, the
+metadata partition of UDF 2.50 with its mirror, sparable maps taken as
+physical; file entries and extended file entries with short, long or
+embedded allocation descriptors and their continuations; file
+identifiers in 8- or 16-bit OSTA Unicode) finds `BDMV/PLAYLIST`, and each
+`.mpls` gives its play items (clip, in and out time at 45 kHz) and entry
+marks (chapters). Titles are the playlists of at least 20 s that play no
+clip more than twice (loops, decoys), each sequence of clips once (the
+lowest number); a title's id is the playlist number, played as
+`bd://mpls/<n>` (`Target::BlurayPlaylist`). Since playlists are told
+apart by their clips, two episodes of exactly equal length are both
+episodes here (on DVDs the second counts as a duplicate). Switching
+titles while playing restarts mpv with the other playlist; when mpv
+chose the title (`bd://` on a film disc) the playing playlist is the one
+as long as mpv's title. `prmpd --disc-titles IMAGE` prints what is read.
+The reader was checked against libudfread (it reads the test images the
+same) and images written by genisoimage and mkudffs (1.02, 2.01); real
+Blu-ray images are still to be tried.
+
+The title cache (`disc_titles`) has a format 2, `{v, source:
+ifo|playlists|mpv, reader, titles}`; format 1 was the bare list. A
+Blu-ray whose titles came from mpv (format 1, or format 2 from an older
+reader) is read again; its per-title state (resume, watched, the main
+title, the disc's resume title) moves to the playlist of the same length
+(±0.5 s, only where that is unambiguous on both sides); state that
+cannot be placed is dropped rather than left on a playlist number that
+means another title.
+
+Episode numbers can be set per title (`PUT
+/videos/{id}/titles/{title}/episode {episode}`, capability
+`title_episodes`; table `title_episode`): a number makes the title an
+episode with that number; the episodes after it count on from it, those
+before it up to it (the first title with a number gives the disc's
+first episode);
+0 makes an episode an extra; null removes the setting. Setting the
+first episode of the disc replaces the numbers (not the zeros).
+`Titles` reports `playlists` and `episodes_set`; episodes are ordered by
+number. TVmaze (keyless, by IMDb ID) already supplies names and summaries
+per season and number; TheTVDB and TMDB would need API keys.
 
 ### 8.4 Lighting from the music (M11, experimental)
 
@@ -1046,7 +1090,8 @@ only now and then. Three tools find out why, and set the lead:
   user moves the lead until flash and click coincide.
 - *Rate test*: steps of 1, 2, 4 and 8 changes per second (8 each,
   brightness 220/40, a 1.2 kHz or 800 Hz click with each). Every change
-  is sent with an APS acknowledgement and timed
+  is sent as music is (0.6.9: without APS acknowledgement, see below;
+  before, with one) and timed
   (`Network::set_checked`); 0.8 s after each step the lights are asked
   for their level (`read_level`), which must be the last one sent.
   Results per step: due, sent, acknowledged, failed by cause, late,
@@ -1071,6 +1116,36 @@ adaptive threshold), and an onset is only known when analysed, often
 later than `heard − lead`, so its pulse was dropped as late. Onset pulses
 now need strength 0.35 and, when analysed too late for the full lead, go
 out at once (counted as "behind the lead") rather than being dropped.
+
+**Prompt delivery (0.6.9).** The diagnostics on a real ConBee III with
+an IKEA bulb next to it showed lost frames, changes not confirmed, the
+bulb taking no changes for seconds, and single changes late. In the
+driver: each change was its own task, all sent with an APS
+acknowledgement; a frame held its slot in the stick until the bulb's
+acknowledgement (or the stick's repeats) came, later frames found no
+free slot and waited up to 2 s, and a repeated frame arrived late. A
+confirm that could not be read was only tried again at the next state
+change or the 5 s poll, and a lost answer held up every command for 3 s.
+Now:
+- Music changes (`Delivery::Prompt`, `Z2m::set_music`) go without APS
+  acknowledgement: the radio's MAC acknowledgement and repeats only,
+  confirmed within milliseconds (no MAC ack: 0xE9). They wait at most
+  4 × 50 ms for a free slot and 1 s for the confirm. Changes from the
+  app and restoring the lights stay acknowledged.
+- Each light or group has a lane: its changes go out in order, one at a
+  time; changes that arrive meanwhile are merged into the last waiting
+  one (later values win, colour replaces colour temperature, brightness
+  or colour after "off" switch on, toggles are not merged). Counted as
+  `merged`.
+- The command timeout is 1.5 s; after a failed read of an indication or
+  confirm the flags are read again after 50 ms (up to 20 times), and
+  the state is polled every second while confirms are awaited.
+Bulbs themselves remain the limit (Trådfri bulbs take a few changes a
+second); more mains-powered bulbs strengthen the mesh but do not speed
+up one bulb, and an IKEA gateway would add its own latency (CoAP over
+DTLS) on the same radio. Tested against the simulator, which now answers
+an unreachable device with 0xE9 when no APS acknowledgement was asked
+for.
 
 API: `POST /lights/test {kind: sync|rate|stop, force}`, `GET
 /lights/diagnostics` (settings, status, music statistics, the running or

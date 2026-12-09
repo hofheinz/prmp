@@ -335,7 +335,7 @@ fn send_change(z2m: Arc<Z2m>, target: String, payload: Value, step: usize, resul
     };
     results.lock().unwrap()[step].sent += 1;
     tokio::spawn(async move {
-        let res = net.set_checked(&target, &payload).await;
+        let res = net.set_checked(&target, &payload, prmp_zigbee::Delivery::Prompt).await;
         let mut r = results.lock().unwrap();
         let s = &mut r[step];
         match res {

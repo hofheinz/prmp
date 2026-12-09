@@ -214,6 +214,7 @@ pub fn router(app: AppState) -> Router {
         .route("/videos/{id}/titles", get(video_titles))
         .route("/videos/{id}/main_title", put(video_main_title))
         .route("/videos/{id}/episodes", put(video_episodes))
+        .route("/videos/{id}/titles/{title}/episode", put(video_title_episode))
         .route("/videos/{id}/details", put(video_details_put).delete(video_details_delete))
         .route(
             "/videos/{id}/poster",
@@ -365,6 +366,7 @@ fn server_info(app: &AppState) -> Value {
                             "playlists", "favorites", "software_volume", "formats"]});
     if app.player.videos().is_some_and(|v| v.has_library) {
         v["capabilities"].as_array_mut().unwrap().push("video".into());
+        v["capabilities"].as_array_mut().unwrap().push("title_episodes".into());
     }
     if app.player.lights.is_some() {
         v["capabilities"].as_array_mut().unwrap().push("lights".into());
@@ -964,6 +966,33 @@ async fn video_episodes(State(app): State<AppState>, Path(id): Path<i64>, b: Byt
                 return Err(ApiError::bad("not a disc of a series"));
             }
             v.lib.set_first_episode(&video, r.first).map_err(|e| ApiError::bad(e.to_string()))?;
+            Ok(video)
+        })
+        .await
+        .map_err(internal)??
+    };
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    let t = v.titles(&video).await.map_err(internal)?;
+    Ok(Json(serde_json::to_value(t).map_err(internal)?))
+}
+
+#[derive(Deserialize)]
+struct TitleEpisodeReq {
+    /// The episode number of the title; 0: not an episode; null: counted.
+    episode: Option<i32>,
+}
+
+async fn video_title_episode(State(app): State<AppState>, Path((id, title)): Path<(i64, i64)>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: TitleEpisodeReq = body_req(&b)?;
+    let video = {
+        let v = v.clone();
+        tokio::task::spawn_blocking(move || {
+            let video = video_of(&v, id)?;
+            if !video.series {
+                return Err(ApiError::bad("not a disc of a series"));
+            }
+            v.lib.set_title_episode(&video, title, r.episode).map_err(|e| ApiError::bad(e.to_string()))?;
             Ok(video)
         })
         .await

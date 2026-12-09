@@ -282,6 +282,11 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   acknowledged" or "no radio answer" under Zigbee point to reception:
   see the extension cable above. Switch on "Report Zigbee problems" to
   see each one in the app as it happens.
+- *A Blu-ray of a series offers no episodes, or the wrong ones*: on the
+  Pi, `prmpd --disc-titles /path/to/Disc.iso` lists the playlists prmpd
+  reads from the image, their lengths, and what it takes them for
+  (episode, play all, extra, left out). In the app a title's menu sets
+  its episode number, or marks it as no episode.
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read or why not (unreadable for the `prmp` user, neither XML nor an
   IMDb link, no IMDb ID); the log has the same as a warning. A rescan

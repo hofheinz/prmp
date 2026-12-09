@@ -1,6 +1,7 @@
 //! Videos (M10): a separate library of disc images and video files, played
 //! by mpv, which prmpd starts and controls.
 
+pub mod bluray;
 pub mod dvd;
 pub mod library;
 pub mod mpv;
@@ -47,6 +48,30 @@ pub struct Active {
     pub channel: Option<crate::tv::Channel>,
     /// The recording, when one plays.
     pub recording: Option<i64>,
+    /// A Blu-ray whose playlists are known: they are its titles (mpv's
+    /// own list, from libbluray, may miss some and counts differently).
+    pub playlists: Arc<Vec<mpv::DiscTitle>>,
+}
+
+impl Active {
+    /// The title playing, as the library counts titles.
+    pub fn playing_title(&self, st: &mpv::State) -> Option<i64> {
+        match &self.target {
+            // mpv chose: the playlist as long as its title.
+            Target::Bluray(_, None) if !self.playlists.is_empty() => {
+                let len = st
+                    .disc_title
+                    .and_then(|i| st.disc_titles.iter().find(|t| t.id == i)?.length_ms)
+                    .or(st.duration_ms)?;
+                let mut m = self.playlists.iter().filter(|t| t.length_ms.is_some_and(|l| l.abs_diff(len) <= 1000));
+                match (m.next(), m.next()) {
+                    (Some(t), None) => Some(t.id),
+                    _ => None,
+                }
+            }
+            t => t.title().or(st.disc_title),
+        }
+    }
 }
 
 impl Videos {
@@ -84,7 +109,12 @@ impl Videos {
     pub fn target(&self, v: &Video, title: Option<i64>) -> Target {
         let path = self.lib.absolute(v);
         match v.kind {
-            Kind::Bluray => Target::Bluray(path, title),
+            Kind::Bluray => match title {
+                Some(n) if self.lib.disc_titles(v).is_some_and(|t| t.0 == library::TitleSource::Playlists) => {
+                    Target::BlurayPlaylist(path, n)
+                }
+                _ => Target::Bluray(path, title),
+            },
             Kind::Dvd => Target::Dvd(path, title),
             Kind::File => Target::File(path),
         }
@@ -142,7 +172,8 @@ impl Videos {
     }
 
     /// The titles of a disc, with their roles and state. Blu-ray titles
-    /// are found by letting mpv open the disc without showing it.
+    /// are read from the playlists on the image; if that fails, by letting
+    /// mpv open the disc without showing it.
     pub async fn titles(self: &Arc<Self>, v: &Video) -> anyhow::Result<library::Titles> {
         let (lib, video) = (self.lib.clone(), v.clone());
         let t = tokio::task::spawn_blocking(move || lib.titles(&video)).await??;
@@ -150,7 +181,7 @@ impl Videos {
             return Ok(t);
         }
         if let Some(found) = self.probe_bluray(v).await {
-            self.lib.store_titles(v, &found);
+            self.lib.store_titles(v, library::TitleSource::Mpv, &found);
             let (lib, video) = (self.lib.clone(), v.clone());
             return tokio::task::spawn_blocking(move || lib.titles(&video)).await?;
         }
@@ -189,6 +220,40 @@ impl Videos {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), mpv.wait()).await;
         found
     }
+}
+
+/// What prmpd reads from a disc image, for `prmpd --disc-titles`.
+pub fn describe_disc(path: &std::path::Path) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let min = |ms: Option<u64>| ms.map(|ms| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60)).unwrap_or("?".into());
+    let lists = std::fs::File::open(path).ok().and_then(|f| bluray::playlists(&mut std::io::BufReader::new(f)));
+    if let Some(lists) = lists {
+        let offered = bluray::titles_of(&lists);
+        let lengths: Vec<_> = offered.iter().map(|t| t.length_ms).collect();
+        let roles = series::classify_titles(&lengths, true, false);
+        let _ = writeln!(out, "Blu-ray: {} playlists, {} offered as titles", lists.len(), offered.len());
+        for p in &lists {
+            let role = offered.iter().position(|t| t.id == p.number as i64).map(|i| format!("{:?}", roles[i]));
+            let _ = writeln!(
+                out,
+                "  {:05}.mpls {:>7}  {:>2} chapters  {:>2} clips  {}",
+                p.number,
+                min(Some(p.length_ms())),
+                p.chapters,
+                p.clips.len(),
+                role.as_deref().unwrap_or("(left out)")
+            );
+        }
+    } else if let Some(t) = dvd::read_titles(path) {
+        let _ = writeln!(out, "DVD: {} titles", t.len());
+        for t in t {
+            let _ = writeln!(out, "  title {:>2} {:>7}  {:>2} chapters", t.id, min(t.length_ms), t.chapters);
+        }
+    } else {
+        let _ = writeln!(out, "{}: no Blu-ray playlists or DVD titles found", path.display());
+    }
+    out
 }
 
 /// Titles as mpv reports them (it does not count chapters per title).

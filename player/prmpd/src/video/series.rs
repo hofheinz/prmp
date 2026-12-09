@@ -52,7 +52,15 @@ fn median(mut v: Vec<u64>) -> Option<u64> {
 
 /// Roles of titles with the given lengths (in disc order), for a disc of a
 /// series (`series`) or of a film.
+#[cfg(test)]
 pub fn classify(lengths: &[Option<u64>], series: bool) -> Vec<Role> {
+    classify_titles(lengths, series, true)
+}
+
+/// As `classify`; `same_length_extra`: a title exactly as long as an
+/// earlier one is a duplicate (DVD title sets), not another episode (Blu-ray
+/// playlists are told apart by their clips instead).
+pub fn classify_titles(lengths: &[Option<u64>], series: bool, same_length_extra: bool) -> Vec<Role> {
     let n = lengths.len();
     let mut roles = vec![Role::Extra; n];
     let max = lengths.iter().flatten().copied().max().unwrap_or(0);
@@ -107,7 +115,7 @@ pub fn classify(lengths: &[Option<u64>], series: bool) -> Vec<Role> {
     for &i in &rest {
         let l = len(i);
         if l * 2 >= m && l * 10 <= m * 22 {
-            if seen.contains(&l) {
+            if same_length_extra && seen.contains(&l) {
                 continue;
             }
             seen.push(l);

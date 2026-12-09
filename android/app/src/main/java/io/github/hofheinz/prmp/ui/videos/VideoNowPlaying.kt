@@ -185,8 +185,8 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
             if (titles.size > 1 && v.season == null) {
                 Picker(
                     Icons.Filled.Movie,
-                    stringResource(R.string.video_title_n, (v.discTitle ?: 0) + 1),
-                    titles.map { stringResource(R.string.video_title_n, it.id + 1) + " · " + formatDuration(it.lengthMs) to (it.id == v.discTitle) },
+                    titleLabel(v.playlists, v.discTitle ?: titles.first().id),
+                    titles.map { titleLabel(v.playlists, it.id) + " · " + formatDuration(it.lengthMs) to (it.id == v.discTitle) },
                 ) { i -> repo.command { videoSelect(title = titles[i].id) } }
             }
         }

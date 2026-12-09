@@ -613,6 +613,12 @@
     <string name="video_other_titles">Other titles</string>
     <string name="video_play_all">All episodes in one</string>
     <string name="video_extra">Extra</string>
+    <string name="video_playlist_n">Playlist %1$05d</string>
+    <string name="video_make_episode">Episode…</string>
+    <string name="video_episode_number">Episode number…</string>
+    <string name="video_episode_number_title">Episode number of %1$s</string>
+    <string name="video_episode_number_text">The other episodes on the disc are numbered from this one. “No episode” moves the title to the other titles.</string>
+    <string name="video_no_episode">No episode</string>
     <string name="video_numbering_guessed">The numbers assume that the earlier discs of this season hold as many episodes. Tap to correct them.</string>
     <string name="video_set_first_episode">Number the episodes…</string>
     <string name="video_first_episode_title">First episode on this disc</string>
@@ -768,6 +774,7 @@
     <string name="lights_diag_zigbee_summary">In %1$d s: %2$d frames sent, %3$d acknowledged, %4$d failed</string>
     <string name="lights_diag_zigbee_latency">Acknowledged after %1$d ms (median), %2$d ms (90 %%), %3$d ms at most</string>
     <string name="lights_diag_zigbee_busy">Stick busy %1$d times, disconnected %2$d times</string>
+    <string name="lights_diag_zigbee_merged">%1$d changes merged with the next one (the light was still busy)</string>
     <string name="lights_diag_device">%1$d sent, %2$d acknowledged, %3$d failed</string>
     <string name="lights_diag_device_link">Link quality %1$d/255, %2$d dBm, last heard %3$d s ago</string>
     <string name="lights_diag_problems">Recent problems</string>

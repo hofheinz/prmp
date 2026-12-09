@@ -553,6 +553,18 @@ impl Z2m {
         }
     }
 
+    /// As [`Z2m::set`], for a change following the music: sent at once and
+    /// once (a late change is worse than a missed one); merged with the
+    /// next one if the light is still busy.
+    pub fn set_music(&self, target: &str, payload: &impl Serialize) -> bool {
+        match &self.inner {
+            Inner::Mqtt(m) => m.set(target, payload),
+            Inner::Native(n) => {
+                serde_json::to_value(payload).is_ok_and(|p| n.net.set_with(target, &p, prmp_zigbee::Delivery::Prompt))
+            }
+        }
+    }
+
     /// A bridge request (`device/rename`, `group/add`, …); its answer's `data`.
     pub async fn request(&self, what: &str, payload: Value, timeout: Duration) -> Result<Value, RequestError> {
         match &self.inner {

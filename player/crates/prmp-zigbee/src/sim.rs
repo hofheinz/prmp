@@ -189,7 +189,14 @@ impl Sim {
                     && matches!(req.dst, Addr::Nwk(n) if n >= 0xFFF8);
                 let reachable =
                     secured && !permit_broadcast && !matches!(req.dst, Addr::Nwk(n) if st.unreachable.contains(&n));
-                let status = if reachable { 0 } else { 0xA7 };
+                // Out of reach: no acknowledgement from the device (APS),
+                // or, if none was asked for, from the radio (MAC).
+                // (The ConBee III answers unsecured frames with 0xA7 too.)
+                let status = match (reachable, req.tx_options & proto::tx::APS_ACK != 0 || !secured) {
+                    (true, _) => 0,
+                    (false, true) => 0xA7,
+                    (false, false) => 0xE9,
+                };
                 if reachable
                     && req.profile == zcl::PROFILE_ZDO
                     && req.cluster == zdo::MGMT_PERMIT_JOIN_REQ

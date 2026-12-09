@@ -325,6 +325,9 @@ private fun ZigbeeSummary(z: ZigbeeDiag) {
             Text(stringResource(R.string.lights_diag_zigbee_latency, l.medianMs, l.p90Ms, l.maxMs), style = MaterialTheme.typography.bodySmall)
         }
         Text(stringResource(R.string.lights_diag_zigbee_busy, z.slotWaits, z.disconnects), style = MaterialTheme.typography.bodySmall)
+        if (z.merged > 0) {
+            Text(stringResource(R.string.lights_diag_zigbee_merged, z.merged), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

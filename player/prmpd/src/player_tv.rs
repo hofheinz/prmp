@@ -116,6 +116,7 @@ impl Player {
             stopping: Arc::default(),
             channel: Some(channel),
             recording: None,
+            playlists: Arc::default(),
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
@@ -199,6 +200,7 @@ impl Player {
             stopping: Arc::default(),
             channel: None,
             recording: Some(id),
+            playlists: Arc::default(),
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();

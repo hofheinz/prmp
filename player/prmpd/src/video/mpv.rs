@@ -23,6 +23,8 @@ pub enum Target {
     File(PathBuf),
     /// A Blu-ray image; `None` plays the longest title.
     Bluray(PathBuf, Option<i64>),
+    /// One playlist of a Blu-ray image, by number (`00800.mpls`: 800).
+    BlurayPlaylist(PathBuf, i64),
     Dvd(PathBuf, Option<i64>),
     /// A network stream (a TV channel).
     Stream(String),
@@ -36,6 +38,9 @@ impl Target {
             Target::File(p) => vec!["--".into(), p.display().to_string()],
             Target::Stream(url) => vec!["--".into(), url.clone()],
             Target::Bluray(iso, n) => vec![format!("--bluray-device={}", iso.display()), format!("bd://{}", t(n))],
+            Target::BlurayPlaylist(iso, n) => {
+                vec![format!("--bluray-device={}", iso.display()), format!("bd://mpls/{n}")]
+            }
             Target::Dvd(iso, n) => vec![format!("--dvd-device={}", iso.display()), format!("dvd://{}", t(n))],
         }
     }
@@ -44,6 +49,7 @@ impl Target {
     pub fn title(&self) -> Option<i64> {
         match self {
             Target::Bluray(_, n) | Target::Dvd(_, n) => *n,
+            Target::BlurayPlaylist(_, n) => Some(*n),
             Target::File(_) | Target::Stream(_) => None,
         }
     }
@@ -52,6 +58,7 @@ impl Target {
     pub fn with_title(&self, title: i64) -> Target {
         match self {
             Target::Bluray(p, _) => Target::Bluray(p.clone(), Some(title)),
+            Target::BlurayPlaylist(p, _) => Target::BlurayPlaylist(p.clone(), title),
             Target::Dvd(p, _) => Target::Dvd(p.clone(), Some(title)),
             other => other.clone(),
         }
@@ -61,6 +68,7 @@ impl Target {
     pub fn other_disc(&self) -> Option<Target> {
         match self {
             Target::Bluray(p, n) => Some(Target::Dvd(p.clone(), *n)),
+            Target::BlurayPlaylist(p, _) => Some(Target::Dvd(p.clone(), None)),
             Target::Dvd(p, n) => Some(Target::Bluray(p.clone(), *n)),
             Target::File(_) | Target::Stream(_) => None,
         }
@@ -515,6 +523,9 @@ mod tests {
     fn targets() {
         let iso = PathBuf::from("/v/A.iso");
         assert_eq!(Target::Bluray(iso.clone(), None).args(), ["--bluray-device=/v/A.iso", "bd://"]);
+        let pl = Target::BlurayPlaylist(iso.clone(), 800);
+        assert_eq!(pl.args(), ["--bluray-device=/v/A.iso", "bd://mpls/800"]);
+        assert_eq!((pl.title(), pl.with_title(3)), (Some(800), Target::BlurayPlaylist(iso.clone(), 3)));
         assert_eq!(Target::Dvd(iso.clone(), Some(3)).args(), ["--dvd-device=/v/A.iso", "dvd://3"]);
         assert_eq!(Target::Bluray(iso.clone(), Some(2)).other_disc(), Some(Target::Dvd(iso, Some(2))));
         assert_eq!(Target::File("/v/-x.mkv".into()).args(), ["--", "/v/-x.mkv"]);

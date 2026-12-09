@@ -46,6 +46,8 @@ struct Inner {
     problems: VecDeque<Problem>,
     connects: u32,
     disconnects: u32,
+    /// Changes merged into one still waiting to be sent.
+    merged: u64,
 }
 
 #[derive(Debug)]
@@ -85,6 +87,11 @@ fn latency_json(l: &VecDeque<u32>) -> Value {
 }
 
 impl Diag {
+    /// A change was merged into one waiting to be sent.
+    pub fn merged(&self) {
+        self.inner.lock().unwrap().merged += 1;
+    }
+
     /// One frame's outcome (`ieee`: the device it was for, if one).
     /// Returns a problem worth reporting.
     pub fn record(
@@ -214,6 +221,7 @@ impl Diag {
             "failed": s.failed,
             "latency": latency_json(&s.latencies),
             "slot_waits": slot_waits,
+            "merged": s.merged,
             "connects": s.connects,
             "disconnects": s.disconnects,
             "devices": nodes,
@@ -234,6 +242,7 @@ impl Default for Inner {
             problems: VecDeque::new(),
             connects: 0,
             disconnects: 0,
+            merged: 0,
         }
     }
 }

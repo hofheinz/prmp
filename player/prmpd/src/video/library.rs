@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use super::series::{Role, classify};
+use super::series::{Role, classify_titles};
 
 /// Per title: where it stopped, and whether it was watched.
 type TitleState = (Option<i64>, bool);
@@ -40,6 +40,33 @@ impl From<super::dvd::Title> for TitleJson {
         TitleJson { id: t.id, length_ms: t.length_ms, chapters: t.chapters }
     }
 }
+
+/// Where the titles of a disc came from, which also says what their ids
+/// are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleSource {
+    /// A DVD's IFO files; ids count from 0 (`dvd://<id>`).
+    Ifo,
+    /// A Blu-ray's playlists; ids are playlist numbers (`bd://mpls/<id>`).
+    Playlists,
+    /// Reported by mpv (libbluray); ids count from 0 (`bd://<id>`).
+    Mpv,
+}
+
+/// The titles of a disc as cached (format 2; format 1 was the bare list).
+#[derive(serde::Deserialize, Serialize)]
+struct TitlesCache {
+    v: i64,
+    source: TitleSource,
+    /// The version of the Blu-ray reader that tried the disc.
+    #[serde(default)]
+    reader: i64,
+    titles: Vec<TitleJson>,
+}
+
+/// Two titles are taken for the same if their lengths differ by no more.
+const SAME_LENGTH_MS: u64 = 500;
 
 pub const VIDEO_EXTENSIONS: &[&str] = &["iso", "mkv", "mp4", "m4v", "avi", "webm", "ts", "m2ts", "mov", "mpg"];
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png"];
@@ -391,6 +418,8 @@ CREATE TABLE IF NOT EXISTS title_state(
   key TEXT NOT NULL, title INTEGER NOT NULL, resume_ms INTEGER, watched INTEGER NOT NULL DEFAULT 0,
   updated INTEGER NOT NULL, PRIMARY KEY(key, title));
 CREATE TABLE IF NOT EXISTS disc_titles(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS title_episode(
+  key TEXT NOT NULL, title INTEGER NOT NULL, episode INTEGER NOT NULL, PRIMARY KEY(key, title));
 ";
 
 /// Columns added after the first release: (table, column, type).
@@ -548,12 +577,31 @@ pub struct Titles {
     /// Several titles are about as long as the guessed main title.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main_ambiguous: bool,
+    /// The ids are Blu-ray playlist numbers (else titles count from 0).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub playlists: bool,
+    /// Episode numbers were set for single titles.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub episodes_set: bool,
 }
 
 impl Titles {
-    /// Episode titles in order.
+    /// Episode titles by episode number (else in the order on the disc).
     pub fn episodes(&self) -> Vec<&TitleInfo> {
-        self.titles.iter().filter(|t| t.role == Role::Episode).collect()
+        let mut e: Vec<_> = self.titles.iter().filter(|t| t.role == Role::Episode).collect();
+        e.sort_by_key(|t| t.episode.unwrap_or(i32::MAX));
+        e
+    }
+}
+
+/// Episode numbers set per title make a title an episode, or with 0 not.
+fn apply_set_episodes(titles: &[super::dvd::Title], roles: &mut [Role], set: &HashMap<i64, i32>) {
+    for (t, role) in titles.iter().zip(roles.iter_mut()) {
+        match set.get(&t.id) {
+            Some(0) if *role == Role::Episode => *role = Role::Extra,
+            Some(n) if *n > 0 => *role = Role::Episode,
+            _ => {}
+        }
     }
 }
 
@@ -832,17 +880,21 @@ impl VideoLibrary {
     /// Set (or with `None` clear) the number of the first episode on a disc.
     pub fn set_first_episode(&self, v: &Video, first: Option<i32>) -> anyhow::Result<()> {
         anyhow::ensure!(first.is_none_or(|n| (0..10_000).contains(&n)), "episode number out of range");
-        self.conn.lock().unwrap().execute(
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
             "INSERT INTO video_state(key, first_episode, updated) VALUES(?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET first_episode=?2, updated=?3",
             params![Self::skey(v), first, now()],
         )?;
+        // Numbering from here on replaces numbers set for single titles
+        // (titles marked as no episode stay so).
+        conn.execute("DELETE FROM title_episode WHERE key = ?1 AND episode > 0", [Self::skey(v)])?;
         Ok(())
     }
 
     /// Set (or with `None` clear) the title played by default on a film disc.
     pub fn set_main_title(&self, v: &Video, title: Option<i64>) -> anyhow::Result<()> {
-        anyhow::ensure!(title.is_none_or(|t| (0..10_000).contains(&t)), "title out of range");
+        anyhow::ensure!(title.is_none_or(|t| (0..100_000).contains(&t)), "title out of range");
         self.conn.lock().unwrap().execute(
             "INSERT INTO video_state(key, main_title, updated) VALUES(?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET main_title=?2, updated=?3",
@@ -851,9 +903,11 @@ impl VideoLibrary {
         Ok(())
     }
 
-    /// The titles of a disc as far as known: cached, or read from a DVD
-    /// image now (fast: a few sectors).
-    pub fn raw_titles(&self, v: &Video) -> Option<Vec<super::dvd::Title>> {
+    /// The titles of a disc as far as known: cached, or read from the
+    /// image now (fast: a few sectors). Titles mpv reported for a Blu-ray
+    /// (before 0.6.9) are replaced by its playlists, and what was kept per
+    /// title is moved to the playlist of the same length.
+    pub fn disc_titles(&self, v: &Video) -> Option<(TitleSource, Vec<super::dvd::Title>)> {
         if v.kind == Kind::File {
             return None;
         }
@@ -872,26 +926,171 @@ impl VideoLibrary {
             .optional()
             .ok()
             .flatten();
-        if let Some(t) = cached.and_then(|j| serde_json::from_str::<Vec<TitleJson>>(&j).ok()) {
-            return Some(t.into_iter().map(Into::into).collect());
+        let to_titles = |t: Vec<TitleJson>| -> Vec<super::dvd::Title> { t.into_iter().map(Into::into).collect() };
+        let mut from_mpv = None;
+        if let Some(j) = cached {
+            if let Ok(c) = serde_json::from_str::<TitlesCache>(&j) {
+                let retry = c.source == TitleSource::Mpv && c.reader < super::bluray::READER;
+                if !retry {
+                    return Some((c.source, to_titles(c.titles)));
+                }
+                from_mpv = Some(to_titles(c.titles));
+            } else if let Ok(t) = serde_json::from_str::<Vec<TitleJson>>(&j) {
+                // Format 1: read from a DVD, or reported by mpv.
+                if v.kind == Kind::Dvd {
+                    let t = to_titles(t);
+                    self.store_titles(v, TitleSource::Ifo, &t);
+                    return Some((TitleSource::Ifo, t));
+                }
+                from_mpv = Some(to_titles(t));
+            }
         }
-        if v.kind != Kind::Dvd {
-            return None;
+        if v.kind == Kind::Dvd {
+            let t = super::dvd::read_titles(&abs)?;
+            self.store_titles(v, TitleSource::Ifo, &t);
+            return Some((TitleSource::Ifo, t));
         }
-        let t = super::dvd::read_titles(&abs)?;
-        self.store_titles(v, &t);
-        Some(t)
+        match (super::bluray::read_titles(&abs), from_mpv) {
+            (Some(t), old) => {
+                if let Some(old) = old {
+                    if let Err(e) = self.renumber(v, &old, &t) {
+                        tracing::warn!("{}: keeping the state of its titles failed: {e}", v.path);
+                    }
+                }
+                self.store_titles(v, TitleSource::Playlists, &t);
+                Some((TitleSource::Playlists, t))
+            }
+            (None, Some(old)) => {
+                self.store_titles(v, TitleSource::Mpv, &old);
+                Some((TitleSource::Mpv, old))
+            }
+            (None, None) => None,
+        }
     }
 
-    /// Keep the titles of a disc (read, or reported by mpv while playing).
-    pub fn store_titles(&self, v: &Video, titles: &[super::dvd::Title]) {
+    /// The titles of a disc as far as known.
+    pub fn raw_titles(&self, v: &Video) -> Option<Vec<super::dvd::Title>> {
+        self.disc_titles(v).map(|t| t.1)
+    }
+
+    /// Keep the titles of a disc (read, or reported by mpv).
+    pub fn store_titles(&self, v: &Video, source: TitleSource, titles: &[super::dvd::Title]) {
         let Ok(md) = std::fs::metadata(self.absolute(v)) else { return };
-        let json: Vec<TitleJson> = titles.iter().cloned().map(Into::into).collect();
-        let Ok(text) = serde_json::to_string(&json) else { return };
+        let cache = TitlesCache {
+            v: 2,
+            source,
+            reader: super::bluray::READER,
+            titles: titles.iter().cloned().map(Into::into).collect(),
+        };
+        let Ok(text) = serde_json::to_string(&cache) else { return };
         let _ = self.conn.lock().unwrap().execute(
             "INSERT OR REPLACE INTO disc_titles(path, size, mtime, json) VALUES(?1, ?2, ?3, ?4)",
             params![v.path, md.len() as i64, mtime(&md), text],
         );
+    }
+
+    /// Titles mpv reported while playing: kept if nothing better is known.
+    pub fn store_seen_titles(&self, v: &Video, titles: &[super::dvd::Title]) {
+        if v.kind == Kind::Bluray && self.disc_titles(v).is_none() {
+            self.store_titles(v, TitleSource::Mpv, titles);
+        }
+    }
+
+    /// Move what was kept per title (resume, watched, episode number, main
+    /// title) from mpv's title numbers to the playlist of the same length;
+    /// forget it where that is not clear.
+    fn renumber(&self, v: &Video, old: &[super::dvd::Title], new: &[super::dvd::Title]) -> anyhow::Result<()> {
+        let near =
+            |a: Option<u64>, b: Option<u64>| matches!((a, b), (Some(a), Some(b)) if a.abs_diff(b) <= SAME_LENGTH_MS);
+        let map: HashMap<i64, i64> = old
+            .iter()
+            .filter(|o| old.iter().filter(|x| near(x.length_ms, o.length_ms)).count() == 1)
+            .filter_map(|o| {
+                let mut m = new.iter().filter(|n| near(n.length_ms, o.length_ms));
+                match (m.next(), m.next()) {
+                    (Some(n), None) => Some((o.id, n.id)),
+                    _ => None,
+                }
+            })
+            .collect();
+        let key = Self::skey(v);
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        for table in ["title_state", "title_episode"] {
+            let cols = if table == "title_state" { "resume_ms, watched, updated" } else { "episode" };
+            let rows: Vec<(i64, Vec<rusqlite::types::Value>)> = {
+                let mut q = tx.prepare(&format!("SELECT title, {cols} FROM {table} WHERE key = ?1"))?;
+                let n = cols.split(',').count();
+                q.query_map([&key], |r| Ok((r.get(0)?, (1..=n).map(|i| r.get(i)).collect::<Result<Vec<_>, _>>()?)))?
+                    .collect::<Result<_, _>>()?
+            };
+            tx.execute(&format!("DELETE FROM {table} WHERE key = ?1"), [&key])?;
+            for (title, values) in rows {
+                let Some(t) = map.get(&title) else { continue };
+                let marks = vec!["?"; values.len()].join(", ");
+                let mut p: Vec<rusqlite::types::Value> = vec![key.clone().into(), (*t).into()];
+                p.extend(values);
+                tx.execute(
+                    &format!("INSERT OR REPLACE INTO {table}(key, title, {cols}) VALUES(?, ?, {marks})"),
+                    rusqlite::params_from_iter(p),
+                )?;
+            }
+        }
+        let state: Option<(Option<i64>, Option<i64>)> = tx
+            .query_row("SELECT resume_title, main_title FROM video_state WHERE key = ?1", [&key], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        if let Some((resume, main)) = state {
+            let resume = resume.map(|t| map.get(&t).copied());
+            let main = main.and_then(|t| map.get(&t).copied());
+            match resume {
+                Some(None) => tx.execute(
+                    "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, main_title = ?2 WHERE key = ?1",
+                    params![key, main],
+                )?,
+                Some(Some(t)) => tx.execute(
+                    "UPDATE video_state SET resume_title = ?2, main_title = ?3 WHERE key = ?1",
+                    params![key, t, main],
+                )?,
+                None => tx.execute("UPDATE video_state SET main_title = ?2 WHERE key = ?1", params![key, main])?,
+            };
+        }
+        tx.commit()?;
+        tracing::info!("{}: titles read from its playlists ({} of {} titles kept)", v.path, map.len(), old.len());
+        Ok(())
+    }
+
+    /// Episode numbers set in the app, per title (0: not an episode).
+    fn set_episodes(&self, v: &Video) -> anyhow::Result<HashMap<i64, i32>> {
+        let conn = self.conn.lock().unwrap();
+        let mut q = conn.prepare("SELECT title, episode FROM title_episode WHERE key = ?1")?;
+        let m = q.query_map([Self::skey(v)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        Ok(m)
+    }
+
+    /// Set the episode number of one title (0: not an episode; `None`: as
+    /// counted).
+    pub fn set_title_episode(&self, v: &Video, title: i64, episode: Option<i32>) -> anyhow::Result<()> {
+        anyhow::ensure!(episode.is_none_or(|n| (0..10_000).contains(&n)), "episode number out of range");
+        anyhow::ensure!((0..100_000).contains(&title), "title out of range");
+        let conn = self.conn.lock().unwrap();
+        match episode {
+            Some(n) => conn.execute(
+                "INSERT OR REPLACE INTO title_episode(key, title, episode) VALUES(?1, ?2, ?3)",
+                params![Self::skey(v), title, n],
+            )?,
+            None => {
+                conn.execute("DELETE FROM title_episode WHERE key = ?1 AND title = ?2", params![Self::skey(v), title])?
+            }
+        };
+        Ok(())
+    }
+
+    /// Forget all episode numbers set per title.
+    pub fn clear_title_episodes(&self, v: &Video) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM title_episode WHERE key = ?1", [Self::skey(v)])?;
+        Ok(())
     }
 
     /// Other discs of the same series and season.
@@ -913,18 +1112,21 @@ impl VideoLibrary {
     }
 
     fn episode_count(&self, v: &Video) -> Option<usize> {
-        let t = self.raw_titles(v)?;
+        let (source, t) = self.disc_titles(v)?;
         let lengths: Vec<_> = t.iter().map(|t| t.length_ms).collect();
-        Some(classify(&lengths, true).iter().filter(|r| **r == Role::Episode).count())
+        let mut roles = classify_titles(&lengths, true, source != TitleSource::Playlists);
+        apply_set_episodes(&t, &mut roles, &self.set_episodes(v).ok()?);
+        Some(roles.iter().filter(|r| **r == Role::Episode).count())
     }
 
     /// The titles of a disc with their roles, episode numbers and state.
     pub fn titles(&self, v: &Video) -> anyhow::Result<Titles> {
-        let raw = self.raw_titles(v);
+        let raw = self.disc_titles(v);
         let known = raw.is_some();
-        let raw = raw.unwrap_or_default();
+        let playlists = raw.as_ref().is_some_and(|r| r.0 == TitleSource::Playlists);
+        let raw = raw.map(|r| r.1).unwrap_or_default();
         let lengths: Vec<_> = raw.iter().map(|t| t.length_ms).collect();
-        let mut roles = classify(&lengths, v.series);
+        let mut roles = classify_titles(&lengths, v.series, !playlists);
         let key = Self::skey(v);
         let (state, set_first, set_main): (HashMap<i64, TitleState>, Option<i32>, Option<i64>) = {
             let conn = self.conn.lock().unwrap();
@@ -954,9 +1156,21 @@ impl VideoLibrary {
                 main_ambiguous = false;
             }
         }
+        let set_episodes = if v.series { self.set_episodes(v)? } else { HashMap::new() };
+        apply_set_episodes(&raw, &mut roles, &set_episodes);
         let count = roles.iter().filter(|r| **r == Role::Episode).count();
         let (first, from) = if !v.series || count == 0 {
             (None, None)
+        } else if let Some(n) = raw
+            .iter()
+            .zip(&roles)
+            .filter(|(_, r)| **r == Role::Episode)
+            .enumerate()
+            .find_map(|(k, (t, _))| Some(set_episodes.get(&t.id).copied().filter(|n| *n > 0)? - k as i32))
+        {
+            // The first title with a number set: the episodes before it
+            // count up to it.
+            (Some(n.max(1)), Some(FirstEpisode::Set))
         } else if let Some(n) = set_first {
             (Some(n), Some(FirstEpisode::Set))
         } else {
@@ -982,8 +1196,9 @@ impl VideoLibrary {
             .zip(&roles)
             .map(|(t, role)| {
                 let episode = if *role == Role::Episode {
-                    let e = next;
-                    next = next.map(|n| n + 1);
+                    // A number set for this title; the next ones follow.
+                    let e = set_episodes.get(&t.id).copied().filter(|n| *n > 0).or(next);
+                    next = e.map(|n| n + 1);
                     e
                 } else {
                     None
@@ -1008,6 +1223,8 @@ impl VideoLibrary {
             main_title,
             main_title_set: set_main.is_some(),
             main_ambiguous,
+            playlists,
+            episodes_set: !set_episodes.is_empty(),
         })
     }
 
@@ -1365,5 +1582,108 @@ https://www.imdb.com/title/tt0082096/
         let t = lib.titles(d3).unwrap();
         assert!(t.titles.iter().all(|t| !t.watched));
         assert_eq!(t.first_episode, Some(8));
+    }
+
+    #[test]
+    fn bluray_playlists_replace_mpv_titles() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        const MIN: u32 = 45_000 * 60;
+        // Four episodes (43 to 46 minutes), "play all", an extra.
+        let names = ["00001", "00002", "00003", "00004"];
+        let mut eps: Vec<crate::video::bluray::image::List> =
+            (1..=4u32).map(|i| (i, vec![(names[i as usize - 1], 0, (42 + i) * MIN)], 6)).collect();
+        eps.push((0, (1..=4u32).map(|i| (names[i as usize - 1], 0, (42 + i) * MIN)).collect(), 24));
+        eps.push((800, vec![("00009", 0, 5 * MIN)], 1));
+        std::fs::write(r.join("Trek-S1D3.iso"), crate::video::bluray::image::bluray(&eps)).unwrap();
+        std::fs::write(
+            r.join("Trek-S1D3.nfo"),
+            "<show><title>Trek</title><season>1</season><disc>3</disc><uniqueid type=\"imdb\">tt0060028</uniqueid></show>",
+        )
+        .unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        let v = lib.list("title").unwrap().remove(0);
+        assert_eq!((v.kind, v.series), (Kind::Bluray, true));
+        // As 0.6.8 kept them: mpv's titles (play all, the episodes, a
+        // title of unclear length twice), state by mpv's numbers.
+        let min = 60_000u64;
+        let old = format!(
+            "[{{\"id\":0,\"length_ms\":{}}},{{\"id\":1,\"length_ms\":{}}},{{\"id\":2,\"length_ms\":{}}},\
+             {{\"id\":3,\"length_ms\":{}}},{{\"id\":4,\"length_ms\":{}}},{{\"id\":5,\"length_ms\":{}}},{{\"id\":6,\"length_ms\":{}}}]",
+            182 * min,
+            43 * min + 120,
+            44 * min,
+            45 * min,
+            46 * min,
+            20 * min,
+            20 * min
+        );
+        {
+            let md = std::fs::metadata(r.join("Trek-S1D3.iso")).unwrap();
+            let c = lib.conn.lock().unwrap();
+            c.execute(
+                "INSERT INTO disc_titles(path, size, mtime, json) VALUES(?1, ?2, ?3, ?4)",
+                params![v.path, md.len() as i64, mtime(&md), old],
+            )
+            .unwrap();
+        }
+        lib.set_title_resume(&v, 2, None).unwrap();
+        lib.set_title_resume(&v, 5, None).unwrap();
+        lib.set_resume(&v, Some((60_000, Some(3)))).unwrap();
+        let t = lib.titles(&v).unwrap();
+        assert!(t.known && t.playlists);
+        let got: Vec<_> = t.titles.iter().map(|t| (t.id, t.role, t.episode, t.watched)).collect();
+        assert_eq!(
+            got,
+            [
+                (0, Role::PlayAll, None, false),
+                (1, Role::Episode, Some(9), false),
+                (2, Role::Episode, Some(10), true),
+                (3, Role::Episode, Some(11), false),
+                (4, Role::Episode, Some(12), false),
+                (800, Role::Extra, None, false),
+            ]
+        );
+        let again = lib.get(v.id).unwrap().unwrap();
+        assert_eq!((again.resume_ms, again.resume_title), (Some(60_000), Some(3)));
+        // Read once: the cache now says where the titles came from.
+        assert_eq!(lib.disc_titles(&v).unwrap().0, TitleSource::Playlists);
+
+        // Episode numbers per title: one is no episode, the extra is one,
+        // the next ones follow a number set.
+        // The extra as the episode after the four keeps their numbers.
+        lib.set_title_episode(&v, 800, Some(13)).unwrap();
+        let got: Vec<_> = lib.titles(&v).unwrap().titles.iter().map(|t| t.episode).collect();
+        assert_eq!(got, [None, Some(9), Some(10), Some(11), Some(12), Some(13)]);
+        lib.set_title_episode(&v, 3, Some(0)).unwrap();
+        lib.set_title_episode(&v, 800, Some(15)).unwrap();
+        lib.set_title_episode(&v, 2, Some(13)).unwrap();
+        let t = lib.titles(&v).unwrap();
+        let got: Vec<_> = t.titles.iter().map(|t| (t.id, t.role, t.episode)).collect();
+        // Counted from title 2 backwards (12) and on.
+        assert_eq!(t.first_episode_from, Some(FirstEpisode::Set));
+        assert_eq!(
+            got,
+            [
+                (0, Role::PlayAll, None),
+                (1, Role::Episode, Some(12)),
+                (2, Role::Episode, Some(13)),
+                (3, Role::Extra, None),
+                (4, Role::Episode, Some(14)),
+                (800, Role::Episode, Some(15)),
+            ]
+        );
+        assert!(t.episodes_set);
+        assert_eq!(t.episodes().iter().map(|e| e.id).collect::<Vec<_>>(), [1, 2, 4, 800]);
+        // Numbering the disc anew keeps only "no episode".
+        lib.set_first_episode(&v, Some(1)).unwrap();
+        let t = lib.titles(&v).unwrap();
+        let got: Vec<_> = t.titles.iter().map(|t| t.episode).collect();
+        assert_eq!(got, [None, Some(1), Some(2), None, Some(3), None]);
+        // Resetting the watched state keeps the numbers.
+        lib.reset_state(&v, None).unwrap();
+        assert_eq!(lib.titles(&v).unwrap().titles[3].role, Role::Extra);
     }
 }

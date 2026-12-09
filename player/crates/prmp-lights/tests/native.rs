@@ -86,7 +86,8 @@ async fn rate_test_on_a_simulated_light() {
     let t = run(&lights).await;
     let s = &t["steps"][0];
     assert_eq!((s["delivered"].as_u64(), s["failed"].as_u64()), (Some(0), Some(2)), "{t}");
-    assert_eq!(s["errors"]["no_aps_ack"], 2);
+    // Sent as music is: without APS acknowledgement.
+    assert_eq!(s["errors"]["no_mac_ack"], 2);
     assert!(s["readback"][0]["error"].is_string(), "{t}");
     assert!(net.diagnostics()["problems"].as_array().is_some_and(|p| !p.is_empty()));
 

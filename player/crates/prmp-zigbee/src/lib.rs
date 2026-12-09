@@ -15,4 +15,4 @@ pub mod serial;
 pub mod sim;
 pub mod zcl;
 
-pub use net::{Config, Event, GroupRec, NetError, Network, Node, NodeKind};
+pub use net::{Config, Delivery, Event, GroupRec, NetError, Network, Node, NodeKind};

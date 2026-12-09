@@ -611,6 +611,12 @@
     <string name="video_other_titles">Weitere Titel</string>
     <string name="video_play_all">Alle Folgen am Stück</string>
     <string name="video_extra">Extra</string>
+    <string name="video_playlist_n">Playlist %1$05d</string>
+    <string name="video_make_episode">Folge…</string>
+    <string name="video_episode_number">Folgennummer…</string>
+    <string name="video_episode_number_title">Folgennummer von %1$s</string>
+    <string name="video_episode_number_text">Die anderen Folgen auf der Disc werden von dieser aus nummeriert. „Keine Folge“ verschiebt den Titel zu den übrigen Titeln.</string>
+    <string name="video_no_episode">Keine Folge</string>
     <string name="video_numbering_guessed">Die Nummern nehmen an, dass die früheren Discs dieser Staffel gleich viele Folgen enthalten. Tippe, um sie zu korrigieren.</string>
     <string name="video_set_first_episode">Folgen nummerieren…</string>
     <string name="video_first_episode_title">Erste Folge auf dieser Disc</string>
@@ -766,6 +772,7 @@
     <string name="lights_diag_zigbee_summary">In %1$d s: %2$d Rahmen gesendet, %3$d bestätigt, %4$d fehlgeschlagen</string>
     <string name="lights_diag_zigbee_latency">Bestätigt nach %1$d ms (Median), %2$d ms (90 %%), höchstens %3$d ms</string>
     <string name="lights_diag_zigbee_busy">Stick %1$d-mal ausgelastet, %2$d-mal getrennt</string>
+    <string name="lights_diag_zigbee_merged">%1$d Änderungen mit der nächsten zusammengefasst (die Lampe war noch beschäftigt)</string>
     <string name="lights_diag_device">%1$d gesendet, %2$d bestätigt, %3$d fehlgeschlagen</string>
     <string name="lights_diag_device_link">Verbindungsqualität %1$d/255, %2$d dBm, zuletzt vor %3$d s gehört</string>
     <string name="lights_diag_problems">Letzte Probleme</string>

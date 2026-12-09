@@ -4,7 +4,7 @@
 use prmp_zigbee::proto::param;
 use prmp_zigbee::sim::{STICK_IEEE, Sim, SimDevice};
 use prmp_zigbee::zcl::BindDst;
-use prmp_zigbee::{Config, Event, Network, NodeKind};
+use prmp_zigbee::{Config, Delivery, Event, Network, NodeKind};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -201,14 +201,17 @@ async fn deliveries_are_counted_and_problems_reported() {
     net.reset_diagnostics();
 
     // Confirmed: the light acknowledged it, and reports the new level.
-    let took = net.set_checked("Lamp", &json!({"state": "ON", "brightness": 77, "transition": 0})).await.unwrap();
+    let took = net
+        .set_checked("Lamp", &json!({"state": "ON", "brightness": 77, "transition": 0}), Delivery::Acknowledged)
+        .await
+        .unwrap();
     assert!(took < Duration::from_secs(1));
     assert_eq!(net.read_level("Lamp").await.unwrap(), 77);
-    assert!(net.set_checked("nothing", &json!({"brightness": 1})).await.is_err());
+    assert!(net.set_checked("nothing", &json!({"brightness": 1}), Delivery::Acknowledged).await.is_err());
 
     // Out of reach: not acknowledged, counted, reported.
     sim.set_unreachable(0x1111, true);
-    let e = net.set_checked("Lamp", &json!({"brightness": 200})).await.unwrap_err();
+    let e = net.set_checked("Lamp", &json!({"brightness": 200}), Delivery::Acknowledged).await.unwrap_err();
     assert_eq!(e.kind(), "no_aps_ack");
     let p = event(&mut ev, "a problem", |e| matches!(e, Event::Problem { .. })).await;
     assert!(matches!(&p, Event::Problem { target, what } if target == "Lamp" && what.contains("acknowledge")), "{p:?}");
@@ -224,4 +227,25 @@ async fn deliveries_are_counted_and_problems_reported() {
     assert_eq!(d["connected"], true);
     net.reset_diagnostics();
     assert_eq!(net.diagnostics()["sent"], 0);
+
+    // Music: without APS acknowledgement; a burst of changes for one light
+    // goes out in order, merged while the light is busy, ending as the
+    // last change says.
+    sim.set_unreachable(0x1111, false);
+    let before = sim.requests().len();
+    for b in 1..=30u64 {
+        assert!(net.set_with("Lamp", &json!({"brightness": b, "transition": 0}), Delivery::Prompt));
+    }
+    until("the last change", || net.diagnostics()["sent"].as_u64() > Some(0) && !net.busy("Lamp")).await;
+    assert_eq!(net.read_level("Lamp").await.unwrap(), 30);
+    let sent: Vec<_> =
+        sim.requests()[before..].iter().filter(|r| r.cluster == 0x0008 && r.asdu[0] & 1 == 1).cloned().collect();
+    assert!(sent.iter().all(|r| r.tx_options & prmp_zigbee::proto::tx::APS_ACK == 0), "{sent:?}");
+    assert!(sent.len() < 30, "merged while waiting: {} frames", sent.len());
+    let d = net.diagnostics();
+    assert!(d["merged"].as_u64().unwrap() >= 1, "{d}");
+    // Out of reach without APS acknowledgement: the radio says so.
+    sim.set_unreachable(0x1111, true);
+    let e = net.set_checked("Lamp", &json!({"brightness": 9}), Delivery::Prompt).await.unwrap_err();
+    assert_eq!(e.kind(), "no_mac_ack");
 }
