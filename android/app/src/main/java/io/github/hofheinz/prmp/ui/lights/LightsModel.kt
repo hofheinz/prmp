@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp.ui.lights
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.api.ApiClient
@@ -56,6 +57,34 @@ class LightsModel(application: Application) : AndroidViewModel(application) {
                 _busy.value = false
             }
         }
+    }
+
+    /**
+     * Names typed for newly added devices (IEEE → name), kept here so that
+     * they survive the wizard's list items scrolling away or the screen being
+     * recreated; saved by [saveNewNames] when the wizard is left.
+     */
+    val newNames = mutableStateMapOf<String, String>()
+
+    /**
+     * Rename every new device whose typed name differs from its current one.
+     * Runs in the app's scope, so leaving the screen does not cancel it.
+     */
+    fun saveNewNames() {
+        val i = _info.value
+        val pending = newNames.toMap()
+        newNames.clear()
+        pending.forEach { (ieee, typed) ->
+            val name = typed.trim()
+            if (name.isBlank() || name.any { it in "/+#" }) return@forEach
+            if (i != null && i.device(ieee)?.name == name) return@forEach
+            repo.command { renameLightDevice(ieee, name) }
+        }
+    }
+
+    override fun onCleared() {
+        // However the wizard was left (back gesture, another tab), keep the names.
+        saveNewNames()
     }
 
     /** Switch, dim or colour; the state shows up with the next refresh. */

@@ -645,6 +645,9 @@ data class MusicStats(
     @SerialName("dropped_late") val droppedLate: Long = 0,
     @SerialName("dropped_budget") val droppedBudget: Long = 0,
     val deferred: Long = 0,
+    @SerialName("dropped_pace") val droppedPace: Long = 0,
+    val slowed: Long = 0,
+    @SerialName("pace_ms") val paceMs: Long = 0,
     val effect: EffectStats = EffectStats(),
     val grid: GridInfo? = null,
 )

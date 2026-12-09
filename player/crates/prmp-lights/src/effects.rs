@@ -3,6 +3,13 @@
 //!
 //! Safety: pulses at most 2.5 per second (photosensitivity guidance is
 //! below 3 flashes per second), and the brightness swing is limited.
+//!
+//! Zigbee budget: changes that follow the music go to each light (unicast),
+//! never to a group. A group command is a network-wide broadcast, and each
+//! router remembers recent broadcasts for ~9 s in a small table: a steady
+//! stream of them fills it within seconds, after which everything (the
+//! unicasts too) is delayed or lost. Pulse sends one change per beat and
+//! light; Mood a few per minute.
 
 use crate::analysis::{Frame, Grid};
 use crate::palette::Rgb;
@@ -19,6 +26,11 @@ pub enum Effect {
     Ambient,
     /// Scene, with a pulse on each beat and the colours moving on.
     Pulse,
+    /// Slow: every few seconds the lights drift to the cover's colours,
+    /// tinted by the sound (warmer with more bass, cooler with more
+    /// treble) and as bright as the passage is loud; sooner when the music
+    /// changes a lot. Easy on any Zigbee network.
+    Mood,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,7 +103,15 @@ pub struct EffectStats {
 const MIN_PULSE_GAP: Duration = Duration::from_millis(400);
 /// Onsets at least this strong pulse when there is no beat grid.
 const STRONG_ONSET: f32 = 0.35;
-const AMBIENT_GAP: Duration = Duration::from_millis(400);
+const AMBIENT_GAP: Duration = Duration::from_millis(1000);
+/// Mood: a change this often, or sooner (but not before the short gap)
+/// when the loudness moved by `MOOD_JUMP_DB`.
+pub(crate) const MOOD_GAP: Duration = Duration::from_secs(6);
+const MOOD_MIN_GAP: Duration = Duration::from_millis(1500);
+const MOOD_JUMP_DB: f32 = 6.0;
+/// Tints for bass-heavy and treble-heavy passages.
+const WARM_TINT: Rgb = Rgb(255, 110, 30);
+const COOL_TINT: Rgb = Rgb(70, 120, 255);
 /// Beats from the grid are used when it is at least this sure.
 pub(crate) const GRID_CONFIDENCE: f32 = 0.3;
 
@@ -105,6 +125,12 @@ pub struct Effects {
     last_level: Option<(Instant, u8)>,
     last_pulse: Option<Instant>,
     last_skip: Option<Instant>,
+    /// Smoothed band shares and loudness (over ~2 s), for Mood.
+    bands: Option<(f32, f32, f32)>,
+    short_db: Option<f32>,
+    /// Mood: the last change (sent then, at this loudness), and how many.
+    mood_last: Option<(Instant, f32)>,
+    moods: u32,
     pub stats: EffectStats,
 }
 
@@ -119,6 +145,10 @@ impl Effects {
             last_level: None,
             last_pulse: None,
             last_skip: None,
+            bands: None,
+            short_db: None,
+            mood_last: None,
+            moods: 0,
             stats: EffectStats::default(),
         }
     }
@@ -143,12 +173,18 @@ impl Effects {
         (50.0 + 160.0 * self.settings.intensity.clamp(0.0, 1.0)) as u8
     }
 
-    /// Targets for changes that are the same on every light.
+    /// Targets for changes that are the same on every light (and rare:
+    /// a group goes out as a broadcast).
     pub fn all(&self) -> Vec<String> {
         match &self.settings.group {
             Some(g) => vec![g.clone()],
             None => self.settings.lights.clone(),
         }
+    }
+
+    /// Targets for changes that follow the music: each light.
+    fn each(&self) -> Vec<String> {
+        self.settings.lights.clone()
     }
 
     fn colours(&self, at: Instant, transition: f32) -> Vec<Command> {
@@ -180,6 +216,8 @@ impl Effects {
         self.beats = 0;
         self.loud_avg = None;
         let at = self.send_at(heard).max(now);
+        self.mood_last = None;
+        self.moods = 0;
         self.colours(at, 2.0)
     }
 
@@ -193,6 +231,11 @@ impl Effects {
         let avg = self.loud_avg.get_or_insert(f.loudness_db);
         *avg += 0.002 * (f.loudness_db - *avg);
         let avg = *avg;
+        let b = self.bands.get_or_insert((f.bass, f.mid, f.high));
+        let k = 0.005; // ~2 s at 100 frames per second
+        *b = (b.0 + k * (f.bass - b.0), b.1 + k * (f.mid - b.1), b.2 + k * (f.high - b.2));
+        let short = self.short_db.get_or_insert(f.loudness_db);
+        *short += k * (f.loudness_db - *short);
         if let Some(o) = f.onset {
             self.stats.onsets += 1;
             if o >= STRONG_ONSET {
@@ -203,7 +246,56 @@ impl Effects {
             Effect::Scene => vec![],
             Effect::Ambient => self.ambient(f, avg, now),
             Effect::Pulse => self.pulse(f, grid, now),
+            Effect::Mood => self.mood(avg, now),
         }
+    }
+
+    fn mood(&mut self, avg: f32, now: Instant) -> Vec<Command> {
+        let short = self.short_db.unwrap_or(avg);
+        let transition = match self.mood_last {
+            None => MOOD_GAP,
+            Some((t, _)) if now >= t + MOOD_GAP => MOOD_GAP,
+            Some((t, db)) if now >= t + MOOD_MIN_GAP && (short - db).abs() >= MOOD_JUMP_DB => MOOD_MIN_GAP,
+            Some(_) => return vec![],
+        };
+        // The first change of a track waits a whole gap (the track's
+        // colours were just set).
+        if self.mood_last.is_none() {
+            self.mood_last = Some((now, short));
+            return vec![];
+        }
+        self.mood_last = Some((now, short));
+        self.moods += 1;
+        // Every third change, the colours move one light on.
+        if self.moods % 3 == 0 && self.settings.lights.len() > 1 && self.palette.len() > 1 {
+            self.shift += 1;
+        }
+        let (bass, _, high) = self.bands.unwrap_or((0.5, 0.3, 0.2));
+        let warmth = bass / (bass + high).max(1e-3); // 0 (treble) … 1 (bass)
+        let tint = if warmth >= 0.5 { WARM_TINT } else { COOL_TINT };
+        let amount = (warmth - 0.5).abs() * 2.0 * 0.35 * self.settings.intensity.clamp(0.0, 1.0);
+        // The track's average loudness: 3/4; 6 dB above: full; 6 below: half.
+        let x = (0.5 + (short - avg) / 12.0).clamp(0.0, 1.0);
+        let level = (self.base() as f32 * (0.5 + 0.5 * x)).round() as u8;
+        let len = self.palette.len();
+        self.each()
+            .into_iter()
+            .enumerate()
+            .map(|(i, target)| {
+                let c = mix(self.palette[(i + self.shift) % len], tint, amount).for_bulb(0.55);
+                Command {
+                    at: now,
+                    target,
+                    state: LightState {
+                        state: Some("ON"),
+                        brightness: Some(level.max(1)),
+                        color: Some(Color { hex: c.hex() }),
+                        transition: Some(transition.as_secs_f32()),
+                    },
+                    droppable: false,
+                }
+            })
+            .collect()
     }
 
     fn ambient(&mut self, f: &Frame, avg: f32, _now: Instant) -> Vec<Command> {
@@ -218,8 +310,8 @@ impl Effects {
             }
         }
         self.last_level = Some((at, level));
-        let state = LightState { brightness: Some(level), transition: Some(0.4), ..Default::default() };
-        self.all().into_iter().map(|target| Command { at, target, state: state.clone(), droppable: true }).collect()
+        let state = LightState { brightness: Some(level), transition: Some(1.0), ..Default::default() };
+        self.each().into_iter().map(|target| Command { at, target, state: state.clone(), droppable: true }).collect()
     }
 
     fn pulse(&mut self, f: &Frame, grid: Option<Grid>, now: Instant) -> Vec<Command> {
@@ -258,25 +350,25 @@ impl Effects {
                 at = now;
             }
         }
+        // One change per beat and light: up at once on one beat, fading
+        // down over the next (the bulb does the fade).
         let base = self.base();
         let swing = (80.0 * self.settings.intensity.clamp(0.0, 1.0)) as u8;
-        let peak = base.saturating_add(swing).min(254);
-        let low = (base as f32 * 0.75) as u8;
-        let mut out = Vec::new();
-        for target in self.all() {
-            out.push(Command {
-                at,
-                target: target.clone(),
-                state: LightState { brightness: Some(peak), transition: Some(0.0), ..Default::default() },
-                droppable: true,
-            });
-            out.push(Command {
-                at: at + Duration::from_millis(90),
-                target,
-                state: LightState { brightness: Some(low), transition: Some(0.35), ..Default::default() },
-                droppable: true,
-            });
-        }
+        let state = if self.beats % 2 == 1 {
+            LightState {
+                brightness: Some(base.saturating_add(swing).min(254)),
+                transition: Some(0.0),
+                ..Default::default()
+            }
+        } else {
+            let fade = grid.map_or(0.4, |g| (g.period.as_secs_f32() * 0.8).clamp(0.2, 0.8));
+            LightState { brightness: Some((base as f32 * 0.7) as u8), transition: Some(fade), ..Default::default() }
+        };
+        let mut out: Vec<Command> = self
+            .each()
+            .into_iter()
+            .map(|target| Command { at, target, state: state.clone(), droppable: true })
+            .collect();
         // Every 8 beats the colours move one light on.
         if self.beats % 8 == 0 && self.settings.lights.len() > 1 && self.palette.len() > 1 {
             self.shift += 1;
@@ -287,6 +379,13 @@ impl Effects {
         }
         out
     }
+}
+
+/// `a` moved towards `b` by `t` (0–1).
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let t = t.clamp(0.0, 1.0);
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Rgb(m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
 }
 
 #[cfg(test)]
@@ -324,13 +423,52 @@ mod tests {
             let db = if i < 150 { -14.0 } else { -40.0 };
             sent.extend(e.frame(&frame(t, db, None), None, now));
         }
-        assert!(!sent.is_empty() && sent.iter().all(|c| c.target == "living"), "one message for the group");
+        // Each light, never the group (a broadcast).
+        assert!(!sent.is_empty() && sent.iter().all(|c| c.target != "living"));
+        sent.retain(|c| c.target == "left");
         let first = sent.first().unwrap().state.brightness.unwrap();
         let last = sent.last().unwrap().state.brightness.unwrap();
         assert!(last < first, "quieter is dimmer: {first} → {last}");
         for w in sent.windows(2) {
-            assert!(w[1].at >= w[0].at + AMBIENT_GAP, "at most 2.5 changes per second");
+            assert!(w[1].at >= w[0].at + AMBIENT_GAP, "at most one change per second");
         }
+    }
+
+    #[test]
+    fn mood_changes_slowly_with_the_sound() {
+        let now = Instant::now();
+        let mut e = Effects::new(Settings { group: Some("living".into()), ..settings(Effect::Mood) });
+        e.track(vec![Rgb(200, 40, 40), Rgb(40, 200, 40)], now, now);
+        let mut sent = vec![];
+        let f = |e: &mut Effects, ms: u64, db: f32, bass: f32| {
+            let t = now + Duration::from_millis(ms);
+            let fr = Frame { at: t, loudness_db: db, bass, mid: 0.2, high: 0.8 - bass, onset: Some(1.0) };
+            e.frame(&fr, None, t)
+        };
+        for i in 0..2000 {
+            sent.extend(f(&mut e, 10 * i, -20.0, 0.6));
+        }
+        // 20 s of steady music: the first change after one gap, then one
+        // per gap, for each light (not the group), slow fades.
+        let left: Vec<_> = sent.iter().filter(|c| c.target == "left").collect();
+        assert!(sent.iter().all(|c| c.target != "living" && !c.droppable));
+        assert!((2..=3).contains(&left.len()), "{} changes", left.len());
+        for w in left.windows(2) {
+            assert!(w[1].at >= w[0].at + MOOD_GAP);
+        }
+        assert_eq!(left[0].state.transition, Some(MOOD_GAP.as_secs_f32()));
+        // Bass-heavy: the red is pulled towards warm; the lights differ.
+        let right = sent.iter().find(|c| c.target == "right").unwrap();
+        assert_ne!(left[0].state.color, right.state.color);
+        // A loud section starts: a change soon, with a quicker fade.
+        let before = sent.len();
+        let mut soon = vec![];
+        for i in 2000..2400 {
+            soon.extend(f(&mut e, 10 * i, -6.0, 0.6));
+        }
+        assert!(soon.len() >= 2 && sent.len() == before, "{soon:?}");
+        assert_eq!(soon[0].state.transition, Some(MOOD_MIN_GAP.as_secs_f32()));
+        assert!(soon[0].state.brightness > left[0].state.brightness, "louder is brighter");
     }
 
     #[test]
@@ -346,14 +484,17 @@ mod tests {
             let cmds = e.frame(&frame(t + Duration::from_millis(200), -15.0, None), Some(grid), t);
             pulses.extend(cmds.into_iter().filter(|c| c.state.transition == Some(0.0)));
         }
-        // Beats every 500 ms over 4 s, both lights.
+        // Beats every 500 ms over 4 s, both lights: up on every other beat
+        // (and down on the others).
         let left: Vec<_> = pulses.iter().filter(|c| c.target == "left").collect();
-        assert!((7..=9).contains(&left.len()), "{} pulses", left.len());
+        assert!((3..=5).contains(&left.len()), "{} pulses", left.len());
         for c in &left {
             let heard = c.at + Duration::from_millis(150);
             let off = (heard - now).as_millis() % 500;
             assert!(off == 0, "pulse heard {} ms after a beat", off);
         }
+        assert!((8..=9).contains(&e.stats.grid_pulses), "one change per beat");
+        assert_eq!(pulses.len(), 2 * left.len(), "one command per light");
         assert!(left[0].state.brightness.unwrap() > e.base());
         // A fast grid (8 beats/s) is capped at 2.5 pulses per second.
         let mut e = Effects::new(settings(Effect::Pulse));

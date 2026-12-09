@@ -21,7 +21,7 @@ pub use effects::{Effect, Effects, Settings};
 pub use palette::Rgb;
 pub use setup::{Scene, Setup};
 pub use testrun::{Plan, TestKind};
-pub use z2m::{Device, Group, Kind, MqttConfig, RequestError, Z2m, ZEvent};
+pub use z2m::{COORDINATOR, Device, Group, Kind, MqttConfig, RequestError, Z2m, ZEvent};
 
 use effects::Command;
 use serde_json::{Value, json};
@@ -38,6 +38,12 @@ const LATE: Duration = Duration::from_millis(60);
 /// Messages per second over the whole Zigbee network (bursts of 6).
 const RATE: f64 = 12.0;
 const BURST: f64 = 6.0;
+/// Changes that follow the music, per light: at least this far apart; the
+/// gap grows (up to the most) while the light is still busy with the
+/// previous one, and shrinks again while it keeps up.
+const PACE_MIN: Duration = Duration::from_millis(300);
+const PACE_MAX: Duration = Duration::from_millis(2000);
+const PACE_SHRINK: Duration = Duration::from_millis(25);
 
 enum Input {
     Audio {
@@ -209,6 +215,8 @@ struct Runtime {
     queue: Queue,
     tokens: f64,
     refill: Instant,
+    /// Per light: the gap between music changes, and the last one sent.
+    pace: HashMap<String, (Duration, Option<Instant>)>,
     status: Arc<Mutex<Value>>,
     test: Option<testrun::TestRun>,
     stats: Stats,
@@ -225,6 +233,12 @@ struct Stats {
     dropped_budget: u64,
     /// Waited for the budget (not droppable).
     deferred: u64,
+    /// Dropped: the light was not ready for another change (its pace).
+    dropped_pace: u64,
+    /// The light was still busy: its gap grew.
+    slowed: u64,
+    /// The widest gap between changes now (ms), over the lights.
+    pace_ms: u64,
 }
 
 impl Runtime {
@@ -269,6 +283,10 @@ impl Runtime {
             self.stats.dropped_late += 1;
             return true;
         }
+        if c.droppable && !self.paced(&c.target, now) {
+            self.stats.dropped_pace += 1;
+            return true;
+        }
         if c.droppable && self.tokens < 1.0 {
             self.stats.dropped_budget += 1;
             return true;
@@ -285,6 +303,26 @@ impl Runtime {
             self.z2m.set(&c.target, &c.payload);
         }
         true
+    }
+
+    /// Whether a music change may go to `target` now (and then counts it).
+    fn paced(&mut self, target: &str, now: Instant) -> bool {
+        let (gap, last) = self.pace.entry(target.to_string()).or_insert((PACE_MIN, None));
+        if last.is_some_and(|l| now < l + *gap) {
+            return false;
+        }
+        let ok = if self.z2m.busy(target) {
+            // Still sending the last one: slow down.
+            *gap = (*gap * 3 / 2).min(PACE_MAX);
+            self.stats.slowed += 1;
+            false
+        } else {
+            *gap = gap.saturating_sub(PACE_SHRINK).max(PACE_MIN);
+            *last = Some(now);
+            true
+        };
+        self.stats.pace_ms = self.pace.values().map(|p| p.0.as_millis() as u64).max().unwrap_or(0);
+        ok
     }
 
     fn update_status(&mut self, now: Instant) {
@@ -365,6 +403,7 @@ async fn run(
         queue: Queue::default(),
         tokens: BURST,
         refill: now,
+        pace: HashMap::new(),
         status,
         test: None,
         stats: Stats::default(),

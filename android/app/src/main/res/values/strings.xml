@@ -496,6 +496,8 @@
     <string name="lights_effect_pulse">Beat</string>
     <string name="lights_effect_scene_text">Calm: the colours of the album cover, changing gently with each track.</string>
     <string name="lights_effect_ambient_text">The cover colours, brighter when the music is louder.</string>
+    <string name="lights_effect_mood">Mood</string>
+    <string name="lights_effect_mood_text">Slow: every few seconds the lights drift to the cover colours, warmer with more bass, cooler with more treble, brighter in loud passages. Gentle on any Zigbee network.</string>
     <string name="lights_effect_pulse_text">A pulse on each beat and colours moving on every few bars. At most 2.5 flashes a second; avoid it if flashing light bothers anyone present.</string>
     <string name="lights_intensity">Intensity: %1$d %%</string>
     <string name="lights_bulbs">Bulbs</string>
@@ -533,7 +535,7 @@
     <string name="light_battery">Battery %1$d %%</string>
     <string name="light_link">Signal %1$d/255</string>
     <string name="light_bind_again">Bind again</string>
-    <string name="light_bind_failed">The remote could not be bound to the room’s lights (%1$s). Press a button on it to wake it, then tap Bind again.</string>
+    <string name="light_bind_failed">The remote could not be connected to the player (%1$s). Press a button on it to wake it, then tap Bind again; a button press also retries by itself.</string>
     <string name="light_colour">Colour</string>
     <string name="light_white">White</string>
     <string name="light_warm">Warm</string>
@@ -766,6 +768,7 @@
     <string name="lights_diag_music_tempo">Tempo %1$d BPM, certainty %2$d %% (beats are used from 30 %%)</string>
     <string name="lights_diag_music_no_tempo">No tempo found (yet)</string>
     <string name="lights_diag_music_pulses">Pulses: %1$d on beats, %2$d on onsets (%3$d of them later than the lead), %4$d skipped as too close</string>
+    <string name="lights_diag_music_pace">Pacing: %1$d dropped (light not ready), slowed down %2$d×, widest gap now %3$d ms</string>
     <string name="lights_diag_music_sent">Commands: %1$d sent, %2$d dropped (too late), %3$d dropped (too many), %4$d delayed</string>
     <string name="lights_diag_reset">Count afresh</string>
     <string name="lights_diag_zigbee">Zigbee</string>

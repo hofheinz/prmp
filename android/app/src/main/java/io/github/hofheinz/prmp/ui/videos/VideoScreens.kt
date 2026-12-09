@@ -70,6 +70,8 @@ import io.github.hofheinz.prmp.api.Video
 import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,19 +116,34 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
                 modifier = Modifier.padding(24.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(132.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(groupVideos(state.videos), key = { it.key }) { e ->
-                    when (e) {
-                        is VideoEntry.Single -> VideoCard(e.video) { onVideo(e.video.id) }
-                        is VideoEntry.Series -> SeriesCard(e) { if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.seriesKey) }
+            else -> Box(Modifier.fillMaxSize()) {
+                val gridState = rememberLazyGridState()
+                val entries = remember(state.videos) { groupVideos(state.videos) }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(132.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    state = gridState,
+                ) {
+                    items(entries, key = { it.key }) { e ->
+                        when (e) {
+                            is VideoEntry.Single -> VideoCard(e.video) { onVideo(e.video.id) }
+                            is VideoEntry.Series -> SeriesCard(e) { if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.seriesKey) }
+                        }
                     }
                 }
+                FastScrollbar(
+                    gridState,
+                    Modifier.align(Alignment.TopEnd),
+                    // By year: the year; titles are ordered by a sort title not known here.
+                    label = if (sort == "year") { i -> when (val e = entries.getOrNull(i)) {
+                        is VideoEntry.Single -> e.video.year?.toString()
+                        is VideoEntry.Series -> e.first.year?.toString()
+                        null -> null
+                    }  } else null,
+                )
             }
         }
     }

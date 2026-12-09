@@ -63,6 +63,8 @@ import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 /** One entry of the video grid: a film, or the discs of a series. */
 sealed interface VideoEntry {
@@ -130,7 +132,9 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                 Button(onClick = vm::load) { Text(stringResource(R.string.action_retry)) }
             }
             first == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (state.loading) CircularProgressIndicator() }
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+            else -> Box(Modifier.fillMaxSize()) {
+            val listState = rememberLazyListState()
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(16.dp)) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Poster(first.id, first.hasPoster, 512, Modifier.width(120.dp), corner = 8.dp, version = first.added + (if (first.hasDetails) 1 else 0))
@@ -181,6 +185,8 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                         HorizontalDivider()
                     }
                 }
+            }
+            FastScrollbar(listState, Modifier.align(Alignment.TopEnd))
             }
         }
     }

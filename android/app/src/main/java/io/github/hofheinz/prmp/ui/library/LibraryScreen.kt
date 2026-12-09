@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -61,6 +63,8 @@ import io.github.hofheinz.prmp.api.Album
 import io.github.hofheinz.prmp.api.AlbumSort
 import io.github.hofheinz.prmp.ui.AlbumMenu
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import io.github.hofheinz.prmp.ui.components.indexLetter
 import io.github.hofheinz.prmp.ui.playlists.PlaylistsList
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,19 +116,28 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
             Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text(stringResource(R.string.tab_favorites)) })
         }
         when (tab) {
-            0 -> AlbumGrid(albums, vm::moreAlbums, vm::retry, onAlbum)
+            0 -> AlbumGrid(albums, vm::moreAlbums, vm::retry, onAlbum, sort = sort)
             2 -> PlaylistsList(onPlaylist)
             3 -> FavoritesList()
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                itemsIndexed(artists.items, key = { i, a -> "$i/${a.name}" }) { i, a ->
-                    if (i >= artists.items.size - 40) vm.moreArtists()
-                    ListItem(
-                        headlineContent = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(pluralStringResource(R.plurals.album_count, a.albumCount, a.albumCount)) },
-                        modifier = Modifier.clickable { onArtist(a.name) },
-                    )
+            else -> Box(Modifier.fillMaxSize()) {
+                val listState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(artists.items, key = { i, a -> "$i/${a.name}" }) { i, a ->
+                        if (i >= artists.items.size - 40) vm.moreArtists()
+                        ListItem(
+                            headlineContent = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(pluralStringResource(R.plurals.album_count, a.albumCount, a.albumCount)) },
+                            modifier = Modifier.clickable { onArtist(a.name) },
+                        )
+                    }
+                    item { PagerFooter(artists, vm::retry) }
                 }
-                item { PagerFooter(artists, vm::retry) }
+                FastScrollbar(
+                    listState,
+                    Modifier.align(Alignment.TopEnd),
+                    totalItems = artists.total.takeIf { it >= 0 },
+                    label = { i -> artists.items.getOrNull(i)?.let { indexLetter(it.sortName.ifBlank { it.name }) } },
+                )
             }
         }
     }
@@ -139,6 +152,7 @@ fun AlbumGrid(
     retry: () -> Unit,
     onAlbum: (String) -> Unit,
     showArtist: Boolean = true,
+    sort: AlbumSort? = null,
 ) {
     val ctx = LocalContext.current
     val repo = ctx.app.repository
@@ -146,10 +160,13 @@ fun AlbumGrid(
     val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
     val next = stringResource(R.string.msg_play_next)
     val added = stringResource(R.string.msg_added)
+    val gridState = rememberLazyGridState()
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
         contentPadding = PaddingValues(12.dp),
         modifier = Modifier.fillMaxSize(),
+        state = gridState,
     ) {
         itemsIndexed(albums.items, key = { _, a -> a.id }) { i, a ->
             if (i >= albums.items.size - 40) loadMore()
@@ -172,6 +189,18 @@ fun AlbumGrid(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { PagerFooter(albums, retry) }
+    }
+    FastScrollbar(
+        gridState,
+        Modifier.align(Alignment.TopEnd),
+        totalItems = albums.total.takeIf { it >= 0 },
+        // A bubble only where the sort key is known here (the artist order uses sort names).
+        label = when (sort) {
+            AlbumSort.TITLE -> { i -> albums.items.getOrNull(i)?.let { indexLetter(it.title) } }
+            AlbumSort.YEAR -> { i -> albums.items.getOrNull(i)?.year }
+            else -> null
+        },
+    )
     }
 }
 

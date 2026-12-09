@@ -362,6 +362,22 @@ pub fn move_to_level(level: u8, tenths: u16) -> (u8, Vec<u8>) {
     (0x04, p)
 }
 
+/// Level: step up or down by `step` with on/off (in 1/10 s).
+pub fn step_level(up: bool, step: u8, tenths: u16) -> (u8, Vec<u8>) {
+    let mut p = vec![if up { 0 } else { 1 }, step];
+    p.extend_from_slice(&tenths.to_le_bytes());
+    (0x06, p)
+}
+
+/// Level: move up or down at `rate` steps per second with on/off, until
+/// stopped ([`STOP_LEVEL`]).
+pub fn move_level(up: bool, rate: u8) -> (u8, Vec<u8>) {
+    (0x05, vec![if up { 0 } else { 1 }, rate.max(1)])
+}
+
+/// Level: stop moving (with on/off).
+pub const STOP_LEVEL: u8 = 0x07;
+
 /// Colour: move to colour (CIE xy).
 pub fn move_to_xy(x: f64, y: f64, tenths: u16) -> (u8, Vec<u8>) {
     let q = |v: f64| ((v.clamp(0.0, 1.0) * 65535.0).round() as u16).min(0xFEFF);

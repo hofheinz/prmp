@@ -44,6 +44,9 @@ fn connect(net: &Arc<Network>) -> (Sim, tokio::task::JoinHandle<Result<(), prmp_
     (sim, tokio::spawn(async move { n.session(r, host).await }))
 }
 
+/// Any group a remote may send to.
+const REMOTE_GROUP: u16 = 0x0042;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn whole_network() {
     let dir = tempfile::tempdir().unwrap();
@@ -128,10 +131,22 @@ async fn whole_network() {
     }
     sim.send_zcl(REMOTE, 0x0005, vec![0x05, 0x7c, 0x11, 9, 0x07, 1, 1, 13, 0]);
     let a = event(&mut ev, "an action", |e| matches!(e, Event::Action { .. })).await;
-    assert_eq!(a, Event::Action { ieee: REMOTE, name: "0x000b57fffe0b0002".into(), action: "arrow_left_click".into() });
+    let name = "0x000b57fffe0b0002".to_string();
+    assert_eq!(a, Event::Action { ieee: REMOTE, name: name.clone(), action: "arrow_left_click".into(), group: false });
+    // Sent to the group it is bound to: said so (its lights acted already).
+    sim.send_zcl_to_group(REMOTE, REMOTE_GROUP, 0x0006, vec![0x01, 0x12, 0x02]);
+    let a = event(&mut ev, "a groupcast action", |e| matches!(e, Event::Action { .. })).await;
+    assert_eq!(a, Event::Action { ieee: REMOTE, name, action: "toggle".into(), group: true });
     net.bind(REMOTE, g, false).await.unwrap();
     net.bind(REMOTE, g, false).await.unwrap(); // no such binding any more: fine
     assert!(!sim.device(REMOTE).unwrap().binds.contains(&(6, BindDst::Group(g))));
+    // Bound to us again (as prmp does when a remote is put in a room).
+    net.bind_to_us(REMOTE, false).await.unwrap();
+    assert!(!sim.device(REMOTE).unwrap().binds.contains(&(6, BindDst::Device(STICK_IEEE, 1))));
+    net.bind_to_us(REMOTE, true).await.unwrap();
+    for cl in [6, 8, 5] {
+        assert!(sim.device(REMOTE).unwrap().binds.contains(&(cl, BindDst::Device(STICK_IEEE, 1))));
+    }
 
     // Joining is permitted for a while.
     net.permit_join(60).await.unwrap();

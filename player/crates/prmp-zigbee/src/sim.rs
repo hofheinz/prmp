@@ -273,6 +273,17 @@ impl Sim {
         self.notify();
     }
 
+    /// A device sends a ZCL frame to a group (as a remote bound to one).
+    pub fn send_zcl_to_group(&self, ieee: u64, group: u16, cl: u16, asdu: Vec<u8>) {
+        let mut st = self.state.lock().unwrap();
+        let Some(d) = st.devices.iter().find(|d| d.ieee == ieee).cloned() else { return };
+        let mut i = from(&d, 1, 0xff, zcl::PROFILE_HA, cl, asdu);
+        i.dst = Addr::Group(group);
+        st.indications.push_back(i);
+        drop(st);
+        self.notify();
+    }
+
     /// Seconds of the last permit-join request the stick itself received.
     pub fn permit(&self) -> Option<u8> {
         self.state.lock().unwrap().permit

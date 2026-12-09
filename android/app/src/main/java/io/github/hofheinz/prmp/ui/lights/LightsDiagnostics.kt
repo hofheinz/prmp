@@ -303,6 +303,9 @@ private fun MusicCard(m: MusicStats, onReset: () -> Unit) {
                 stringResource(R.string.lights_diag_music_sent, m.sent, m.droppedLate, m.droppedBudget, m.deferred),
                 color = if (m.droppedLate + m.droppedBudget > 0) Bad else Color.Unspecified,
             )
+            if (m.droppedPace + m.slowed > 0) {
+                Text(stringResource(R.string.lights_diag_music_pace, m.droppedPace, m.slowed, m.paceMs))
+            }
             OutlinedButton(onClick = onReset) { Text(stringResource(R.string.lights_diag_reset)) }
         }
     }

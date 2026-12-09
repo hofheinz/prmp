@@ -7,4 +7,4 @@ Eine Gruppe schaltet mehrere Lampen mit einem einzigen Zigbee-Befehl, sodass sie
 - Im Menü ändern **In einen Raum umwandeln** oder **In eine einfache Gruppe umwandeln**, was die Gruppe ist.
 - Beim Löschen einer Gruppe werden ihre Szenen gelöscht; die Lampen bleiben gekoppelt.
 
-Beim [Licht zur Musik](lights-music) bewegen sich mit einer Gruppe alle Lampen im selben Moment, was für den Takt-Effekt gleichmäßiger ist.
+Ein Gruppenbefehl ist ein Rundruf durch das ganze Zigbee-Netz, das nur etwa einen pro Sekunde verkraftet. Für Schalten und Szenen reicht das völlig; beim [Licht zur Musik](lights-music) wird deshalb jede Lampe einzeln angesprochen.

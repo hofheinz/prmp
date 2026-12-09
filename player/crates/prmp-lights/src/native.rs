@@ -2,7 +2,7 @@
 //! interface as Zigbee2MQTT: its devices, groups and events in
 //! Zigbee2MQTT's terms, and the bridge requests the lights code makes.
 
-use crate::z2m::{Device, Group, Kind, RequestError, ZEvent};
+use crate::z2m::{COORDINATOR, Device, Group, Kind, RequestError, ZEvent};
 use prmp_zigbee::net::{ieee_str, parse_ieee};
 use prmp_zigbee::{Event, NetError, Network, Node, NodeKind};
 use serde_json::{Value, json};
@@ -58,7 +58,7 @@ fn convert(e: Event) -> Option<ZEvent> {
             supported: (status == "successful").then_some(true),
         },
         Event::Left { ieee, name } => ZEvent::Left { name, ieee: ieee_str(ieee) },
-        Event::Action { ieee, name, action } => ZEvent::Action { name, ieee: ieee_str(ieee), action },
+        Event::Action { ieee, name, action, group } => ZEvent::Action { name, ieee: ieee_str(ieee), action, group },
         Event::PermitJoin { seconds } => ZEvent::PermitJoin { seconds },
         Event::Problem { target, what } => ZEvent::Problem { target, what },
     })
@@ -150,8 +150,14 @@ impl Native {
             }
             "device/bind" | "device/unbind" => {
                 let n = self.node(&s("from")?)?;
-                let g = self.group_id(&s("to")?)?;
-                self.net.bind(n.ieee, g, what == "device/bind").await.map_err(e)?;
+                let to = s("to")?;
+                // As in Zigbee2MQTT: "Coordinator" is the stick, else a group.
+                if to == COORDINATOR {
+                    self.net.bind_to_us(n.ieee, what == "device/bind").await.map_err(e)?;
+                } else {
+                    let g = self.group_id(&to)?;
+                    self.net.bind(n.ieee, g, what == "device/bind").await.map_err(e)?;
+                }
             }
             "group/add" => {
                 let name = s("friendly_name")?;

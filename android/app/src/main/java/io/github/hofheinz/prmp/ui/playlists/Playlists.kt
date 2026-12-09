@@ -96,6 +96,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.hofheinz.prmp.ui.components.FastScrollbar
 
 // ---- list of playlists ----
 
@@ -191,17 +192,21 @@ fun PlaylistsList(onOpen: (Long) -> Unit) {
         when {
             items == null && state.error == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             items.isNullOrEmpty() -> Text(stringResource(R.string.playlists_empty), Modifier.padding(16.dp))
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(items, key = { it.id }) { p ->
-                    ListItem(
-                        leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
-                        headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Text(pluralStringResource(R.plurals.track_count, p.length, p.length) + " · " + formatDuration(p.durationMs))
-                        },
-                        modifier = Modifier.clickable { onOpen(p.id) },
-                    )
+            else -> Box(Modifier.fillMaxSize()) {
+                val listState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    items(items, key = { it.id }) { p ->
+                        ListItem(
+                            leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
+                            headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = {
+                                Text(pluralStringResource(R.plurals.track_count, p.length, p.length) + " · " + formatDuration(p.durationMs))
+                            },
+                            modifier = Modifier.clickable { onOpen(p.id) },
+                        )
+                    }
                 }
+                FastScrollbar(listState, Modifier.align(Alignment.TopEnd))
             }
         }
     }

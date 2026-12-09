@@ -14,10 +14,19 @@ pub const MAX_SCENES: usize = 32;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Setup {
+    /// The file's format ([`SETUP_VERSION`]; absent: 1).
+    pub version: u32,
     /// By Zigbee2MQTT group ID.
     pub groups: BTreeMap<u32, GroupMeta>,
     pub next_scene: u32,
+    /// Remotes still to be bound to the coordinator instead of their room's
+    /// group (done when they next wake up, i.e. at a button press).
+    pub rebind: Vec<String>,
 }
+
+/// Format 2 (0.6.10): prmp acts on a remote's buttons itself; remotes are
+/// bound to the coordinator, no longer to their room's group.
+pub const SETUP_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,13 +47,39 @@ pub struct Scene {
 }
 
 impl Setup {
-    /// Read `path`; a missing file is an empty setup.
+    /// Read `path`; a missing file is an empty setup. An older format is
+    /// migrated (and written back).
     pub fn load(path: &Path) -> std::io::Result<Setup> {
-        match std::fs::read(path) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Setup::default()),
-            Err(e) => Err(e),
+        let mut s: Setup = match std::fs::read(path) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Setup { version: SETUP_VERSION, ..Setup::default() });
+            }
+            Err(e) => return Err(e),
+        };
+        if s.migrate() {
+            s.save(path)?;
         }
+        Ok(s)
+    }
+
+    /// Bring an older format up to date; whether anything changed.
+    pub fn migrate(&mut self) -> bool {
+        if self.version >= SETUP_VERSION {
+            return false;
+        }
+        if self.version < 2 {
+            // Remotes were bound to their room's group: bind them to us.
+            for m in self.groups.values() {
+                for r in &m.remotes {
+                    if !self.rebind.contains(r) {
+                        self.rebind.push(r.clone());
+                    }
+                }
+            }
+        }
+        self.version = SETUP_VERSION;
+        true
     }
 
     /// Write `path` atomically (a temporary file, then rename).
@@ -83,6 +118,7 @@ impl Setup {
 
     /// Forget a device (removed from the network).
     pub fn forget_device(&mut self, ieee: &str) {
+        self.rebind.retain(|r| r != ieee);
         for m in self.groups.values_mut() {
             m.remotes.retain(|r| r != ieee);
             for s in &mut m.scenes {
@@ -145,8 +181,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn version_1_remotes_are_rebound() {
+        let dir = std::env::temp_dir().join(format!("prmp-setup-v1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("lights.json");
+        std::fs::write(&p, r#"{"groups":{"3":{"room":true,"remotes":["0x09"],"scenes":[]}},"next_scene":0}"#).unwrap();
+        let s = Setup::load(&p).unwrap();
+        assert_eq!(s.version, SETUP_VERSION);
+        assert_eq!(s.rebind, ["0x09"]);
+        assert_eq!(s.remote_group("0x09"), Some(3));
+        // Written back: loading again changes nothing.
+        let again = Setup::load(&p).unwrap();
+        assert_eq!(again, s);
+        let _ = std::fs::remove_dir_all(&dir);
+        let new = Setup::load(&dir.join("none.json")).unwrap();
+        assert_eq!((new.version, new.rebind.len()), (SETUP_VERSION, 0));
+    }
+
+    #[test]
     fn scenes_remotes_and_file() {
-        let mut s = Setup::default();
+        let mut s = Setup { version: SETUP_VERSION, ..Setup::default() };
         s.meta_mut(3).room = true;
         let a = s.add_scene(3, "Evening", BTreeMap::from([("0x01".into(), json!({"state": "ON"}))])).unwrap();
         let b = s.add_scene(3, "Bright", BTreeMap::new()).unwrap();
@@ -167,7 +221,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("prmp-setup-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("lights.json");
-        assert_eq!(Setup::load(&f).unwrap(), Setup::default());
+        assert_eq!(Setup::load(&f).unwrap(), Setup { version: SETUP_VERSION, ..Setup::default() });
         s.save(&f).unwrap();
         assert_eq!(Setup::load(&f).unwrap(), s);
         assert!(s.prune(&[3]));

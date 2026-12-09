@@ -47,15 +47,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val EFFECTS = listOf("scene", "ambient", "pulse")
+private val EFFECTS = listOf("scene", "mood", "ambient", "pulse")
 
 private fun effectLabel(e: String) = when (e) {
+    "mood" -> R.string.lights_effect_mood
     "ambient" -> R.string.lights_effect_ambient
     "pulse" -> R.string.lights_effect_pulse
     else -> R.string.lights_effect_scene
 }
 
 private fun effectText(e: String) = when (e) {
+    "mood" -> R.string.lights_effect_mood_text
     "ambient" -> R.string.lights_effect_ambient_text
     "pulse" -> R.string.lights_effect_pulse_text
     else -> R.string.lights_effect_scene_text

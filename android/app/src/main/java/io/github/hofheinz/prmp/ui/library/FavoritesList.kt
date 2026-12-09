@@ -33,6 +33,10 @@ import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.replaceAndPlay
+import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Box
 
 /** Favourites tab of the library: tracks, albums, artists. */
 @Composable
@@ -47,7 +51,9 @@ fun FavoritesList() {
         return
     }
     val playable = f.tracks.mapNotNull { it.track }
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         if (f.tracks.isNotEmpty()) {
             item { Header(R.string.favorites_tracks) }
             itemsIndexed(f.tracks, key = { _, it -> "t:" + it.key }) { _, fav ->
@@ -94,6 +100,8 @@ fun FavoritesList() {
                 }
             }
         }
+    }
+    FastScrollbar(listState, Modifier.align(Alignment.TopEnd))
     }
 }
 

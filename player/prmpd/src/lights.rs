@@ -10,7 +10,9 @@ use crate::config::LightsConfig;
 use crate::state::StateDb;
 use prmp_library::{Covers, Library};
 use prmp_lights::z2m::{REQUEST_TIMEOUT, restore_payload, valid_name};
-use prmp_lights::{Device, Group, Kind, Lights, MqttConfig, RequestError, Rgb, Settings, Setup, Z2m, ZEvent, palette};
+use prmp_lights::{
+    COORDINATOR, Device, Group, Kind, Lights, MqttConfig, RequestError, Rgb, Settings, Setup, Z2m, ZEvent, palette,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -22,6 +24,10 @@ use tokio::sync::broadcast;
 const KEY: &str = "lights";
 /// Colours taken from a cover.
 const COLOURS: usize = 4;
+/// A remote's brightness button: a click's step, and the speed while held
+/// (of 254, per second).
+const REMOTE_STEP: i32 = 40;
+const REMOTE_RATE: i32 = 80;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -168,7 +174,7 @@ impl LightsCtl {
                         me.emit(json!({"type": "lights"}));
                         continue;
                     }
-                    ZEvent::Action { ieee, action, .. } => me.remote_action(ieee, action),
+                    ZEvent::Action { ieee, action, group, .. } => me.remote_action(ieee, action, *group),
                     ZEvent::Problem { target, what } => {
                         if me.debug_on() {
                             me.emit(json!({"type": "lights_problem", "target": target, "what": what}));
@@ -222,24 +228,105 @@ impl LightsCtl {
         }
     }
 
-    /// Remote buttons that Zigbee does not handle by itself: the arrows
-    /// step through the scenes of the remote's room.
-    fn remote_action(&self, ieee: &str, action: &str) {
-        let step = if action.starts_with("arrow_right") && action.ends_with("click") {
-            1
-        } else if action.starts_with("arrow_left") && action.ends_with("click") {
-            -1
-        } else {
-            return;
+    /// A remote's button, for the remote's room: on, off, toggle and
+    /// brightness go to the room's group; the arrows step through its
+    /// scenes. (IKEA remotes keep a single binding, which is to prmp, so
+    /// nothing has to be paired with each light.)
+    fn remote_action(self: &Arc<Self>, ieee: &str, action: &str, groupcast: bool) {
+        let (room, rebind) = {
+            let setup = self.setup.lock().unwrap();
+            (setup.remote_group(ieee), setup.rebind.iter().any(|r| r == ieee))
         };
-        let Some(group) = self.setup.lock().unwrap().remote_group(ieee) else { return };
-        let cur = self.current_scene.lock().unwrap().get(&group).copied();
-        let next = self.setup.lock().unwrap().step_scene(group, cur, step);
-        if let Some(id) = next {
-            if self.send_scene(group, id).is_ok() {
-                tracing::info!("lights: remote {ieee} recalled scene {id} of group {group}");
+        // Still bound to a group (from before 0.6.10): it is awake now, so
+        // bind it to us instead.
+        if rebind || groupcast {
+            let me = self.clone();
+            let ieee = ieee.to_string();
+            tokio::spawn(async move {
+                let _ = me.rebind_remote(&ieee).await;
+            });
+        }
+        let Some(group) = room else { return };
+        let Some(g) = self.lights.z2m().group(group) else { return };
+        let step = |d: i32| json!({"brightness_step": d, "transition": 0.3});
+        let payload = match action {
+            "arrow_right_click" | "arrow_left_click" => {
+                let cur = self.current_scene.lock().unwrap().get(&group).copied();
+                let next = self.setup.lock().unwrap().step_scene(
+                    group,
+                    cur,
+                    if action == "arrow_right_click" { 1 } else { -1 },
+                );
+                if let Some(id) = next {
+                    if self.send_scene(group, id).is_ok() {
+                        tracing::info!("lights: remote {ieee} recalled scene {id} of group {group}");
+                    }
+                }
+                return;
+            }
+            // The group's lights got these themselves.
+            _ if groupcast => return,
+            "on" => json!({"state": "ON"}),
+            "off" => json!({"state": "OFF"}),
+            "toggle" => {
+                let z = self.lights.z2m();
+                let any_on = g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON"));
+                json!({"state": if any_on { "OFF" } else { "ON" }})
+            }
+            "brightness_up_click" => step(REMOTE_STEP),
+            "brightness_down_click" => step(-REMOTE_STEP),
+            "brightness_up_hold" => json!({"brightness_move": REMOTE_RATE}),
+            "brightness_down_hold" => json!({"brightness_move": -REMOTE_RATE}),
+            "brightness_up_release" | "brightness_down_release" => json!({"brightness_move": "stop"}),
+            _ => return,
+        };
+        // Switched off by hand: the music must not switch them on again.
+        if payload["state"] == "OFF" {
+            let st = self.stored();
+            if st.enabled && st.room == Some(group) {
+                let _ = self.update(Stored { enabled: false, ..st });
+                self.emit(json!({"type": "lights"}));
+                tracing::info!("lights: remote {ieee} switched room {group} off; music lights off");
             }
         }
+        let z = self.lights.z2m();
+        if z.set(&g.name, &payload) {
+            tracing::debug!("lights: remote {ieee}: {action} for {}", g.name);
+        }
+        // Where a move stopped is only known from the lights.
+        if payload["brightness_move"] == "stop" {
+            let me = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                me.lights.z2m().request_state(&g.members);
+            });
+        }
+    }
+
+    /// Bind a remote's buttons to the coordinator (prmp acts on them for
+    /// the remote's room), out of its room's group.
+    async fn rebind_remote(&self, ieee: &str) -> Res<()> {
+        let d = self.device(ieee)?;
+        let room = self.setup.lock().unwrap().remote_group(ieee);
+        let _op = self.ops.lock().await;
+        let groups = self.lights.z2m().groups();
+        for g in groups.iter().filter(|g| Some(g.id) == room) {
+            let _ = self.req("device/unbind", json!({"from": d.name, "to": g.name})).await;
+        }
+        let r = self.req("device/bind", json!({"from": d.name, "to": COORDINATOR})).await;
+        match &r {
+            Ok(_) => {
+                let mut setup = self.setup.lock().unwrap().clone();
+                if setup.rebind.iter().any(|x| x == ieee) {
+                    setup.rebind.retain(|x| x != ieee);
+                    self.save_setup(&setup)?;
+                    *self.setup.lock().unwrap() = setup;
+                }
+                tracing::info!("lights: remote {ieee} bound to prmp");
+            }
+            Err(e) => tracing::info!("lights: binding remote {ieee} to prmp: {e}"),
+        }
+        r.map(|_| ())
     }
 
     /// Debug mode: Zigbee problems are sent to the app as they happen.
@@ -467,11 +554,13 @@ impl LightsCtl {
         Ok(())
     }
 
-    /// Put a light into a room (out of any other room), or a remote: it
-    /// then controls the room's group directly (Zigbee binding). `None`:
-    /// out of all rooms. For a remote, a failed binding is reported in the
-    /// answer but the assignment stays (the remote may have been asleep).
-    pub async fn set_device_room(&self, ieee: &str, room: Option<u32>) -> Res<Value> {
+    /// Put a light into a room (out of any other room), or a remote: prmp
+    /// then acts on its buttons for the room. `None`: out of all rooms. For
+    /// a remote, it is (again) bound to prmp's coordinator, out of any
+    /// group; a failed binding is reported in the answer but the
+    /// assignment stays (the remote may have been asleep: it is tried
+    /// again at its next button press).
+    pub async fn set_device_room(self: &Arc<Self>, ieee: &str, room: Option<u32>) -> Res<Value> {
         let _op = self.ops.lock().await;
         let d = self.device(ieee)?;
         if let Some(r) = room {
@@ -484,16 +573,18 @@ impl LightsCtl {
             setup.set_remote_group(ieee, room);
             self.save_setup(&setup)?;
             *self.setup.lock().unwrap() = setup;
-            if let Some(old) = old.filter(|o| Some(*o) != room).and_then(|o| groups.iter().find(|g| g.id == o)) {
-                let _ = self.req("device/unbind", json!({"from": d.name, "to": old.name})).await;
+            for g in groups.iter().filter(|g| Some(g.id) == old || Some(g.id) == room) {
+                let _ = self.req("device/unbind", json!({"from": d.name, "to": g.name})).await;
             }
-            let bind = match room.and_then(|r| groups.iter().find(|g| g.id == r)) {
-                Some(g) => {
-                    self.req("device/bind", json!({"from": d.name, "to": g.name})).await.err().map(|e| e.to_string())
-                }
-                None => None,
-            };
-            return Ok(json!({"bind_error": bind}));
+            let bind = self.req("device/bind", json!({"from": d.name, "to": COORDINATOR})).await.err();
+            let mut setup = self.setup.lock().unwrap().clone();
+            setup.rebind.retain(|r| r != ieee);
+            if bind.is_some() {
+                setup.rebind.push(ieee.to_string());
+            }
+            self.save_setup(&setup)?;
+            *self.setup.lock().unwrap() = setup;
+            return Ok(json!({"bind_error": bind.map(|e| e.to_string())}));
         }
         let rooms: Vec<&Group> = {
             let setup = self.setup.lock().unwrap();
@@ -510,19 +601,13 @@ impl LightsCtl {
         Ok(json!({}))
     }
 
-    /// Bind a remote to its group again (after it was asleep).
+    /// Bind a remote to prmp again (after it was asleep).
     pub async fn bind_remote(&self, ieee: &str) -> Res<()> {
-        let _op = self.ops.lock().await;
-        let d = self.device(ieee)?;
-        let g = self
-            .setup
-            .lock()
-            .unwrap()
-            .remote_group(ieee)
-            .ok_or_else(|| LightsError::Bad("the remote is in no room".into()))?;
-        let g = self.group(g)?;
-        self.req("device/bind", json!({"from": d.name, "to": g.name})).await?;
-        Ok(())
+        self.device(ieee)?;
+        if self.setup.lock().unwrap().remote_group(ieee).is_none() {
+            return bad("the remote is in no room");
+        }
+        self.rebind_remote(ieee).await
     }
 
     /// A new group (`room`: a room). Its ID.

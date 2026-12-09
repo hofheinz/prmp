@@ -7,4 +7,4 @@ A group switches several lights with a single Zigbee command, so they change exa
 - In the menu, **Make it a room** or **Make it a plain group** changes what the group is.
 - Deleting a group deletes its scenes; the lights stay paired.
 
-For [lights that follow the music](lights-music), using a group makes all bulbs move at the same moment, which is smoother for the beat effect.
+A group command is a broadcast through the whole Zigbee network, which takes only about one a second. That is plenty for switching and scenes; [lights that follow the music](lights-music) therefore address each bulb on its own.

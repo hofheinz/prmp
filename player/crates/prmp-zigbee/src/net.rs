@@ -263,6 +263,9 @@ pub enum Event {
         ieee: u64,
         name: String,
         action: String,
+        /// Sent to a group (the remote is bound to one), not to us: the
+        /// group's lights have acted on it already.
+        group: bool,
     },
     PermitJoin {
         seconds: u32,
@@ -344,7 +347,12 @@ struct Lane {
 /// or colour after "off" switch on again.
 fn merge_set(old: &Value, new: &Value) -> Option<Value> {
     let (Some(o), Some(n)) = (old.as_object(), new.as_object()) else { return None };
-    let toggles = |m: &serde_json::Map<String, Value>| m.get("state").and_then(Value::as_str) == Some("TOGGLE");
+    // Toggles and relative changes do not add up into one change.
+    let toggles = |m: &serde_json::Map<String, Value>| {
+        m.get("state").and_then(Value::as_str) == Some("TOGGLE")
+            || m.contains_key("brightness_step")
+            || m.contains_key("brightness_move")
+    };
     if toggles(o) || toggles(n) {
         return None;
     }
@@ -762,7 +770,8 @@ impl Network {
         if let Some(action) = zcl::action(i.cluster, &h, payload) {
             let (ieee, name) = node.map(|n| (n.0, n.2)).unwrap_or((0, format!("0x{src:04x}")));
             tracing::debug!("zigbee: {name}: {action}");
-            let _ = self.events.send(Event::Action { ieee, name, action });
+            let group = matches!(i.dst, Addr::Group(_));
+            let _ = self.events.send(Event::Action { ieee, name, action, group });
         }
     }
 
@@ -1185,6 +1194,14 @@ impl Network {
                 }
                 _ => {}
             }
+            if let Some(d) = p["brightness_step"].as_i64() {
+                let b = st["brightness"].as_i64().unwrap_or(127);
+                st["brightness"] = (b + d).clamp(1, 254).into();
+                st["state"] = "ON".into();
+            }
+            if p["brightness_move"].as_i64().is_some_and(|r| r > 0) {
+                st["state"] = "ON".into();
+            }
             if let Some(b) = p["brightness"].as_u64() {
                 st["brightness"] = b.min(254).into();
                 if b > 0 && p["state"] != "OFF" {
@@ -1408,6 +1425,20 @@ impl Network {
 
     /// Bind a remote's buttons to a group (or undo it).
     pub async fn bind(&self, ieee: u64, group: u16, bind: bool) -> Result<(), NetError> {
+        self.bind_dst(ieee, BindDst::Group(group), bind).await
+    }
+
+    /// Bind (or unbind) a remote's buttons to the coordinator: prmp then
+    /// hears them and acts for the remote's room.
+    pub async fn bind_to_us(&self, ieee: u64, bind: bool) -> Result<(), NetError> {
+        let me = *self.coordinator.lock().unwrap();
+        if me == 0 {
+            return Err(NetError::Failed("the coordinator's address is not known yet".into()));
+        }
+        self.bind_dst(ieee, BindDst::Device(me, OUR_EP), bind).await
+    }
+
+    async fn bind_dst(&self, ieee: u64, dst: BindDst, bind: bool) -> Result<(), NetError> {
         let n = self.node(ieee).ok_or(NetError::NotFound("device"))?;
         let what = bindable(&n);
         if what.is_empty() {
@@ -1415,7 +1446,7 @@ impl Network {
         }
         let cl = if bind { zdo::BIND_REQ } else { zdo::UNBIND_REQ };
         for (ep, c) in what {
-            let a = self.zdo(n.nwk, cl, |t| zcl::zdo_bind(t, ieee, ep, c, BindDst::Group(group))).await?;
+            let a = self.zdo(n.nwk, cl, |t| zcl::zdo_bind(t, ieee, ep, c, dst)).await?;
             let status = zcl::zdo_status(&a).unwrap_or(0xff);
             // 0x88: no such binding (unbind).
             if status != 0 && !(status == 0x88 && !bind) {
@@ -1511,6 +1542,26 @@ pub fn set_commands(p: &Value) -> Vec<(u16, u8, Vec<u8>)> {
         out.push((cluster::ON_OFF, zcl::on_off::OFF, vec![]));
         return out;
     }
+    // Relative changes (as Zigbee2MQTT names them): a step, or a move
+    // until stopped (`brightness_move` 0 or "stop").
+    if let Some(d) = p["brightness_step"].as_i64().filter(|d| *d != 0) {
+        let (c, pl) = zcl::step_level(d > 0, d.unsigned_abs().min(254) as u8, tenths);
+        out.push((cluster::LEVEL, c, pl));
+        return out;
+    }
+    match &p["brightness_move"] {
+        Value::Null => {}
+        v => {
+            match v.as_i64().filter(|r| *r != 0) {
+                Some(r) => {
+                    let (c, pl) = zcl::move_level(r > 0, r.unsigned_abs().min(255) as u8);
+                    out.push((cluster::LEVEL, c, pl));
+                }
+                None => out.push((cluster::LEVEL, zcl::STOP_LEVEL, vec![])),
+            }
+            return out;
+        }
+    }
     match (p["brightness"].as_u64(), state) {
         (Some(b), _) => {
             let (c, pl) = zcl::move_to_level(b.min(254) as u8, tenths);
@@ -1542,6 +1593,14 @@ mod tests {
         assert_eq!(c[1].0, cluster::COLOR);
         assert_eq!(set_commands(&json!({"state": "OFF", "brightness": 5})), [(cluster::ON_OFF, 0, vec![])]);
         assert_eq!(set_commands(&json!({"state": "TOGGLE"})), [(cluster::ON_OFF, 2, vec![])]);
+        assert_eq!(
+            set_commands(&json!({"brightness_step": -40, "transition": 0.3})),
+            [(cluster::LEVEL, 0x06, vec![1, 40, 3, 0])]
+        );
+        assert_eq!(set_commands(&json!({"brightness_move": 60})), [(cluster::LEVEL, 0x05, vec![0, 60])]);
+        assert_eq!(set_commands(&json!({"brightness_move": "stop"})), [(cluster::LEVEL, 0x07, vec![])]);
+        assert_eq!(set_commands(&json!({"brightness_move": 0})), [(cluster::LEVEL, 0x07, vec![])]);
+        assert!(merge_set(&json!({"brightness_step": 40}), &json!({"brightness_step": 40})).is_none());
         assert_eq!(set_commands(&json!({"color_temp": 370})), [(cluster::COLOR, 0x0A, vec![0x72, 0x01, 0, 0])]);
         assert!(set_commands(&json!({"linkquality": 3})).is_empty());
         let k = NetParams::generate(15);

@@ -1188,12 +1188,12 @@ countdown) are passed to the app as `{"type":"zigbee", …}` events, which
 the add-device guide follows live. Names are checked before they reach
 Zigbee2MQTT (1–64 characters, no `/ + #`, not `0x…`, not `bridge`).
 
-**Remotes.** Assigning a remote to a room binds it to the room's group, so
-on/off and dimming work over Zigbee even when prmpd is not running.
-Battery remotes are often asleep; a failed bind is reported and can be
-retried after a button press. Button presses arrive as `action` in the
-remote's state; prmpd uses the IKEA arrow clicks to step through the
-room's scenes.
+**Remotes.** Since 0.6.10 prmpd acts on a remote's buttons itself, for
+the remote's room (see "Remotes through prmpd" below). Assigning a remote
+to a room binds it to the coordinator (`device/bind` to `Coordinator`)
+and out of any group. Battery remotes are often asleep; a failed bind is
+reported, can be retried after a button press, and is retried by itself
+at the next one. Button presses arrive as `action` in the remote's state.
 
 **API** (all under `/api/v1`):
 
@@ -1253,7 +1253,9 @@ deliberately small subset of what Zigbee2MQTT does:
   `brightness_up_click`, `arrow_left_click`, ...).
 - *Management*: permit join (coordinator and broadcast), rename (only in
   the store), leave/remove (forced for unreachable devices), groups via the
-  Groups cluster, binding remotes to groups.
+  Groups cluster, binding remotes to groups or (0.6.10) the coordinator.
+  Relative level changes (`brightness_step`, `brightness_move`, with
+  `"stop"`) become Step/Move/Stop with on/off.
 - *Front*: `prmp-lights` keeps its interface; its `Z2m` dispatches either
   to MQTT or to the built-in network, whose requests mirror Zigbee2MQTT's
   bridge requests, so `lights.rs`, the API and the app are unchanged.
@@ -1521,6 +1523,51 @@ Zigbee stick and logs each one it cannot open with the group to join;
 and an mpv run that has not started playing after 60 s is ended with
 an error (`video_error`) instead of loading for ever (and not retried as
 the other disc format).
+
+### 8.13b Remotes through prmpd, music without broadcasts (0.6.10)
+
+**Remotes through prmpd.** IKEA Trådfri remotes keep a single binding.
+The interview binds them to the coordinator (so prmp hears the buttons);
+binding them to the room's group as well then failed or was ignored, and
+on/off had no effect although the buttons arrived. Now prmpd translates
+a remote's actions for its room: `on`/`off` and `toggle` (off if any
+light of the room is on) go to the room's group; `brightness_*_click`
+steps by 40 (0.3 s), `*_hold` moves at 80/s until `*_release` stops it
+(then the lights are read back); the arrows step through the scenes as
+before. Switching the music room off with a remote also turns the music
+lights off, so the effects do not switch it on again. Indications sent
+to a group (a remote still bound to one) are flagged (`group: true` on
+the action): their on/off/level part is not repeated (the lights acted on
+it), and the remote is rebound to the coordinator while it is awake.
+`lights.json` got a format `version` (2): loading a version-1 file
+marks every remote in a room for that rebinding (`rebind`), done at its
+next button press, and writes the file back.
+
+**Music without broadcasts.** The user's report: fine for 10–15 s, then
+growing delays and losses, while manual switching works. A group command
+is an APS groupcast, i.e. a network broadcast; routers keep each
+broadcast in their broadcast transaction table (some 8–16 entries,
+~9 s), so a sustained rate above about one per second fills it and
+everything, unicasts included, is then delayed or lost: exactly the
+10–15 s onset. So effects that follow the music address each light by
+unicast (`Effects::each`); groups remain for track colours, scenes,
+switching and remotes. Further:
+
+- *Pulse* sends one command per light and beat (alternately up with
+  transition 0 and down with a fade of 0.8 periods) instead of two.
+- *Ambient* changes at most once a second (was 2.5/s), with 1 s fades.
+- *Adaptive pacing* (prmp-lights `Runtime::paced`): each light has a
+  gap between music changes (300 ms – 2 s). A change for a light whose
+  previous one is still in its lane (`Z2m::busy`, own coordinator only)
+  is dropped and the gap grows ×1.5; each change sent shrinks it by
+  25 ms. Diagnostics: `dropped_pace`, `slowed`, `pace_ms`.
+- *Mood* (new effect): every 6 s each light fades over 6 s to its cover
+  colour (rotating one light on every third change), mixed by up to 35 %
+  × intensity towards warm (more bass than treble, from the ~2 s band
+  averages) or cool, at 1/2–1 × the base brightness by the ~2 s loudness
+  against the track's average (±6 dB). A jump of 6 dB brings the change
+  forward (at least 1.5 s after the last, 1.5 s fade). About 10 commands
+  a minute per light, sent acknowledged (not droppable).
 
 ### 8.14 Versions
 

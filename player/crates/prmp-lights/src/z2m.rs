@@ -104,6 +104,9 @@ struct Shared {
     permit_until: Option<Instant>,
 }
 
+/// The coordinator's name in bind requests (as Zigbee2MQTT names it).
+pub const COORDINATOR: &str = "Coordinator";
+
 /// Something that happened on the Zigbee network.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -130,6 +133,9 @@ pub enum ZEvent {
         name: String,
         ieee: String,
         action: String,
+        /// Sent to a group the remote is bound to (its lights acted on it
+        /// already). Zigbee2MQTT does not say: always false there.
+        group: bool,
     },
     PermitJoin {
         seconds: u32,
@@ -553,6 +559,15 @@ impl Z2m {
         }
     }
 
+    /// Whether changes for `target` are still being sent (prmp's own
+    /// coordinator only; Zigbee2MQTT does not say).
+    pub fn busy(&self, target: &str) -> bool {
+        match &self.inner {
+            Inner::Mqtt(_) => false,
+            Inner::Native(n) => n.net.busy(target),
+        }
+    }
+
     /// As [`Z2m::set`], for a change following the music: sent at once and
     /// once (a late change is worse than a missed one); merged with the
     /// next one if the light is still busy.
@@ -634,7 +649,7 @@ fn handle(shared: &Mutex<Shared>, rest: &str, v: Value) -> Vec<ZEvent> {
             if let Some(a) = v.as_object_mut().and_then(|o| o.remove("action")) {
                 if let Some(a) = a.as_str().filter(|a| !a.is_empty()) {
                     let ieee = s.devices.iter().find(|d| d.name == name).map(|d| d.ieee.clone()).unwrap_or_default();
-                    out.push(ZEvent::Action { name: name.to_string(), ieee, action: a.to_string() });
+                    out.push(ZEvent::Action { name: name.to_string(), ieee, action: a.to_string(), group: false });
                 }
             }
             let entry = s.states.entry(name.to_string()).or_insert_with(|| json!({}));
@@ -713,7 +728,12 @@ mod tests {
         let ev = handle(&sh, "remote", json!({"action": "arrow_left_click", "battery": 80}));
         assert_eq!(
             ev,
-            [ZEvent::Action { name: "remote".into(), ieee: "0x04".into(), action: "arrow_left_click".into() }]
+            [ZEvent::Action {
+                name: "remote".into(),
+                ieee: "0x04".into(),
+                action: "arrow_left_click".into(),
+                group: false
+            }]
         );
         assert_eq!(sh.lock().unwrap().states["remote"], json!({"battery": 80}), "actions are not state");
         assert!(handle(&sh, "remote", json!({"action": ""})).is_empty());

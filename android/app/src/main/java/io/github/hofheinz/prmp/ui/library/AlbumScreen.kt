@@ -62,6 +62,8 @@ import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.ui.rememberMusicBrainzOpener
+import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,17 +169,25 @@ fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {
                             Spacer(Modifier.height(12.dp))
                             info()
                         }
-                        LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 12.dp)) { tracks() }
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            val listState = rememberLazyListState()
+                            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 12.dp)) { tracks() }
+                            FastScrollbar(listState, Modifier.align(Alignment.TopEnd))
+                        }
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        item {
-                            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Cover(a.id, 512, Modifier.size(160.dp), corner = 8.dp)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { info() }
+                    Box(Modifier.fillMaxSize()) {
+                        val listState = rememberLazyListState()
+                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                            item {
+                                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Cover(a.id, 512, Modifier.size(160.dp), corner = 8.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { info() }
+                                }
                             }
+                            tracks()
                         }
-                        tracks()
+                        FastScrollbar(listState, Modifier.align(Alignment.TopEnd))
                     }
                 }
             }

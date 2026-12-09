@@ -279,6 +279,10 @@ fn print_diagnostics(d: &Value) {
             "  commands: {} sent, {} dropped (late), {} dropped (budget), {} waited",
             m["sent"], m["dropped_late"], m["dropped_budget"], m["deferred"]
         );
+        println!(
+            "  pacing: {} dropped (light not ready), slowed {} times, widest gap {} ms",
+            m["dropped_pace"], m["slowed"], m["pace_ms"]
+        );
         if g.is_object() {
             println!(
                 "  tempo {} BPM, confidence {} ({})",

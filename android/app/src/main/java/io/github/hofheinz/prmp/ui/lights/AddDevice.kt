@@ -86,11 +86,14 @@ fun AddDeviceScreen(onBack: () -> Unit) {
     // Leaving the screen ends the search.
     DisposableEffect(Unit) { onDispose { if (searching) vm.run { permitJoin(0) } } }
     val stop = { vm.run { permitJoin(0) }; searching = false }
+    // Leaving the wizard saves the names typed for new devices (no Save button);
+    // a back gesture saves them too, when the screen's model is cleared.
+    val finish = { if (searching) stop(); vm.saveNewNames(); onBack() }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.light_add_device)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            navigationIcon = { IconButton(onClick = finish) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = { HelpAction("lights-add") },
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -128,7 +131,7 @@ fun AddDeviceScreen(onBack: () -> Unit) {
                     item { SectionTitle(stringResource(R.string.light_add_step3)) }
                     items(found.keys.toList(), key = { it }) { ieee -> NewDevice(vm, i, ieee, found[ieee] ?: "joined") }
                     item {
-                        Button(onClick = { if (searching) stop(); onBack() }) { Text(stringResource(R.string.action_done)) }
+                        Button(onClick = finish) { Text(stringResource(R.string.action_done)) }
                     }
                 } else if (searching) {
                     item { Hint(stringResource(R.string.light_add_waiting)) }
@@ -168,20 +171,15 @@ private fun NewDevice(vm: LightsModel, i: LightsInfo, ieee: String, status: Stri
                 }
                 else -> {
                     if (!d.supported) Hint(stringResource(R.string.light_unsupported))
-                    var name by rememberSaveable(ieee) { mutableStateOf(if (d.name == d.ieee) "" else d.name) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it.take(64) },
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.light_name)) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedButton(
-                            enabled = name.isNotBlank() && name.trim() != d.name && name.none { it in "/+#" },
-                            onClick = { vm.run { renameLightDevice(d.ieee, name.trim()) } },
-                        ) { Text(stringResource(R.string.action_save)) }
-                    }
+                    // Saved when the wizard is confirmed or left (see LightsModel.saveNewNames).
+                    val name = vm.newNames[ieee] ?: if (d.name == d.ieee) "" else d.name
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { v -> vm.newNames[ieee] = v.filterNot { it in "/+#" }.take(64) },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.light_name)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (d.switchable) OutlinedButton(onClick = { vm.run { identifyLights(listOf(d.name)) } }) { Text(stringResource(R.string.lights_identify)) }
                     if (d.switchable || d.isRemote) {
                         Text(stringResource(R.string.light_room), style = MaterialTheme.typography.labelLarge)
