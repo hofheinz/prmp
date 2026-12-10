@@ -175,6 +175,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
 
     // A link shared to the app: the Online tab looks it up.
     val shared by repo.sharedLink.collectAsStateWithLifecycle()
+    val notEnabled = stringResource(R.string.online_not_enabled)
     LaunchedEffect(shared, snap?.status?.server?.capabilities) {
         if (shared == null) return@LaunchedEffect
         val caps = snap?.status?.server?.capabilities ?: return@LaunchedEffect
@@ -183,7 +184,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             tab = Top.ONLINE
         } else {
             repo.shareLink(null)
-            snackbar.showSnackbar(ctx.getString(R.string.online_not_enabled))
+            snackbar.showSnackbar(notEnabled)
         }
     }
 
