@@ -1,6 +1,7 @@
-//! The TV programme guide. The player stays offline: an app downloads a
-//! guide (XMLTV), keeps the player's channels and the coming days, and
-//! sends that here; every device then reads it from the player.
+//! The TV programme guide, kept for the player's channels and the coming
+//! days; every device reads it from the player. Since 0.6.14 the player
+//! fetches it itself (`tv_guide_update.rs`); until then an app downloaded
+//! the guide (XMLTV) and sent it here, which is still accepted.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -35,7 +36,8 @@ pub struct Programme {
     pub year: Option<i32>,
 }
 
-/// What an app sends: programmes per channel id (as in `/tv/channels`).
+/// Programmes per channel id (as in `/tv/channels`): read from a guide, or
+/// sent by an app.
 #[derive(Debug, Deserialize)]
 pub struct Upload {
     #[serde(default)]

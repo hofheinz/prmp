@@ -126,7 +126,6 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val l = repo.api!!.channels()
                 _state.update { it.copy(channels = l.channels, guide = l.guide, loading = false, error = null) }
-                getApplication<Application>().app.tvGuide.updateIfStale(l.guide.fetched)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }

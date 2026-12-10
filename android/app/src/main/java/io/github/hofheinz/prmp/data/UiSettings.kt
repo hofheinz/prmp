@@ -103,9 +103,6 @@ data class UiPrefs(
     val onlineMetadata: Boolean = false,
     /** Look up missing lyrics on lrclib.net (this device contacts it). */
     val onlineLyrics: Boolean = false,
-    /** Fetch a TV guide (this device contacts [tvGuideUrl]) and send it to the player. */
-    val tvGuide: Boolean = false,
-    val tvGuideUrl: String = DEFAULT_GUIDE_URL,
     /** On wide screens, show the queue beside the other screens. */
     val sideQueue: Boolean = true,
     /** Keep a listening history on this device, for smart shuffle. */
@@ -123,7 +120,7 @@ data class UiPrefs(
 )
 
 /** Format of the stored settings; older ones are migrated step by step. */
-const val UI_SETTINGS_VERSION = 2
+const val UI_SETTINGS_VERSION = 3
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -140,6 +137,19 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                 // volume control (with CEC: the TV); now by default to the
                 // player's own volume, as the new default says.
                 1 -> {}
+                // 2 -> 3 (0.6.14): the player fetches the TV guide itself,
+                // from an address set on the player. A guide switched on
+                // here ("tv_guide", "tv_guide_url") is remembered for
+                // handing over to the player once ([UiSettings.guideHandover]);
+                // the old keys go either way.
+                2 -> {
+                    if (prefs.getBoolean("tv_guide", false)) {
+                        val url = prefs.getString("tv_guide_url", null)?.trim()?.ifEmpty { null } ?: DEFAULT_GUIDE_URL
+                        putString("tv_guide_handover", url)
+                    }
+                    remove("tv_guide")
+                    remove("tv_guide_url")
+                }
                 else -> {}
             }
         }
@@ -169,8 +179,6 @@ class UiSettings(context: Context) {
             now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
             onlineMetadata = prefs.getBoolean("online_metadata", d.onlineMetadata),
             onlineLyrics = prefs.getBoolean("online_lyrics", d.onlineLyrics),
-            tvGuide = prefs.getBoolean("tv_guide", d.tvGuide),
-            tvGuideUrl = prefs.getString("tv_guide_url", null) ?: d.tvGuideUrl,
             sideQueue = prefs.getBoolean("side_queue", d.sideQueue),
             recordHistory = prefs.getBoolean("record_history", d.recordHistory),
             smartAdventure = prefs.getFloat("smart_adventure", d.smartAdventure),
@@ -181,6 +189,14 @@ class UiSettings(context: Context) {
             volumeKeysOutside = prefs.getBoolean("volume_keys_outside", d.volumeKeysOutside),
         )
     }
+
+    /**
+     * The guide address of an app before 0.6.14 that had the TV guide
+     * switched on, still to be handed to the player (see [GuideHandover]).
+     */
+    val guideHandover: String? get() = prefs.getString("tv_guide_handover", null)
+
+    fun guideHandedOver() = prefs.edit { remove("tv_guide_handover") }
 
     fun update(f: (UiPrefs) -> UiPrefs) {
         val p = f(_state.value)
@@ -195,8 +211,6 @@ class UiSettings(context: Context) {
             putBoolean("now_details", p.now.details)
             putBoolean("online_metadata", p.onlineMetadata)
             putBoolean("online_lyrics", p.onlineLyrics)
-            putBoolean("tv_guide", p.tvGuide)
-            putString("tv_guide_url", p.tvGuideUrl)
             putBoolean("side_queue", p.sideQueue)
             putBoolean("record_history", p.recordHistory)
             putFloat("smart_adventure", p.smartAdventure)

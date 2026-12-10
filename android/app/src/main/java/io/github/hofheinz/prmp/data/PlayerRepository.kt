@@ -88,6 +88,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** The channel list changed (imported, a channel hidden). */
     val tvChanged: SharedFlow<Unit> = _tvChanged.asSharedFlow()
+    private val _tvGuideChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** The guide's address or schedule changed, or an update started or ended. */
+    val tvGuideChanged: SharedFlow<Unit> = _tvGuideChanged.asSharedFlow()
     val recordingsChanged: SharedFlow<Unit> = _recordingsChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -262,6 +266,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _videosChanged.tryEmit(Unit)
         _lightsChanged.tryEmit(Unit)
         _tvChanged.tryEmit(Unit)
+        _tvGuideChanged.tryEmit(Unit)
         _recordingsChanged.tryEmit(Unit)
         _onlineChanged.tryEmit(null)
         _lyricsChanged.tryEmit(null)
@@ -346,6 +351,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 _events.tryEmit(UiEvent.Message(ctxString(R.string.lights_diag_problem).format(target, what)))
             }
             "tv" -> _tvChanged.tryEmit(Unit)
+            "tv_guide" -> _tvGuideChanged.tryEmit(Unit)
             "recordings" -> _recordingsChanged.tryEmit(Unit)
             "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)

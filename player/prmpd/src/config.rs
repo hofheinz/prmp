@@ -85,8 +85,8 @@ impl Default for OnlineVideoConfig {
     }
 }
 
-/// The metadata folder: details, posters, lyrics, MusicBrainz pages and
-/// the TV guide the apps fetched (see `metadata.rs`).
+/// The metadata folder: details, posters and the TV guide the player
+/// downloaded, lyrics and MusicBrainz pages the apps fetched (see `metadata.rs`).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MetadataConfig {
@@ -457,9 +457,10 @@ impl Default for SecurityConfig {
 /// The `[metadata]` section as `--migrate-config` adds it (version 6).
 const METADATA_SECTION: &str = r#"
 [metadata]
-# Details, posters, lyrics, MusicBrainz pages and the TV guide that the apps
-# fetched online (the player stays offline), as plain files that can be
-# backed up. The libraries themselves are never written to.
+# Details and posters of films and series and the TV guide (downloaded by
+# the player when asked in an app, see [downloads]), and the lyrics and
+# MusicBrainz pages the apps fetched, as plain files that can be backed up.
+# The libraries themselves are never written to.
 # Default: "metadata" in the state directory.
 #path = "/srv/prmp-metadata"
 "#;

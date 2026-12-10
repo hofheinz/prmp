@@ -37,6 +37,31 @@ start_early_minutes = 0
 end_late_minutes = 0
 TOML
 	mkdir -p "$w/recordings"
+	# A TV guide (XMLTV, gzip) around the time of starting, which the
+	# player fetches from the same server (LiveServerTest).
+	mkdir -p "$w/videos/epg"
+	python3 - "$w/videos/epg/guide.xml.gz" <<'PY'
+import gzip, sys, time
+now = int(time.time())
+def t(s):
+    return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(s))
+def p(ch, start, stop, title, extra=""):
+    return f'<programme start="{t(start)}" stop="{t(stop)}" channel="{ch}"><title>{title}</title>{extra}</programme>'
+xml = "\n".join([
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    "<tv>",
+    '<channel id="test.one"><display-name>Something else</display-name></channel>',
+    '<channel id="p2"><display-name>Pattern Two HD</display-name></channel>',
+    '<channel id="nobody"><display-name>Nobody</display-name></channel>',
+    p("test.one", now - 3600, now + 6 * 3600, "Guide now", '<episode-num system="xmltv_ns">0.1.</episode-num>'),
+    p("test.one", now + 6 * 3600, now + 12 * 3600, "Guide next"),
+    p("p2", now - 3600, now + 12 * 3600, "Pattern two all day"),
+    p("nobody", now, now + 3600, "Lost"),
+    "</tv>",
+])
+with gzip.open(sys.argv[1], "wt", encoding="utf-8") as f:
+    f.write(xml)
+PY
 	# Live TV: the test video over HTTP stands in for a channel
 	# (http://127.0.0.1:17880/Test_Pattern.mkv).
 	python3 -m http.server 17880 --bind 127.0.0.1 --directory "$w/videos" > "$w/http.log" 2>&1 &

@@ -23,8 +23,10 @@ mod state;
 mod tls;
 mod tv;
 mod tv_guide;
+mod tv_guide_update;
 mod video;
 mod watch;
+mod xmltv;
 
 pub use scan::ScanControl;
 
@@ -250,6 +252,13 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         meta: meta.clone(),
         net: net::Net::new(&cfg.downloads),
     };
+    // The TV guide: fetched by schedule only if an admin device set an
+    // address and switched automatic updates on.
+    if let Some(ch) = player.videos().and_then(|v| v.channels.clone()) {
+        let p = player.clone();
+        let emit: tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
+        tokio::spawn(tv_guide_update::schedule(ch, app.net.clone(), emit));
+    }
     let router = api::router(app.clone());
     let tls_cfg = identity.server_config()?;
     let mut listeners = Vec::new();
@@ -321,7 +330,8 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         if player.online().is_some() {
             connect_tcp.extend(&cfg.online_video.tcp_ports);
         }
-        // The TV guide and film details, fetched when asked (https).
+        // The TV guide and film details, fetched when asked or by the
+        // guide's schedule (https).
         if cfg.downloads.enabled {
             connect_tcp.extend(&cfg.downloads.tcp_ports);
         }

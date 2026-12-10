@@ -39,6 +39,8 @@ landlock = "0.4"
 libc = "0.2"
 socket2 = { version = "0.6", features = ["all"] }
 roxmltree = "0.20"
+# The TV guide (XMLTV), read as a stream.
+quick-xml = "0.38"
 notify = { version = "8", default-features = false }
 # Downloads the player makes when asked (TV guide, film details).
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }

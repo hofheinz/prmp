@@ -27,6 +27,8 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         CrashLog.install(this)
         smartShuffle.start()
+        // A TV guide switched on in an app before 0.6.14 goes to the player once.
+        io.github.hofheinz.prmp.data.GuideHandover(repository, settings, scope).start()
         // Light changes seen by the app (any client): redraw the widgets.
         // At most every two seconds (effects that follow the music change them often).
         scope.launch {
@@ -44,10 +46,6 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     }
 
     val settings: UiSettings by lazy { UiSettings(this) }
-
-    val tvGuide: io.github.hofheinz.prmp.data.TvGuideUpdater by lazy {
-        io.github.hofheinz.prmp.data.TvGuideUpdater(repository, settings, scope) { android.util.Xml.newPullParser() }
-    }
 
     val metadataFill: io.github.hofheinz.prmp.data.MetadataFiller by lazy {
         io.github.hofheinz.prmp.data.MetadataFiller(repository, lyrics, settings, scope)

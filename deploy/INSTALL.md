@@ -137,9 +137,13 @@ restart prmpd.
    forwards multicast (IGMP) to the Pi's network; channels over
    http/https/rtsp need their port in `live_tv.tcp_ports`. Switch channels in the
    app or with CH+/CH−, the arrows and the number keys of the TV remote.
-   For a programme guide, switch on Settings → Online → TV guide in the
-   app: the phone downloads it daily and sends the coming week to the
-   player.
+   For a programme guide, set its address in the app (Settings → Online →
+   TV guide, on an admin device) and tap "Update now", or switch on
+   "Update automatically"; or on the player: `doas prmpctl live-tv guide
+   set URL --auto on` and `doas prmpctl live-tv guide update`. The player
+   fetches the guide (XMLTV, usually https, so `downloads.enabled` must be
+   true and the port in `downloads.tcp_ports`) only then, never by itself
+   otherwise, and keeps the coming week for its channels.
 
 9. Recordings (optional): set `recordings.path` to a folder on a disk
    with room (a USB 3 SSD is ideal) that the `prmp` user can write, and
@@ -158,9 +162,9 @@ restart prmpd.
    channel, title and times, so a reinstalled player finds its recordings
    again.
 
-10. Metadata folder: details and posters of films and series (which the
-   player downloads when asked in the app), and lyrics, MusicBrainz pages
-   and the TV guide that the apps fetch online are kept by the player as plain files
+10. Metadata folder: details and posters of films and series and the TV
+   guide (which the player downloads when asked in the app), and lyrics and
+   MusicBrainz pages that the apps fetch online are kept by the player as plain files
    in `metadata.path` (default `/var/lib/prmp/metadata`; see its
    `README.txt`). The music and video libraries are never written to.
    Point `metadata.path` at a folder your backups include to keep the
