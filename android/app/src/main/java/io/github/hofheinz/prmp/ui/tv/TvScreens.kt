@@ -227,7 +227,7 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
             c,
             onDismiss = { guideFor = null },
             onWatch = { vm.play(c) },
-            onRecord = if (recording) ({ p -> vm.repo.record(c, p) }) else null,
+            canRecord = recording,
         )
     }
     Column(Modifier.fillMaxSize()) {

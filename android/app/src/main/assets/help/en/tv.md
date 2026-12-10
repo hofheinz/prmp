@@ -26,7 +26,7 @@ Under [Settings](settings) → Online, **TV guide** fetches the current and comi
 With a guide, the channel list shows what runs now (with a progress bar) and next; the calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
 
 ## Recording
-With recording set up on the player, the guide can record programmes; see [Recordings](recordings).
+With recording set up on the player, the guide has a record button next to every programme, and Now playing one for the programme on air; see [Recordings](recordings).
 
 ## No picture?
 If a channel shows "no signal", the stream does not reach the player. Multicast channels need a router that forwards them to the player's network. Channels sent over HTTP need their port in **[live_tv] tcp_ports** in the configuration. See also [Troubleshooting](troubleshooting).

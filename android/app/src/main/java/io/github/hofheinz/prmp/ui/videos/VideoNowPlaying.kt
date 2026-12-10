@@ -2,6 +2,7 @@ package io.github.hofheinz.prmp.ui.videos
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,7 +36,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -48,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -59,6 +59,9 @@ import io.github.hofheinz.prmp.api.VideoNow
 import io.github.hofheinz.prmp.api.VideoTrack
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.components.Poster
+import io.github.hofheinz.prmp.ui.components.StopButton
+import io.github.hofheinz.prmp.ui.components.TransportButton
+import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.formatDuration
 import java.util.Locale
 
@@ -143,28 +146,53 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(onClick = { repo.command { previous() } }) {
-                Icon(Icons.Filled.SkipPrevious, stringResource(if (channel != null) R.string.tv_channel_down else if (inList) R.string.online_previous else R.string.video_previous_chapter))
-            }
-            if (channel == null) {
-                IconButton(onClick = { repo.command { seek((position - 10_000).coerceAtLeast(0)) } }) { Icon(Icons.Filled.Replay10, stringResource(R.string.video_back_10)) }
-            }
-            FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(72.dp)) {
-                when (v.state) {
-                    "loading", "buffering" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
-                    "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(40.dp))
-                    else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(40.dp))
+        BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+            val z = TransportSizes.forWidth(maxWidth)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TransportButton(
+                        Icons.Filled.SkipPrevious,
+                        stringResource(if (channel != null) R.string.tv_channel_down else if (inList) R.string.online_previous else R.string.video_previous_chapter),
+                        z.skip,
+                        z.skipIcon,
+                        { repo.command { previous() } },
+                    )
+                    if (channel == null) {
+                        TransportButton(
+                            Icons.Filled.Replay10, stringResource(R.string.video_back_10), z.skip, z.skipIcon,
+                            { repo.command { seek((position - 10_000).coerceAtLeast(0)) } },
+                        )
+                    }
+                    FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
+                        when (v.state) {
+                            "loading", "buffering" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
+                            "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
+                            else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
+                        }
+                    }
+                    if (channel == null) {
+                        TransportButton(
+                            Icons.Filled.Forward10, stringResource(R.string.video_forward_10), z.skip, z.skipIcon,
+                            { repo.command { seek(position + 10_000) } },
+                        )
+                    }
+                    TransportButton(
+                        Icons.Filled.SkipNext,
+                        stringResource(if (channel != null) R.string.tv_channel_up else if (inList) R.string.online_next else R.string.video_next_chapter),
+                        z.skip,
+                        z.skipIcon,
+                        { repo.command { next() } },
+                    )
                 }
-            }
-            if (channel == null) {
-                IconButton(onClick = { repo.command { seek(position + 10_000) } }) { Icon(Icons.Filled.Forward10, stringResource(R.string.video_forward_10)) }
-            }
-            IconButton(onClick = { repo.command { next() } }) {
-                Icon(Icons.Filled.SkipNext, stringResource(if (channel != null) R.string.tv_channel_up else if (inList) R.string.online_next else R.string.video_next_chapter))
+                Spacer(Modifier.height(8.dp))
+                StopButton(z, onClick = { repo.command { stop() } })
             }
         }
-        IconButton(onClick = { repo.command { stop() } }) { Icon(Icons.Filled.Stop, stringResource(R.string.action_stop)) }
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
             val audio = v.tracks.filter { it.type == "audio" }
@@ -207,17 +235,19 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
         }
         val vol = s.volumeControl
         if (vol.adjustable) {
+            val z = TransportSizes.Roomy
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { repo.volume("down") }) { Icon(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down)) }
-                IconButton(onClick = { repo.volume("mute") }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.VolumeOff,
-                        stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
-                        tint = if (vol.muted) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                    )
-                }
+                TransportButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") })
+                TransportButton(
+                    Icons.AutoMirrored.Filled.VolumeOff,
+                    stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+                    z.other,
+                    z.otherIcon,
+                    { repo.volume("mute") },
+                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
                 if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
-                IconButton(onClick = { repo.volume("up") }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up)) }
+                TransportButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") })
             }
         }
     }

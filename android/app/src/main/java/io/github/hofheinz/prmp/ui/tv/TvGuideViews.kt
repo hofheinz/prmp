@@ -18,9 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,9 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.Programme
+import io.github.hofheinz.prmp.api.Recording
 import io.github.hofheinz.prmp.app
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -113,9 +112,9 @@ fun NowNext(list: List<Programme>, now: Long) {
 private fun Programme.details(): String? =
     listOfNotNull(episode, category, year?.toString()).joinToString(" · ").ifEmpty { null }
 
-/** One programme; tap to show or hide its description. */
+/** One programme; tap to show or hide its description. With [recordOn], a record button next to it. */
 @Composable
-private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onRecord: (() -> Unit)?, onToggle: () -> Unit) {
+private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, recordOn: Channel?, rec: Recording?, onToggle: () -> Unit) {
     val on = p.runsAt(now)
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onToggle).animateContentSize().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -138,6 +137,7 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onRecord: (
                 listOfNotNull(p.subtitle, p.details()).forEach {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (rec != null) RecordingNote(rec)
                 if (on) {
                     LinearProgressIndicator(
                         progress = { p.progress(now) },
@@ -155,14 +155,8 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onRecord: (
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (expanded && onRecord != null) {
-                    androidx.compose.material3.TextButton(onClick = onRecord) {
-                        Icon(Icons.Filled.FiberManualRecord, null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(if (on) R.string.rec_record_rest else R.string.rec_record))
-                    }
-                }
             }
+            if (recordOn != null) RecordIconButton(recordOn, p, rec, now)
         }
     }
 }
@@ -170,9 +164,10 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, onRecord: (
 /** A channel's programmes, by day. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit, onRecord: ((Programme) -> Unit)? = null) {
+fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit, canRecord: Boolean = false) {
     val repo = LocalContext.current.app.repository
     val now = rememberNow()
+    val recordings = rememberActiveRecordings(canRecord)
     val guide by produceState<List<Programme>?>(null, channel.id) {
         value = try {
             repo.api?.guide(channel.id)?.programmes.orEmpty()
@@ -217,7 +212,7 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                     LaunchedEffect(shownDay) { state.scrollToItem(0) }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 2000.dp), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
                         items(shown, key = { it.start }) { p ->
-                            ProgrammeRow(p, now, open == p.start, onRecord?.takeIf { p.stop > now }?.let { r -> { r(p) } }) {
+                            ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p)) {
                                 open = if (open == p.start) null else p.start
                             }
                         }
@@ -233,6 +228,9 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
 fun OnAir(channel: Channel) {
     val app = LocalContext.current.app
     val now = rememberNow()
+    val snap by app.repository.status.collectAsStateWithLifecycle()
+    val canRecord = snap?.status?.server?.capabilities?.contains("recordings") == true
+    val recordings = rememberActiveRecordings(canRecord)
     // Fetched again on a guide update and when the programme ends.
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { app.repository.tvChanged.collect { refresh++ } }
@@ -247,7 +245,23 @@ fun OnAir(channel: Channel) {
     val current = list.firstOrNull { it.runsAt(now) }
     val next = list.firstOrNull { it.start >= (current?.stop ?: now) }
     LaunchedEffect(current?.start, list.isEmpty()) { if (list.isNotEmpty() && current == null && next == null) refresh++ }
-    if (current == null && next == null) return
+    // Record what runs: the programme on air, or (no guide) the next hour.
+    val record = @Composable {
+        if (canRecord) {
+            Box(Modifier.padding(top = 8.dp)) {
+                if (current != null) {
+                    RecordButton(channel, current, recordings.of(channel.id, current), guessed = false, now = now)
+                } else {
+                    val hour = Programme(start = now, stop = now + RECORD_NOW_S, title = channel.name)
+                    RecordButton(channel, hour, recordings.onAir(channel.id, now), guessed = true, now = now)
+                }
+            }
+        }
+    }
+    if (current == null && next == null) {
+        record()
+        return
+    }
     var expanded by rememberSaveable(current?.start) { mutableStateOf(false) }
     Column(
         Modifier.widthIn(max = 640.dp).fillMaxWidth().clickable { expanded = !expanded }.animateContentSize().padding(vertical = 8.dp),
@@ -272,6 +286,7 @@ fun OnAir(channel: Channel) {
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
+            record()
             current.desc?.let {
                 Text(
                     it,
@@ -282,6 +297,7 @@ fun OnAir(channel: Channel) {
                 )
             }
         }
+        if (current == null) record()
         if (next != null) {
             Text(
                 stringResource(R.string.tv_guide_then) + ": " + clock(next.start) + "  " + next.title,

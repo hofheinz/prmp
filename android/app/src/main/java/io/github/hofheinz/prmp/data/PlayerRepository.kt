@@ -475,7 +475,20 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Record a programme on the player; say so when it is planned. */
     fun scheduleRecording(channel: Long, start: Long, stop: Long, title: String, desc: String?) {
         scope.launch {
-            if (exec { record(channel, start, stop, title, desc) }) message(ctxString(R.string.rec_planned).format(title))
+            if (exec { record(channel, start, stop, title, desc) }) {
+                message(ctxString(R.string.rec_planned).format(title))
+                _recordingsChanged.tryEmit(Unit)
+            }
+        }
+    }
+
+    /** Cancel a planned recording or end a running one (what it got is kept); say so. */
+    fun cancelRecording(id: Long, title: String, running: Boolean) {
+        scope.launch {
+            if (exec { stopRecording(id) }) {
+                message(ctxString(if (running) R.string.rec_stopped else R.string.rec_cancelled).format(title))
+                _recordingsChanged.tryEmit(Unit)
+            }
         }
     }
 

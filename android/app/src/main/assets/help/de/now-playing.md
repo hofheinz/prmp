@@ -3,6 +3,7 @@
 Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten.
 
 - **Wiedergabe/Pause**, **Weiter** und **Zurück** steuern den Player, nicht dieses Gerät: Der Ton kommt aus dem Fernseher oder der Soundbar.
+- **Stopp** (die große quadratische Taste) beendet die Wiedergabe; bei Filmen, Online-Videos und Fernsehen liegt sie unter der Wiedergabetaste.
 - **Zufall** spielt die Warteschlange in zufälliger Reihenfolge; **Wiederholen** wiederholt die Warteschlange oder den Titel.
 - Die Lautstärketasten ändern die Lautstärke des Players. Fernseher und Soundbar haben zusätzlich eine eigene Lautstärke.
 - Das Menü führt zum Album oder Interpreten in der [Musikbibliothek](music), zu den [Liedtexten](lyrics) und zur [Titelinfo](track-info).

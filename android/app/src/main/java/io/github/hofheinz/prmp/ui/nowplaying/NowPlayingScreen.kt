@@ -33,13 +33,11 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -50,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +68,9 @@ import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.RepeatMode
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.components.StopButton
+import io.github.hofheinz.prmp.ui.components.TransportButton
+import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.components.rememberPosition
 import io.github.hofheinz.prmp.ui.formatDuration
 
@@ -193,80 +195,102 @@ private fun Transport(s: PlayerStatus, position: Long, buttons: List<NowButton>,
         Text(formatDuration(duration.takeIf { it > 0 }), style = MaterialTheme.typography.labelMedium)
     }
     Spacer(Modifier.height(8.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        for (b in buttons) {
-            when (b) {
-                NowButton.SHUFFLE -> IconToggleButton(checked = s.shuffle, onCheckedChange = { on -> repo.command { setOptions(shuffle = on) } }) {
-                    Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle))
-                }
-                NowButton.PREVIOUS -> IconButton(onClick = { repo.command { previous() } }) {
-                    Icon(Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), Modifier.size(36.dp))
-                }
-                NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(72.dp)) {
-                    if (s.state == PlayState.PLAYING) {
-                        Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(40.dp))
-                    } else {
-                        Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(40.dp))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val z = TransportSizes.forWidth(maxWidth)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            for (b in buttons) {
+                when (b) {
+                    NowButton.SHUFFLE -> IconToggleButton(
+                        checked = s.shuffle,
+                        onCheckedChange = { on -> repo.command { setOptions(shuffle = on) } },
+                        modifier = Modifier.size(z.other),
+                    ) {
+                        Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle), Modifier.size(z.otherIcon))
                     }
-                }
-                NowButton.NEXT -> IconButton(onClick = { repo.command { next() } }) {
-                    Icon(Icons.Filled.SkipNext, stringResource(R.string.action_next), Modifier.size(36.dp))
-                }
-                NowButton.REPEAT -> {
-                    val nextRepeat = when (s.repeat) {
-                        RepeatMode.OFF -> RepeatMode.ALL
-                        RepeatMode.ALL -> RepeatMode.ONE
-                        RepeatMode.ONE -> RepeatMode.OFF
+                    NowButton.PREVIOUS -> TransportButton(
+                        Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { previous() } },
+                    )
+                    NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
+                        if (s.state == PlayState.PLAYING) {
+                            Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
+                        } else {
+                            Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
+                        }
                     }
-                    IconToggleButton(checked = s.repeat != RepeatMode.OFF, onCheckedChange = { repo.command { setOptions(repeat = nextRepeat) } }) {
-                        Icon(
-                            if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                            stringResource(R.string.action_repeat),
-                        )
+                    NowButton.NEXT -> TransportButton(
+                        Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { next() } },
+                    )
+                    NowButton.REPEAT -> {
+                        val nextRepeat = when (s.repeat) {
+                            RepeatMode.OFF -> RepeatMode.ALL
+                            RepeatMode.ALL -> RepeatMode.ONE
+                            RepeatMode.ONE -> RepeatMode.OFF
+                        }
+                        IconToggleButton(
+                            checked = s.repeat != RepeatMode.OFF,
+                            onCheckedChange = { repo.command { setOptions(repeat = nextRepeat) } },
+                            modifier = Modifier.size(z.other),
+                        ) {
+                            Icon(
+                                if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                stringResource(R.string.action_repeat),
+                                Modifier.size(z.otherIcon),
+                            )
+                        }
                     }
-                }
-                NowButton.STOP -> IconButton(onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED) {
-                    Icon(Icons.Filled.Stop, stringResource(R.string.action_stop))
-                }
-                NowButton.FAVORITE -> if (favs != null) {
-                    val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
-                    IconButton(onClick = { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) }) {
-                        Icon(
+                    NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
+                    NowButton.FAVORITE -> if (favs != null) {
+                        val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
+                        TransportButton(
                             if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
-                            tint = if (fav) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            z.other,
+                            z.otherIcon,
+                            { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) },
+                            tint = if (fav) MaterialTheme.colorScheme.primary else Color.Unspecified,
                         )
                     }
-                }
-                NowButton.INFO -> IconButton(onClick = onInfo) { Icon(Icons.Filled.Info, stringResource(R.string.action_info)) }
-                NowButton.LYRICS -> IconButton(onClick = { nav.lyrics(track.id) }) { Icon(Icons.Filled.Lyrics, stringResource(R.string.action_lyrics)) }
-                NowButton.ADD_TO_PLAYLIST -> IconButton(onClick = { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) }) {
-                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_add_to_playlist))
-                }
-                NowButton.VOLUME -> {
-                    val vol = s.volumeControl
-                    if (vol.adjustable) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { repo.volume("down") }) { Icon(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down)) }
-                            IconButton(onClick = { repo.volume("mute") }) {
-                                Icon(
+                    NowButton.INFO -> TransportButton(Icons.Filled.Info, stringResource(R.string.action_info), z.other, z.otherIcon, onInfo)
+                    NowButton.LYRICS -> TransportButton(
+                        Icons.Filled.Lyrics, stringResource(R.string.action_lyrics), z.other, z.otherIcon, { nav.lyrics(track.id) },
+                    )
+                    NowButton.ADD_TO_PLAYLIST -> TransportButton(
+                        Icons.AutoMirrored.Filled.PlaylistAdd,
+                        stringResource(R.string.action_add_to_playlist),
+                        z.other,
+                        z.otherIcon,
+                        { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
+                    )
+                    NowButton.VOLUME -> {
+                        val vol = s.volumeControl
+                        if (vol.adjustable) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TransportButton(
+                                    Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") },
+                                )
+                                TransportButton(
                                     Icons.AutoMirrored.Filled.VolumeOff,
                                     stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
-                                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                    z.other,
+                                    z.otherIcon,
+                                    { repo.volume("mute") },
+                                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                )
+                                if (vol.software && vol.level != null) {
+                                    Text(
+                                        stringResource(R.string.volume_level, vol.level),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                                TransportButton(
+                                    Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") },
                                 )
                             }
-                            if (vol.software && vol.level != null) {
-                                Text(
-                                    stringResource(R.string.volume_level, vol.level),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                            IconButton(onClick = { repo.volume("up") }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up)) }
                         }
                     }
                 }

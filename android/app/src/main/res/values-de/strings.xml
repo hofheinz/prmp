@@ -701,7 +701,7 @@
     <string name="rec_record">Aufnehmen</string>
     <string name="rec_record_rest">Den Rest aufnehmen</string>
     <string name="rec_space">%1$s von %2$s belegt · %3$s frei auf dem Datenträger</string>
-    <string name="rec_empty">Noch keine Aufnahmen. Öffne das Programm eines Senders, tippe auf eine Sendung und wähle „Aufnehmen“.</string>
+    <string name="rec_empty">Noch keine Aufnahmen. Öffne das Programm eines Senders und tippe neben einer Sendung auf die rote Aufnahmetaste.</string>
     <string name="rec_delete">Löschen</string>
     <string name="rec_delete_text">Die Aufnahme „%1$s“ und ihre Datei auf dem Player löschen?</string>
     <string name="rec_from_start">Von Anfang an</string>
@@ -883,4 +883,12 @@
     <string name="widget_lights_next_label">%1$s: nächste Szene</string>
     <string name="widget_lights_atmosphere_on">%1$s, läuft</string>
     <string name="widget_lights_atmosphere_off">%1$s, aus</string>
+    <string name="rec_cancelled">Aufnahme abgesagt: %1$s</string>
+    <string name="rec_stopped">Aufnahme beendet: %1$s</string>
+    <string name="rec_is_planned">Aufnahme geplant – absagen</string>
+    <string name="rec_is_recording">Nimmt gerade auf – beenden</string>
+    <string name="rec_label_planned">Aufnahme geplant</string>
+    <string name="rec_label_recording">Wird gerade aufgenommen</string>
+    <string name="rec_stop_text">Die Aufnahme von „%1$s“ jetzt beenden? Was bisher aufgenommen ist, bleibt erhalten.</string>
+    <string name="rec_record_now">Jetzt aufnehmen</string>
 </resources>

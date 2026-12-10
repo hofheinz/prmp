@@ -703,7 +703,7 @@
     <string name="rec_record">Record</string>
     <string name="rec_record_rest">Record the rest</string>
     <string name="rec_space">%1$s used of %2$s · %3$s free on the disk</string>
-    <string name="rec_empty">No recordings yet. Open a channel\'s programme guide, tap a programme and choose “Record”.</string>
+    <string name="rec_empty">No recordings yet. Open a channel\'s programme guide and tap the red record button next to a programme.</string>
     <string name="rec_delete">Delete</string>
     <string name="rec_delete_text">Delete the recording “%1$s” and its file on the player?</string>
     <string name="rec_from_start">From the start</string>
@@ -885,4 +885,12 @@
     <string name="widget_lights_next_label">%1$s: next scene</string>
     <string name="widget_lights_atmosphere_on">%1$s, running</string>
     <string name="widget_lights_atmosphere_off">%1$s, stopped</string>
+    <string name="rec_cancelled">Recording cancelled: %1$s</string>
+    <string name="rec_stopped">Recording ended: %1$s</string>
+    <string name="rec_is_planned">Recording planned – cancel</string>
+    <string name="rec_is_recording">Recording now – stop</string>
+    <string name="rec_label_planned">Recording planned</string>
+    <string name="rec_label_recording">Recording now</string>
+    <string name="rec_stop_text">End the recording of “%1$s” now? What was recorded so far is kept.</string>
+    <string name="rec_record_now">Record now</string>
 </resources>

@@ -2,6 +2,23 @@ package io.github.hofheinz.prmp.ui.tv
 
 import android.app.Application
 import android.text.format.Formatter
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +86,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** Length of "record now" when the guide does not say when the programme ends. */
-private const val RECORD_NOW_S = 3600L
+internal const val RECORD_NOW_S = 3600L
 
 /** Record [p] on [c]: planned, or started at once when it runs already. */
 fun PlayerRepository.record(c: Channel, p: Programme) =
@@ -79,6 +96,154 @@ fun PlayerRepository.record(c: Channel, p: Programme) =
 fun PlayerRepository.recordNow(c: Channel, now: Long) {
     val p = c.upcoming.firstOrNull { it.runsAt(now) } ?: Programme(start = now, stop = now + RECORD_NOW_S, title = c.name)
     record(c, p)
+}
+
+/** Planned or running: what the record buttons show. */
+val Recording.active: Boolean get() = state == "scheduled" || state == "recording"
+
+/**
+ * The planned or running recording of [p] on channel [channelId]. The player
+ * keeps the programme's end; a programme on air is recorded from the moment
+ * it was asked for, so its start may be later than the programme's.
+ */
+fun List<Recording>.of(channelId: Long, p: Programme): Recording? =
+    firstOrNull { it.active && it.channelId == channelId && it.stop == p.stop && it.start >= p.start - 60 && it.start < p.stop }
+
+/** A planned or running recording on channel [channelId] that covers [now] (for channels without a guide). */
+fun List<Recording>.onAir(channelId: Long, now: Long): Recording? =
+    firstOrNull { it.active && it.channelId == channelId && it.start <= now && it.stop > now }
+
+/**
+ * The planned and running recordings on the player, fetched again when they
+ * change; empty while [enabled] is false (the player cannot record).
+ */
+@Composable
+fun rememberActiveRecordings(enabled: Boolean): List<Recording> {
+    val repo = LocalContext.current.app.repository
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(enabled) { if (enabled) repo.recordingsChanged.collect { refresh++ } }
+    val list by produceState(emptyList<Recording>(), enabled, refresh) {
+        if (!enabled) {
+            value = emptyList()
+            return@produceState
+        }
+        try {
+            value = repo.api?.recordings()?.recordings.orEmpty().filter { it.active }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+    }
+    return list
+}
+
+/**
+ * What tapping a record button does: record [p] when it has no recording
+ * [rec] yet, cancel a planned one at once, end a running one after asking.
+ */
+@Composable
+private fun rememberRecordToggle(channel: Channel, p: Programme, rec: Recording?): () -> Unit {
+    val repo = LocalContext.current.app.repository
+    var confirm by remember { mutableStateOf<Recording?>(null) }
+    confirm?.let { r ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(stringResource(R.string.rec_stop)) },
+            text = { Text(stringResource(R.string.rec_stop_text, r.title)) },
+            confirmButton = {
+                TextButton(onClick = { repo.cancelRecording(r.id, r.title, running = true); confirm = null }) { Text(stringResource(R.string.rec_stop)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    return {
+        when (rec?.state) {
+            null -> repo.record(channel, p)
+            "recording" -> confirm = rec
+            else -> repo.cancelRecording(rec.id, rec.title, running = false)
+        }
+    }
+}
+
+/** What a record button says to screen readers (and on the labelled one). */
+@Composable
+private fun recordLabel(rec: Recording?, onAir: Boolean, guessed: Boolean): String = stringResource(
+    when {
+        rec?.state == "recording" -> R.string.rec_is_recording
+        rec != null -> R.string.rec_is_planned
+        guessed -> R.string.rec_record_now
+        onAir -> R.string.rec_record_rest
+        else -> R.string.rec_record
+    },
+)
+
+/** A red dot that pulses while a recording runs. */
+@Composable
+private fun RecDot(running: Boolean, tint: Color, description: String?) {
+    val alpha = if (running) {
+        val t = rememberInfiniteTransition(label = "rec")
+        t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "rec").value
+    } else {
+        1f
+    }
+    Icon(Icons.Filled.FiberManualRecord, description, Modifier.alpha(alpha), tint = tint)
+}
+
+/**
+ * The record button next to a programme in the guide: a red ring to record;
+ * a filled red dot on red when planned (tap: cancel); pulsing while it
+ * records (tap: end it, after asking).
+ */
+@Composable
+fun RecordIconButton(channel: Channel, p: Programme, rec: Recording?, now: Long) {
+    val toggle = rememberRecordToggle(channel, p, rec)
+    val label = recordLabel(rec, p.runsAt(now), guessed = false)
+    val red = MaterialTheme.colorScheme.error
+    if (rec == null) {
+        IconButton(onClick = toggle) { Icon(Icons.Filled.RadioButtonUnchecked, label, tint = red) }
+    } else {
+        FilledIconButton(
+            onClick = toggle,
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = red),
+        ) { RecDot(rec.state == "recording", red, label) }
+    }
+}
+
+/**
+ * The labelled record button for the programme on air (Now playing): "Record
+ * the rest", or the recording's state with what a tap does. [guessed]: no
+ * guide, [p] stands for the next hour.
+ */
+@Composable
+fun RecordButton(channel: Channel, p: Programme, rec: Recording?, guessed: Boolean, now: Long) {
+    val toggle = rememberRecordToggle(channel, p, rec)
+    val label = recordLabel(rec, p.runsAt(now), guessed)
+    val red = MaterialTheme.colorScheme.error
+    if (rec == null) {
+        OutlinedButton(onClick = toggle) {
+            Icon(Icons.Filled.RadioButtonUnchecked, null, tint = red)
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+    } else {
+        Button(
+            onClick = toggle,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer),
+        ) {
+            RecDot(rec.state == "recording", red, null)
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+    }
+}
+
+/** Under a programme in the guide: "Recording planned" or "Recording now", in red. */
+@Composable
+fun RecordingNote(rec: Recording) {
+    Text(
+        stringResource(if (rec.state == "recording") R.string.rec_label_recording else R.string.rec_label_planned),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
 }
 
 data class RecordingsUi(

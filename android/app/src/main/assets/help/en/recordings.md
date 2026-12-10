@@ -6,7 +6,9 @@ The player can record live TV programmes onto its disk and play them back later.
 Recording is switched on in the player's configuration: **[recordings] path** names the folder for the recordings (for example on a USB SSD). **max_gb** limits the space all recordings may take, **keep_free_gb** the space left free on the disk; a recording that would go beyond either stops. **max_parallel** limits how many programmes are recorded at the same time, **start_early_minutes** and **end_late_minutes** add a few minutes before and after each programme.
 
 ## Recording
-Open a channel's guide (the calendar button in [Live TV](tv)), tap a programme and choose **Record**; for a programme on air now, **Record the rest**. The player records at the planned time by itself, also while this device is off and while you watch something else, even the same channel.
+Open a channel's guide (the calendar button in [Live TV](tv)) and tap the red ring next to a programme; for a programme on air now, this records the rest. While a channel plays, [Now playing](now-playing) has a **Record the rest** button for the programme on air (without a guide: **Record now**, for an hour). The player records at the planned time by itself, also while this device is off and while you watch something else, even the same channel.
+
+The button shows what is planned: a red ring means not recorded; a filled red dot means the recording is planned, and the dot pulses while it records (the guide also says “Recording planned” or “Recording now” under the programme). Tap a planned recording to cancel it; tap a running one to end it (after asking; what was recorded is kept).
 
 ## Managing recordings
 The **Recordings** button at the top of Live TV lists the planned, running and finished recordings with the space they take:

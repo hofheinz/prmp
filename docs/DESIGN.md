@@ -1355,7 +1355,10 @@ turns it on; it works without a video library.
   /recordings/{id}/stop`, `DELETE /recordings/{id}`, `POST
   /recordings/{id}/play` (resume position kept per recording); event
   `recordings`; capability `recordings`. The app lists them under Live TV
-  and offers Record per programme in the guide.
+  and has a record toggle next to every programme in the guide and for the
+  programme on air in Now playing; it matches planned and running
+  recordings from `GET /recordings` by channel and end time (the start of
+  a programme on air is when recording was asked for).
 
 ### 8.8 Metadata folder (0.6.0)
 

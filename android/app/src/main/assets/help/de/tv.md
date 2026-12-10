@@ -26,7 +26,7 @@ Unter [Einstellungen](settings) → Online holt **TV-Programm** einmal täglich 
 Mit Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt; die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen: Tippe auf eine Sendung für ihre Beschreibung oder auf **Ansehen**, um zum Sender zu wechseln. [Wiedergabe](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt, und der Fernseher blendet beim Umschalten Sender und Sendung ein.
 
 ## Aufnehmen
-Ist das Aufnehmen auf dem Player eingerichtet, kann das Programm Sendungen aufnehmen; siehe [Aufnahmen](recordings).
+Ist das Aufnehmen auf dem Player eingerichtet, hat das Programm neben jeder Sendung eine Aufnahmetaste und „Läuft gerade“ eine für die laufende Sendung; siehe [Aufnahmen](recordings).
 
 ## Kein Bild?
 Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht. Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet. Sender, die über HTTP kommen, brauchen ihren Port in **[live_tv] tcp_ports** in der Konfiguration. Siehe auch [Fehlerbehebung](troubleshooting).
