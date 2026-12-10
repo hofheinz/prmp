@@ -538,6 +538,8 @@ impl LightsCtl {
                     "scenes": meta.scenes.iter().map(|sc| json!({"id": sc.id, "name": sc.name})).collect::<Vec<_>>(),
                     // The scene last recalled (until the lights are changed otherwise).
                     "scene": current.get(&g.id),
+                    // Palettes shown as shortcuts on the rooms overview.
+                    "shortcuts": meta.shortcuts,
                     "atmosphere": meta.atmosphere.as_ref().map(|a| {
                         let mut v = serde_json::to_value(a).unwrap_or_default();
                         v["name"] = setup.palette(&a.palette).map(|p| p.name).into();
@@ -751,9 +753,10 @@ impl LightsCtl {
         if let Some(r) = room {
             let mut setup = self.setup.lock().unwrap().clone();
             setup.meta_mut(id).room = r;
-            // Atmospheres run in rooms only.
+            // Atmospheres (and their shortcuts) are for rooms only.
             if !r {
                 setup.meta_mut(id).atmosphere = None;
+                setup.meta_mut(id).shortcuts.clear();
             }
             self.save_setup(&setup)?;
             *self.setup.lock().unwrap() = setup;
@@ -1020,15 +1023,9 @@ impl LightsCtl {
         Ok(id)
     }
 
-    /// Change a palette of one's own; atmospheres with it follow.
+    /// Change a palette (a built-in one too); atmospheres with it follow.
     pub fn update_palette(&self, id: &str, req: &PaletteReq) -> Res<()> {
-        let old = self.setup.lock().unwrap().palettes.iter().find(|p| p.id == id).cloned();
-        let Some(old) = old else {
-            return match prmp_lights::atmosphere::builtin().iter().any(|p| p.id == id) {
-                true => bad("the built-in palettes cannot be changed (copy one instead)"),
-                false => Err(LightsError::NotFound("palette")),
-            };
-        };
+        let old = self.setup.lock().unwrap().palette(id).ok_or(LightsError::NotFound("palette"))?;
         let p = req.apply(old)?;
         self.change_setup(|s| s.update_palette(p).map_err(LightsError::Bad))?;
         self.apply_atmospheres();
@@ -1036,12 +1033,33 @@ impl LightsCtl {
         Ok(())
     }
 
-    /// Delete a palette of one's own; atmospheres with it stop.
+    /// Delete a palette (a built-in one too); atmospheres with it stop, and
+    /// it is no longer a shortcut.
     pub fn delete_palette(&self, id: &str) -> Res<()> {
         if !self.change_setup(|s| Ok(s.remove_palette(id)))? {
             return Err(LightsError::NotFound("palette"));
         }
         self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+        Ok(())
+    }
+
+    /// Bring back the built-in palettes (or only `id`): deleted ones return,
+    /// changed ones are reset; atmospheres with them follow.
+    pub fn restore_palettes(&self, id: Option<&str>) -> Res<()> {
+        if !self.change_setup(|s| s.restore_palettes(id).map_err(|_| LightsError::NotFound("built-in palette")))? {
+            return Ok(());
+        }
+        tracing::info!("lights: built-in palettes restored ({})", id.unwrap_or("all"));
+        self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+        Ok(())
+    }
+
+    /// The palettes a room shows as shortcuts on the rooms overview.
+    pub fn set_shortcuts(&self, group: u32, palettes: &[String]) -> Res<()> {
+        self.group(group)?;
+        self.change_setup(|s| s.set_shortcuts(group, palettes).map_err(LightsError::Bad))?;
         self.emit(json!({"type": "lights"}));
         Ok(())
     }
@@ -1055,21 +1073,28 @@ impl LightsCtl {
             .groups()
             .iter()
             .filter(|g| setup.is_room(g.id))
-            .map(|g| json!({"id": g.id, "name": g.name, "atmosphere": setup.meta(g.id).atmosphere}))
+            .map(|g| {
+                let meta = setup.meta(g.id);
+                json!({"id": g.id, "name": g.name, "atmosphere": meta.atmosphere, "shortcuts": meta.shortcuts})
+            })
             .collect();
         json!({"palettes": palettes_json(&setup), "rooms": rooms})
     }
 }
 
-/// All palettes for the app: the built-in ones first (`builtin`).
+/// All palettes for the app, in order. `builtin`: one prmp comes with
+/// (it can be restored); then `renamed` (the app names it by its ID while it
+/// is not) and `changed` (anything differs from how prmp comes with it).
 fn palettes_json(setup: &Setup) -> Vec<Value> {
     setup
-        .all_palettes()
-        .into_iter()
+        .palettes
+        .iter()
         .map(|p| {
-            let builtin = !setup.palettes.iter().any(|o| o.id == p.id);
             let mut v = serde_json::to_value(p).unwrap_or_default();
-            v["builtin"] = builtin.into();
+            let b = Setup::builtin_palette(&p.id);
+            v["builtin"] = b.is_some().into();
+            v["renamed"] = b.as_ref().is_some_and(|b| b.name != p.name).into();
+            v["changed"] = b.as_ref().is_some_and(|b| b != p).into();
             v
         })
         .collect()
@@ -1101,7 +1126,8 @@ impl PaletteReq {
         }
         p.speed = self.speed.unwrap_or(p.speed);
         p.brightness = self.brightness.unwrap_or(p.brightness);
-        p.depth = self.depth.unwrap_or(p.depth);
+        // To a thousandth: the app's floats then match the defaults again.
+        p.depth = self.depth.map_or(p.depth, |d| (d * 1000.0).round() / 1000.0);
         p.check().map_err(LightsError::Bad)?;
         Ok(p)
     }
@@ -1200,6 +1226,27 @@ mod tests {
         let dark: PaletteReq = serde_json::from_value(json!({"brightness": 0})).unwrap();
         assert!(dark.apply(base.clone()).is_err());
         let named: PaletteReq = serde_json::from_value(json!({"colors": ["red", "#00ff00"]})).unwrap();
-        assert!(named.apply(base).is_err());
+        assert!(named.apply(base.clone()).is_err());
+        // An f32 from the app (0.6f) is the default's 0.6 again.
+        let same: PaletteReq = serde_json::from_value(json!({"depth": 0.6_f32 as f64})).unwrap();
+        assert_eq!(same.apply(base).unwrap().depth, 0.6);
+    }
+
+    #[test]
+    fn palettes_say_whether_they_are_built_in_and_changed() {
+        let mut s = Setup::new();
+        let ocean = s.palette("ocean").unwrap();
+        s.update_palette(Palette { name: "Sea".into(), ..ocean.clone() }).unwrap();
+        s.update_palette(Palette { brightness: 99, ..s.palette("fire").unwrap() }).unwrap();
+        s.add_palette(Palette { id: String::new(), name: "Mine".into(), ..ocean }).unwrap();
+        let v = palettes_json(&s);
+        let flags = |id: &str| {
+            let p = v.iter().find(|p| p["id"] == id).unwrap();
+            (p["builtin"].as_bool().unwrap(), p["renamed"].as_bool().unwrap(), p["changed"].as_bool().unwrap())
+        };
+        assert_eq!(flags("jungle"), (true, false, false));
+        assert_eq!(flags("ocean"), (true, true, true));
+        assert_eq!(flags("fire"), (true, false, true));
+        assert_eq!(flags("custom-1"), (false, false, false));
     }
 }

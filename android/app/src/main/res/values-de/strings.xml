@@ -842,7 +842,7 @@
     </plurals>
     <string name="palette_jungle">Dschungel</string>
     <string name="palette_desert">Wüste</string>
-    <string name="palette_ocean">Ozean und Regen</string>
+    <string name="palette_ocean">Ozean</string>
     <string name="palette_sunset">Sonnenuntergang</string>
     <string name="palette_fire">Feuer</string>
     <string name="palette_aurora">Polarlicht</string>
@@ -859,7 +859,7 @@
     <string name="light_atmosphere_stop">Atmosphäre beenden</string>
     <string name="light_palettes">Paletten</string>
     <string name="light_atmospheres">Atmosphären</string>
-    <string name="light_atmospheres_hint">Paletten für Atmosphären. Die eingebauten kannst du kopieren und ändern, deine eigenen bearbeiten und löschen. Eine Atmosphäre startest du auf der Seite eines Raums oder mit dem Widget.</string>
+    <string name="light_atmospheres_hint">Paletten für Atmosphären. Du kannst jede ändern, umbenennen und löschen; über das Menü holst du die zurück, die prmp mitbringt. Eine Atmosphäre startest du auf der Seite eines Raums, in der Lampen-Übersicht oder mit dem Widget.</string>
     <string name="light_palette_new">Neue Palette</string>
     <string name="light_palette_edit">Palette bearbeiten</string>
     <string name="light_palette_copy">Kopieren</string>
@@ -891,4 +891,12 @@
     <string name="rec_label_recording">Wird gerade aufgenommen</string>
     <string name="rec_stop_text">Die Aufnahme von „%1$s“ jetzt beenden? Was bisher aufgenommen ist, bleibt erhalten.</string>
     <string name="rec_record_now">Jetzt aufnehmen</string>
+    <string name="light_palette_builtin_changed">Eingebaut, geändert</string>
+    <string name="light_palette_restore">Zurücksetzen</string>
+    <string name="light_palettes_restore">Eingebaute Paletten wiederherstellen</string>
+    <string name="light_palettes_restore_text">Die Paletten, die prmp mitbringt, werden wieder wie anfangs: gelöschte kehren zurück, geänderte werden zurückgesetzt. Deine eigenen Paletten bleiben.</string>
+    <string name="light_palette_delete_builtin_text">Atmosphären, die mit ihr laufen, werden beendet. Sie gehört zu prmp: „Eingebaute Paletten wiederherstellen“ im Menü der Atmosphären holt sie zurück.</string>
+    <string name="light_shortcuts">In der Übersicht</string>
+    <string name="light_shortcuts_title">Atmosphären in der Übersicht</string>
+    <string name="light_shortcuts_hint">Wähle die Atmosphären, die dieser Raum in der Lampen-Übersicht neben seinen Szenen anbietet. Antippen startet eine; die laufende antippen beendet sie.</string>
 </resources>

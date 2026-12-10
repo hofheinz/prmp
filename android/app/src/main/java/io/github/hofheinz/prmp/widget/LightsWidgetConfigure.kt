@@ -48,7 +48,7 @@ import androidx.lifecycle.lifecycleScope
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.ui.lights.builtinPaletteName
+import io.github.hofheinz.prmp.ui.lights.paletteName
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import kotlinx.coroutines.launch
 
@@ -137,7 +137,7 @@ class LightsWidgetConfigure : ComponentActivity() {
                             groups.filter { it.room }.forEach { r ->
                                 add(
                                     stringResource(R.string.widget_lights_atmospheres_of, r.name) to l.palettes.map { p ->
-                                        WidgetButton.atmosphere(r.id, p.id, builtinPaletteName(p.id)?.let { stringResource(it) } ?: p.name) to atmosphereKind
+                                        WidgetButton.atmosphere(r.id, p.id, paletteName(p)) to atmosphereKind
                                     },
                                 )
                             }

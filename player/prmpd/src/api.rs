@@ -194,6 +194,7 @@ pub fn lights_atmosphere_routes() -> Router<AppState> {
     Router::new()
         .route("/lights/atmospheres", get(lights_atmospheres))
         .route("/lights/groups/{id}/atmosphere", post(lights_atmosphere_start).delete(lights_atmosphere_stop))
+        .route("/lights/palettes/restore", post(lights_palettes_restore))
 }
 
 pub fn tv_admin_routes() -> Router<AppState> {
@@ -289,6 +290,8 @@ pub fn router(app: AppState) -> Router {
         .merge(lights_atmosphere_routes())
         .route("/lights/palettes", post(lights_palette_add))
         .route("/lights/palettes/{id}", put(lights_palette_put).delete(lights_palette_delete))
+        .route("/lights/palettes/{id}/restore", post(lights_palette_restore))
+        .route("/lights/groups/{id}/shortcuts", put(lights_shortcuts_put))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
         .merge(online_routes())
@@ -1981,6 +1984,35 @@ async fn lights_palette_put(State(app): State<AppState>, Path(id): Path<String>,
 async fn lights_palette_delete(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
     let l = lights(&app)?;
     l.delete_palette(&id)?;
+    Ok(Json(l.json()))
+}
+
+/// Bring back all built-in palettes: deleted ones return, changed ones are reset.
+async fn lights_palettes_restore(State(app): State<AppState>) -> ApiResult {
+    let l = lights(&app)?;
+    l.restore_palettes(None)?;
+    Ok(Json(l.json()))
+}
+
+/// Reset one built-in palette (or bring it back).
+async fn lights_palette_restore(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    let l = lights(&app)?;
+    l.restore_palettes(Some(&id))?;
+    Ok(Json(l.json()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShortcutsReq {
+    /// Palette IDs, in order.
+    palettes: Vec<String>,
+}
+
+/// The palettes a room shows as shortcuts on the rooms overview.
+async fn lights_shortcuts_put(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: ShortcutsReq = body_req(&b)?;
+    let l = lights(&app)?;
+    l.set_shortcuts(id, &r.palettes)?;
     Ok(Json(l.json()))
 }
 

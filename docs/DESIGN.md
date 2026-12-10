@@ -1616,10 +1616,11 @@ that may still be under way.
 (greens, a little yellow and teal), `desert` (sand, amber, ochre, warm
 orange), `ocean` (deep blue, cyan, teal, slate), `sunset`, `fire` (fast)
 and `aurora`, each with its speed, brightness and depth as defaults. The
-user's own (`custom-N`, a name, 2–8 colours, the same defaults, at most
-32) are kept in `lights.json` with the atmosphere running per room, so
-it resumes when prmpd starts. `lights.json` is now format 3; the
-migration from 2 adds empty palettes and no running atmosphere.
+user's own (`custom-N`, a name, 2–8 colours, the same defaults) are kept
+in `lights.json` with the atmosphere running per room, so it resumes
+when prmpd starts. `lights.json` is now format 3; the migration from 2
+adds empty palettes and no running atmosphere. (Since 0.6.12 the
+built-in ones are stored too, see below.)
 
 *API* (any role, like scenes; the first two also on the admin socket):
 
@@ -1629,22 +1630,53 @@ migration from 2 adds empty palettes and no running atmosphere.
 | `POST /lights/groups/{id}/atmosphere` | `{palette, speed?, brightness?, depth?}` starts or changes a room's atmosphere (unset: the palette's); the lights JSON |
 | `DELETE /lights/groups/{id}/atmosphere` | stop it |
 | `POST /lights/palettes` | `{name, colors: ["#rrggbb"], speed, brightness, depth}`; the lights JSON with `palette` (its ID) |
-| `PUT/DELETE /lights/palettes/{id}` | change or delete one's own (deleting stops atmospheres with it) |
+| `PUT/DELETE /lights/palettes/{id}` | change or delete one (since 0.6.12 a built-in one too; deleting stops atmospheres with it and drops it from shortcuts) |
+| `POST /lights/palettes/restore`, `POST /lights/palettes/{id}/restore` | (0.6.12) bring back all built-in palettes or one: deleted ones return in their place, changed ones are reset; the user's own stay (the first also on the admin socket) |
+| `PUT /lights/groups/{id}/shortcuts` | (0.6.12) `{palettes: [id]}`: the palettes a room offers on the rooms overview, in order (known IDs, rooms only) |
 | `POST /lights/groups/{id}/next-scene` | `{step: 1 or −1}`: the next or previous scene, like a remote's arrows; the lights JSON with `scene` |
 
 `GET /lights` adds `palettes` (`[{id, name, colors, speed, brightness,
-depth, builtin}]`) and per group `atmosphere` (`{palette, name, speed,
-brightness, depth, paused}`, `paused`: the music has its lights) and
-`scene` (the scene last recalled, until its lights are changed by hand;
-not kept over a restart). Every change emits the `lights` event. On the
-player: `prmpctl lights atmosphere [list|start ROOM PALETTE [--speed
---brightness --depth]|stop ROOM]`.
+depth, builtin, renamed, changed}]`) and per group `atmosphere`
+(`{palette, name, speed, brightness, depth, paused}`, `paused`: the music
+has its lights), `scene` (the scene last recalled, until its lights are
+changed by hand; not kept over a restart) and `shortcuts` (0.6.12).
+Every change emits the `lights` event. On the player: `prmpctl lights
+atmosphere [list|start ROOM PALETTE [--speed --brightness
+--depth]|stop ROOM|restore]`.
 
 *App.* A room's page has an Atmosphere section (palette chips, speed,
 brightness, breathing, stop; "paused while the music plays"); room cards
 show the running one; the Lights tab's menu leads to Atmospheres, the
 palette list with an editor (name, colours with the lights' colour
 picker, defaults; built-in ones can be copied).
+
+*Editable defaults and overview shortcuts (0.6.12).* The built-in
+palettes are ordinary palettes now: `lights.json` format 4 stores them
+(seeded with their fixed IDs, ahead of the user's own), so they can be
+changed, renamed and deleted like any other; at most 40 palettes in all.
+`atmosphere::builtin()` remains the defaults that "restore" brings back:
+a deleted one returns after the built-in ones before it, a changed one
+is reset, the user's own are not touched, running atmospheres follow.
+The migration from 3 seeds the built-in palettes and keeps the user's
+own, `next_palette` and the running atmospheres (their IDs still
+resolve). On loading, running atmospheres and shortcuts whose palette is
+gone are dropped (and written back). The app names a built-in palette by
+its ID in its language while `renamed` is false (the server compares
+with the built-in name; the editor sends the name only when it was
+edited), so "Ocean" stays "Ozean" in German until the user renames it.
+`ocean` is called "Ocean" in the app now (was "Ocean and rain").
+
+Each room has `shortcuts`, palette IDs it offers on the rooms overview:
+on the player in `lights.json` like scenes, so every phone sees the same
+(not an app preference: a household shares rooms, and the chips are the
+room's quick actions like its scenes). Default none, to keep the overview
+calm; the running atmosphere is shown as a chip as well when it is not
+among them, so it can be stopped there. On the room card the chips
+follow the scene chips (palette dots and name; tap starts, tap on the
+running one, outlined, stops). They are chosen on the room's page under
+Atmosphere, "On the overview" (a checklist in palette order). Deleting a
+palette or making the room a plain group drops its shortcuts. A widget
+button for a deleted palette shows as unknown (grey) and does nothing.
 
 **Widget.** Besides switching lights, rooms and groups, a button can
 recall a scene of a group (amber while it is the one last recalled),

@@ -844,7 +844,7 @@
     </plurals>
     <string name="palette_jungle">Jungle</string>
     <string name="palette_desert">Desert</string>
-    <string name="palette_ocean">Ocean and rain</string>
+    <string name="palette_ocean">Ocean</string>
     <string name="palette_sunset">Sunset</string>
     <string name="palette_fire">Fire</string>
     <string name="palette_aurora">Aurora</string>
@@ -861,7 +861,7 @@
     <string name="light_atmosphere_stop">Stop atmosphere</string>
     <string name="light_palettes">Palettes</string>
     <string name="light_atmospheres">Atmospheres</string>
-    <string name="light_atmospheres_hint">Palettes for atmospheres. The built-in ones can be copied and changed; your own can be edited and deleted. Start an atmosphere on a room’s page or with the widget.</string>
+    <string name="light_atmospheres_hint">Palettes for atmospheres. Each one can be changed, renamed and deleted; the menu brings back the ones prmp comes with. Start an atmosphere on a room’s page, on the Lights overview or with the widget.</string>
     <string name="light_palette_new">New palette</string>
     <string name="light_palette_edit">Edit palette</string>
     <string name="light_palette_copy">Copy</string>
@@ -893,4 +893,12 @@
     <string name="rec_label_recording">Recording now</string>
     <string name="rec_stop_text">End the recording of “%1$s” now? What was recorded so far is kept.</string>
     <string name="rec_record_now">Record now</string>
+    <string name="light_palette_builtin_changed">Built in, changed</string>
+    <string name="light_palette_restore">Restore default</string>
+    <string name="light_palettes_restore">Restore default palettes</string>
+    <string name="light_palettes_restore_text">The palettes prmp comes with return as they were: deleted ones come back, changed ones are reset. Your own palettes stay.</string>
+    <string name="light_palette_delete_builtin_text">Atmospheres running with it stop. It comes with prmp: “Restore default palettes” in the Atmospheres menu brings it back.</string>
+    <string name="light_shortcuts">On the overview</string>
+    <string name="light_shortcuts_title">Atmospheres on the overview</string>
+    <string name="light_shortcuts_hint">Choose the atmospheres this room offers next to its scenes on the Lights overview. A tap there starts one; a tap on the running one stops it.</string>
 </resources>

@@ -19,4 +19,4 @@ Mit einer IKEA-Fernbedienung im Raum schalten die Pfeiltasten durch die Szenen (
 Szenen werden auf dem Player gespeichert. Bis zu 32 Szenen pro Raum sind möglich. Die zuletzt abgerufene Szene ist mit einem Haken markiert, bis die Lampen anders verstellt werden.
 
 ## Atmosphäre
-Unter den Szenen kann ein Raum eine [Atmosphäre](lights-atmospheres) bekommen: Seine Lampen wandern langsam durch die Farben einer Palette. Eine Szene abzurufen beendet sie.
+Unter den Szenen kann ein Raum eine [Atmosphäre](lights-atmospheres) bekommen: Seine Lampen wandern langsam durch die Farben einer Palette. Eine Szene abzurufen beendet sie. **In der Übersicht** wählt die Atmosphären, die die Karte des Raums im Licht-Tab neben seinen Szenen anbietet.

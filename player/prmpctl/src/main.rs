@@ -169,6 +169,9 @@ enum AtmosphereCmd {
     },
     /// Stop the atmosphere in a room (the lights stay as they are).
     Stop { room: String },
+    /// Bring back the palettes prmp comes with: deleted ones return, changed
+    /// ones are reset (your own palettes stay).
+    Restore,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -696,7 +699,14 @@ fn main() -> anyhow::Result<()> {
                             ),
                             None => "-".into(),
                         };
-                        println!("  {:>4}  {:<20} {what}", r["id"], r["name"].as_str().unwrap_or("?"));
+                        let shortcuts: Vec<&str> =
+                            r["shortcuts"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect();
+                        let shortcuts = if shortcuts.is_empty() {
+                            String::new()
+                        } else {
+                            format!("  [shortcuts: {}]", shortcuts.join(", "))
+                        };
+                        println!("  {:>4}  {:<20} {what}{shortcuts}", r["id"], r["name"].as_str().unwrap_or("?"));
                     }
                 }
                 AtmosphereCmd::Start { room, palette, speed, brightness, depth } => {
@@ -729,6 +739,10 @@ fn main() -> anyhow::Result<()> {
                     let r = find("rooms", &room, "room")?;
                     request(&args.socket, "DELETE", &format!("/admin/api/lights/groups/{}/atmosphere", r["id"]))?;
                     println!("Atmosphere in {} stopped.", r["name"].as_str().unwrap_or("?"));
+                }
+                AtmosphereCmd::Restore => {
+                    request(&args.socket, "POST", "/admin/api/lights/palettes/restore")?;
+                    println!("Built-in palettes restored.");
                 }
             }
         }

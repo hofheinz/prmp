@@ -642,7 +642,7 @@ data class LightsInfo(
     /** After creating a group or scene: its ID. */
     val id: Long? = null,
     val scene: Long? = null,
-    /** Palettes for atmospheres: the built-in ones first. */
+    /** Palettes for atmospheres, in order (those prmp comes with first, unless deleted). */
     val palettes: List<LightPalette> = emptyList(),
     /** After creating a palette: its ID. */
     val palette: String? = null,
@@ -850,6 +850,8 @@ data class LightGroup(
     val scene: Long? = null,
     /** The atmosphere running in this room. */
     val atmosphere: RoomAtmosphere? = null,
+    /** Palettes (IDs) this room offers as shortcuts on the rooms overview. */
+    val shortcuts: List<String> = emptyList(),
     val state: GroupState = GroupState(),
 )
 
@@ -949,5 +951,10 @@ data class LightPalette(
     val speed: String = "medium",
     val brightness: Int = 170,
     val depth: Float = 0.5f,
+    /** One prmp comes with (it can be changed, deleted and restored). */
     val builtin: Boolean = false,
+    /** A built-in one with a name of the user's (else the app names it by its ID). */
+    val renamed: Boolean = false,
+    /** A built-in one that differs from how prmp comes with it. */
+    val changed: Boolean = false,
 )

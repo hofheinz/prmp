@@ -302,6 +302,14 @@ class ApiClient(val server: ServerConfig) {
 
     suspend fun deletePalette(id: String): LightsInfo = send("DELETE", "lights/palettes/$id")
 
+    /** Bring back the palettes prmp comes with ([id]: only that one): deleted ones return, changed ones are reset. */
+    suspend fun restorePalettes(id: String? = null): LightsInfo =
+        send("POST", if (id == null) "lights/palettes/restore" else "lights/palettes/$id/restore")
+
+    /** The palettes a room offers as shortcuts on the rooms overview, in order. */
+    suspend fun setAtmosphereShortcuts(group: Long, palettes: List<String>): LightsInfo =
+        send("PUT", "lights/groups/$group/shortcuts", buildJsonObject { put("palettes", JsonArray(palettes.map(::JsonPrimitive))) })
+
     suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null) {
         call("POST", url("video/select"), buildJsonObject {
             audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }

@@ -4,6 +4,7 @@ prmp controls Zigbee bulbs, remotes and plugs through a Zigbee USB stick on the 
 
 ## The Lights tab
 - Each **room** is a card: tap the switch to turn the whole room on or off, the slider to dim it, and the card to open it with its lights and [scenes](lights-rooms).
+- Below, the room's scenes and the [atmospheres](lights-atmospheres) you chose for the overview: a tap recalls a scene or starts an atmosphere; a tap on the running atmosphere stops it.
 - Lights not in any room are listed below the rooms.
 - **Add device** guides you through [pairing bulbs and remotes](lights-add).
 - The menu leads to [groups](lights-groups), to the palettes for [atmospheres](lights-atmospheres) and to [lights that follow the music](lights-music).

@@ -24,7 +24,9 @@ pub struct Setup {
     /// Remotes still to be bound to the coordinator instead of their room's
     /// group (done when they next wake up, i.e. at a button press).
     pub rebind: Vec<String>,
-    /// The user's palettes for atmospheres (the built-in ones are not stored).
+    /// The palettes for atmospheres, in order: those prmp comes with
+    /// (seeded, with their fixed IDs; changed, renamed or deleted like any
+    /// other, and restored by [`Setup::restore_palettes`]), then the user's.
     pub palettes: Vec<Palette>,
     pub next_palette: u32,
 }
@@ -32,7 +34,9 @@ pub struct Setup {
 /// Format 2 (0.6.10): prmp acts on a remote's buttons itself; remotes are
 /// bound to the coordinator, no longer to their room's group.
 /// Format 3 (0.6.11): atmospheres (palettes, and the one running per room).
-pub const SETUP_VERSION: u32 = 3;
+/// Format 4 (0.6.12): the built-in palettes are stored (and so can be
+/// changed and deleted); rooms list palettes as shortcuts.
+pub const SETUP_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -45,6 +49,9 @@ pub struct GroupMeta {
     /// The atmosphere running in this room (resumed when prmpd starts).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub atmosphere: Option<Atmosphere>,
+    /// Palettes (IDs, in order) shown as shortcuts on the rooms overview.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,17 +63,22 @@ pub struct Scene {
 }
 
 impl Setup {
-    /// Read `path`; a missing file is an empty setup. An older format is
-    /// migrated (and written back).
+    /// A new setup: no rooms, the built-in palettes.
+    pub fn new() -> Setup {
+        Setup { version: SETUP_VERSION, palettes: atmosphere::builtin(), ..Setup::default() }
+    }
+
+    /// Read `path`; a missing file is a new setup. An older format is
+    /// migrated, and references to palettes that are gone dropped (both
+    /// written back).
     pub fn load(path: &Path) -> std::io::Result<Setup> {
         let mut s: Setup = match std::fs::read(path) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Setup { version: SETUP_VERSION, ..Setup::default() });
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Setup::new()),
             Err(e) => return Err(e),
         };
-        if s.migrate() {
+        let migrated = s.migrate();
+        if s.tidy() || migrated {
             s.save(path)?;
         }
         Ok(s)
@@ -95,8 +107,38 @@ impl Setup {
                 m.atmosphere = None;
             }
         }
+        if self.version < 4 {
+            // The built-in palettes are stored now, ahead of the user's own
+            // (`custom-N`, so no ID is taken twice); running atmospheres keep
+            // their palette's ID. No shortcuts yet.
+            let mut all = atmosphere::builtin();
+            let own: Vec<Palette> =
+                std::mem::take(&mut self.palettes).into_iter().filter(|p| !all.iter().any(|b| b.id == p.id)).collect();
+            all.extend(own);
+            self.palettes = all;
+            for m in self.groups.values_mut() {
+                m.shortcuts.clear();
+            }
+        }
         self.version = SETUP_VERSION;
         true
+    }
+
+    /// Drop running atmospheres and shortcuts whose palette is gone (or
+    /// that are not in a room); whether anything changed.
+    pub fn tidy(&mut self) -> bool {
+        let known: Vec<String> = self.palettes.iter().map(|p| p.id.clone()).collect();
+        let mut changed = false;
+        for m in self.groups.values_mut() {
+            if m.atmosphere.as_ref().is_some_and(|a| !m.room || !known.contains(&a.palette)) {
+                m.atmosphere = None;
+                changed = true;
+            }
+            let before = m.shortcuts.len();
+            m.shortcuts.retain(|p| m.room && known.contains(p));
+            changed |= before != m.shortcuts.len();
+        }
+        changed
     }
 
     /// Write `path` atomically (a temporary file, then rename).
@@ -176,14 +218,9 @@ impl Setup {
         before != m.scenes.len()
     }
 
-    /// A palette by ID: built in or the user's.
+    /// A palette by ID.
     pub fn palette(&self, id: &str) -> Option<Palette> {
-        atmosphere::builtin().into_iter().chain(self.palettes.iter().cloned()).find(|p| p.id == id)
-    }
-
-    /// All palettes: the built-in ones first.
-    pub fn all_palettes(&self) -> Vec<Palette> {
-        atmosphere::builtin().into_iter().chain(self.palettes.iter().cloned()).collect()
+        self.palettes.iter().find(|p| p.id == id).cloned()
     }
 
     /// Add a palette of one's own (checked); its ID.
@@ -200,7 +237,8 @@ impl Setup {
         Ok(id)
     }
 
-    /// Change a palette of one's own (the built-in ones stay as they are).
+    /// Change a palette (a built-in one too: [`Setup::restore_palettes`]
+    /// brings it back).
     pub fn update_palette(&mut self, mut p: Palette) -> Result<(), String> {
         p.name = p.name.trim().to_string();
         p.check()?;
@@ -209,20 +247,75 @@ impl Setup {
                 *o = p;
                 Ok(())
             }
-            None => Err("no such palette of your own".into()),
+            None => Err("no such palette".into()),
         }
     }
 
-    /// Delete a palette of one's own; atmospheres running with it stop.
+    /// Delete a palette (a built-in one too); atmospheres running with it
+    /// stop, and it is no longer a shortcut.
     pub fn remove_palette(&mut self, id: &str) -> bool {
         let before = self.palettes.len();
         self.palettes.retain(|p| p.id != id);
-        for m in self.groups.values_mut() {
-            if m.atmosphere.as_ref().is_some_and(|a| a.palette == id) {
-                m.atmosphere = None;
+        self.tidy();
+        before != self.palettes.len()
+    }
+
+    /// Bring back the built-in palettes as prmp comes with them (only `id`,
+    /// if given): deleted ones return in their place, changed ones are reset.
+    /// The user's own stay. Whether anything changed; `Err` for an `id`
+    /// that is not a built-in one.
+    pub fn restore_palettes(&mut self, id: Option<&str>) -> Result<bool, String> {
+        let builtin = atmosphere::builtin();
+        if id.is_some_and(|id| !builtin.iter().any(|b| b.id == id)) {
+            return Err("not a built-in palette".into());
+        }
+        let mut changed = false;
+        for (k, b) in builtin.iter().enumerate() {
+            if id.is_some_and(|id| id != b.id) {
+                continue;
+            }
+            match self.palettes.iter_mut().find(|p| p.id == b.id) {
+                Some(p) if p == b => {}
+                Some(p) => {
+                    *p = b.clone();
+                    changed = true;
+                }
+                None => {
+                    // After the built-in ones before it that are there.
+                    let at = self
+                        .palettes
+                        .iter()
+                        .rposition(|p| builtin[..k].iter().any(|e| e.id == p.id))
+                        .map_or(0, |i| i + 1);
+                    self.palettes.insert(at, b.clone());
+                    changed = true;
+                }
             }
         }
-        before != self.palettes.len()
+        Ok(changed)
+    }
+
+    /// The built-in palette a palette comes from (by its ID), as prmp has it.
+    pub fn builtin_palette(id: &str) -> Option<Palette> {
+        atmosphere::builtin().into_iter().find(|b| b.id == id)
+    }
+
+    /// Set the palettes shown as shortcuts for a room (known IDs, each once).
+    pub fn set_shortcuts(&mut self, group: u32, ids: &[String]) -> Result<(), String> {
+        if !self.is_room(group) {
+            return Err("atmospheres run in rooms".into());
+        }
+        let mut list: Vec<String> = Vec::new();
+        for id in ids {
+            if self.palette(id).is_none() {
+                return Err(format!("no palette {id}"));
+            }
+            if !list.contains(id) {
+                list.push(id.clone());
+            }
+        }
+        self.meta_mut(group).shortcuts = list;
+        Ok(())
     }
 
     /// The scene after (`step` = 1) or before (−1) `current` in `group`, cyclic.
@@ -262,6 +355,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let new = Setup::load(&dir.join("none.json")).unwrap();
         assert_eq!((new.version, new.rebind.len()), (SETUP_VERSION, 0));
+        assert_eq!(new.palettes, atmosphere::builtin(), "a new setup has the built-in palettes");
     }
 
     #[test]
@@ -272,7 +366,8 @@ mod tests {
         .unwrap();
         assert!(s.migrate());
         assert_eq!(s.version, SETUP_VERSION);
-        assert!(s.palettes.is_empty() && s.meta(3).atmosphere.is_none());
+        assert_eq!(s.palettes, atmosphere::builtin());
+        assert!(s.meta(3).atmosphere.is_none());
         assert_eq!(s.meta(3).scenes[0].name, "Evening", "scenes kept");
         assert!(s.rebind.is_empty(), "remotes were bound to prmp already");
         assert!(!s.migrate());
@@ -282,8 +377,79 @@ mod tests {
     }
 
     #[test]
+    fn version_3_gets_the_built_in_palettes() {
+        let dir = std::env::temp_dir().join(format!("prmp-setup-v3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("lights.json");
+        std::fs::write(
+            &p,
+            r##"{"version":3,"groups":{
+                "3":{"room":true,"remotes":[],"scenes":[],
+                     "atmosphere":{"palette":"ocean","speed":"fast","brightness":100,"depth":0.3}},
+                "4":{"room":true,"remotes":[],"scenes":[],
+                     "atmosphere":{"palette":"custom-2","speed":"slow","brightness":90,"depth":0.5}},
+                "5":{"room":true,"remotes":[],"scenes":[],
+                     "atmosphere":{"palette":"custom-7","speed":"slow","brightness":90,"depth":0.5}}},
+               "next_scene":0,"rebind":[],
+               "palettes":[{"id":"custom-2","name":"Forest","colors":["#00aa00","#005500"],
+                            "speed":"slow","brightness":120,"depth":0.3}],
+               "next_palette":2}"##,
+        )
+        .unwrap();
+        let s = Setup::load(&p).unwrap();
+        assert_eq!(s.version, SETUP_VERSION);
+        let ids: Vec<&str> = s.palettes.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["jungle", "desert", "ocean", "sunset", "fire", "aurora", "custom-2"], "built-in ones first");
+        assert_eq!(s.palette("ocean").unwrap().name, "Ocean");
+        // Running atmospheres stay, but not one whose palette is gone.
+        assert_eq!(s.meta(3).atmosphere.unwrap().speed, atmosphere::Speed::Fast);
+        assert_eq!(s.meta(4).atmosphere.unwrap().palette, "custom-2");
+        assert!(s.meta(5).atmosphere.is_none());
+        assert_eq!(s.next_palette, 2);
+        // Written back: loading again changes nothing.
+        assert_eq!(Setup::load(&p).unwrap(), s);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn built_in_palettes_are_changed_deleted_and_restored() {
+        let mut s = Setup::new();
+        s.meta_mut(3).room = true;
+        let ocean = s.palette("ocean").unwrap();
+        s.update_palette(Palette { name: "Sea".into(), speed: atmosphere::Speed::Fast, ..ocean.clone() }).unwrap();
+        assert_eq!(s.palette("ocean").unwrap().name, "Sea");
+        // Deleting a palette in use stops its atmosphere and drops the shortcut.
+        s.set_shortcuts(3, &["fire".into(), "jungle".into(), "fire".into()]).unwrap();
+        assert_eq!(s.meta(3).shortcuts, ["fire", "jungle"], "each once, in order");
+        s.meta_mut(3).atmosphere =
+            Some(Atmosphere { palette: "fire".into(), speed: atmosphere::Speed::Fast, brightness: 100, depth: 0.5 });
+        assert!(s.remove_palette("fire") && !s.remove_palette("fire"));
+        assert!(s.meta(3).atmosphere.is_none(), "stopped with its palette");
+        assert_eq!(s.meta(3).shortcuts, ["jungle"]);
+        assert!(s.remove_palette("jungle"));
+        assert!(s.meta(3).shortcuts.is_empty());
+        let mine = s.add_palette(Palette { id: String::new(), name: "Mine".into(), ..ocean.clone() }).unwrap();
+        // One back (in its place), then all: the changed one reset, the user's kept.
+        assert!(s.restore_palettes(Some("fire")).unwrap());
+        let ids: Vec<&str> = s.palettes.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["desert", "ocean", "sunset", "fire", "aurora", mine.as_str()]);
+        assert!(s.restore_palettes(Some(&mine)).is_err(), "not a built-in one");
+        assert!(s.restore_palettes(None).unwrap());
+        let ids: Vec<&str> = s.palettes.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["jungle", "desert", "ocean", "sunset", "fire", "aurora", mine.as_str()]);
+        assert_eq!(s.palette("ocean").unwrap(), ocean);
+        assert!(!s.restore_palettes(None).unwrap(), "nothing left to do");
+        // Shortcuts: known palettes, rooms only.
+        assert!(s.set_shortcuts(3, &["custom-99".into()]).is_err());
+        assert!(s.set_shortcuts(4, &["ocean".into()]).is_err());
+        s.set_shortcuts(3, &["ocean".into()]).unwrap();
+        s.meta_mut(3).room = false;
+        assert!(s.tidy() && s.meta(3).shortcuts.is_empty());
+    }
+
+    #[test]
     fn palettes_and_atmospheres() {
-        let mut s = Setup { version: SETUP_VERSION, ..Setup::default() };
+        let mut s = Setup::new();
         s.meta_mut(3).room = true;
         assert!(s.palette("jungle").is_some(), "built in");
         let mine = Palette {
@@ -296,9 +462,9 @@ mod tests {
         };
         let id = s.add_palette(mine.clone()).unwrap();
         assert_eq!(s.palette(&id).unwrap().name, "Forest");
-        assert_eq!(s.all_palettes().last().unwrap().id, id);
+        assert_eq!(s.palettes.last().unwrap().id, id);
         assert!(s.add_palette(Palette { colors: vec!["#00aa00".into()], ..mine.clone() }).is_err());
-        assert!(s.update_palette(Palette { id: "jungle".into(), ..mine.clone() }).is_err(), "built-in ones stay");
+        assert!(s.update_palette(Palette { id: "custom-99".into(), ..mine.clone() }).is_err(), "unknown");
         s.update_palette(Palette { id: id.clone(), name: "Wood".into(), ..mine.clone() }).unwrap();
         assert_eq!(s.palette(&id).unwrap().name, "Wood");
         s.meta_mut(3).atmosphere =
@@ -333,7 +499,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("prmp-setup-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("lights.json");
-        assert_eq!(Setup::load(&f).unwrap(), Setup { version: SETUP_VERSION, ..Setup::default() });
+        assert_eq!(Setup::load(&f).unwrap(), Setup::new());
         s.save(&f).unwrap();
         assert_eq!(Setup::load(&f).unwrap(), s);
         assert!(s.prune(&[3]));
