@@ -593,7 +593,13 @@ prmp/
    import/export (API and `prmpctl playlist import/export`). App: playlists and
    favourites in the library, "Add to playlist", save the queue, track info
    with MusicBrainz links, configurable tap and swipe actions, drag to
-   reorder the queue and playlists, configurable "Now playing" buttons.
+   reorder the queue and playlists, configurable "Now playing" buttons
+   (since 0.6.15 in explicit rows: stored as `now_rows`, rows separated by
+   `|`; the editor shows the rows as one list with row breaks, so a button
+   is dragged into another row, or moved by tapping it; the screen picks
+   the largest button sizes at which every row fits and leaves empty rows
+   out; app settings version 4 splits the former single list about as it
+   wrapped on a phone).
    An in-app MusicBrainz browser belongs to M5 (online metadata).
 5. **M4 – upmix 5.1 and TV standby** (implemented; listening test on the
    Q800B pending): STFT upmixer with three presets, switchable live from
@@ -828,7 +834,14 @@ shows the player's level (or "TV: louder"). *Also outside the app*
 volume, absolute for the player's own volume, relative for CEC, so the
 keys work on the lock screen too while the player plays; off, or with
 "this device", the session reports local playback and the keys stay
-with the phone. Network outputs (Snapcast, AirPlay, UPnP
+with the phone. *Since 0.6.15* (app settings version 4) the keys go by
+default to the *output device*, exactly like the volume buttons on Now
+playing: the command without `target`, i.e. the TV or soundbar by CEC, or
+the software volume (whose level the note and the lock-screen slider then
+show); a player without volume control leaves the keys to the phone. The
+choices are now output device, the player's own volume and this device;
+the migration turns the former "player's volume" default and "TV" into
+the output device. Network outputs (Snapcast, AirPlay, UPnP
 renderers) stay out of scope, as do an ALSA mixer control and
 bit-perfect output at the file's rate.
 

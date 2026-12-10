@@ -18,6 +18,8 @@ import io.github.hofheinz.prmp.api.Track
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.UiPrefs
 import io.github.hofheinz.prmp.data.VolumeKeys
+import io.github.hofheinz.prmp.ui.components.active
+import io.github.hofheinz.prmp.ui.components.level
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -73,7 +75,9 @@ class RemotePlayer(
 
     /** Where the volume keys go outside the app, or null: to this device. */
     private val keys: VolumeKeys?
-        get() = settings.value.let { if (it.volumeKeysOutside) it.volumeKeys.takeIf { k -> k != VolumeKeys.DEVICE } else null }
+        get() = settings.value.let { p ->
+            p.volumeKeys.takeIf { p.volumeKeysOutside && it.active(repo.status.value?.status?.volumeControl) }
+        }
 
     // After all properties: the first collection runs at once (Main.immediate)
     // and calls getState().
@@ -87,14 +91,13 @@ class RemotePlayer(
         val snap = repo.status.value
         val api = repo.api
         val keys = keys
-        val player = snap?.status?.volumeControl?.player
+        val level = keys?.level(snap?.status?.volumeControl)
         val builder = State.Builder()
             .setAvailableCommands(if (keys != null) volumeCommands else commands)
             .setDeviceInfo(if (keys != null) remoteInfo else localInfo)
         when {
-            // The player's own volume is known: the system slider shows it.
-            keys == VolumeKeys.PLAYER && player != null ->
-                builder.setDeviceVolume(player.level).setIsDeviceMuted(player.muted)
+            // The level is known (software volume): the system slider shows it.
+            level != null -> builder.setDeviceVolume(level.level).setIsDeviceMuted(level.muted)
             // With CEC the TV's volume is unknown (no reliable reading); keep
             // the slider in the middle so that both directions always work.
             keys != null -> builder.setDeviceVolume(50).setIsDeviceMuted(false)
@@ -228,18 +231,18 @@ class RemotePlayer(
     override fun handleDecreaseDeviceVolume(flags: Int) = run { volume("down") }
 
     override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = run {
-        val player = repo.status.value?.status?.volumeControl?.player
-        // The player's volume knows its state; CEC only toggles.
-        volume(if (keys == VolumeKeys.PLAYER && player != null && !muted) "unmute" else "mute")
+        // A software volume knows its state; CEC only toggles.
+        val known = keys?.level(repo.status.value?.status?.volumeControl) != null
+        volume(if (known && !muted) "unmute" else "mute")
     }
 
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int) = run {
-        if (keys == VolumeKeys.PLAYER) volume(deviceVolume.coerceIn(0, 100).toString())
+        if (keys?.level(repo.status.value?.status?.volumeControl) != null) volume(deviceVolume.coerceIn(0, 100).toString())
     }
 
     private suspend fun volume(cmd: String) {
-        val target = keys?.target ?: return
-        repo.exec { volume(cmd, target) }
+        val keys = keys ?: return
+        repo.exec { volume(cmd, keys.target) }
     }
 
     override fun handleRelease() = run { }

@@ -52,15 +52,112 @@ enum class SwipeAction { NONE, REMOVE, PLAY_NOW, PLAY_NEXT, MOVE_TO_END, FAVORIT
 /** Buttons of the "Now playing" screen. */
 enum class NowButton { SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME, LYRICS }
 
-/** Layout of the "Now playing" screen: the shown buttons, in this order. */
-data class NowLayout(val buttons: List<NowButton>, val details: Boolean) {
+/**
+ * Layout of the "Now playing" screen: the shown buttons, row by row (since
+ * 0.6.15; before, one list that wrapped where the screen ended). A row may be
+ * empty while it is being filled in the editor; the screen leaves it out.
+ */
+data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
+    /** All shown buttons, row after row. */
+    val buttons: List<NowButton> get() = rows.flatten()
+
+    /** As stored: rows separated by `|`, buttons by `,`. */
+    fun encodeRows(): String = rows.joinToString("|") { r -> r.joinToString(",") { it.name } }
+
     companion object {
         val DEFAULT = NowLayout(
-            listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT,
-                NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.LYRICS, NowButton.VOLUME),
+            listOf(
+                listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT),
+                listOf(NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.LYRICS),
+                listOf(NowButton.VOLUME),
+            ),
             details = true,
         )
+
+        /** Rows stored by [encodeRows]; unknown or repeated buttons are left out. Null if there are none. */
+        fun decodeRows(stored: String?): List<List<NowButton>>? {
+            if (stored == null) return null
+            val seen = mutableSetOf<NowButton>()
+            val rows = stored.split('|').map { r ->
+                r.split(',').mapNotNull { v -> NowButton.entries.firstOrNull { it.name == v }?.takeIf { seen.add(it) } }
+            }
+            return rows.takeIf { seen.isNotEmpty() }
+        }
+
+        /**
+         * Rows for a list of buttons from before 0.6.15, about as they
+         * wrapped on a phone (the old default gets the new default's rows).
+         */
+        fun rowsOf(buttons: List<NowButton>): List<List<NowButton>> {
+            if (buttons == DEFAULT.buttons) return DEFAULT.rows
+            // Widths in dp at the roomy sizes, on a screen 360 dp wide.
+            fun width(b: NowButton) = when (b) {
+                NowButton.PLAY_PAUSE -> 72
+                NowButton.STOP -> 64
+                NowButton.PREVIOUS, NowButton.NEXT -> 56
+                NowButton.VOLUME -> 3 * 52 + 40
+                else -> 52
+            }
+            val rows = mutableListOf<MutableList<NowButton>>()
+            var used = 0
+            for (b in buttons) {
+                if (rows.isEmpty() || used + 2 + width(b) > 360) {
+                    rows += mutableListOf<NowButton>()
+                    used = -2
+                }
+                rows.last() += b
+                used += 2 + width(b)
+            }
+            return rows
+        }
     }
+}
+
+/**
+ * Editing the rows of [NowLayout] (its settings screen). For dragging
+ * buttons from one row into another, the rows are one list: button names,
+ * and before every row after the first a break, "|1", "|2", ...
+ */
+object NowRows {
+    fun isBreak(entry: String) = entry.startsWith("|")
+
+    fun entries(rows: List<List<NowButton>>): List<String> = buildList {
+        rows.forEachIndexed { i, r ->
+            if (i > 0) add("|$i")
+            r.forEach { add(it.name) }
+        }
+    }
+
+    fun rows(entries: List<String>): List<List<NowButton>> {
+        val rows = mutableListOf(mutableListOf<NowButton>())
+        for (e in entries) {
+            if (isBreak(e)) rows += mutableListOf<NowButton>()
+            else NowButton.entries.firstOrNull { it.name == e }?.let { rows.last() += it }
+        }
+        return rows
+    }
+
+    /** [b] moved to the end of row [row]; past the last row, into a new one. */
+    fun moveTo(rows: List<List<NowButton>>, b: NowButton, row: Int): List<List<NowButton>> {
+        val out = rows.map { r -> r - b }.toMutableList()
+        if (row < out.size) out[row] = out[row] + b else out += listOf(b)
+        return out
+    }
+
+    /** Without row [row] (not the first); its buttons go to the end of the row before. */
+    fun removeRow(rows: List<List<NowButton>>, row: Int): List<List<NowButton>> {
+        if (row <= 0 || row >= rows.size) return rows
+        val out = rows.toMutableList()
+        out[row - 1] = out[row - 1] + out.removeAt(row)
+        return out
+    }
+
+    fun hide(rows: List<List<NowButton>>, b: NowButton) = rows.map { r -> r - b }
+
+    /** [b] shown at the end of the last row. */
+    fun show(rows: List<List<NowButton>>, b: NowButton) = moveTo(rows, b, (rows.size - 1).coerceAtLeast(0))
+
+    fun rowOf(rows: List<List<NowButton>>, b: NowButton) = rows.indexOfFirst { b in it }
 }
 
 /** Size of the whole interface; [AUTO] grows it on tablets. */
@@ -79,11 +176,15 @@ enum class UiScale(val factor: Float?) {
 
 /** What the volume keys of this phone or tablet change (since 0.6.13). */
 enum class VolumeKeys(val target: String?) {
+    /**
+     * The output device, like the volume buttons on "Now playing": the
+     * player's configured volume control (with CEC the TV or soundbar,
+     * otherwise its software volume). Since 0.6.15.
+     */
+    OUTPUT(null),
+
     /** The player's own volume (with CEC: on top of the TV's). */
     PLAYER("player"),
-
-    /** The TV or soundbar, by HDMI-CEC. */
-    TV("tv"),
 
     /** This device's own volume: the keys are left alone. */
     DEVICE(null),
@@ -114,13 +215,13 @@ data class UiPrefs(
     /** Smart shuffle: add more tracks when the queue runs low. */
     val smartTopUp: Boolean = false,
     val uiScale: UiScale = UiScale.AUTO,
-    val volumeKeys: VolumeKeys = VolumeKeys.PLAYER,
+    val volumeKeys: VolumeKeys = VolumeKeys.OUTPUT,
     /** The volume keys also change the player's volume with the screen locked or another app in front, while it plays. */
     val volumeKeysOutside: Boolean = true,
 )
 
 /** Format of the stored settings; older ones are migrated step by step. */
-const val UI_SETTINGS_VERSION = 3
+const val UI_SETTINGS_VERSION = 4
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -150,6 +251,19 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                     remove("tv_guide")
                     remove("tv_guide_url")
                 }
+                // 3 -> 4 (0.6.15): the volume keys go by default to the
+                // output device (as the volume buttons on "Now playing"),
+                // not to the player's own volume; "TV" is part of that now.
+                // The buttons of "Now playing" are arranged in rows:
+                // "now_buttons" (one list) becomes "now_rows".
+                3 -> {
+                    if (prefs.getString("volume_keys", null) in listOf("PLAYER", "TV")) remove("volume_keys")
+                    prefs.getString("now_buttons", null)?.let { stored ->
+                        val buttons = stored.split(',').mapNotNull { v -> NowButton.entries.firstOrNull { it.name == v } }.distinct()
+                        if (buttons.isNotEmpty()) putString("now_rows", NowLayout(NowLayout.rowsOf(buttons), true).encodeRows())
+                        remove("now_buttons")
+                    }
+                }
                 else -> {}
             }
         }
@@ -168,15 +282,14 @@ class UiSettings(context: Context) {
 
     private fun load(): UiPrefs {
         val d = UiPrefs()
-        val buttons = prefs.getString("now_buttons", null)?.split(',')
-            ?.mapNotNull { v -> NowButton.entries.firstOrNull { it.name == v } }?.distinct()
+        val rows = NowLayout.decodeRows(prefs.getString("now_rows", null))
         return UiPrefs(
             tap = enumOf("tap", d.tap),
             longPress = enumOf("long_press", d.longPress),
             queueLongPress = enumOf("queue_long_press", d.queueLongPress),
             swipeStartToEnd = enumOf("swipe_start_to_end", d.swipeStartToEnd),
             swipeEndToStart = enumOf("swipe_end_to_start", d.swipeEndToStart),
-            now = NowLayout(buttons ?: d.now.buttons, prefs.getBoolean("now_details", d.now.details)),
+            now = NowLayout(rows ?: d.now.rows, prefs.getBoolean("now_details", d.now.details)),
             onlineMetadata = prefs.getBoolean("online_metadata", d.onlineMetadata),
             onlineLyrics = prefs.getBoolean("online_lyrics", d.onlineLyrics),
             sideQueue = prefs.getBoolean("side_queue", d.sideQueue),
@@ -207,7 +320,7 @@ class UiSettings(context: Context) {
             putString("queue_long_press", p.queueLongPress.name)
             putString("swipe_start_to_end", p.swipeStartToEnd.name)
             putString("swipe_end_to_start", p.swipeEndToStart.name)
-            putString("now_buttons", p.now.buttons.joinToString(",") { it.name })
+            putString("now_rows", p.now.encodeRows())
             putBoolean("now_details", p.now.details)
             putBoolean("online_metadata", p.onlineMetadata)
             putBoolean("online_lyrics", p.onlineLyrics)

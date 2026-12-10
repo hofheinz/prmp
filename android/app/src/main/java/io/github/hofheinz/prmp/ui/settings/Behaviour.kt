@@ -1,6 +1,24 @@
 package io.github.hofheinz.prmp.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
+import io.github.hofheinz.prmp.data.NowRows
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,8 +110,8 @@ fun QueueLongPress.label(): Int = when (this) {
 }
 
 fun VolumeKeys.label(): Int = when (this) {
+    VolumeKeys.OUTPUT -> R.string.volume_keys_output
     VolumeKeys.PLAYER -> R.string.volume_keys_player
-    VolumeKeys.TV -> R.string.volume_keys_tv
     VolumeKeys.DEVICE -> R.string.volume_keys_device
 }
 
@@ -282,27 +300,33 @@ internal fun <T> Choice(title: Int, options: List<T>, selected: T, label: @Compo
 fun NowLayoutScreen(onBack: () -> Unit) {
     val settings = LocalContext.current.app.settings
     val p by settings.state.collectAsStateWithLifecycle()
-    val shown = p.now.buttons
-    // The shown buttons in their order (a local copy while dragging); the
-    // others below, in their own section, added by ticking them.
-    var order by remember { mutableStateOf(shown) }
+    val rows = p.now.rows
+    // The shown buttons row by row, as one list with row breaks (a local
+    // copy while dragging, so a button can be dragged into another row);
+    // the others below, in their own section, added by ticking them.
+    var entries by remember { mutableStateOf(NowRows.entries(rows)) }
     var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(shown) { if (!dragging) order = shown }
-    val hidden = NowButton.entries.filter { it !in order }
-    fun save(buttons: List<NowButton>) = settings.update { it.copy(now = it.now.copy(buttons = buttons)) }
+    LaunchedEffect(rows) { if (!dragging) entries = NowRows.entries(rows) }
+    val shown = NowRows.rows(entries)
+    val hidden = NowButton.entries.filter { NowRows.rowOf(shown, it) < 0 }
+    fun save(new: List<List<NowButton>>) = settings.update { it.copy(now = it.now.copy(rows = new)) }
 
     val list = rememberLazyListState()
     val reorder = rememberReorderState(
         list,
         onSwap = { a, b ->
-            dragging = true
-            val from = order.indexOfFirst { it.name == a }
-            val to = order.indexOfFirst { it.name == b }
-            if (from >= 0 && to >= 0) order = order.toMutableList().apply { add(to, removeAt(from)) }
+            // Row breaks keep their order (a row cannot pass another).
+            if (!(NowRows.isBreak(a.toString()) && NowRows.isBreak(b.toString()))) {
+                dragging = true
+                val from = entries.indexOf(a)
+                val to = entries.indexOf(b)
+                if (from >= 0 && to >= 0) entries = entries.toMutableList().apply { add(to, removeAt(from)) }
+            }
         },
         onDrop = {
             dragging = false
-            if (order != shown) save(order)
+            val new = NowRows.rows(entries)
+            if (new != rows) save(new)
         },
     )
 
@@ -330,28 +354,75 @@ fun NowLayoutScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
                 )
+                NowPreview(shown)
             }
             item(contentType = "section") { Section(R.string.now_buttons_shown) }
-            items(order, key = { it.name }, contentType = { "shown" }) { b ->
-                ListItem(
-                    leadingContent = { Icon(b.icon(), null) },
-                    headlineContent = { Text(stringResource(b.label())) },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = true,
-                                onCheckedChange = { save(order - b) },
-                                enabled = b != NowButton.PLAY_PAUSE,
-                            )
-                            Icon(
-                                Icons.Filled.DragHandle,
-                                stringResource(R.string.action_drag),
-                                Modifier.dragHandle(reorder, b.name).padding(horizontal = 8.dp, vertical = 12.dp),
+            item(contentType = "first-row") { RowHeader(0, empty = shown.first().isEmpty(), onRemove = null) }
+            items(entries, key = { it }, contentType = { "shown" }) { e ->
+                if (NowRows.isBreak(e)) {
+                    val row = entries.subList(0, entries.indexOf(e) + 1).count(NowRows::isBreak)
+                    RowHeader(
+                        row,
+                        empty = shown.getOrNull(row)?.isEmpty() == true,
+                        onRemove = { save(NowRows.removeRow(shown, row)) },
+                        modifier = reorderableItem(reorder, e),
+                        handle = Modifier.dragHandle(reorder, e),
+                    )
+                } else {
+                    val b = NowButton.valueOf(e)
+                    var menu by remember { mutableStateOf(false) }
+                    val row = NowRows.rowOf(shown, b)
+                    Box(reorderableItem(reorder, e)) {
+                        ListItem(
+                            leadingContent = { Icon(b.icon(), null) },
+                            headlineContent = { Text(stringResource(b.label())) },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = true,
+                                        onCheckedChange = { save(NowRows.hide(shown, b)) },
+                                        enabled = b != NowButton.PLAY_PAUSE,
+                                    )
+                                    Icon(
+                                        Icons.Filled.DragHandle,
+                                        stringResource(R.string.action_drag),
+                                        Modifier.dragHandle(reorder, e).padding(horizontal = 8.dp, vertical = 12.dp),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.clickable { menu = true }.padding(start = 16.dp),
+                        )
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            for (r in shown.indices) {
+                                if (r == row) continue
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.now_move_to_row, r + 1)) },
+                                    onClick = {
+                                        menu = false
+                                        save(NowRows.moveTo(shown, b, r))
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.now_move_new_row)) },
+                                onClick = {
+                                    menu = false
+                                    save(NowRows.moveTo(shown, b, shown.size))
+                                },
                             )
                         }
-                    },
-                    modifier = reorderableItem(reorder, b.name),
-                )
+                    }
+                }
+            }
+            item(contentType = "add-row") {
+                TextButton(
+                    onClick = { save(shown + listOf(emptyList())) },
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.now_row_add))
+                }
             }
             if (hidden.isNotEmpty()) {
                 item(contentType = "section") { Section(R.string.now_buttons_hidden) }
@@ -360,10 +431,88 @@ fun NowLayoutScreen(onBack: () -> Unit) {
                         leadingContent = { Icon(b.icon(), null) },
                         headlineContent = { Text(stringResource(b.label())) },
                         trailingContent = {
-                            Checkbox(checked = false, onCheckedChange = { save(order + b) })
+                            Checkbox(checked = false, onCheckedChange = { save(NowRows.show(shown, b)) })
                         },
-                        modifier = Modifier.clickable { save(order + b) }.animateItem(),
+                        modifier = Modifier.clickable { save(NowRows.show(shown, b)) }.animateItem(),
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The head of row [row] (counted from 0) in the layout editor; [onRemove] null for the first. */
+@Composable
+private fun RowHeader(
+    row: Int,
+    empty: Boolean,
+    onRemove: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    handle: Modifier? = null,
+) {
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.now_row, row + 1), style = MaterialTheme.typography.titleSmall) },
+        supportingContent = if (empty) {
+            { Text(stringResource(R.string.now_row_empty)) }
+        } else {
+            null
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onRemove != null) {
+                    IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.now_row_remove)) }
+                }
+                if (handle != null) {
+                    Icon(
+                        Icons.Filled.DragHandle,
+                        stringResource(R.string.action_drag),
+                        handle.padding(horizontal = 8.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = modifier,
+    )
+}
+
+/** The shown buttons as they are arranged on the screen, small. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NowPreview(rows: List<List<NowButton>>) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                stringResource(R.string.now_preview),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            for (r in rows.filter { it.isNotEmpty() }) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                    for (b in r) {
+                        if (b == NowButton.VOLUME) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.VolumeDown, null, Modifier.size(22.dp))
+                                Icon(Icons.AutoMirrored.Filled.VolumeOff, null, Modifier.size(22.dp))
+                                Icon(Icons.AutoMirrored.Filled.VolumeUp, null, Modifier.size(22.dp))
+                            }
+                        } else {
+                            Icon(
+                                b.icon(),
+                                stringResource(b.label()),
+                                Modifier.size(if (b == NowButton.PLAY_PAUSE) 28.dp else 22.dp),
+                                tint = if (b == NowButton.PLAY_PAUSE) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
+                    }
                 }
             }
         }

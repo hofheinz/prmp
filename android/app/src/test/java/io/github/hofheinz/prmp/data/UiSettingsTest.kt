@@ -68,4 +68,63 @@ class UiSettingsTest {
         migrate(q)
         assertEquals(DEFAULT_GUIDE_URL, q.map["tv_guide_handover"])
     }
+
+    @Test
+    fun volumeKeysGoToTheOutputDevice() {
+        for (old in listOf("PLAYER", "TV")) {
+            val p = Prefs("settings_version" to 3, "volume_keys" to old)
+            migrate(p)
+            assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION), p.map)
+        }
+        // Keys left to this device stay so.
+        val q = Prefs("settings_version" to 3, "volume_keys" to "DEVICE")
+        migrate(q)
+        assertEquals("DEVICE", q.map["volume_keys"])
+    }
+
+    @Test
+    fun nowButtonsBecomeRows() {
+        // The old default: the new default's rows.
+        val old = Prefs("settings_version" to 3, "now_buttons" to "SHUFFLE,PREVIOUS,PLAY_PAUSE,NEXT,REPEAT,FAVORITE,STOP,INFO,LYRICS,VOLUME")
+        migrate(old)
+        assertEquals(NowLayout.DEFAULT.encodeRows(), old.map["now_rows"])
+        assertFalse("now_buttons" in old.map)
+        // Others wrap about as on a phone; unknown names are dropped.
+        val own = Prefs("settings_version" to 3, "now_buttons" to "PREVIOUS,PLAY_PAUSE,NEXT,GONE,VOLUME,STOP")
+        migrate(own)
+        assertEquals("PREVIOUS,PLAY_PAUSE,NEXT|VOLUME,STOP", own.map["now_rows"])
+    }
+
+    @Test
+    fun rowsAreStoredAndRead() {
+        val rows = listOf(listOf(NowButton.PLAY_PAUSE, NowButton.STOP), emptyList(), listOf(NowButton.VOLUME))
+        val stored = NowLayout(rows, true).encodeRows()
+        assertEquals("PLAY_PAUSE,STOP||VOLUME", stored)
+        assertEquals(rows, NowLayout.decodeRows(stored))
+        // Repeated and unknown buttons are left out; nothing at all: the default.
+        assertEquals(listOf(listOf(NowButton.STOP), listOf(NowButton.NEXT)), NowLayout.decodeRows("STOP,X|NEXT,STOP"))
+        assertEquals(null, NowLayout.decodeRows(""))
+    }
+
+    @Test
+    fun rowsAreEdited() {
+        val rows = NowLayout.DEFAULT.rows
+        // One list for dragging, and back.
+        val entries = NowRows.entries(rows)
+        assertEquals("|1", entries[5])
+        assertEquals(rows, NowRows.rows(entries))
+        // Dragging STOP above the first break: into the first row.
+        val dragged = entries.toMutableList().apply { add(5, removeAt(entries.indexOf("STOP"))) }
+        assertEquals(NowButton.STOP, NowRows.rows(dragged)[0].last())
+        // Move to a row, to a new row; remove a row; hide and show.
+        assertEquals(listOf(NowButton.VOLUME, NowButton.SHUFFLE), NowRows.moveTo(rows, NowButton.SHUFFLE, 2)[2])
+        assertEquals(listOf(NowButton.INFO), NowRows.moveTo(rows, NowButton.INFO, 3)[3])
+        val merged = NowRows.removeRow(rows, 2)
+        assertEquals(2, merged.size)
+        assertEquals(NowButton.VOLUME, merged[1].last())
+        assertEquals(rows, NowRows.removeRow(rows, 0))
+        val hidden = NowRows.hide(rows, NowButton.LYRICS)
+        assertEquals(-1, NowRows.rowOf(hidden, NowButton.LYRICS))
+        assertEquals(2, NowRows.rowOf(NowRows.show(hidden, NowButton.LYRICS), NowButton.LYRICS))
+    }
 }

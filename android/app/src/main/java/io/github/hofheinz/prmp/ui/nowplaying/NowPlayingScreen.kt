@@ -121,7 +121,7 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit) {
                 )
                 if (prefs.now.details) Details(track, s, queue)
                 Spacer(Modifier.height(16.dp))
-                Transport(s, position, prefs.now.buttons, track, onInfo = { nav.trackInfo(track.id) })
+                Transport(s, position, prefs.now.rows, track, onInfo = { nav.trackInfo(track.id) })
             }
         }
         if (wide) {
@@ -171,7 +171,7 @@ private fun Details(track: Track, s: PlayerStatus, queue: Queue?) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Transport(s: PlayerStatus, position: Long, buttons: List<NowButton>, track: Track, onInfo: () -> Unit) {
+private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton>>, track: Track, onInfo: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val nav = LocalNavigator.current
     val favs by repo.favorites.collectAsStateWithLifecycle()
@@ -195,101 +195,110 @@ private fun Transport(s: PlayerStatus, position: Long, buttons: List<NowButton>,
         Text(formatDuration(duration.takeIf { it > 0 }), style = MaterialTheme.typography.labelMedium)
     }
     Spacer(Modifier.height(8.dp))
+    val vol = s.volumeControl
+    // The volume controls: down, mute, the level (software volume), up.
+    val volumeWidth = { z: TransportSizes ->
+        if (!vol.adjustable) 0.dp else z.other * 3 + if (vol.software && vol.level != null) 40.dp else 0.dp
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val z = TransportSizes.forWidth(maxWidth)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            for (b in buttons) {
-                when (b) {
-                    NowButton.SHUFFLE -> IconToggleButton(
-                        checked = s.shuffle,
-                        onCheckedChange = { on -> repo.command { setOptions(shuffle = on) } },
-                        modifier = Modifier.size(z.other),
-                    ) {
-                        Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle), Modifier.size(z.otherIcon))
-                    }
-                    NowButton.PREVIOUS -> TransportButton(
-                        Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { previous() } },
-                    )
-                    NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
-                        if (s.state == PlayState.PLAYING) {
-                            Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
-                        } else {
-                            Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
-                        }
-                    }
-                    NowButton.NEXT -> TransportButton(
-                        Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { next() } },
-                    )
-                    NowButton.REPEAT -> {
-                        val nextRepeat = when (s.repeat) {
-                            RepeatMode.OFF -> RepeatMode.ALL
-                            RepeatMode.ALL -> RepeatMode.ONE
-                            RepeatMode.ONE -> RepeatMode.OFF
-                        }
-                        IconToggleButton(
-                            checked = s.repeat != RepeatMode.OFF,
-                            onCheckedChange = { repo.command { setOptions(repeat = nextRepeat) } },
-                            modifier = Modifier.size(z.other),
-                        ) {
-                            Icon(
-                                if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                                stringResource(R.string.action_repeat),
-                                Modifier.size(z.otherIcon),
+        val shownRows = rows.filter { it.isNotEmpty() }
+        val z = TransportSizes.forRows(maxWidth, shownRows, volumeWidth)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            for (row in shownRows) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    for (b in row) {
+                        when (b) {
+                            NowButton.SHUFFLE -> IconToggleButton(
+                                checked = s.shuffle,
+                                onCheckedChange = { on -> repo.command { setOptions(shuffle = on) } },
+                                modifier = Modifier.size(z.other),
+                            ) {
+                                Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle), Modifier.size(z.otherIcon))
+                            }
+                            NowButton.PREVIOUS -> TransportButton(
+                                Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { previous() } },
                             )
-                        }
-                    }
-                    NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
-                    NowButton.FAVORITE -> if (favs != null) {
-                        val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
-                        TransportButton(
-                            if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
-                            z.other,
-                            z.otherIcon,
-                            { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) },
-                            tint = if (fav) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        )
-                    }
-                    NowButton.INFO -> TransportButton(Icons.Filled.Info, stringResource(R.string.action_info), z.other, z.otherIcon, onInfo)
-                    NowButton.LYRICS -> TransportButton(
-                        Icons.Filled.Lyrics, stringResource(R.string.action_lyrics), z.other, z.otherIcon, { nav.lyrics(track.id) },
-                    )
-                    NowButton.ADD_TO_PLAYLIST -> TransportButton(
-                        Icons.AutoMirrored.Filled.PlaylistAdd,
-                        stringResource(R.string.action_add_to_playlist),
-                        z.other,
-                        z.otherIcon,
-                        { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
-                    )
-                    NowButton.VOLUME -> {
-                        val vol = s.volumeControl
-                        if (vol.adjustable) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TransportButton(
-                                    Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") },
-                                )
-                                TransportButton(
-                                    Icons.AutoMirrored.Filled.VolumeOff,
-                                    stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
-                                    z.other,
-                                    z.otherIcon,
-                                    { repo.volume("mute") },
-                                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                )
-                                if (vol.software && vol.level != null) {
-                                    Text(
-                                        stringResource(R.string.volume_level, vol.level),
-                                        style = MaterialTheme.typography.labelMedium,
+                            NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
+                                if (s.state == PlayState.PLAYING) {
+                                    Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
+                                } else {
+                                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
+                                }
+                            }
+                            NowButton.NEXT -> TransportButton(
+                                Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { next() } },
+                            )
+                            NowButton.REPEAT -> {
+                                val nextRepeat = when (s.repeat) {
+                                    RepeatMode.OFF -> RepeatMode.ALL
+                                    RepeatMode.ALL -> RepeatMode.ONE
+                                    RepeatMode.ONE -> RepeatMode.OFF
+                                }
+                                IconToggleButton(
+                                    checked = s.repeat != RepeatMode.OFF,
+                                    onCheckedChange = { repo.command { setOptions(repeat = nextRepeat) } },
+                                    modifier = Modifier.size(z.other),
+                                ) {
+                                    Icon(
+                                        if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                        stringResource(R.string.action_repeat),
+                                        Modifier.size(z.otherIcon),
                                     )
                                 }
+                            }
+                            NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
+                            NowButton.FAVORITE -> if (favs != null) {
+                                val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
                                 TransportButton(
-                                    Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") },
+                                    if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                    stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
+                                    z.other,
+                                    z.otherIcon,
+                                    { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) },
+                                    tint = if (fav) MaterialTheme.colorScheme.primary else Color.Unspecified,
                                 )
+                            }
+                            NowButton.INFO -> TransportButton(Icons.Filled.Info, stringResource(R.string.action_info), z.other, z.otherIcon, onInfo)
+                            NowButton.LYRICS -> TransportButton(
+                                Icons.Filled.Lyrics, stringResource(R.string.action_lyrics), z.other, z.otherIcon, { nav.lyrics(track.id) },
+                            )
+                            NowButton.ADD_TO_PLAYLIST -> TransportButton(
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                stringResource(R.string.action_add_to_playlist),
+                                z.other,
+                                z.otherIcon,
+                                { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
+                            )
+                            NowButton.VOLUME -> {
+                                if (vol.adjustable) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TransportButton(
+                                            Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") },
+                                        )
+                                        TransportButton(
+                                            Icons.AutoMirrored.Filled.VolumeOff,
+                                            stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+                                            z.other,
+                                            z.otherIcon,
+                                            { repo.volume("mute") },
+                                            tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                        )
+                                        if (vol.software && vol.level != null) {
+                                            Text(
+                                                stringResource(R.string.volume_level, vol.level),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                        TransportButton(
+                                            Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

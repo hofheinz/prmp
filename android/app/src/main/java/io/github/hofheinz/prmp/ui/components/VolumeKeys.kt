@@ -34,6 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.PlayerVolume
+import io.github.hofheinz.prmp.api.VolumeInfo
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.VolumeKeys
 import kotlinx.coroutines.delay
@@ -46,6 +48,24 @@ fun volumeCommand(keyCode: Int): String? = when (keyCode) {
     else -> null
 }
 
+/**
+ * Whether keys set to this go to the player now, given its volume control
+ * [vol] (null: not known yet). With [VolumeKeys.OUTPUT] and a player
+ * without a volume control the keys stay with this device.
+ */
+fun VolumeKeys.active(vol: VolumeInfo?): Boolean = when (this) {
+    VolumeKeys.OUTPUT -> vol == null || vol.adjustable
+    VolumeKeys.PLAYER -> true
+    VolumeKeys.DEVICE -> false
+}
+
+/** The level the keys change, where the player knows it (not with CEC). */
+fun VolumeKeys.level(vol: VolumeInfo?): PlayerVolume? = when (this) {
+    VolumeKeys.OUTPUT -> vol?.takeIf { it.software }?.level?.let { PlayerVolume(it, vol.muted) }
+    VolumeKeys.PLAYER -> vol?.player
+    VolumeKeys.DEVICE -> null
+}
+
 /** A volume key press sent to the player, for [VolumeFlash]. */
 data class VolumePress(val keys: VolumeKeys, val cmd: String, val serial: Long)
 
@@ -55,7 +75,7 @@ data class VolumePress(val keys: VolumeKeys, val cmd: String, val serial: Long)
  */
 fun handleVolumeKey(event: KeyEvent, keys: VolumeKeys, repo: PlayerRepository, onPress: (VolumePress) -> Unit): Boolean {
     val cmd = volumeCommand(event.keyCode) ?: return false
-    if (keys == VolumeKeys.DEVICE || repo.server.value == null) return false
+    if (repo.server.value == null || !keys.active(repo.status.value?.status?.volumeControl)) return false
     if (event.action == KeyEvent.ACTION_DOWN && (cmd != "mute" || event.repeatCount == 0)) {
         repo.volume(cmd, keys.target)
         onPress(VolumePress(keys, cmd, System.nanoTime()))
@@ -64,8 +84,8 @@ fun handleVolumeKey(event: KeyEvent, keys: VolumeKeys, repo: PlayerRepository, o
 }
 
 /**
- * A short note at the top of the screen after a volume key: the player's
- * level, or for the TV (whose level is not known) the direction.
+ * A short note at the top of the screen after a volume key: the level, or
+ * for the TV (whose level is not known) the direction.
  */
 @Composable
 fun VolumeFlash(press: VolumePress?, repo: PlayerRepository) {
@@ -77,7 +97,7 @@ fun VolumeFlash(press: VolumePress?, repo: PlayerRepository) {
         visible = false
     }
     val status by repo.status.collectAsStateWithLifecycle()
-    val player = status?.status?.volumeControl?.player
+    val vol = status?.status?.volumeControl
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(visible && press != null, enter = fadeIn(), exit = fadeOut()) {
             val p = press ?: return@AnimatedVisibility
@@ -92,25 +112,30 @@ fun VolumeFlash(press: VolumePress?, repo: PlayerRepository) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    val muted = p.keys == VolumeKeys.PLAYER && player?.muted == true
+                    val level = p.keys.level(vol)
+                    val tv = level == null && vol?.kind == "cec"
                     Icon(
                         when {
-                            muted || (p.keys == VolumeKeys.TV && p.cmd == "mute") -> Icons.AutoMirrored.Filled.VolumeOff
+                            level?.muted == true || (level == null && p.cmd == "mute") -> Icons.AutoMirrored.Filled.VolumeOff
                             p.cmd == "down" -> Icons.AutoMirrored.Filled.VolumeDown
                             else -> Icons.AutoMirrored.Filled.VolumeUp
                         },
                         null,
                         Modifier.size(24.dp),
                     )
-                    if (p.keys == VolumeKeys.PLAYER && player != null) {
-                        Text(stringResource(R.string.volume_keys_player_level, player.level))
+                    if (level != null) {
+                        Text(
+                            stringResource(
+                                if (p.keys == VolumeKeys.PLAYER) R.string.volume_keys_player_level else R.string.volume_keys_level,
+                                level.level,
+                            ),
+                        )
                         LinearProgressIndicator(
-                            progress = { if (player.muted) 0f else player.level / 100f },
+                            progress = { if (level.muted) 0f else level.level / 100f },
                             modifier = Modifier.width(96.dp),
                             color = MaterialTheme.colorScheme.inversePrimary,
                         )
                     } else {
-                        val tv = p.keys == VolumeKeys.TV
                         Text(
                             stringResource(
                                 when (p.cmd) {

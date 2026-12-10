@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.data.NowButton
 
 /**
  * Button sizes on the "Now playing" screens: play/pause largest, stop close
@@ -48,6 +49,38 @@ data class TransportSizes(
 
         /** The sizes for a screen whose controls are [width] wide. */
         fun forWidth(width: Dp): TransportSizes = if (width >= Roomy.row) Roomy else Compact
+
+        /**
+         * The largest sizes at which every one of [rows] fits into [width]
+         * ("Now playing", rows as arranged in its settings): roomy, compact,
+         * or compact made smaller, down to three quarters. A row that is
+         * still too wide wraps.
+         */
+        fun forRows(width: Dp, rows: List<List<NowButton>>, volume: (TransportSizes) -> Dp): TransportSizes {
+            fun fits(z: TransportSizes) = rows.all { r ->
+                r.isEmpty() || r.fold(0.dp) { w, b -> w + z.width(b, volume) } + z.gap * (r.size - 1) <= width
+            }
+            if (fits(Roomy)) return Roomy
+            for (f in listOf(1f, 0.9f, 0.8f, 0.75f)) {
+                val z = Compact.scaled(f)
+                if (fits(z)) return z
+            }
+            return Compact.scaled(0.75f)
+        }
+    }
+
+    /** These sizes times [f]. */
+    fun scaled(f: Float): TransportSizes = if (f == 1f) this else TransportSizes(
+        play * f, playIcon * f, stop * f, stopIcon * f, skip * f, skipIcon * f, other * f, otherIcon * f, gap * f,
+    )
+
+    /** How wide the button [b] is; [volume] gives the volume controls' width. */
+    fun width(b: NowButton, volume: (TransportSizes) -> Dp): Dp = when (b) {
+        NowButton.PLAY_PAUSE -> play
+        NowButton.STOP -> stop
+        NowButton.PREVIOUS, NowButton.NEXT -> skip
+        NowButton.VOLUME -> volume(this)
+        else -> other
     }
 }
 
