@@ -14,6 +14,8 @@ Ohne Staffel und Disc in der .nfo-Datei genügt auch ein Name wie **Serie-S2D3.i
 - **Abspielen** (oder **Weiter**) startet die erste noch nicht gesehene Folge; die weiteren Folgen der Disc laufen nacheinander.
 - **Weitere Titel** enthält den Titel mit allen Folgen am Stück und die Extras. Ist einer davon doch eine Folge, wähle daneben **Folge…**.
 
+Wie der Player Folgen von Extras unterscheidet: Ein Titel, der abspielt, was mehrere andere Titel abspielen, ist der mit allen Folgen am Stück (das liest der Player aus dem Aufbau der Disc). Folgen sind etwa so lang wie die Folgen der Staffel sonst, was der Player aus allen Discs der Staffel in der Bibliothek entnimmt und, sobald die Folgen nachgeschlagen sind, aus der Laufzeit im Episodenführer; kürzere Titel sind Extras, Doppelfolgen zählen mit. So bringt ihn eine Disc mit ungewöhnlichen Extras nicht durcheinander. Enthalten die Discs einer Staffel mehr Folgen, als der Episodenführer kennt, sagt die Seite der Disc das. Eine Online-Datenbank, die die Folgen je Disc so auflistet, dass der Player sie nutzen könnte, gibt es nicht.
+
 ## Nummerierung
 Die Folgen werden über die Discs einer Staffel gezählt: Disc 3 beginnt nach den Folgen von Disc 1 und 2, so wie der Player sie auf diesen Discs findet. Unter **Folgen** steht, was er gezählt hat, etwa „Disc 1: 1–4, Disc 2: 5–8“. Hast du eine frühere Disc selbst nummeriert, wird ab deren letzter Folge weitergezählt. Fehlt eine frühere Disc in der Bibliothek (oder lässt sie sich nicht lesen), wird angenommen, dass sie so viele Folgen enthält wie die anderen Discs im Schnitt; die Nummern gelten dann als geschätzt (mit Fragezeichen), und ein Tippen auf den Hinweis lässt dich sie korrigieren. Von dir festgelegte Nummern gehen immer vor.
 

@@ -9,13 +9,14 @@
 //! playlists: the volume descriptors, the partition maps, the file set, and
 //! the directories `BDMV` and `PLAYLIST`.
 
-use super::dvd::Title;
+use super::dvd::{Segment, Title};
 use std::io::{Read, Seek, SeekFrom};
 
 const BLOCK: u64 = 2048;
-/// The version of this reader, kept with the titles it read: titles mpv
-/// reported are read again when a newer reader may do better.
-pub const READER: i64 = 1;
+/// The version of this reader and the DVD reader, kept with the titles
+/// they read: titles read by an older one (or reported by mpv) are read
+/// again. 2: with the segments of each title (0.6.12).
+pub const READER: i64 = 2;
 /// Playlists are a few kilobytes; directories rarely more.
 const MAX_FILE: u64 = 1 << 20;
 const MAX_PLAYLISTS: usize = 2000;
@@ -348,6 +349,20 @@ impl Playlist {
     pub fn length_ms(&self) -> u64 {
         self.clips.iter().map(|(_, i, o)| o.saturating_sub(*i) as u64).sum::<u64>() / 45
     }
+
+    /// The parts of clips it plays.
+    pub fn segments(&self) -> Vec<Segment> {
+        self.clips
+            .iter()
+            .map(|(name, i, o)| {
+                // Clips are named by five digits; anything else by its bytes.
+                let src = name.parse().unwrap_or_else(|_| {
+                    name.bytes().fold(1u64 << 32, |h, b| h.wrapping_mul(31).wrapping_add(b as u64) | 1 << 32)
+                });
+                Segment { src, start: *i as u64, end: (*o).max(*i) as u64, ms: o.saturating_sub(*i) as u64 / 45 }
+            })
+            .collect()
+    }
 }
 
 /// Read an `.mpls` file.
@@ -414,7 +429,12 @@ pub fn titles_of(playlists: &[Playlist]) -> Vec<Title> {
             })
         })
         .filter(|p| seen.insert(p.clips.clone()))
-        .map(|p| Title { id: p.number as i64, length_ms: Some(p.length_ms()), chapters: p.chapters })
+        .map(|p| Title {
+            id: p.number as i64,
+            length_ms: Some(p.length_ms()),
+            chapters: p.chapters,
+            segments: p.segments(),
+        })
         .collect()
 }
 
@@ -750,16 +770,25 @@ mod tests {
         let t = titles_of(&p);
         let min = 60_000;
         assert_eq!(
-            t,
+            t.iter().map(|t| (t.id, t.length_ms, t.chapters)).collect::<Vec<_>>(),
             vec![
-                Title { id: 0, length_ms: Some(176 * min), chapters: 24 },
-                Title { id: 1, length_ms: Some(44 * min), chapters: 6 },
-                Title { id: 2, length_ms: Some(45 * min), chapters: 6 },
-                Title { id: 3, length_ms: Some(43 * min), chapters: 6 },
-                Title { id: 4, length_ms: Some(44 * min), chapters: 6 },
-                Title { id: 800, length_ms: Some(12 * min), chapters: 2 },
+                (0, Some(176 * min), 24),
+                (1, Some(44 * min), 6),
+                (2, Some(45 * min), 6),
+                (3, Some(43 * min), 6),
+                (4, Some(44 * min), 6),
+                (800, Some(12 * min), 2),
             ]
         );
+        let seg = |src, start: u32, end: u32| Segment {
+            src,
+            start: start as u64,
+            end: end as u64,
+            ms: (end - start) as u64 / 45,
+        };
+        assert_eq!(t[2].segments, [seg(2, 0, 45 * MIN)]);
+        assert_eq!(t[5].segments, [seg(11, 450_000, 450_000 + 12 * MIN)]);
+        assert_eq!(t[0].segments.len(), 4);
     }
 
     #[test]

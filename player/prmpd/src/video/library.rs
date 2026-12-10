@@ -15,8 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use super::dvd::Segment;
 use super::metafile::{FileTitle, MetaFile};
-use super::series::{Role, classify_titles};
+use super::series::{EpisodeLength, Role, classify_titles};
 
 /// Per title: where it stopped, and whether it was watched.
 type TitleState = (Option<i64>, bool);
@@ -28,17 +29,22 @@ struct TitleJson {
     length_ms: Option<u64>,
     #[serde(default)]
     chapters: u32,
+    /// Its segments (reader 2): `[src, start, end, ms]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    segs: Vec<[u64; 4]>,
 }
 
 impl From<TitleJson> for super::dvd::Title {
     fn from(t: TitleJson) -> Self {
-        super::dvd::Title { id: t.id, length_ms: t.length_ms, chapters: t.chapters }
+        let segments = t.segs.iter().map(|s| Segment { src: s[0], start: s[1], end: s[2], ms: s[3] }).collect();
+        super::dvd::Title { id: t.id, length_ms: t.length_ms, chapters: t.chapters, segments }
     }
 }
 
 impl From<super::dvd::Title> for TitleJson {
     fn from(t: super::dvd::Title) -> Self {
-        TitleJson { id: t.id, length_ms: t.length_ms, chapters: t.chapters }
+        let segs = t.segments.iter().map(|s| [s.src, s.start, s.end, s.ms]).collect();
+        TitleJson { id: t.id, length_ms: t.length_ms, chapters: t.chapters, segs }
     }
 }
 
@@ -60,10 +66,23 @@ pub enum TitleSource {
 struct TitlesCache {
     v: i64,
     source: TitleSource,
-    /// The version of the Blu-ray reader that tried the disc.
+    /// The version of the disc readers that tried the disc
+    /// (`bluray::READER`).
     #[serde(default)]
     reader: i64,
     titles: Vec<TitleJson>,
+}
+
+/// Where a disc's titles came from, and the titles.
+type DiscTitles = (TitleSource, Vec<super::dvd::Title>);
+
+/// The titles of a disc in the cache.
+enum Cached {
+    Current(TitlesCache),
+    /// Read by an older reader.
+    Old(TitlesCache),
+    /// Format 1.
+    Bare(Vec<TitleJson>),
 }
 
 /// Two titles are taken for the same if their lengths differ by no more.
@@ -668,6 +687,35 @@ pub struct Titles {
     /// Episode numbers were set for single titles.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub episodes_set: bool,
+    /// How long the season's episodes are: what tells episodes from
+    /// extras (0.6.12).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub episode_length: Option<EpisodeLength>,
+    /// The season's episodes in the episode guide and on its discs in the
+    /// library (0.6.12).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season_count: Option<SeasonCount>,
+}
+
+/// How many episodes the episode guide lists for the season, and how many
+/// the discs of the season in the library hold (more: extras taken for
+/// episodes, or episodes of another season).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SeasonCount {
+    pub guide: i32,
+    /// The discs whose titles are known (this one included).
+    pub discs: i32,
+    pub episodes: i32,
+}
+
+/// What the other discs of a disc's season say about its episodes.
+struct Season {
+    length: Option<EpisodeLength>,
+    /// The other discs by number: the disc in the library and what it
+    /// holds, if its titles are known.
+    discs: std::collections::BTreeMap<i32, (i64, Option<DiscSummary>)>,
+    /// The season's episodes in the episode guide.
+    guide_episodes: Option<i32>,
 }
 
 impl Titles {
@@ -1123,9 +1171,12 @@ impl VideoLibrary {
     }
 
     /// The titles of a disc as far as known: cached, or read from the
-    /// image now (fast: a few sectors). Titles mpv reported for a Blu-ray
+    /// image now (fast: a few sectors). Titles cached by an older reader
+    /// are read again (since 0.6.12 with their segments, to tell "play
+    /// all" titles by their content); titles mpv reported for a Blu-ray
     /// (before 0.6.9) are replaced by its playlists, and what was kept per
-    /// title is moved to the playlist of the same length.
+    /// title is moved to the playlist of the same length. Title ids stay
+    /// the same otherwise, and so does what is kept per title.
     pub fn disc_titles(&self, v: &Video) -> Option<(TitleSource, Vec<super::dvd::Title>)> {
         if v.kind == Kind::File {
             return None;
@@ -1133,7 +1184,50 @@ impl VideoLibrary {
         let abs = self.absolute(v);
         let md = std::fs::metadata(&abs).ok()?;
         let (size, mt) = (md.len() as i64, mtime(&md));
-        let cached: Option<String> = self
+        let to_titles = |t: Vec<TitleJson>| -> Vec<super::dvd::Title> { t.into_iter().map(Into::into).collect() };
+        let mut old = None;
+        match self.cached_titles(v, size, mt) {
+            Some(Cached::Current(c)) => return Some((c.source, to_titles(c.titles))),
+            Some(Cached::Old(c)) => old = Some((c.source, to_titles(c.titles))),
+            // Format 1: read from a DVD, or reported by mpv.
+            Some(Cached::Bare(t)) => {
+                old = Some((if v.kind == Kind::Dvd { TitleSource::Ifo } else { TitleSource::Mpv }, to_titles(t)))
+            }
+            None => {}
+        }
+        if self.unreadable.lock().unwrap().get(&v.path) == Some(&(size, mt)) && old.is_none() {
+            return None;
+        }
+        let read = if v.kind == Kind::Dvd {
+            super::dvd::read_titles(&abs).map(|t| (TitleSource::Ifo, t))
+        } else {
+            super::bluray::read_titles(&abs).map(|t| (TitleSource::Playlists, t))
+        };
+        match (read, old) {
+            (Some((source, t)), old) => {
+                if let Some((TitleSource::Mpv, old)) = old.filter(|_| source == TitleSource::Playlists) {
+                    if let Err(e) = self.renumber(v, &old, &t) {
+                        tracing::warn!("{}: keeping the state of its titles failed: {e}", v.path);
+                    }
+                }
+                self.store_titles(v, source, &t);
+                Some((source, t))
+            }
+            // Cannot be read (any more): keep what was known.
+            (None, Some((source, old))) => {
+                self.store_titles(v, source, &old);
+                Some((source, old))
+            }
+            (None, None) => {
+                self.unreadable.lock().unwrap().insert(v.path.clone(), (size, mt));
+                None
+            }
+        }
+    }
+
+    /// The cached titles of a disc, for its image as it is now.
+    fn cached_titles(&self, v: &Video, size: i64, mt: i64) -> Option<Cached> {
+        let j: String = self
             .conn
             .lock()
             .unwrap()
@@ -1144,73 +1238,17 @@ impl VideoLibrary {
             )
             .optional()
             .ok()
-            .flatten();
-        let to_titles = |t: Vec<TitleJson>| -> Vec<super::dvd::Title> { t.into_iter().map(Into::into).collect() };
-        let mut from_mpv = None;
-        if let Some(j) = cached {
-            if let Ok(c) = serde_json::from_str::<TitlesCache>(&j) {
-                let retry = c.source == TitleSource::Mpv && c.reader < super::bluray::READER;
-                if !retry {
-                    return Some((c.source, to_titles(c.titles)));
-                }
-                from_mpv = Some(to_titles(c.titles));
-            } else if let Ok(t) = serde_json::from_str::<Vec<TitleJson>>(&j) {
-                // Format 1: read from a DVD, or reported by mpv.
-                if v.kind == Kind::Dvd {
-                    let t = to_titles(t);
-                    self.store_titles(v, TitleSource::Ifo, &t);
-                    return Some((TitleSource::Ifo, t));
-                }
-                from_mpv = Some(to_titles(t));
-            }
+            .flatten()?;
+        if let Ok(c) = serde_json::from_str::<TitlesCache>(&j) {
+            return Some(if c.reader >= super::bluray::READER { Cached::Current(c) } else { Cached::Old(c) });
         }
-        if self.unreadable.lock().unwrap().get(&v.path) == Some(&(size, mt)) && from_mpv.is_none() {
-            return None;
-        }
-        if v.kind == Kind::Dvd {
-            let Some(t) = super::dvd::read_titles(&abs) else {
-                self.unreadable.lock().unwrap().insert(v.path.clone(), (size, mt));
-                return None;
-            };
-            self.store_titles(v, TitleSource::Ifo, &t);
-            return Some((TitleSource::Ifo, t));
-        }
-        match (super::bluray::read_titles(&abs), from_mpv) {
-            (Some(t), old) => {
-                if let Some(old) = old {
-                    if let Err(e) = self.renumber(v, &old, &t) {
-                        tracing::warn!("{}: keeping the state of its titles failed: {e}", v.path);
-                    }
-                }
-                self.store_titles(v, TitleSource::Playlists, &t);
-                Some((TitleSource::Playlists, t))
-            }
-            (None, Some(old)) => {
-                self.store_titles(v, TitleSource::Mpv, &old);
-                Some((TitleSource::Mpv, old))
-            }
-            (None, None) => {
-                self.unreadable.lock().unwrap().insert(v.path.clone(), (size, mt));
-                None
-            }
-        }
+        serde_json::from_str::<Vec<TitleJson>>(&j).ok().map(Cached::Bare)
     }
 
-    /// The titles of a disc are in the cache (for its image as it is now).
+    /// The titles of a disc are in the cache, read by the current readers.
     fn titles_cached(&self, v: &Video) -> bool {
         let Ok(md) = std::fs::metadata(self.absolute(v)) else { return false };
-        self.conn
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT 1 FROM disc_titles WHERE path = ?1 AND size = ?2 AND mtime = ?3",
-                params![v.path, md.len() as i64, mtime(&md)],
-                |_| Ok(()),
-            )
-            .optional()
-            .ok()
-            .flatten()
-            .is_some()
+        matches!(self.cached_titles(v, md.len() as i64, mtime(&md)), Some(Cached::Current(_)))
     }
 
     /// The titles of a disc as far as known.
@@ -1379,17 +1417,20 @@ impl VideoLibrary {
     }
 
     /// What a disc holds for the numbering of the later discs of its
-    /// season (`None`: its titles are not known).
-    fn disc_summary(&self, v: &Video) -> Option<DiscSummary> {
-        let (source, raw) = self.disc_titles(v)?;
-        let lengths: Vec<_> = raw.iter().map(|t| t.length_ms).collect();
-        let mut roles = classify_titles(&lengths, true, source != TitleSource::Playlists);
+    /// season, its episodes as long as `length`.
+    fn disc_summary(
+        &self,
+        v: &Video,
+        (source, raw): &DiscTitles,
+        length: Option<EpisodeLength>,
+    ) -> Option<DiscSummary> {
+        let mut roles = classify_titles(raw, true, *source != TitleSource::Playlists, length);
         let set = self.set_episodes(v).ok()?;
-        apply_set_episodes(&raw, &mut roles, &set);
-        let count = season_episodes(&raw, &roles, &set).count() as i32;
-        let start = set_start(&raw, &roles, &set).or(self.disc_settings(v).ok()?.0);
+        apply_set_episodes(raw, &mut roles, &set);
+        let count = season_episodes(raw, &roles, &set).count() as i32;
+        let start = set_start(raw, &roles, &set).or(self.disc_settings(v).ok()?.0);
         let numbered = start.map(|first| {
-            let last = number_titles(&raw, &roles, &set, Some(first))
+            let last = number_titles(raw, &roles, &set, Some(first))
                 .into_iter()
                 .filter(|(_, season)| season.is_none())
                 .filter_map(|(e, _)| e)
@@ -1400,27 +1441,67 @@ impl VideoLibrary {
         Some(DiscSummary { count, numbered })
     }
 
-    /// The first episode number of a disc without numbers of its own,
-    /// counted over the earlier discs of the season (`own`: its episodes).
-    fn season_start(&self, v: &Video, own: i32) -> anyhow::Result<(i32, FirstEpisode, Vec<DiscEpisodes>)> {
+    /// The running time of the season's episodes in the episode guide (the
+    /// median, in minutes) and how many it lists, from what the app looked
+    /// up (not from metadata files, which only list their own episodes).
+    fn guide_season(&self, v: &Video) -> (Option<u32>, Option<i32>) {
+        let Some(d) = self.details(v).ok().flatten() else { return (None, None) };
+        let Some(season) = v.season else { return (None, None) };
+        let eps: Vec<&Value> = d["episodes"]
+            .as_array()
+            .map(|a| a.iter().filter(|e| e["season"].as_i64() == Some(season as i64)).collect())
+            .unwrap_or_default();
+        let mut runtimes: Vec<u64> =
+            eps.iter().filter_map(|e| e["runtime_min"].as_u64()).filter(|r| (5..=300).contains(r)).collect();
+        runtimes.sort_unstable();
+        let runtime = runtimes.get(runtimes.len() / 2).map(|r| *r as u32);
+        let count = (!eps.is_empty() && d["source"] != "file").then_some(eps.len() as i32);
+        (runtime, count)
+    }
+
+    /// The other discs of a disc's season (`own`: its titles): the
+    /// episodes' length over all of them, and what each holds.
+    fn season(&self, v: &Video, own: &[super::dvd::Title]) -> anyhow::Result<Season> {
+        let (runtime, guide_episodes) = self.guide_season(v);
+        let guide = runtime.map(super::series::guide_range);
+        let others: Vec<(Video, Option<DiscTitles>)> = self
+            .siblings(v)?
+            .into_iter()
+            .map(|o| {
+                let t = self.disc_titles(&o);
+                (o, t)
+            })
+            .collect();
+        let typicals: Vec<u64> = std::iter::once(own)
+            .chain(others.iter().filter_map(|(_, t)| t.as_ref().map(|t| t.1.as_slice())))
+            .filter_map(|t| super::series::disc_length(t, guide))
+            .collect();
+        let length = super::series::season_length(&typicals, guide);
         let disc = v.disc.unwrap_or(1).clamp(1, 999);
         let mut discs = std::collections::BTreeMap::new();
-        for o in self.siblings(v)? {
+        for (o, t) in &others {
             if let Some(d) = o.disc.filter(|d| (1..1000).contains(d) && *d != disc) {
                 if let std::collections::btree_map::Entry::Vacant(e) = discs.entry(d) {
-                    e.insert((o.id, self.disc_summary(&o)));
+                    e.insert((o.id, t.as_ref().and_then(|t| self.disc_summary(o, t, length))));
                 }
             }
         }
+        Ok(Season { length, discs, guide_episodes })
+    }
+
+    /// The first episode number of a disc without numbers of its own,
+    /// counted over the earlier discs of the season (`own`: its episodes).
+    fn season_start(&self, v: &Video, own: i32, season: &Season) -> (i32, FirstEpisode, Vec<DiscEpisodes>) {
+        let disc = v.disc.unwrap_or(1).clamp(1, 999);
         // A missing disc: as many episodes as the known discs hold on average.
         let known: Vec<i32> =
-            discs.values().filter_map(|(_, s)| s.map(|s| s.count)).chain([own]).filter(|c| *c > 0).collect();
+            season.discs.values().filter_map(|(_, s)| s.map(|s| s.count)).chain([own]).filter(|c| *c > 0).collect();
         let guess = if known.is_empty() {
             own
         } else {
             (known.iter().sum::<i32>() + known.len() as i32 / 2) / known.len() as i32
         };
-        Ok(count_over_discs(disc, &discs, guess))
+        count_over_discs(disc, &season.discs, guess)
     }
 
     /// Read the titles of the series discs not read yet (for numbering the
@@ -1442,7 +1523,10 @@ impl VideoLibrary {
         let playlists = raw.as_ref().is_some_and(|r| r.0 == TitleSource::Playlists);
         let raw = raw.map(|r| r.1).unwrap_or_default();
         let lengths: Vec<_> = raw.iter().map(|t| t.length_ms).collect();
-        let mut roles = classify_titles(&lengths, v.series, !playlists);
+        // The other discs of the season: how long its episodes are.
+        let season = if v.series && known { Some(self.season(v, &raw)?) } else { None };
+        let episode_length = season.as_ref().and_then(|s| s.length);
+        let mut roles = classify_titles(&raw, v.series, !playlists, episode_length);
         let key = Self::skey(v);
         let state: HashMap<i64, TitleState> = {
             let conn = self.conn.lock().unwrap();
@@ -1474,10 +1558,21 @@ impl VideoLibrary {
             // The first title with a number set (the episodes before it
             // count up to it), else the number set for the disc.
             (Some(n), Some(FirstEpisode::Set), Vec::new())
-        } else {
-            let (n, from, basis) = self.season_start(v, count)?;
+        } else if let Some(season) = &season {
+            let (n, from, basis) = self.season_start(v, count, season);
             (Some(n), Some(from), basis)
+        } else {
+            (None, None, Vec::new())
         };
+        // Episodes of the season on the discs in the library, against the guide.
+        let season_count = season.as_ref().and_then(|s| {
+            let known: Vec<i32> = s.discs.values().filter_map(|(_, d)| d.map(|d| d.count)).collect();
+            Some(SeasonCount {
+                guide: s.guide_episodes?,
+                discs: known.len() as i32 + 1,
+                episodes: count + known.iter().sum::<i32>(),
+            })
+        });
         let numbers = number_titles(&raw, &roles, &set_episodes, first);
         let titles = raw
             .iter()
@@ -1508,6 +1603,8 @@ impl VideoLibrary {
             main_ambiguous,
             playlists,
             episodes_set: !set_episodes.is_empty(),
+            episode_length,
+            season_count,
         })
     }
 
@@ -2303,6 +2400,87 @@ https://www.imdb.com/title/tt0082096/
         lib.set_first_episode(&by_disc(&lib, 3), Some(30)).unwrap();
         assert_eq!(first(&lib, 3), (Some(30), Some(Set), vec![]));
         assert_eq!(first(&lib, 5), (Some(36), Some(Counted), vec![(3, 30, 31, Set), (4, 32, 35, Counted)]));
+    }
+
+    /// A Blu-ray of a series: episodes and extras of these lengths (in
+    /// seconds), each a playlist of its own clip, and "play all" of the
+    /// episodes.
+    fn series_bluray(episodes: &[u32], extras: &[u32]) -> Vec<u8> {
+        let names: Vec<String> = (1..=episodes.len() + extras.len()).map(|i| format!("{i:05}")).collect();
+        let clip = |i: usize, secs: u32| (names[i].as_str(), 0, secs * 45_000);
+        let mut lists: Vec<crate::video::bluray::image::List> =
+            vec![(0, episodes.iter().enumerate().map(|(i, s)| clip(i, *s)).collect(), 0)];
+        for (i, secs) in episodes.iter().chain(extras).enumerate() {
+            lists.push((i as u32 + 1, vec![clip(i, *secs)], 0));
+        }
+        crate::video::bluray::image::bluray(&lists)
+    }
+
+    #[test]
+    fn episode_length_over_the_season() {
+        use crate::video::series::LengthFrom;
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        // Discs 1 and 2: four episodes of about 50 minutes. Disc 3: two
+        // episodes and three extras of 22 to 24 minutes, which this disc
+        // alone would take for episodes.
+        std::fs::write(r.join("Trek - S1D1.iso"), series_bluray(&[3010, 3025, 2990, 3040], &[300])).unwrap();
+        std::fs::write(r.join("Trek - S1D2.iso"), series_bluray(&[3000, 3030, 3015, 2995], &[])).unwrap();
+        std::fs::write(r.join("Trek - S1D3.iso"), series_bluray(&[3020, 3005], &[1320, 1380, 1440])).unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        let d3 = by_disc(&lib, 3);
+        let (_, raw) = lib.disc_titles(&d3).unwrap();
+        let alone: Vec<_> =
+            classify_titles(&raw, true, false, None).into_iter().filter(|r| *r == Role::Episode).collect();
+        assert_eq!(alone.len(), 5);
+        let t = lib.titles(&d3).unwrap();
+        let roles: Vec<_> = t.titles.iter().map(|t| (t.id, t.role, t.episode)).collect();
+        assert_eq!(
+            roles,
+            [
+                (0, Role::PlayAll, None),
+                (1, Role::Episode, Some(9)),
+                (2, Role::Episode, Some(10)),
+                (3, Role::Extra, None),
+                (4, Role::Extra, None),
+                (5, Role::Extra, None),
+            ]
+        );
+        let e = t.episode_length.unwrap();
+        assert_eq!((e.typical_ms, e.from), (3_015_000, LengthFrom::Season));
+        assert_eq!(t.season_count, None);
+
+        // The episode guide (TVmaze: an hour per episode, 29 episodes).
+        let episodes: Vec<Value> =
+            (1..=29).map(|n| serde_json::json!({"season": 1, "number": n, "runtime_min": 60})).collect();
+        lib.set_details(&d3, &serde_json::json!({ "episodes": episodes })).unwrap();
+        let t = lib.titles(&d3).unwrap();
+        assert_eq!(t.episode_length.unwrap().from, LengthFrom::Guide);
+        assert_eq!(t.episode_length.unwrap().min_ms, 36 * 60_000);
+        assert_eq!(t.season_count, Some(SeasonCount { guide: 29, discs: 3, episodes: 10 }));
+        assert_eq!(t.episodes().len(), 2);
+
+        // Titles cached by the reader of 0.6.11 (no segments) are read
+        // again; numbers set per title stay.
+        lib.set_title_episode(&d3, 4, Some(11), None).unwrap();
+        let md = std::fs::metadata(r.join("Trek - S1D3.iso")).unwrap();
+        let old: Vec<Value> = raw.iter().map(|t| serde_json::json!({"id": t.id, "length_ms": t.length_ms})).collect();
+        let old = serde_json::json!({"v": 2, "source": "playlists", "reader": 1, "titles": old}).to_string();
+        lib.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE disc_titles SET json = ?2 WHERE path = ?1 AND size = ?3 AND mtime = ?4",
+                params![d3.path, old, md.len() as i64, mtime(&md)],
+            )
+            .unwrap();
+        assert!(!lib.titles_cached(&d3));
+        assert!(lib.disc_titles(&d3).unwrap().1.iter().all(|t| !t.segments.is_empty()));
+        assert!(lib.titles_cached(&d3));
+        let got: Vec<_> = lib.titles(&d3).unwrap().titles.iter().map(|t| (t.id, t.episode)).collect();
+        assert_eq!(got, [(0, None), (1, Some(9)), (2, Some(10)), (3, None), (4, Some(11)), (5, None)]);
     }
 
     #[test]

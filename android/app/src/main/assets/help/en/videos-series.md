@@ -14,6 +14,8 @@ Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** wor
 - **Play** (or **Continue**) starts the first episode not yet watched; the following episodes of the disc play one after the other.
 - **Other titles** holds the title with all episodes in one and the extras. If one of them is an episode after all, choose **Episode…** next to it.
 
+How the player tells episodes from extras: a title that plays what several other titles play is the one with all episodes in one (the player reads this from the disc's structure). Episodes are about as long as the season's episodes usually are, which the player takes from all discs of the season in the library and, once the episodes were looked up, from the running time in the episode guide; shorter titles are extras, double episodes count. So one disc with unusual extras does not lead it astray. If the discs of a season hold more episodes than the episode guide lists, the disc's page says so. No online database lists the episodes per disc in a way the player could use.
+
 ## Numbering
 Episode numbers are counted over the discs of a season: disc 3 starts after the episodes of discs 1 and 2, as the player finds them on those discs. Below **Episodes** it says what it counted, for example "Disc 1: 1–4, Disc 2: 5–8". If you numbered an earlier disc yourself, the count goes on from that disc's last episode. If an earlier disc is not in the library (or cannot be read), it is assumed to hold as many episodes as the other discs on average; the numbers are then marked as estimated (a question mark), and tapping the note lets you correct them. Numbers you set always win.
 

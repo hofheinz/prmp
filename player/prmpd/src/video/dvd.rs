@@ -21,7 +21,27 @@ pub struct Title {
     pub id: i64,
     pub length_ms: Option<u64>,
     pub chapters: u32,
+    /// What it plays, where known: the pieces of the disc (DVD cells,
+    /// Blu-ray clips from in to out), to tell "play all" titles and
+    /// copies of other titles by their content (`series`).
+    #[serde(skip)]
+    pub segments: Vec<Segment>,
 }
+
+/// A piece of a disc a title plays: from `start` to `end` (sectors of a
+/// title set's video, or 45 kHz ticks of a Blu-ray clip) of `src` (the
+/// title set, or the clip), lasting `ms`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Segment {
+    pub src: u64,
+    pub start: u64,
+    pub end: u64,
+    pub ms: u64,
+}
+
+/// Marks a segment that stands for a whole program chain whose cells could
+/// not be read (`start` is then the chain's number).
+const PGC_SEGMENT: u64 = 1 << 40;
 
 fn be16(b: &[u8], at: usize) -> Option<u32> {
     Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32)
@@ -85,9 +105,9 @@ fn find_vmg<R: Read + Seek>(r: &mut R) -> Option<u64> {
     None
 }
 
-/// Lengths of the titles of title set `vts` (indexed by VTS title number,
-/// from 1), from the set's IFO starting at `sector`.
-fn vts_titles<R: Read + Seek>(r: &mut R, sector: u64) -> Option<Vec<Option<u64>>> {
+/// Lengths and segments of the titles of title set `vts` (indexed by VTS
+/// title number, from 1), from the set's IFO starting at `sector`.
+fn vts_titles<R: Read + Seek>(r: &mut R, sector: u64) -> Option<VtsTitles> {
     let ifo = read_at(r, sector, IFO_READ)?;
     if !ifo.starts_with(b"DVDVIDEO-VTS") {
         return None;
@@ -100,6 +120,21 @@ fn vts_titles<R: Read + Seek>(r: &mut R, sector: u64) -> Option<Vec<Option<u64>>
         let entry = pgci + 8 + (n.checked_sub(1)?) * 8;
         let off = pgci + be32(&ifo, entry + 4)? as usize;
         playback_ms(ifo.get(off + 4..off + 8)?.try_into().ok()?)
+    };
+    // The cells a PGC plays (its cell playback table): sectors and times.
+    let pgc_cells = |n: usize| -> Option<Vec<Segment>> {
+        let entry = pgci + 8 + (n.checked_sub(1)?) * 8;
+        let off = pgci + be32(&ifo, entry + 4)? as usize;
+        let cells = *ifo.get(off + 3)? as usize;
+        let table = off + be16(&ifo, off + 0xE8)? as usize;
+        (0..cells)
+            .map(|c| {
+                let at = table + c * 24;
+                let (first, last) = (be32(&ifo, at + 8)? as u64, be32(&ifo, at + 20)? as u64);
+                let ms = playback_ms(ifo.get(at + 4..at + 8)?.try_into().ok()?)?;
+                Some(Segment { src: sector, start: first, end: last.max(first) + 1, ms })
+            })
+            .collect()
     };
     let n_titles = be16(&ifo, ptt)? as usize;
     let end = ptt + be32(&ifo, ptt + 4)? as usize + 1;
@@ -117,10 +152,29 @@ fn vts_titles<R: Read + Seek>(r: &mut R, sector: u64) -> Option<Vec<Option<u64>>
             at += 4;
         }
         let total: Option<u64> = pgcs.iter().map(|&n| pgc_len(n)).sum();
-        out.push(total.filter(|ms| *ms > 0));
+        // By cells, else (no cell table) by whole program chains.
+        let cells: Option<Vec<Segment>> = pgcs
+            .iter()
+            .map(|&n| pgc_cells(n).filter(|c| !c.is_empty()))
+            .collect::<Option<Vec<_>>>()
+            .map(|c| c.concat());
+        let segments = cells.unwrap_or_else(|| {
+            pgcs.iter()
+                .map(|&n| Segment {
+                    src: PGC_SEGMENT | sector,
+                    start: n as u64,
+                    end: n as u64 + 1,
+                    ms: pgc_len(n).unwrap_or(0),
+                })
+                .collect()
+        });
+        out.push((total.filter(|ms| *ms > 0), segments));
     }
     Some(out)
 }
+
+/// Per title of a title set: its length and segments.
+type VtsTitles = Vec<(Option<u64>, Vec<Segment>)>;
 
 /// The titles of a DVD image, or `None` if it is not one we can read.
 pub fn titles<R: Read + Seek>(r: &mut R) -> Option<Vec<Title>> {
@@ -128,7 +182,7 @@ pub fn titles<R: Read + Seek>(r: &mut R) -> Option<Vec<Title>> {
     let ifo = read_at(r, vmg, IFO_READ)?;
     let tt = be32(&ifo, 0xC4)? as usize * SECTOR as usize;
     let n = be16(&ifo, tt)? as usize;
-    let mut sets: std::collections::HashMap<u64, Option<Vec<Option<u64>>>> = Default::default();
+    let mut sets: std::collections::HashMap<u64, Option<VtsTitles>> = Default::default();
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let e = tt + 8 + i * 12;
@@ -140,8 +194,10 @@ pub fn titles<R: Read + Seek>(r: &mut R) -> Option<Vec<Title>> {
         let lens = sets
             .entry(vts_sector)
             .or_insert_with(|| vts_titles(r, vmg + vts_sector).or_else(|| vts_titles(r, vts_sector)));
-        let length_ms = lens.as_ref().and_then(|l| l.get(vts_ttn.checked_sub(1)?).copied().flatten());
-        out.push(Title { id: i as i64, length_ms, chapters });
+        let found = lens.as_ref().and_then(|l| l.get(vts_ttn.checked_sub(1)?));
+        let length_ms = found.and_then(|f| f.0);
+        let segments = found.map(|f| f.1.clone()).unwrap_or_default();
+        out.push(Title { id: i as i64, length_ms, chapters, segments });
     }
     Some(out)
 }
@@ -156,6 +212,18 @@ pub fn read_titles(path: &std::path::Path) -> Option<Vec<Title>> {
 /// 10; `titles` lists the PGCs each title plays, `times` the PGC lengths.
 #[cfg(test)]
 pub(crate) fn test_image(titles: &[&[u16]], times: &[[u8; 4]]) -> Vec<u8> {
+    let pgcs: Vec<TestPgc> = times.iter().map(|t| (*t, Vec::new())).collect();
+    test_image_cells(titles, &pgcs)
+}
+
+/// A PGC for `test_image_cells`: its length and its cells (length, first
+/// and last sector).
+#[cfg(test)]
+pub(crate) type TestPgc = ([u8; 4], Vec<([u8; 4], u32, u32)>);
+
+/// As `test_image`, with the cells each PGC plays (at most 13).
+#[cfg(test)]
+pub(crate) fn test_image_cells(titles: &[&[u16]], pgcs: &[TestPgc]) -> Vec<u8> {
     fn put16(b: &mut [u8], at: usize, v: u16) {
         b[at..at + 2].copy_from_slice(&v.to_be_bytes());
     }
@@ -163,7 +231,7 @@ pub(crate) fn test_image(titles: &[&[u16]], times: &[[u8; 4]]) -> Vec<u8> {
         b[at..at + 4].copy_from_slice(&v.to_be_bytes());
     }
     let s = SECTOR as usize;
-    let mut img = vec![0u8; 20 * s];
+    let mut img = vec![0u8; (16 + pgcs.len() / 4) * s];
     // What the file system's directory would show.
     img[s..s + 8].copy_from_slice(b"VIDEO_TS");
     let vmg = 5 * s;
@@ -195,13 +263,30 @@ pub(crate) fn test_image(titles: &[&[u16]], times: &[[u8; 4]]) -> Vec<u8> {
     }
     put32(&mut img, ptt + 4, off as u32 - 1);
     let pgci = vts + 2 * s;
-    put16(&mut img, pgci, times.len() as u16);
-    for (i, t) in times.iter().enumerate() {
-        let pgc_off = 0x100 + i * 0x40;
+    put16(&mut img, pgci, pgcs.len() as u16);
+    for (i, (t, cells)) in pgcs.iter().enumerate() {
+        let pgc_off = 0x100 + i * 0x200;
         put32(&mut img, pgci + 8 + i * 8 + 4, pgc_off as u32);
-        img[pgci + pgc_off + 4..pgci + pgc_off + 8].copy_from_slice(t);
+        let pgc = pgci + pgc_off;
+        img[pgc + 3] = cells.len() as u8;
+        img[pgc + 4..pgc + 8].copy_from_slice(t);
+        put16(&mut img, pgc + 0xE8, 0xEC);
+        for (c, (time, first, last)) in cells.iter().enumerate() {
+            let at = pgc + 0xEC + c * 24;
+            img[at + 4..at + 8].copy_from_slice(time);
+            put32(&mut img, at + 8, *first);
+            put32(&mut img, at + 20, *last);
+        }
     }
     img
+}
+
+/// A BCD playback time at 25 fps, for tests.
+#[cfg(test)]
+pub(crate) fn test_time(ms: u64) -> [u8; 4] {
+    let bcd = |n: u64| (((n / 10) << 4) | (n % 10)) as u8;
+    let s = ms / 1000;
+    [bcd(s / 3600), bcd(s / 60 % 60), bcd(s % 60), 0x40 | bcd(ms % 1000 / 40)]
 }
 
 #[cfg(test)]
@@ -227,15 +312,34 @@ mod tests {
         let t = titles(&mut Cursor::new(image())).unwrap();
         let ep = [2_670_480, 2_700_000, 2_585_000];
         assert_eq!(
-            t,
-            vec![
-                Title { id: 0, length_ms: Some(ep.iter().sum()), chapters: 3 },
-                Title { id: 1, length_ms: Some(ep[0]), chapters: 1 },
-                Title { id: 2, length_ms: Some(ep[1]), chapters: 1 },
-                Title { id: 3, length_ms: Some(ep[2]), chapters: 1 },
-            ]
+            t.iter().map(|t| (t.id, t.length_ms, t.chapters)).collect::<Vec<_>>(),
+            vec![(0, Some(ep.iter().sum()), 3), (1, Some(ep[0]), 1), (2, Some(ep[1]), 1), (3, Some(ep[2]), 1)]
         );
+        // Without cell tables: whole program chains.
+        let pgc = |n: u64, ms: u64| Segment { src: PGC_SEGMENT | 10, start: n, end: n + 1, ms };
+        assert_eq!(t[0].segments, vec![pgc(1, ep[0]), pgc(2, ep[1]), pgc(3, ep[2])]);
+        assert_eq!(t[2].segments, vec![pgc(2, ep[1])]);
         assert_eq!(titles(&mut Cursor::new(vec![0u8; 50_000])), None);
+    }
+
+    #[test]
+    fn cells() {
+        // A "play all" PGC playing the cells of the two episode PGCs.
+        let (a, b, c) = (test_time(1_200_000), test_time(1_500_000), test_time(2_640_000));
+        let pgcs: Vec<TestPgc> = vec![
+            (test_time(5_340_000), vec![(a, 0, 999), (b, 1000, 2999), (c, 3000, 5999)]),
+            (test_time(2_700_000), vec![(a, 0, 999), (b, 1000, 2999)]),
+            (c, vec![(c, 3000, 5999)]),
+        ];
+        let t = titles(&mut Cursor::new(test_image_cells(&[&[1], &[2], &[3]], &pgcs))).unwrap();
+        assert_eq!(
+            t.iter().map(|t| t.length_ms).collect::<Vec<_>>(),
+            [Some(5_340_000), Some(2_700_000), Some(2_640_000)]
+        );
+        let cell = |start, end, ms| Segment { src: 10, start, end, ms };
+        assert_eq!(t[0].segments, [cell(0, 1000, 1_200_000), cell(1000, 3000, 1_500_000), cell(3000, 6000, 2_640_000)]);
+        assert_eq!(t[2].segments, [cell(3000, 6000, 2_640_000)]);
+        assert_eq!(test_time(3_723_480), [0x01, 0x02, 0x03, 0x52]);
     }
 
     /// With `PRMP_TEST_DVD` pointing at a real image, print its titles.

@@ -253,8 +253,7 @@ pub fn describe_disc(path: &std::path::Path) -> String {
     let lists = std::fs::File::open(path).ok().and_then(|f| bluray::playlists(&mut std::io::BufReader::new(f)));
     if let Some(lists) = lists {
         let offered = bluray::titles_of(&lists);
-        let lengths: Vec<_> = offered.iter().map(|t| t.length_ms).collect();
-        let roles = series::classify_titles(&lengths, true, false);
+        let roles = series::classify_titles(&offered, true, false, None);
         let _ = writeln!(out, "Blu-ray: {} playlists, {} offered as titles", lists.len(), offered.len());
         for p in &lists {
             let role = offered.iter().position(|t| t.id == p.number as i64).map(|i| format!("{:?}", roles[i]));
@@ -270,8 +269,16 @@ pub fn describe_disc(path: &std::path::Path) -> String {
         }
     } else if let Some(t) = dvd::read_titles(path) {
         let _ = writeln!(out, "DVD: {} titles", t.len());
-        for t in t {
-            let _ = writeln!(out, "  title {:>2} {:>7}  {:>2} chapters", t.id, min(t.length_ms), t.chapters);
+        let roles = series::classify_titles(&t, true, true, None);
+        for (t, role) in t.iter().zip(roles) {
+            let _ = writeln!(
+                out,
+                "  title {:>2} {:>7}  {:>2} chapters  {:>2} cells  {role:?}",
+                t.id,
+                min(t.length_ms),
+                t.chapters,
+                t.segments.len()
+            );
         }
     } else {
         let _ = writeln!(out, "{}: no Blu-ray playlists or DVD titles found", path.display());
@@ -281,7 +288,7 @@ pub fn describe_disc(path: &std::path::Path) -> String {
 
 /// Titles as mpv reports them (it does not count chapters per title).
 pub fn to_titles(t: &[mpv::DiscTitle]) -> Vec<dvd::Title> {
-    t.iter().map(|t| dvd::Title { id: t.id, length_ms: t.length_ms, chapters: 0 }).collect()
+    t.iter().map(|t| dvd::Title { id: t.id, length_ms: t.length_ms, chapters: 0, segments: Vec::new() }).collect()
 }
 
 /// Rescan the video folder and tell the clients.
