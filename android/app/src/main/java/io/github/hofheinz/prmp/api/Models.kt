@@ -416,6 +416,8 @@ data class DiscTitles(
     val playlists: Boolean = false,
     /** Episode numbers were set for single titles. */
     @SerialName("episodes_set") val episodesSet: Boolean = false,
+    /** The season's episodes in the episode guide and on its discs in the library (0.6.12). */
+    @SerialName("season_count") val seasonCount: SeasonCount? = null,
 ) {
     /** Episodes by number (else in the order on the disc), episodes of other seasons last. */
     val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }
@@ -435,6 +437,15 @@ data class TitleInfo(
     val season: Int? = null,
     @SerialName("resume_ms") val resumeMs: Long? = null,
     val watched: Boolean = false,
+)
+
+/** How many episodes the episode guide lists for a season, and how many its discs in the library hold. */
+@Serializable
+data class SeasonCount(
+    val guide: Int = 0,
+    /** The discs whose titles are known. */
+    val discs: Int = 0,
+    val episodes: Int = 0,
 )
 
 /** How an earlier disc of the season counts towards a disc's first episode number. */

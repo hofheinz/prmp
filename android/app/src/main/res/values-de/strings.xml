@@ -610,7 +610,6 @@
     <string name="video_continue_episode">Weiter: Folge %1$d</string>
     <string name="video_continue_episode_at">Weiter: Folge %1$d bei %2$s</string>
     <string name="video_first_episode">Ab der ersten Folge</string>
-    <string name="video_other_titles">Weitere Titel</string>
     <string name="video_play_all">Alle Folgen am Stück</string>
     <string name="video_extra">Extra</string>
     <string name="video_playlist_n">Playlist %1$05d</string>
@@ -883,4 +882,12 @@
     <string name="widget_lights_next_label">%1$s: nächste Szene</string>
     <string name="widget_lights_atmosphere_on">%1$s, läuft</string>
     <string name="widget_lights_atmosphere_off">%1$s, aus</string>
+    <string name="video_other_titles_n">Weitere Titel (%1$d)</string>
+    <plurals name="video_extras_n">
+        <item quantity="one">%d Extra</item>
+        <item quantity="other">%d Extras</item>
+    </plurals>
+    <string name="video_other_titles_show">Weitere Titel zeigen</string>
+    <string name="video_other_titles_hide">Weitere Titel ausblenden</string>
+    <string name="video_season_count_more">Die Discs dieser Staffel enthalten mehr Folgen (%1$d), als der Episodenführer kennt (%2$d). Vielleicht wurde ein Extra für eine Folge gehalten (sein Menü → Folgennummer… → Keine Folge).</string>
 </resources>

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -53,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -264,31 +268,9 @@ fun EpisodeList(
             for (e in t.episodes) {
                 EpisodeRow(v, e, details, onPlayTitle, onReset, onNumber = if (perTitle) ({ numberTitle = e.id }) else null)
             }
+            SeasonCountNote(t)
             if (t.others.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().clickable { others = !others }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.video_other_titles), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Icon(if (others) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
-                }
-                if (others) for (o in t.others) {
-                    ListItem(
-                        headlineContent = {
-                            Text(if (o.role == "play_all") stringResource(R.string.video_play_all) else titleLabel(t, o.id))
-                        },
-                        supportingContent = {
-                            Text(
-                                listOfNotNull(
-                                    if (o.role == "play_all") titleLabel(t, o.id) else null,
-                                    o.lengthMs?.let(::formatDuration),
-                                    if (o.role == "extra") stringResource(R.string.video_extra) else null,
-                                ).joinToString(" · "),
-                            )
-                        },
-                        trailingContent = if (perTitle) {
-                            { TextButton(onClick = { numberTitle = o.id }) { Text(stringResource(R.string.video_make_episode)) } }
-                        } else null,
-                        modifier = Modifier.clickable { onPlayTitle(o.id, true) },
-                    )
-                }
+                OtherTitles(t, others, onToggle = { others = !others }, onPlayTitle = onPlayTitle, onNumber = if (perTitle) ({ numberTitle = it }) else null)
             }
             if (details?.episodes?.isNotEmpty() == true) {
                 Text(stringResource(R.string.video_episodes_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -380,6 +362,78 @@ private fun EpisodeRow(
         }
     }
     HorizontalDivider()
+}
+
+/**
+ * The titles that are no episodes ("play all", extras): a section of its own,
+ * with their number and what they are, opened with a tap.
+ */
+@Composable
+private fun OtherTitles(
+    t: DiscTitles,
+    open: Boolean,
+    onToggle: () -> Unit,
+    onPlayTitle: (title: Long, resume: Boolean) -> Unit,
+    onNumber: ((Long) -> Unit)?,
+) {
+    val playAll = t.others.count { it.role == "play_all" }
+    val extras = t.others.size - playAll
+    OutlinedCard(onClick = onToggle, modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.VideoLibrary, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.video_other_titles_n, t.others.size), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    listOfNotNull(
+                        if (playAll > 0) stringResource(R.string.video_play_all) else null,
+                        if (extras > 0) pluralStringResource(R.plurals.video_extras_n, extras, extras) else null,
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                stringResource(if (open) R.string.video_other_titles_hide else R.string.video_other_titles_show),
+            )
+        }
+        if (open) for (o in t.others) {
+            HorizontalDivider()
+            ListItem(
+                headlineContent = {
+                    Text(if (o.role == "play_all") stringResource(R.string.video_play_all) else titleLabel(t, o.id))
+                },
+                supportingContent = {
+                    Text(
+                        listOfNotNull(
+                            if (o.role == "play_all") titleLabel(t, o.id) else null,
+                            o.lengthMs?.let(::formatDuration),
+                            if (o.role == "extra") stringResource(R.string.video_extra) else null,
+                        ).joinToString(" · "),
+                    )
+                },
+                trailingContent = onNumber?.let { number ->
+                    { TextButton(onClick = { number(o.id) }) { Text(stringResource(R.string.video_make_episode)) } }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { onPlayTitle(o.id, true) },
+            )
+        }
+    }
+}
+
+/** The discs of the season hold more episodes than the episode guide lists: an extra may count as one. */
+@Composable
+private fun SeasonCountNote(t: DiscTitles) {
+    val c = t.seasonCount ?: return
+    if (c.guide <= 0 || c.episodes <= c.guide) return
+    Text(
+        stringResource(R.string.video_season_count_more, c.episodes, c.guide),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
 }
 
 /** How a title is named: Blu-ray playlists by number, other titles counted from 1. */

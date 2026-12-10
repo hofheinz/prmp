@@ -918,7 +918,9 @@ program, so prmp's licence is unaffected).
     over the earlier discs of the season in the library ("counted"); if
     one is missing, it is assumed to hold the average ("guessed"); the
     app can set the first number (`PUT /videos/{id}/episodes`). See
-    8.13d for the count over discs (0.6.11).
+    8.13d for the count over discs (0.6.11) and for how episodes are
+    told from extras since 0.6.12 (by the disc's structure and the
+    season's episode length).
   - *Playing*: a DVD title is played with `--end` at its length, so it
     stops there. After an episode ends, the next episode of the disc
     starts (the display stays with mpv). Resume and watched are kept per
@@ -1803,6 +1805,72 @@ season = 1
   deleted. No configuration option was added.
 - Not in the files: posters (they stay in the metadata folder or next to
   the video), resume positions, watched marks, the title cache.
+**Episodes and extras (0.6.12).** The rule above took extras for
+episodes on some discs. On the fifth disc of the first season of an old
+series on Blu-ray two extras of about 25 minutes added up to the length
+of the four 50-minute episodes (within the 2 % "same length"), so all
+four were "play all", and the extras, the only titles left, became the
+episodes. Now (`series.rs`):
+
+- *Structure first.* The readers keep what each title plays
+  (`dvd::Segment`): a Blu-ray playlist its clips with in and out time, a
+  DVD title the cells of its program chains (title set, first and last
+  sector, playback time; a chain without a cell table counts as a
+  whole). A title is "play all" if other titles lie wholly inside it
+  (≥ 95 % of each), at least two of them (the largest ones, each content
+  once), none more than 70 % of it (an episode followed by a preview is
+  no "play all"), together ≥ 80 % of it. This holds for episodes as
+  ranges of one big clip too, and for a DVD "play all" chain that plays
+  the cells of the episode chains. A title that plays ≥ 85 % of what an
+  earlier one plays (seamless branching: other effects, credits,
+  language) is a copy and an extra. With structure the lengths are not
+  added up at all.
+- *Lengths only* (titles from mpv): the run of consecutive titles adding
+  up to a "play all" must be of similar titles (the longest at most 2.2
+  × the shortest, so double episodes still count), and a "play all" has
+  no title within 10 % of its length: several titles of that length are
+  episodes, and the run a coincidence.
+- *The episodes' length* (`EpisodeLength {typical_ms, min_ms, from}`,
+  reported by `GET /videos/{id}/titles` as `episode_length`): each disc
+  of the season gives its typical length (the median of its titles of
+  at least 40 % of the longest, without "play all" and copies); the
+  season's is the median over its discs (the upper one for an even
+  count), so one disc that went wrong does not decide; like the
+  numbering it follows the discs in the library at once. If the app
+  looked up the episode guide, TVmaze's `runtime` of the season's
+  episodes (already stored with the details as `runtime_min`; the
+  slot length: 60 for episodes of 42–55 minutes, 30 for 20–25) gives a
+  range, 0.6–1.1 × the median runtime: each disc's typical length is
+  taken from its titles in that range if it has any. `from` is `guide`
+  (the season's length lies in that range), `season` (several discs) or
+  `disc`.
+- *Roles*: "play all" candidates no longer than 1.5 × the typical length
+  are episodes after all (an episode whose parts are titles too); titles
+  from 0.6 × (and, with the guide, at least 0.6 × the runtime) to 2.2 ×
+  the typical length (double episodes) are episodes; the rest are
+  extras. The lower bound was 0.5 × before.
+- *Count*: with the guide, `season_count {guide, discs, episodes}` says
+  how many episodes the guide lists for the season and the discs of the
+  season in the library hold (those whose titles are known); the app
+  warns when the discs hold more. The count is not used to choose the
+  episodes: discs may be missing, and DVD order differs from the guide's
+  on some series. No online database lists the titles per disc
+  usefully: TVmaze knows nothing of discs; TheTVDB has a "DVD order"
+  (DVD season and episode numbers; its old API had a disc id, rarely
+  filled in), needs an API key and does not give title lengths;
+  dvdcompare.net lists the contents and running times of many releases
+  but has no API.
+- *Again on upgrade*: classification was never cached (it runs on each
+  request from the cached titles), but the titles were cached without
+  their structure. Reader version 2 (`bluray::READER`, now for DVDs
+  too) keeps the segments (`segs: [[src, start, end, ms]]` per title in
+  `disc_titles`); titles cached by an older reader are read again from
+  the image (after the first scan, for all series discs). Title ids stay
+  the same (DVD title numbers, playlist numbers), so resume positions,
+  watched marks, episode numbers set per title and main titles stay
+  where they were; if an image cannot be read any more, the old titles
+  are kept. `prmpd --disc-titles` prints the roles of DVD titles too.
+
 ### 8.13e Online video (0.6.11)
 
 The question was whether YouTube and other online videos can play

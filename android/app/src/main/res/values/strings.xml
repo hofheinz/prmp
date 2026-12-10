@@ -612,7 +612,6 @@
     <string name="video_continue_episode">Continue: episode %1$d</string>
     <string name="video_continue_episode_at">Continue: episode %1$d at %2$s</string>
     <string name="video_first_episode">From the first episode</string>
-    <string name="video_other_titles">Other titles</string>
     <string name="video_play_all">All episodes in one</string>
     <string name="video_extra">Extra</string>
     <string name="video_playlist_n">Playlist %1$05d</string>
@@ -885,4 +884,12 @@
     <string name="widget_lights_next_label">%1$s: next scene</string>
     <string name="widget_lights_atmosphere_on">%1$s, running</string>
     <string name="widget_lights_atmosphere_off">%1$s, stopped</string>
+    <string name="video_other_titles_n">Other titles (%1$d)</string>
+    <plurals name="video_extras_n">
+        <item quantity="one">%d extra</item>
+        <item quantity="other">%d extras</item>
+    </plurals>
+    <string name="video_other_titles_show">Show other titles</string>
+    <string name="video_other_titles_hide">Hide other titles</string>
+    <string name="video_season_count_more">The discs of this season hold more episodes (%1$d) than the episode guide lists (%2$d). Perhaps an extra was taken for an episode (its menu → Episode number… → No episode).</string>
 </resources>

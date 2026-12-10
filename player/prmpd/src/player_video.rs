@@ -627,6 +627,8 @@ mod tests {
             main_ambiguous: false,
             playlists: false,
             episodes_set: false,
+            episode_length: None,
+            season_count: None,
         }
     }
 
