@@ -1,0 +1,23 @@
+# Online-Videos
+
+Der Reiter Online. Der Player kann Videos von YouTube und vielen anderen Seiten auf dem Fernseher abspielen, mit Hilfe der Programme mpv und yt-dlp. Sie laufen wie deine eigenen Filme: Die Seite [Wiedergabe](now-playing) steuert sie, mit denselben Bild- und Toneinstellungen.
+
+**Hinweis:** Für Online-Videos verbindet sich der Player selbst mit dem Internet (Suchen, Videoseiten und die Videos selbst). Deshalb ist die Funktion aus, bis sie in der Konfiguration des Players eingeschaltet wird (**[online_video] enabled = true**, mit yt-dlp auf dem Player installiert).
+
+## Suchen
+Tippe in das Suchfeld und drück die Suchtaste der Tastatur. Die Ergebnisse zeigen Bild, Titel, Kanal und Länge. Tippe auf ein Video, um es abzuspielen; die Videos darunter folgen nacheinander. Das Menü neben einem Video (oder langes Drücken) fügt es zu den Favoriten oder zu einer Playlist hinzu.
+
+## Eine Adresse abspielen
+Der Link-Knopf oben spielt eine Adresse (https://…) ab, zum Beispiel eine aus dem Browser kopierte. Der Player sieht sie zuerst nach und zeigt, ob es ein einzelnes Video oder eine Playlist ist: Eine Playlist kannst du ganz abspielen oder als eigene Playlist speichern.
+
+Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App **teilen**: Der Reiter Online öffnet sich mit der Adresse.
+
+## Favoriten, Playlists und Verlauf
+- **Favoriten** behält Videos (und Online-Playlists), die du wiederfinden willst.
+- **Playlists** sind deine eigenen Listen von Videos, auf dem Player gespeichert. Tippe auf eine, um sie zu öffnen: alle abspielen, ab einem Video abspielen, die Reihenfolge mit den Griffen ziehend ändern, oder sie über das Menü oben umbenennen und löschen.
+- **Verlauf** zeigt, was zuletzt lief (das Neueste zuerst). Lange Videos laufen dort weiter, wo du aufgehört hast; das Menü bietet an, sie von vorn abzuspielen.
+
+Während eine Liste läuft, springen die Sprungtasten auf [Wiedergabe](now-playing) zum nächsten oder vorherigen Video, und am Ende startet das nächste von selbst.
+
+## Wenn Videos nicht mehr laufen
+Seiten wie YouTube ändern sich oft, und yt-dlp muss mithalten: Wenn Suchen oder Abspielen plötzlich nicht mehr geht, **aktualisiere yt-dlp auf dem Player** (unter Alpine: **apk upgrade yt-dlp**, oder die neueste Version vom yt-dlp-Projekt). Videos, für die man sich anmelden muss, mit Altersbeschränkung oder Ländersperre laufen nicht. Siehe auch [Fehlerbehebung](troubleshooting).

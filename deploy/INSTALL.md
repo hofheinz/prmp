@@ -163,6 +163,34 @@ restart prmpd.
    player, and Settings → Online → "Fetch all metadata now" fills it in
    one go.
 
+11. Online videos (optional): YouTube and the other sites
+   [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports, searched in the
+   app's Online tab and played on the TV by mpv. **This makes the player
+   connect to the internet** (everything else keeps it offline), so it is
+   off by default. Install mpv (as for videos) and yt-dlp, then set
+   `online_video.enabled = true` and restart prmpd:
+
+   ```sh
+   doas apk add mpv yt-dlp
+   ```
+
+   Sites change often and an older yt-dlp then stops working for them
+   (searches or videos fail with an `ERROR:` from yt-dlp): keep it
+   updated with `doas apk upgrade yt-dlp`, and if Alpine's package lags
+   behind, install yt-dlp's own release (a single file, e.g. in
+   `/usr/local/bin/yt-dlp`) and point `online_video.yt_dlp` at it. Newer
+   yt-dlp versions need a JavaScript runtime for YouTube (`doas apk add
+   deno`, or Node.js; see yt-dlp's documentation). `online_video.format`
+   chooses the stream: the default takes H.264 up to 1080p, which the
+   Pi 5 decodes in software (it has hardware decoding only for HEVC);
+   use `height<=720` instead if 1080p stutters. With the sandbox on,
+   prmpd lets mpv and yt-dlp connect only to `online_video.tcp_ports`
+   (443 and 80). Favourites, playlists and the history are kept on the
+   player (`state_dir/online.db`), shared by all phones. On the player:
+   `prmpctl online search WORDS`, `prmpctl online play URL`,
+   `prmpctl online play --playlist ID`, `prmpctl online favorites`,
+   `prmpctl online playlists [ID]` and `prmpctl online history`.
+
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,
 group `video`) normally need nothing.

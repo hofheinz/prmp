@@ -4,7 +4,8 @@
 //! itself to: read-only access to the music library and system files,
 //! read-write access to its state/cache directories and the audio, DRM and
 //! CEC device nodes, and no new TCP binds or outgoing TCP connections
-//! except to the given ports (the MQTT broker for the lights).
+//! except to the given ports (the MQTT broker for the lights, and those of
+//! live TV and online videos when they are on).
 
 use landlock::{
     ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr,

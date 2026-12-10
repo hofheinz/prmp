@@ -32,6 +32,7 @@ import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.media.PlaybackService
 import io.github.hofheinz.prmp.ui.MainScaffold
 import io.github.hofheinz.prmp.ui.components.CrashReport
+import io.github.hofheinz.prmp.ui.online.linkIn
 import io.github.hofheinz.prmp.ui.pairing.PairingScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import io.github.hofheinz.prmp.ui.theme.ScaledUi
@@ -47,7 +48,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) link = intent?.data?.let(PairingInfo::parse)
+        if (savedInstanceState == null) {
+            link = intent?.data?.let(PairingInfo::parse)
+            shared(intent)
+        }
         setContent {
             val prefs by app.settings.state.collectAsStateWithLifecycle()
             PrmpTheme {
@@ -75,6 +79,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.data?.let(PairingInfo::parse)?.let { link = it }
+        shared(intent)
+    }
+
+    /** A web address shared to the app ("Share" in a browser or the YouTube app): play it online. */
+    private fun shared(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        linkIn(intent.getStringExtra(Intent.EXTRA_TEXT))?.let(repo::shareLink)
     }
 
     private fun connectSession() {

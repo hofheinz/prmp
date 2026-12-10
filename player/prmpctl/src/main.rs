@@ -73,6 +73,10 @@ enum Cmd {
     /// Live TV channels ([live_tv] enabled = true).
     #[command(subcommand, name = "live-tv", alias = "tv")]
     LiveTv(TvCmd),
+    /// Online videos: YouTube and other sites through yt-dlp
+    /// ([online_video] enabled = true).
+    #[command(subcommand)]
+    Online(OnlineCmd),
     // Earlier names, still accepted.
     #[command(hide = true)]
     Import {
@@ -163,6 +167,44 @@ enum TvCmd {
     List,
 }
 
+#[derive(Subcommand)]
+enum OnlineCmd {
+    /// Search (YouTube) and list the results.
+    Search {
+        /// What to look for.
+        #[arg(required = true, num_args = 1..)]
+        query: Vec<String>,
+        /// Number of results (1–50; default: [online_video] search_results).
+        #[arg(long)]
+        limit: Option<u32>,
+    },
+    /// Play a video (or all videos of an online playlist) on the TV, or
+    /// one of the player's online playlists (--playlist).
+    Play {
+        /// The video's or playlist's address (http or https).
+        #[arg(required_unless_present = "playlist")]
+        url: Option<String>,
+        /// One of the player's playlists (see `prmpctl online playlists`).
+        #[arg(long, conflicts_with = "url")]
+        playlist: Option<i64>,
+        /// Start with this entry of the playlist (from 1).
+        #[arg(long, default_value_t = 1)]
+        entry: usize,
+        /// From the start, not from where it was left.
+        #[arg(long)]
+        from_start: bool,
+        /// Take the TV over even if it shows another input.
+        #[arg(long)]
+        force: bool,
+    },
+    /// List the favourites.
+    Favorites,
+    /// List the playlists, or the videos of one.
+    Playlists { id: Option<i64> },
+    /// List the videos played lately.
+    History,
+}
+
 /// Admin devices may also manage the other paired devices.
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum RoleArg {
@@ -188,7 +230,8 @@ fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyh
     let mut s = UnixStream::connect(socket).with_context(|| {
         format!("cannot connect to {} (is prmpd running? are you root or the prmp user?)", socket.display())
     })?;
-    // Exports read the titles of discs not read before.
+    // Exports read the titles of discs not read before; yt-dlp (online
+    // videos) may also take a while.
     s.set_read_timeout(Some(Duration::from_secs(120)))?;
     write!(
         s,
@@ -463,6 +506,34 @@ fn export_metadata(r: &Value, to_library: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// "1:02:03" or "4:05"; "live" for streams.
+fn duration(v: &Value) -> String {
+    if v["live"].as_bool() == Some(true) {
+        return "live".into();
+    }
+    match v["duration_ms"].as_u64() {
+        Some(ms) => {
+            let s = ms / 1000;
+            if s >= 3600 {
+                format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+            } else {
+                format!("{}:{:02}", s / 60, s % 60)
+            }
+        }
+        None => "-".into(),
+    }
+}
+
+/// Numbered lines: duration, title, channel and the address.
+fn print_videos(list: &[Value]) {
+    for (i, v) in list.iter().enumerate() {
+        let channel = v["channel"].as_str().map(|c| format!("  ({c})")).unwrap_or_default();
+        let kind = if v["kind"].as_str() == Some("playlist") { "  [playlist]" } else { "" };
+        println!("{:>3}  {:>8}  {}{channel}{kind}", i + 1, duration(v), v["title"].as_str().unwrap_or("?"));
+        println!("     {:>8}  {}", "", v["url"].as_str().unwrap_or(""));
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     match args.cmd {
@@ -613,6 +684,71 @@ fn main() -> anyhow::Result<()> {
                     c["url"].as_str().unwrap_or("")
                 );
             }
+        }
+        Cmd::Online(OnlineCmd::Search { query, limit }) => {
+            let q = percent_encode(&query.join(" "));
+            let limit = limit.map(|n| format!("&limit={n}")).unwrap_or_default();
+            let r = request(&args.socket, "GET", &format!("/admin/api/online/search?q={q}{limit}"))?;
+            let list = r["results"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("Nothing found.");
+            }
+            print_videos(&list);
+        }
+        Cmd::Online(OnlineCmd::Play { url, playlist, entry, from_start, force }) => {
+            let mut body = serde_json::json!({"resume": !from_start, "force": force});
+            match (url, playlist) {
+                (_, Some(id)) => {
+                    body["playlist"] = id.into();
+                    body["index"] = entry.saturating_sub(1).into();
+                }
+                (Some(url), None) => body["url"] = url.into(),
+                (None, None) => bail!("give an address or --playlist"),
+            }
+            let st = request_with(&args.socket, "POST", "/admin/api/online/play", body.to_string().as_bytes())?;
+            let v = &st["video"];
+            let o = &v["online"];
+            match o["count"].as_u64() {
+                Some(n) if n > 1 => {
+                    println!(
+                        "Playing \"{}\" ({} of {n}).",
+                        v["title"].as_str().unwrap_or("?"),
+                        o["index"].as_u64().unwrap_or(0) + 1
+                    )
+                }
+                _ => println!("Playing \"{}\".", v["title"].as_str().unwrap_or("?")),
+            }
+        }
+        Cmd::Online(OnlineCmd::Favorites) => {
+            let r = request(&args.socket, "GET", "/admin/api/online/favorites")?;
+            let list = r["favorites"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("No favourites.");
+            }
+            print_videos(&list);
+        }
+        Cmd::Online(OnlineCmd::Playlists { id: None }) => {
+            let r = request(&args.socket, "GET", "/admin/api/online/playlists")?;
+            let list = r["playlists"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("No playlists.");
+            }
+            for p in list {
+                println!("{:>4}  {:>4} videos  {}", p["id"], p["length"], p["name"].as_str().unwrap_or("?"));
+            }
+        }
+        Cmd::Online(OnlineCmd::Playlists { id: Some(id) }) => {
+            let r = request(&args.socket, "GET", &format!("/admin/api/online/playlists/{id}"))?;
+            println!("{}", r["playlist"]["name"].as_str().unwrap_or("?"));
+            print_videos(&r["entries"].as_array().cloned().unwrap_or_default());
+        }
+        Cmd::Online(OnlineCmd::History) => {
+            let r = request(&args.socket, "GET", "/admin/api/online/history")?;
+            let list = r["history"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("Nothing played yet.");
+            }
+            print_videos(&list);
         }
         Cmd::Playlist { cmd: Some(PlaylistCmd::Export { id, file }) } | Cmd::Export { id, file } => {
             let r = request(&args.socket, "GET", &format!("/admin/api/playlists/{id}/m3u8"))?;

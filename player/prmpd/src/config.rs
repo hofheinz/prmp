@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 6;
+pub const CONFIG_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -31,6 +31,38 @@ pub struct Config {
     pub state: StateConfig,
     pub metadata: MetadataConfig,
     pub recordings: RecordingsConfig,
+    pub online_video: OnlineVideoConfig,
+}
+
+/// Online videos (YouTube and the other sites yt-dlp supports), played by
+/// mpv. Off by default: it makes the player connect to the internet.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct OnlineVideoConfig {
+    pub enabled: bool,
+    /// The yt-dlp program (a name is looked up in PATH).
+    pub yt_dlp: String,
+    /// yt-dlp format selection for playback (mpv `--ytdl-format`). The
+    /// Pi 5 decodes only HEVC in hardware; H.264 up to 1080p plays well in
+    /// software, VP9 and AV1 do not.
+    pub format: String,
+    /// TCP ports mpv and yt-dlp may connect to (the sandbox blocks all
+    /// others).
+    pub tcp_ports: Vec<u16>,
+    /// Results of a search.
+    pub search_results: u32,
+}
+
+impl Default for OnlineVideoConfig {
+    fn default() -> Self {
+        OnlineVideoConfig {
+            enabled: false,
+            yt_dlp: "yt-dlp".into(),
+            format: "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]".into(),
+            tcp_ports: vec![443, 80],
+            search_results: 20,
+        }
+    }
 }
 
 /// The metadata folder: details, posters, lyrics, MusicBrainz pages and
@@ -427,6 +459,25 @@ start_early_minutes = 2
 end_late_minutes = 5
 "#;
 
+/// The `[online_video]` section as `--migrate-config` adds it (version 7).
+const ONLINE_VIDEO_SECTION: &str = r#"
+[online_video]
+# Online videos (YouTube and every other site yt-dlp supports), searched
+# and played on the TV by mpv; the app gets a tab Online. This makes the
+# player connect to the internet. Needs yt-dlp (apk add yt-dlp; keep it up
+# to date, sites change often).
+enabled = false
+# The yt-dlp program (a name is looked up in PATH).
+yt_dlp = "yt-dlp"
+# Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
+# in hardware; H.264 up to 1080p plays well, VP9 and AV1 do not.
+format = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]"
+# TCP ports mpv and yt-dlp may connect to (the sandbox blocks all others).
+tcp_ports = [443, 80]
+# Results of a search.
+search_results = 20
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -471,6 +522,16 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
                             if let Some(v) = s.remove(name) {
                                 t.insert(name.into(), v);
                             }
+                        }
+                    }
+                }
+            }
+            // 6 → 7: [online_video] is new; nothing renamed.
+            6 => {
+                if !t.contains_key("online_video") {
+                    if let Ok(mut s) = toml::from_str::<toml::Table>(ONLINE_VIDEO_SECTION) {
+                        if let Some(v) = s.remove("online_video") {
+                            t.insert("online_video".into(), v);
                         }
                     }
                 }
@@ -538,6 +599,14 @@ fn migrate_text(text: &str, from: u32) -> String {
                         }
                         out.push_str(text);
                     }
+                }
+            }
+            6 => {
+                if !out.lines().any(|l| l.trim_start().starts_with("[online_video]")) {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(ONLINE_VIDEO_SECTION);
                 }
             }
             _ => unreachable!("no migration from version {v}"),
@@ -963,6 +1032,20 @@ impl Config {
             !self.lights.mqtt_base_topic.contains(['+', '#']),
             "lights.mqtt_base_topic must not contain MQTT wildcards"
         );
+        let o = &self.online_video;
+        if o.enabled {
+            // The path goes into mpv's --script-opts, a comma-separated list.
+            anyhow::ensure!(
+                !o.yt_dlp.trim().is_empty() && !o.yt_dlp.contains([',', '=']) && !o.yt_dlp.starts_with('-'),
+                "online_video.yt_dlp must be a program name or path (without commas)"
+            );
+            anyhow::ensure!(
+                !o.format.trim().is_empty() && !o.format.chars().any(char::is_whitespace),
+                "online_video.format must be a yt-dlp format selection without spaces"
+            );
+            anyhow::ensure!(!o.tcp_ports.contains(&0), "online_video.tcp_ports: 1 to 65535");
+            anyhow::ensure!((1..=50).contains(&o.search_results), "online_video.search_results must be 1 to 50");
+        }
         Ok(())
     }
 }
@@ -1089,7 +1172,7 @@ mod tests {
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
         assert!(
             new.starts_with(
-                "version = 6\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
+                "version = 7\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
             ),
             "{new}"
         );
@@ -1112,6 +1195,48 @@ mod tests {
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
         let both: Config = toml::from_str("[lights]\nzigbee_device = \"auto\"\nmqtt_host = \"x\"").unwrap();
         assert!(both.validate().is_err());
+    }
+
+    #[test]
+    fn migration_6_to_7_adds_online_video() {
+        let old = "# mine\nversion = 6\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n";
+        let (cfg, from) = Config::parse(old).unwrap();
+        assert_eq!(from, 6);
+        assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
+        assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
+        let new = migrate_text(old, 6);
+        assert!(new.starts_with("# mine\nversion = 7\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(
+            new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
+            "{new}"
+        );
+        let (cfg2, v) = Config::parse(&new).unwrap();
+        assert_eq!(
+            (v, cfg2.online_video.yt_dlp.as_str(), cfg2.online_video.search_results),
+            (CONFIG_VERSION, "yt-dlp", 20)
+        );
+        assert_eq!(cfg2.online_video.format, OnlineVideoConfig::default().format);
+        // Table and text migration agree.
+        let mut t: toml::Table = toml::from_str(old).unwrap();
+        migrate_table(&mut t, 6);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
+        // A section already there (written by hand) is kept.
+        let own = "version = 6\n[online_video]\nenabled = true\n";
+        let new = migrate_text(own, 6);
+        assert_eq!(new.matches("[online_video]").count(), 1, "{new}");
+        assert!(Config::parse(&new).unwrap().0.online_video.enabled);
+        // On disk.
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("prmp.toml");
+        std::fs::write(&f, old).unwrap();
+        assert_eq!(Config::migrate_file(&f).unwrap(), Some(6));
+        assert!(std::fs::read_to_string(&f).unwrap().contains("[online_video]"));
+        // Checked when enabled.
+        let bad: Config = toml::from_str("[online_video]\nenabled = true\nyt_dlp = \"a,b\"").unwrap();
+        assert!(bad.validate().is_err());
+        let bad: Config = toml::from_str("[online_video]\nenabled = true\nformat = \"best video\"").unwrap();
+        assert!(bad.validate().is_err());
     }
 
     #[test]

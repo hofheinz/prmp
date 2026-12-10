@@ -28,6 +28,8 @@ pub enum Target {
     Dvd(PathBuf, Option<i64>),
     /// A network stream (a TV channel).
     Stream(String),
+    /// A web page with a video (YouTube, …), opened through mpv's yt-dlp hook.
+    Online(String),
 }
 
 impl Target {
@@ -36,7 +38,7 @@ impl Target {
         let t = |n: &Option<i64>| n.map(|n| n.to_string()).unwrap_or_default();
         match self {
             Target::File(p) => vec!["--".into(), p.display().to_string()],
-            Target::Stream(url) => vec!["--".into(), url.clone()],
+            Target::Stream(url) | Target::Online(url) => vec!["--".into(), url.clone()],
             Target::Bluray(iso, n) => vec![format!("--bluray-device={}", iso.display()), format!("bd://{}", t(n))],
             Target::BlurayPlaylist(iso, n) => {
                 vec![format!("--bluray-device={}", iso.display()), format!("bd://mpls/{n}")]
@@ -50,7 +52,7 @@ impl Target {
         match self {
             Target::Bluray(_, n) | Target::Dvd(_, n) => *n,
             Target::BlurayPlaylist(_, n) => Some(*n),
-            Target::File(_) | Target::Stream(_) => None,
+            Target::File(_) | Target::Stream(_) | Target::Online(_) => None,
         }
     }
 
@@ -70,7 +72,7 @@ impl Target {
             Target::Bluray(p, n) => Some(Target::Dvd(p.clone(), *n)),
             Target::BlurayPlaylist(p, _) => Some(Target::Dvd(p.clone(), None)),
             Target::Dvd(p, n) => Some(Target::Bluray(p.clone(), *n)),
-            Target::File(_) | Target::Stream(_) => None,
+            Target::File(_) | Target::Stream(_) | Target::Online(_) => None,
         }
     }
 }
@@ -530,6 +532,11 @@ mod tests {
         assert_eq!(Target::Bluray(iso.clone(), Some(2)).other_disc(), Some(Target::Dvd(iso, Some(2))));
         assert_eq!(Target::File("/v/-x.mkv".into()).args(), ["--", "/v/-x.mkv"]);
         assert_eq!(Target::Stream("udp://@239.0.0.1:5000".into()).args(), ["--", "udp://@239.0.0.1:5000"]);
+        let yt = Target::Online("https://youtu.be/x".into());
+        assert_eq!(
+            (yt.args(), yt.title(), yt.other_disc()),
+            (vec!["--".to_string(), "https://youtu.be/x".into()], None, None)
+        );
     }
 
     #[test]

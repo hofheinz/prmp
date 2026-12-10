@@ -805,4 +805,41 @@
     <string name="video_export_running">Exporting metadata files…</string>
     <string name="video_export_done">%1$d metadata files written, %2$d unchanged, in %3$s on the player. Copy them next to the videos (see Help).</string>
     <string name="video_export_failed">%1$d metadata files could not be written: %2$s</string>
+
+    <!-- Online videos -->
+    <string name="nav_online">Online</string>
+    <string name="online_title">Online videos</string>
+    <string name="online_tab_search">Search</string>
+    <string name="online_tab_favorites">Favourites</string>
+    <string name="online_tab_playlists">Playlists</string>
+    <string name="online_tab_history">History</string>
+    <string name="online_search_hint">Search YouTube</string>
+    <string name="online_search_intro">Search for videos, or play an address (link button above). They play on the TV, like your own films.</string>
+    <string name="online_search_none">Nothing found.</string>
+    <string name="online_search_list">Search: %1$s</string>
+    <string name="online_error_hint">If this keeps happening, yt-dlp on the player may need an update.</string>
+    <string name="online_favorites_empty">No favourites yet. Add videos with the menu next to them.</string>
+    <string name="online_playlists_empty">No playlists yet.</string>
+    <string name="online_playlist_empty">This playlist is empty. Add videos from the search, favourites or history.</string>
+    <string name="online_history_empty">Nothing played yet.</string>
+    <string name="online_history_clear">Clear history</string>
+    <string name="online_history_remove">Remove from history</string>
+    <string name="online_live">Live</string>
+    <string name="online_playlist">Playlist</string>
+    <string name="online_resume_short">left at %1$s</string>
+    <string name="online_play_address">Play address</string>
+    <string name="online_address">Address (https://…)</string>
+    <string name="online_look_up">Look up</string>
+    <string name="online_play_all">Play all</string>
+    <string name="online_save_playlist">Save as playlist</string>
+    <string name="online_not_enabled">Online videos are not enabled on the player.</string>
+    <string name="online_on_tv">Online video on the TV</string>
+    <string name="online_live_on_tv">Live stream on the TV</string>
+    <string name="online_n_of_m">%1$d of %2$d</string>
+    <string name="online_next">Next video</string>
+    <string name="online_previous">Previous video</string>
+    <plurals name="online_video_count">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
 </resources>

@@ -81,10 +81,30 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         OkHttpClient.Builder().addInterceptor { throw IOException("not paired") }.build()
     }
 
+    /** For pictures from the web: no token, the system's certificates. */
+    private val web by lazy {
+        OkHttpClient.Builder()
+            .callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", "prmp-android/${BuildConfig.VERSION_NAME}").build())
+            }
+            .build()
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         // Covers are fetched through the pinned, authenticated client of the
-        // current player (looked up per request, so re-pairing just works).
-        val calls = Call.Factory { request -> (repository.api?.http ?: offline).newCall(request) }
+        // current player (looked up per request, so re-pairing just works);
+        // pictures from the web (online video thumbnails, channel logos)
+        // through a plain client that never sends the player's token.
+        val calls = Call.Factory { request ->
+            val api = repository.api
+            val player = api != null && request.url.host == api.base.host && request.url.port == api.base.port
+            when {
+                player -> api.http
+                request.url.isHttps -> web
+                else -> offline
+            }.newCall(request)
+        }
         return ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { calls })) }
             .crossfade(true)
