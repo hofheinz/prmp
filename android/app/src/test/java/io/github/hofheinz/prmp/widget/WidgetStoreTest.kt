@@ -1,7 +1,9 @@
 package io.github.hofheinz.prmp.widget
 
+import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.ui.lights.paletteNameRes
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -33,8 +35,9 @@ class WidgetStoreTest {
                "groups":[{"id":3,"name":"Living room","members":["Sofa"],"room":true,
                           "scenes":[{"id":1,"name":"Evening"},{"id":2,"name":"Bright"}],"scene":2,
                           "atmosphere":{"palette":"ocean","speed":"slow","brightness":150,"depth":0.6,"name":"Ocean","paused":false},
-                          "state":{"on":true}}],
+                          "shortcuts":["ocean","fire"],"state":{"on":true}}],
                "palettes":[{"id":"ocean","name":"Ocean","colors":["#0b3d91","#00bcd4"],"speed":"slow","builtin":true},
+                           {"id":"fire","name":"Embers","colors":["#d62200","#ff5a00"],"builtin":true,"renamed":true,"changed":true},
                            {"id":"custom-1","name":"Mine","colors":["#ff0000","#00ff00"]}]}""",
         )
         assertEquals(Lit.ON, info.lit(WidgetButton(WidgetButton.GROUP, "3", "Living room", group = 3)))
@@ -51,6 +54,11 @@ class WidgetStoreTest {
         assertEquals("Sofa", info.target(WidgetButton(WidgetButton.LIGHT, "0x01", "Sofa")))
         assertEquals(true, info.palettes[0].builtin)
         assertEquals(0.6f, info.group(3)!!.atmosphere!!.depth)
+        assertEquals(listOf("ocean", "fire"), info.group(3)!!.shortcuts)
+        // Built-in palettes are named in the app's language until renamed.
+        assertEquals(R.string.palette_ocean, paletteNameRes(info.palette("ocean")!!))
+        assertEquals(null, paletteNameRes(info.palette("fire")!!))
+        assertEquals(null, paletteNameRes(info.palette("custom-1")!!))
     }
 
     private fun assertEquals(expected: Any?, actual: Any?, message: String) = org.junit.Assert.assertEquals(message, expected, actual)

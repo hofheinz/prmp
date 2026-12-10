@@ -12,10 +12,10 @@ use crate::palette::Rgb;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-/// Colours per palette, and palettes of one's own, at most.
+/// Colours per palette, and palettes (the built-in ones included), at most.
 pub const MIN_COLORS: usize = 2;
 pub const MAX_COLORS: usize = 8;
-pub const MAX_PALETTES: usize = 32;
+pub const MAX_PALETTES: usize = 40;
 
 /// The first change after a start fades this long (then the period).
 pub const FIRST_FADE: Duration = Duration::from_secs(2);
@@ -52,7 +52,8 @@ fn default_depth() -> f64 {
     0.5
 }
 
-/// A palette for atmospheres: built in, or the user's (in `lights.json`).
+/// A palette for atmospheres (in `lights.json`): one prmp comes with
+/// (seeded, then the user's to change or delete), or the user's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Palette {
     pub id: String,
@@ -101,7 +102,8 @@ pub fn check_levels(brightness: u8, depth: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// The palettes prmp comes with (ids stay fixed: the app names them).
+/// The palettes prmp comes with: seeded into `lights.json`, and restored
+/// from here (ids stay fixed: the app names them while their name is this).
 pub fn builtin() -> Vec<Palette> {
     let p = |id: &str, name: &str, colors: &[&str], speed, brightness, depth| Palette {
         id: id.into(),

@@ -14,7 +14,7 @@ import androidx.core.net.toUri
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.ui.lights.builtinPaletteName
+import io.github.hofheinz.prmp.ui.lights.paletteNameRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -135,14 +135,14 @@ fun LightsInfo.target(b: WidgetButton): String? = when (b.kind) {
 /** [b]'s label as the player names things now (null: gone); built-in palettes in the app's language. */
 fun LightsInfo.label(context: Context, b: WidgetButton): String? = when (b.kind) {
     WidgetButton.SCENE -> groupOf(b)?.scenes?.firstOrNull { it.id == b.scene }?.name
-    WidgetButton.ATMOSPHERE -> b.palette?.let { p -> builtinPaletteName(p)?.let(context::getString) ?: palette(p)?.name }
+    WidgetButton.ATMOSPHERE -> b.palette?.let(::palette)?.let { p -> paletteNameRes(p)?.let(context::getString) ?: p.name }
     else -> target(b)
 }
 
-/** The text on [b]'s button. */
-fun WidgetButton.text(context: Context): String = when (kind) {
+/** The text on [b]'s button: a palette's current name (stored one if the palette is gone or [info] unknown). */
+fun WidgetButton.text(context: Context, info: LightsInfo? = null): String = when (kind) {
     WidgetButton.NEXT_SCENE -> context.getString(R.string.widget_lights_next_label, label)
-    WidgetButton.ATMOSPHERE -> palette?.let(::builtinPaletteName)?.let(context::getString) ?: label
+    WidgetButton.ATMOSPHERE -> info?.label(context, this) ?: label
     else -> label
 }
 
@@ -268,7 +268,7 @@ class LightsWidget : AppWidgetProvider() {
                     val index = r * COLUMNS + c
                     val lit = if (override?.first == b) override.second else info?.lit(b) ?: Lit.UNKNOWN
                     val bv = RemoteViews(context.packageName, R.layout.widget_lights_button)
-                    val text = b.text(context)
+                    val text = b.text(context, info)
                     bv.setTextViewText(R.id.widget_button, text)
                     bv.setInt(
                         R.id.widget_button,

@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.lights
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,7 +78,7 @@ private const val MAX_COLORS = 8
 
 /** The app's name for a built-in palette (by its fixed ID), null for the user's own. */
 @StringRes
-fun builtinPaletteName(id: String): Int? = when (id) {
+private fun builtinPaletteName(id: String): Int? = when (id) {
     "jungle" -> R.string.palette_jungle
     "desert" -> R.string.palette_desert
     "ocean" -> R.string.palette_ocean
@@ -84,11 +88,16 @@ fun builtinPaletteName(id: String): Int? = when (id) {
     else -> null
 }
 
-@Composable
-fun paletteName(id: String, fallback: String?): String = builtinPaletteName(id)?.let { stringResource(it) } ?: fallback ?: id
+/** The app's name for [p]: a built-in palette the user has not renamed in the app's language, else its own name. */
+@StringRes
+fun paletteNameRes(p: LightPalette): Int? = if (p.builtin && !p.renamed) builtinPaletteName(p.id) else null
 
 @Composable
-fun paletteName(p: LightPalette): String = paletteName(p.id, p.name)
+fun paletteName(p: LightPalette): String = paletteNameRes(p)?.let { stringResource(it) } ?: p.name
+
+/** The name of the palette [id] (a running atmosphere's), [fallback] if it is gone. */
+@Composable
+fun LightsInfo.paletteName(id: String, fallback: String?): String = palette(id)?.let { paletteName(it) } ?: fallback ?: id
 
 @Composable
 private fun speedName(speed: String): String = stringResource(
@@ -133,9 +142,10 @@ private fun LabelledSlider(label: String, value: Float, range: ClosedFloatingPoi
 @Composable
 fun AtmosphereSection(vm: LightsModel, i: LightsInfo, g: LightGroup, onPalettes: () -> Unit) {
     val a = g.atmosphere
+    var shortcuts by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SectionTitle(stringResource(R.string.light_atmosphere))
-        val name = a?.let { paletteName(it.palette, i.palette(it.palette)?.name ?: it.name) }
+        val name = a?.let { i.paletteName(it.palette, it.name) }
         when {
             a == null -> Hint(stringResource(R.string.light_atmosphere_hint))
             a.paused -> Hint(stringResource(R.string.light_atmosphere_paused, name.orEmpty()))
@@ -162,14 +172,68 @@ fun AtmosphereSection(vm: LightsModel, i: LightsInfo, g: LightGroup, onPalettes:
                 vm.run { startAtmosphere(g.id, a.palette, a.speed, a.brightness, d) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (a != null) OutlinedButton(onClick = { vm.run { stopAtmosphere(g.id) } }) { Text(stringResource(R.string.light_atmosphere_stop)) }
+            TextButton(onClick = { shortcuts = true }) { Text(stringResource(R.string.light_shortcuts)) }
             TextButton(onClick = onPalettes) { Text(stringResource(R.string.light_palettes)) }
         }
     }
+    if (shortcuts) ShortcutsDialog(i, g, onDismiss = { shortcuts = false }) { ids -> vm.run { setAtmosphereShortcuts(g.id, ids) } }
 }
 
-/** The palettes: built in and the user's own, which can be added, changed and deleted. */
+/** Choose the atmospheres a room offers next to its scenes on the rooms overview. */
+@Composable
+private fun ShortcutsDialog(i: LightsInfo, g: LightGroup, onDismiss: () -> Unit, onOk: (List<String>) -> Unit) {
+    val chosen = remember { mutableStateListOf<String>().apply { addAll(g.shortcuts) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.light_shortcuts_title)) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Hint(stringResource(R.string.light_shortcuts_hint))
+                i.palettes.forEach { p ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { if (p.id in chosen) chosen.remove(p.id) else chosen.add(p.id) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = p.id in chosen, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                        PaletteDots(p.colors.take(4), 14.dp)
+                        Text(paletteName(p), Modifier.padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        // In the palettes' order.
+        confirmButton = { TextButton(onClick = { onOk(i.palettes.map { it.id }.filter { it in chosen }); onDismiss() }) { Text(stringResource(R.string.action_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/**
+ * A room's atmosphere shortcuts for the rooms overview: the palettes it
+ * offers, and the running one if it is not among them (to stop it there).
+ * A tap starts one; on the running one, stops it.
+ */
+@Composable
+fun AtmosphereChips(vm: LightsModel, i: LightsInfo, g: LightGroup) {
+    val running = g.atmosphere?.palette
+    val ids = g.shortcuts + listOfNotNull(running?.takeIf { it !in g.shortcuts })
+    ids.forEach { id ->
+        val p = i.palette(id) ?: return@forEach
+        val on = running == id
+        AssistChip(
+            onClick = { vm.run { if (on) stopAtmosphere(g.id) else startAtmosphere(g.id, id) } },
+            leadingIcon = { PaletteDots(p.colors.take(3), 14.dp) },
+            label = { Text(paletteName(p), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            border = if (on) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else AssistChipDefaults.assistChipBorder(enabled = true),
+        )
+    }
+}
+
+/**
+ * The palettes, those prmp comes with and the user's own: added, changed,
+ * renamed and deleted alike; the built-in ones can be restored.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AtmospheresScreen(onBack: () -> Unit) {
@@ -180,6 +244,8 @@ fun AtmospheresScreen(onBack: () -> Unit) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by rememberSaveable { mutableStateOf<String?>(null) }
+    var topMenu by rememberSaveable { mutableStateOf(false) }
+    var restoring by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -188,6 +254,10 @@ fun AtmospheresScreen(onBack: () -> Unit) {
             actions = {
                 IconButton(onClick = { editing = "" }) { Icon(Icons.Filled.Add, stringResource(R.string.light_palette_new)) }
                 HelpAction("lights-atmospheres")
+                IconButton(onClick = { topMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.light_palettes_restore)) }, onClick = { topMenu = false; restoring = true })
+                }
             },
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -206,7 +276,11 @@ fun AtmospheresScreen(onBack: () -> Unit) {
                         supportingContent = {
                             Text(
                                 listOfNotNull(
-                                    if (p.builtin) stringResource(R.string.light_palette_builtin) else null,
+                                    when {
+                                        p.builtin && p.changed -> stringResource(R.string.light_palette_builtin_changed)
+                                        p.builtin -> stringResource(R.string.light_palette_builtin)
+                                        else -> null
+                                    },
                                     speedName(p.speed),
                                     rooms.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.light_palette_running_in, it.joinToString(", ")) },
                                 ).joinToString(" · "),
@@ -216,17 +290,19 @@ fun AtmospheresScreen(onBack: () -> Unit) {
                             Box {
                                 IconButton(onClick = { menu = p.id }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
                                 DropdownMenu(expanded = menu == p.id, onDismissRequest = { menu = null }) {
-                                    if (!p.builtin) {
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.light_palette_edit)) }, onClick = { menu = null; editing = p.id })
-                                    }
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.light_palette_edit)) }, onClick = { menu = null; editing = p.id })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.light_palette_copy)) }, onClick = { menu = null; editing = "copy:${p.id}" })
-                                    if (!p.builtin) {
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = null; deleting = p.id })
+                                    if (p.builtin && p.changed) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.light_palette_restore)) },
+                                            onClick = { menu = null; vm.run { restorePalettes(p.id) } },
+                                        )
                                     }
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = null; deleting = p.id })
                                 }
                             }
                         },
-                        modifier = Modifier.clickable { editing = if (p.builtin) "copy:${p.id}" else p.id },
+                        modifier = Modifier.clickable { editing = p.id },
                     )
                 }
                 item {
@@ -245,13 +321,14 @@ fun AtmospheresScreen(onBack: () -> Unit) {
         val initialName = when {
             base == null -> ""
             copy -> stringResource(R.string.light_palette_copy_name, paletteName(base))
-            else -> base.name
+            else -> paletteName(base)
         }
         PaletteEditor(title, base, initialName, onDismiss = { editing = null }) { name, colors, speed, brightness, depth ->
             if (copy || base == null) {
                 vm.run { createPalette(name, colors, speed, brightness, depth) }
             } else {
-                vm.run { updatePalette(base.id, name, colors, speed, brightness, depth) }
+                // A built-in palette's name as the app shows it is kept as it is (still translated).
+                vm.run { updatePalette(base.id, name.takeIf { it != initialName }, colors, speed, brightness, depth) }
             }
         }
     }
@@ -261,9 +338,18 @@ fun AtmospheresScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.light_palette_delete, p?.let { paletteName(it) } ?: d)) },
-            text = { Text(stringResource(R.string.light_palette_delete_text)) },
+            text = { Text(stringResource(if (p?.builtin == true) R.string.light_palette_delete_builtin_text else R.string.light_palette_delete_text)) },
             confirmButton = { TextButton(onClick = { deleting = null; vm.run { deletePalette(d) } }) { Text(stringResource(R.string.action_delete)) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    if (restoring) {
+        AlertDialog(
+            onDismissRequest = { restoring = false },
+            title = { Text(stringResource(R.string.light_palettes_restore)) },
+            text = { Text(stringResource(R.string.light_palettes_restore_text)) },
+            confirmButton = { TextButton(onClick = { restoring = false; vm.run { restorePalettes() } }) { Text(stringResource(R.string.action_ok)) } },
+            dismissButton = { TextButton(onClick = { restoring = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }

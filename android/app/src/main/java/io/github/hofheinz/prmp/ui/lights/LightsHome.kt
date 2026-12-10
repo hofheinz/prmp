@@ -47,9 +47,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightDevice
 import io.github.hofheinz.prmp.api.LightGroup
+import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.ui.help.HelpAction
 
-/** The Lights tab: rooms with switch, brightness and scenes; lights in no room. */
+/** The Lights tab: rooms with switch, brightness, scenes and atmosphere shortcuts; lights in no room. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> Unit, onGroups: () -> Unit, onMusic: () -> Unit, onAtmospheres: () -> Unit = {}) {
@@ -85,7 +86,7 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
                 val rooms = i.rooms
                 if (rooms.isEmpty() && i.devices.isNotEmpty()) item { Hint(stringResource(R.string.light_no_rooms)) }
                 if (i.devices.isEmpty() && i.status.connected) item { Hint(stringResource(R.string.light_no_devices)) }
-                items(rooms, key = { "r${it.id}" }) { r -> RoomCard(vm, r, i.devices) { onRoom(r.id) } }
+                items(rooms, key = { "r${it.id}" }) { r -> RoomCard(vm, i, r) { onRoom(r.id) } }
                 val loose = i.devices.filter { it.switchable && it.room == null }
                 if (loose.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.light_no_room)) }
@@ -121,8 +122,8 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
 }
 
 @Composable
-private fun RoomCard(vm: LightsModel, r: LightGroup, devices: List<LightDevice>, onOpen: () -> Unit) {
-    val lights = r.members.mapNotNull { m -> devices.firstOrNull { it.name == m } }
+private fun RoomCard(vm: LightsModel, i: LightsInfo, r: LightGroup, onOpen: () -> Unit) {
+    val lights = r.members.mapNotNull { m -> i.byName(m) }
     Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +136,7 @@ private fun RoomCard(vm: LightsModel, r: LightGroup, devices: List<LightDevice>,
                     )
                     r.atmosphere?.let { a ->
                         Text(
-                            stringResource(R.string.light_room_atmosphere, paletteName(a.palette, a.name)),
+                            stringResource(R.string.light_room_atmosphere, i.paletteName(a.palette, a.name)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -150,7 +151,9 @@ private fun RoomCard(vm: LightsModel, r: LightGroup, devices: List<LightDevice>,
             if (r.state.on && lights.any { it.brightness }) {
                 BrightnessSlider(r.state.brightness) { vm.control(r.name, brightness = it) }
             }
-            if (r.scenes.isNotEmpty()) {
+            // Scenes, then the atmospheres the room offers here (chosen on its page).
+            val atmospheres = lights.any { it.isLight } && (r.shortcuts.isNotEmpty() || r.atmosphere != null)
+            if (r.scenes.isNotEmpty() || atmospheres) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     r.scenes.forEach { s ->
                         AssistChip(
@@ -159,6 +162,7 @@ private fun RoomCard(vm: LightsModel, r: LightGroup, devices: List<LightDevice>,
                             border = if (r.scene == s.id) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else androidx.compose.material3.AssistChipDefaults.assistChipBorder(enabled = true),
                         )
                     }
+                    if (atmospheres) AtmosphereChips(vm, i, r)
                 }
             }
         }

@@ -4,6 +4,7 @@ prmp steuert Zigbee-Lampen, -Fernbedienungen und -Steckdosen über einen Zigbee-
 
 ## Der Reiter Licht
 - Jeder **Raum** ist eine Karte: Der Schalter schaltet den ganzen Raum ein oder aus, der Regler dimmt ihn, und ein Tippen auf die Karte öffnet ihn mit seinen Lampen und [Szenen](lights-rooms).
+- Darunter stehen die Szenen des Raums und die [Atmosphären](lights-atmospheres), die du für die Übersicht gewählt hast: Ein Tippen ruft eine Szene ab oder startet eine Atmosphäre; ein Tippen auf die laufende Atmosphäre beendet sie.
 - Lampen, die in keinem Raum sind, stehen unter den Räumen.
 - **Gerät hinzufügen** führt dich durch das [Koppeln von Lampen und Fernbedienungen](lights-add).
 - Das Menü führt zu den [Gruppen](lights-groups), zu den Paletten für [Atmosphären](lights-atmospheres) und zum [Licht zur Musik](lights-music).

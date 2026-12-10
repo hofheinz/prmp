@@ -314,12 +314,26 @@ class LiveServerTest {
         assertEquals("Ours", info.group(living.id)!!.atmosphere?.name)
         info = api.deletePalette(mine)
         assertEquals(null, info.group(living.id)!!.atmosphere)
+        // The built-in ones too: renamed, offered on the overview, deleted (which drops the
+        // shortcut), restored.
+        info = api.updatePalette("jungle", name = "Forest")
+        assertTrue(info.palette("jungle")!!.let { it.name == "Forest" && it.renamed && it.changed })
+        info = api.setAtmosphereShortcuts(living.id, listOf("ocean", "jungle"))
+        assertEquals(listOf("ocean", "jungle"), info.group(living.id)!!.shortcuts)
+        info = api.deletePalette("ocean")
+        assertEquals(null, info.palette("ocean"))
+        assertEquals(listOf("jungle"), info.group(living.id)!!.shortcuts)
+        info = api.restorePalettes("jungle")
+        assertTrue(info.palette("jungle")!!.let { !it.renamed && !it.changed })
+        info = api.restorePalettes()
+        assertEquals(listOf("jungle", "desert", "ocean"), info.palettes.take(3).map { it.id })
         try {
-            api.updatePalette("jungle", name = "Mine")
-            throw AssertionError("built-in palette changed")
+            api.setAtmosphereShortcuts(living.id, listOf("custom-99"))
+            throw AssertionError("unknown palette as a shortcut")
         } catch (e: ApiException) {
             assertEquals(400, e.status)
         }
+        info = api.setAtmosphereShortcuts(living.id, emptyList())
         api.recallScene(living.id, red.id)
 
         // Rename keeps the device in its room; an invalid name is refused.
