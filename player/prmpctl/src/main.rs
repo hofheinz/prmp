@@ -64,7 +64,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<PlaylistCmd>,
     },
-    /// Lights following the music: diagnostics and tests.
+    /// Lights: music diagnostics and tests, atmospheres.
     #[command(subcommand)]
     Lights(LightsCmd),
     /// The video library.
@@ -141,6 +141,41 @@ enum LightsCmd {
         #[arg(value_enum)]
         kind: TestArg,
     },
+    /// Atmospheres: a room's lights drift slowly through a palette, without
+    /// music (without a command: the palettes and what runs where).
+    Atmosphere {
+        #[command(subcommand)]
+        cmd: Option<AtmosphereCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AtmosphereCmd {
+    /// The palettes, and the atmosphere running in each room.
+    List,
+    /// Start (or change) the atmosphere in a room (by name or ID) with a
+    /// palette (by name or ID); speed and levels default to the palette's.
+    Start {
+        room: String,
+        palette: String,
+        #[arg(long, value_enum)]
+        speed: Option<SpeedArg>,
+        /// The highest brightness, 1 to 254.
+        #[arg(long)]
+        brightness: Option<u8>,
+        /// How far the lights dim in between, 0 to 1.
+        #[arg(long)]
+        depth: Option<f64>,
+    },
+    /// Stop the atmosphere in a room (the lights stay as they are).
+    Stop { room: String },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum SpeedArg {
+    Slow,
+    Medium,
+    Fast,
 }
 
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
@@ -620,6 +655,81 @@ fn main() -> anyhow::Result<()> {
                 }
                 std::thread::sleep(Duration::from_secs(2));
                 println!();
+            }
+        }
+        Cmd::Lights(LightsCmd::Atmosphere { cmd }) => {
+            let a = request(&args.socket, "GET", "/admin/api/lights/atmospheres")?;
+            let list = |k: &str| a[k].as_array().cloned().unwrap_or_default();
+            let find = |k: &str, key: &str, what: &str| -> anyhow::Result<Value> {
+                let l = list(k);
+                l.iter()
+                    .find(|x| x["id"].to_string().trim_matches('"') == key)
+                    .or_else(|| l.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(key))))
+                    .cloned()
+                    .with_context(|| format!("no {what} \"{key}\""))
+            };
+            match cmd.unwrap_or(AtmosphereCmd::List) {
+                AtmosphereCmd::List => {
+                    println!("Palettes:");
+                    for p in list("palettes") {
+                        let colours: Vec<&str> =
+                            p["colors"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect();
+                        println!(
+                            "  {:<12} {:<16} {} ({}, brightness {}, depth {})",
+                            p["id"].as_str().unwrap_or("?"),
+                            p["name"].as_str().unwrap_or("?"),
+                            colours.join(" "),
+                            p["speed"].as_str().unwrap_or("?"),
+                            p["brightness"],
+                            p["depth"]
+                        );
+                    }
+                    println!("Rooms:");
+                    for r in list("rooms") {
+                        let at = &r["atmosphere"];
+                        let what = match at["palette"].as_str() {
+                            Some(p) => format!(
+                                "{p} ({}, brightness {}, depth {})",
+                                at["speed"].as_str().unwrap_or("?"),
+                                at["brightness"],
+                                at["depth"]
+                            ),
+                            None => "-".into(),
+                        };
+                        println!("  {:>4}  {:<20} {what}", r["id"], r["name"].as_str().unwrap_or("?"));
+                    }
+                }
+                AtmosphereCmd::Start { room, palette, speed, brightness, depth } => {
+                    let r = find("rooms", &room, "room")?;
+                    let p = find("palettes", &palette, "palette")?;
+                    let mut body = serde_json::json!({"palette": p["id"]});
+                    if let Some(s) = speed {
+                        body["speed"] = match s {
+                            SpeedArg::Slow => "slow",
+                            SpeedArg::Medium => "medium",
+                            SpeedArg::Fast => "fast",
+                        }
+                        .into();
+                    }
+                    if let Some(b) = brightness {
+                        body["brightness"] = b.into();
+                    }
+                    if let Some(d) = depth {
+                        body["depth"] = d.into();
+                    }
+                    let path = format!("/admin/api/lights/groups/{}/atmosphere", r["id"]);
+                    request_with(&args.socket, "POST", &path, body.to_string().as_bytes())?;
+                    println!(
+                        "Atmosphere {} running in {}.",
+                        p["name"].as_str().unwrap_or("?"),
+                        r["name"].as_str().unwrap_or("?")
+                    );
+                }
+                AtmosphereCmd::Stop { room } => {
+                    let r = find("rooms", &room, "room")?;
+                    request(&args.socket, "DELETE", &format!("/admin/api/lights/groups/{}/atmosphere", r["id"]))?;
+                    println!("Atmosphere in {} stopped.", r["name"].as_str().unwrap_or("?"));
+                }
             }
         }
         Cmd::Lights(LightsCmd::Test { kind }) => {

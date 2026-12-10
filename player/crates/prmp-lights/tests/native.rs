@@ -98,3 +98,60 @@ async fn rate_test_on_a_simulated_light() {
     lights.stop_test();
     until("stopped", || lights.status()["test"]["state"] == "stopped").await;
 }
+
+/// An atmosphere on a simulated light: unicast, acknowledged, switched on
+/// with the first change, coloured from the palette; nothing more once it
+/// is stopped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn atmosphere_on_a_simulated_light() {
+    use prmp_lights::atmosphere::{Run, Speed, builtin};
+    use prmp_zigbee::proto::{Addr, tx};
+    let dir = tempfile::tempdir().unwrap();
+    let net = Network::new(Config {
+        device: "/dev/null".into(),
+        channel: 20,
+        store: dir.path().join("zigbee.json"),
+        log_frames: false,
+    });
+    let mut ev = net.subscribe();
+    let (sim, host) = Sim::start();
+    let r = host.try_clone().unwrap();
+    let n = net.clone();
+    tokio::spawn(async move { n.session(r, host).await });
+    until("the network", || net.connected()).await;
+    sim.join(SimDevice::light(LIGHT, 0x1111));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !matches!(ev.recv().await, Ok(Event::Interview { status: "successful", .. })) {}
+    })
+    .await
+    .unwrap();
+    net.rename(LIGHT, "Lamp").unwrap();
+    until("the light's state", || net.state(LIGHT).is_some_and(|s| s["state"] == "OFF")).await;
+    let lights = Lights::start(Z2m::native(net.clone()), Settings::default(), false);
+    let before = sim.requests().len();
+    let palette = builtin().into_iter().find(|p| p.id == "ocean").unwrap();
+    let run = Run {
+        lights: vec!["Lamp".into()],
+        colors: palette.rgb(),
+        period: Speed::Fast.period(),
+        brightness: 120,
+        depth: 0.5,
+    };
+    lights.atmospheres(std::collections::BTreeMap::from([(7, run)]));
+    until("the light on", || sim.device(LIGHT).is_some_and(|d| d.on && d.level > 1)).await;
+    until("reported", || lights.status()["atmospheres"]["7"]["sent"] == 1).await;
+    let sent: Vec<_> = sim.requests()[before..].to_vec();
+    assert!(!sent.is_empty());
+    for r in &sent {
+        assert!(matches!(r.dst, Addr::Nwk(0x1111)), "unicast: {:?}", r.dst);
+        assert_ne!(r.tx_options & tx::APS_ACK, 0, "acknowledged");
+    }
+    // Stopped: nothing more, the light stays as it is.
+    lights.atmospheres(Default::default());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let count = sim.requests().len();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(sim.requests().len(), count);
+    assert!(sim.device(LIGHT).unwrap().on);
+    assert!(lights.status()["atmospheres"].as_object().is_some_and(|o| o.is_empty()));
+}

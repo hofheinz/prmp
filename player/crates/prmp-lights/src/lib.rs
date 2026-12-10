@@ -7,8 +7,13 @@
 //! Zigbee2MQTT) ahead of time by the configured lead,
 //! so that the light changes when the sound is heard. When playback stops
 //! or a video starts, the lights go back to how they were.
+//!
+//! Without music, a room can have an atmosphere ([`atmosphere`]): its lights
+//! drift slowly through a palette. The music takes over lights it shares
+//! with an atmosphere, which goes on when they are given back.
 
 pub mod analysis;
+pub mod atmosphere;
 pub mod effects;
 pub mod native;
 pub mod palette;
@@ -17,6 +22,7 @@ pub mod testrun;
 pub mod z2m;
 
 pub use analysis::{Analyzer, Frame, Grid};
+pub use atmosphere::{Atmosphere, Palette, Speed};
 pub use effects::{Effect, Effects, Settings};
 pub use palette::Rgb;
 pub use setup::{Scene, Setup};
@@ -69,6 +75,8 @@ enum Input {
     },
     TestStop,
     ResetStats,
+    /// The atmospheres to run, by room (group ID).
+    Atmospheres(BTreeMap<u32, atmosphere::Run>),
 }
 
 pub struct Lights {
@@ -143,6 +151,12 @@ impl Lights {
     /// Count the music statistics afresh.
     pub fn reset_stats(&self) {
         let _ = self.tx.send(Input::ResetStats);
+    }
+
+    /// Run these atmospheres (by room); others stop (the lights stay as
+    /// they are).
+    pub fn atmospheres(&self, runs: BTreeMap<u32, atmosphere::Run>) {
+        let _ = self.tx.send(Input::Atmospheres(runs));
     }
 
     pub fn z2m(&self) -> &Z2m {
@@ -220,6 +234,9 @@ struct Runtime {
     status: Arc<Mutex<Value>>,
     test: Option<testrun::TestRun>,
     stats: Stats,
+    /// Atmospheres running, by room.
+    drifts: BTreeMap<u32, atmosphere::Drift>,
+    seed: u64,
 }
 
 /// What became of the music's light commands.
@@ -325,6 +342,38 @@ impl Runtime {
         ok
     }
 
+    /// The atmospheres' changes that are due, except for lights the music
+    /// (or a test) has and lights switched off.
+    fn drift(&mut self, now: Instant) {
+        if self.drifts.is_empty() {
+            return;
+        }
+        let driven: Vec<String> = if self.saved.is_some() || self.test.is_some() { self.targets() } else { vec![] };
+        let z2m = self.z2m.clone();
+        for d in self.drifts.values_mut() {
+            let cmds =
+                d.tick(now, |l| driven.iter().any(|n| n == l), |l| z2m.state(l).is_some_and(|s| s["state"] == "OFF"));
+            for c in cmds {
+                self.queue.push(c);
+            }
+        }
+    }
+
+    fn set_atmospheres(&mut self, runs: BTreeMap<u32, atmosphere::Run>, now: Instant) {
+        self.drifts.retain(|room, _| runs.contains_key(room));
+        for (room, run) in runs {
+            match self.drifts.get_mut(&room) {
+                Some(d) if *d.run() == run => {}
+                Some(d) => d.update(run, now),
+                None => {
+                    tracing::info!("lights: atmosphere in room {room} on {} lights", run.lights.len());
+                    self.seed = self.seed.wrapping_add(0x9E37_79B9);
+                    self.drifts.insert(room, atmosphere::Drift::new(run, now, self.seed));
+                }
+            }
+        }
+    }
+
     fn update_status(&mut self, now: Instant) {
         let grid = self.analyzer.grid();
         let test = match &self.test {
@@ -346,6 +395,10 @@ impl Runtime {
             "bpm": grid.filter(|g| g.confidence >= effects::GRID_CONFIDENCE).map(|g| (g.bpm() * 10.0).round() / 10.0),
             "music": music,
             "test": test,
+            "atmospheres": self.drifts.iter().map(|(room, d)| (room.to_string(), json!({
+                "paused": d.paused(),
+                "sent": d.sent,
+            }))).collect::<serde_json::Map<String, Value>>(),
         });
     }
 
@@ -407,6 +460,8 @@ async fn run(
         status,
         test: None,
         stats: Stats::default(),
+        drifts: BTreeMap::new(),
+        seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64),
     };
     rt.z2m.request_state(&rt.effects.settings.lights);
     let mut frames = Vec::new();
@@ -501,6 +556,11 @@ async fn run(
                         rt.stats = Stats::default();
                         rt.effects.stats = Default::default();
                     }
+                    Input::Atmospheres(runs) => {
+                        rt.set_atmospheres(runs, now);
+                        rt.drift(now);
+                        rt.update_status(now);
+                    }
                 }
             }
             _ = async { tokio::time::sleep_until(wake.unwrap()).await }, if wake.is_some() => {}
@@ -515,6 +575,7 @@ async fn run(
                     rt.z2m.request_state(&missing);
                     next_poll = now + Duration::from_secs(10);
                 }
+                rt.drift(now);
                 rt.update_status(now);
             }
         }

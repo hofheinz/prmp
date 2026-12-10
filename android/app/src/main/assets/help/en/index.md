@@ -22,6 +22,7 @@ prmp plays music, films and live TV on the player and controls Zigbee lights; th
 - [Lights](lights): an overview
 - [Adding bulbs and remotes](lights-add)
 - [Rooms and scenes](lights-rooms)
+- [Atmospheres](lights-atmospheres): colours drifting without music
 - [Groups](lights-groups)
 - [Remotes](lights-remotes)
 - [Devices](lights-devices)

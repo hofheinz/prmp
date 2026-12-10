@@ -271,6 +271,37 @@ class ApiClient(val server: ServerConfig) {
         call("POST", url("lights/groups/$group/scenes/$scene/recall"))
     }
 
+    /** The next scene of a group ([step] 1) or the one before (−1), as a remote's arrows do. */
+    suspend fun nextScene(group: Long, step: Int = 1): LightsInfo =
+        send("POST", "lights/groups/$group/next-scene", buildJsonObject { put("step", step) })
+
+    /** Start or change a room's atmosphere; unset values come from the palette. */
+    suspend fun startAtmosphere(group: Long, palette: String, speed: String? = null, brightness: Int? = null, depth: Float? = null): LightsInfo =
+        send("POST", "lights/groups/$group/atmosphere", buildJsonObject {
+            put("palette", palette)
+            speed?.let { put("speed", it) }
+            brightness?.let { put("brightness", it.coerceIn(1, 254)) }
+            depth?.let { put("depth", it.coerceIn(0f, 1f)) }
+        })
+
+    suspend fun stopAtmosphere(group: Long): LightsInfo = send("DELETE", "lights/groups/$group/atmosphere")
+
+    private fun paletteBody(name: String?, colors: List<String>?, speed: String?, brightness: Int?, depth: Float?) = buildJsonObject {
+        name?.let { put("name", it) }
+        colors?.let { put("colors", JsonArray(it.map(::JsonPrimitive))) }
+        speed?.let { put("speed", it) }
+        brightness?.let { put("brightness", it.coerceIn(1, 254)) }
+        depth?.let { put("depth", it.coerceIn(0f, 1f)) }
+    }
+
+    suspend fun createPalette(name: String, colors: List<String>, speed: String, brightness: Int, depth: Float): LightsInfo =
+        send("POST", "lights/palettes", paletteBody(name, colors, speed, brightness, depth))
+
+    suspend fun updatePalette(id: String, name: String? = null, colors: List<String>? = null, speed: String? = null, brightness: Int? = null, depth: Float? = null): LightsInfo =
+        send("PUT", "lights/palettes/$id", paletteBody(name, colors, speed, brightness, depth))
+
+    suspend fun deletePalette(id: String): LightsInfo = send("DELETE", "lights/palettes/$id")
+
     suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null) {
         call("POST", url("video/select"), buildJsonObject {
             audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }

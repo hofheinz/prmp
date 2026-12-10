@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
@@ -56,7 +58,7 @@ import io.github.hofheinz.prmp.ui.help.HelpAction
 /** A room or group: the whole group, its scenes, its lights and remotes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoomScreen(id: Long, onBack: () -> Unit, onDevice: (String) -> Unit) {
+fun RoomScreen(id: Long, onBack: () -> Unit, onDevice: (String) -> Unit, onPalettes: () -> Unit = {}) {
     val vm: LightsModel = viewModel()
     val info by vm.info.collectAsStateWithLifecycle()
     PollLights(vm)
@@ -122,6 +124,7 @@ fun RoomScreen(id: Long, onBack: () -> Unit, onDevice: (String) -> Unit) {
                 if (g.scenes.isEmpty()) item { Hint(stringResource(R.string.light_scenes_none)) }
                 items(g.scenes, key = { "s${it.id}" }) { s ->
                     ListItem(
+                        leadingContent = { Box(Modifier.size(24.dp)) { if (g.scene == s.id) Icon(Icons.Filled.Check, stringResource(R.string.light_scene_current)) } },
                         headlineContent = { Text(s.name) },
                         trailingContent = {
                             Box {
@@ -135,6 +138,8 @@ fun RoomScreen(id: Long, onBack: () -> Unit, onDevice: (String) -> Unit) {
                 item {
                     OutlinedButton(onClick = { dialog = "scene-new" }, enabled = lights.isNotEmpty()) { Text(stringResource(R.string.light_scene_save)) }
                 }
+
+                if (g.room && lights.any { it.isLight }) item { AtmosphereSection(vm, i, g, onPalettes) }
 
                 item { SectionTitle(stringResource(R.string.light_lights)) }
                 if (lights.isEmpty()) item { Hint(stringResource(R.string.light_group_empty)) }

@@ -100,6 +100,7 @@ import kotlin.reflect.KClass
 @Serializable object LightsRoute
 @Serializable object MusicLightsRoute
 @Serializable object LightsDiagnosticsRoute
+@Serializable object LightAtmospheresRoute
 @Serializable object LightAddRoute
 @Serializable object LightGroupsRoute
 @Serializable data class LightRoomRoute(val id: Long)
@@ -313,11 +314,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             onAdd = { nav.navigate(LightAddRoute) },
                             onGroups = { nav.navigate(LightGroupsRoute) },
                             onMusic = { nav.navigate(MusicLightsRoute) },
+                            onAtmospheres = { nav.navigate(LightAtmospheresRoute) },
                         )
                     }
                     composable<MusicLightsRoute> {
                         io.github.hofheinz.prmp.ui.lights.MusicLightsScreen(onBack = nav::popBackStack, onDiagnostics = { nav.navigate(LightsDiagnosticsRoute) })
                     }
+                    composable<LightAtmospheresRoute> { io.github.hofheinz.prmp.ui.lights.AtmospheresScreen(onBack = nav::popBackStack) }
                     composable<LightsDiagnosticsRoute> { io.github.hofheinz.prmp.ui.lights.LightsDiagnosticsScreen(onBack = nav::popBackStack) }
                     composable<LightAddRoute> { io.github.hofheinz.prmp.ui.lights.AddDeviceScreen(onBack = nav::popBackStack) }
                     composable<LightGroupsRoute> {
@@ -325,7 +328,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     }
                     composable<LightRoomRoute> {
                         val r = it.toRoute<LightRoomRoute>()
-                        io.github.hofheinz.prmp.ui.lights.RoomScreen(r.id, onBack = nav::popBackStack, onDevice = { d -> nav.navigate(LightDeviceRoute(d)) })
+                        io.github.hofheinz.prmp.ui.lights.RoomScreen(r.id, onBack = nav::popBackStack, onDevice = { d -> nav.navigate(LightDeviceRoute(d)) }, onPalettes = { nav.navigate(LightAtmospheresRoute) })
                     }
                     composable<LightDeviceRoute> {
                         io.github.hofheinz.prmp.ui.lights.DeviceScreen(it.toRoute<LightDeviceRoute>().ieee, onBack = nav::popBackStack)

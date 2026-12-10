@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.edit
@@ -13,6 +14,7 @@ import androidx.core.net.toUri
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.lights.builtinPaletteName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,12 +25,35 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** A button on the widget: a group (or room) by ID, or a light by IEEE address. */
+/**
+ * A button on the widget: switch a group (or room, by ID) or a light (by IEEE
+ * address); recall a scene of a group, step to its next scene, or start and
+ * stop an atmosphere in a room ([group], [scene], [palette]).
+ */
 @Serializable
-data class WidgetButton(val kind: String, val id: String, val label: String) {
+data class WidgetButton(
+    val kind: String,
+    /** Unique per kind: the group or light; "group:scene"; "group:palette". */
+    val id: String,
+    val label: String,
+    val group: Long? = null,
+    val scene: Long? = null,
+    val palette: String? = null,
+) {
+    /** Switches on and off (rather than acting once). */
+    val switches: Boolean get() = kind == GROUP || kind == LIGHT
+
     companion object {
         const val GROUP = "group"
         const val LIGHT = "light"
+        const val SCENE = "scene"
+        const val NEXT_SCENE = "next_scene"
+        const val ATMOSPHERE = "atmosphere"
+
+        fun scene(group: Long, scene: Long, label: String) = WidgetButton(SCENE, "$group:$scene", label, group = group, scene = scene)
+        fun nextScene(group: Long, label: String) = WidgetButton(NEXT_SCENE, "$group", label, group = group)
+        fun atmosphere(group: Long, palette: String, label: String) =
+            WidgetButton(ATMOSPHERE, "$group:$palette", label, group = group, palette = palette)
     }
 }
 
@@ -38,39 +63,94 @@ enum class Lit { ON, OFF, UNKNOWN }
 /** The buttons of each widget, kept on this device. */
 object WidgetStore {
     private const val PREFS = "lights_widget"
+    /**
+     * Format of the stored buttons; older ones are migrated step by step
+     * (none stored: 1). 2: scenes and atmospheres, buttons name their group.
+     */
+    const val VERSION = 2
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(WidgetButton.serializer())
 
+    private fun prefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also(::migrate)
+
+    /** Bring every widget's buttons up to [VERSION]. */
+    internal fun migrate(prefs: SharedPreferences) {
+        val from = prefs.getInt("version", 1)
+        if (from >= VERSION) return
+        prefs.edit(commit = true) {
+            prefs.all.forEach { (key, value) ->
+                if (key.startsWith("w") && value is String) putString(key, migrateButtons(value, from))
+            }
+            putInt("version", VERSION)
+        }
+    }
+
+    /** One widget's buttons (JSON) from format [from] to [VERSION]. */
+    fun migrateButtons(stored: String, from: Int): String {
+        var buttons = runCatching { json.decodeFromString(ser, stored) }.getOrNull() ?: return stored
+        for (v in from until VERSION) {
+            buttons = when (v) {
+                // 1 -> 2: group buttons also say their group as a number.
+                1 -> buttons.map { if (it.kind == WidgetButton.GROUP) it.copy(group = it.id.toLongOrNull()) else it }
+                else -> buttons
+            }
+        }
+        return json.encodeToString(ser, buttons)
+    }
+
     fun load(context: Context, widget: Int): List<WidgetButton> =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("w$widget", null)
+        prefs(context).getString("w$widget", null)
             ?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }
             .orEmpty()
 
     fun save(context: Context, widget: Int, buttons: List<WidgetButton>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("w$widget", json.encodeToString(ser, buttons)) }
+        prefs(context).edit { putString("w$widget", json.encodeToString(ser, buttons)) }
     }
 
     fun delete(context: Context, widget: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove("w$widget") }
+        prefs(context).edit { remove("w$widget") }
     }
 }
 
-/** Whether [b] is on, by the player's lights state. */
+private fun LightsInfo.groupOf(b: WidgetButton) = (b.group ?: b.id.substringBefore(':').toLongOrNull())?.let { group(it) }
+
+/** Whether [b] is on (a scene: the one last recalled; an atmosphere: running), by the player's lights state. */
 fun LightsInfo.lit(b: WidgetButton): Lit = when (b.kind) {
-    WidgetButton.GROUP -> groups.firstOrNull { it.id.toString() == b.id }?.let { if (it.state.on) Lit.ON else Lit.OFF }
-    else -> devices.firstOrNull { it.ieee == b.id }?.state?.let { if (it.on) Lit.ON else Lit.OFF }
+    WidgetButton.GROUP -> groupOf(b)?.let { if (it.state.on) Lit.ON else Lit.OFF }
+    WidgetButton.LIGHT -> devices.firstOrNull { it.ieee == b.id }?.state?.let { if (it.on) Lit.ON else Lit.OFF }
+    WidgetButton.SCENE -> groupOf(b)?.takeIf { g -> g.scenes.any { it.id == b.scene } }?.let { if (it.scene == b.scene) Lit.ON else Lit.OFF }
+    WidgetButton.NEXT_SCENE -> groupOf(b)?.takeIf { it.scenes.isNotEmpty() }?.let { Lit.OFF }
+    WidgetButton.ATMOSPHERE -> groupOf(b)?.takeIf { b.palette != null && palette(b.palette) != null }
+        ?.let { if (it.atmosphere?.palette == b.palette) Lit.ON else Lit.OFF }
+    else -> null
 } ?: Lit.UNKNOWN
 
 /** The name the player's control endpoint knows [b] by; null: gone. */
 fun LightsInfo.target(b: WidgetButton): String? = when (b.kind) {
-    WidgetButton.GROUP -> groups.firstOrNull { it.id.toString() == b.id }?.name
-    else -> devices.firstOrNull { it.ieee == b.id }?.name
+    WidgetButton.LIGHT -> devices.firstOrNull { it.ieee == b.id }?.name
+    else -> groupOf(b)?.name
+}
+
+/** [b]'s label as the player names things now (null: gone); built-in palettes in the app's language. */
+fun LightsInfo.label(context: Context, b: WidgetButton): String? = when (b.kind) {
+    WidgetButton.SCENE -> groupOf(b)?.scenes?.firstOrNull { it.id == b.scene }?.name
+    WidgetButton.ATMOSPHERE -> b.palette?.let { p -> builtinPaletteName(p)?.let(context::getString) ?: palette(p)?.name }
+    else -> target(b)
+}
+
+/** The text on [b]'s button. */
+fun WidgetButton.text(context: Context): String = when (kind) {
+    WidgetButton.NEXT_SCENE -> context.getString(R.string.widget_lights_next_label, label)
+    WidgetButton.ATMOSPHERE -> palette?.let(::builtinPaletteName)?.let(context::getString) ?: label
+    else -> label
 }
 
 /**
- * The home-screen widget: one button per chosen light, room or group; a tap
- * switches it on or off on the player. The buttons show the state as the
- * player last reported it.
+ * The home-screen widget: one button per chosen light, room or group (a tap
+ * switches it on or off on the player), scene (recalls it), "next scene" of
+ * a group, or atmosphere of a room (starts or stops it). The buttons show
+ * the state as the player last reported it.
  */
 class LightsWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -90,7 +170,7 @@ class LightsWidget : AppWidgetProvider() {
             val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             val index = intent.getIntExtra(EXTRA_INDEX, -1)
             val button = WidgetStore.load(context, widget).getOrNull(index) ?: return
-            background { toggle(context, widget, button) }
+            background { act(context, widget, button) }
         } else {
             super.onReceive(context, intent)
         }
@@ -139,19 +219,30 @@ class LightsWidget : AppWidgetProvider() {
             ids.forEach { draw(context, it, info) }
         }
 
-        private suspend fun toggle(context: Context, widget: Int, b: WidgetButton) {
+        /** A tap: switch, recall a scene (or the next one), start or stop an atmosphere. */
+        private suspend fun act(context: Context, widget: Int, b: WidgetButton) {
             val api = context.app.repository.api
             val info = lights(context)
             val target = info?.target(b)
-            if (api == null || info == null || target == null) {
+            val lit = info?.lit(b) ?: Lit.UNKNOWN
+            val group = b.group ?: b.id.substringBefore(':').toLongOrNull()
+            if (api == null || info == null || target == null || lit == Lit.UNKNOWN) {
                 draw(context, widget, info)
                 return
             }
-            val on = info.lit(b) != Lit.ON
+            // Scenes act once (shown as the one recalled); the others switch.
+            val on = (!b.switches && b.kind != WidgetButton.ATMOSPHERE) || lit != Lit.ON
             // Show the new state at once; the player's answer follows.
             draw(context, widget, info, b to (if (on) Lit.ON else Lit.OFF))
             try {
-                api.controlLight(target, on = on)
+                when (b.kind) {
+                    WidgetButton.SCENE -> if (group != null && b.scene != null) api.recallScene(group, b.scene)
+                    WidgetButton.NEXT_SCENE -> if (group != null) api.nextScene(group)
+                    WidgetButton.ATMOSPHERE -> if (group != null && b.palette != null) {
+                        if (lit == Lit.ON) api.stopAtmosphere(group) else api.startAtmosphere(group, b.palette)
+                    }
+                    else -> api.controlLight(target, on = on)
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
@@ -177,7 +268,8 @@ class LightsWidget : AppWidgetProvider() {
                     val index = r * COLUMNS + c
                     val lit = if (override?.first == b) override.second else info?.lit(b) ?: Lit.UNKNOWN
                     val bv = RemoteViews(context.packageName, R.layout.widget_lights_button)
-                    bv.setTextViewText(R.id.widget_button, b.label)
+                    val text = b.text(context)
+                    bv.setTextViewText(R.id.widget_button, text)
                     bv.setInt(
                         R.id.widget_button,
                         "setBackgroundResource",
@@ -190,7 +282,12 @@ class LightsWidget : AppWidgetProvider() {
                     bv.setTextColor(R.id.widget_button, if (lit == Lit.ON) 0xFF202124.toInt() else 0xFFE8EAED.toInt())
                     bv.setContentDescription(
                         R.id.widget_button,
-                        context.getString(if (lit == Lit.ON) R.string.widget_lights_on else R.string.widget_lights_off, b.label),
+                        when {
+                            b.kind == WidgetButton.ATMOSPHERE ->
+                                context.getString(if (lit == Lit.ON) R.string.widget_lights_atmosphere_on else R.string.widget_lights_atmosphere_off, text)
+                            !b.switches -> text
+                            else -> context.getString(if (lit == Lit.ON) R.string.widget_lights_on else R.string.widget_lights_off, text)
+                        },
                     )
                     bv.setOnClickPendingIntent(R.id.widget_button, toggleIntent(context, widget, index))
                     rowViews.addView(R.id.widget_row, bv)

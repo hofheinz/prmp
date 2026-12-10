@@ -5,13 +5,17 @@
 //! - Managing the Zigbee network (prmp's own coordinator or Zigbee2MQTT): joining, naming and
 //!   removing devices, rooms and groups, remotes, manual control, and
 //!   scenes saved per room in `lights.json` in the state folder.
+//! - Atmospheres: a room's lights drift through a palette without music
+//!   (palettes of one's own and the running atmosphere in `lights.json`).
 
 use crate::config::LightsConfig;
 use crate::state::StateDb;
 use prmp_library::{Covers, Library};
+use prmp_lights::atmosphere::Run;
 use prmp_lights::z2m::{REQUEST_TIMEOUT, restore_payload, valid_name};
 use prmp_lights::{
-    COORDINATOR, Device, Group, Kind, Lights, MqttConfig, RequestError, Rgb, Settings, Setup, Z2m, ZEvent, palette,
+    Atmosphere, COORDINATOR, Device, Group, Kind, Lights, MqttConfig, Palette, RequestError, Rgb, Settings, Setup,
+    Speed, Z2m, ZEvent, palette,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -73,6 +77,8 @@ pub struct LightsCtl {
     current_scene: Mutex<HashMap<u32, u32>>,
     /// Music settings last given to the effects (after resolving the room).
     applied: Mutex<Option<(Settings, bool)>>,
+    /// Atmospheres last given to the runtime (with the rooms' lights).
+    applied_atmospheres: Mutex<Option<BTreeMap<u32, Run>>>,
     events: OnceLock<broadcast::Sender<Value>>,
     /// Debug mode (problems are sent to the app) until then.
     debug_until: Mutex<Option<Instant>>,
@@ -130,6 +136,7 @@ impl LightsCtl {
             ops: tokio::sync::Mutex::new(()),
             current_scene: Mutex::new(HashMap::new()),
             applied: Mutex::new(None),
+            applied_atmospheres: Mutex::new(None),
             events: OnceLock::new(),
             debug_until: Mutex::new(None),
         })))
@@ -171,6 +178,7 @@ impl LightsCtl {
                 match &ev {
                     ZEvent::Changed => {
                         me.apply_music();
+                        me.apply_atmospheres();
                         me.emit(json!({"type": "lights"}));
                         continue;
                     }
@@ -228,6 +236,47 @@ impl LightsCtl {
         }
     }
 
+    /// Give the runtime the rooms' atmospheres, with the rooms' lights
+    /// (known once the network has told its groups).
+    fn apply_atmospheres(&self) {
+        let setup = self.setup.lock().unwrap().clone();
+        let z = self.lights.z2m();
+        let mut runs = BTreeMap::new();
+        for (id, meta) in &setup.groups {
+            let (Some(a), true) = (&meta.atmosphere, meta.room) else { continue };
+            let (Some(g), Some(p)) = (z.group(*id), setup.palette(&a.palette)) else { continue };
+            let lights: Vec<String> =
+                g.members.iter().filter(|m| z.device(m).is_some_and(|d| d.is_light())).cloned().collect();
+            if lights.is_empty() {
+                continue;
+            }
+            runs.insert(
+                *id,
+                Run {
+                    lights,
+                    colors: p.rgb(),
+                    period: a.speed.period(),
+                    brightness: a.brightness,
+                    depth: a.depth as f32,
+                },
+            );
+        }
+        let mut applied = self.applied_atmospheres.lock().unwrap();
+        if applied.as_ref() != Some(&runs) {
+            self.lights.atmospheres(runs.clone());
+            *applied = Some(runs);
+        }
+    }
+
+    /// Change the setup (cloned, saved, then put in place).
+    fn change_setup<T>(&self, f: impl FnOnce(&mut Setup) -> Res<T>) -> Res<T> {
+        let mut setup = self.setup.lock().unwrap().clone();
+        let r = f(&mut setup)?;
+        self.save_setup(&setup)?;
+        *self.setup.lock().unwrap() = setup;
+        Ok(r)
+    }
+
     /// A remote's button, for the remote's room: on, off, toggle and
     /// brightness go to the room's group; the arrows step through its
     /// scenes. (IKEA remotes keep a single binding, which is to prmp, so
@@ -248,6 +297,26 @@ impl LightsCtl {
         }
         let Some(group) = room else { return };
         let Some(g) = self.lights.z2m().group(group) else { return };
+        // The room's atmosphere: off stops it, the brightness buttons set
+        // its brightness (the scenes stop it too, in `send_scene`).
+        let any_on = || {
+            let z = self.lights.z2m();
+            g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON"))
+        };
+        match action {
+            "off" => {
+                self.stop_atmosphere(group);
+            }
+            "toggle" if any_on() => {
+                self.stop_atmosphere(group);
+            }
+            "brightness_up_click" => self.atmosphere_brightness(group, REMOTE_STEP),
+            "brightness_down_click" => self.atmosphere_brightness(group, -REMOTE_STEP),
+            _ => {}
+        }
+        if !action.starts_with("arrow_") {
+            self.current_scene.lock().unwrap().remove(&group);
+        }
         let step = |d: i32| json!({"brightness_step": d, "transition": 0.3});
         let payload = match action {
             "arrow_right_click" | "arrow_left_click" => {
@@ -268,11 +337,7 @@ impl LightsCtl {
             _ if groupcast => return,
             "on" => json!({"state": "ON"}),
             "off" => json!({"state": "OFF"}),
-            "toggle" => {
-                let z = self.lights.z2m();
-                let any_on = g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON"));
-                json!({"state": if any_on { "OFF" } else { "ON" }})
-            }
+            "toggle" => json!({"state": if any_on() { "OFF" } else { "ON" }}),
             "brightness_up_click" => step(REMOTE_STEP),
             "brightness_down_click" => step(-REMOTE_STEP),
             "brightness_up_hold" => json!({"brightness_move": REMOTE_RATE}),
@@ -456,6 +521,8 @@ impl LightsCtl {
             })
             .collect();
         let name_of = |ieee: &str| devices.iter().find(|d| d.ieee == ieee).map(|d| d.name.clone());
+        let status = self.lights.status();
+        let current = self.current_scene.lock().unwrap().clone();
         let grps: Vec<Value> = groups
             .iter()
             .map(|g| {
@@ -469,6 +536,15 @@ impl LightsCtl {
                     "room": meta.room,
                     "remotes": meta.remotes.iter().filter_map(|r| name_of(r)).collect::<Vec<_>>(),
                     "scenes": meta.scenes.iter().map(|sc| json!({"id": sc.id, "name": sc.name})).collect::<Vec<_>>(),
+                    // The scene last recalled (until the lights are changed otherwise).
+                    "scene": current.get(&g.id),
+                    "atmosphere": meta.atmosphere.as_ref().map(|a| {
+                        let mut v = serde_json::to_value(a).unwrap_or_default();
+                        v["name"] = setup.palette(&a.palette).map(|p| p.name).into();
+                        // The music has (some of) its lights for now.
+                        v["paused"] = status["atmospheres"][g.id.to_string()]["paused"].as_bool().unwrap_or(false).into();
+                        v
+                    }),
                     "state": {
                         "on": !on.is_empty(),
                         "brightness": on.iter().filter_map(|st| st["brightness"].as_u64()).max(),
@@ -480,10 +556,11 @@ impl LightsCtl {
             "enabled": s.enabled,
             "room": s.room,
             "settings": s.settings,
-            "status": self.lights.status(),
+            "status": status,
             "permit_join": z.permit_join_left(),
             "devices": devs,
             "groups": grps,
+            "palettes": palettes_json(&setup),
         })
     }
 
@@ -513,10 +590,33 @@ impl LightsCtl {
             return Err(LightsError::NotFound("light or group"));
         }
         let payload = control_payload(req).map_err(LightsError::Bad)?;
+        self.follow_control(target, &payload);
         if !z.set(target, &payload) {
             return Err(RequestError::NotConnected.into());
         }
         Ok(())
+    }
+
+    /// Lights changed by hand: no longer in the scene last recalled. A
+    /// room's atmosphere stops when the room is switched off or coloured,
+    /// and takes the brightness it is dimmed to.
+    fn follow_control(&self, target: &str, p: &Value) {
+        let z = self.lights.z2m();
+        let groups = z.groups();
+        {
+            let mut cur = self.current_scene.lock().unwrap();
+            for g in groups.iter().filter(|g| g.name == target || g.members.iter().any(|m| m == target)) {
+                cur.remove(&g.id);
+            }
+        }
+        let Some(g) = groups.iter().find(|g| g.name == target) else { return };
+        let any_on = || g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON"));
+        let off = p["state"] == "OFF" || (p["state"] == "TOGGLE" && any_on());
+        if off || !p["color"].is_null() || !p["color_temp"].is_null() {
+            self.stop_atmosphere(g.id);
+        } else if let Some(b) = p["brightness"].as_u64() {
+            self.adjust_atmosphere(g.id, |a| a.brightness = b.clamp(1, 254) as u8);
+        }
     }
 
     /// Rename a device; music settings follow the new name.
@@ -651,6 +751,10 @@ impl LightsCtl {
         if let Some(r) = room {
             let mut setup = self.setup.lock().unwrap().clone();
             setup.meta_mut(id).room = r;
+            // Atmospheres run in rooms only.
+            if !r {
+                setup.meta_mut(id).atmosphere = None;
+            }
             self.save_setup(&setup)?;
             *self.setup.lock().unwrap() = setup;
         }
@@ -675,6 +779,7 @@ impl LightsCtl {
                 self.req("group/members/remove", json!({"group": gname, "device": m})).await?;
             }
         }
+        self.apply_atmospheres();
         self.emit(json!({"type": "lights"}));
         Ok(())
     }
@@ -699,6 +804,7 @@ impl LightsCtl {
             st.room = None;
             let _ = self.update(st);
         }
+        self.apply_atmospheres();
         self.emit(json!({"type": "lights"}));
         Ok(())
     }
@@ -778,16 +884,226 @@ impl LightsCtl {
         self.send_scene(group, id)
     }
 
+    /// Bring the group's lights to the scene after (`step` 1) or before
+    /// (−1) the one last recalled, as a remote's arrows do; its ID.
+    pub fn step_scene(&self, group: u32, step: i32) -> Res<u32> {
+        self.group(group)?;
+        let cur = self.current_scene.lock().unwrap().get(&group).copied();
+        let id = self.setup.lock().unwrap().step_scene(group, cur, step).ok_or(LightsError::NotFound("scene"))?;
+        self.send_scene(group, id)?;
+        Ok(id)
+    }
+
+    /// A scene replaces the room's atmosphere.
     fn send_scene(&self, group: u32, id: u32) -> Res<()> {
         let sc = self.setup.lock().unwrap().scene(group, id).cloned().ok_or(LightsError::NotFound("scene"))?;
-        let z = self.lights.z2m();
-        for (ieee, payload) in &sc.states {
-            if let Some(d) = z.device(ieee) {
-                z.set(&d.name, payload);
+        let stopped = self.stop_atmosphere(group);
+        let lights = self.lights.clone();
+        let send = move || {
+            let z = lights.z2m();
+            for (ieee, payload) in &sc.states {
+                if let Some(d) = z.device(ieee) {
+                    z.set(&d.name, payload);
+                }
             }
+        };
+        if stopped {
+            // After the atmosphere's last change, should one be under way.
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                send();
+            });
+        } else {
+            send();
         }
         self.current_scene.lock().unwrap().insert(group, id);
+        self.emit(json!({"type": "lights"}));
         Ok(())
+    }
+
+    // ---- atmospheres ----
+
+    /// Start an atmosphere in a room (or change the one running): the
+    /// palette's speed and levels unless given.
+    pub fn start_atmosphere(
+        &self,
+        group: u32,
+        palette: &str,
+        speed: Option<Speed>,
+        brightness: Option<u8>,
+        depth: Option<f64>,
+    ) -> Res<()> {
+        let g = self.group(group)?;
+        let (room, p) = {
+            let setup = self.setup.lock().unwrap();
+            (setup.is_room(group), setup.palette(palette))
+        };
+        if !room {
+            return bad("atmospheres run in rooms");
+        }
+        let p = p.ok_or(LightsError::NotFound("palette"))?;
+        let a = Atmosphere {
+            palette: p.id.clone(),
+            speed: speed.unwrap_or(p.speed),
+            brightness: brightness.unwrap_or(p.brightness),
+            depth: depth.unwrap_or(p.depth),
+        };
+        prmp_lights::atmosphere::check_levels(a.brightness, a.depth).map_err(LightsError::Bad)?;
+        let z = self.lights.z2m();
+        if !g.members.iter().any(|m| z.device(m).is_some_and(|d| d.is_light())) {
+            return bad("the room has no lights");
+        }
+        tracing::info!("lights: atmosphere {} in {} ({:?})", p.name, g.name, a.speed);
+        self.change_setup(|s| {
+            s.meta_mut(group).atmosphere = Some(a);
+            Ok(())
+        })?;
+        self.current_scene.lock().unwrap().remove(&group);
+        self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+        Ok(())
+    }
+
+    /// Stop the room's atmosphere (the lights stay as they are); whether
+    /// one was running.
+    pub fn stop_atmosphere(&self, group: u32) -> bool {
+        if self.setup.lock().unwrap().meta(group).atmosphere.is_none() {
+            return false;
+        }
+        if let Err(e) = self.change_setup(|s| {
+            s.meta_mut(group).atmosphere = None;
+            Ok(())
+        }) {
+            tracing::warn!("lights: {e}");
+        }
+        tracing::info!("lights: atmosphere in room {group} stopped");
+        self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+        true
+    }
+
+    /// Change the running atmosphere's settings (if one runs).
+    fn adjust_atmosphere(&self, group: u32, f: impl FnOnce(&mut Atmosphere)) {
+        if self.setup.lock().unwrap().meta(group).atmosphere.is_none() {
+            return;
+        }
+        let r = self.change_setup(|s| {
+            if let Some(a) = s.meta_mut(group).atmosphere.as_mut() {
+                f(a);
+            }
+            Ok(())
+        });
+        if let Err(e) = r {
+            tracing::warn!("lights: {e}");
+        }
+        self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+    }
+
+    /// The remote's brightness buttons: the atmosphere's brightness, by `step`.
+    fn atmosphere_brightness(&self, group: u32, step: i32) {
+        self.adjust_atmosphere(group, |a| a.brightness = (a.brightness as i32 + step).clamp(10, 254) as u8);
+    }
+
+    /// A palette of one's own; its ID.
+    pub fn add_palette(&self, req: &PaletteReq) -> Res<String> {
+        let p = req.apply(Palette {
+            id: String::new(),
+            name: String::new(),
+            colors: vec![],
+            speed: Speed::default(),
+            brightness: 170,
+            depth: 0.5,
+        })?;
+        let id = self.change_setup(|s| s.add_palette(p).map_err(LightsError::Bad))?;
+        self.emit(json!({"type": "lights"}));
+        Ok(id)
+    }
+
+    /// Change a palette of one's own; atmospheres with it follow.
+    pub fn update_palette(&self, id: &str, req: &PaletteReq) -> Res<()> {
+        let old = self.setup.lock().unwrap().palettes.iter().find(|p| p.id == id).cloned();
+        let Some(old) = old else {
+            return match prmp_lights::atmosphere::builtin().iter().any(|p| p.id == id) {
+                true => bad("the built-in palettes cannot be changed (copy one instead)"),
+                false => Err(LightsError::NotFound("palette")),
+            };
+        };
+        let p = req.apply(old)?;
+        self.change_setup(|s| s.update_palette(p).map_err(LightsError::Bad))?;
+        self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+        Ok(())
+    }
+
+    /// Delete a palette of one's own; atmospheres with it stop.
+    pub fn delete_palette(&self, id: &str) -> Res<()> {
+        if !self.change_setup(|s| Ok(s.remove_palette(id)))? {
+            return Err(LightsError::NotFound("palette"));
+        }
+        self.apply_atmospheres();
+        self.emit(json!({"type": "lights"}));
+        Ok(())
+    }
+
+    /// Palettes and the rooms with their atmospheres (for prmpctl).
+    pub fn atmospheres_json(&self) -> Value {
+        let setup = self.setup.lock().unwrap().clone();
+        let rooms: Vec<Value> = self
+            .lights
+            .z2m()
+            .groups()
+            .iter()
+            .filter(|g| setup.is_room(g.id))
+            .map(|g| json!({"id": g.id, "name": g.name, "atmosphere": setup.meta(g.id).atmosphere}))
+            .collect();
+        json!({"palettes": palettes_json(&setup), "rooms": rooms})
+    }
+}
+
+/// All palettes for the app: the built-in ones first (`builtin`).
+fn palettes_json(setup: &Setup) -> Vec<Value> {
+    setup
+        .all_palettes()
+        .into_iter()
+        .map(|p| {
+            let builtin = !setup.palettes.iter().any(|o| o.id == p.id);
+            let mut v = serde_json::to_value(p).unwrap_or_default();
+            v["builtin"] = builtin.into();
+            v
+        })
+        .collect()
+}
+
+/// A palette as the app sends it: any of name, colours (`#rrggbb`), speed,
+/// brightness (1–254) and depth (0–1).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaletteReq {
+    pub name: Option<String>,
+    pub colors: Option<Vec<String>>,
+    pub speed: Option<Speed>,
+    pub brightness: Option<u8>,
+    pub depth: Option<f64>,
+}
+
+impl PaletteReq {
+    fn apply(&self, mut p: Palette) -> Res<Palette> {
+        if let Some(n) = &self.name {
+            p.name = n.trim().to_string();
+        }
+        if let Some(c) = &self.colors {
+            p.colors = c
+                .iter()
+                .map(|c| Rgb::parse(c).map(|c| c.hex()))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| LightsError::Bad("colours: \"#rrggbb\"".into()))?;
+        }
+        p.speed = self.speed.unwrap_or(p.speed);
+        p.brightness = self.brightness.unwrap_or(p.brightness);
+        p.depth = self.depth.unwrap_or(p.depth);
+        p.check().map_err(LightsError::Bad)?;
+        Ok(p)
     }
 }
 
@@ -867,5 +1183,23 @@ mod tests {
         ));
         assert_eq!(v["rgb"].as_str().unwrap()[..3].to_string(), "#ff");
         assert_eq!(state_view(None), Value::Null);
+    }
+
+    #[test]
+    fn palette_requests() {
+        let base = prmp_lights::atmosphere::builtin()[0].clone();
+        let r: PaletteReq =
+            serde_json::from_value(json!({"name": " Mine ", "colors": ["#FF0000", "#00ff00"], "speed": "fast"}))
+                .unwrap();
+        let p = r.apply(base.clone()).unwrap();
+        assert_eq!((p.name.as_str(), p.speed, p.brightness), ("Mine", Speed::Fast, base.brightness));
+        assert_eq!(p.colors, ["#ff0000", "#00ff00"]);
+        assert!(serde_json::from_value::<PaletteReq>(json!({"colours": []})).is_err(), "unknown field");
+        let one: PaletteReq = serde_json::from_value(json!({"colors": ["#ff0000"]})).unwrap();
+        assert!(one.apply(base.clone()).is_err(), "one colour");
+        let dark: PaletteReq = serde_json::from_value(json!({"brightness": 0})).unwrap();
+        assert!(dark.apply(base.clone()).is_err());
+        let named: PaletteReq = serde_json::from_value(json!({"colors": ["red", "#00ff00"]})).unwrap();
+        assert!(named.apply(base).is_err());
     }
 }

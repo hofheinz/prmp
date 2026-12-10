@@ -44,6 +44,7 @@ pub fn router(s: AdminState) -> Router {
                 .merge(crate::api::lights_test_routes())
                 .merge(crate::api::video_admin_routes())
                 .merge(crate::api::online_routes())
+                .merge(crate::api::lights_atmosphere_routes())
                 .with_state(s.app.clone()),
         )
         .with_state(s)

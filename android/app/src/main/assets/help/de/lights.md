@@ -6,7 +6,7 @@ prmp steuert Zigbee-Lampen, -Fernbedienungen und -Steckdosen über einen Zigbee-
 - Jeder **Raum** ist eine Karte: Der Schalter schaltet den ganzen Raum ein oder aus, der Regler dimmt ihn, und ein Tippen auf die Karte öffnet ihn mit seinen Lampen und [Szenen](lights-rooms).
 - Lampen, die in keinem Raum sind, stehen unter den Räumen.
 - **Gerät hinzufügen** führt dich durch das [Koppeln von Lampen und Fernbedienungen](lights-add).
-- Das Menü führt zu den [Gruppen](lights-groups) und zum [Licht zur Musik](lights-music).
+- Das Menü führt zu den [Gruppen](lights-groups), zu den Paletten für [Atmosphären](lights-atmospheres) und zum [Licht zur Musik](lights-music).
 
 ## Erste Schritte
 - [Füge](lights-add) deine Lampen hinzu und gib jeder einen eindeutigen Namen („Sofa“, „Regal“).
@@ -19,4 +19,9 @@ Alles, was du einrichtest (Räume, Gruppen, Szenen, Fernbedienungen), wird auf d
 Erscheint die Meldung „Das Zigbee-Netz ist nicht erreichbar“, ist der Stick nicht eingesteckt oder wurde an einen anderen Anschluss umgesteckt (starte den Player dann neu), oder bei Zigbee2MQTT läuft Mosquitto nicht; siehe Installationsanleitung.
 
 ## Widget auf dem Startbildschirm
-Lege das Widget **prmp-Licht** auf deinen Startbildschirm (lange auf den Startbildschirm tippen → Widgets → prmp) und wähle die Lampen, Räume und Gruppen, die es schaltet; jede bekommt eine Taste. Ein Tipp schaltet sie an oder aus; leuchtende Tasten sind bernsteinfarben. Um die Tasten zu ändern, tippe auf den Rand des Widgets oder halte es auf den meisten Telefonen gedrückt und wähle seine Einstellungen. Das Widget braucht, wie die App, Verbindung zum Player.
+Lege das Widget **prmp-Licht** auf deinen Startbildschirm (lange auf den Startbildschirm tippen → Widgets → prmp) und wähle seine Tasten in der Reihenfolge, die du magst (die Pfeile verschieben sie):
+- **Lampen, Räume und Gruppen**: Ein Tipp schaltet sie an oder aus; leuchtende Tasten sind bernsteinfarben.
+- **Szenen** eines Raums oder einer Gruppe: Ein Tipp ruft die Szene ab; die zuletzt abgerufene ist bernsteinfarben. **Nächste Szene** schaltet durch die Szenen, wie die Pfeiltasten einer Fernbedienung.
+- **Atmosphären** eines Raums: Ein Tipp startet die [Atmosphäre](lights-atmospheres) (bernsteinfarben, solange sie läuft), ein weiterer beendet sie.
+
+Um die Tasten zu ändern, tippe auf den Rand des Widgets oder halte es auf den meisten Telefonen gedrückt und wähle seine Einstellungen. Das Widget braucht, wie die App, Verbindung zum Player.
