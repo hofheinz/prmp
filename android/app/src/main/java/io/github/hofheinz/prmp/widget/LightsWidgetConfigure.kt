@@ -48,10 +48,11 @@ import androidx.lifecycle.lifecycleScope
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.lights.builtinPaletteName
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import kotlinx.coroutines.launch
 
-/** Choose the lights, rooms and groups a lights widget switches. */
+/** Choose (and order) the lights, rooms, groups, scenes and atmospheres of a lights widget. */
 class LightsWidgetConfigure : ComponentActivity() {
     private var widget = AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -110,22 +111,46 @@ class LightsWidgetConfigure : ComponentActivity() {
                     val l = result.getOrThrow()
                     if (!loaded) {
                         // Labels follow renames on the player.
-                        chosen.replaceAll { b -> l.target(b)?.let { b.copy(label = it) } ?: b }
+                        chosen.replaceAll { b -> l.label(this@LightsWidgetConfigure, b)?.let { b.copy(label = it) } ?: b }
                         loaded = true
                     }
-                    val options = l.groups.sortedWith(compareBy({ !it.room }, { it.name.lowercase() })).map {
-                        WidgetButton(WidgetButton.GROUP, it.id.toString(), it.name) to
+                    val groups = l.groups.sortedWith(compareBy({ !it.room }, { it.name.lowercase() }))
+                    val switches = groups.map {
+                        WidgetButton(WidgetButton.GROUP, it.id.toString(), it.name, group = it.id) to
                             stringResource(if (it.room) R.string.widget_lights_room else R.string.widget_lights_group)
                     } + l.devices.filter { it.switchable }.sortedBy { it.name.lowercase() }.map {
                         WidgetButton(WidgetButton.LIGHT, it.ieee, it.name) to stringResource(R.string.widget_lights_light)
                     }
+                    // Sections: switches, then each group's scenes, then each room's atmospheres.
+                    val sceneKind = stringResource(R.string.widget_lights_scene)
+                    val atmosphereKind = stringResource(R.string.widget_lights_atmosphere)
+                    val sections = buildList {
+                        add(stringResource(R.string.widget_lights_switches) to switches)
+                        groups.filter { it.scenes.isNotEmpty() }.forEach { g ->
+                            add(
+                                stringResource(R.string.widget_lights_scenes_of, g.name) to
+                                    listOf(WidgetButton.nextScene(g.id, g.name) to stringResource(R.string.widget_lights_next_hint)) +
+                                    g.scenes.map { WidgetButton.scene(g.id, it.id, it.name) to sceneKind },
+                            )
+                        }
+                        if (l.palettes.isNotEmpty()) {
+                            groups.filter { it.room }.forEach { r ->
+                                add(
+                                    stringResource(R.string.widget_lights_atmospheres_of, r.name) to l.palettes.map { p ->
+                                        WidgetButton.atmosphere(r.id, p.id, builtinPaletteName(p.id)?.let { stringResource(it) } ?: p.name) to atmosphereKind
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    val options = sections.flatMap { it.second }
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
                         if (chosen.isNotEmpty()) {
                             item { Text(stringResource(R.string.widget_lights_order), style = MaterialTheme.typography.titleSmall) }
                             items(chosen.toList(), key = { "c:${it.kind}:${it.id}" }) { b ->
                                 val i = chosen.indexOf(b)
                                 ListItem(
-                                    headlineContent = { Text(b.label) },
+                                    headlineContent = { Text(b.text(this@LightsWidgetConfigure).replace('\n', ' ')) },
                                     trailingContent = {
                                         Row {
                                             IconButton(onClick = { chosen.add(i - 1, chosen.removeAt(i)) }, enabled = i > 0) {
@@ -141,15 +166,18 @@ class LightsWidgetConfigure : ComponentActivity() {
                             item { Text(stringResource(R.string.widget_lights_choose), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
                         }
                         if (options.isEmpty()) item { Text(stringResource(R.string.widget_lights_none)) }
-                        items(options, key = { "o:${it.first.kind}:${it.first.id}" }) { (b, kind) ->
-                            val on = chosen.any { it.kind == b.kind && it.id == b.id }
-                            val flip = { if (on) chosen.removeAll { it.kind == b.kind && it.id == b.id } else chosen.add(b) }
-                            ListItem(
-                                leadingContent = { Checkbox(checked = on, onCheckedChange = { flip() }) },
-                                headlineContent = { Text(b.label) },
-                                supportingContent = { Text(kind) },
-                                modifier = Modifier.clickable { flip() },
-                            )
+                        sections.filter { it.second.isNotEmpty() }.forEachIndexed { n, (title, list) ->
+                            item(key = "h:$n") { Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp)) }
+                            items(list, key = { "o:${it.first.kind}:${it.first.id}" }) { (b, kind) ->
+                                val on = chosen.any { it.kind == b.kind && it.id == b.id }
+                                val flip = { if (on) chosen.removeAll { it.kind == b.kind && it.id == b.id } else chosen.add(b) }
+                                ListItem(
+                                    leadingContent = { Checkbox(checked = on, onCheckedChange = { flip() }) },
+                                    headlineContent = { Text(if (b.kind == WidgetButton.NEXT_SCENE) stringResource(R.string.widget_lights_next_scene) else b.label) },
+                                    supportingContent = { Text(kind) },
+                                    modifier = Modifier.clickable { flip() },
+                                )
+                            }
                         }
                     }
                 }

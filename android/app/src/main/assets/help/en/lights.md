@@ -6,7 +6,7 @@ prmp controls Zigbee bulbs, remotes and plugs through a Zigbee USB stick on the 
 - Each **room** is a card: tap the switch to turn the whole room on or off, the slider to dim it, and the card to open it with its lights and [scenes](lights-rooms).
 - Lights not in any room are listed below the rooms.
 - **Add device** guides you through [pairing bulbs and remotes](lights-add).
-- The menu leads to [groups](lights-groups) and to [lights that follow the music](lights-music).
+- The menu leads to [groups](lights-groups), to the palettes for [atmospheres](lights-atmospheres) and to [lights that follow the music](lights-music).
 
 ## Getting started
 - [Add](lights-add) your bulbs, and give each a clear name (“Sofa”, “Shelf”).
@@ -19,4 +19,9 @@ Everything you set up (rooms, groups, scenes, remotes) is stored on the player, 
 If the message “The Zigbee network is not reachable” appears, the stick is not plugged in or was moved to another port (restart the player then), or, with Zigbee2MQTT, Mosquitto is not running; see the installation guide.
 
 ## Home-screen widget
-Add the **prmp lights** widget to your home screen (long-press the home screen → Widgets → prmp) and choose the lights, rooms and groups it switches; each gets a button. A tap switches it on or off; lit buttons are amber. To change the buttons, tap the widget's edge or, on most phones, long-press it and choose its settings. The widget needs the player to be reachable, like the app.
+Add the **prmp lights** widget to your home screen (long-press the home screen → Widgets → prmp) and choose its buttons, in the order you like (the arrows move them):
+- **Lights, rooms and groups**: a tap switches them on or off; lit buttons are amber.
+- **Scenes** of a room or group: a tap recalls the scene; the scene recalled last is amber. **Next scene** steps through the scenes, like a remote's arrows.
+- **Atmospheres** of a room: a tap starts the [atmosphere](lights-atmospheres) (amber while it runs), another tap stops it.
+
+To change the buttons, tap the widget's edge or, on most phones, long-press it and choose its settings. The widget needs the player to be reachable, like the app.

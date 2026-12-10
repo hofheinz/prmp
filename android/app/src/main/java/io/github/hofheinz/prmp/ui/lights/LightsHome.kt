@@ -52,7 +52,7 @@ import io.github.hofheinz.prmp.ui.help.HelpAction
 /** The Lights tab: rooms with switch, brightness and scenes; lights in no room. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> Unit, onGroups: () -> Unit, onMusic: () -> Unit) {
+fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> Unit, onGroups: () -> Unit, onMusic: () -> Unit, onAtmospheres: () -> Unit = {}) {
     val vm: LightsModel = viewModel()
     val info by vm.info.collectAsStateWithLifecycle()
     PollLights(vm)
@@ -69,6 +69,7 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.lights_title)) }, onClick = { menu = false; onMusic() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.light_groups)) }, onClick = { menu = false; onGroups() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.light_atmospheres)) }, onClick = { menu = false; onAtmospheres() })
                     if (vm.admin) DropdownMenuItem(text = { Text(stringResource(R.string.light_new_room)) }, onClick = { menu = false; newRoom = true })
                 }
             },
@@ -132,6 +133,13 @@ private fun RoomCard(vm: LightsModel, r: LightGroup, devices: List<LightDevice>,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    r.atmosphere?.let { a ->
+                        Text(
+                            stringResource(R.string.light_room_atmosphere, paletteName(a.palette, a.name)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
                     lights.take(5).forEach { d -> ColorDot(d.state?.rgb, d.state?.on == true) }
@@ -145,7 +153,11 @@ private fun RoomCard(vm: LightsModel, r: LightGroup, devices: List<LightDevice>,
             if (r.scenes.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     r.scenes.forEach { s ->
-                        AssistChip(onClick = { vm.run { recallScene(r.id, s.id) } }, label = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        AssistChip(
+                            onClick = { vm.run { recallScene(r.id, s.id) } },
+                            label = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            border = if (r.scene == s.id) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else androidx.compose.material3.AssistChipDefaults.assistChipBorder(enabled = true),
+                        )
                     }
                 }
             }

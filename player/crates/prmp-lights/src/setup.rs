@@ -1,8 +1,10 @@
 //! The lighting setup prmp keeps itself (in `lights.json` in the state
 //! folder): which Zigbee2MQTT groups are rooms, the remotes that belong to
-//! a room, and saved scenes. Group membership lives in Zigbee2MQTT alone,
-//! so the two can never disagree.
+//! a room, saved scenes, the user's atmosphere palettes and the atmosphere
+//! running in a room. Group membership lives in Zigbee2MQTT alone, so the
+//! two can never disagree.
 
+use crate::atmosphere::{self, Atmosphere, Palette};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -22,11 +24,15 @@ pub struct Setup {
     /// Remotes still to be bound to the coordinator instead of their room's
     /// group (done when they next wake up, i.e. at a button press).
     pub rebind: Vec<String>,
+    /// The user's palettes for atmospheres (the built-in ones are not stored).
+    pub palettes: Vec<Palette>,
+    pub next_palette: u32,
 }
 
 /// Format 2 (0.6.10): prmp acts on a remote's buttons itself; remotes are
 /// bound to the coordinator, no longer to their room's group.
-pub const SETUP_VERSION: u32 = 2;
+/// Format 3 (0.6.11): atmospheres (palettes, and the one running per room).
+pub const SETUP_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,6 +42,9 @@ pub struct GroupMeta {
     /// IEEE addresses of the remotes that control this group.
     pub remotes: Vec<String>,
     pub scenes: Vec<Scene>,
+    /// The atmosphere running in this room (resumed when prmpd starts).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub atmosphere: Option<Atmosphere>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,6 +85,14 @@ impl Setup {
                         self.rebind.push(r.clone());
                     }
                 }
+            }
+        }
+        if self.version < 3 {
+            // Atmospheres are new: no palettes of one's own, none running.
+            self.palettes.clear();
+            self.next_palette = 0;
+            for m in self.groups.values_mut() {
+                m.atmosphere = None;
             }
         }
         self.version = SETUP_VERSION;
@@ -159,6 +176,55 @@ impl Setup {
         before != m.scenes.len()
     }
 
+    /// A palette by ID: built in or the user's.
+    pub fn palette(&self, id: &str) -> Option<Palette> {
+        atmosphere::builtin().into_iter().chain(self.palettes.iter().cloned()).find(|p| p.id == id)
+    }
+
+    /// All palettes: the built-in ones first.
+    pub fn all_palettes(&self) -> Vec<Palette> {
+        atmosphere::builtin().into_iter().chain(self.palettes.iter().cloned()).collect()
+    }
+
+    /// Add a palette of one's own (checked); its ID.
+    pub fn add_palette(&mut self, mut p: Palette) -> Result<String, String> {
+        if self.palettes.len() >= atmosphere::MAX_PALETTES {
+            return Err("too many palettes".into());
+        }
+        p.name = p.name.trim().to_string();
+        p.check()?;
+        self.next_palette += 1;
+        p.id = format!("custom-{}", self.next_palette);
+        let id = p.id.clone();
+        self.palettes.push(p);
+        Ok(id)
+    }
+
+    /// Change a palette of one's own (the built-in ones stay as they are).
+    pub fn update_palette(&mut self, mut p: Palette) -> Result<(), String> {
+        p.name = p.name.trim().to_string();
+        p.check()?;
+        match self.palettes.iter_mut().find(|o| o.id == p.id) {
+            Some(o) => {
+                *o = p;
+                Ok(())
+            }
+            None => Err("no such palette of your own".into()),
+        }
+    }
+
+    /// Delete a palette of one's own; atmospheres running with it stop.
+    pub fn remove_palette(&mut self, id: &str) -> bool {
+        let before = self.palettes.len();
+        self.palettes.retain(|p| p.id != id);
+        for m in self.groups.values_mut() {
+            if m.atmosphere.as_ref().is_some_and(|a| a.palette == id) {
+                m.atmosphere = None;
+            }
+        }
+        before != self.palettes.len()
+    }
+
     /// The scene after (`step` = 1) or before (−1) `current` in `group`, cyclic.
     pub fn step_scene(&self, group: u32, current: Option<u32>, step: i32) -> Option<u32> {
         let scenes = &self.groups.get(&group)?.scenes;
@@ -196,6 +262,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let new = Setup::load(&dir.join("none.json")).unwrap();
         assert_eq!((new.version, new.rebind.len()), (SETUP_VERSION, 0));
+    }
+
+    #[test]
+    fn version_2_gets_atmospheres() {
+        let mut s: Setup = serde_json::from_str(
+            r#"{"version":2,"groups":{"3":{"room":true,"remotes":[],"scenes":[{"id":1,"name":"Evening","states":{}}]}},"next_scene":1,"rebind":[]}"#,
+        )
+        .unwrap();
+        assert!(s.migrate());
+        assert_eq!(s.version, SETUP_VERSION);
+        assert!(s.palettes.is_empty() && s.meta(3).atmosphere.is_none());
+        assert_eq!(s.meta(3).scenes[0].name, "Evening", "scenes kept");
+        assert!(s.rebind.is_empty(), "remotes were bound to prmp already");
+        assert!(!s.migrate());
+        // Written in the new format, read back the same.
+        let again: Setup = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(again, s);
+    }
+
+    #[test]
+    fn palettes_and_atmospheres() {
+        let mut s = Setup { version: SETUP_VERSION, ..Setup::default() };
+        s.meta_mut(3).room = true;
+        assert!(s.palette("jungle").is_some(), "built in");
+        let mine = Palette {
+            id: String::new(),
+            name: " Forest ".into(),
+            colors: vec!["#00aa00".into(), "#005500".into()],
+            speed: atmosphere::Speed::Slow,
+            brightness: 120,
+            depth: 0.3,
+        };
+        let id = s.add_palette(mine.clone()).unwrap();
+        assert_eq!(s.palette(&id).unwrap().name, "Forest");
+        assert_eq!(s.all_palettes().last().unwrap().id, id);
+        assert!(s.add_palette(Palette { colors: vec!["#00aa00".into()], ..mine.clone() }).is_err());
+        assert!(s.update_palette(Palette { id: "jungle".into(), ..mine.clone() }).is_err(), "built-in ones stay");
+        s.update_palette(Palette { id: id.clone(), name: "Wood".into(), ..mine.clone() }).unwrap();
+        assert_eq!(s.palette(&id).unwrap().name, "Wood");
+        s.meta_mut(3).atmosphere =
+            Some(Atmosphere { palette: id.clone(), speed: atmosphere::Speed::Fast, brightness: 100, depth: 0.5 });
+        let json = serde_json::to_string(&s).unwrap();
+        let back: Setup = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, s);
+        assert!(s.remove_palette(&id) && !s.remove_palette(&id));
+        assert!(s.meta(3).atmosphere.is_none(), "stopped with its palette");
     }
 
     #[test]

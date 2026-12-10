@@ -165,6 +165,13 @@ pub fn lights_test_routes() -> Router<AppState> {
         .route("/lights/debug", post(lights_debug))
 }
 
+/// Atmospheres (also on the admin socket, for prmpctl).
+pub fn lights_atmosphere_routes() -> Router<AppState> {
+    Router::new()
+        .route("/lights/atmospheres", get(lights_atmospheres))
+        .route("/lights/groups/{id}/atmosphere", post(lights_atmosphere_start).delete(lights_atmosphere_stop))
+}
+
 pub fn tv_admin_routes() -> Router<AppState> {
     Router::new().route("/tv/channels", get(tv_channels)).route(
         "/tv/channels/import",
@@ -253,6 +260,10 @@ pub fn router(app: AppState) -> Router {
         .route("/lights/groups/{id}/scenes", post(lights_scene_add))
         .route("/lights/groups/{id}/scenes/{sid}", put(lights_scene_put).delete(lights_scene_delete))
         .route("/lights/groups/{id}/scenes/{sid}/recall", post(lights_scene_recall))
+        .route("/lights/groups/{id}/next-scene", post(lights_scene_step))
+        .merge(lights_atmosphere_routes())
+        .route("/lights/palettes", post(lights_palette_add))
+        .route("/lights/palettes/{id}", put(lights_palette_put).delete(lights_palette_delete))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
         .route("/devices", get(devices))
@@ -1579,6 +1590,73 @@ async fn lights_scene_delete(State(app): State<AppState>, Path((id, sid)): Path<
 async fn lights_scene_recall(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>) -> ApiResult {
     lights(&app)?.recall_scene(id, sid)?;
     ok()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct SceneStepReq {
+    /// 1: the next scene (default), −1: the one before.
+    step: Option<i32>,
+}
+
+/// The next (or previous) scene of a group, as a remote's arrows do.
+async fn lights_scene_step(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: SceneStepReq = if b.is_empty() { SceneStepReq::default() } else { body_req(&b)? };
+    let step = if r.step.unwrap_or(1) < 0 { -1 } else { 1 };
+    let l = lights(&app)?;
+    let sid = l.step_scene(id, step)?;
+    let mut v = l.json();
+    v["scene"] = sid.into();
+    Ok(Json(v))
+}
+
+async fn lights_atmospheres(State(app): State<AppState>) -> ApiResult {
+    Ok(Json(lights(&app)?.atmospheres_json()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AtmosphereReq {
+    palette: String,
+    speed: Option<prmp_lights::Speed>,
+    brightness: Option<u8>,
+    depth: Option<f64>,
+}
+
+/// Start (or change) a room's atmosphere.
+async fn lights_atmosphere_start(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: AtmosphereReq = body_req(&b)?;
+    let l = lights(&app)?;
+    l.start_atmosphere(id, &r.palette, r.speed, r.brightness, r.depth)?;
+    Ok(Json(l.json()))
+}
+
+async fn lights_atmosphere_stop(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
+    let l = lights(&app)?;
+    l.stop_atmosphere(id);
+    Ok(Json(l.json()))
+}
+
+async fn lights_palette_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: crate::lights::PaletteReq = body_req(&b)?;
+    let l = lights(&app)?;
+    let id = l.add_palette(&r)?;
+    let mut v = l.json();
+    v["palette"] = id.into();
+    Ok(Json(v))
+}
+
+async fn lights_palette_put(State(app): State<AppState>, Path(id): Path<String>, b: Bytes) -> ApiResult {
+    let r: crate::lights::PaletteReq = body_req(&b)?;
+    let l = lights(&app)?;
+    l.update_palette(&id, &r)?;
+    Ok(Json(l.json()))
+}
+
+async fn lights_palette_delete(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    let l = lights(&app)?;
+    l.delete_palette(&id)?;
+    Ok(Json(l.json()))
 }
 
 async fn lib_rescan(State(app): State<AppState>) -> ApiResult {

@@ -1,0 +1,342 @@
+package io.github.hofheinz.prmp.ui.lights
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.LightGroup
+import io.github.hofheinz.prmp.api.LightPalette
+import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.ui.help.HelpAction
+import kotlin.math.roundToInt
+
+/** Colours per palette (as the player allows). */
+private const val MIN_COLORS = 2
+private const val MAX_COLORS = 8
+
+/** The app's name for a built-in palette (by its fixed ID), null for the user's own. */
+@StringRes
+fun builtinPaletteName(id: String): Int? = when (id) {
+    "jungle" -> R.string.palette_jungle
+    "desert" -> R.string.palette_desert
+    "ocean" -> R.string.palette_ocean
+    "sunset" -> R.string.palette_sunset
+    "fire" -> R.string.palette_fire
+    "aurora" -> R.string.palette_aurora
+    else -> null
+}
+
+@Composable
+fun paletteName(id: String, fallback: String?): String = builtinPaletteName(id)?.let { stringResource(it) } ?: fallback ?: id
+
+@Composable
+fun paletteName(p: LightPalette): String = paletteName(p.id, p.name)
+
+@Composable
+private fun speedName(speed: String): String = stringResource(
+    when (speed) {
+        "slow" -> R.string.light_speed_slow
+        "fast" -> R.string.light_speed_fast
+        else -> R.string.light_speed_medium
+    },
+)
+
+/** A palette's colours as small overlapping dots. */
+@Composable
+fun PaletteDots(colors: List<String>, size: Dp = 18.dp) {
+    Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+        colors.forEach { c ->
+            Box(Modifier.size(size).clip(CircleShape).background(hexColor(c) ?: Color.Gray).border(1.dp, MaterialTheme.colorScheme.surface, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun SpeedChips(speed: String, onSpeed: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("slow", "medium", "fast").forEach { s ->
+            FilterChip(selected = speed == s, onClick = { onSpeed(s) }, label = { Text(speedName(s)) })
+        }
+    }
+}
+
+/** A 0–1 or 1–254 slider with a label, reported when released. */
+@Composable
+private fun LabelledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onSet: (Float) -> Unit) {
+    var v by remember(value) { mutableFloatStateOf(value.coerceIn(range.start, range.endInclusive)) }
+    Text(label, style = MaterialTheme.typography.labelMedium)
+    Slider(value = v, onValueChange = { v = it }, onValueChangeFinished = { onSet(v) }, valueRange = range)
+}
+
+/**
+ * A room's atmosphere: the palettes to start one with, and while one runs,
+ * its speed, brightness and breathing, and stopping it.
+ */
+@Composable
+fun AtmosphereSection(vm: LightsModel, i: LightsInfo, g: LightGroup, onPalettes: () -> Unit) {
+    val a = g.atmosphere
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionTitle(stringResource(R.string.light_atmosphere))
+        val name = a?.let { paletteName(it.palette, i.palette(it.palette)?.name ?: it.name) }
+        when {
+            a == null -> Hint(stringResource(R.string.light_atmosphere_hint))
+            a.paused -> Hint(stringResource(R.string.light_atmosphere_paused, name.orEmpty()))
+            else -> Hint(stringResource(R.string.light_atmosphere_running, name.orEmpty()))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            i.palettes.forEach { p ->
+                FilterChip(
+                    selected = a?.palette == p.id,
+                    // Each palette comes with its own speed and levels.
+                    onClick = { vm.run { startAtmosphere(g.id, p.id) } },
+                    leadingIcon = { PaletteDots(p.colors.take(3), 14.dp) },
+                    label = { Text(paletteName(p), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+        }
+        if (a != null) {
+            Text(stringResource(R.string.light_speed), style = MaterialTheme.typography.labelMedium)
+            SpeedChips(a.speed) { s -> vm.run { startAtmosphere(g.id, a.palette, s, a.brightness, a.depth) } }
+            LabelledSlider(stringResource(R.string.light_brightness), a.brightness.toFloat(), 1f..254f) { b ->
+                vm.run { startAtmosphere(g.id, a.palette, a.speed, b.roundToInt(), a.depth) }
+            }
+            LabelledSlider(stringResource(R.string.light_depth), a.depth, 0f..1f) { d ->
+                vm.run { startAtmosphere(g.id, a.palette, a.speed, a.brightness, d) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (a != null) OutlinedButton(onClick = { vm.run { stopAtmosphere(g.id) } }) { Text(stringResource(R.string.light_atmosphere_stop)) }
+            TextButton(onClick = onPalettes) { Text(stringResource(R.string.light_palettes)) }
+        }
+    }
+}
+
+/** The palettes: built in and the user's own, which can be added, changed and deleted. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AtmospheresScreen(onBack: () -> Unit) {
+    val vm: LightsModel = viewModel()
+    val info by vm.info.collectAsStateWithLifecycle()
+    PollLights(vm, everyMs = 5000)
+    // null: closed; "": a new palette; otherwise the ID to edit; "copy:ID" to start from another.
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    var menu by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.light_atmospheres)) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+            actions = {
+                IconButton(onClick = { editing = "" }) { Icon(Icons.Filled.Add, stringResource(R.string.light_palette_new)) }
+                HelpAction("lights-atmospheres")
+            },
+        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val i = info
+            if (i == null) {
+                CircularProgressIndicator(Modifier.padding(32.dp))
+                return@Box
+            }
+            LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item { Hint(stringResource(R.string.light_atmospheres_hint)) }
+                items(i.palettes, key = { it.id }) { p ->
+                    val rooms = i.rooms.filter { it.atmosphere?.palette == p.id }.map { it.name }
+                    ListItem(
+                        leadingContent = { PaletteDots(p.colors, 22.dp) },
+                        headlineContent = { Text(paletteName(p)) },
+                        supportingContent = {
+                            Text(
+                                listOfNotNull(
+                                    if (p.builtin) stringResource(R.string.light_palette_builtin) else null,
+                                    speedName(p.speed),
+                                    rooms.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.light_palette_running_in, it.joinToString(", ")) },
+                                ).joinToString(" · "),
+                            )
+                        },
+                        trailingContent = {
+                            Box {
+                                IconButton(onClick = { menu = p.id }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                                DropdownMenu(expanded = menu == p.id, onDismissRequest = { menu = null }) {
+                                    if (!p.builtin) {
+                                        DropdownMenuItem(text = { Text(stringResource(R.string.light_palette_edit)) }, onClick = { menu = null; editing = p.id })
+                                    }
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.light_palette_copy)) }, onClick = { menu = null; editing = "copy:${p.id}" })
+                                    if (!p.builtin) {
+                                        DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = null; deleting = p.id })
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.clickable { editing = if (p.builtin) "copy:${p.id}" else p.id },
+                    )
+                }
+                item {
+                    OutlinedButton(onClick = { editing = "" }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.light_palette_new)) }
+                }
+            }
+        }
+    }
+
+    val i = info
+    val e = editing
+    if (i != null && e != null) {
+        val copy = e.startsWith("copy:")
+        val base = i.palette(e.removePrefix("copy:"))
+        val title = stringResource(if (e.isEmpty() || copy) R.string.light_palette_new else R.string.light_palette_edit)
+        val initialName = when {
+            base == null -> ""
+            copy -> stringResource(R.string.light_palette_copy_name, paletteName(base))
+            else -> base.name
+        }
+        PaletteEditor(title, base, initialName, onDismiss = { editing = null }) { name, colors, speed, brightness, depth ->
+            if (copy || base == null) {
+                vm.run { createPalette(name, colors, speed, brightness, depth) }
+            } else {
+                vm.run { updatePalette(base.id, name, colors, speed, brightness, depth) }
+            }
+        }
+    }
+    val d = deleting
+    if (i != null && d != null) {
+        val p = i.palette(d)
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.light_palette_delete, p?.let { paletteName(it) } ?: d)) },
+            text = { Text(stringResource(R.string.light_palette_delete_text)) },
+            confirmButton = { TextButton(onClick = { deleting = null; vm.run { deletePalette(d) } }) { Text(stringResource(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+/** Name, colours (each with the colour picker), speed, brightness and breathing of a palette. */
+@Composable
+private fun PaletteEditor(
+    title: String,
+    base: LightPalette?,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSave: (name: String, colors: List<String>, speed: String, brightness: Int, depth: Float) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    val colors = remember { mutableStateListOf<String>().apply { addAll(base?.colors ?: listOf("#2e7d32", "#00897b", "#c0ca33")) } }
+    var speed by rememberSaveable { mutableStateOf(base?.speed ?: "slow") }
+    var brightness by rememberSaveable { mutableIntStateOf(base?.brightness ?: 170) }
+    var depth by rememberSaveable { mutableFloatStateOf(base?.depth ?: 0.5f) }
+    // The colour being picked (an index; colors.size: a new one).
+    var picking by remember { mutableStateOf<Int?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it.take(64) }, singleLine = true, label = { Text(stringResource(R.string.light_name)) })
+                Text(stringResource(R.string.light_palette_colours, MIN_COLORS, MAX_COLORS), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    colors.forEachIndexed { n, c ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).background(hexColor(c) ?: Color.Gray)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable { picking = n },
+                            )
+                            IconButton(onClick = { colors.removeAt(n) }, enabled = colors.size > MIN_COLORS, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Filled.Close, stringResource(R.string.light_palette_remove_colour), Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    if (colors.size < MAX_COLORS) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { picking = colors.size },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.Add, stringResource(R.string.light_palette_add_colour)) }
+                    }
+                }
+                Text(stringResource(R.string.light_speed), style = MaterialTheme.typography.labelMedium)
+                SpeedChips(speed) { speed = it }
+                LabelledSlider(stringResource(R.string.light_brightness), brightness.toFloat(), 1f..254f) { brightness = it.roundToInt() }
+                LabelledSlider(stringResource(R.string.light_depth), depth, 0f..1f) { depth = it }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && colors.size in MIN_COLORS..MAX_COLORS,
+                onClick = { onSave(name.trim(), colors.toList(), speed, brightness, depth); onDismiss() },
+            ) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+    val p = picking
+    if (p != null) {
+        ColorDialog(
+            title = stringResource(R.string.light_colour),
+            color = true,
+            ctRange = null,
+            current = colors.getOrNull(p) ?: "#ff8c00",
+            currentCt = null,
+            onDismiss = { picking = null },
+            onColor = { hex -> if (p < colors.size) colors[p] = hex else if (colors.size < MAX_COLORS) { colors.add(hex); picking = colors.size - 1 } },
+            onTemp = {},
+        )
+    }
+}

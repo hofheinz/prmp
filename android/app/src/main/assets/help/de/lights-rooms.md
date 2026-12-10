@@ -16,4 +16,7 @@ Eine Szene merkt sich, wie jede Lampe des Raums eingestellt ist: ein oder aus, H
 
 Mit einer IKEA-Fernbedienung im Raum schalten die Pfeiltasten durch die Szenen ([Fernbedienungen](lights-remotes)).
 
-Szenen werden auf dem Player gespeichert. Bis zu 32 Szenen pro Raum sind möglich.
+Szenen werden auf dem Player gespeichert. Bis zu 32 Szenen pro Raum sind möglich. Die zuletzt abgerufene Szene ist mit einem Haken markiert, bis die Lampen anders verstellt werden.
+
+## Atmosphäre
+Unter den Szenen kann ein Raum eine [Atmosphäre](lights-atmospheres) bekommen: Seine Lampen wandern langsam durch die Farben einer Palette. Eine Szene abzurufen beendet sie.

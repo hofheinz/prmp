@@ -16,4 +16,7 @@ A scene remembers how each light of the room is set: on or off, brightness and c
 
 With an IKEA remote in the room, the arrow buttons step through the scenes ([Remotes](lights-remotes)).
 
-Scenes are stored on the player. Up to 32 scenes per room are possible.
+Scenes are stored on the player. Up to 32 scenes per room are possible. The scene recalled last is marked with a tick until the lights are changed otherwise.
+
+## Atmosphere
+Below the scenes, a room can get an [atmosphere](lights-atmospheres): its lights drift slowly through the colours of a palette. Recalling a scene ends it.

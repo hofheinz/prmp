@@ -1569,6 +1569,87 @@ switching and remotes. Further:
   forward (at least 1.5 s after the last, 1.5 s fade). About 10 commands
   a minute per light, sent acknowledged (not droppable).
 
+### 8.13c Atmospheres and widget scenes (0.6.11)
+
+**Atmospheres.** Without music, a room's lights can drift slowly through
+a palette ("Jungle", "Ocean", …). A runner per room (`prmp-lights`
+`atmosphere::Drift`, driven by the lights runtime's 250 ms tick) gives
+each light its own rhythm: every period T (slow 20 s, medium 10 s, fast
+5 s, each time × 0.8–1.2) the light fades over that period to another
+colour of the palette (not its own, and where the palette allows not a
+neighbour's in the room's order) and to the other end of its breath:
+alternately the brightness (1–254, the peak) and brightness × (1 − depth),
+± 6 %. The first change after a start switches the light on and fades
+over 2 s, the lights 0.4 s apart; after it each light waits 2 s plus a
+random part of T, so the lights fall out of step. Colours keep their hue
+and saturation at full value (the bulb's level is the brightness).
+
+*Zigbee budget* (see 8.13b): every change is a unicast to one light,
+never a group command (a broadcast), sent acknowledged (`Z2m::set`, not
+droppable) through the runtime's queue and token bucket; one change per
+light per period, i.e. 3–15 a minute. Unit tests check unicast only,
+the rate bound over ten minutes per speed, palette use, neighbours, the
+fade lasting until the next change, and breathing; an integration test
+against the simulated stick checks that the frames are unicasts with APS
+acknowledgement and that nothing follows a stop.
+
+*Interplay.* Lights the music (or a test) drives are left alone: the
+runner pauses them and, once the music has restored them (its saved
+state is the atmosphere's last colour), goes on 1 s later (staggered)
+without switching them on. A light reported off is skipped (switched off
+by hand); the others go on. Stopping restores nothing: the lights stay as
+they are. Switching the room off (app, widget, `POST /lights/control` on
+the room's group, or a remote's off/toggle), colouring the room or
+recalling a scene (app, widget, remote arrows) stops the atmosphere;
+dimming the room or a remote's brightness click sets its brightness. A
+scene recalled right after a stop is sent 300 ms later, after a change
+that may still be under way.
+
+*Palettes.* Built in, with fixed IDs that the app translates: `jungle`
+(greens, a little yellow and teal), `desert` (sand, amber, ochre, warm
+orange), `ocean` (deep blue, cyan, teal, slate), `sunset`, `fire` (fast)
+and `aurora`, each with its speed, brightness and depth as defaults. The
+user's own (`custom-N`, a name, 2–8 colours, the same defaults, at most
+32) are kept in `lights.json` with the atmosphere running per room, so
+it resumes when prmpd starts. `lights.json` is now format 3; the
+migration from 2 adds empty palettes and no running atmosphere.
+
+*API* (any role, like scenes; the first two also on the admin socket):
+
+| Request | What |
+|---|---|
+| `GET /lights/atmospheres` | `{palettes, rooms: [{id, name, atmosphere}]}` |
+| `POST /lights/groups/{id}/atmosphere` | `{palette, speed?, brightness?, depth?}` starts or changes a room's atmosphere (unset: the palette's); the lights JSON |
+| `DELETE /lights/groups/{id}/atmosphere` | stop it |
+| `POST /lights/palettes` | `{name, colors: ["#rrggbb"], speed, brightness, depth}`; the lights JSON with `palette` (its ID) |
+| `PUT/DELETE /lights/palettes/{id}` | change or delete one's own (deleting stops atmospheres with it) |
+| `POST /lights/groups/{id}/next-scene` | `{step: 1 or −1}`: the next or previous scene, like a remote's arrows; the lights JSON with `scene` |
+
+`GET /lights` adds `palettes` (`[{id, name, colors, speed, brightness,
+depth, builtin}]`) and per group `atmosphere` (`{palette, name, speed,
+brightness, depth, paused}`, `paused`: the music has its lights) and
+`scene` (the scene last recalled, until its lights are changed by hand;
+not kept over a restart). Every change emits the `lights` event. On the
+player: `prmpctl lights atmosphere [list|start ROOM PALETTE [--speed
+--brightness --depth]|stop ROOM]`.
+
+*App.* A room's page has an Atmosphere section (palette chips, speed,
+brightness, breathing, stop; "paused while the music plays"); room cards
+show the running one; the Lights tab's menu leads to Atmospheres, the
+palette list with an editor (name, colours with the lights' colour
+picker, defaults; built-in ones can be copied).
+
+**Widget.** Besides switching lights, rooms and groups, a button can
+recall a scene of a group (amber while it is the one last recalled),
+step to a group's next scene, or start and stop an atmosphere of a room
+(amber while it runs). The configuration screen lists the switches, then
+per group its scenes and "next scene", then per room the palettes; the
+chosen buttons are ordered with arrows. The stored buttons got a format
+version (`version` in the widget's preferences, as `settings_version`):
+format 2 adds the kinds `scene`, `next_scene` and `atmosphere` with
+`group`, `scene` and `palette`; migrating from 1 gives group buttons
+their `group`.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

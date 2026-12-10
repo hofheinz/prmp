@@ -21,6 +21,7 @@ prmp spielt Musik, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lamp
 - [Licht](lights): eine Übersicht
 - [Lampen und Fernbedienungen hinzufügen](lights-add)
 - [Räume und Szenen](lights-rooms)
+- [Atmosphären](lights-atmospheres): wandernde Farben ohne Musik
 - [Gruppen](lights-groups)
 - [Fernbedienungen](lights-remotes)
 - [Geräte](lights-devices)

@@ -1,0 +1,57 @@
+package io.github.hofheinz.prmp.widget
+
+import io.github.hofheinz.prmp.api.ApiJson
+import io.github.hofheinz.prmp.api.LightsInfo
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The widget's stored buttons and what they show. */
+class WidgetStoreTest {
+    private val ser = ListSerializer(WidgetButton.serializer())
+
+    @Test
+    fun version1ButtonsAreMigrated() {
+        val v1 = """[{"kind":"group","id":"3","label":"Living room"},{"kind":"light","id":"0x01","label":"Sofa"}]"""
+        val buttons = Json.decodeFromString(ser, WidgetStore.migrateButtons(v1, 1))
+        assertEquals(listOf("group", "light"), buttons.map { it.kind })
+        assertEquals(3L, buttons[0].group)
+        assertEquals(null, buttons[1].group)
+        assertEquals("Sofa", buttons[1].label)
+        // Already current, or not readable: unchanged.
+        val v2 = WidgetStore.migrateButtons(v1, 1)
+        assertEquals(v2, WidgetStore.migrateButtons(v2, WidgetStore.VERSION))
+        assertEquals("garbage", WidgetStore.migrateButtons("garbage", 1))
+    }
+
+    @Test
+    fun scenesAndAtmospheresShowTheirState() {
+        val info = ApiJson.decodeFromString(
+            LightsInfo.serializer(),
+            """{"devices":[{"name":"Sofa","ieee":"0x01","kind":"light","state":{"state":"ON"}}],
+               "groups":[{"id":3,"name":"Living room","members":["Sofa"],"room":true,
+                          "scenes":[{"id":1,"name":"Evening"},{"id":2,"name":"Bright"}],"scene":2,
+                          "atmosphere":{"palette":"ocean","speed":"slow","brightness":150,"depth":0.6,"name":"Ocean","paused":false},
+                          "state":{"on":true}}],
+               "palettes":[{"id":"ocean","name":"Ocean","colors":["#0b3d91","#00bcd4"],"speed":"slow","builtin":true},
+                           {"id":"custom-1","name":"Mine","colors":["#ff0000","#00ff00"]}]}""",
+        )
+        assertEquals(Lit.ON, info.lit(WidgetButton(WidgetButton.GROUP, "3", "Living room", group = 3)))
+        assertEquals(Lit.ON, info.lit(WidgetButton(WidgetButton.GROUP, "3", "Living room")), "version 1 button")
+        assertEquals(Lit.OFF, info.lit(WidgetButton.scene(3, 1, "Evening")))
+        assertEquals(Lit.ON, info.lit(WidgetButton.scene(3, 2, "Bright")))
+        assertEquals(Lit.UNKNOWN, info.lit(WidgetButton.scene(3, 9, "Gone")))
+        assertEquals(Lit.OFF, info.lit(WidgetButton.nextScene(3, "Living room")))
+        assertEquals(Lit.ON, info.lit(WidgetButton.atmosphere(3, "ocean", "Ocean")))
+        assertEquals(Lit.OFF, info.lit(WidgetButton.atmosphere(3, "custom-1", "Mine")))
+        assertEquals(Lit.UNKNOWN, info.lit(WidgetButton.atmosphere(3, "custom-9", "Gone")))
+        assertEquals(Lit.UNKNOWN, info.lit(WidgetButton.atmosphere(4, "ocean", "Ocean")))
+        assertEquals("Living room", info.target(WidgetButton.scene(3, 1, "Evening")))
+        assertEquals("Sofa", info.target(WidgetButton(WidgetButton.LIGHT, "0x01", "Sofa")))
+        assertEquals(true, info.palettes[0].builtin)
+        assertEquals(0.6f, info.group(3)!!.atmosphere!!.depth)
+    }
+
+    private fun assertEquals(expected: Any?, actual: Any?, message: String) = org.junit.Assert.assertEquals(message, expected, actual)
+}

@@ -600,11 +600,16 @@ data class LightsInfo(
     /** After creating a group or scene: its ID. */
     val id: Long? = null,
     val scene: Long? = null,
+    /** Palettes for atmospheres: the built-in ones first. */
+    val palettes: List<LightPalette> = emptyList(),
+    /** After creating a palette: its ID. */
+    val palette: String? = null,
 ) {
     val rooms: List<LightGroup> get() = groups.filter { it.room }
     fun device(ieee: String) = devices.firstOrNull { it.ieee == ieee }
     fun byName(name: String) = devices.firstOrNull { it.name == name }
     fun group(id: Long) = groups.firstOrNull { it.id == id }
+    fun palette(id: String) = palettes.firstOrNull { it.id == id }
 }
 
 @Serializable
@@ -799,6 +804,10 @@ data class LightGroup(
     val room: Boolean = false,
     val remotes: List<String> = emptyList(),
     val scenes: List<LightScene> = emptyList(),
+    /** The scene last recalled, while the lights were not changed otherwise. */
+    val scene: Long? = null,
+    /** The atmosphere running in this room. */
+    val atmosphere: RoomAtmosphere? = null,
     val state: GroupState = GroupState(),
 )
 
@@ -807,3 +816,28 @@ data class GroupState(val on: Boolean = false, val brightness: Int? = null)
 
 @Serializable
 data class LightScene(val id: Long, val name: String)
+
+/** An atmosphere running in a room; [speed]: slow, medium or fast. */
+@Serializable
+data class RoomAtmosphere(
+    val palette: String,
+    val speed: String = "medium",
+    val brightness: Int = 170,
+    val depth: Float = 0.5f,
+    val name: String? = null,
+    /** The music has (some of) its lights for now. */
+    val paused: Boolean = false,
+)
+
+/** Colours an atmosphere drifts through, with its defaults. */
+@Serializable
+data class LightPalette(
+    val id: String,
+    val name: String,
+    /** `#rrggbb`. */
+    val colors: List<String> = emptyList(),
+    val speed: String = "medium",
+    val brightness: Int = 170,
+    val depth: Float = 0.5f,
+    val builtin: Boolean = false,
+)
