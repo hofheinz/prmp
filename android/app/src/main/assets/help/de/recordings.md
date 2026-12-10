@@ -17,3 +17,6 @@ Die Taste **Aufnahmen** oben unter Fernsehen zeigt die geplanten, laufenden und 
 - Der Papierkorb löscht eine Aufnahme mit ihrer Datei.
 
 Neben jeder Datei legt der Player eine kleine Notiz ab (*Datei*.json) mit Sender, Titel und Zeiten, damit Aufnahmen nach einer Neuinstallation des Players wiedergefunden werden.
+
+## Wenn eine Aufnahme scheitert
+Bricht der Stream eines Senders ab, öffnet der Player ihn wieder, solange die Sendung läuft; die Aufnahme zeigt dann an, dass sie Lücken hat. Eine Aufnahme, bei der nichts Brauchbares ankam, steht mit dem Grund als fehlgeschlagen in der Liste, und auf der Platte bleibt nichts zurück. (Bis Version 0.6.12 wurden Internet-Sender, HLS, als winzige, nicht abspielbare Datei gespeichert; solche Dateien werden nach dem Update von selbst aufgeräumt.) Internet-Sender kopiert ffmpeg, wenn es auf dem Player installiert ist, mit allen Tonspuren; sonst mpv, mit der Tonspur, die es abspielen würde.

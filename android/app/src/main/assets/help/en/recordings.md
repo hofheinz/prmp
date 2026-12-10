@@ -17,3 +17,6 @@ The **Recordings** button at the top of Live TV lists the planned, running and f
 - The bin deletes a recording and its file.
 
 Next to each file the player keeps a small note (*file*.json) with the channel, title and times, so recordings are found again after reinstalling the player.
+
+## When a recording fails
+If a channel's stream breaks off, the player opens it again while the programme lasts; the recording then says that it had gaps. A recording that got nothing usable is listed as failed with the reason, and nothing is kept on the disk. (Up to version 0.6.12 internet channels, HLS, were stored as a tiny file that could not be played; these are cleaned up by themselves after the update.) Internet channels are copied by ffmpeg if it is installed on the player, with all audio tracks; otherwise by mpv, with the audio track it would play.

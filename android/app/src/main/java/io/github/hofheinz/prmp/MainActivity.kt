@@ -32,6 +32,9 @@ import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.media.PlaybackService
 import io.github.hofheinz.prmp.ui.MainScaffold
 import io.github.hofheinz.prmp.ui.components.CrashReport
+import io.github.hofheinz.prmp.ui.components.VolumeFlash
+import io.github.hofheinz.prmp.ui.components.VolumePress
+import io.github.hofheinz.prmp.ui.components.handleVolumeKey
 import io.github.hofheinz.prmp.ui.online.linkIn
 import io.github.hofheinz.prmp.ui.pairing.PairingScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
@@ -98,17 +101,20 @@ class MainActivity : ComponentActivity() {
         controller = null
     }
 
-    /** Volume keys in the app always go to the TV/soundbar (via CEC). */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (repo.server.value != null) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_VOLUME_UP -> { repo.volume("up"); return true }
-                KeyEvent.KEYCODE_VOLUME_DOWN -> { repo.volume("down"); return true }
-                KeyEvent.KEYCODE_VOLUME_MUTE -> { repo.volume("mute"); return true }
-            }
-        }
-        return super.onKeyDown(keyCode, event)
-    }
+    /** The last volume key press, for the note on screen. */
+    private var volumePress by mutableStateOf<VolumePress?>(null)
+
+    /**
+     * Volume keys in the app go to the player as set in Settings (by
+     * default its own volume), or are left to this device. The screen's
+     * views do not take them, so they arrive here on every screen; the
+     * key-up is taken too, so Android shows no volume slider of its own.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleVolumeKey(event, app.settings.state.value.volumeKeys, repo) { volumePress = it } || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        handleVolumeKey(event, app.settings.state.value.volumeKeys, repo) { volumePress = it } || super.onKeyUp(keyCode, event)
 
     @Composable
     private fun App() {
@@ -132,6 +138,7 @@ class MainActivity : ComponentActivity() {
         } else {
             NotificationPermission()
             MainScaffold(onPairAgain = { pairingOver = key })
+            VolumeFlash(volumePress, repo)
         }
     }
 

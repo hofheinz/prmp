@@ -6,6 +6,7 @@ Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten.
 - **Stopp** (die große quadratische Taste) beendet die Wiedergabe; bei Filmen, Online-Videos und Fernsehen liegt sie unter der Wiedergabetaste.
 - **Zufall** spielt die Warteschlange in zufälliger Reihenfolge; **Wiederholen** wiederholt die Warteschlange oder den Titel.
 - Die Lautstärketasten ändern die Lautstärke des Players. Fernseher und Soundbar haben zusätzlich eine eigene Lautstärke.
+- Die **Lautstärketasten dieses Handys oder Tablets** ändern standardmäßig die eigene Lautstärke des Players; ein kurzer Hinweis oben zeigt den Wert. In den [Einstellungen](settings) unter „Lautstärketasten“ kannst du sie stattdessen an Fernseher oder Soundbar (HDMI-CEC) schicken oder bei diesem Gerät lassen; mit „Auch außerhalb der App“ wirken sie auch bei gesperrtem Bildschirm, solange der Player spielt.
 - Das Menü führt zum Album oder Interpreten in der [Musikbibliothek](music), zu den [Liedtexten](lyrics) und zur [Titelinfo](track-info).
 
 ## Die Ansicht einrichten

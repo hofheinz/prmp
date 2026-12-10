@@ -112,10 +112,15 @@ data class PowerInfo(
 
 /** How the player controls the volume: `cec`, `software` (with a level) or `none`. */
 @Serializable
+data class PlayerVolume(val level: Int = 100, val muted: Boolean = false)
+
+@Serializable
 data class VolumeInfo(
     val kind: String = "cec",
     val level: Int? = null,
     val muted: Boolean = false,
+    /** The player's own volume (0.6.13): the software volume, or with CEC the level on top of the TV's. */
+    val player: PlayerVolume? = null,
 ) {
     val adjustable: Boolean get() = kind == "cec" || kind == "software"
     val software: Boolean get() = kind == "software"

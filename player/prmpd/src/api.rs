@@ -596,8 +596,13 @@ async fn speaker_test(State(app): State<AppState>, b: Bytes) -> ApiResult {
     Ok(Json(app.player.status()))
 }
 
-async fn volume(State(app): State<AppState>, Path(cmd): Path<String>) -> ApiResult {
-    app.player.volume(&cmd).await?;
+#[derive(Deserialize)]
+struct VolumeQuery {
+    target: Option<String>,
+}
+
+async fn volume(State(app): State<AppState>, Path(cmd): Path<String>, Query(q): Query<VolumeQuery>) -> ApiResult {
+    app.player.volume(&cmd, q.target.as_deref()).await?;
     ok()
 }
 

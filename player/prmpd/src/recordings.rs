@@ -1,7 +1,7 @@
 //! Live TV recordings: the channel's stream stored as it arrives (MPEG-TS,
 //! no transcoding), so recording costs little more than writing a file.
 //! Multicast channels (udp://, rtp://, the usual IPTV) are received here;
-//! others (http, rtsp) are dumped by mpv. Recordings are planned from the
+//! others (http, HLS, rtsp) are copied by ffmpeg, or by mpv without it. Recordings are planned from the
 //! guide or started now, kept within a space quota, and played like videos.
 
 use crate::config::RecordingsConfig;
@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS recordings(
 const MAX_LENGTH_S: i64 = 8 * 3600;
 /// Without data this long, a recording reports a problem.
 const NO_DATA: Duration = Duration::from_secs(20);
+/// A stream whose file does not grow this long is opened again.
+const STALLED: Duration = Duration::from_secs(60);
+/// A recording smaller than this holds no programme (an error page, or the
+/// HLS playlist that 0.6.12 and older stored), and is not kept.
+const MIN_BYTES: u64 = 64 * 1024;
+/// Attempts in a row that give (almost) nothing before a recording fails.
+const MAX_FAILURES: u32 = 5;
+const EMPTY: &str = "nothing usable came from the channel";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Recording {
@@ -84,6 +92,8 @@ pub struct Recorder {
     conn: Mutex<Connection>,
     channels: Arc<crate::tv::Channels>,
     mpv: PathBuf,
+    /// ffmpeg, if installed: preferred for streams that are not multicast.
+    ffmpeg: Option<PathBuf>,
     running: Mutex<HashMap<i64, Running>>,
     notify: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
@@ -173,21 +183,19 @@ impl Recorder {
         std::fs::create_dir_all(&dir).map_err(|e| anyhow::anyhow!("recordings folder {}: {e}", dir.display()))?;
         let conn = Connection::open(state_dir.join("recordings.db"))?;
         conn.execute_batch(SCHEMA)?;
-        // Interrupted by a restart: what was written is kept.
-        conn.execute(
-            "UPDATE recordings SET state = 'done', ended = ?1, error = 'interrupted (prmpd restarted)' WHERE state = 'recording'",
-            [now()],
-        )?;
         let r = Recorder {
             cfg: cfg.clone(),
             dir,
             conn: Mutex::new(conn),
             channels,
             mpv,
+            ffmpeg: find_program("ffmpeg"),
             running: Mutex::default(),
             notify: Mutex::default(),
         };
+        r.finish_interrupted()?;
         r.adopt_files()?;
+        r.drop_empty()?;
         Ok(Some(Arc::new(r)))
     }
 
@@ -203,6 +211,58 @@ impl Recorder {
         if let Some(f) = &*self.notify.lock().unwrap() {
             f();
         }
+    }
+
+    /// Recordings interrupted by a restart: what was written is kept.
+    fn finish_interrupted(&self) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let rows: Vec<(i64, Option<String>)> = conn
+            .prepare("SELECT id, file FROM recordings WHERE state = 'recording'")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, file) in rows {
+            let path = file.map(|f| self.dir.join(f));
+            if let Some(p) = &path {
+                let part = p.with_extension("ts.part");
+                if let (Ok(mut src), Ok(mut dst)) =
+                    (std::fs::File::open(&part), std::fs::OpenOptions::new().append(true).create(true).open(p))
+                {
+                    let _ = std::io::copy(&mut src, &mut dst);
+                }
+                let _ = std::fs::remove_file(&part);
+            }
+            let n = path.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
+            conn.execute(
+                "UPDATE recordings SET state = 'done', bytes = ?2, ended = ?3, error = 'interrupted (prmpd restarted)' WHERE id = ?1",
+                params![id, n as i64, now()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Finished recordings too small to hold a programme (0.6.12 and older
+    /// stored only the playlist of HLS channels, about 1 kB): their files
+    /// are removed and they are listed as failed.
+    fn drop_empty(&self) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let rows: Vec<(i64, String)> = conn
+            .prepare("SELECT id, file FROM recordings WHERE state = 'done' AND file IS NOT NULL")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, file) in rows {
+            let path = self.dir.join(&file);
+            let Ok(md) = std::fs::metadata(&path) else { continue };
+            if md.len() >= MIN_BYTES {
+                continue;
+            }
+            tracing::info!("recordings: removing {} ({} bytes, no programme)", path.display(), md.len());
+            remove_files(&self.dir, &file);
+            conn.execute(
+                "UPDATE recordings SET state = 'failed', file = NULL, bytes = 0, error = ?2 WHERE id = ?1",
+                params![id, EMPTY],
+            )?;
+        }
+        Ok(())
     }
 
     /// Recordings in the folder that the database does not know (after a
@@ -382,9 +442,8 @@ impl Recorder {
     pub fn delete(&self, id: i64) -> anyhow::Result<bool> {
         let Some(r) = self.get(id)? else { return Ok(false) };
         anyhow::ensure!(r.state != "recording", "stop the recording first");
-        if let Some(p) = self.path(&r) {
-            let _ = std::fs::remove_file(&p);
-            let _ = std::fs::remove_file(self.dir.join(format!("{}.json", r.file.as_deref().unwrap_or(""))));
+        if let Some(f) = &r.file {
+            remove_files(&self.dir, f);
         }
         self.conn.lock().unwrap().execute("DELETE FROM recordings WHERE id = ?1", [id])?;
         self.changed();
@@ -485,19 +544,24 @@ impl Recorder {
             let result = me.capture(&channel.url, &path, end, stop_rx, bytes.clone()).await;
             let n = bytes.load(Ordering::Relaxed);
             me.running.lock().unwrap().remove(&r.id);
+            let usable = n >= MIN_BYTES;
             let (state, error) = match result {
-                Ok(()) if n > 0 => ("done", None),
-                Ok(()) => ("failed", Some("no data from the channel".to_string())),
-                Err(e) if n > 0 => ("done", Some(e.to_string())),
+                Ok(()) if usable => ("done", None),
+                Ok(()) => ("failed", Some(EMPTY.to_string())),
+                Err(e) if usable => ("done", Some(e.to_string())),
                 Err(e) => ("failed", Some(e.to_string())),
             };
-            if n == 0 {
-                let _ = std::fs::remove_file(&path);
+            if !usable {
+                remove_files(&me.dir, &file);
             }
-            tracing::info!("recording \"{}\": {state}, {} MB", r.title, n / 1_000_000);
+            match &error {
+                Some(e) => tracing::warn!("recording \"{}\": {state}, {} MB: {e}", r.title, n / 1_000_000),
+                None => tracing::info!("recording \"{}\": {state}, {} MB", r.title, n / 1_000_000),
+            }
             let _ = me.conn.lock().unwrap().execute(
-                "UPDATE recordings SET state = ?2, bytes = ?3, ended = ?4, error = coalesce(?5, error) WHERE id = ?1",
-                params![r.id, state, n as i64, now(), error],
+                "UPDATE recordings SET state = ?2, bytes = ?3, ended = ?4, error = coalesce(?5, error),
+                 file = CASE WHEN ?6 THEN file ELSE NULL END WHERE id = ?1",
+                params![r.id, state, if usable { n as i64 } else { 0 }, now(), error, usable],
             );
             me.changed();
         });
@@ -545,37 +609,196 @@ impl Recorder {
             out.flush().await?;
             return Ok(());
         }
-        // Other streams: mpv writes them as they come.
-        let mut child = tokio::process::Command::new(&self.mpv)
-            .arg("--no-config")
-            .arg("--really-quiet")
-            .arg("--vo=null")
-            .arg("--ao=null")
-            .arg(format!("--stream-dump={}", path.display()))
-            .arg("--")
-            .arg(url)
+        copy_stream(self.ffmpeg.as_deref(), &self.mpv, url, path, until, stop, bytes).await
+    }
+}
+
+/// Streams that are not multicast (http, HLS, rtsp): ffmpeg copies them
+/// as they come, or mpv where ffmpeg is not installed. A stream that
+/// breaks off or stalls is opened again while the programme lasts; the
+/// pieces are appended (MPEG-TS files can be joined).
+async fn copy_stream(
+    ffmpeg: Option<&Path>,
+    mpv: &Path,
+    url: &str,
+    path: &Path,
+    until: tokio::time::Instant,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+    bytes: Arc<AtomicU64>,
+) -> anyhow::Result<()> {
+    use tokio::time::Instant;
+    let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let part = path.with_extension("ts.part");
+    let mut failures = 0u32;
+    // Subtitles that MPEG-TS cannot hold (text, as in HLS or Matroska)
+    // make ffmpeg give up at once: then without subtitles.
+    let mut subtitles = true;
+    let mut breaks = 0u32;
+    let mut last_error: String;
+    loop {
+        // The first piece goes into the file itself (it can be watched
+        // while it grows), later ones into a part appended at its end.
+        let target = if size(path) == 0 { path } else { part.as_path() };
+        let _ = std::fs::remove_file(&part);
+        let base = if target == path { 0 } else { size(path) };
+        let mut child = copier(ffmpeg, mpv, url, target, subtitles)
             .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
-        let mut size = tokio::time::interval(Duration::from_secs(2));
-        loop {
+        let errors = last_line(child.stderr.take());
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+        let (mut grown, mut last) = (Instant::now(), 0u64);
+        // None: the time is up or the recording was stopped.
+        let ended = loop {
             tokio::select! {
-                _ = tokio::time::sleep_until(until) => break,
-                _ = stop.changed() => break,
-                st = child.wait() => {
-                    let n = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-                    bytes.store(n, Ordering::Relaxed);
-                    let st = st?;
-                    anyhow::ensure!(st.success(), "the stream ended ({st})");
-                    return Ok(());
+                _ = tokio::time::sleep_until(until) => break None,
+                _ = stop.changed() => break None,
+                st = child.wait() => break Some(st.map(|s| s.to_string()).unwrap_or_else(|e| e.to_string())),
+                _ = tick.tick() => {
+                    let n = size(target);
+                    bytes.store(base + n, Ordering::Relaxed);
+                    if n != last {
+                        (grown, last) = (Instant::now(), n);
+                    } else if grown.elapsed() > STALLED {
+                        break Some(format!("no data for {} s", STALLED.as_secs()));
+                    }
                 }
-                _ = size.tick() => bytes.store(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0), Ordering::Relaxed),
+            }
+        };
+        if let Ok(Some(_)) = child.try_wait() {
+        } else {
+            end_child(&mut child, ffmpeg.is_some()).await;
+        }
+        let got = size(target);
+        if target != path {
+            append(&part, path).await?;
+        }
+        bytes.store(size(path), Ordering::Relaxed);
+        let Some(why) = ended else { return Ok(()) };
+        // The stream ended before the programme did.
+        let msg = errors.await.unwrap_or_default();
+        if ffmpeg.is_some() && subtitles && got == 0 && unsupported_subtitles(&msg) {
+            tracing::info!("recording {url}: without subtitles ({msg})");
+            subtitles = false;
+            continue;
+        }
+        last_error = if msg.is_empty() { why } else { format!("{why}: {msg}") };
+        tracing::warn!("recording {url}: the stream ended early ({last_error})");
+        breaks += 1;
+        failures = if got < MIN_BYTES { failures + 1 } else { 0 };
+        if failures >= MAX_FAILURES {
+            anyhow::bail!("the channel's stream could not be recorded ({last_error})");
+        }
+        let wait = Duration::from_secs((5 * failures.max(1) as u64).min(30));
+        if Instant::now() + wait + Duration::from_secs(5) >= until {
+            break;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            _ = stop.changed() => break,
+        }
+    }
+    let times = if breaks == 1 { "once".to_string() } else { format!("{breaks} times") };
+    anyhow::ensure!(breaks == 0, "the stream broke off {times} ({last_error})");
+    Ok(())
+}
+
+/// The program that stores a stream as MPEG-TS in `file`.
+fn copier(ffmpeg: Option<&Path>, mpv: &Path, url: &str, file: &Path, subtitles: bool) -> tokio::process::Command {
+    match ffmpeg {
+        // All programmes, video, audio and subtitle tracks, copied as they are.
+        Some(ffmpeg) => {
+            let mut c = tokio::process::Command::new(ffmpeg);
+            c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-rw_timeout", "15000000", "-i", url]).args([
+                "-map",
+                "0",
+                "-dn",
+                "-ignore_unknown",
+            ]);
+            if !subtitles {
+                c.arg("-sn");
+            }
+            c.args(["-c", "copy", "-f", "mpegts", "-y"]).arg(file);
+            c
+        }
+        // mpv stores what it plays (the chosen audio track); of the picture
+        // only key frames are decoded (none at all and mpv misses the end of
+        // the stream). Not --stream-dump: for HLS that is the playlist.
+        None => {
+            let mut c = tokio::process::Command::new(mpv);
+            c.args(["--no-config", "--really-quiet", "--vo=null", "--ao=null", "--vd-lavc-skipframe=nonkey"])
+                .arg(format!("--stream-record={}", file.display()))
+                .arg("--")
+                .arg(url);
+            c
+        }
+    }
+}
+
+/// ffmpeg's complaint about a subtitle track MPEG-TS cannot hold.
+fn unsupported_subtitles(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("subtitle")
+        || m.contains("could not find tag for codec")
+        || m.contains("not currently supported in container")
+        || ["subrip", "webvtt", "mov_text", "ass", "ttml"].iter().any(|c| m.contains(c))
+}
+
+/// The last line a child writes to stderr (read until it closes).
+fn last_line(err: Option<tokio::process::ChildStderr>) -> tokio::task::JoinHandle<String> {
+    tokio::spawn(async move {
+        use tokio::io::AsyncBufReadExt;
+        let Some(err) = err else { return String::new() };
+        let mut lines = tokio::io::BufReader::new(err).lines();
+        let mut last = String::new();
+        while let Ok(Some(l)) = lines.next_line().await {
+            if !l.trim().is_empty() {
+                last = l.trim().chars().take(200).collect();
             }
         }
-        let _ = child.kill().await;
-        bytes.store(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0), Ordering::Relaxed);
-        Ok(())
+        last
+    })
+}
+
+/// Ask the copier to finish its file (ffmpeg: SIGINT, mpv: SIGTERM), then kill it.
+async fn end_child(child: &mut tokio::process::Child, ffmpeg: bool) {
+    if let Some(pid) = child.id() {
+        // SAFETY: plain signal to our own child.
+        unsafe { libc::kill(pid as libc::pid_t, if ffmpeg { libc::SIGINT } else { libc::SIGTERM }) };
+        if tokio::time::timeout(Duration::from_secs(5), child.wait()).await.is_ok() {
+            return;
+        }
     }
+    let _ = child.kill().await;
+}
+
+/// Append `part` to `file` and remove it.
+async fn append(part: &Path, file: &Path) -> anyhow::Result<()> {
+    if let Ok(mut src) = tokio::fs::File::open(part).await {
+        let mut dst = tokio::fs::OpenOptions::new().append(true).create(true).open(file).await?;
+        tokio::io::copy(&mut src, &mut dst).await?;
+        dst.flush().await?;
+    }
+    let _ = tokio::fs::remove_file(part).await;
+    Ok(())
+}
+
+/// Remove a recording's file, its note and a leftover part.
+fn remove_files(dir: &Path, file: &str) {
+    for name in [file.to_string(), format!("{file}.json"), format!("{file}.part")] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
+/// A program on the PATH.
+fn find_program(name: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
 }
 
 #[cfg(test)]
@@ -618,9 +841,9 @@ mod tests {
         rec.step().unwrap();
         assert_eq!(rec.get(r.id).unwrap().unwrap().state, "recording");
         let tx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        for _ in 0..50 {
-            tx.send_to(&[0x47; 188], ("127.0.0.1", port)).unwrap();
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        for _ in 0..100 {
+            tx.send_to(&[0x47; 188 * 7], ("127.0.0.1", port)).unwrap();
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
         rec.stop(r.id).unwrap();
         for _ in 0..100 {
@@ -641,5 +864,67 @@ mod tests {
         assert_eq!((list.len(), list[0].title.as_str()), (1, "News"));
         assert!(again.delete(list[0].id).unwrap());
         assert!(!file.exists());
+    }
+
+    /// HLS (a playlist and its segments) is stored as video, not as the
+    /// playlist; by ffmpeg and by mpv, where installed.
+    #[tokio::test]
+    async fn record_hls() {
+        let Some(ffmpeg) = find_program("ffmpeg") else {
+            eprintln!("ffmpeg not installed; skipped");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let ok = std::process::Command::new(&ffmpeg)
+            .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=6"])
+            .args(["-f", "lavfi", "-i", "sine=f=440:duration=6", "-c:v", "mpeg2video", "-b:v", "2M", "-c:a", "mp2"])
+            .args(["-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod"])
+            .arg(dir.path().join("live.m3u8"))
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let url = dir.path().join("live.m3u8").display().to_string();
+        let mut tools = vec![Some(ffmpeg.as_path())];
+        let mpv = find_program("mpv");
+        if mpv.is_some() {
+            tools.push(None);
+        }
+        for tool in tools {
+            let out = dir.path().join(format!("rec-{}.ts", tool.is_some()));
+            let (_tx, rx) = tokio::sync::watch::channel(false);
+            let bytes = Arc::new(AtomicU64::new(0));
+            let until = tokio::time::Instant::now() + Duration::from_secs(12);
+            let mpv = mpv.clone().unwrap_or_else(|| "mpv".into());
+            // The stream ends before the programme: noted, the file is kept.
+            let r = copy_stream(tool, &mpv, &url, &out, until, rx, bytes.clone()).await;
+            let n = std::fs::metadata(&out).unwrap().len();
+            assert!(n >= MIN_BYTES, "{tool:?}: {n} bytes, {r:?}");
+            assert_eq!(bytes.load(Ordering::Relaxed), n);
+            assert_eq!(std::fs::read(&out).unwrap()[0], 0x47, "{tool:?}: not MPEG-TS");
+            assert!(r.as_ref().is_err_and(|e| e.to_string().contains("broke off")), "{tool:?}: {r:?}");
+            assert!(!out.with_extension("ts.part").exists());
+        }
+    }
+
+    /// Recordings of 0.6.12 that hold only a playlist are dropped on start.
+    #[test]
+    fn drops_empty_recordings() {
+        let dir = tempfile::tempdir().unwrap();
+        let channels = Arc::new(crate::tv::Channels::open(dir.path(), &dir.path().join("tv")).unwrap());
+        let rec_dir = dir.path().join("rec");
+        std::fs::create_dir_all(&rec_dir).unwrap();
+        std::fs::write(rec_dir.join("a.ts"), "#EXTM3U\n#EXTINF:2.0,\nseg0.ts\n").unwrap();
+        std::fs::write(rec_dir.join("a.ts.json"), r#"{"title": "Playlist"}"#).unwrap();
+        std::fs::write(rec_dir.join("b.ts"), vec![0x47u8; MIN_BYTES as usize]).unwrap();
+        let cfg = RecordingsConfig { path: Some(rec_dir.clone()), keep_free_gb: 0, max_gb: 0, ..Default::default() };
+        let rec = Recorder::open(&cfg, dir.path(), channels, "mpv".into()).unwrap().unwrap();
+        let mut list = rec.list().unwrap();
+        list.sort_by_key(|r| r.title.clone());
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].title.as_str(), list[0].state.as_str()), ("Playlist", "failed"));
+        assert_eq!((list[0].file.as_deref(), list[0].bytes), (None, 0));
+        assert_eq!(list[1].state, "done");
+        assert!(!rec_dir.join("a.ts").exists() && !rec_dir.join("a.ts.json").exists());
+        assert!(rec_dir.join("b.ts").exists());
     }
 }

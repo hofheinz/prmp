@@ -87,7 +87,7 @@ import io.github.hofheinz.prmp.ui.PlaylistSource
 import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.SwipeRow
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
-import io.github.hofheinz.prmp.ui.components.reorderable
+import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.formatDuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -417,7 +417,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
                         prefs.swipeStartToEnd,
                         prefs.swipeEndToStart,
                         onAction = { swipe(e, it) },
-                        modifier = Modifier.reorderable(reorder, e.index, longPress = longDrag).animateItem(),
+                        modifier = reorderableItem(reorder, e.index, longPress = longDrag),
                     ) {
                         val t = e.track
                         if (t == null) {

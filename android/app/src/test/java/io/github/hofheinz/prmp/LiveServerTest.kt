@@ -163,6 +163,14 @@ class LiveServerTest {
         assertEquals(before.level, api.status().volume?.level)
         val badVolume = runCatching { api.volume("loud") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", badVolume?.code)
+        // The volume keys' targets: the player's own volume (the same as the
+        // software volume here); the TV's only with CEC.
+        api.volume("down", "player")
+        assertEquals(((before.level ?: 50) - 5).coerceAtLeast(0), api.status().volumeControl.player?.level)
+        assertEquals(api.status().volumeControl.player?.level, api.status().volume?.level)
+        api.volume((before.level ?: 50).toString(), "player")
+        val noTv = runCatching { api.volume("up", "tv") }.exceptionOrNull() as? ApiException
+        assertEquals("bad_request", noTv?.code)
 
         // Videos, when the test player has mpv (it plays without picture or sound).
         if (status.server?.capabilities?.contains("video") == true) {

@@ -2,6 +2,11 @@ package io.github.hofheinz.prmp.ui.components
 
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -9,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -17,44 +23,77 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Drag-to-reorder for a LazyColumn: long-press an item, then drag it.
  *
  * The caller keeps a local copy of the list; [onSwap] moves an item in that
- * copy while dragging (keys of the dragged item and the one it passes), and
- * [onDrop] is called once at the end with the dragged key, so the change can
- * be sent to the player in one request.
+ * copy while dragging (key of the dragged item and of the one whose place it
+ * takes, not necessarily a neighbour), and [onDrop] is called once at the
+ * end with the dragged key, so the change can be sent in one request.
+ *
+ * The dragged item follows the finger: its wanted top ([top], in viewport
+ * pixels) is kept here, and it is drawn shifted by the difference to where
+ * the list has laid it out. After a swap, nothing more is swapped until the
+ * list has laid out the new order, so a quick drag neither swaps back and
+ * forth nor skips items.
  */
 @Stable
-class ReorderState internal constructor(val list: LazyListState) {
+class ReorderState internal constructor(val list: LazyListState, private val scope: CoroutineScope) {
     var dragged by mutableStateOf<Any?>(null)
         private set
-    var offset by mutableFloatStateOf(0f)
-        private set
+    private var top by mutableFloatStateOf(0f)
+    private var swappedIn: LazyListLayoutInfo? = null
 
     internal var onSwap: (Any, Any) -> Unit = { _, _ -> }
     internal var onDrop: (Any) -> Unit = {}
 
+    /** How far the item with [key] is drawn from its place in the list. */
+    fun offsetOf(key: Any): Float {
+        if (dragged != key) return 0f
+        val cur = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return 0f
+        return top - cur.offset
+    }
+
     internal fun start(key: Any) {
+        val cur = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
         dragged = key
-        offset = 0f
+        top = cur.offset.toFloat()
+        swappedIn = null
     }
 
     internal fun drag(dy: Float) {
         val key = dragged ?: return
-        offset += dy
+        top += dy
         val info = list.layoutInfo
         val cur = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return
-        val top = cur.offset + offset
-        val mid = top + cur.size / 2f
-        val target = info.visibleItemsInfo.firstOrNull { it.key != key && mid > it.offset && mid < it.offset + it.size }
-        // Only swap with neighbours that belong to the reorderable items.
-        if (target != null && target.contentType == cur.contentType && kotlin.math.abs(target.index - cur.index) == 1) {
-            onSwap(key, target.key)
-            offset -= if (target.index > cur.index) target.size else -target.size
+        if (info !== swappedIn) {
+            val mid = top + cur.size / 2f
+            val target = info.visibleItemsInfo.firstOrNull {
+                it.key != key && it.contentType == cur.contentType && mid >= it.offset && mid < it.offset + it.size
+            }
+            // Past the middle of the item in the way (not just its edge).
+            val past = target != null && if (target.index > cur.index) {
+                top + cur.size > target.offset + target.size / 2f
+            } else {
+                top < target.offset + target.size / 2f
+            }
+            if (target != null && past) {
+                // The list keeps its first visible item in place: when that
+                // one moves, hold the scroll position instead.
+                val first = list.firstVisibleItemIndex
+                val firstOffset = list.firstVisibleItemScrollOffset
+                swappedIn = info
+                onSwap(key, target.key)
+                if (cur.index == first || target.index == first) {
+                    scope.launch { list.scrollToItem(first, firstOffset) }
+                }
+            }
         }
         // Scroll when the item is dragged to the edge of the list.
         val edge = 150f
@@ -65,26 +104,40 @@ class ReorderState internal constructor(val list: LazyListState) {
             top + cur.size > end - edge && dy > 0 -> dy
             else -> 0f
         }
-        if (scroll != 0f) offset += list.dispatchRawDelta(scroll)
+        if (scroll != 0f) list.dispatchRawDelta(scroll)
     }
 
     internal fun end() {
         val key = dragged ?: return
         dragged = null
-        offset = 0f
+        swappedIn = null
         onDrop(key)
     }
 }
 
 @Composable
 fun rememberReorderState(list: LazyListState, onSwap: (Any, Any) -> Unit, onDrop: (Any) -> Unit): ReorderState {
-    val state = remember(list) { ReorderState(list) }
+    val scope = rememberCoroutineScope()
+    val state = remember(list) { ReorderState(list, scope) }
     val swap by rememberUpdatedState(onSwap)
     val drop by rememberUpdatedState(onDrop)
     state.onSwap = { a, b -> swap(a, b) }
     state.onDrop = { drop(it) }
     return state
 }
+
+/**
+ * [reorderable] plus the list's item animation, which the dragged item
+ * leaves out (it follows the finger, not the animation).
+ */
+@Composable
+fun LazyItemScope.reorderableItem(state: ReorderState, key: Any, longPress: Boolean = true): Modifier =
+    Modifier.reorderable(state, key, longPress).animateItem(
+        placementSpec = if (state.dragged == key) null else spring(
+            stiffness = Spring.StiffnessMediumLow,
+            visibilityThreshold = IntOffset.VisibilityThreshold,
+        ),
+    )
 
 /**
  * Draws the item with [key] while it is dragged, and with [longPress] makes
@@ -97,7 +150,7 @@ fun Modifier.reorderable(state: ReorderState, key: Any, longPress: Boolean = tru
     val dragging = state.dragged == key
     val drawn = this
         .zIndex(if (dragging) 1f else 0f)
-        .graphicsLayer { translationY = if (dragging) state.offset else 0f }
+        .graphicsLayer { translationY = state.offsetOf(key) }
         .then(if (dragging) Modifier.shadow(8.dp) else Modifier)
     if (!longPress) return drawn
     return drawn

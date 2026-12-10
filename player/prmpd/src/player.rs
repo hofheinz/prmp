@@ -72,6 +72,45 @@ pub struct PState {
     pub volume: Option<u8>,
     #[serde(default)]
     pub muted: bool,
+    /// With CEC (or no) volume control: the player's own level on top
+    /// (0–100, default 100 = unchanged) and mute, e.g. for the phone's
+    /// volume keys (0.6.13).
+    #[serde(default)]
+    pub trim: Option<u8>,
+    #[serde(default)]
+    pub trim_muted: bool,
+}
+
+impl PState {
+    /// The player's own volume (level, muted): the software volume, or
+    /// with CEC the level on top of the TV's.
+    pub fn player_volume(&self, kind: VolumeKind) -> (u8, bool) {
+        match kind {
+            VolumeKind::Software => (self.volume.unwrap_or(50), self.muted),
+            _ => (self.trim.unwrap_or(100), self.trim_muted),
+        }
+    }
+
+    /// Apply a volume command (`up`, `down`, `mute`, `unmute`, 0–100) to the
+    /// player's own volume.
+    fn change_player_volume(&mut self, kind: VolumeKind, cmd: &str) -> Result<(), PlayerError> {
+        let (level, muted) = self.player_volume(kind);
+        let (level, muted) = match cmd {
+            "up" => (level.saturating_add(5).min(100), false),
+            "down" => (level.saturating_sub(5), muted),
+            "mute" => (level, !muted),
+            "unmute" => (level, false),
+            n => match n.parse::<u8>() {
+                Ok(v) if v <= 100 => (v, false),
+                _ => return Err(PlayerError::BadRequest(format!("bad volume command {n:?}"))),
+            },
+        };
+        match kind {
+            VolumeKind::Software => (self.volume, self.muted) = (Some(level), muted),
+            _ => (self.trim, self.trim_muted) = (Some(level), muted),
+        }
+        Ok(())
+    }
 }
 
 /// How the volume is controlled.
@@ -393,9 +432,10 @@ impl Player {
             _ if power.status().cec => VolumeKind::Cec,
             _ => VolumeKind::Software,
         };
-        if volume_kind == VolumeKind::Software {
+        {
             let st = state.lock().unwrap();
-            engine.set_volume(volume_gain(st.volume.unwrap_or(50), st.muted));
+            let (level, muted) = st.player_volume(volume_kind);
+            engine.set_volume(volume_gain(level, muted));
         }
         match cfg.audible.load() {
             Ok(activation_bytes) => engine.set_open_options(prmp_audio::OpenOptions { activation_bytes }),
@@ -462,6 +502,14 @@ impl Player {
         };
         let track: Option<Track> = current.and_then(|c| st.track_of(c)).and_then(|t| self.lib.track(t).ok());
         let index = current.and_then(|c| st.items.iter().position(|i| i.id == c));
+        let volume = {
+            let (level, muted) = st.player_volume(self.volume_kind);
+            let player = json!({"level": level, "muted": muted});
+            match self.volume_kind {
+                VolumeKind::Software => json!({"kind": "software", "level": level, "muted": muted, "player": player}),
+                k => json!({"kind": k, "player": player}),
+            }
+        };
         json!({
             "type": "status",
             "state": st.status,
@@ -478,10 +526,7 @@ impl Player {
             "queue_version": st.version,
             "queue_length": st.items.len(),
             "power": self.power.status(),
-            "volume": match self.volume_kind {
-                VolumeKind::Software => json!({"kind": "software", "level": st.volume.unwrap_or(50), "muted": st.muted}),
-                k => json!({"kind": k}),
-            },
+            "volume": volume,
             "mode": if video.is_some() { "video" } else { "music" },
             "video": video,
         })
@@ -492,43 +537,41 @@ impl Player {
     }
 
     /// Volume command: `up`, `down`, `mute` (toggle), `unmute`, or a level
-    /// 0–100 (software volume only).
-    pub async fn volume(&self, cmd: &str) -> Result<(), PlayerError> {
-        match self.volume_kind {
-            VolumeKind::Cec => {
-                let c = match cmd {
-                    "up" => crate::power::VolumeCmd::Up,
-                    "down" => crate::power::VolumeCmd::Down,
-                    "mute" => crate::power::VolumeCmd::Mute,
-                    _ => return Err(PlayerError::BadRequest("CEC volume: up, down or mute".into())),
-                };
-                let power = self.power.clone();
-                tokio::task::spawn_blocking(move || power.volume_blocking(c))
-                    .await
-                    .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
-            }
-            VolumeKind::Software => {
-                {
-                    let mut st = self.state.lock().unwrap();
-                    let level = st.volume.unwrap_or(50);
-                    match cmd {
-                        "up" => (st.volume, st.muted) = (Some(level.saturating_add(5).min(100)), false),
-                        "down" => st.volume = Some(level.saturating_sub(5)),
-                        "mute" => st.muted = !st.muted,
-                        "unmute" => st.muted = false,
-                        n => match n.parse::<u8>() {
-                            Ok(v) if v <= 100 => (st.volume, st.muted) = (Some(v), false),
-                            _ => return Err(PlayerError::BadRequest(format!("bad volume command {n:?}"))),
-                        },
-                    }
-                    self.engine.set_volume(volume_gain(st.volume.unwrap_or(50), st.muted));
-                }
-                self.video_apply_volume().await;
-                self.save();
-                self.emit_status();
-            }
-            VolumeKind::None => return Err(PlayerError::BadRequest("no volume control configured".into())),
+    /// 0–100 (not for CEC). `target`: `tv` (the TV or soundbar by CEC),
+    /// `player` (the player's own volume, also with CEC), or none: the
+    /// configured volume control.
+    pub async fn volume(&self, cmd: &str, target: Option<&str>) -> Result<(), PlayerError> {
+        let cec = match (target, self.volume_kind) {
+            (Some("tv"), VolumeKind::Cec) => true,
+            (Some("tv"), _) => return Err(PlayerError::BadRequest("the TV's volume is not controlled by CEC".into())),
+            (Some("player"), _) => false,
+            (Some(t), _) => return Err(PlayerError::BadRequest(format!("bad volume target {t:?}"))),
+            (None, VolumeKind::Cec) => true,
+            (None, VolumeKind::Software) => false,
+            (None, VolumeKind::None) => return Err(PlayerError::BadRequest("no volume control configured".into())),
+        };
+        if cec {
+            let c = match cmd {
+                "up" => crate::power::VolumeCmd::Up,
+                "down" => crate::power::VolumeCmd::Down,
+                "mute" => crate::power::VolumeCmd::Mute,
+                _ => return Err(PlayerError::BadRequest("CEC volume: up, down or mute".into())),
+            };
+            let power = self.power.clone();
+            tokio::task::spawn_blocking(move || power.volume_blocking(c))
+                .await
+                .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+            return Ok(());
         }
+        {
+            let mut st = self.state.lock().unwrap();
+            st.change_player_volume(self.volume_kind, cmd)?;
+            let (level, muted) = st.player_volume(self.volume_kind);
+            self.engine.set_volume(volume_gain(level, muted));
+        }
+        self.video_apply_volume().await;
+        self.save();
+        self.emit_status();
         Ok(())
     }
 
@@ -1266,6 +1309,23 @@ mod tests {
         sorted.sort();
         assert_eq!(sorted, (1..=50).collect::<Vec<_>>());
         assert_eq!(s.order(), s.shuffled);
+    }
+
+    #[test]
+    fn player_volume_with_cec() {
+        let mut st = PState { volume: Some(30), ..Default::default() };
+        // With CEC the player's own volume starts at full scale, whatever an
+        // old software volume says, and changes apart from it.
+        assert_eq!(st.player_volume(VolumeKind::Cec), (100, false));
+        st.change_player_volume(VolumeKind::Cec, "down").unwrap();
+        st.change_player_volume(VolumeKind::Cec, "mute").unwrap();
+        assert_eq!(st.player_volume(VolumeKind::Cec), (95, true));
+        st.change_player_volume(VolumeKind::Cec, "up").unwrap();
+        assert_eq!(st.player_volume(VolumeKind::Cec), (100, false));
+        assert_eq!(st.player_volume(VolumeKind::Software), (30, false));
+        st.change_player_volume(VolumeKind::Software, "42").unwrap();
+        assert_eq!((st.volume, st.trim), (Some(42), Some(100)));
+        assert!(st.change_player_volume(VolumeKind::Software, "loud").is_err());
     }
 
     #[test]

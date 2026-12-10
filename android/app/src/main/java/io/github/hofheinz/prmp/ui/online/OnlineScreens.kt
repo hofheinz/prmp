@@ -91,7 +91,7 @@ import io.github.hofheinz.prmp.ui.MenuItem
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
-import io.github.hofheinz.prmp.ui.components.reorderable
+import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.playlists.NameDialog
@@ -770,7 +770,7 @@ fun OnlinePlaylistScreen(onBack: () -> Unit) {
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), state = list) {
                     items(entries, key = { it.first }, contentType = { "entry" }) { (key, e) ->
-                        Box(Modifier.reorderable(reorder, key, longPress = false).animateItem()) {
+                        Box(reorderableItem(reorder, key, longPress = false)) {
                             VideoRow(
                                 e,
                                 online,

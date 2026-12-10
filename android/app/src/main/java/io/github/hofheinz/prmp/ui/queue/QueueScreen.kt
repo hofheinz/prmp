@@ -56,7 +56,7 @@ import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.components.SwipeRow
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.dragHandle
-import io.github.hofheinz.prmp.ui.components.reorderable
+import io.github.hofheinz.prmp.ui.components.reorderableItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -171,7 +171,7 @@ fun QueueScreen() {
                         prefs.swipeStartToEnd,
                         prefs.swipeEndToStart,
                         onAction = { swipe(e, it) },
-                        modifier = Modifier.reorderable(reorder, e.id, longPress = longDrag).animateItem(),
+                        modifier = reorderableItem(reorder, e.id, longPress = longDrag),
                     ) {
                         val t = e.track
                         if (t == null) {

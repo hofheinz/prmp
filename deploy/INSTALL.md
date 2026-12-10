@@ -144,7 +144,9 @@ restart prmpd.
    restart. The app then offers Record in the programme guide and a list
    of recordings under Live TV. Programmes are stored as sent (MPEG-TS, no
    transcoding): multicast channels are received by prmpd itself, others
-   through `mpv --stream-dump`. Each recording writes 1–2.5 MB/s (about
+   (http, HLS) are copied by ffmpeg if it is installed (`apk add ffmpeg`;
+   it keeps all audio tracks), otherwise by mpv (only the audio track it
+   would play). Each recording writes 1–2.5 MB/s (about
    4–9 GB per hour in HD), which neither the Pi 5's CPU nor a USB 3 SSD
    notices; 300 GB hold roughly 35–75 hours. `recordings.max_gb` caps the
    space all recordings take, `keep_free_gb` keeps space free on the disk

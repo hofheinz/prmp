@@ -16,7 +16,10 @@ import io.github.hofheinz.prmp.api.QueueEntry
 import io.github.hofheinz.prmp.api.RepeatMode
 import io.github.hofheinz.prmp.api.Track
 import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.data.UiPrefs
+import io.github.hofheinz.prmp.data.VolumeKeys
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -24,13 +27,19 @@ import kotlinx.coroutines.launch
 /**
  * A Media3 player that mirrors the remote player, so Android shows the
  * media notification and lock-screen controls and routes the hardware
- * volume keys to the TV/soundbar (remote playback, relative volume).
+ * volume keys to the player (remote playback) as Settings say: its own
+ * volume (absolute) or the TV/soundbar's by CEC (relative); or leaves them
+ * to this device.
  *
  * The playlist is a window of previous/current/next queue items: enough for
  * the system controls, and small however long the queue is.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-class RemotePlayer(private val repo: PlayerRepository, private val scope: CoroutineScope) :
+class RemotePlayer(
+    private val repo: PlayerRepository,
+    private val settings: StateFlow<UiPrefs>,
+    private val scope: CoroutineScope,
+) :
     SimpleBasePlayer(Looper.getMainLooper()) {
 
     /** Item IDs of the current window, matching the playlist indices. */
@@ -50,32 +59,46 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
         COMMAND_SEEK_TO_MEDIA_ITEM,
         COMMAND_SET_SHUFFLE_MODE,
         COMMAND_SET_REPEAT_MODE,
+    ).build()
+
+    /** With the volume keys going to the player: remote playback with its volume. */
+    private val volumeCommands = commands.buildUpon().addAll(
         COMMAND_GET_DEVICE_VOLUME,
         COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
         COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
     ).build()
 
-    private val deviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
+    private val remoteInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
+    private val localInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_LOCAL).build()
+
+    /** Where the volume keys go outside the app, or null: to this device. */
+    private val keys: VolumeKeys?
+        get() = settings.value.let { if (it.volumeKeysOutside) it.volumeKeys.takeIf { k -> k != VolumeKeys.DEVICE } else null }
 
     // After all properties: the first collection runs at once (Main.immediate)
     // and calls getState().
     init {
         scope.launch {
-            combine(repo.status, repo.queue, repo.connection) { _, _, _ -> }.collect { invalidateState() }
+            combine(repo.status, repo.queue, repo.connection, settings) { _, _, _, _ -> }.collect { invalidateState() }
         }
     }
 
     override fun getState(): State {
         val snap = repo.status.value
         val api = repo.api
-        val vol = snap?.status?.volumeControl
+        val keys = keys
+        val player = snap?.status?.volumeControl?.player
         val builder = State.Builder()
-            .setAvailableCommands(commands)
-            .setDeviceInfo(deviceInfo)
-            // With CEC the real volume is unknown (no reliable reading); keep
+            .setAvailableCommands(if (keys != null) volumeCommands else commands)
+            .setDeviceInfo(if (keys != null) remoteInfo else localInfo)
+        when {
+            // The player's own volume is known: the system slider shows it.
+            keys == VolumeKeys.PLAYER && player != null ->
+                builder.setDeviceVolume(player.level).setIsDeviceMuted(player.muted)
+            // With CEC the TV's volume is unknown (no reliable reading); keep
             // the slider in the middle so that both directions always work.
-            .setDeviceVolume(if (vol?.software == true) vol.level ?: 50 else 50)
-            .setIsDeviceMuted(vol?.software == true && vol.muted)
+            keys != null -> builder.setDeviceVolume(50).setIsDeviceMuted(false)
+        }
         val s = snap?.status
         val video = s?.video
         if (video != null && api != null) {
@@ -200,18 +223,23 @@ class RemotePlayer(private val repo: PlayerRepository, private val scope: Corout
         repo.exec { setOptions(repeat = r) }
     }
 
-    override fun handleIncreaseDeviceVolume(flags: Int) = run { repo.exec { volume("up") } }
+    override fun handleIncreaseDeviceVolume(flags: Int) = run { volume("up") }
 
-    override fun handleDecreaseDeviceVolume(flags: Int) = run { repo.exec { volume("down") } }
+    override fun handleDecreaseDeviceVolume(flags: Int) = run { volume("down") }
 
     override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = run {
-        val vol = repo.status.value?.status?.volumeControl
-        // Software volume knows its state; CEC only toggles.
-        repo.exec { volume(if (vol?.software == true && !muted) "unmute" else "mute") }
+        val player = repo.status.value?.status?.volumeControl?.player
+        // The player's volume knows its state; CEC only toggles.
+        volume(if (keys == VolumeKeys.PLAYER && player != null && !muted) "unmute" else "mute")
     }
 
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int) = run {
-        if (repo.status.value?.status?.volumeControl?.software == true) repo.exec { volume(deviceVolume.coerceIn(0, 100).toString()) }
+        if (keys == VolumeKeys.PLAYER) volume(deviceVolume.coerceIn(0, 100).toString())
+    }
+
+    private suspend fun volume(cmd: String) {
+        val target = keys?.target ?: return
+        repo.exec { volume(cmd, target) }
     }
 
     override fun handleRelease() = run { }

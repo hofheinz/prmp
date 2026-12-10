@@ -34,13 +34,12 @@ impl Player {
         self.videos.as_ref().and_then(|v| v.active())
     }
 
-    /// mpv volume for software volume; CEC leaves mpv at full scale.
+    /// mpv volume: the player's own volume (software volume, or with CEC
+    /// the level on top, full scale unless changed).
     pub(super) fn mpv_volume(&self) -> Option<(f64, bool)> {
-        if self.volume_kind != VolumeKind::Software {
-            return None;
-        }
         let st = self.state.lock().unwrap();
-        Some((mpv_volume(volume_gain(st.volume.unwrap_or(50), false)), st.muted))
+        let (level, muted) = st.player_volume(self.volume_kind);
+        Some((mpv_volume(volume_gain(level, false)), muted))
     }
 
     pub(super) async fn video_apply_volume(&self) {

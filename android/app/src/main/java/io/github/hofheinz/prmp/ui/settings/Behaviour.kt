@@ -63,9 +63,11 @@ import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.data.SwipeAction
 import io.github.hofheinz.prmp.data.TapAction
 import io.github.hofheinz.prmp.data.UiScale
+import io.github.hofheinz.prmp.data.VolumeKeys
 import io.github.hofheinz.prmp.ui.components.label
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
-import io.github.hofheinz.prmp.ui.components.reorderable
+import io.github.hofheinz.prmp.ui.components.dragHandle
+import io.github.hofheinz.prmp.ui.components.reorderableItem
 
 fun TapAction.label(): Int = when (this) {
     TapAction.PLAY_FROM_HERE -> R.string.tap_play_from_here
@@ -87,6 +89,12 @@ fun QueueLongPress.label(): Int = when (this) {
     QueueLongPress.REMOVE -> R.string.action_remove
     QueueLongPress.FAVORITE -> R.string.action_toggle_favorite
     QueueLongPress.SHOW_INFO -> R.string.action_info
+}
+
+fun VolumeKeys.label(): Int = when (this) {
+    VolumeKeys.PLAYER -> R.string.volume_keys_player
+    VolumeKeys.TV -> R.string.volume_keys_tv
+    VolumeKeys.DEVICE -> R.string.volume_keys_device
 }
 
 fun NowButton.label(): Int = when (this) {
@@ -160,6 +168,21 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         modifier = Modifier.clickable { dialog = "scale" },
     )
     ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_volume_keys)) },
+        supportingContent = { Text(stringResource(p.volumeKeys.label())) },
+        modifier = Modifier.clickable { dialog = "volumeKeys" },
+    )
+    if (p.volumeKeys != VolumeKeys.DEVICE) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_volume_keys_outside)) },
+            supportingContent = { Text(stringResource(R.string.settings_volume_keys_outside_text)) },
+            trailingContent = {
+                Switch(checked = p.volumeKeysOutside, onCheckedChange = { v -> settings.update { it.copy(volumeKeysOutside = v) } })
+            },
+            modifier = Modifier.clickable { settings.update { it.copy(volumeKeysOutside = !it.volumeKeysOutside) } },
+        )
+    }
+    ListItem(
         headlineContent = { Text(stringResource(R.string.settings_side_queue)) },
         supportingContent = { Text(stringResource(R.string.settings_side_queue_text)) },
         trailingContent = { Switch(checked = p.sideQueue, onCheckedChange = { v -> settings.update { it.copy(sideQueue = v) } }) },
@@ -210,6 +233,9 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         "scale" -> Choice(R.string.settings_ui_scale, UiScale.entries, p.uiScale, { uiScaleLabel(it) }, { dialog = null }) { v ->
             settings.update { it.copy(uiScale = v) }
         }
+        "volumeKeys" -> Choice(R.string.settings_volume_keys, VolumeKeys.entries, p.volumeKeys, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(volumeKeys = v) }
+        }
         "guideUrl" -> GuideUrlDialog(p.tvGuideUrl, { dialog = null }) { v -> settings.update { it.copy(tvGuideUrl = v) } }
         "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeEndToStart = v) }
@@ -258,21 +284,27 @@ fun NowLayoutScreen(onBack: () -> Unit) {
     val settings = LocalContext.current.app.settings
     val p by settings.state.collectAsStateWithLifecycle()
     val shown = p.now.buttons
-    // All buttons: the shown ones in their order, then the hidden ones.
-    var order by remember { mutableStateOf(shown + NowButton.entries.filter { it !in shown }) }
-    LaunchedEffect(shown) { order = shown + order.filter { it !in shown } }
-    fun save(newOrder: List<NowButton>, visible: Set<NowButton>) =
-        settings.update { it.copy(now = it.now.copy(buttons = newOrder.filter { b -> b in visible })) }
+    // The shown buttons in their order (a local copy while dragging); the
+    // others below, in their own section, added by ticking them.
+    var order by remember { mutableStateOf(shown) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(shown) { if (!dragging) order = shown }
+    val hidden = NowButton.entries.filter { it !in order }
+    fun save(buttons: List<NowButton>) = settings.update { it.copy(now = it.now.copy(buttons = buttons)) }
 
     val list = rememberLazyListState()
     val reorder = rememberReorderState(
         list,
         onSwap = { a, b ->
-            val from = order.indexOf(a)
-            val to = order.indexOf(b)
+            dragging = true
+            val from = order.indexOfFirst { it.name == a }
+            val to = order.indexOfFirst { it.name == b }
             if (from >= 0 && to >= 0) order = order.toMutableList().apply { add(to, removeAt(from)) }
         },
-        onDrop = { save(order, shown.toSet()) },
+        onDrop = {
+            dragging = false
+            if (order != shown) save(order)
+        },
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -300,26 +332,53 @@ fun NowLayoutScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(16.dp),
                 )
             }
-            items(order, key = { it.name }, contentType = { "button" }) { b ->
-                val visible = b in shown
+            item(contentType = "section") { Section(R.string.now_buttons_shown) }
+            items(order, key = { it.name }, contentType = { "shown" }) { b ->
                 ListItem(
                     leadingContent = { Icon(b.icon(), null) },
                     headlineContent = { Text(stringResource(b.label())) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
-                                checked = visible,
-                                onCheckedChange = { on -> save(order, if (on) shown.toSet() + b else shown.toSet() - b) },
+                                checked = true,
+                                onCheckedChange = { save(order - b) },
                                 enabled = b != NowButton.PLAY_PAUSE,
                             )
-                            Icon(Icons.Filled.DragHandle, null)
+                            Icon(
+                                Icons.Filled.DragHandle,
+                                stringResource(R.string.action_drag),
+                                Modifier.dragHandle(reorder, b.name).padding(horizontal = 8.dp, vertical = 12.dp),
+                            )
                         }
                     },
-                    modifier = Modifier.reorderable(reorder, b).animateItem(),
+                    modifier = reorderableItem(reorder, b.name),
                 )
+            }
+            if (hidden.isNotEmpty()) {
+                item(contentType = "section") { Section(R.string.now_buttons_hidden) }
+                items(hidden, key = { it.name }, contentType = { "hidden" }) { b ->
+                    ListItem(
+                        leadingContent = { Icon(b.icon(), null) },
+                        headlineContent = { Text(stringResource(b.label())) },
+                        trailingContent = {
+                            Checkbox(checked = false, onCheckedChange = { save(order + b) })
+                        },
+                        modifier = Modifier.clickable { save(order + b) }.animateItem(),
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun Section(title: Int) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
 }
 
 /** Settings → Online: the TV guide (fetched here, sent to the player). */

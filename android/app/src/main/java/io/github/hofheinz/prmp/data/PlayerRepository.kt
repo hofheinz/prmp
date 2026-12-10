@@ -536,5 +536,5 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         if (playing) command { pause() } else startCommand { force -> play(force = force) }
     }
 
-    fun volume(cmd: String) = command { volume(cmd) }
+    fun volume(cmd: String, target: String? = null) = command { volume(cmd, target) }
 }

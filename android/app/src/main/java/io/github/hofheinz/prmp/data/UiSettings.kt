@@ -77,6 +77,18 @@ enum class UiScale(val factor: Float?) {
     }
 }
 
+/** What the volume keys of this phone or tablet change (since 0.6.13). */
+enum class VolumeKeys(val target: String?) {
+    /** The player's own volume (with CEC: on top of the TV's). */
+    PLAYER("player"),
+
+    /** The TV or soundbar, by HDMI-CEC. */
+    TV("tv"),
+
+    /** This device's own volume: the keys are left alone. */
+    DEVICE(null),
+}
+
 data class UiPrefs(
     val tap: TapAction = TapAction.PLAY_FROM_HERE,
     /** Long press on a track or album in the library, search, favourites. */
@@ -105,10 +117,13 @@ data class UiPrefs(
     /** Smart shuffle: add more tracks when the queue runs low. */
     val smartTopUp: Boolean = false,
     val uiScale: UiScale = UiScale.AUTO,
+    val volumeKeys: VolumeKeys = VolumeKeys.PLAYER,
+    /** The volume keys also change the player's volume with the screen locked or another app in front, while it plays. */
+    val volumeKeysOutside: Boolean = true,
 )
 
 /** Format of the stored settings; older ones are migrated step by step. */
-const val UI_SETTINGS_VERSION = 1
+const val UI_SETTINGS_VERSION = 2
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -120,7 +135,11 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
     prefs.edit(commit = true) {
         for (v in from until UI_SETTINGS_VERSION) {
             when (v) {
-                // Example for the next change: 1 -> { rename("old_key", "new_key") }
+                // 1 -> 2 (0.6.13): "volume_keys" and "volume_keys_outside"
+                // added. Until then the keys went to the player's configured
+                // volume control (with CEC: the TV); now by default to the
+                // player's own volume, as the new default says.
+                1 -> {}
                 else -> {}
             }
         }
@@ -158,6 +177,8 @@ class UiSettings(context: Context) {
             smartCount = prefs.getInt("smart_count", d.smartCount),
             smartTopUp = prefs.getBoolean("smart_top_up", d.smartTopUp),
             uiScale = enumOf("ui_scale", d.uiScale),
+            volumeKeys = enumOf("volume_keys", d.volumeKeys),
+            volumeKeysOutside = prefs.getBoolean("volume_keys_outside", d.volumeKeysOutside),
         )
     }
 
@@ -182,6 +203,8 @@ class UiSettings(context: Context) {
             putInt("smart_count", p.smartCount)
             putBoolean("smart_top_up", p.smartTopUp)
             putString("ui_scale", p.uiScale.name)
+            putString("volume_keys", p.volumeKeys.name)
+            putBoolean("volume_keys_outside", p.volumeKeysOutside)
         }
     }
 }

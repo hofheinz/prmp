@@ -302,7 +302,7 @@
     <string name="swipe_none">Nichts</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Titelnummer, Genre, Position in der Warteschlange, nächster Titel</string>
-    <string name="now_buttons_hint">Die anzuzeigenden Tasten ankreuzen. Lange drücken und ziehen, um die Reihenfolge zu ändern.</string>
+    <string name="now_buttons_hint">Nimm das Häkchen weg, um eine Taste auszublenden; kreuze eine unter „Nicht angezeigt“ an, um sie hinten anzufügen. Zum Umordnen am Griff ziehen (oder eine Taste lange drücken).</string>
     <string name="now_button_play_pause">Abspielen/Pause</string>
     <string name="now_button_volume">Lautstärke (Fernseher/Soundbar)</string>
     <string name="settings_app_version">prmp für Android %1$s</string>
@@ -906,4 +906,19 @@
     <string name="video_other_titles_show">Weitere Titel zeigen</string>
     <string name="video_other_titles_hide">Weitere Titel ausblenden</string>
     <string name="video_season_count_more">Die Discs dieser Staffel enthalten mehr Folgen (%1$d), als der Episodenführer kennt (%2$d). Vielleicht wurde ein Extra für eine Folge gehalten (sein Menü → Folgennummer… → Keine Folge).</string>
+    <string name="now_buttons_shown">Angezeigt</string>
+    <string name="now_buttons_hidden">Nicht angezeigt</string>
+    <string name="settings_volume_keys">Lautstärketasten</string>
+    <string name="volume_keys_player">Lautstärke des Players</string>
+    <string name="volume_keys_tv">Fernseher oder Soundbar (HDMI-CEC)</string>
+    <string name="volume_keys_device">Dieses Gerät</string>
+    <string name="settings_volume_keys_outside">Auch außerhalb der App</string>
+    <string name="settings_volume_keys_outside_text">Die Lautstärketasten ändern die Lautstärke des Players auch bei gesperrtem Bildschirm oder mit einer anderen App im Vordergrund, solange er spielt</string>
+    <string name="volume_keys_player_level">Player-Lautstärke %1$d</string>
+    <string name="volume_keys_up">Lauter</string>
+    <string name="volume_keys_down">Leiser</string>
+    <string name="volume_keys_mute">Stumm</string>
+    <string name="volume_keys_tv_up">Fernseher: lauter</string>
+    <string name="volume_keys_tv_down">Fernseher: leiser</string>
+    <string name="volume_keys_tv_mute">Fernseher: stumm</string>
 </resources>

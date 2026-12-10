@@ -393,7 +393,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/status` | Player state, current track, position, volume, power |
 | `POST /api/v1/player/{play,pause,stop,next,previous,seek}` | Transport |
 | `PUT /api/v1/player/options` | shuffle, repeat, replaygain, layout (stereo/5.1), upmix preset, tv_standby |
-| `POST /api/v1/volume/{up,down,mute,unmute,0…100}` | CEC or software volume (the level only with software volume) |
+| `POST /api/v1/volume/{up,down,mute,unmute,0…100}` | CEC or software volume (the level only with software volume); `?target=player` the player's own volume, also with CEC (0.6.13), `?target=tv` the TV's by CEC |
 | `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
 | `GET /api/v1/library/search?q=` | Search |
@@ -801,7 +801,29 @@ independent, and the layout can be stereo. New is `audio.volume`:
 
 The status reports `volume: {kind, level, muted}`; the app shows the
 level for software volume and the phone's volume keys and lock-screen
-slider set it directly. Network outputs (Snapcast, AirPlay, UPnP
+slider set it directly.
+
+*The player's own volume and the phone's volume keys (0.6.13).* Since
+0.6.13 the player has its own volume whatever `audio.volume` says: with
+software volume it is that volume; with CEC (or none) it is a level on
+top of the TV's (`trim` in the saved player state, default 100 = 0 dB,
+so nothing changes until it is used; a software level saved earlier is
+not taken over). It applies to music and to mpv like the software
+volume, and the status reports it as `volume.player: {level, muted}`.
+`POST /volume/{cmd}?target=player` changes it, `?target=tv` sends the
+key to the TV by CEC (bad request without CEC); without `target` the
+command goes where `audio.volume` says, as before. The app's setting
+*Volume keys* (app settings version 2) chooses where the phone's keys go:
+the player's own volume (default), the TV or soundbar by CEC, or this
+device (the keys are left to Android). In the app the activity takes
+them in `onKeyDown`/`onKeyUp` (Compose does not consume them), so they work on every
+screen; held keys repeat, mute is sent once, and a short note at the top
+shows the player's level (or "TV: louder"). *Also outside the app*
+(default on) makes the media session report remote playback with that
+volume, absolute for the player's own volume, relative for CEC, so the
+keys work on the lock screen too while the player plays; off, or with
+"this device", the session reports local playback and the keys stay
+with the phone. Network outputs (Snapcast, AirPlay, UPnP
 renderers) stay out of scope, as do an ALSA mixer control and
 bit-perfect output at the file's rate.
 
@@ -1342,8 +1364,19 @@ turns it on; it works without a video library.
   `rtp://@` channels prmpd joins the multicast group itself (socket2,
   `SO_REUSEADDR`/`SO_REUSEPORT`, so mpv can show the same channel at the
   same time), strips RTP headers and writes the MPEG-TS packets; other
-  URLs go through `mpv --stream-dump`. Load: one UDP socket and sequential
-  writes of 1–2.5 MB/s per recording, no decoding; a USB 3 SSD writes
+  URLs are copied by `ffmpeg -map 0 -c copy -f mpegts` when ffmpeg is on
+  the PATH (all tracks), else by `mpv --stream-record` (the selected
+  tracks; only key frames decoded, `--vd-lavc-skipframe=nonkey`, since with
+  no frames at all mpv misses the end of the stream). Up to 0.6.12 this was
+  `mpv --stream-dump`, which for HLS stores only the playlist (about 1 kB,
+  "done" after a second): since 0.6.13 finished recordings under 64 KiB
+  are removed when prmpd starts and listed as failed. A stream that ends
+  early or does not grow for 60 s is opened again while the programme
+  lasts (5–30 s apart; the pieces are appended, MPEG-TS can be joined),
+  and five attempts in a row with almost nothing fail the recording; a
+  recording with breaks is kept as done with a note. Load: one UDP socket
+  (or one ffmpeg copying) and sequential writes of 1–2.5 MB/s per
+  recording, no decoding with ffmpeg; a USB 3 SSD writes
   >300 MB/s. Before and during a recording the space is checked against
   `max_gb` (all recordings) and `keep_free_gb` (the disk); a recording
   that would exceed either ends as `failed` with the reason, and no more

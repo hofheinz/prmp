@@ -32,7 +32,7 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, RemotePlayer(repo, scope))
+        session = MediaSession.Builder(this, RemotePlayer(repo, app.settings.state, scope))
             .setBitmapLoader(CacheBitmapLoader(AuthBitmapLoader(repo, scope)))
             .setSessionActivity(open)
             .build()

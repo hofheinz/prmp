@@ -129,8 +129,9 @@ class ApiClient(val server: ServerConfig) {
     suspend fun speakerTest(channel: String, force: Boolean = false): PlayerStatus =
         send("POST", "player/speaker-test", buildJsonObject { put("channel", channel); put("force", force) })
 
-    suspend fun volume(cmd: String) {
-        call("POST", url("volume/$cmd"))
+    /** [target]: "player" (its own volume), "tv" (by CEC), or null: as the player is set up. */
+    suspend fun volume(cmd: String, target: String? = null) {
+        call("POST", if (target == null) url("volume/$cmd") else url("volume/$cmd", "target" to target))
     }
 
     // ---- videos ----

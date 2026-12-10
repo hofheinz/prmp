@@ -304,7 +304,7 @@
     <string name="swipe_none">Nothing</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Track number, genre, queue position, next track</string>
-    <string name="now_buttons_hint">Check the buttons to show. Long-press and drag to change their order.</string>
+    <string name="now_buttons_hint">Untick a button to hide it; tick one under “Not shown” to add it at the end. Drag the handle (or long-press a button) to change the order.</string>
     <string name="now_button_play_pause">Play/pause</string>
     <string name="now_button_volume">Volume (TV/soundbar)</string>
     <string name="settings_app_version">prmp for Android %1$s</string>
@@ -908,4 +908,19 @@
     <string name="video_other_titles_show">Show other titles</string>
     <string name="video_other_titles_hide">Hide other titles</string>
     <string name="video_season_count_more">The discs of this season hold more episodes (%1$d) than the episode guide lists (%2$d). Perhaps an extra was taken for an episode (its menu → Episode number… → No episode).</string>
+    <string name="now_buttons_shown">Shown</string>
+    <string name="now_buttons_hidden">Not shown</string>
+    <string name="settings_volume_keys">Volume keys</string>
+    <string name="volume_keys_player">The player’s volume</string>
+    <string name="volume_keys_tv">TV or soundbar (HDMI-CEC)</string>
+    <string name="volume_keys_device">This device</string>
+    <string name="settings_volume_keys_outside">Also outside the app</string>
+    <string name="settings_volume_keys_outside_text">The volume keys also change the player’s volume with the screen locked or another app in front, while it plays</string>
+    <string name="volume_keys_player_level">Player volume %1$d</string>
+    <string name="volume_keys_up">Volume up</string>
+    <string name="volume_keys_down">Volume down</string>
+    <string name="volume_keys_mute">Mute</string>
+    <string name="volume_keys_tv_up">TV: louder</string>
+    <string name="volume_keys_tv_down">TV: quieter</string>
+    <string name="volume_keys_tv_mute">TV: mute</string>
 </resources>
