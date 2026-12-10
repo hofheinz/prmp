@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 7;
+pub const CONFIG_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -32,6 +32,26 @@ pub struct Config {
     pub metadata: MetadataConfig,
     pub recordings: RecordingsConfig,
     pub online_video: OnlineVideoConfig,
+    pub downloads: DownloadsConfig,
+}
+
+/// Downloads the player makes itself (since config version 8): the TV
+/// guide and details of films and series, each only when asked in the app
+/// (the guide also on the schedule set there). Off: the player makes no
+/// such connections.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DownloadsConfig {
+    pub enabled: bool,
+    /// TCP ports the player may connect to for them (the sandbox blocks
+    /// all others).
+    pub tcp_ports: Vec<u16>,
+}
+
+impl Default for DownloadsConfig {
+    fn default() -> Self {
+        DownloadsConfig { enabled: true, tcp_ports: vec![443, 80] }
+    }
 }
 
 /// Online videos (YouTube and the other sites yt-dlp supports), played by
@@ -478,6 +498,19 @@ tcp_ports = [443, 80]
 search_results = 20
 "#;
 
+const DOWNLOADS_SECTION: &str = r#"
+[downloads]
+# Downloads the player makes itself, each only when asked in the app: the
+# TV guide (also on a schedule, if switched on in the app) and details of
+# films and series (Wikidata, Wikipedia, TVmaze). Until version 0.6.13 the
+# apps fetched these and sent them to the player. false: the player makes
+# no such connections at all.
+enabled = true
+# TCP ports the player may connect to for them (the sandbox blocks all
+# others; add the port of a TV guide address that uses another one).
+tcp_ports = [443, 80]
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -532,6 +565,16 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
                     if let Ok(mut s) = toml::from_str::<toml::Table>(ONLINE_VIDEO_SECTION) {
                         if let Some(v) = s.remove("online_video") {
                             t.insert("online_video".into(), v);
+                        }
+                    }
+                }
+            }
+            // 7 → 8: [downloads] is new; nothing renamed.
+            7 => {
+                if !t.contains_key("downloads") {
+                    if let Ok(mut s) = toml::from_str::<toml::Table>(DOWNLOADS_SECTION) {
+                        if let Some(v) = s.remove("downloads") {
+                            t.insert("downloads".into(), v);
                         }
                     }
                 }
@@ -607,6 +650,14 @@ fn migrate_text(text: &str, from: u32) -> String {
                         out.push('\n');
                     }
                     out.push_str(ONLINE_VIDEO_SECTION);
+                }
+            }
+            7 => {
+                if !out.lines().any(|l| l.trim_start().starts_with("[downloads]")) {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(DOWNLOADS_SECTION);
                 }
             }
             _ => unreachable!("no migration from version {v}"),
@@ -1172,7 +1223,7 @@ mod tests {
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
         assert!(
             new.starts_with(
-                "version = 7\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
+                "version = 8\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
             ),
             "{new}"
         );
@@ -1198,6 +1249,31 @@ mod tests {
     }
 
     #[test]
+    fn migration_7_to_8_adds_downloads() {
+        let old = "# mine\nversion = 7\n\n[online_video]\nenabled = true\n";
+        let (cfg, from) = Config::parse(old).unwrap();
+        assert_eq!(from, 7);
+        assert!(cfg.downloads.enabled && cfg.online_video.enabled);
+        let new = migrate_text(old, 7);
+        assert!(new.starts_with("# mine\nversion = 8\n\n[online_video]\nenabled = true\n"), "{new}");
+        assert!(new.contains("\n[downloads]\n# Downloads the player makes itself"), "{new}");
+        let (cfg2, v) = Config::parse(&new).unwrap();
+        assert_eq!(
+            (v, cfg2.downloads.enabled, cfg2.downloads.tcp_ports.clone()),
+            (CONFIG_VERSION, true, vec![443, 80])
+        );
+        let mut t: toml::Table = toml::from_str(old).unwrap();
+        migrate_table(&mut t, 7);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
+        // Switched off by hand before: kept.
+        let own = "version = 7\n[downloads]\nenabled = false\n";
+        let new = migrate_text(own, 7);
+        assert_eq!(new.matches("[downloads]").count(), 1, "{new}");
+        assert!(!Config::parse(&new).unwrap().0.downloads.enabled);
+    }
+
+    #[test]
     fn migration_6_to_7_adds_online_video() {
         let old = "# mine\nversion = 6\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n";
         let (cfg, from) = Config::parse(old).unwrap();
@@ -1205,7 +1281,7 @@ mod tests {
         assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
         assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
         let new = migrate_text(old, 6);
-        assert!(new.starts_with("# mine\nversion = 7\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 8\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
         assert!(
             new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
             "{new}"

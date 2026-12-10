@@ -3,7 +3,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 7
+version = 8
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
@@ -164,3 +164,14 @@ max_parallel = 2
 # Minutes recorded before a programme's start and after its end.
 start_early_minutes = 2
 end_late_minutes = 5
+
+[downloads]
+# Downloads the player makes itself, each only when asked in the app: the
+# TV guide (also on a schedule, if switched on in the app) and details of
+# films and series (Wikidata, Wikipedia, TVmaze). Until version 0.6.13 the
+# apps fetched these and sent them to the player. false: the player makes
+# no such connections at all.
+enabled = true
+# TCP ports the player may connect to for them (the sandbox blocks all
+# others; add the port of a TV guide address that uses another one).
+tcp_ports = [443, 80]

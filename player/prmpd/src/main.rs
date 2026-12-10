@@ -9,6 +9,7 @@ mod display;
 mod lights;
 mod lyrics;
 mod metadata;
+mod net;
 mod netfilter;
 mod online;
 mod places;
@@ -241,8 +242,14 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         rec.set_notify(move || p.emit(serde_json::json!({"type": "recordings"})));
         tokio::spawn(rec.run());
     }
-    let app =
-        api::AppState { player: player.clone(), auth: auth.clone(), covers, scan: scan.clone(), meta: meta.clone() };
+    let app = api::AppState {
+        player: player.clone(),
+        auth: auth.clone(),
+        covers,
+        scan: scan.clone(),
+        meta: meta.clone(),
+        net: net::Net::new(&cfg.downloads),
+    };
     let router = api::router(app.clone());
     let tls_cfg = identity.server_config()?;
     let mut listeners = Vec::new();
@@ -313,6 +320,10 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         // Online videos: yt-dlp and mpv fetch pages and streams (https).
         if player.online().is_some() {
             connect_tcp.extend(&cfg.online_video.tcp_ports);
+        }
+        // The TV guide and film details, fetched when asked (https).
+        if cfg.downloads.enabled {
+            connect_tcp.extend(&cfg.downloads.tcp_ports);
         }
         if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
             tracing::warn!("sandbox setup failed: {e}");

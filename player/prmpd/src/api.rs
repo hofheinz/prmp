@@ -34,6 +34,8 @@ pub struct AppState {
     pub scan: Arc<crate::ScanControl>,
     /// What the apps fetched online (the metadata folder).
     pub meta: Arc<crate::metadata::MetaStore>,
+    /// Downloads the player makes when asked (TV guide, film details).
+    pub net: crate::net::Net,
 }
 
 /// API error: JSON body `{"error": code, "message": text}`.
@@ -409,6 +411,10 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("title_episodes".into());
         // Episodes of other seasons, numbering over discs, .prmp.toml files (0.6.11).
         v["capabilities"].as_array_mut().unwrap().push("metadata_files".into());
+    }
+    // The player fetches the TV guide and film details itself when asked (0.6.14).
+    if app.net.enabled() {
+        v["capabilities"].as_array_mut().unwrap().push("downloads".into());
     }
     if app.player.lights.is_some() {
         v["capabilities"].as_array_mut().unwrap().push("lights".into());

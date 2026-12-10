@@ -40,6 +40,9 @@ libc = "0.2"
 socket2 = { version = "0.6", features = ["all"] }
 roxmltree = "0.20"
 notify = { version = "8", default-features = false }
+# Downloads the player makes when asked (TV guide, film details).
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = "3"
