@@ -627,6 +627,39 @@ data class ChannelGuide(
 @Serializable
 data class GuideStats(val channels: Int = 0, val programmes: Int = 0)
 
+/** The last time the player fetched its guide (unix seconds). */
+@Serializable
+data class GuideAttempt(
+    val at: Long = 0,
+    val url: String = "",
+    val ok: Boolean = false,
+    val error: String? = null,
+    /** So many of the player's channels got so many programmes... */
+    val channels: Int = 0,
+    val programmes: Int = 0,
+    /** ...of so many channels in the guide. */
+    @SerialName("guide_channels") val guideChannels: Int = 0,
+)
+
+/** `GET /tv/guide/source` (0.6.14): where the player fetches its guide, and how that went. */
+@Serializable
+data class GuideSource(
+    /** XMLTV address; null: the player fetches no guide. */
+    val url: String? = null,
+    /** Fetch again whenever the guide is older than [everyHours]. */
+    val auto: Boolean = false,
+    @SerialName("every_hours") val everyHours: Int = 12,
+    /** False: `[downloads] enabled = false` on the player. */
+    val downloads: Boolean = true,
+    val running: Boolean = false,
+    /** When the stored guide was fetched (0: none), and from where. */
+    val fetched: Long = 0,
+    val source: String? = null,
+    val last: GuideAttempt? = null,
+    /** The next automatic update (unix seconds). */
+    val next: Long? = null,
+)
+
 /** `GET /tv/channels`: all channels in list order. */
 @Serializable
 data class ChannelList(

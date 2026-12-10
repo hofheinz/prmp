@@ -415,6 +415,8 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/tv/channels` | Live TV channels in list order (with numbers, hidden flags), the current and the last one |
 | `POST /api/v1/tv/channels/import` | Replace the channel list with an M3U playlist's channels (admin; body: the playlist) |
 | `PUT /api/v1/tv/channels/{id}` | Show or hide a channel (`{hidden}`, admin) |
+| `GET /api/v1/tv/guide?channel=&from=&to=`, `DELETE /api/v1/tv/guide` | One channel's programmes; remove the guide (admin). `PUT` takes a guide prepared by an app (until 0.6.13) |
+| `GET/PUT /api/v1/tv/guide/source`, `POST /api/v1/tv/guide/update` | The guide's address and schedule (`{url, auto, every_hours}`, PUT admin) with the last attempt; fetch it now (admin; runs in the background, events `tv_guide`) |
 | `POST /api/v1/tv/play` | Watch a channel: `{channel}`, `{number}`, `{step: 1/-1}` or `{}` for the last one (`force`) |
 | `GET /api/v1/online/search?q=`, `GET …/resolve?url=`, `POST …/play` | Online videos (§8.13e): search, what an address is, play a video, a list or a playlist |
 | `GET/POST /api/v1/online/favorites`, `DELETE …/{id}`; `…/online/playlists[...]`; `GET/DELETE …/online/history` | Online favourites, playlists (entries, move; `If-Match`) and history |
@@ -1338,22 +1340,52 @@ turns it on; it works without a video library.
   channels with logos, groups and search;
   admin devices import the list and choose the channels shown. Now playing
   shows the channel, with channel up/down instead of seeking.
-- *Programme guide (0.5.0)*: the player stays offline, so the app fetches
-  a guide when the user switches it on (Settings → Online; default: the
-  TV7 EPG data for Swiss channels, an XMLTV file rebuilt nightly,
-  github.com/mathewmeconry/TV7_EPG_Data; any XMLTV address works). It
-  reads the file as a stream on the phone, pairs guide channels with the
-  player's by the playlist's `tvg-id` (kept as `epg_id`) or by name
-  (letters and digits, without "HD"), keeps 3 h back to 7 days ahead and
-  sends that to `PUT /tv/guide` (any paired device; at most 48 MiB). The
-  player checks it (known channels, sane times, clipped texts), keeps 12 h
-  back to 16 days ahead in `<metadata>/tv/guide.json` (0.6.0; was `state_dir/tv-guide.json`) and serves it:
+- *Programme guide (0.5.0; fetched by the player since 0.6.14)*: an XMLTV
+  file (plain or gzip-compressed). Until 0.6.13 each app fetched it when
+  switched on there and uploaded the result; that left the job to
+  whichever phone happened to have it on (several, or none). Now an admin
+  device sets the address on the player (Settings → Online → TV guide;
+  the app suggests the TV7 EPG data for Swiss channels, an XMLTV file
+  rebuilt nightly, github.com/mathewmeconry/TV7_EPG_Data; any XMLTV
+  address works), and the player fetches it only when asked ("Update
+  now", `POST /tv/guide/update`) and, if "Update automatically" is
+  switched on, whenever its guide is older than the chosen interval
+  (3–168 h, default 12; looked at every 10 minutes, the first time a
+  minute after start, and at once when the address or schedule changes;
+  a guide from another address counts as missing; after a failure it
+  waits 30 minutes, doubling up to the interval, before trying again). Without an address, with automatic
+  updates off (the default) or with `[downloads] enabled = false` it
+  fetches nothing by itself. The address, the schedule and the last
+  attempt are kept in `state_dir/tv-guide-source.json` (`version` 1).
+  `prmpd/src/xmltv.rs` reads the file as a stream (quick-xml; at most
+  64 MiB downloaded and 768 MiB unpacked; UTF-8 or ISO-8859-1), pairs
+  guide channels with the player's by the playlist's `tvg-id` (kept as
+  `epg_id`) or by name (letters and digits, without "HD"/"UHD"/"4K", an
+  "@SD"-like variant and a ".ch"-like country), turns `episode-num`
+  (`xmltv_ns` counted from 0, `onscreen` as it is) into "S2 E5", fills a
+  missing stop with the next start, and keeps 3 h back to 7 days ahead.
+  The result goes through the same check as an upload (known channels,
+  sane times, clipped texts) and is kept 12 h back to 16 days ahead in
+  `<metadata>/tv/guide.json` (0.6.0; was `state_dir/tv-guide.json`).
+  `GET /tv/guide/source` shows the address, schedule, the stored guide's
+  time and source, whether an update runs, the last attempt (time, error
+  or how many programmes for how many channels, of how many channels in
+  the guide) and the next scheduled one; `PUT /tv/guide/source` (admin)
+  changes `url`, `auto`, `every_hours`; events `{"type":"tv_guide",
+  "running":…}` at the start and end of an update and `tv` when the guide
+  changed; capability `tv_guide_source`. `PUT /tv/guide` (any paired
+  device; at most 48 MiB) still takes a guide prepared elsewhere, as the
+  apps sent it until 0.6.13. Served:
   `GET /tv/channels` adds the next three programmes per channel and when
-  the guide was sent; `GET /tv/guide?channel=&from=&to=` lists one
-  channel's programmes; `DELETE /tv/guide` (admin) removes it. The app
-  fetches again when the guide is older than 20 h and the TV list is
-  opened. The list shows now/next with progress, a per-channel guide by
-  day with descriptions, and Now playing the programme on air; the TV
+  the guide was fetched; `GET /tv/guide?channel=&from=&to=` lists one
+  channel's programmes; `DELETE /tv/guide` (admin) removes it (the
+  address stays). `prmpctl live-tv guide [show|set URL --auto on|off
+  --every H|update]` does the same on the player. The app's settings
+  format 3 hands a guide switched on in an older app over to the player
+  once: on the first connection to a player without an address, an admin
+  device sends its address with `auto` on; the local setting is dropped
+  either way. The list shows now/next with progress, a per-channel guide
+  by day with descriptions, and Now playing the programme on air; the TV
   shows channel and programme on switching (mpv `show-text`).
 
 - *Recordings (0.6.0)*: `[recordings] path` switches them on. A planned

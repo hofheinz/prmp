@@ -135,9 +135,13 @@ restart prmpd.
    forwards multicast (IGMP) to the Pi's network; channels over
    http/https/rtsp need their port in `live_tv.tcp_ports`. Switch channels in the
    app or with CH+/CH−, the arrows and the number keys of the TV remote.
-   For a programme guide, switch on Settings → Online → TV guide in the
-   app: the phone downloads it daily and sends the coming week to the
-   player.
+   For a programme guide, set its address in the app (Settings → Online →
+   TV guide, on an admin device) and tap "Update now", or switch on
+   "Update automatically"; or on the player: `doas prmpctl live-tv guide
+   set URL --auto on` and `doas prmpctl live-tv guide update`. The player
+   fetches the guide (XMLTV, usually https, so `downloads.enabled` must be
+   true and the port in `downloads.tcp_ports`) only then, never by itself
+   otherwise, and keeps the coming week for its channels.
 
 9. Recordings (optional): set `recordings.path` to a folder on a disk
    with room (a USB 3 SSD is ideal) that the `prmp` user can write, and

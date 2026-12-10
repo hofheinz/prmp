@@ -21,7 +21,7 @@ With the TV remote (HDMI-CEC, see [Settings](settings)):
 Not every TV passes the channel and number keys on to the player; the arrows usually work.
 
 ## Programme guide
-Under [Settings](settings) → Online, **TV guide** fetches the current and coming programmes once a day and sends them to the player (this device downloads the guide; the player stays offline). The default guide covers Swiss channels; any XMLTV address works. Channels are matched by the playlist's tvg-id or by name.
+The player fetches the programme guide itself, from an address set under [Settings](settings) → Online → **TV guide** (by an administrator device; other devices see the setting and the last result). **Update the guide now** fetches it at once; with **Update automatically** switched on, the player fetches it again whenever it is older than the chosen interval (every 12 hours unless you change it). Otherwise the player downloads nothing by itself. The suggested address covers Swiss channels; any XMLTV address (.xml or .xml.gz) works. Channels are matched by the playlist's tvg-id or by name. On the player, **prmpctl live-tv guide** shows the same and changes it.
 
 With a guide, the channel list shows what runs now (with a progress bar) and next; the calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
 

@@ -200,10 +200,14 @@ pub fn lights_atmosphere_routes() -> Router<AppState> {
 }
 
 pub fn tv_admin_routes() -> Router<AppState> {
-    Router::new().route("/tv/channels", get(tv_channels)).route(
-        "/tv/channels/import",
-        post(tv_import).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
-    )
+    Router::new()
+        .route("/tv/channels", get(tv_channels))
+        .route(
+            "/tv/channels/import",
+            post(tv_import).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
+        )
+        .route("/tv/guide/source", get(guide_source_get).put(guide_source_put))
+        .route("/tv/guide/update", post(guide_update))
 }
 
 pub fn router(app: AppState) -> Router {
@@ -271,6 +275,8 @@ pub fn router(app: AppState) -> Router {
                 .delete(tv_guide_delete)
                 .layer(axum::extract::DefaultBodyLimit::max(crate::tv_guide::MAX_GUIDE_BYTES)),
         )
+        .route("/tv/guide/source", get(guide_source_get).put(guide_source_put_api))
+        .route("/tv/guide/update", post(guide_update_api))
         .route("/tv/play", post(tv_play))
         .route("/recordings", get(rec_list).post(rec_add))
         .route("/recordings/{id}", delete(rec_delete))
@@ -422,6 +428,8 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.tv_enabled() {
         v["capabilities"].as_array_mut().unwrap().push("tv".into());
+        // The player fetches the guide from an address set by an admin (0.6.14).
+        v["capabilities"].as_array_mut().unwrap().push("tv_guide_source".into());
     }
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
@@ -1221,8 +1229,8 @@ async fn tv_guide_get(State(app): State<AppState>, Query(q): Query<GuideQ>) -> A
     Ok(Json(json!({"channel": q.channel, "fetched": guide.fetched, "source": guide.source, "programmes": list})))
 }
 
-/// A guide prepared by an app (any paired device: it only describes the
-/// channels).
+/// A guide prepared by an app, as until 0.6.14 (any paired device: it only
+/// describes the channels).
 async fn tv_guide_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let ch = channels(&app)?;
     let up: crate::tv_guide::Upload = serde_json::from_slice(&b).map_err(|e| ApiError::bad(format!("guide: {e}")))?;
@@ -1238,11 +1246,56 @@ async fn tv_guide_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
 }
 
 async fn tv_guide_delete(State(app): State<AppState>, Extension(dev): Extension<Device>) -> ApiResult {
-    require_admin(&dev)?;
+    admin_only(&dev, "only admin devices may remove the guide")?;
     let ch = channels(&app)?;
     blocking(move || ch.guide.clear().map_err(internal)).await?;
     app.player.emit(json!({"type": "tv"}));
     ok()
+}
+
+/// Where the guide comes from, its schedule and the last attempt.
+async fn guide_source_get(State(app): State<AppState>) -> ApiResult {
+    let ch = channels(&app)?;
+    Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled())))
+}
+
+async fn guide_source_put_api(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
+    admin_only(&dev, "only admin devices may change where the guide comes from")?;
+    guide_source_put(State(app), b).await
+}
+
+/// Set the guide's address and schedule (`{"url", "auto", "every_hours"}`,
+/// each optional).
+async fn guide_source_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let c: crate::tv_guide_update::Change = body_req(&b)?;
+    let ch = channels(&app)?;
+    let src = ch.source.get().0.changed(c).map_err(ApiError::bad)?;
+    let c2 = ch.clone();
+    blocking(move || c2.source.set(src).map_err(internal)).await?;
+    app.player.emit(json!({"type": "tv_guide", "running": ch.source.running()}));
+    Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled())))
+}
+
+async fn guide_update_api(State(app): State<AppState>, Extension(dev): Extension<Device>) -> ApiResult {
+    admin_only(&dev, "only admin devices may update the guide")?;
+    guide_update(State(app)).await
+}
+
+/// Fetch the guide now; it goes on in the background (see the status's
+/// `running` and `last`, and the `tv_guide` events).
+async fn guide_update(State(app): State<AppState>) -> ApiResult {
+    use crate::tv_guide_update::StartError;
+    let ch = channels(&app)?;
+    let p = app.player.clone();
+    let emit: crate::tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
+    match crate::tv_guide_update::start(&ch, &app.net, &emit) {
+        Ok(_) => Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled()))),
+        Err(e @ StartError::NoSource) => Err(ApiError::new(StatusCode::CONFLICT, "no_source", e.to_string())),
+        Err(e @ StartError::Busy) => Err(ApiError::new(StatusCode::CONFLICT, "busy", e.to_string())),
+        Err(e @ StartError::Net(_)) => {
+            Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "downloads_off", e.to_string()))
+        }
+    }
 }
 
 async fn tv_import_api(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
@@ -1775,6 +1828,11 @@ fn require_admin(dev: &Device) -> Result<(), ApiError> {
     } else {
         Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may change the light setup"))
     }
+}
+
+/// Admin devices only; `msg` says what is refused.
+fn admin_only(dev: &Device, msg: &'static str) -> Result<(), ApiError> {
+    if dev.role == Role::Admin { Ok(()) } else { Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", msg)) }
 }
 
 fn lights_ok(app: &AppState) -> ApiResult {

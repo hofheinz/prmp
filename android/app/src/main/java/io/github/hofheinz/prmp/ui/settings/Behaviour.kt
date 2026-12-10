@@ -213,7 +213,7 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         trailingContent = { Switch(checked = p.onlineMetadata, onCheckedChange = { v -> settings.update { it.copy(onlineMetadata = v) } }) },
         modifier = Modifier.clickable { settings.update { it.copy(onlineMetadata = !it.onlineMetadata) } },
     )
-    TvGuideSettings(p.tvGuide, p.tvGuideUrl) { dialog = "guideUrl" }
+    TvGuideSettings()
     MetadataFillItem()
     MetadataExportItem()
 
@@ -236,7 +236,6 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         "volumeKeys" -> Choice(R.string.settings_volume_keys, VolumeKeys.entries, p.volumeKeys, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(volumeKeys = v) }
         }
-        "guideUrl" -> GuideUrlDialog(p.tvGuideUrl, { dialog = null }) { v -> settings.update { it.copy(tvGuideUrl = v) } }
         "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeEndToStart = v) }
         }
@@ -378,86 +377,6 @@ private fun Section(title: Int) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
-/** Settings → Online: the TV guide (fetched here, sent to the player). */
-@Composable
-private fun TvGuideSettings(on: Boolean, url: String, onEditUrl: () -> Unit) {
-    val app = LocalContext.current.app
-    val settings = app.settings
-    val update by app.tvGuide.state.collectAsStateWithLifecycle()
-    val server by app.repository.server.collectAsStateWithLifecycle()
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_tv_guide)) },
-        supportingContent = { Text(stringResource(R.string.settings_tv_guide_text)) },
-        trailingContent = {
-            Switch(checked = on, onCheckedChange = { v ->
-                settings.update { it.copy(tvGuide = v) }
-                if (v) app.tvGuide.update()
-            })
-        },
-        modifier = Modifier.clickable {
-            settings.update { it.copy(tvGuide = !on) }
-            if (!on) app.tvGuide.update()
-        },
-    )
-    if (!on) return
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_tv_guide_url)) },
-        supportingContent = { Text(url) },
-        modifier = Modifier.clickable(onClick = onEditUrl),
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(if (update.running) R.string.settings_tv_guide_updating else R.string.settings_tv_guide_update)) },
-        supportingContent = when {
-            update.error != null -> ({ Text(stringResource(R.string.settings_tv_guide_failed, update.error.orEmpty()), color = MaterialTheme.colorScheme.error) })
-            update.programmes != null -> ({ Text(stringResource(R.string.settings_tv_guide_result, update.programmes ?: 0, update.channels ?: 0)) })
-            else -> null
-        },
-        modifier = Modifier.clickable(enabled = !update.running) { app.tvGuide.update() },
-    )
-    if (server?.role == "admin") {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_tv_guide_clear)) },
-            modifier = Modifier.clickable { app.repository.command { deleteGuide() } },
-        )
-    }
-}
-
-@Composable
-private fun GuideUrlDialog(url: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(url) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_tv_guide_url)) },
-        text = {
-            Column {
-                androidx.compose.material3.OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    stringResource(R.string.settings_tv_guide_url_default),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(text.trim().ifEmpty { io.github.hofheinz.prmp.data.DEFAULT_GUIDE_URL }); onDismiss() }) {
-                Text(stringResource(R.string.action_ok))
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { text = io.github.hofheinz.prmp.data.DEFAULT_GUIDE_URL }) { Text(stringResource(R.string.action_reset)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-            }
-        },
     )
 }
 

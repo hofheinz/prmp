@@ -452,6 +452,18 @@ class ApiClient(val server: ServerConfig) {
         ApiJson.decodeFromString(GuideStats.serializer(), call("PUT", url("tv/guide"), raw = json.toRequestBody(JSON_TYPE)))
     suspend fun deleteGuide() { call("DELETE", url("tv/guide")) }
 
+    /** Where the player fetches its guide (0.6.14, capability `tv_guide_source`). */
+    suspend fun guideSource(): GuideSource = get("tv/guide/source")
+    /** Admin: change what is given ([url] "" removes the address). */
+    suspend fun setGuideSource(url: String? = null, auto: Boolean? = null, everyHours: Int? = null): GuideSource =
+        send("PUT", "tv/guide/source", buildJsonObject {
+            url?.let { put("url", it) }
+            auto?.let { put("auto", it) }
+            everyHours?.let { put("every_hours", it) }
+        })
+    /** Admin: the player fetches its guide now, in the background (`tv_guide` events). */
+    suspend fun updateGuide(): GuideSource = send("POST", "tv/guide/update")
+
     /** Play channel [id], or the channel [number], or one [step] up/down; none: the last one. */
     suspend fun tvPlay(id: Long? = null, number: Int? = null, step: Int? = null, force: Boolean = false): PlayerStatus =
         send("POST", "tv/play", buildJsonObject {

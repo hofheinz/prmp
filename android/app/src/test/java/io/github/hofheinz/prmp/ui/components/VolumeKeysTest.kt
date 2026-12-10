@@ -6,6 +6,7 @@ import io.github.hofheinz.prmp.data.UiPrefs
 import io.github.hofheinz.prmp.data.VolumeKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeKeysTest {
@@ -24,6 +25,7 @@ class VolumeKeysTest {
     fun defaultsToThePlayersVolume() {
         assertEquals(VolumeKeys.PLAYER, UiPrefs().volumeKeys)
         assertEquals(true, UiPrefs().volumeKeysOutside)
-        assertEquals(2, UI_SETTINGS_VERSION)
+        // Since settings format 2 (0.6.13).
+        assertTrue(UI_SETTINGS_VERSION >= 2)
     }
 }

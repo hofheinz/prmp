@@ -203,6 +203,38 @@ enum TvCmd {
     /// List the channels.
     #[command(visible_alias = "channels")]
     List,
+    /// The programme guide: where it comes from, when it was fetched
+    /// (without a command: show that).
+    Guide {
+        #[command(subcommand)]
+        cmd: Option<GuideCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+enum GuideCmd {
+    /// Where the guide comes from, its schedule and the last update.
+    Show,
+    /// Set the guide's address (XMLTV, http or https, plain or .gz) and
+    /// whether the player fetches it again by itself.
+    Set {
+        /// The address; "" removes it (then the player fetches no guide).
+        url: Option<String>,
+        /// Fetch again by itself whenever the guide is older than the interval.
+        #[arg(long, value_enum)]
+        auto: Option<OnOff>,
+        /// The interval in hours (3 to 168).
+        #[arg(long)]
+        every: Option<u32>,
+    },
+    /// Fetch the guide now and wait for the result.
+    Update,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum OnOff {
+    On,
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -344,6 +376,59 @@ fn print_qr(data: &str) -> anyhow::Result<()> {
         y += 2;
     }
     Ok(())
+}
+
+/// Unix seconds as local date and time (by the system's `date`), else as they are.
+fn when(t: &Value) -> String {
+    let Some(t) = t.as_i64() else { return "-".into() };
+    std::process::Command::new("date")
+        .args(["-d", &format!("@{t}"), "+%Y-%m-%d %H:%M"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| t.to_string())
+}
+
+/// The guide's source and status (`GET /tv/guide/source`), readably.
+fn print_guide(r: &Value) {
+    match r["url"].as_str() {
+        Some(u) => println!("Address: {u}"),
+        None => println!("Address: none (set one with: prmpctl live-tv guide set URL)"),
+    }
+    let auto = match (r["auto"] == true, r["url"].is_string()) {
+        (true, true) => format!("every {} hours", r["every_hours"]),
+        (true, false) => "on, but without an address".into(),
+        _ => "off".into(),
+    };
+    println!("Automatic updates: {auto}");
+    if r["downloads"] != true {
+        println!("Downloads are switched off ([downloads] enabled = false): the player fetches no guide.");
+    }
+    if r["fetched"].as_i64().unwrap_or(0) > 0 {
+        println!("Guide: from {}, {}", when(&r["fetched"]), r["source"].as_str().unwrap_or("?"));
+    } else {
+        println!("Guide: none");
+    }
+    let last = &r["last"];
+    if last.is_object() {
+        if last["ok"] == true {
+            println!(
+                "Last update: {}, {} programmes for {} channels ({} channels in the guide)",
+                when(&last["at"]),
+                last["programmes"],
+                last["channels"],
+                last["guide_channels"]
+            );
+        } else {
+            println!("Last update: {}, failed: {}", when(&last["at"]), last["error"].as_str().unwrap_or("?"));
+        }
+    }
+    if r["running"] == true {
+        println!("Updating now.");
+    } else if r["next"].is_i64() {
+        println!("Next update: {}", when(&r["next"]));
+    }
 }
 
 fn ms(v: &Value) -> String {
@@ -809,6 +894,42 @@ fn main() -> anyhow::Result<()> {
                 );
             }
         }
+        Cmd::LiveTv(TvCmd::Guide { cmd }) => match cmd.unwrap_or(GuideCmd::Show) {
+            GuideCmd::Show => print_guide(&request(&args.socket, "GET", "/admin/api/tv/guide/source")?),
+            GuideCmd::Set { url, auto, every } => {
+                let mut body = serde_json::json!({});
+                if let Some(u) = url {
+                    body["url"] = u.into();
+                }
+                if let Some(a) = auto {
+                    body["auto"] = matches!(a, OnOff::On).into();
+                }
+                if let Some(h) = every {
+                    body["every_hours"] = h.into();
+                }
+                let r = request_with(&args.socket, "PUT", "/admin/api/tv/guide/source", body.to_string().as_bytes())?;
+                print_guide(&r);
+            }
+            GuideCmd::Update => {
+                request(&args.socket, "POST", "/admin/api/tv/guide/update")?;
+                println!("Fetching the guide…");
+                let start = Instant::now();
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let r = request(&args.socket, "GET", "/admin/api/tv/guide/source")?;
+                    if r["running"] != true {
+                        print_guide(&r);
+                        if r["last"]["ok"] != true {
+                            bail!("the guide could not be updated");
+                        }
+                        break;
+                    }
+                    if start.elapsed() > Duration::from_secs(600) {
+                        bail!("still fetching after 10 minutes");
+                    }
+                }
+            }
+        },
         Cmd::Online(OnlineCmd::Search { query, limit }) => {
             let q = percent_encode(&query.join(" "));
             let limit = limit.map(|n| format!("&limit={n}")).unwrap_or_default();

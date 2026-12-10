@@ -21,7 +21,7 @@ Mit der Fernbedienung des Fernsehers (HDMI-CEC, siehe [Einstellungen](settings))
 Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter; die Pfeile funktionieren meist.
 
 ## Programm
-Unter [Einstellungen](settings) → Online holt **TV-Programm** einmal täglich das aktuelle und kommende Programm und sendet es an den Player (dieses Gerät lädt das Programm herunter; der Player bleibt offline). Das vorgegebene Programm umfasst Schweizer Sender; jede XMLTV-Adresse funktioniert. Sender werden über die tvg-id der Senderliste oder über ihren Namen zugeordnet.
+Der Player holt das Programm selbst, von einer Adresse, die unter [Einstellungen](settings) → Online → **TV-Programm** festgelegt ist (von einem Administrator-Gerät; andere Geräte sehen die Einstellung und das letzte Ergebnis). **Programm jetzt aktualisieren** holt es sofort; ist **Automatisch aktualisieren** eingeschaltet, holt der Player es wieder, sobald es älter als der gewählte Abstand ist (alle 12 Stunden, wenn du nichts änderst). Sonst lädt der Player von sich aus nichts herunter. Die vorgeschlagene Adresse umfasst Schweizer Sender; jede XMLTV-Adresse (.xml oder .xml.gz) funktioniert. Sender werden über die tvg-id der Senderliste oder über ihren Namen zugeordnet. Auf dem Player zeigt und ändert **prmpctl live-tv guide** dasselbe.
 
 Mit Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt; die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen: Tippe auf eine Sendung für ihre Beschreibung oder auf **Ansehen**, um zum Sender zu wechseln. [Wiedergabe](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt, und der Fernseher blendet beim Umschalten Sender und Sendung ein.
 

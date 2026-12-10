@@ -1,9 +1,9 @@
 //! Downloads the player makes itself (since 0.6.14): the TV guide and
 //! details of films and series. Each happens only when an app asks for it
-//! (the guide also on the schedule set in the app), and none at all with
-//! `[downloads] enabled = false`. Plain blocking HTTPS (ureq, rustls with
-//! the Mozilla roots built in, so no system certificates are needed);
-//! callers run it with `spawn_blocking`.
+//! (the guide also on a schedule, once an admin device switches that on),
+//! and none at all with `[downloads] enabled = false`. Plain blocking
+//! HTTPS (ureq, rustls with the Mozilla roots built in, so no system
+//! certificates are needed); callers run it with `spawn_blocking`.
 
 use crate::config::DownloadsConfig;
 use std::io::Read;
@@ -48,7 +48,20 @@ impl Net {
 
     /// The body of `url`, at most `max` bytes (after any gzip transfer
     /// encoding; a `.gz` file stays compressed). 404 is [`NetError::NotFound`].
+    #[allow(dead_code)] // film details
     pub fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, NetError> {
+        let short = url.split('?').next().unwrap_or(url);
+        let mut body = Vec::new();
+        self.open(url)?.take(max + 1).read_to_end(&mut body).map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
+        if body.len() as u64 > max {
+            return Err(NetError::Failed(format!("{short}: larger than {} MB", max / 1_000_000)));
+        }
+        Ok(body)
+    }
+
+    /// The body of `url` to read as it arrives (a large TV guide); the
+    /// caller limits how much it reads. 404 is [`NetError::NotFound`].
+    pub fn open(&self, url: &str) -> Result<ureq::BodyReader<'static>, NetError> {
         if !self.enabled {
             return Err(NetError::Disabled);
         }
@@ -61,19 +74,11 @@ impl Net {
         if !(200..300).contains(&status) {
             return Err(NetError::Failed(format!("{short}: HTTP {status}")));
         }
-        let mut body = Vec::new();
-        resp.into_body()
-            .into_reader()
-            .take(max + 1)
-            .read_to_end(&mut body)
-            .map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
-        if body.len() as u64 > max {
-            return Err(NetError::Failed(format!("{short}: larger than {} MB", max / 1_000_000)));
-        }
-        Ok(body)
+        Ok(resp.into_body().into_reader())
     }
 
     /// `url` as JSON (at most 20 MB).
+    #[allow(dead_code)] // film details
     pub fn get_json(&self, url: &str) -> Result<serde_json::Value, NetError> {
         let b = self.get(url, 20_000_000)?;
         serde_json::from_slice(&b)
@@ -81,23 +86,8 @@ impl Net {
     }
 }
 
-/// `bytes` unpacked if gzip-compressed (a `.xml.gz` guide), at most `max`.
-pub fn gunzip_if_needed(bytes: Vec<u8>, max: u64) -> Result<Vec<u8>, NetError> {
-    if !bytes.starts_with(&[0x1f, 0x8b]) {
-        return Ok(bytes);
-    }
-    let mut out = Vec::new();
-    flate2::read::MultiGzDecoder::new(&bytes[..])
-        .take(max + 1)
-        .read_to_end(&mut out)
-        .map_err(|e| NetError::Failed(format!("unpacking: {e}")))?;
-    if out.len() as u64 > max {
-        return Err(NetError::Failed(format!("larger than {} MB unpacked", max / 1_000_000)));
-    }
-    Ok(out)
-}
-
 /// A query string value, percent-encoded.
+#[allow(dead_code)] // film details
 pub fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -120,12 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn gzip_and_encoding() {
-        use std::io::Write;
-        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        gz.write_all(b"<tv/>").unwrap();
-        assert_eq!(gunzip_if_needed(gz.finish().unwrap(), 100).unwrap(), b"<tv/>");
-        assert_eq!(gunzip_if_needed(b"<tv/>".to_vec(), 100).unwrap(), b"<tv/>");
+    fn encoding() {
         assert_eq!(encode("Star Trek: TOS"), "Star%20Trek%3A%20TOS");
     }
 

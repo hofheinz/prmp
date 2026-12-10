@@ -149,6 +149,8 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 pub struct Channels {
     conn: Mutex<Connection>,
     pub guide: crate::tv_guide::GuideStore,
+    /// Where the guide comes from (an address the player fetches).
+    pub source: crate::tv_guide_update::SourceStore,
 }
 
 impl Channels {
@@ -160,7 +162,11 @@ impl Channels {
         if !has {
             conn.execute_batch("ALTER TABLE channels ADD COLUMN epg_id TEXT")?;
         }
-        Ok(Channels { conn: Mutex::new(conn), guide: crate::tv_guide::GuideStore::open(guide_dir, state_dir) })
+        Ok(Channels {
+            conn: Mutex::new(conn),
+            guide: crate::tv_guide::GuideStore::open(guide_dir, state_dir),
+            source: crate::tv_guide_update::SourceStore::open(state_dir),
+        })
     }
 
     /// All channels in list order, with their numbers.

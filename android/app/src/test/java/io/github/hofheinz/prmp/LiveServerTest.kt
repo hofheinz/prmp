@@ -554,24 +554,27 @@ class LiveServerTest {
         assertEquals(404, (runCatching { api.playRecording(rec.id) }.exceptionOrNull() as ApiException).status)
     }
 
-    /** The guide as the app prepares it: XMLTV read here, matched by tvg-id and by name, sent to the player. */
+    /** The guide: sent by an app (as until 0.6.13), then fetched by the player itself (0.6.14). */
     private suspend fun tvGuide(api: ApiClient, list: List<io.github.hofheinz.prmp.api.Channel>) {
         val now = System.currentTimeMillis() / 1000
-        fun t(s: Long) = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.ROOT)
-            .apply { timeZone = java.util.TimeZone.getTimeZone("Europe/Zurich") }.format(java.util.Date(s * 1000))
-        val xml = """<?xml version="1.0" encoding="UTF-8"?>
-            <tv>
-              <channel id="test.one"><display-name>Something else</display-name></channel>
-              <channel id="p2"><display-name>Pattern Two HD</display-name></channel>
-              <programme start="${t(now - 600)}" stop="${t(now + 1200)}" channel="test.one"><title>Now on one</title><desc>About it</desc></programme>
-              <programme start="${t(now + 1200)}" stop="${t(now + 4800)}" channel="test.one"><title>Next on one</title></programme>
-              <programme start="${t(now - 60)}" stop="${t(now + 60)}" channel="p2"><title>Two</title></programme>
-              <programme start="${t(now + 60)}" stop="${t(now + 120)}" channel="nobody"><title>Lost</title></programme>
-            </tv>
-        """.trimIndent()
-        val p = org.kxml2.io.KXmlParser().apply { setInput(java.io.StringReader(xml)) }
-        val read = io.github.hofheinz.prmp.data.XmlTv.read(p, io.github.hofheinz.prmp.data.GuideMatcher(list), now - 3 * 3600, now + 7 * 86400)
-        val stats = api.putGuide(io.github.hofheinz.prmp.data.XmlTv.upload("test", read.programmes))
+        fun programme(start: Long, stop: Long, title: String, desc: String? = null) = kotlinx.serialization.json.buildJsonObject {
+            put("start", kotlinx.serialization.json.JsonPrimitive(start))
+            put("stop", kotlinx.serialization.json.JsonPrimitive(stop))
+            put("title", kotlinx.serialization.json.JsonPrimitive(title))
+            desc?.let { put("desc", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }
+        val upload = kotlinx.serialization.json.buildJsonObject {
+            put("source", kotlinx.serialization.json.JsonPrimitive("test"))
+            put("channels", kotlinx.serialization.json.buildJsonObject {
+                put(list[0].id.toString(), kotlinx.serialization.json.JsonArray(listOf(
+                    programme(now - 600, now + 1200, "Now on one", "About it"),
+                    programme(now + 1200, now + 4800, "Next on one"),
+                )))
+                put(list[1].id.toString(), kotlinx.serialization.json.JsonArray(listOf(programme(now - 60, now + 60, "Two"))))
+                put("999999", kotlinx.serialization.json.JsonArray(listOf(programme(now + 60, now + 120, "Lost"))))
+            })
+        }
+        val stats = api.putGuide(upload.toString().toByteArray())
         assertEquals(listOf(2, 3), listOf(stats.channels, stats.programmes))
         val l = api.channels()
         assertEquals("test", l.guide.source)
@@ -581,6 +584,54 @@ class LiveServerTest {
         val g = api.guide(list[0].id)
         assertEquals("About it", g.programmes.first().desc)
         assertEquals(now + 1200, g.programmes.first().stop)
+        if (api.status().server?.capabilities?.contains("tv_guide_source") == true) guideSource(api)
+    }
+
+    /**
+     * The player fetches the guide from an address: ci/start-test-player.sh
+     * serves one made when it started, with "test.one" (matched by tvg-id)
+     * and "p2" ("Pattern Two HD", matched by name).
+     */
+    private suspend fun guideSource(api: ApiClient) {
+        assertEquals(false, api.guideSource().running)
+        for (bad in listOf<suspend () -> Unit>({ api.setGuideSource(url = "ftp://example.org/guide.xml") }, { api.setGuideSource(everyHours = 1) })) {
+            assertEquals("bad_request", (runCatching { bad() }.exceptionOrNull() as ApiException).code)
+        }
+        val url = "http://127.0.0.1:17880/epg/guide.xml.gz"
+        val set = api.setGuideSource(url = url, auto = false, everyHours = 6)
+        assertEquals(Triple(url, false, 6), Triple(set.url, set.auto, set.everyHours))
+        assertEquals(null, set.next)
+        if (!set.downloads) return
+
+        suspend fun update(from: String): io.github.hofheinz.prmp.api.GuideSource {
+            assertTrue(api.updateGuide().running)
+            repeat(150) {
+                val s = api.guideSource()
+                if (!s.running && s.last?.url == from) return s
+                kotlinx.coroutines.delay(200)
+            }
+            throw AssertionError("timed out waiting for the guide from $from: ${api.guideSource()}")
+        }
+        val s = update(url)
+        assertEquals("update: ${s.last?.error}", true, s.last?.ok)
+        assertEquals(listOf(2, 3, 3), listOf(s.last!!.channels, s.last!!.programmes, s.last!!.guideChannels))
+        val l = api.channels()
+        assertEquals(url, l.guide.source)
+        assertEquals(listOf("Guide now", "Guide next"), l.channels[0].upcoming.map { it.title })
+        assertEquals(listOf("Pattern two all day"), l.channels[1].upcoming.map { it.title })
+        assertEquals("S1 E2", api.guide(l.channels[0].id).programmes.first().episode)
+
+        // A failed update keeps the guide.
+        val missing = "http://127.0.0.1:17880/epg/missing.xml"
+        api.setGuideSource(url = missing)
+        val f = update(missing)
+        assertEquals(false, f.last?.ok)
+        assertTrue(f.last?.error.orEmpty(), f.last?.error.orEmpty().contains("not found"))
+        assertEquals(url, api.channels().guide.source)
+
+        // Without an address nothing is fetched.
+        assertEquals(null, api.setGuideSource(url = "").url)
+        assertEquals("no_source", (runCatching { api.updateGuide() }.exceptionOrNull() as ApiException).code)
     }
 
     private suspend fun seriesDisc(api: ApiClient) {
