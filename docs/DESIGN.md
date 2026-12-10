@@ -416,6 +416,8 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `POST /api/v1/tv/channels/import` | Replace the channel list with an M3U playlist's channels (admin; body: the playlist) |
 | `PUT /api/v1/tv/channels/{id}` | Show or hide a channel (`{hidden}`, admin) |
 | `POST /api/v1/tv/play` | Watch a channel: `{channel}`, `{number}`, `{step: 1/-1}` or `{}` for the last one (`force`) |
+| `GET /api/v1/online/search?q=`, `GET …/resolve?url=`, `POST …/play` | Online videos (§8.13e): search, what an address is, play a video, a list or a playlist |
+| `GET/POST /api/v1/online/favorites`, `DELETE …/{id}`; `…/online/playlists[...]`; `GET/DELETE …/online/history` | Online favourites, playlists (entries, move; `If-Match`) and history |
 | `POST /api/v1/pair`, `GET/PUT/DELETE /api/v1/devices[...]` | Pairing, device admin (`PUT {role}` changes a role) |
 
 - An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
@@ -1569,6 +1571,96 @@ switching and remotes. Further:
   forward (at least 1.5 s after the last, 1.5 s fade). About 10 commands
   a minute per light, sent acknowledged (not droppable).
 
+### 8.13e Online video (0.6.11)
+
+The question was whether YouTube and other online videos can play
+through mpv, with search, favourites and playlists, in a tab of their
+own. They can: mpv has a hook that hands a web page's address to
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), which knows how to get the
+streams of YouTube and about a thousand other sites. This is the one
+feature that makes the player itself go online, so it is strictly opt-in.
+
+- *Configuration* (format version 7): `[online_video] enabled = false`;
+  `yt_dlp` (default `yt-dlp` from PATH; Alpine package `yt-dlp`, kept up
+  to date since sites change often); `format`, the yt-dlp format
+  selection, by default
+  `bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]`:
+  the Pi 5 decodes only HEVC in hardware, H.264 up to 1080p plays well
+  in software, VP9 and AV1 do not; `tcp_ports` (443, 80) and
+  `search_results` (20). Without `enabled` nothing changes: no capability,
+  no routes that answer, no ports in the sandbox.
+- *Playback*: `Target::Online(url)` starts mpv as for a film, with
+  `--ytdl=yes --ytdl-format=<format> --ytdl-raw-options=no-playlist=
+  --script-opts=ytdl_hook-ytdl_path=<yt_dlp>,ytdl_hook-try_ytdl_first=yes
+  -- <url>`, so mpv's own hook resolves the streams (separate video and
+  audio, headers, HLS) and the hand-over of display, audio device, power
+  and lights is the film path. The status has `mode: "video"`, so the
+  app's video screen, seeking, pause and audio/subtitle tracks work;
+  `video.online` adds `{url, channel, thumbnail, live, index, count, list,
+  playlist}`. A list (one of ours, an online playlist, search results)
+  plays one video after the other; next/previous step through it
+  (previous more than 5 s into a video goes back to its start); with a
+  single video they move by chapter as for films. A video of a list that
+  cannot be played is reported (`video_error`) and skipped (at most five
+  in a row). Where a video of at least 10 minutes stopped is kept (as for
+  films: not in the first 30 s, forgotten in the last 5 %).
+- *yt-dlp from prmpd*: search is `yt-dlp --flat-playlist -J --
+  "ytsearchN:<query>"`, and "what is this address" (`resolve`) is the same
+  with the address (`--playlist-items 1:500`). prmpd runs yt-dlp directly,
+  never through a shell; the query or address is a single argument after
+  `--`, so it cannot become an option; addresses must be http(s) (no
+  `file:`), at most 2048 characters, without spaces or control
+  characters. At most two run at once, each with a timeout (30 s search,
+  60 s resolve), `--cache-dir` in prmpd's cache directory. Results give
+  url, id, title, channel, duration, live and a thumbnail address of about
+  320–640 pixels; the apps load thumbnails from the web themselves (the
+  phone is online anyway). Errors return yt-dlp's `ERROR:` line
+  (`online_error` 502, `online_timeout` 504, `online_unavailable` 503 when
+  yt-dlp cannot be started).
+- *Playing an address*: `POST /online/play` takes `{item}` (as listed: no
+  lookup; `kind: playlist` is expanded), `{url}` (resolved first: a
+  video plays, a playlist plays all, from the video a `watch?v=…&list=…`
+  address names), `{playlist, index}` (ours) or `{entries, index, name}`
+  (a list from the app), with `resume` (default true) and `force`.
+- *Storage*: `state_dir/online.db` (SQLite, `PRAGMA user_version` steps
+  as in `state.db`), shared by all paired devices: favourites (videos or
+  online playlists, by address), playlists (name, ordered entries, at most
+  500, a version for `If-Match` as with music playlists), the history (the
+  last 200 videos, by address) and resume positions (the last 500).
+  Entries are stored as the JSON the API shows, so a newer app or yt-dlp
+  field needs no schema change. Changes are announced as `{"type":
+  "online", "what": "favorites"|"playlists"|"history"}`.
+- *API* (any paired device, like music playlists): `GET
+  /online/search?q=&limit=` → `{query, results: [item]}`; `GET
+  /online/resolve?url=` → `{item, entries, start}`; `POST /online/play`;
+  `GET/POST /online/favorites` (`POST` an item; answers it with `fav_id`),
+  `DELETE /online/favorites/{fav_id}`; `GET/POST /online/playlists`
+  (`{name, entries}`), `GET/PUT/DELETE /online/playlists/{id}`, `POST
+  …/entries {entries, index}`, `DELETE …/entries/{index}`, `POST …/move
+  {from, to}`; `GET /online/history`, `DELETE /online/history[?url=]`.
+  An item is `{url, title, id, channel, duration_ms, thumbnail, kind:
+  video|playlist, live, resume_ms}`. Capability `online_video`. The same
+  routes are on the admin socket for `prmpctl online
+  search|play|favorites|playlists|history`.
+- *Sandbox*: with the feature on, `tcp_ports` join Landlock's
+  `connect_tcp` list (mpv's and yt-dlp's connections; DNS is UDP), and
+  `/lib` is readable (as for videos) besides `/usr` (Python). yt-dlp and
+  mpv's hook get `HOME`, `XDG_CACHE_HOME` and `TMPDIR` in prmpd's cache
+  directory, the only place they can write. Newer yt-dlp versions want a
+  JavaScript runtime for YouTube (Deno or Node.js, under `/usr`).
+- *App*: a top-level tab Online (only with the capability): search with
+  results (thumbnail, title, channel, duration; tap plays, a menu adds to
+  the favourites or a playlist, or plays from the start), Favourites,
+  Playlists (create, rename, delete, reorder by dragging, play all or
+  from an entry), History, and "Play address" (paste a link: a video
+  plays, a playlist can be played or saved). Sharing a link from the
+  YouTube app or a browser to prmp opens the same dialog. Now playing
+  shows the thumbnail, the channel and the position in the list.
+- Not included: signing in to sites (no cookies; private or age-gated
+  videos fail with yt-dlp's message), downloads, and YouTube's
+  recommendations or channel browsing (a channel's address plays its
+  videos as a playlist).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -1586,7 +1678,8 @@ switching and remotes. Further:
   idle_standby_minutes` to `[display] idle_off_minutes`; version 4 added
   `[lights] zigbee_device`, `zigbee_channel` and `zigbee_log_frames`;
   version 5 named the sections after what they configure (0.4.0, see
-  below); version 6 added `[metadata]` and `[recordings]` (0.6.0).
+  below); version 6 added `[metadata]` and `[recordings]` (0.6.0); version 7
+  added `[online_video]` (0.6.11).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

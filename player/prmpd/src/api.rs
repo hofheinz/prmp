@@ -165,6 +165,25 @@ pub fn lights_test_routes() -> Router<AppState> {
         .route("/lights/debug", post(lights_debug))
 }
 
+/// Online videos (also on the admin socket, for prmpctl): any paired device.
+pub fn online_routes() -> Router<AppState> {
+    Router::new()
+        .route("/online/search", get(online_search))
+        .route("/online/resolve", get(online_resolve))
+        .route("/online/play", post(online_play))
+        .route("/online/favorites", get(online_favorites).post(online_favorite_add))
+        .route("/online/favorites/{id}", delete(online_favorite_delete))
+        .route("/online/playlists", get(online_playlists).post(online_playlist_create))
+        .route(
+            "/online/playlists/{id}",
+            get(online_playlist).put(online_playlist_rename).delete(online_playlist_delete),
+        )
+        .route("/online/playlists/{id}/entries", post(online_playlist_add))
+        .route("/online/playlists/{id}/entries/{index}", delete(online_playlist_remove))
+        .route("/online/playlists/{id}/move", post(online_playlist_move))
+        .route("/online/history", get(online_history).delete(online_history_clear))
+}
+
 pub fn tv_admin_routes() -> Router<AppState> {
     Router::new().route("/tv/channels", get(tv_channels)).route(
         "/tv/channels/import",
@@ -255,6 +274,7 @@ pub fn router(app: AppState) -> Router {
         .route("/lights/groups/{id}/scenes/{sid}/recall", post(lights_scene_recall))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
+        .merge(online_routes())
         .route("/devices", get(devices))
         .route("/devices/me", get(device_me))
         .route("/devices/{id}", put(device_put).delete(device_delete))
@@ -377,6 +397,9 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
+    }
+    if app.player.online().is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("online_video".into());
     }
     v
 }
@@ -1318,6 +1341,271 @@ async fn rec_play(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) ->
     recorder(&app)?;
     app.player.recording_play(id, r.resume.unwrap_or(true), r.force).await?;
     Ok(Json(app.player.status()))
+}
+
+// ---- online videos ----
+
+fn online(app: &AppState) -> Result<Arc<crate::online::Online>, ApiError> {
+    app.player
+        .online()
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_online_video", "online videos are not enabled"))
+}
+
+impl From<crate::online::OnlineError> for ApiError {
+    fn from(e: crate::online::OnlineError) -> Self {
+        use crate::online::OnlineError as E;
+        match e {
+            E::Spawn(_) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "online_unavailable", e.to_string()),
+            E::Timeout => Self::new(StatusCode::GATEWAY_TIMEOUT, "online_timeout", e.to_string()),
+            E::Failed(m) => Self::new(StatusCode::BAD_GATEWAY, "online_error", m),
+            E::Bad(m) => Self::bad(m),
+        }
+    }
+}
+
+impl From<crate::online::EditError> for ApiError {
+    fn from(e: crate::online::EditError) -> Self {
+        use crate::online::EditError as E;
+        match e {
+            E::NotFound => Self::not_found(),
+            E::Conflict(_) => Self::new(StatusCode::PRECONDITION_FAILED, "version_conflict", e.to_string()),
+            E::Bad(m) => Self::bad(m),
+            E::Db(e) => internal(e),
+        }
+    }
+}
+
+fn online_changed(app: &AppState, what: &str, playlist: Option<i64>) {
+    app.player.emit(json!({"type": "online", "what": what, "playlist": playlist}));
+}
+
+#[derive(Deserialize)]
+struct OnlineSearchQ {
+    q: String,
+    limit: Option<u32>,
+}
+
+/// Search (YouTube, through yt-dlp).
+async fn online_search(State(app): State<AppState>, Query(q): Query<OnlineSearchQ>) -> ApiResult {
+    let o = online(&app)?;
+    let n = q.limit.unwrap_or(o.cfg.search_results).clamp(1, 50);
+    let results = o.ytdlp.search(&q.q, n).await?;
+    let results = blocking(move || Ok(o.store.with_resume(results))).await?;
+    Ok(Json(json!({"query": q.q.trim(), "results": results})))
+}
+
+#[derive(Deserialize)]
+struct OnlineUrlQ {
+    url: String,
+}
+
+/// What an address is: a video, or a playlist with its videos.
+async fn online_resolve(State(app): State<AppState>, Query(q): Query<OnlineUrlQ>) -> ApiResult {
+    let o = online(&app)?;
+    let mut r = o.ytdlp.resolve(q.url.trim()).await?;
+    let r = blocking(move || {
+        r.entries = o.store.with_resume(std::mem::take(&mut r.entries));
+        Ok(r)
+    })
+    .await?;
+    Ok(Json(json!(r)))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct OnlinePlayReq {
+    /// A video as listed (search, favourites, history); an online
+    /// playlist (`kind: playlist`) plays its videos.
+    item: Option<crate::online::Item>,
+    /// An address only: yt-dlp says what it is first.
+    url: Option<String>,
+    /// One of our playlists, from `index`.
+    playlist: Option<i64>,
+    /// A list from the app (search results, …), from `index`.
+    entries: Option<Vec<crate::online::Item>>,
+    index: usize,
+    /// The list's name.
+    name: Option<String>,
+    /// From where it was left (default) or from the start.
+    resume: Option<bool>,
+    force: bool,
+}
+
+/// Play a video, a list of them or one of our playlists on the TV.
+async fn online_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    use crate::online::{Item, Kind};
+    use crate::player::online_ctl::OnlineNow;
+    let r: OnlinePlayReq = body_req(&b)?;
+    let o = online(&app)?;
+    let list = |items: Vec<Item>, index: usize, name: Option<String>, playlist: Option<i64>| {
+        let items: Vec<Item> = items.into_iter().filter_map(Item::clean).take(crate::online::MAX_ENTRIES).collect();
+        if items.is_empty() {
+            return Err(ApiError::bad("nothing to play (http(s) addresses only)"));
+        }
+        let index = index.min(items.len() - 1);
+        Ok(OnlineNow { items: Arc::new(items), index, name, playlist })
+    };
+    let resolve = |url: String| {
+        let o = o.clone();
+        async move {
+            let res = o.ytdlp.resolve(url.trim()).await?;
+            if res.item.kind == Kind::Playlist {
+                let name = Some(res.item.title.clone());
+                list(res.entries, res.start, name, None)
+            } else {
+                Ok(OnlineNow::single(res.item))
+            }
+        }
+    };
+    let now = match (r.item, r.url, r.playlist, r.entries) {
+        (Some(i), None, None, None) if i.kind == Kind::Playlist => resolve(i.url).await?,
+        (Some(i), None, None, None) => {
+            OnlineNow::single(i.clean().ok_or_else(|| ApiError::bad("an http(s) address is needed"))?)
+        }
+        (None, Some(url), None, None) => resolve(url).await?,
+        (None, None, Some(id), None) => {
+            let store = o.clone();
+            let (info, entries) =
+                blocking(move || store.store.playlist(id).map_err(internal)?.ok_or_else(ApiError::not_found)).await?;
+            list(entries, r.index, Some(info.name), Some(id))?
+        }
+        (None, None, None, Some(entries)) => list(entries, r.index, r.name, None)?,
+        _ => return Err(ApiError::bad("give one of item, url, playlist or entries")),
+    };
+    app.player.online_play(now, r.resume.unwrap_or(true), r.force).await?;
+    Ok(Json(app.player.status()))
+}
+
+async fn online_favorites(State(app): State<AppState>) -> ApiResult {
+    let o = online(&app)?;
+    blocking(move || Ok(Json(json!({"favorites": o.store.favorites().map_err(internal)?})))).await
+}
+
+/// Add a favourite (a video or an online playlist); one already there is updated.
+async fn online_favorite_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let item: crate::online::Item = body_req(&b)?;
+    let o = online(&app)?;
+    let f = blocking(move || Ok(o.store.add_favorite(item)?)).await?;
+    online_changed(&app, "favorites", None);
+    Ok(Json(json!(f)))
+}
+
+async fn online_favorite_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let o = online(&app)?;
+    if !blocking(move || o.store.remove_favorite(id).map_err(internal)).await? {
+        return Err(ApiError::not_found());
+    }
+    online_changed(&app, "favorites", None);
+    ok()
+}
+
+async fn online_playlists(State(app): State<AppState>) -> ApiResult {
+    let o = online(&app)?;
+    blocking(move || Ok(Json(json!({"playlists": o.store.playlists().map_err(internal)?})))).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnlinePlaylistReq {
+    name: String,
+    #[serde(default)]
+    entries: Vec<crate::online::Item>,
+}
+
+async fn online_playlist_create(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: OnlinePlaylistReq = body_req(&b)?;
+    let o = online(&app)?;
+    let p = blocking(move || Ok(o.store.create_playlist(&r.name, r.entries)?)).await?;
+    online_changed(&app, "playlists", Some(p.id));
+    Ok(Json(json!(p)))
+}
+
+async fn online_playlist(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let o = online(&app)?;
+    let (p, entries) =
+        blocking(move || o.store.playlist(id).map_err(internal)?.ok_or_else(ApiError::not_found)).await?;
+    Ok(Json(json!({"playlist": p, "entries": entries})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnlineRenameReq {
+    name: String,
+}
+
+async fn online_playlist_rename(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let r: OnlineRenameReq = body_req(&b)?;
+    let o = online(&app)?;
+    let p = blocking(move || Ok(o.store.rename_playlist(id, &r.name)?)).await?;
+    online_changed(&app, "playlists", Some(id));
+    Ok(Json(json!(p)))
+}
+
+async fn online_playlist_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let o = online(&app)?;
+    if !blocking(move || o.store.delete_playlist(id).map_err(internal)).await? {
+        return Err(ApiError::not_found());
+    }
+    online_changed(&app, "playlists", Some(id));
+    ok()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnlineEntriesReq {
+    entries: Vec<crate::online::Item>,
+    /// Insert before this entry (default: at the end).
+    #[serde(default)]
+    index: Option<usize>,
+}
+
+/// Add videos to a playlist; optional `If-Match: "<version>"`.
+async fn online_playlist_add(State(app): State<AppState>, Path(id): Path<i64>, h: HeaderMap, b: Bytes) -> ApiResult {
+    let r: OnlineEntriesReq = body_req(&b)?;
+    let v = if_match(&h)?;
+    let o = online(&app)?;
+    let p = blocking(move || Ok(o.store.add_entries(id, r.entries, r.index, v)?)).await?;
+    online_changed(&app, "playlists", Some(id));
+    Ok(Json(json!(p)))
+}
+
+async fn online_playlist_remove(
+    State(app): State<AppState>,
+    Path((id, index)): Path<(i64, usize)>,
+    h: HeaderMap,
+) -> ApiResult {
+    let v = if_match(&h)?;
+    let o = online(&app)?;
+    let p = blocking(move || Ok(o.store.remove_entry(id, index, v)?)).await?;
+    online_changed(&app, "playlists", Some(id));
+    Ok(Json(json!(p)))
+}
+
+async fn online_playlist_move(State(app): State<AppState>, Path(id): Path<i64>, h: HeaderMap, b: Bytes) -> ApiResult {
+    let r: PlMove = body_req(&b)?;
+    let v = if_match(&h)?;
+    let o = online(&app)?;
+    let p = blocking(move || Ok(o.store.move_entry(id, r.from, r.to, v)?)).await?;
+    online_changed(&app, "playlists", Some(id));
+    Ok(Json(json!(p)))
+}
+
+async fn online_history(State(app): State<AppState>) -> ApiResult {
+    let o = online(&app)?;
+    blocking(move || Ok(Json(json!({"history": o.store.history().map_err(internal)?})))).await
+}
+
+#[derive(Deserialize)]
+struct OnlineHistoryQ {
+    /// One video; none: all.
+    url: Option<String>,
+}
+
+async fn online_history_clear(State(app): State<AppState>, Query(q): Query<OnlineHistoryQ>) -> ApiResult {
+    let o = online(&app)?;
+    let n = blocking(move || o.store.clear_history(q.url.as_deref()).map_err(internal)).await?;
+    online_changed(&app, "history", None);
+    Ok(Json(json!({"removed": n})))
 }
 
 // ---- lights ----

@@ -8,11 +8,11 @@ use crate::video::{Active, Videos};
 use std::sync::atomic::Ordering;
 
 /// Resume positions closer than this to the start are not kept.
-const MIN_RESUME_MS: u64 = 30_000;
+pub(super) const MIN_RESUME_MS: u64 = 30_000;
 /// How long mpv may take to start playing before we give up.
 const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Stopped in the last 5 % (credits): watched.
-const WATCHED_FRACTION: f64 = 0.95;
+pub(super) const WATCHED_FRACTION: f64 = 0.95;
 const SEEK_STEP_MS: i64 = 10_000;
 
 /// Chapter keys within this pause count as one jump.
@@ -131,6 +131,7 @@ impl Player {
             channel: None,
             recording: None,
             playlists: Arc::new(playlists),
+            online: None,
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
@@ -148,6 +149,8 @@ impl Player {
         start: u64,
         mut tried_other: bool,
     ) {
+        // Videos of an online list that failed in a row.
+        let mut skips = 0;
         loop {
             let fwd = {
                 let p = self.clone();
@@ -181,6 +184,13 @@ impl Player {
             stall.abort();
             fwd.abort();
             let stopping = a.stopping.load(Ordering::SeqCst);
+            // An online video ended (or could not be played): the next of its list.
+            if !stopping && a.online.is_some() {
+                if let Some(next) = self.online_next(&videos, &a, &fin, &mut skips).await {
+                    a = next;
+                    continue;
+                }
+            }
             // An episode ended: the next one on the disc.
             if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
                 self.video_record(&videos, &a, &fin);
@@ -224,6 +234,12 @@ impl Player {
     /// Keep where one mpv run stopped: per title, and for the disc.
     fn video_record(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
         if a.channel.is_some() {
+            return;
+        }
+        if let Some(o) = &a.online {
+            if let Some(online) = &videos.online {
+                self.online_record(online, o.item(), fin);
+            }
             return;
         }
         if let Some(id) = a.recording {
@@ -291,6 +307,8 @@ impl Player {
             self.power.playback_idle();
             if a.recording.is_some() {
                 self.emit(json!({"type": "recordings"}));
+            } else if a.online.is_some() {
+                self.emit(json!({"type": "online", "what": "history"}));
             } else if a.channel.is_none() {
                 self.emit(json!({"type": "videos", "changed": a.video.id}));
             }
@@ -498,6 +516,7 @@ impl Player {
             "disc_titles": if a.playlists.is_empty() { &st.disc_titles } else { a.playlists.as_ref() },
             "playlists": !a.playlists.is_empty(),
             "channel": a.channel,
+            "online": Self::online_status(&a),
         }))
     }
 }

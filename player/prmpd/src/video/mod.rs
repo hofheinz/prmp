@@ -22,6 +22,8 @@ pub struct Videos {
     pub channels: Option<Arc<crate::tv::Channels>>,
     /// Live TV recordings (when `[recordings] path` is set).
     pub recorder: Option<Arc<crate::recordings::Recorder>>,
+    /// Online videos (when `[online_video] enabled`).
+    pub online: Option<Arc<crate::online::Online>>,
     mpv: crate::config::MpvConfig,
     audio_device: String,
     socket: PathBuf,
@@ -48,6 +50,8 @@ pub struct Active {
     pub channel: Option<crate::tv::Channel>,
     /// The recording, when one plays.
     pub recording: Option<i64>,
+    /// The online video and the list it is part of, when one plays.
+    pub online: Option<crate::player::online_ctl::OnlineNow>,
     /// A Blu-ray whose playlists are known: they are its titles (mpv's
     /// own list, from libbluray, may miss some and counts differently).
     pub playlists: Arc<Vec<mpv::DiscTitle>>,
@@ -89,10 +93,21 @@ impl Videos {
             }
             None => None,
         };
+        let online = match cfg.online_video.enabled {
+            true => match crate::online::Online::open(&cfg.online_video, &cfg.state.dir, &cfg.state.cache_dir) {
+                Ok(o) => Some(Arc::new(o)),
+                Err(e) => {
+                    tracing::warn!("online videos unavailable: {e}");
+                    None
+                }
+            },
+            false => None,
+        };
         let cache_dir = cfg.state.cache_dir.join("mpv");
         std::fs::create_dir_all(&cache_dir)?;
         Ok(Videos {
             recorder,
+            online,
             lib: Arc::new(lib),
             has_library: cfg.video.enabled(),
             channels,
@@ -149,6 +164,18 @@ impl Videos {
             }
         }
         let cache = self.cache_dir.display().to_string();
+        let mut env: Vec<(String, String)> = Vec::new();
+        // A web page: mpv's yt-dlp hook finds the streams.
+        if let (Target::Online(_), Some(o)) = (&target, &self.online) {
+            args.extend(o.mpv_args());
+            env.push(("TMPDIR".into(), cache.clone()));
+        }
+        env.extend([
+            ("HOME".into(), cache.clone()),
+            ("XDG_CACHE_HOME".into(), cache.clone()),
+            ("XDG_CONFIG_HOME".into(), cache.clone()),
+            ("XDG_DATA_HOME".into(), cache),
+        ]);
         mpv::Spec {
             program: self.mpv.program.clone(),
             args,
@@ -156,14 +183,9 @@ impl Videos {
             target,
             start_ms,
             volume,
-            // Caches (shaders, libbluray) go where the sandbox allows writes;
-            // AACS keys are read from /etc/xdg/aacs.
-            env: vec![
-                ("HOME".into(), cache.clone()),
-                ("XDG_CACHE_HOME".into(), cache.clone()),
-                ("XDG_CONFIG_HOME".into(), cache.clone()),
-                ("XDG_DATA_HOME".into(), cache),
-            ],
+            // Caches (shaders, libbluray, yt-dlp) go where the sandbox
+            // allows writes; AACS keys are read from /etc/xdg/aacs.
+            env,
         }
     }
 

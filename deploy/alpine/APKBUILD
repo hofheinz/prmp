@@ -8,6 +8,8 @@ pkgdesc="Minimalist, secure network music player (Opus library, HDMI-CEC, TLS AP
 url="https://github.com/hofheinz/prmp"
 arch="all"
 license="MIT"
+# Optional, not dependencies: mpv (videos, live TV, recordings) and
+# yt-dlp (online videos, [online_video]); see INSTALL.md.
 makedepends="cargo cmake samurai linux-headers alsa-lib-dev pkgconf"
 checkdepends="opus-tools"
 install="$pkgname.pre-install $pkgname.pre-upgrade $pkgname.post-install $pkgname.post-upgrade"

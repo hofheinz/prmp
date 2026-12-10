@@ -415,6 +415,66 @@ class ApiClient(val server: ServerConfig) {
             put("force", force)
         })
 
+    // ---- online videos ----
+    suspend fun onlineSearch(q: String, limit: Int? = null): OnlineSearch = get("online/search", "q" to q, "limit" to limit)
+    suspend fun onlineResolve(url: String): OnlineResolved = get("online/resolve", "url" to url)
+
+    private fun JsonObjectBuilder.items(name: String, items: List<OnlineItem>) {
+        put(name, ApiJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(OnlineItem.serializer()), items.map(::sendable)))
+    }
+
+    /** Only what the player keeps (not favourite ids, resume positions, …). */
+    private fun sendable(i: OnlineItem) = i.copy(resumeMs = null, favId = null, played = null)
+
+    /** Play [item] (an online playlist: all its videos). */
+    suspend fun onlinePlay(item: OnlineItem, resume: Boolean = true, force: Boolean = false): PlayerStatus =
+        send("POST", "online/play", buildJsonObject {
+            put("item", ApiJson.encodeToJsonElement(OnlineItem.serializer(), sendable(item)))
+            put("resume", resume)
+            put("force", force)
+        })
+    /** Play an address the player looks up first (a video, or a playlist's videos). */
+    suspend fun onlinePlayUrl(url: String, force: Boolean = false): PlayerStatus =
+        send("POST", "online/play", buildJsonObject { put("url", url); put("force", force) })
+    /** Play [entries] from [index], as a list called [name]. */
+    suspend fun onlinePlayList(entries: List<OnlineItem>, index: Int, name: String?, resume: Boolean = true, force: Boolean = false): PlayerStatus =
+        send("POST", "online/play", buildJsonObject {
+            items("entries", entries)
+            put("index", index)
+            name?.let { put("name", it) }
+            put("resume", resume)
+            put("force", force)
+        })
+    /** Play one of the player's online playlists from [index]. */
+    suspend fun onlinePlayPlaylist(id: Long, index: Int = 0, resume: Boolean = true, force: Boolean = false): PlayerStatus =
+        send("POST", "online/play", buildJsonObject { put("playlist", id); put("index", index); put("resume", resume); put("force", force) })
+
+    suspend fun onlineFavorites(): List<OnlineItem> = get<OnlineFavorites>("online/favorites").favorites
+    suspend fun addOnlineFavorite(item: OnlineItem): OnlineItem =
+        ApiJson.decodeFromString(
+            OnlineItem.serializer(),
+            call("POST", url("online/favorites"), ApiJson.encodeToJsonElement(OnlineItem.serializer(), sendable(item)) as JsonObject),
+        )
+    suspend fun removeOnlineFavorite(favId: Long) { call("DELETE", url("online/favorites/$favId")) }
+
+    suspend fun onlinePlaylists(): List<OnlinePlaylistInfo> = get<OnlinePlaylists>("online/playlists").playlists
+    suspend fun onlinePlaylist(id: Long): OnlinePlaylistDetail = get("online/playlists/$id")
+    suspend fun createOnlinePlaylist(name: String, entries: List<OnlineItem> = emptyList()): OnlinePlaylistInfo =
+        send("POST", "online/playlists", buildJsonObject { put("name", name); items("entries", entries) })
+    suspend fun renameOnlinePlaylist(id: Long, name: String): OnlinePlaylistInfo =
+        send("PUT", "online/playlists/$id", buildJsonObject { put("name", name) })
+    suspend fun deleteOnlinePlaylist(id: Long) { call("DELETE", url("online/playlists/$id")) }
+    suspend fun onlinePlaylistAdd(id: Long, entries: List<OnlineItem>, index: Int? = null, version: Long? = null): OnlinePlaylistInfo =
+        send("POST", "online/playlists/$id/entries", buildJsonObject { items("entries", entries); index?.let { put("index", it) } }, version)
+    suspend fun onlinePlaylistRemove(id: Long, index: Int, version: Long? = null): OnlinePlaylistInfo =
+        ApiJson.decodeFromString(OnlinePlaylistInfo.serializer(), call("DELETE", url("online/playlists/$id/entries/$index"), version = version))
+    suspend fun onlinePlaylistMove(id: Long, from: Int, to: Int, version: Long? = null): OnlinePlaylistInfo =
+        send("POST", "online/playlists/$id/move", buildJsonObject { put("from", from); put("to", to) }, version)
+
+    suspend fun onlineHistory(): List<OnlineItem> = get<OnlineHistory>("online/history").history
+    /** Forget one video of the history, or all of it. */
+    suspend fun clearOnlineHistory(url: String? = null) { call("DELETE", url("online/history", "url" to url)) }
+
     // ---- recordings ----
     suspend fun recordings(): RecordingList = get("recordings")
     /** Record channel [channel] from [start] to [stop] (a start in the past: from now). */

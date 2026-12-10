@@ -787,4 +787,41 @@
     <string name="lights_diag_kind_no_route">kein Weg zur Lampe</string>
     <string name="lights_diag_kind_no_confirm">der Stick hat nicht rechtzeitig bestätigt</string>
     <string name="lights_diag_kind_disconnected">Stick nicht verbunden</string>
+
+    <!-- Online-Videos -->
+    <string name="nav_online">Online</string>
+    <string name="online_title">Online-Videos</string>
+    <string name="online_tab_search">Suche</string>
+    <string name="online_tab_favorites">Favoriten</string>
+    <string name="online_tab_playlists">Playlists</string>
+    <string name="online_tab_history">Verlauf</string>
+    <string name="online_search_hint">YouTube durchsuchen</string>
+    <string name="online_search_intro">Suche nach Videos oder spiel eine Adresse ab (Link-Knopf oben). Sie laufen auf dem Fernseher, wie deine eigenen Filme.</string>
+    <string name="online_search_none">Nichts gefunden.</string>
+    <string name="online_search_list">Suche: %1$s</string>
+    <string name="online_error_hint">Wenn das öfter passiert, braucht yt-dlp auf dem Player vielleicht ein Update.</string>
+    <string name="online_favorites_empty">Noch keine Favoriten. Füge Videos über das Menü daneben hinzu.</string>
+    <string name="online_playlists_empty">Noch keine Playlists.</string>
+    <string name="online_playlist_empty">Diese Playlist ist leer. Füge Videos aus der Suche, den Favoriten oder dem Verlauf hinzu.</string>
+    <string name="online_history_empty">Noch nichts abgespielt.</string>
+    <string name="online_history_clear">Verlauf löschen</string>
+    <string name="online_history_remove">Aus dem Verlauf entfernen</string>
+    <string name="online_live">Live</string>
+    <string name="online_playlist">Playlist</string>
+    <string name="online_resume_short">bei %1$s aufgehört</string>
+    <string name="online_play_address">Adresse abspielen</string>
+    <string name="online_address">Adresse (https://…)</string>
+    <string name="online_look_up">Nachsehen</string>
+    <string name="online_play_all">Alle abspielen</string>
+    <string name="online_save_playlist">Als Playlist speichern</string>
+    <string name="online_not_enabled">Online-Videos sind auf dem Player nicht eingeschaltet.</string>
+    <string name="online_on_tv">Online-Video auf dem Fernseher</string>
+    <string name="online_live_on_tv">Livestream auf dem Fernseher</string>
+    <string name="online_n_of_m">%1$d von %2$d</string>
+    <string name="online_next">Nächstes Video</string>
+    <string name="online_previous">Vorheriges Video</string>
+    <plurals name="online_video_count">
+        <item quantity="one">%d Video</item>
+        <item quantity="other">%d Videos</item>
+    </plurals>
 </resources>

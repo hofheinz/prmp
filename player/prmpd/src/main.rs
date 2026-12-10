@@ -10,6 +10,7 @@ mod lights;
 mod lyrics;
 mod metadata;
 mod netfilter;
+mod online;
 mod places;
 mod player;
 mod playlists;
@@ -115,7 +116,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         Arc::new(display::Display::new(cfg.display.black_screen && !args.no_display, cfg.display.connector.clone()));
 
     // Videos.
-    let videos = if cfg.video.enabled() || cfg.live_tv.enabled {
+    let videos = if cfg.video.enabled() || cfg.live_tv.enabled || cfg.online_video.enabled {
         match video::Videos::new(&cfg, meta.clone()) {
             Ok(v) => Some(Arc::new(v)),
             Err(e) => {
@@ -146,7 +147,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
 
     // Devices this user cannot open (a missing group) show in the log.
     devices::check(&devices::wanted(
-        cfg.video.enabled() || cfg.live_tv.enabled,
+        cfg.video.enabled() || cfg.live_tv.enabled || cfg.online_video.enabled,
         (cfg.cec.enabled && !args.no_cec).then_some(cfg.cec.device.as_path()),
         zigbee.as_deref(),
     ));
@@ -298,6 +299,9 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         let mut ro = vec![cfg.music.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
         if cfg.video.enabled() {
             ro.push(cfg.video.path.clone());
+        }
+        // Shared libraries for mpv (and Python for yt-dlp, under /usr).
+        if cfg.video.enabled() || cfg.online_video.enabled {
             ro.push("/lib".into());
         }
         // The MQTT broker for Zigbee2MQTT is the only outgoing connection.
@@ -305,6 +309,10 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         // Live TV over http(s)/rtsp (multicast needs no TCP).
         if cfg.live_tv.enabled {
             connect_tcp.extend(&cfg.live_tv.tcp_ports);
+        }
+        // Online videos: yt-dlp and mpv fetch pages and streams (https).
+        if player.online().is_some() {
+            connect_tcp.extend(&cfg.online_video.tcp_ports);
         }
         if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
             tracing::warn!("sandbox setup failed: {e}");

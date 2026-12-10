@@ -256,6 +256,8 @@ pub struct Player {
     chapter_steps: Mutex<(i64, i64, u64)>,
 }
 
+#[path = "player_online.rs"]
+pub mod online_ctl;
 #[path = "player_tv.rs"]
 pub mod tv_ctl;
 #[path = "player_video.rs"]
@@ -746,6 +748,9 @@ impl Player {
             if a.channel.is_some() {
                 return self.tv_play_locked(tv_ctl::Pick::Step(1), true).await;
             }
+            if a.online.as_ref().is_some_and(|o| o.items.len() > 1) {
+                return self.online_step_locked(&a, true).await;
+            }
             return self.video_step(&a, true).await;
         }
         let (status, next) = {
@@ -772,6 +777,9 @@ impl Player {
         if let Some(a) = self.active_video() {
             if a.channel.is_some() {
                 return self.tv_play_locked(tv_ctl::Pick::Step(-1), true).await;
+            }
+            if a.online.as_ref().is_some_and(|o| o.items.len() > 1) {
+                return self.online_step_locked(&a, false).await;
             }
             return self.video_step(&a, false).await;
         }

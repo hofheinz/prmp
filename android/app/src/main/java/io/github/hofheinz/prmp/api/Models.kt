@@ -478,6 +478,8 @@ data class VideoNow(
     val episode: Int? = null,
     /** The TV channel, when live TV plays. */
     val channel: Channel? = null,
+    /** The online video (YouTube, …) and its list, when one plays. */
+    val online: OnlineNow? = null,
 ) {
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"
@@ -807,3 +809,71 @@ data class GroupState(val on: Boolean = false, val brightness: Int? = null)
 
 @Serializable
 data class LightScene(val id: Long, val name: String)
+
+/** An online video (or online playlist) as the player lists it; favourites and history add their fields. */
+@Serializable
+data class OnlineItem(
+    val url: String,
+    val title: String = "",
+    /** The site's id of the video. */
+    val id: String? = null,
+    /** Channel or uploader. */
+    val channel: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    /** Picture address on the web. */
+    val thumbnail: String? = null,
+    /** "video" or "playlist". */
+    val kind: String = "video",
+    val live: Boolean = false,
+    @SerialName("resume_ms") val resumeMs: Long? = null,
+    /** A favourite's id. */
+    @SerialName("fav_id") val favId: Long? = null,
+    /** When it was played (history; unix seconds). */
+    val played: Long? = null,
+) {
+    val isPlaylist: Boolean get() = kind == "playlist"
+}
+
+/** `status.video.online`: what plays and its place in the list. */
+@Serializable
+data class OnlineNow(
+    val url: String = "",
+    val channel: String? = null,
+    val thumbnail: String? = null,
+    val live: Boolean = false,
+    val index: Int = 0,
+    val count: Int = 1,
+    /** The list's name. */
+    val list: String? = null,
+    /** One of the player's online playlists. */
+    val playlist: Long? = null,
+)
+
+@Serializable
+data class OnlineSearch(val query: String = "", val results: List<OnlineItem> = emptyList())
+
+/** What an address is: a video ([entries] empty) or a playlist with its videos. */
+@Serializable
+data class OnlineResolved(val item: OnlineItem, val entries: List<OnlineItem> = emptyList(), val start: Int = 0)
+
+@Serializable
+data class OnlineFavorites(val favorites: List<OnlineItem> = emptyList())
+
+@Serializable
+data class OnlineHistory(val history: List<OnlineItem> = emptyList())
+
+@Serializable
+data class OnlinePlaylistInfo(
+    val id: Long,
+    val name: String,
+    val length: Int = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    val thumbnail: String? = null,
+    val version: Long = 0,
+)
+
+@Serializable
+data class OnlinePlaylists(val playlists: List<OnlinePlaylistInfo> = emptyList())
+
+@Serializable
+data class OnlinePlaylistDetail(val playlist: OnlinePlaylistInfo, val entries: List<OnlineItem> = emptyList())

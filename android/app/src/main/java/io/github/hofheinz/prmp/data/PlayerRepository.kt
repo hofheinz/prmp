@@ -124,6 +124,18 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _videosChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val videosChanged: SharedFlow<Unit> = _videosChanged.asSharedFlow()
 
+    /** Online favourites, playlists or history changed (`what`; null: possibly all). */
+    private val _onlineChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
+    val onlineChanged: SharedFlow<String?> = _onlineChanged.asSharedFlow()
+
+    /** A link shared to the app (from YouTube, a browser), for the Online tab. */
+    private val _sharedLink = MutableStateFlow<String?>(null)
+    val sharedLink: StateFlow<String?> = _sharedLink.asStateFlow()
+
+    fun shareLink(url: String?) {
+        _sharedLink.value = url
+    }
+
     /** The lights' settings changed (by any client). */
     private val _lightsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val lightsChanged: SharedFlow<Unit> = _lightsChanged.asSharedFlow()
@@ -251,6 +263,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _lightsChanged.tryEmit(Unit)
         _tvChanged.tryEmit(Unit)
         _recordingsChanged.tryEmit(Unit)
+        _onlineChanged.tryEmit(null)
         _lyricsChanged.tryEmit(null)
         _devicesChanged.tryEmit(Unit)
         refreshFavorites()
@@ -334,6 +347,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             }
             "tv" -> _tvChanged.tryEmit(Unit)
             "recordings" -> _recordingsChanged.tryEmit(Unit)
+            "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {

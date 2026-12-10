@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -110,12 +111,15 @@ import kotlin.reflect.KClass
 @Serializable data class SeriesRoute(val key: String)
 @Serializable object TvChannelsRoute
 @Serializable object RecordingsRoute
+@Serializable object OnlineRoute
+@Serializable data class OnlinePlaylistRoute(val id: Long)
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
     MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music),
     VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video),
     TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv),
+    ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online),
     LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
     QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
@@ -168,6 +172,20 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     }
     LaunchedEffect(Unit) { if (networkMissing) askNetwork.launch(LocalNetwork.PERMISSION) }
 
+    // A link shared to the app: the Online tab looks it up.
+    val shared by repo.sharedLink.collectAsStateWithLifecycle()
+    LaunchedEffect(shared, snap?.status?.server?.capabilities) {
+        if (shared == null) return@LaunchedEffect
+        val caps = snap?.status?.server?.capabilities ?: return@LaunchedEffect
+        if ("online_video" in caps) {
+            if (selected != Top.ONLINE) nav.goTop(OnlineRoute)
+            tab = Top.ONLINE
+        } else {
+            repo.shareLink(null)
+            snackbar.showSnackbar(ctx.getString(R.string.online_not_enabled))
+        }
+    }
+
     LaunchedEffect(Unit) {
         repo.events.collect { ev ->
             when (ev) {
@@ -186,6 +204,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 when (it) {
                     Top.VIDEO -> "video" in caps
                     Top.TV -> "tv" in caps
+                    Top.ONLINE -> "online_video" in caps
                     Top.LIGHTS -> "lights" in caps
                     else -> true
                 }
@@ -254,6 +273,12 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             onManage = { nav.navigate(TvChannelsRoute) },
                             onRecordings = { nav.navigate(RecordingsRoute) },
                         )
+                    }
+                    composable<OnlineRoute> {
+                        io.github.hofheinz.prmp.ui.online.OnlineScreen(onPlaylist = { nav.navigate(OnlinePlaylistRoute(it)) })
+                    }
+                    composable<OnlinePlaylistRoute> {
+                        io.github.hofheinz.prmp.ui.online.OnlinePlaylistScreen(onBack = nav::popBackStack)
                     }
                     composable<RecordingsRoute> {
                         io.github.hofheinz.prmp.ui.tv.RecordingsScreen(onBack = nav::popBackStack, onPlaying = {

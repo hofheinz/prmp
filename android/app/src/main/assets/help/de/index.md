@@ -15,6 +15,7 @@ prmp spielt Musik, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lamp
 - [Filme und Serien](videos): DVD- und Blu-ray-Abbilder und Videodateien auf dem Fernseher
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
 - [Fernsehen](tv): Fernsehsender deines Anbieters
+- [Online-Videos](online): YouTube und andere Seiten, mit Suche, Favoriten und Playlists
 - [Aufnahmen](recordings): Sendungen aufnehmen
 
 ## Licht

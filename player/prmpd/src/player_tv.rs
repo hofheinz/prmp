@@ -117,6 +117,7 @@ impl Player {
             channel: Some(channel),
             recording: None,
             playlists: Arc::default(),
+            online: None,
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
@@ -201,6 +202,7 @@ impl Player {
             channel: None,
             recording: Some(id),
             playlists: Arc::default(),
+            online: None,
         };
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();

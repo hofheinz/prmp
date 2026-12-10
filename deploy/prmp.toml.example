@@ -3,7 +3,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 6
+version = 7
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
@@ -27,6 +27,22 @@ enabled = false
 # (the sandbox blocks all others). Multicast channels (udp://, rtp://)
 # need none.
 tcp_ports = []
+
+[online_video]
+# Online videos (YouTube and every other site yt-dlp supports), searched
+# and played on the TV by mpv; the app gets a tab Online. This makes the
+# player connect to the internet. Needs yt-dlp (apk add yt-dlp; keep it up
+# to date, sites change often).
+enabled = false
+# The yt-dlp program (a name is looked up in PATH).
+yt_dlp = "yt-dlp"
+# Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
+# in hardware; H.264 up to 1080p plays well, VP9 and AV1 do not.
+format = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]"
+# TCP ports mpv and yt-dlp may connect to (the sandbox blocks all others).
+tcp_ports = [443, 80]
+# Results of a search.
+search_results = 20
 
 [audio]
 # Music playback (prmpd's own audio engine); mpv uses the same device.
@@ -120,7 +136,8 @@ admin_socket = "/run/prmp/admin.sock"
 
 [security]
 # Landlock self-sandbox (file access, no outgoing TCP connections except
-# to the MQTT broker of [lights] and the ports of [live_tv]).
+# to the MQTT broker of [lights] and the ports of [live_tv] and
+# [online_video]).
 sandbox = true
 pairing_minutes = 5
 
