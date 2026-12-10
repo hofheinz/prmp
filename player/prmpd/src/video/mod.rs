@@ -4,6 +4,7 @@
 pub mod bluray;
 pub mod dvd;
 pub mod library;
+pub mod lookup;
 pub mod metafile;
 pub mod mpv;
 pub mod series;
@@ -33,6 +34,8 @@ pub struct Videos {
     pub(crate) scanning: std::sync::atomic::AtomicBool,
     /// One title probe at a time.
     probing: tokio::sync::Mutex<()>,
+    /// The "fetch all missing details" job (0.6.14).
+    pub fill: Arc<lookup::Fill>,
 }
 
 /// The video mpv is playing.
@@ -119,6 +122,7 @@ impl Videos {
             active: Mutex::new(None),
             scanning: Default::default(),
             probing: Default::default(),
+            fill: Default::default(),
         })
     }
 

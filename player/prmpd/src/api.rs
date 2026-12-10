@@ -169,7 +169,19 @@ pub fn lights_test_routes() -> Router<AppState> {
 
 /// Video routes without a device check, for the admin socket (prmpctl).
 pub fn video_admin_routes() -> Router<AppState> {
-    Router::new().route("/videos/export_metadata", post(videos_export))
+    Router::new().route("/videos/export_metadata", post(videos_export)).merge(video_lookup_routes())
+}
+
+/// Details of films and series, downloaded by the player when asked
+/// (0.6.14; also on the admin socket, for prmpctl).
+pub fn video_lookup_routes() -> Router<AppState> {
+    Router::new()
+        .route("/videos/lookup/search", get(video_lookup_search))
+        .route("/videos/{id}/lookup", post(video_lookup))
+        .route(
+            "/videos/lookup_missing",
+            get(lookup_missing_get).post(lookup_missing_start).delete(lookup_missing_cancel),
+        )
 }
 
 /// Online videos (also on the admin socket, for prmpctl): any paired device.
@@ -243,6 +255,7 @@ pub fn router(app: AppState) -> Router {
         .route("/videos", get(videos_list))
         .route("/videos/rescan", post(videos_rescan))
         .route("/videos/export_metadata", post(videos_export))
+        .merge(video_lookup_routes())
         .route("/videos/{id}", get(video_get))
         .route("/videos/{id}/play", post(video_play))
         .route("/videos/{id}/state", delete(video_reset))
@@ -1153,6 +1166,196 @@ async fn video_poster(
         data,
     )
         .into_response()
+}
+
+// ---- details downloaded by the player (0.6.14) ----
+
+fn lookup_error(e: crate::video::lookup::LookupError) -> ApiError {
+    use crate::net::NetError;
+    use crate::video::lookup::LookupError;
+    match e {
+        LookupError::NotFound(_) => ApiError::new(StatusCode::NOT_FOUND, "not_in_wikidata", e.to_string()),
+        LookupError::Net(NetError::Disabled) => downloads_off(),
+        LookupError::Net(e) => ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string()),
+        LookupError::Store(m) => internal(m),
+    }
+}
+
+fn downloads_off() -> ApiError {
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "downloads_off", crate::net::NetError::Disabled.to_string())
+}
+
+#[derive(Deserialize)]
+struct LookupSearchQ {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    lang: String,
+}
+
+/// Films and series in Wikidata by title (for a disc without IMDb ID).
+async fn video_lookup_search(State(app): State<AppState>, Query(q): Query<LookupSearchQ>) -> ApiResult {
+    videos(&app)?;
+    if !app.net.enabled() {
+        return Err(downloads_off());
+    }
+    let net = app.net.clone();
+    let hits = tokio::task::spawn_blocking(move || {
+        crate::video::lookup::Lookup::new(&net, Default::default()).search(&q.q, &q.lang)
+    })
+    .await
+    .map_err(internal)?
+    .map_err(|e| lookup_error(e.into()))?;
+    Ok(Json(json!({"hits": hits})))
+}
+
+#[derive(Deserialize, Default)]
+struct LookupReq {
+    /// Picked by the user (title search); default: the video's, else the
+    /// one its details were found by.
+    imdb: Option<String>,
+    /// Language of the texts (falling back to English).
+    #[serde(default)]
+    lang: String,
+}
+
+/// Look a video up and store what was found (details, poster, a series'
+/// episodes); answers the stored details.
+async fn video_lookup(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: LookupReq = body(&b)?;
+    if r.imdb.as_deref().is_some_and(|i| !crate::video::library::is_imdb(i)) {
+        return Err(ApiError::bad("not an IMDb ID (tt and 7 or more digits)"));
+    }
+    if !app.net.enabled() {
+        return Err(downloads_off());
+    }
+    let net = app.net.clone();
+    let stored = tokio::task::spawn_blocking(move || {
+        let video = video_of(&v, id)?;
+        let old = v.lib.details(&video).map_err(internal)?;
+        let old_imdb = old.as_ref().and_then(|d| d["imdb"].as_str()).map(str::to_string);
+        let imdb = r
+            .imdb
+            .clone()
+            .or_else(|| video.imdb.clone())
+            .or_else(|| old_imdb.clone())
+            .ok_or_else(|| ApiError::bad("the video has no IMDb ID: give one"))?;
+        // A poster is added, not replaced, unless a different pick corrects an earlier one.
+        let correcting = r.imdb.is_some() && old_imdb.is_some_and(|o| Some(o) != r.imdb);
+        let put_poster = !video.has_poster || correcting;
+        crate::video::lookup::fetch(&net, Default::default(), &v.lib, &video, &imdb, &r.lang, put_poster)
+            .map_err(lookup_error)
+    })
+    .await
+    .map_err(internal)??;
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    Ok(Json(json!({"details": stored.details, "poster": stored.poster})))
+}
+
+fn fill_state(v: &crate::video::Videos) -> Value {
+    serde_json::to_value(v.fill.state()).unwrap_or_default()
+}
+
+async fn lookup_missing_get(State(app): State<AppState>) -> ApiResult {
+    Ok(Json(fill_state(&*videos(&app)?)))
+}
+
+#[derive(Deserialize, Default)]
+struct FillReq {
+    #[serde(default)]
+    lang: String,
+}
+
+/// Start looking up every film and series with an IMDb ID but no details
+/// (one at a time, in the background); answers the job's state.
+async fn lookup_missing_start(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: FillReq = body(&b)?;
+    if !app.net.enabled() {
+        return Err(downloads_off());
+    }
+    if v.fill.begin() {
+        tokio::spawn(fill_job(app.clone(), v.clone(), r.lang));
+    }
+    Ok(Json(fill_state(&v)))
+}
+
+async fn lookup_missing_cancel(State(app): State<AppState>) -> ApiResult {
+    let v = videos(&app)?;
+    v.fill.cancel();
+    Ok(Json(fill_state(&v)))
+}
+
+async fn fill_job(app: AppState, v: Arc<crate::video::Videos>, lang: String) {
+    use crate::video::lookup::{self, FillFailure, FillState, LookupError};
+    let emit = |s: FillState| {
+        let mut e = serde_json::to_value(s).unwrap_or_default();
+        e["type"] = "video_lookup".into();
+        app.player.emit(e);
+    };
+    let lib = v.lib.clone();
+    let todo = match tokio::task::spawn_blocking(move || lib.list("")).await.map_err(anyhow::Error::from) {
+        Ok(Ok(all)) => lookup::missing(all),
+        Ok(Err(e)) | Err(e) => {
+            emit(v.fill.update(|s| {
+                s.running = false;
+                s.error = Some(e.to_string());
+            }));
+            return;
+        }
+    };
+    tracing::info!("looking up details of {} films and series", todo.len());
+    emit(v.fill.update(|s| s.total = todo.len()));
+    for (i, video) in todo.into_iter().enumerate() {
+        // Gentle on Wikidata and TVmaze: one at a time, with a pause.
+        if i > 0 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        if v.fill.cancelled() {
+            break;
+        }
+        let (id, title) = (video.id, video.title.clone());
+        let (net, vv, lang) = (app.net.clone(), v.clone(), lang.clone());
+        let r = tokio::task::spawn_blocking(move || {
+            let imdb = video.imdb.clone().unwrap_or_default();
+            lookup::fetch(&net, Default::default(), &vv.lib, &video, &imdb, &lang, !video.has_poster)
+        })
+        .await;
+        let error = match r {
+            Ok(Ok(_)) => None,
+            Ok(Err(e @ LookupError::Net(crate::net::NetError::Disabled))) => {
+                emit(v.fill.update(|s| s.error = Some(e.to_string())));
+                break;
+            }
+            Ok(Err(e)) => Some(e.to_string()),
+            Err(e) => Some(e.to_string()),
+        };
+        if error.is_none() {
+            app.player.emit(json!({"type": "videos", "changed": id}));
+        }
+        emit(v.fill.update(|s| {
+            s.done += 1;
+            match error {
+                None => s.found += 1,
+                Some(error) => {
+                    tracing::info!("details of {title}: {error}");
+                    s.failed += 1;
+                    if s.failures.len() < 50 {
+                        s.failures.push(FillFailure { id, title, error });
+                    }
+                }
+            }
+        }));
+    }
+    let cancelled = v.fill.cancelled();
+    let end = v.fill.update(|s| {
+        s.running = false;
+        s.cancelled = cancelled;
+        s.finished = !cancelled && s.error.is_none();
+    });
+    tracing::info!("details looked up: {} found, {} failed of {}", end.found, end.failed, end.total);
+    emit(end);
 }
 
 #[derive(Deserialize)]

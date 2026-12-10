@@ -9,9 +9,9 @@ import io.github.hofheinz.prmp.api.DiscTitles
 import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.Video
 import io.github.hofheinz.prmp.api.VideoDetails
+import io.github.hofheinz.prmp.api.VideoHit
 import io.github.hofheinz.prmp.api.VideoInfo
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.data.MovieLookup
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,7 +70,7 @@ data class VideoUi(
     val titlesLoading: Boolean = false,
     /** Search by title (for a disc without an IMDb ID): running, and what was found. */
     val searching: Boolean = false,
-    val hits: List<MovieLookup.Hit>? = null,
+    val hits: List<VideoHit>? = null,
 )
 
 class VideoViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
@@ -111,18 +111,34 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
 
     private fun lang() = if (Locale.getDefault().language == "de") "de" else "en"
 
-    /** Search Wikidata by title; the user then picks one of [VideoUi.hits]. */
+    /** The player downloads details (0.6.14 on, unless switched off there). */
+    private fun downloadsOff(): Boolean =
+        repo.status.value?.status?.server?.capabilities?.let { "downloads" !in it } == true
+
+    /** A failed lookup or search, in words. */
+    private fun lookupMessage(e: Exception): String = when ((e as? io.github.hofheinz.prmp.api.ApiException)?.code) {
+        "not_in_wikidata" -> app.getString(R.string.video_not_found)
+        "downloads_off" -> app.getString(R.string.video_downloads_off)
+        else -> e.message ?: e.toString()
+    }
+
+    /** Search Wikidata by title (the player does); the user then picks one of [VideoUi.hits]. */
     fun search(query: String) {
         if (_state.value.searching) return
+        if (downloadsOff()) {
+            _state.update { it.copy(hits = emptyList()) }
+            repo.report(app.getString(R.string.video_downloads_off))
+            return
+        }
         _state.update { it.copy(searching = true, hits = null) }
         viewModelScope.launch {
             try {
-                val hits = app.movies.search(query, lang())
+                val hits = repo.api!!.searchVideoDetails(query, lang())
                 _state.update { it.copy(searching = false, hits = hits) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(searching = false, hits = emptyList()) }
-                repo.report(e.message ?: e.toString())
+                repo.report(lookupMessage(e))
             }
         }
     }
@@ -130,29 +146,29 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
     fun clearSearch() = _state.update { it.copy(hits = null) }
 
     /**
-     * Look the film (or series) up by its IMDb ID: the disc's, else [picked]
-     * (from a title search), else the one found before. The player stores
-     * what was found.
+     * Have the player look the film (or series) up by its IMDb ID: [picked]
+     * (from a title search), else the disc's, else the one found before.
+     * The player stores what was found (a poster is added, not replaced,
+     * unless a different pick corrects an earlier one).
      */
     fun lookup(picked: String? = null) {
         val video = _state.value.info?.video ?: return
-        val imdb = picked ?: video.imdb ?: _state.value.info?.details?.imdb ?: return
+        if (picked == null && video.imdb == null && _state.value.info?.details?.imdb == null) return
         if (_state.value.looking) return
+        if (downloadsOff()) {
+            repo.report(app.getString(R.string.video_downloads_off))
+            return
+        }
         _state.update { it.copy(looking = true, hits = null) }
         viewModelScope.launch {
             try {
-                // A poster is added, not replaced, unless a different pick corrects an earlier one.
-                val hadPoster = _state.value.info?.video?.hasPoster == true
-                val correcting = picked != null && _state.value.info?.details?.imdb.let { it != null && it != picked }
-                val all = if (video.series) runCatching { repo.api!!.videos().videos }.getOrDefault(listOf(video)) else listOf(video)
-                io.github.hofheinz.prmp.data.fetchVideoDetails(app.movies, repo, video, imdb, all, putPoster = !hadPoster || correcting)
+                repo.api!!.lookupVideo(video.id, picked, lang())
                 _state.update { it.copy(looking = false, posterVersion = it.posterVersion + 1) }
                 load()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(looking = false) }
-                val msg = if (e is MovieLookup.NotFound) app.getString(R.string.video_not_found) else e.message ?: e.toString()
-                repo.report(msg)
+                repo.report(lookupMessage(e))
             }
         }
     }

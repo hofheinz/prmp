@@ -80,8 +80,10 @@ restart prmpd.
    and Kodi's `movie.nfo`/`tvshow.nfo` (for the only video in a folder)
    work too; its episodes can
    then be chosen one by one. The app's
-   Films tab plays them and can look up more details (on the phone, by
-   the IMDb ID; the player stores the result). Encrypted Blu-rays need
+   Films tab plays them and can look up more details: the player
+   downloads them by the IMDb ID (Wikidata, Wikipedia, TVmaze) when you
+   ask in the app, never on its own, and not at all with `[downloads]
+   enabled = false`. Encrypted Blu-rays need
    libaacs and a `KEYDB.cfg` in `/etc/xdg/aacs/`; decrypted images (such as
    most backups) play as they are.
 6. Audible audiobooks (optional): put your own activation bytes (8 hex
@@ -156,14 +158,16 @@ restart prmpd.
    channel, title and times, so a reinstalled player finds its recordings
    again.
 
-10. Metadata folder: details, posters, lyrics, MusicBrainz pages and the TV
-   guide that the apps fetch online are kept by the player as plain files
+10. Metadata folder: details and posters of films and series (which the
+   player downloads when asked in the app), and lyrics, MusicBrainz pages
+   and the TV guide that the apps fetch online are kept by the player as plain files
    in `metadata.path` (default `/var/lib/prmp/metadata`; see its
    `README.txt`). The music and video libraries are never written to.
    Point `metadata.path` at a folder your backups include to keep the
    fetched data across reinstalls; apps then only read it from the
-   player, and Settings → Online → "Fetch all metadata now" fills it in
-   one go.
+   player, and Settings → Online → "Fetch all metadata now" (or `doas
+   prmpctl video lookup-missing --lang de` for the films and series)
+   fills it in one go.
 
 11. Online videos (optional): YouTube and the other sites
    [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports, searched in the

@@ -422,6 +422,19 @@ class LiveServerTest {
         val notImage = runCatching { api.putPoster(v.id, "GIF89a".toByteArray(), "image/gif") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", notImage?.code)
 
+        // Details downloaded by the player (0.6.14), only when asked: the
+        // endpoints exist and refuse cleanly without going online.
+        assertTrue("downloads" in api.status().server!!.capabilities)
+        val bogus = runCatching { api.lookupVideo(v.id, "tt12", "en") }.exceptionOrNull() as? ApiException
+        assertEquals("bad_request", bogus?.code)
+        val noVideo = runCatching { api.lookupVideo(987654, null, "en") }.exceptionOrNull() as? ApiException
+        assertEquals("not_found", noVideo?.code)
+        assertTrue(api.searchVideoDetails("  ", "de").isEmpty())
+        val fill = api.lookupMissingState()
+        assertTrue(!fill.running && fill.done == 0)
+        assertTrue(!api.cancelLookupMissing().running)
+        assertEquals(listOf("Wolfgang Petersen"), api.video(v.id).details?.directors)
+
         // Play: the player switches to video mode; transport goes to mpv.
         api.playVideo(v.id)
         var s = poll(api, "video playing") { it.video?.state == "playing" }

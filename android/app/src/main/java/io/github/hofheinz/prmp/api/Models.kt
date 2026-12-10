@@ -466,6 +466,32 @@ data class DiscEpisodes(
     val from: String = "counted",
 )
 
+/** A film or series found by title (`GET /videos/lookup/search`), for the user to pick. */
+@Serializable
+data class VideoHit(val qid: String, val imdb: String, val label: String, val description: String? = null, val year: Int? = null)
+
+@Serializable
+data class VideoHits(val hits: List<VideoHit> = emptyList())
+
+/** What `POST /videos/{id}/lookup` stored: the details, and whether a new poster. */
+@Serializable
+data class VideoLookup(val details: VideoDetails? = null, val poster: Boolean = false)
+
+/** The player's "fetch all missing details" job (`/videos/lookup_missing`). */
+@Serializable
+data class VideoFill(
+    val running: Boolean = false,
+    /** Films and series handled so far, of [total]. */
+    val done: Int = 0,
+    val total: Int = 0,
+    val found: Int = 0,
+    val failed: Int = 0,
+    val finished: Boolean = false,
+    val cancelled: Boolean = false,
+    /** Why the job stopped early. */
+    val error: String? = null,
+)
+
 /** What `POST /videos/export_metadata` did. */
 @Serializable
 data class MetadataExport(

@@ -1608,7 +1608,8 @@ impl VideoLibrary {
         })
     }
 
-    /// Details fetched by the app (from Wikidata/Wikipedia, by IMDb ID).
+    /// Details looked up online (Wikidata/Wikipedia, by IMDb ID; see
+    /// `lookup`).
     pub fn details(&self, v: &Video) -> anyhow::Result<Option<Value>> {
         self.meta.video_details(&Self::key(v))
     }
@@ -1623,7 +1624,7 @@ impl VideoLibrary {
         Ok(())
     }
 
-    /// The poster: an image next to the video, else one the app fetched.
+    /// The poster: an image next to the video, else one looked up.
     pub fn poster(&self, v: &Video) -> Option<(Vec<u8>, std::time::SystemTime)> {
         let local: Option<String> = self
             .conn
@@ -1637,7 +1638,7 @@ impl VideoLibrary {
         Some((std::fs::read(&file).ok()?, md.modified().unwrap_or(UNIX_EPOCH)))
     }
 
-    /// Store a poster fetched by the app (JPEG or PNG).
+    /// Store a poster looked up online (JPEG or PNG).
     pub fn set_poster(&self, v: &Video, data: &[u8]) -> anyhow::Result<()> {
         self.meta.set_video_poster(&Self::key(v), data)
     }

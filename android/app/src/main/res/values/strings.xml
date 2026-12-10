@@ -456,11 +456,12 @@
     <string name="video_kind_bluray">Blu-ray</string>
     <string name="video_kind_dvd">DVD</string>
     <string name="video_lookup">Look up details</string>
-    <string name="video_lookup_hint">Uses the IMDb ID to fetch cast, genres and a poster from Wikidata and Wikipedia. The request is made by this device; the player stores the result.</string>
+    <string name="video_lookup_hint">Uses the IMDb ID to fetch cast, genres and a poster from Wikidata and Wikipedia. The player makes the request and stores the result.</string>
     <string name="video_lookup_again">Look up details again</string>
     <string name="video_forget_details">Remove looked-up details</string>
     <string name="video_reset">Mark as not watched</string>
     <string name="video_not_found">This film is not in Wikidata.</string>
+    <string name="video_downloads_off">The player\'s downloads are switched off ([downloads] in its prmp.toml), so it cannot fetch details.</string>
     <string name="video_minutes">%1$d min</string>
     <string name="video_resume_at">Resume at %1$s</string>
     <string name="video_from_start">From the start</string>
@@ -631,7 +632,7 @@
     <string name="video_episode_from_start">Play from the start</string>
     <string name="video_episodes_source">Episodes: TVmaze (CC BY-SA)</string>
     <string name="video_lookup_series">Look up details and episodes</string>
-    <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The requests are made by this device; the player stores the results for all discs of the series.</string>
+    <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The player makes the requests and stores the results for all discs of the series.</string>
     <string name="video_next_episodes">Then %1$d more</string>
     <string name="videos_films">Films &amp; series</string>
     <string name="tv_title">Live TV</string>
@@ -655,11 +656,11 @@
     <string name="tv_shown">Channels shown</string>
     <string name="tv_shown_text">Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
     <string name="video_find">Find details</string>
-    <string name="video_find_hint">This disc has no IMDb ID. Search Wikidata by title and pick the film or series; its cast, genres and a poster are then fetched. The requests are made by this device; the player stores the result.</string>
+    <string name="video_find_hint">This disc has no IMDb ID. Search Wikidata by title and pick the film or series; its cast, genres and a poster are then fetched. The player makes the requests and stores the result.</string>
     <string name="video_find_other">Choose a different film</string>
     <string name="video_find_query">Title (and year)</string>
     <string name="video_find_none">Nothing found. Try the original title, or leave out the year.</string>
-    <string name="video_find_privacy">The search goes from this device to Wikidata.</string>
+    <string name="video_find_privacy">The player sends the search to Wikidata.</string>
     <string name="video_titles_show">Disc titles</string>
     <string name="video_titles">Titles on the disc</string>
     <string name="video_titles_unreadable">The player could not read the titles of this disc.</string>
@@ -693,7 +694,7 @@
     <string name="video_nfo_problem">%1$s: %2$s. Fix the file and rescan the video library.</string>
     <string name="settings_fill">Fetch all missing details now</string>
     <string name="settings_fill_running">Fetching missing details…</string>
-    <string name="settings_fill_text">Once for the whole library: details and posters of films and series with an IMDb ID and, if lyrics lookup is on, lyrics of all tracks. Everything is kept on the player (in its metadata folder) for all devices; this device keeps nothing. Lyrics take about a second per track.</string>
+    <string name="settings_fill_text">Once for the whole library: details and posters of films and series with an IMDb ID (the player downloads them) and, if lyrics lookup is on, lyrics of all tracks (fetched by this device). Everything is kept on the player (in its metadata folder) for all devices; this device keeps nothing. Lyrics take about a second per track.</string>
     <string name="settings_fill_progress">%1$d of %2$d</string>
     <string name="settings_fill_done">Done: details for %1$d films or series, lyrics for %2$d tracks (%3$d failed).</string>
     <string name="settings_fill_failed">Stopped: %1$s</string>

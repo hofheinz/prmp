@@ -409,7 +409,10 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/favorites`, `PUT/DELETE /api/v1/favorites/{track,album,artist}/{id}` | Favourites (PUT with a library ID, DELETE with a key or ID); events `playlists`, `favorites` |
 | `GET /api/v1/videos?sort=`, `GET /api/v1/videos/{id}`, `POST /api/v1/videos/rescan` | Video library (§8.3), with resume position and stored details |
 | `POST /api/v1/videos/{id}/play` | Play a video (`resume`, `title`, `force`); transport commands then go to mpv |
-| `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state[?title=]` | Details and poster looked up by the app; forget resume/watched (of the disc or one title) |
+| `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state[?title=]` | Stored details and poster (set by apps before 0.6.14, or by hand); forget resume/watched (of the disc or one title) |
+| `POST /api/v1/videos/{id}/lookup` | The player downloads details (and a poster, a series' episodes) and stores them (0.6.14, §8.3): body `{"imdb"?, "lang"}`; answers `{"details", "poster"}`; errors `not_in_wikidata` (404), `downloads_off` (503), `download_failed` (502) |
+| `GET /api/v1/videos/lookup/search?q=&lang=` | Films and series in Wikidata by title: `{"hits": [{"qid", "imdb", "label", "description"?, "year"?}]}` (0.6.14) |
+| `GET/POST/DELETE /api/v1/videos/lookup_missing` | The job that downloads all missing details (POST `{"lang"}` starts it, DELETE stops it): `{"running", "done", "total", "found", "failed", "finished", "cancelled", "error"?, "failures"?}`, also as `video_lookup` events (0.6.14) |
 | `GET /api/v1/videos/{id}/titles`, `PUT …/episodes` | Titles of a disc with roles, episode numbers and state; set the first episode number (§8.3) |
 | `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video |
 | `GET /api/v1/tv/channels` | Live TV channels in list order (with numbers, hidden flags), the current and the last one |
@@ -849,17 +852,24 @@ program, so prmp's licence is unaffected).
   a video's key changes because its `.nfo` now gives an IMDb ID. Posters: `ABC-poster.jpg`, `ABC.jpg`, or
   `poster.jpg`/`folder.jpg` in a folder with only that video. Rescans are
   incremental by size and modification time of the image and the `.nfo`.
-- *More details on request*: the app looks the IMDb ID up in Wikidata
+- *More details on request*: the player looks the IMDb ID up in Wikidata
   (property P345: director, cast, genres, countries, running time, first
   release) and reads the Wikipedia summary in the user's language; the
-  English article's lead image is usually the poster. The phone or tablet
-  makes these requests, only when the user asks; the player stays offline
-  and stores the result (`PUT /videos/{id}/details`, `/poster`), so every
-  device sees it. Keyed by the IMDb ID, the cache survives renaming.
-  Without an IMDb ID in the `.nfo`, the app searches Wikidata by title
-  (`<title> haswbstatement:P345`, again without a trailing year if that
-  finds nothing), the user picks the film, and its IMDb ID is kept in the
-  stored details.
+  English article's lead image is usually the poster. It makes these
+  requests only when an app asks (`POST /videos/{id}/lookup`, the
+  "fetch all" job `/videos/lookup_missing`, one video after the other;
+  or `prmpctl video lookup|lookup-missing`), never on its own, and not
+  at all with `[downloads] enabled = false`; it stores the result in the
+  metadata folder (§8.8), so every device sees it. A poster is added,
+  not replaced, unless a different pick corrects an earlier one. Keyed by
+  the IMDb ID, the cache survives renaming. Without an IMDb ID in the
+  `.nfo`, the app has the player search Wikidata by title
+  (`GET /videos/lookup/search`: `<title> haswbstatement:P345`, again
+  without a trailing year if that finds nothing), the user picks the
+  film, and its IMDb ID is kept in the stored details. Until 0.6.13 the
+  apps made these requests themselves and uploaded the result
+  (`PUT /videos/{id}/details`, `/poster`, still accepted); the stored
+  JSON is the same.
 - *Playback*: `POST /videos/{id}/play` pauses the music, wakes the TV
   (as for music), releases the black screen (only one process can be DRM
   master) and starts `mpv --bluray-device=ABC.iso bd://` (libbluray's main
@@ -949,7 +959,7 @@ program, so prmp's licence is unaffected).
     title as well as per disc; "continue" picks the title where the disc
     stopped, else the first episode not watched. The status names the
     title, the episode and how many follow.
-  - *Episode guides*: the app asks TVmaze (`/lookup/shows?imdb=`,
+  - *Episode guides*: the player asks TVmaze (`/lookup/shows?imdb=`,
     `/shows/{id}/episodes`: free, no key, CC BY-SA) for names, air dates
     and summaries of the seasons in the library and stores them with the
     series' details, next to what Wikidata knows of the series.
@@ -1414,13 +1424,16 @@ backed up and survives reinstalls; the libraries are never written to:
 - `export/<video path without extension>.prmp.toml`: metadata files of
   the videos, written on request (0.6.11, see 8.13d).
 
-Phones fetch online (the player stays offline) and store the result on
-the player (`PUT /videos/{id}/details|poster`, `PUT
-/library/tracks/{id}/lyrics`, `PUT /metadata/musicbrainz/{kind}/{id}`);
-every other phone then reads it from there, so each item is fetched once
-for the household. Settings → Online → "Fetch all metadata now" fills the
-folder in one run (films and series with an IMDb ID and no details; lyrics
-of tracks never looked up, `GET /lyrics/missing`). prmpd moves the old
+Phones fetch lyrics and MusicBrainz pages online and store the result on
+the player (`PUT /library/tracks/{id}/lyrics`, `PUT
+/metadata/musicbrainz/{kind}/{id}`); film and series details the player
+downloads itself when asked (0.6.14, §8.3; before, phones uploaded them
+with `PUT /videos/{id}/details|poster`). Every other phone then reads it
+from there, so each item is fetched once for the household. Settings →
+Online → "Fetch all metadata now" fills the folder in one run (the
+player's job for films and series with an IMDb ID and no details,
+`POST /videos/lookup_missing`; lyrics of tracks never looked up,
+`GET /lyrics/missing`, from the phone). prmpd moves the old
 places (video_details in videos.db, the posters folder, the lyrics table,
 tv-guide.json) into the folder once. A later version may offer the folder
 as a source next to the libraries' own files.
@@ -1832,7 +1845,7 @@ season = 1
 
 - Top level: `format`, `kind` (`film` or `series`), `title` (the
   series' name for a series disc), `original_title`, `year`, `imdb`,
-  `tvmaze`, `season`, `disc`, `plot`. `[details]`: what the app looked
+  `tvmaze`, `season`, `disc`, `plot`. `[details]`: what was looked
   up and the player stores (`label`, `description`, `summary`, `genres`,
   `directors`, `cast`, `countries`, `duration_min`, `release_date`,
   `language`, `wikidata`, `wikipedia_url`), under the app's own names.
