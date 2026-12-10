@@ -1,6 +1,6 @@
-//! The metadata folder: everything an app fetched online for the player
-//! (which stays offline): film and series details and posters, lyrics,
-//! MusicBrainz pages and the TV guide. It lives apart from the libraries
+//! The metadata folder: everything fetched online for the player: film
+//! and series details and posters (downloaded by the player when an app
+//! asks, since 0.6.14), lyrics, MusicBrainz pages and the TV guide. It lives apart from the libraries
 //! (which prmp never writes to) and from prmpd's internal state, in plain
 //! files, so it can be backed up and survives a reinstall:
 //!
@@ -25,7 +25,7 @@ pub const MB_KINDS: &[&str] = &["artist", "release-group", "release", "recording
 const README: &str = "prmp metadata folder
 
 Details, posters, lyrics, MusicBrainz pages and the TV guide that the prmp
-apps fetched online for this player. Plain files, safe to back up and to
+apps fetched online for this player (or that it downloaded when asked). Plain files, safe to back up and to
 restore; prmp never writes to the music or video library itself.
 
   video/imdb/<IMDb ID>/        details.json, poster.jpg or poster.png

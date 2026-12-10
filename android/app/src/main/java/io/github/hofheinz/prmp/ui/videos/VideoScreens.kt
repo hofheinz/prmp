@@ -530,7 +530,7 @@ private fun FilmTitles(
 private fun FindVideoDialog(
     v: Video,
     searching: Boolean,
-    hits: List<io.github.hofheinz.prmp.data.MovieLookup.Hit>?,
+    hits: List<io.github.hofheinz.prmp.api.VideoHit>?,
     looking: Boolean,
     onSearch: (String) -> Unit,
     onPick: (imdb: String) -> Unit,

@@ -72,6 +72,7 @@ class ApiClient(val server: ServerConfig) {
         body: JsonObject? = null,
         version: Long? = null,
         raw: RequestBody? = null,
+        slow: Boolean = false,
     ): String =
         withContext(Dispatchers.IO) {
             val rb: RequestBody? = when {
@@ -82,8 +83,11 @@ class ApiClient(val server: ServerConfig) {
             }
             val req = Request.Builder().url(url).method(method, rb)
             if (version != null) req.header("If-Match", "\"$version\"")
-            http.newCall(req.build()).execute().use { it.bodyOrThrow() }
+            (if (slow) slowHttp else http).newCall(req.build()).execute().use { it.bodyOrThrow() }
         }
+
+    /** For requests that make the player download (several sites, one after the other). */
+    private val slowHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T =
         ApiJson.decodeFromString(serializer<T>(), call("GET", url(path, *query)))
@@ -172,6 +176,25 @@ class ApiClient(val server: ServerConfig) {
 
     suspend fun setMainTitle(id: Long, title: Long?): DiscTitles =
         send("PUT", "videos/$id/main_title", buildJsonObject { put("title", title?.let(::JsonPrimitive) ?: JsonNull) })
+
+    /** Films and series in Wikidata by title; the player makes the request. */
+    suspend fun searchVideoDetails(query: String, lang: String): List<VideoHit> =
+        get<VideoHits>("videos/lookup/search", "q" to query, "lang" to lang).hits
+
+    /**
+     * Have the player look the video up (by [imdb], else its own IMDb ID)
+     * and store details, poster and a series' episodes.
+     */
+    suspend fun lookupVideo(id: Long, imdb: String?, lang: String): VideoLookup =
+        ApiJson.decodeFromString(
+            VideoLookup.serializer(),
+            call("POST", url("videos/$id/lookup"), buildJsonObject { imdb?.let { put("imdb", it) }; put("lang", lang) }, slow = true),
+        )
+
+    /** Start the player's job that fetches all missing details (or join a running one). */
+    suspend fun lookupMissing(lang: String): VideoFill = send("POST", "videos/lookup_missing", buildJsonObject { put("lang", lang) })
+    suspend fun lookupMissingState(): VideoFill = get("videos/lookup_missing")
+    suspend fun cancelLookupMissing(): VideoFill = send("DELETE", "videos/lookup_missing")
 
     suspend fun putVideoDetails(id: Long, d: VideoDetails) {
         call("PUT", url("videos/$id/details"), ApiJson.encodeToJsonElement(VideoDetails.serializer(), d.copy(fetched = null)) as JsonObject)

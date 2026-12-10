@@ -1,7 +1,5 @@
 package io.github.hofheinz.prmp.data
 
-import io.github.hofheinz.prmp.api.Video
-import io.github.hofheinz.prmp.api.VideoDetails
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,36 +13,6 @@ import java.util.Locale
 /** Language for looked-up texts. */
 fun detailsLanguage() = if (Locale.getDefault().language == "de") "de" else "en"
 
-/**
- * Look a film or series up by IMDb ID (Wikidata, Wikipedia; TVmaze for a
- * series' episodes) and store the result and poster on the player, where
- * every device reads it. [all]: the library, for a series' seasons.
- */
-suspend fun fetchVideoDetails(
-    movies: MovieLookup,
-    player: PlayerRepository,
-    video: Video,
-    imdb: String,
-    all: List<Video>,
-    putPoster: Boolean,
-): VideoDetails {
-    val lang = detailsLanguage()
-    val (details, poster) = if (video.series) {
-        val seasons = all.filter { it.seriesKey == video.seriesKey }.mapNotNull { it.season }.toSet().ifEmpty { setOfNotNull(video.season) }
-        val wiki = runCatching { movies.lookup(imdb, lang) }
-        val show: Result<TvMazeShow> = runCatching { movies.episodes(imdb, seasons) }
-        if (wiki.isFailure && show.isFailure) throw wiki.exceptionOrNull()!!
-        val (d, p) = wiki.getOrNull() ?: (VideoDetails(source = "tvmaze") to null)
-        d.copy(imdb = imdb, episodes = show.getOrNull()?.episodes.orEmpty(), tvmaze = show.getOrNull()?.id) to p
-    } else {
-        movies.lookup(imdb, lang)
-    }
-    val api = player.api ?: throw java.io.IOException("not paired")
-    api.putVideoDetails(video.id, details)
-    if (poster != null && putPoster) api.putPoster(video.id, poster.bytes, poster.mime)
-    return details
-}
-
 data class FillState(
     val running: Boolean = false,
     /** Videos or tracks handled so far, of [total]. */
@@ -55,17 +23,20 @@ data class FillState(
     val failed: Int = 0,
     val finished: Boolean = false,
     val error: String? = null,
+    /** The library has videos but the player's downloads are switched off. */
+    val downloadsOff: Boolean = false,
 )
 
 /**
  * Fetches, once and for the whole library, what is still missing on the
- * player: details and posters of videos with an IMDb ID and (if lyrics
- * lookups are on) lyrics of tracks nobody looked up yet. Everything goes to
- * the player's metadata folder; this device keeps nothing.
+ * player: details and posters of videos with an IMDb ID (the player
+ * downloads them, in a job of its own, which this follows) and (if lyrics
+ * lookups are on) lyrics of tracks nobody looked up yet (fetched here).
+ * Everything goes to the player's metadata folder; this device keeps
+ * nothing.
  */
 class MetadataFiller(
     private val player: PlayerRepository,
-    private val movies: MovieLookup,
     private val lyrics: LyricsRepository,
     private val settings: UiSettings,
     private val scope: CoroutineScope,
@@ -74,8 +45,16 @@ class MetadataFiller(
     val state: StateFlow<FillState> = _state.asStateFlow()
     private var job: Job? = null
 
+    /** The player's job is being followed (and is stopped on cancel). */
+    @Volatile
+    private var videosRunning = false
+
     fun cancel() {
         job?.cancel()
+        if (videosRunning) {
+            videosRunning = false
+            scope.launch { runCatching { player.api?.cancelLookupMissing() } }
+        }
         _state.update { it.copy(running = false) }
     }
 
@@ -86,15 +65,31 @@ class MetadataFiller(
             try {
                 val api = player.api ?: throw java.io.IOException("not paired")
                 val caps = player.status.value?.status?.server?.capabilities.orEmpty()
-                val all = if ("video" in caps) api.videos().videos else emptyList()
-                // One lookup per film or series (discs of a series share it).
-                val videos = all.filter { it.imdb != null && !it.hasDetails }.distinctBy { it.seriesKey }
                 val tracks = if (settings.state.value.onlineLyrics && "lyrics" in caps) api.lyricsMissing() else emptyList()
-                _state.update { it.copy(total = videos.size + tracks.size) }
-                for (v in videos) {
-                    val ok = runCatching { fetchVideoDetails(movies, player, v, v.imdb!!, all, putPoster = !v.hasPoster) }
-                    if (ok.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw ok.exceptionOrNull()!!
-                    _state.update { s -> if (ok.isSuccess) s.copy(done = s.done + 1, videos = s.videos + 1) else s.copy(done = s.done + 1, failed = s.failed + 1) }
+                _state.update { it.copy(total = tracks.size) }
+                if ("video" in caps && "downloads" !in caps) {
+                    _state.update { it.copy(downloadsOff = true) }
+                } else if ("video" in caps) {
+                    videosRunning = true
+                    var s = try {
+                        api.lookupMissing(detailsLanguage())
+                    } catch (e: io.github.hofheinz.prmp.api.ApiException) {
+                        if (e.code != "downloads_off") throw e
+                        _state.update { it.copy(downloadsOff = true) }
+                        io.github.hofheinz.prmp.api.VideoFill()
+                    }
+                    while (true) {
+                        _state.update { it.copy(done = s.done, total = s.total + tracks.size, videos = s.found, failed = s.failed) }
+                        if (!s.running) break
+                        delay(1000)
+                        s = api.lookupMissingState()
+                    }
+                    videosRunning = false
+                    s.error?.let { throw java.io.IOException(it) }
+                    if (s.cancelled) {
+                        _state.update { it.copy(running = false) }
+                        return@launch
+                    }
                 }
                 for (t in tracks) {
                     when (lyrics.get(t)) {
@@ -107,6 +102,7 @@ class MetadataFiller(
                 _state.update { it.copy(running = false, finished = true) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                videosRunning = false
                 _state.update { it.copy(running = false, error = e.message ?: e.toString()) }
             }
         }

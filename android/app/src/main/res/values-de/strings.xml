@@ -454,11 +454,12 @@
     <string name="video_kind_bluray">Blu-ray</string>
     <string name="video_kind_dvd">DVD</string>
     <string name="video_lookup">Details nachschlagen</string>
-    <string name="video_lookup_hint">Mit der IMDb-ID werden Besetzung, Genres und ein Plakat bei Wikidata und Wikipedia abgefragt. Die Anfrage stellt dieses Gerät; der Player speichert das Ergebnis.</string>
+    <string name="video_lookup_hint">Mit der IMDb-ID werden Besetzung, Genres und ein Plakat bei Wikidata und Wikipedia abgefragt. Die Anfrage stellt der Player; er speichert auch das Ergebnis.</string>
     <string name="video_lookup_again">Details erneut nachschlagen</string>
     <string name="video_forget_details">Nachgeschlagene Details entfernen</string>
     <string name="video_reset">Als nicht gesehen markieren</string>
     <string name="video_not_found">Dieser Film ist nicht in Wikidata.</string>
+    <string name="video_downloads_off">Die Downloads des Players sind ausgeschaltet ([downloads] in seiner prmp.toml), daher kann er keine Details holen.</string>
     <string name="video_minutes">%1$d Min.</string>
     <string name="video_resume_at">Fortsetzen bei %1$s</string>
     <string name="video_from_start">Von vorn</string>
@@ -629,7 +630,7 @@
     <string name="video_episode_from_start">Von Anfang an abspielen</string>
     <string name="video_episodes_source">Folgen: TVmaze (CC BY-SA)</string>
     <string name="video_lookup_series">Details und Folgen nachschlagen</string>
-    <string name="video_lookup_series_hint">Holt anhand der IMDb-ID Besetzung und ein Plakat von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze (auf Englisch). Die Anfragen stellt dieses Gerät; der Player speichert die Ergebnisse für alle Discs der Serie.</string>
+    <string name="video_lookup_series_hint">Holt anhand der IMDb-ID Besetzung und ein Plakat von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze (auf Englisch). Die Anfragen stellt der Player; er speichert die Ergebnisse für alle Discs der Serie.</string>
     <string name="video_next_episodes">Danach %1$d weitere</string>
     <string name="videos_films">Filme &amp; Serien</string>
     <string name="tv_title">Fernsehen</string>
@@ -653,11 +654,11 @@
     <string name="tv_shown">Angezeigte Sender</string>
     <string name="tv_shown_text">Ausgeblendete Sender fehlen in der Liste, beim Umschalten und in der Nummerierung.</string>
     <string name="video_find">Details suchen</string>
-    <string name="video_find_hint">Diese Disc hat keine IMDb-ID. Suche den Titel in Wikidata und wähle den Film oder die Serie aus; danach werden Besetzung, Genres und ein Plakat abgerufen. Die Anfragen stellt dieses Gerät; der Player speichert das Ergebnis.</string>
+    <string name="video_find_hint">Diese Disc hat keine IMDb-ID. Suche den Titel in Wikidata und wähle den Film oder die Serie aus; danach werden Besetzung, Genres und ein Plakat abgerufen. Die Anfragen stellt der Player; er speichert das Ergebnis.</string>
     <string name="video_find_other">Anderen Film wählen</string>
     <string name="video_find_query">Titel (und Jahr)</string>
     <string name="video_find_none">Nichts gefunden. Versuche den Originaltitel oder lass das Jahr weg.</string>
-    <string name="video_find_privacy">Die Suche geht von diesem Gerät an Wikidata.</string>
+    <string name="video_find_privacy">Die Suche schickt der Player an Wikidata.</string>
     <string name="video_titles_show">Titel der Disc</string>
     <string name="video_titles">Titel auf der Disc</string>
     <string name="video_titles_unreadable">Der Player konnte die Titel dieser Disc nicht lesen.</string>
@@ -691,7 +692,7 @@
     <string name="video_nfo_problem">%1$s: %2$s. Korrigiere die Datei und durchsuche die Videobibliothek erneut.</string>
     <string name="settings_fill">Alle fehlenden Details jetzt holen</string>
     <string name="settings_fill_running">Fehlende Details werden geholt…</string>
-    <string name="settings_fill_text">Einmal für die ganze Bibliothek: Details und Plakate von Filmen und Serien mit IMDb-ID und, falls die Liedtextsuche an ist, Liedtexte aller Titel. Alles bleibt auf dem Player (in seinem Metadaten-Ordner) für alle Geräte; dieses Gerät behält nichts. Liedtexte brauchen etwa eine Sekunde pro Titel.</string>
+    <string name="settings_fill_text">Einmal für die ganze Bibliothek: Details und Plakate von Filmen und Serien mit IMDb-ID (die lädt der Player herunter) und, falls die Liedtextsuche an ist, Liedtexte aller Titel (die holt dieses Gerät). Alles bleibt auf dem Player (in seinem Metadaten-Ordner) für alle Geräte; dieses Gerät behält nichts. Liedtexte brauchen etwa eine Sekunde pro Titel.</string>
     <string name="settings_fill_progress">%1$d von %2$d</string>
     <string name="settings_fill_done">Fertig: Details für %1$d Filme oder Serien, Liedtexte für %2$d Titel (%3$d fehlgeschlagen).</string>
     <string name="settings_fill_failed">Abgebrochen: %1$s</string>

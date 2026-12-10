@@ -119,6 +119,36 @@ enum VideoCmd {
         #[arg(long)]
         to_library: bool,
     },
+    /// Download the details of one film or series now (Wikidata,
+    /// Wikipedia, TVmaze for a series' episodes) and keep them in the
+    /// metadata folder. Needs [downloads] enabled = true.
+    Lookup {
+        /// The video's id in the player's API.
+        id: i64,
+        /// The IMDb ID to look it up by (default: the video's).
+        #[arg(long)]
+        imdb: Option<String>,
+        /// Language of the texts (de, en, …; English where there are none).
+        #[arg(long, default_value = "en")]
+        lang: String,
+    },
+    /// Download the details of every film and series with an IMDb ID but
+    /// no details yet, one after the other, and show the progress.
+    #[command(name = "lookup-missing")]
+    LookupMissing {
+        #[arg(long, default_value = "en")]
+        lang: String,
+        /// Stop a running job instead.
+        #[arg(long)]
+        cancel: bool,
+    },
+    /// Search Wikidata for films and series by title (to find the IMDb ID
+    /// of a video that has none).
+    Search {
+        title: String,
+        #[arg(long, default_value = "en")]
+        lang: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -781,6 +811,73 @@ fn main() -> anyhow::Result<()> {
             let body = serde_json::json!({ "id": id }).to_string();
             let r = request_with(&args.socket, "POST", "/admin/api/videos/export_metadata", body.as_bytes())?;
             export_metadata(&r, to_library)?;
+        }
+        Cmd::Video(VideoCmd::Lookup { id, imdb, lang }) => {
+            let body = serde_json::json!({ "imdb": imdb, "lang": lang }).to_string();
+            let r = request_with(&args.socket, "POST", &format!("/admin/api/videos/{id}/lookup"), body.as_bytes())?;
+            let d = &r["details"];
+            let name = d["label"].as_str().or(d["imdb"].as_str()).unwrap_or("?");
+            let eps = d["episodes"].as_array().map_or(0, Vec::len);
+            println!(
+                "Details of {name} stored{}{}.",
+                if r["poster"] == true { ", with a poster" } else { "" },
+                if eps > 0 { format!(", {eps} episodes") } else { String::new() }
+            );
+        }
+        Cmd::Video(VideoCmd::LookupMissing { lang, cancel }) => {
+            if cancel {
+                request(&args.socket, "DELETE", "/admin/api/videos/lookup_missing")?;
+                println!("Stopping after the current video.");
+                return Ok(());
+            }
+            let body = serde_json::json!({ "lang": lang }).to_string();
+            let mut st = request_with(&args.socket, "POST", "/admin/api/videos/lookup_missing", body.as_bytes())?;
+            println!("Looking up details (prmpctl video lookup-missing --cancel stops it)…");
+            let mut last = String::new();
+            loop {
+                let line =
+                    format!("  {} of {} ({} found, {} failed)", st["done"], st["total"], st["found"], st["failed"]);
+                if line != last {
+                    println!("{line}");
+                    last = line;
+                }
+                if st["running"] != true {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+                st = request(&args.socket, "GET", "/admin/api/videos/lookup_missing")?;
+            }
+            for f in st["failures"].as_array().into_iter().flatten() {
+                println!(
+                    "  {} ({}): {}",
+                    f["title"].as_str().unwrap_or("?"),
+                    f["id"],
+                    f["error"].as_str().unwrap_or("?")
+                );
+            }
+            match st["error"].as_str() {
+                Some(e) => println!("Stopped: {e}"),
+                None if st["cancelled"] == true => println!("Cancelled."),
+                None => println!("Done."),
+            }
+        }
+        Cmd::Video(VideoCmd::Search { title, lang }) => {
+            let path =
+                format!("/admin/api/videos/lookup/search?q={}&lang={}", percent_encode(&title), percent_encode(&lang));
+            let r = request(&args.socket, "GET", &path)?;
+            let hits = r["hits"].as_array().cloned().unwrap_or_default();
+            if hits.is_empty() {
+                println!("Nothing found.");
+            }
+            for h in hits {
+                let year = h["year"].as_i64().map(|y| format!(" ({y})")).unwrap_or_default();
+                println!(
+                    "{}  {}{year}  {}",
+                    h["imdb"].as_str().unwrap_or("?"),
+                    h["label"].as_str().unwrap_or("?"),
+                    h["description"].as_str().unwrap_or("")
+                );
+            }
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {
             let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;

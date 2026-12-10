@@ -50,7 +50,7 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     }
 
     val metadataFill: io.github.hofheinz.prmp.data.MetadataFiller by lazy {
-        io.github.hofheinz.prmp.data.MetadataFiller(repository, movies, lyrics, settings, scope)
+        io.github.hofheinz.prmp.data.MetadataFiller(repository, lyrics, settings, scope)
     }
 
     val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
@@ -70,10 +70,6 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
                 }
             },
         )
-    }
-
-    val movies: io.github.hofheinz.prmp.data.MovieLookup by lazy {
-        io.github.hofheinz.prmp.data.MovieLookup("prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )")
     }
 
     /** Refuses every request; used for cover URLs while no player is paired. */

@@ -513,7 +513,7 @@ private fun MetadataFillItem() {
                         fill.error != null -> stringResource(R.string.settings_fill_failed, fill.error.orEmpty())
                         fill.finished -> stringResource(R.string.settings_fill_done, fill.videos, fill.lyrics, fill.failed)
                         else -> stringResource(R.string.settings_fill_text)
-                    },
+                    } + if (fill.downloadsOff) "\n" + stringResource(R.string.video_downloads_off) else "",
                     color = if (fill.error != null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
                 )
                 if (fill.running && fill.total > 0) {
