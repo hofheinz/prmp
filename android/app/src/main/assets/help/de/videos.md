@@ -1,6 +1,6 @@
 # Filme und Serien
 
-Der Reiter Filme zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbilder (ISO) und Videodateien aus seinem Videoordner auf dem Fernseher ab. Filme mit einer .nfo-Datei (etwa aus einer Medienverwaltung) zeigen Titel, Jahr und Handlung (Kodis movie.nfo oder tvshow.nfo funktionieren auch für einen Ordner mit nur einem Video).
+Der Reiter Filme zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbilder (ISO) und Videodateien aus seinem Videoordner auf dem Fernseher ab. Filme mit einer .nfo-Datei (etwa aus einer Medienverwaltung) zeigen Titel, Jahr und Handlung (Kodis movie.nfo oder tvshow.nfo funktionieren auch für einen Ordner mit nur einem Video). Eine Metadaten-Datei von prmp (NAME.prmp.toml, siehe [Serien auf Disc](videos-series)) tritt an die Stelle einer .nfo-Datei.
 
 - Tippe auf einen Film, um seine Details zu sehen; **Abspielen** startet ihn auf dem Fernseher. Hast du ihn vorher angehalten, kannst du an der gleichen Stelle fortsetzen.
 - Während ein Film läuft, ist dieses Gerät die Fernbedienung: Pause, 10 Sekunden springen, Kapitel, Tonspur und Untertitel. Mehrere Kapitelsprünge kurz nacheinander ergeben einen Sprung.

@@ -292,6 +292,13 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
   IMDb link, no IMDb ID); the log has the same as a warning. A rescan
   (the refresh button in Films, or `prmpctl rescan video`) reads all `.nfo` files
   again. UTF-8, UTF-16 and Latin-1 files are understood.
+- *Replacing .nfo files with prmp's own metadata files*: `doas prmpctl
+  video export-metadata` writes `NAME.prmp.toml` for every video into
+  the metadata folder's `export/` (same folders as the library) and
+  prints the `cp -r` command that copies them next to the videos;
+  `--to-library` copies them itself (it needs write access to the video
+  folder; prmpd never writes there) and lists the `.nfo` files that are
+  no longer read. Then `prmpctl rescan video`.
 
 - *Choppy video sound after seeking or switching the audio track*
   (regular noise–silence bursts): a vc4-hdmi kernel problem

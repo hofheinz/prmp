@@ -4,6 +4,7 @@
 pub mod bluray;
 pub mod dvd;
 pub mod library;
+pub mod metafile;
 pub mod mpv;
 pub mod series;
 
@@ -274,7 +275,15 @@ pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>, r
         if reread {
             lib.reread_nfo()?;
         }
-        lib.scan()
+        let stats = lib.scan()?;
+        // The titles of all series discs, for numbering their episodes
+        // over the discs of a season.
+        match lib.read_series_titles() {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("video scan: titles of {n} series discs read"),
+            Err(e) => tracing::warn!("video scan: reading the titles of series discs: {e}"),
+        }
+        anyhow::Ok(stats)
     })
     .await;
     videos.scanning.store(false, Ordering::SeqCst);

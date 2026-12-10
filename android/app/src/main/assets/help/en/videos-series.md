@@ -7,7 +7,7 @@ An .nfo file next to the image, with **show** instead of **movie** and the seaso
 
 **<show> <title>…</title> <season>2</season> <disc>3</disc> <uniqueid type="imdb">tt0112178</uniqueid> </show>**
 
-Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** works too. All discs of a series appear as one entry in [Films and series](videos); open it to see the seasons and discs.
+Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** works too (the series is then called after what comes before S2D3, or after the folder). Instead of an .nfo file, a metadata file of prmp's own can sit next to the image (see Metadata files below). All discs of a series appear as one entry in [Films and series](videos); open it to see the seasons and discs.
 
 ## Episodes
 - The disc's page lists its episodes. Tap one to play it; it continues where you stopped it. Its menu plays it from the start or marks it as not watched.
@@ -15,11 +15,24 @@ Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** wor
 - **Other titles** holds the title with all episodes in one and the extras. If one of them is an episode after all, choose **Episode…** next to it.
 
 ## Numbering
-Episode numbers are counted over the discs of a season: disc 3 starts after the episodes of discs 1 and 2. If an earlier disc is not in the library, the numbers assume it holds as many episodes as this one. If they are wrong (for example because a disc holds a double episode as two titles), choose **Number the episodes…** and enter the number of the first episode on the disc.
+Episode numbers are counted over the discs of a season: disc 3 starts after the episodes of discs 1 and 2, as the player finds them on those discs. Below **Episodes** it says what it counted, for example "Disc 1: 1–4, Disc 2: 5–8". If you numbered an earlier disc yourself, the count goes on from that disc's last episode. If an earlier disc is not in the library (or cannot be read), it is assumed to hold as many episodes as the other discs on average; the numbers are then marked as estimated (a question mark), and tapping the note lets you correct them. Numbers you set always win.
 
-A single title can be numbered too: its menu → **Episode number…**. The other episodes on the disc are numbered from it (the ones before it up to it, the ones after it on from it); **No episode** moves a title that is not one to the other titles. The numbers are kept by the player, per disc; numbering the whole disc anew replaces them.
+If they are wrong (for example because a disc holds a double episode as two titles), choose **Number the episodes…** and enter the number of the first episode on the disc. The later discs of the season count on from it.
+
+A single title can be numbered too: its menu → **Episode number…**. Pick its episode from the list of the season's episodes (with the titles from the episode guide, once looked up; the list says which title of the disc holds an episode now) or type the number. With a recent player you can choose another season as well, for example for a special on the disc: such an episode is shown with its season and does not count for this season's numbering. The other episodes on the disc are numbered from the chosen one (the ones before it up to it, the ones after it on from it); **No episode** moves a title that is not one to the other titles; **Count automatically** forgets the setting. The numbers are kept by the player, per disc; numbering the whole disc anew replaces them.
 
 ## Episode titles and summaries
 **Look up details and episodes** fetches the series from Wikidata and Wikipedia and the titles and summaries of the episodes from TVmaze, using the IMDb ID in the .nfo file. This device makes the requests; the player stores the results for all discs of the series. TVmaze texts are in English.
+
+## Metadata files
+Once the episodes are right, the player can write down everything it knows about each video, in one file per video: **Settings → Online → Export metadata files** (or `prmpctl video export-metadata` on the player). A file holds the title, year, IMDb ID, series, season and disc, the episode of every title on the disc (and which titles are no episodes), the title chosen as the main title of a film disc, the details looked up online and the names and summaries of the episodes. It holds nothing about watching (positions, watched marks).
+
+The files are written into the player's metadata folder, under **export**, in the same folders as the videos: **Series-S2D3.iso** gives **export/…/Series-S2D3.prmp.toml**. The player never writes into the video library itself. Copy them next to the videos, for example on the player:
+
+`cp -r /var/lib/prmp/metadata/export/. /path/to/videos/`
+
+(the export shows the actual folders; `prmpctl video export-metadata --to-library` does the copying). Next to a video, the file takes the place of its .nfo file: the player reads it first, so you can delete the .nfo files afterwards. On a fresh install the player takes the episode numbers, the main title and the details from these files, so nothing has to be looked up or numbered again. What you set in the app later wins over the file; export again to bring the files up to date.
+
+The files are plain text (TOML) and can be edited by hand: `format = 1`, then `kind` ("film" or "series"), `title`, `year`, `imdb`, `season`, `disc`, `plot`, a `[details]` section and one `[[titles]]` section per title with `id` (DVD title counted from 0, Blu-ray playlist number), `length_ms`, `role` ("episode", "extra", "play_all", "main"), `episode`, `season` (only for another season) and `name`. A file without an IMDb ID is fine too.
 
 Blu-rays: the player reads the titles from the disc's playlists (named by number, such as **Playlist 00800**) and plays each episode on its own. Only if it cannot read them does it let the disc open once, which can take a few seconds. On the player, `prmpd --disc-titles IMAGE` lists what it reads from an image.

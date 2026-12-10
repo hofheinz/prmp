@@ -10,6 +10,7 @@
 //! music/<track path without extension>.lrc | .txt | .none
 //! musicbrainz/<kind>/<MBID>.json
 //! tv/guide.json
+//! export/<video path without extension>.prmp.toml   (written on request)
 //! ```
 
 use serde_json::Value;
@@ -33,6 +34,9 @@ restore; prmp never writes to the music or video library itself.
                                or instrumental)
   musicbrainz/<kind>/<id>.json pages shown in the app
   tv/guide.json                the TV programme guide
+  export/<video path>.prmp.toml  metadata files of the videos (written on
+                               request); copy them next to the videos, where
+                               they replace .nfo files
 ";
 
 pub struct MetaStore {
@@ -98,6 +102,12 @@ impl MetaStore {
     }
 
     // ---- videos ----
+
+    /// Metadata files of the videos (`.prmp.toml`), as the library holds
+    /// the videos; to be copied next to them.
+    pub fn export_dir(&self) -> PathBuf {
+        self.root.join("export")
+    }
 
     /// Folder for a details key: an IMDb ID, or `path:<video path>`.
     fn video_dir(&self, key: &str) -> Option<PathBuf> {

@@ -375,6 +375,8 @@ data class VideoDetails(
     @SerialName("wikipedia_url") val wikipediaUrl: String? = null,
     /** Episodes of a series (from TVmaze), for the seasons in the library. */
     val episodes: List<EpisodeInfo> = emptyList(),
+    /** The series' id at TVmaze. */
+    val tvmaze: Long? = null,
     /** Set by the player: when it was stored (Unix seconds). */
     val fetched: Long? = null,
 ) {
@@ -402,6 +404,8 @@ data class DiscTitles(
     @SerialName("first_episode") val firstEpisode: Int? = null,
     /** set, counted or guessed. */
     @SerialName("first_episode_from") val firstEpisodeFrom: String? = null,
+    /** The earlier discs of the season the first number was counted over (0.6.11). */
+    @SerialName("episode_basis") val episodeBasis: List<DiscEpisodes> = emptyList(),
     /** A film disc: the title played by default. */
     @SerialName("main_title") val mainTitle: Long? = null,
     /** The user chose it (else it is guessed from the lengths). */
@@ -413,8 +417,9 @@ data class DiscTitles(
     /** Episode numbers were set for single titles. */
     @SerialName("episodes_set") val episodesSet: Boolean = false,
 ) {
-    /** Episodes by number (else in the order on the disc). */
-    val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }.sortedBy { it.episode ?: Int.MAX_VALUE }
+    /** Episodes by number (else in the order on the disc), episodes of other seasons last. */
+    val episodes: List<TitleInfo> get() = titles.filter { it.role == "episode" }
+        .sortedWith(compareBy({ it.season != null }, { it.season ?: 0 }, { it.episode ?: Int.MAX_VALUE }))
     val others: List<TitleInfo> get() = titles.filter { it.role != "episode" && it.role != "main" }
 }
 
@@ -426,9 +431,44 @@ data class TitleInfo(
     /** main, episode, play_all or extra. */
     val role: String = "extra",
     val episode: Int? = null,
+    /** Set only for an episode of another season than the disc's. */
+    val season: Int? = null,
     @SerialName("resume_ms") val resumeMs: Long? = null,
     val watched: Boolean = false,
 )
+
+/** How an earlier disc of the season counts towards a disc's first episode number. */
+@Serializable
+data class DiscEpisodes(
+    val disc: Int,
+    /** The disc in the library; null: not in the library. */
+    val video: Long? = null,
+    val episodes: Int = 0,
+    val first: Int = 0,
+    val last: Int = 0,
+    /** set (numbered on that disc), counted or guessed. */
+    val from: String = "counted",
+)
+
+/** What `POST /videos/export_metadata` did. */
+@Serializable
+data class MetadataExport(
+    /** The export folder on the player. */
+    val folder: String = "",
+    /** The video library on the player. */
+    val library: String = "",
+    val written: Int = 0,
+    val unchanged: Int = 0,
+    val removed: Int = 0,
+    val files: List<ExportedFile> = emptyList(),
+    val failed: List<ExportFailure> = emptyList(),
+)
+
+@Serializable
+data class ExportedFile(val id: Long, val video: String = "", val file: String = "", val nfo: String? = null)
+
+@Serializable
+data class ExportFailure(val video: String = "", val error: String = "")
 
 @Serializable
 data class VideoTrack(

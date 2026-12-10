@@ -41,6 +41,7 @@ pub fn router(s: AdminState) -> Router {
             crate::api::playlist_routes()
                 .merge(crate::api::tv_admin_routes())
                 .merge(crate::api::lights_test_routes())
+                .merge(crate::api::video_admin_routes())
                 .with_state(s.app.clone()),
         )
         .with_state(s)

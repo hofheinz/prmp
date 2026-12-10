@@ -581,6 +581,7 @@ mod tests {
             chapters: 1,
             role: Role::PlayAll,
             episode: None,
+            season: None,
             resume_ms: None,
             watched: false,
         }];
@@ -591,6 +592,7 @@ mod tests {
                 chapters: 1,
                 role: Role::Episode,
                 episode: Some(i as i32 + 9),
+                season: None,
                 resume_ms: (i == 2).then_some(5_000),
                 watched: *w,
             });
@@ -600,6 +602,7 @@ mod tests {
             titles,
             first_episode: Some(9),
             first_episode_from: None,
+            episode_basis: Vec::new(),
             main_title: None,
             main_title_set: false,
             main_ambiguous: false,

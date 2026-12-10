@@ -165,6 +165,11 @@ pub fn lights_test_routes() -> Router<AppState> {
         .route("/lights/debug", post(lights_debug))
 }
 
+/// Video routes without a device check, for the admin socket (prmpctl).
+pub fn video_admin_routes() -> Router<AppState> {
+    Router::new().route("/videos/export_metadata", post(videos_export))
+}
+
 pub fn tv_admin_routes() -> Router<AppState> {
     Router::new().route("/tv/channels", get(tv_channels)).route(
         "/tv/channels/import",
@@ -208,6 +213,7 @@ pub fn router(app: AppState) -> Router {
         .route("/library/rescan", post(lib_rescan))
         .route("/videos", get(videos_list))
         .route("/videos/rescan", post(videos_rescan))
+        .route("/videos/export_metadata", post(videos_export))
         .route("/videos/{id}", get(video_get))
         .route("/videos/{id}/play", post(video_play))
         .route("/videos/{id}/state", delete(video_reset))
@@ -367,6 +373,8 @@ fn server_info(app: &AppState) -> Value {
     if app.player.videos().is_some_and(|v| v.has_library) {
         v["capabilities"].as_array_mut().unwrap().push("video".into());
         v["capabilities"].as_array_mut().unwrap().push("title_episodes".into());
+        // Episodes of other seasons, numbering over discs, .prmp.toml files (0.6.11).
+        v["capabilities"].as_array_mut().unwrap().push("metadata_files".into());
     }
     if app.player.lights.is_some() {
         v["capabilities"].as_array_mut().unwrap().push("lights".into());
@@ -862,6 +870,32 @@ async fn videos_rescan(State(app): State<AppState>) -> ApiResult {
     ok()
 }
 
+#[derive(Deserialize, Default)]
+struct ExportReq {
+    /// Only this video (default: all).
+    #[serde(default)]
+    id: Option<i64>,
+}
+
+/// Write the metadata files (`.prmp.toml`) into the metadata folder's
+/// `export/`, mirroring the library.
+async fn videos_export(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: ExportReq = if b.is_empty() { ExportReq::default() } else { body_req(&b)? };
+    let report = tokio::task::spawn_blocking(move || v.lib.export_files(r.id))
+        .await
+        .map_err(internal)?
+        .map_err(|e| ApiError::bad(e.to_string()))?;
+    if !report.failed.is_empty() {
+        tracing::warn!(
+            "metadata export: {} of {} failed",
+            report.failed.len(),
+            report.failed.len() + report.files.len()
+        );
+    }
+    Ok(Json(serde_json::to_value(report).map_err(internal)?))
+}
+
 async fn video_get(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
     let v = videos(&app)?;
     tokio::task::spawn_blocking(move || {
@@ -980,6 +1014,9 @@ async fn video_episodes(State(app): State<AppState>, Path(id): Path<i64>, b: Byt
 struct TitleEpisodeReq {
     /// The episode number of the title; 0: not an episode; null: counted.
     episode: Option<i32>,
+    /// The season, if not the disc's (0.6.11).
+    #[serde(default)]
+    season: Option<i32>,
 }
 
 async fn video_title_episode(State(app): State<AppState>, Path((id, title)): Path<(i64, i64)>, b: Bytes) -> ApiResult {
@@ -992,7 +1029,7 @@ async fn video_title_episode(State(app): State<AppState>, Path((id, title)): Pat
             if !video.series {
                 return Err(ApiError::bad("not a disc of a series"));
             }
-            v.lib.set_title_episode(&video, title, r.episode).map_err(|e| ApiError::bad(e.to_string()))?;
+            v.lib.set_title_episode(&video, title, r.episode, r.season).map_err(|e| ApiError::bad(e.to_string()))?;
             Ok(video)
         })
         .await

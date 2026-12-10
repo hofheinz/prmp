@@ -67,6 +67,9 @@ enum Cmd {
     /// Lights following the music: diagnostics and tests.
     #[command(subcommand)]
     Lights(LightsCmd),
+    /// The video library.
+    #[command(subcommand)]
+    Video(VideoCmd),
     /// Live TV channels ([live_tv] enabled = true).
     #[command(subcommand, name = "live-tv", alias = "tv")]
     LiveTv(TvCmd),
@@ -95,6 +98,23 @@ enum PlaylistCmd {
     },
     /// Export a playlist as M3U8 (to standard output without a file).
     Export { id: i64, file: Option<PathBuf> },
+}
+
+#[derive(Subcommand)]
+enum VideoCmd {
+    /// Write a metadata file (NAME.prmp.toml) for each video into the
+    /// metadata folder's export/, which mirrors the video library. Next to
+    /// the videos they replace .nfo files.
+    #[command(name = "export-metadata")]
+    ExportMetadata {
+        /// Only this video (its id in the player's API).
+        #[arg(long)]
+        id: Option<i64>,
+        /// Then copy the files next to the videos (prmpctl does that, with
+        /// your rights; prmpd never writes to the library).
+        #[arg(long)]
+        to_library: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -168,7 +188,8 @@ fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyh
     let mut s = UnixStream::connect(socket).with_context(|| {
         format!("cannot connect to {} (is prmpd running? are you root or the prmp user?)", socket.display())
     })?;
-    s.set_read_timeout(Some(Duration::from_secs(30)))?;
+    // Exports read the titles of discs not read before.
+    s.set_read_timeout(Some(Duration::from_secs(120)))?;
     write!(
         s,
         "{method} {path} HTTP/1.1\r\nHost: prmpd\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -387,6 +408,61 @@ fn print_diagnostics(d: &Value) {
     }
 }
 
+/// Report an export of metadata files; `to_library`: copy them next to the
+/// videos.
+fn export_metadata(r: &Value, to_library: bool) -> anyhow::Result<()> {
+    let folder = PathBuf::from(r["folder"].as_str().context("unexpected response")?);
+    let library = PathBuf::from(r["library"].as_str().context("unexpected response")?);
+    println!(
+        "Metadata files in {}: {} written, {} unchanged, {} removed.",
+        folder.display(),
+        r["written"],
+        r["unchanged"],
+        r["removed"]
+    );
+    for f in r["failed"].as_array().into_iter().flatten() {
+        println!("  failed: {}: {}", f["video"].as_str().unwrap_or("?"), f["error"].as_str().unwrap_or("?"));
+    }
+    let files = r["files"].as_array().cloned().unwrap_or_default();
+    if !to_library {
+        println!(
+            "Copy them next to the videos with:
+  cp -r '{}/.' '{}/'",
+            folder.display(),
+            library.display()
+        );
+        println!("(or run this command again with --to-library).");
+    } else {
+        let (mut copied, mut failed) = (0, 0);
+        for f in &files {
+            let Some(rel) = f["file"].as_str() else { continue };
+            let (from, to) = (folder.join(rel), library.join(rel));
+            match std::fs::copy(&from, &to) {
+                Ok(_) => copied += 1,
+                Err(e) => {
+                    failed += 1;
+                    println!("  cannot write {}: {e}", to.display());
+                }
+            }
+        }
+        println!(
+            "{copied} files copied next to the videos{}.",
+            if failed > 0 { format!(", {failed} failed") } else { String::new() }
+        );
+        if copied > 0 {
+            println!("Rescan the video library to read them: prmpctl rescan video");
+        }
+    }
+    let nfos: Vec<&str> = files.iter().filter_map(|f| f["nfo"].as_str()).collect();
+    if !nfos.is_empty() {
+        println!("Once the files are next to the videos, these .nfo files are no longer read and can be removed:");
+        for n in nfos {
+            println!("  {}", library.join(n).display());
+        }
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     match args.cmd {
@@ -505,6 +581,11 @@ fn main() -> anyhow::Result<()> {
                     break;
                 }
             }
+        }
+        Cmd::Video(VideoCmd::ExportMetadata { id, to_library }) => {
+            let body = serde_json::json!({ "id": id }).to_string();
+            let r = request_with(&args.socket, "POST", "/admin/api/videos/export_metadata", body.as_bytes())?;
+            export_metadata(&r, to_library)?;
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {
             let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;

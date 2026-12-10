@@ -1,6 +1,5 @@
 package io.github.hofheinz.prmp.data
 
-import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.Video
 import io.github.hofheinz.prmp.api.VideoDetails
 import kotlinx.coroutines.CoroutineScope
@@ -33,10 +32,10 @@ suspend fun fetchVideoDetails(
     val (details, poster) = if (video.series) {
         val seasons = all.filter { it.seriesKey == video.seriesKey }.mapNotNull { it.season }.toSet().ifEmpty { setOfNotNull(video.season) }
         val wiki = runCatching { movies.lookup(imdb, lang) }
-        val episodes: Result<List<EpisodeInfo>> = runCatching { movies.episodes(imdb, seasons) }
-        if (wiki.isFailure && episodes.isFailure) throw wiki.exceptionOrNull()!!
+        val show: Result<TvMazeShow> = runCatching { movies.episodes(imdb, seasons) }
+        if (wiki.isFailure && show.isFailure) throw wiki.exceptionOrNull()!!
         val (d, p) = wiki.getOrNull() ?: (VideoDetails(source = "tvmaze") to null)
-        d.copy(imdb = imdb, episodes = episodes.getOrDefault(emptyList())) to p
+        d.copy(imdb = imdb, episodes = show.getOrNull()?.episodes.orEmpty(), tvmaze = show.getOrNull()?.id) to p
     } else {
         movies.lookup(imdb, lang)
     }

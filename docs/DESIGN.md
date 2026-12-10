@@ -914,9 +914,9 @@ program, so prmp's licence is unaffected).
     so double episodes count) are episodes, in disc order, except exact
     duplicates; everything else is an extra. Episode numbers continue
     over the earlier discs of the season in the library ("counted"); if
-    one is missing, each earlier disc is assumed to hold as many as this
-    one ("guessed"); the app can set the first number (`PUT
-    /videos/{id}/episodes`).
+    one is missing, it is assumed to hold the average ("guessed"); the
+    app can set the first number (`PUT /videos/{id}/episodes`). See
+    8.13d for the count over discs (0.6.11).
   - *Playing*: a DVD title is played with `--end` at its length, so it
     stops there. After an episode ends, the next episode of the disc
     starts (the display stays with mpv). Resume and watched are kept per
@@ -1370,7 +1370,9 @@ backed up and survives reinstalls; the libraries are never written to:
   `.none` (looked up, nothing found / instrumental), with the source in the
   first line;
 - `musicbrainz/<kind>/<mbid>.json` (pages the app showed);
-- `tv/guide.json`.
+- `tv/guide.json`;
+- `export/<video path without extension>.prmp.toml`: metadata files of
+  the videos, written on request (0.6.11, see 8.13d).
 
 Phones fetch online (the player stays offline) and store the result on
 the player (`PUT /videos/{id}/details|poster`, `PUT
@@ -1568,6 +1570,156 @@ switching and remotes. Further:
   against the track's average (±6 dB). A jump of 6 dB brings the change
   forward (at least 1.5 s after the last, 1.5 s fade). About 10 commands
   a minute per light, sent acknowledged (not droppable).
+
+### 8.13d Episodes across discs and metadata files (0.6.11)
+
+**Episode numbers over the discs of a season.** A disc's first episode
+number used to be counted over the earlier discs only when all of them
+were in the library and none had numbers of its own; otherwise it was
+guessed as 1 + (n − 1) × (episodes on this disc), which missed on most
+discs n > 1 (a missing or unreadable disc, a last disc with fewer
+episodes, numbers set on an earlier disc being ignored, discs named only
+by their files not grouped). Now (`VideoLibrary::season_start`,
+`count_over_discs`):
+
+- The discs of a series and season are those with the same IMDb ID (else
+  the same title, ignoring case) and season, by their disc number. A
+  series disc named only by its file (`Some_Show - S1D2.iso`) is now
+  called after what comes before season and disc ("Some Show"; else the
+  folder), so its discs belong together (the app groups them the same
+  way, by IMDb ID or title).
+- Disc n starts at 1 + Σ over discs 1…n−1 of their episodes of the
+  season, each disc classified as its own page shows it (`classify_titles`
+  plus the numbers set per title). A disc with numbers of its own (a
+  first number, or numbers per title) restarts the count: the next disc
+  starts after its highest episode, whatever came before. Numbers set on
+  the disc itself always win.
+- A disc missing from the library, or whose titles cannot be read, counts
+  as the rounded average of the known discs of the season (all of them,
+  this one included); the result is then `guessed`, else `counted`.
+- `GET /videos/{id}/titles` reports `episode_basis`: per earlier disc
+  (from disc 1 or the last disc with numbers set) `{disc, video?,
+  episodes, first, last, from: set|counted|guessed}`, `video` absent for
+  a disc not in the library. The app shows it below "Episodes" ("Disc 1:
+  1–4, Disc 2: 5–8?"; a tap on an estimate opens "Number the
+  episodes…").
+- Nothing is stored for the count: the titles of every disc are cached
+  in `disc_titles` (by size and modification time of the image, so a
+  changed image is read again), classifying them takes microseconds, and
+  the count is made when a disc's titles are asked for, so it follows
+  added, removed and renumbered discs at once (clients reload on the
+  `videos` event that every change sends). After each scan prmpd reads
+  the titles of series discs not read yet (IFO or playlists, a few
+  sectors each, on the scan's blocking thread); images that cannot be
+  read are remembered (in memory, by size and time) and not tried again.
+
+**Episodes of another season.** `PUT /videos/{id}/titles/{title}/episode
+{episode, season?}`: a season other than the disc's makes the title an
+episode of that season (a special, a pilot of the next season). It is
+shown as "Season 2, episode 5", sorted after the disc's own episodes,
+and left out of the disc's numbering and count. Table `title_episode`
+got a column `season` (NULL: the disc's season; added on open like the
+other columns). The app's per-title dialog lists the season's episodes
+from the episode guide ("5 · The Name", with the title of the disc that
+holds each one now), a season chooser when the guide knows several
+seasons, and fields for season and number; "No episode" and "Count
+automatically" as before. Capability `metadata_files` says the player
+takes `season` (and the other things here).
+
+**Metadata files.** One file per video, `NAME.prmp.toml` next to
+`NAME.iso` (or `NAME.mkv`), with what is known about it and rarely
+changes, and nothing about its use (no resume positions, watched marks,
+play counts). TOML rather than JSON: one value per line, so `diff` shows
+changes; comments; multi-line text without escapes; easy to write by
+hand; prmpd reads TOML already. The format has a version (`format`);
+readers take what they know of newer files (and say so) and ignore
+unknown keys. Example (a DVD of a series):
+
+```toml
+# prmp metadata file (format 1). It replaces a .nfo file next to the
+# video, with the same name and the ending .prmp.toml. ...
+format = 1
+kind = "series"
+title = "Star Trek: Voyager"
+year = 1995
+imdb = "tt0112178"
+tvmaze = 1851
+season = 2
+disc = 3
+plot = "Pulled to the far side of the galaxy."
+
+[details]
+label = "Star Trek: Voyager"
+description = "American science fiction television series"
+genres = ["science fiction television series"]
+duration_min = 45
+
+[[titles]]
+id = 0
+length_ms = 10626000  # 2:57:06
+role = "play_all"
+
+[[titles]]
+id = 1
+length_ms = 2650500  # 44:10
+role = "episode"
+episode = 7
+name = "Elogium"
+airdate = "1995-09-18"
+summary = """
+Voyager encounters space-dwelling lifeforms ..."""
+
+[[titles]]
+id = 5
+length_ms = 2600000  # 43:20
+role = "episode"
+episode = 1
+season = 1
+```
+
+- Top level: `format`, `kind` (`film` or `series`), `title` (the
+  series' name for a series disc), `original_title`, `year`, `imdb`,
+  `tvmaze`, `season`, `disc`, `plot`. `[details]`: what the app looked
+  up and the player stores (`label`, `description`, `summary`, `genres`,
+  `directors`, `cast`, `countries`, `duration_min`, `release_date`,
+  `language`, `wikidata`, `wikipedia_url`), under the app's own names.
+- `[[titles]]`: for a series disc every title the player lists, with
+  `id` (DVD title from 0, Blu-ray playlist number, or mpv's number),
+  `length_ms` (to find the title again: by id if the length agrees
+  within a second, else the only title of that length), `role`
+  (`episode`, `play_all`, `extra`), `episode` (left out where the
+  numbering is only guessed), `season` (another season only), and the
+  episode's `name`, `airdate` and `summary` from the episode guide. For
+  a film disc only the main title, if one was chosen (`role = "main"`).
+- *Reading*: when scanning, `NAME.prmp.toml` (any case) next to the
+  video takes precedence over any `.nfo` and over the file name; the
+  video's `nfo` field names it, `nfo_problem` reports a file that is not
+  TOML or has no `format` (the `.nfo` is then not read either) or a newer
+  format. Its own fields go into `videos` as a `.nfo`'s do. Then, after
+  the scan: episode numbers per title (0 for a title the file calls no
+  episode that the player would take for one) and the main title, but
+  only where nothing was set on the player for that disc; details only
+  where none were looked up (stored with `"source": "file"`; files of
+  other discs of the series then add their episodes). So a fresh install
+  is seeded from the files, and settings made in the app later win over
+  them. `.nfo` reader version 4 reads every file once (for the new files
+  and the series names from file names).
+- *Writing*: `POST /videos/export_metadata {id?}` (also on the admin
+  socket, `prmpctl video export-metadata [--id N] [--to-library]`;
+  Settings → Online → "Export metadata files" in the app) writes the
+  files into the metadata folder, `export/<video path without
+  extension>.prmp.toml`, mirroring the library; unchanged files are not
+  rewritten, and a full export removes files of videos no longer there.
+  The answer lists `folder`, `library`, `written`, `unchanged`,
+  `removed`, per file `{id, video, file, nfo}` (the `.nfo` it replaces)
+  and `failed`. prmpd never writes into the library (its Landlock
+  sandbox gives it read-only access there), so the files are copied by
+  the user: `cp -r <metadata>/export/. <video folder>/`, or prmpctl
+  `--to-library`, which copies them with the rights of whoever runs it
+  and lists the `.nfo` files that are now no longer read and can be
+  deleted. No configuration option was added.
+- Not in the files: posters (they stay in the metadata folder or next to
+  the video), resume positions, watched marks, the title cache.
 
 ### 8.14 Versions
 

@@ -192,6 +192,7 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
     )
     TvGuideSettings(p.tvGuide, p.tvGuideUrl) { dialog = "guideUrl" }
     MetadataFillItem()
+    MetadataExportItem()
 
     when (dialog) {
         "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->
@@ -396,6 +397,43 @@ private fun GuideUrlDialog(url: String, onDismiss: () -> Unit, onSave: (String) 
             Row {
                 TextButton(onClick = { text = io.github.hofheinz.prmp.data.DEFAULT_GUIDE_URL }) { Text(stringResource(R.string.action_reset)) }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
+    )
+}
+
+/**
+ * Settings → Online: have the player write a metadata file (.prmp.toml) per
+ * video into its metadata folder, to be copied next to the videos.
+ */
+@Composable
+private fun MetadataExportItem() {
+    val repo = LocalContext.current.app.repository
+    val snap by repo.status.collectAsStateWithLifecycle()
+    if ("metadata_files" !in snap?.status?.server?.capabilities.orEmpty()) return
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val done = stringResource(R.string.video_export_done)
+    val failed = stringResource(R.string.video_export_failed)
+    ListItem(
+        headlineContent = { Text(stringResource(if (running) R.string.video_export_running else R.string.video_export_metadata)) },
+        supportingContent = { Text(result ?: stringResource(R.string.video_export_metadata_text)) },
+        modifier = Modifier.clickable(enabled = !running) {
+            running = true
+            scope.launch {
+                try {
+                    val r = repo.api?.exportVideoMetadata() ?: return@launch
+                    result = done.format(r.written, r.unchanged, r.folder) +
+                        (r.failed.firstOrNull()?.let { "\n" + failed.format(r.failed.size, "${it.video}: ${it.error}") } ?: "")
+                    repo.message(done.format(r.written, r.unchanged, r.folder))
+                } catch (e: io.github.hofheinz.prmp.api.ApiException) {
+                    repo.report(e)
+                } catch (e: java.io.IOException) {
+                    repo.report(e.message ?: e.toString())
+                } finally {
+                    running = false
+                }
             }
         },
     )

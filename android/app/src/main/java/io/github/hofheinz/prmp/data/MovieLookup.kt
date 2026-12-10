@@ -102,12 +102,12 @@ class MovieLookup(private val userAgent: String) {
      * The episodes of a series from TVmaze (free, no account), by IMDb ID,
      * for [seasons] (all if empty). Texts are in English.
      */
-    suspend fun episodes(imdb: String, seasons: Set<Int>): List<EpisodeInfo> = withContext(Dispatchers.IO) {
+    suspend fun episodes(imdb: String, seasons: Set<Int>): TvMazeShow = withContext(Dispatchers.IO) {
         val show = get("$TVMAZE/lookup/shows".toHttpUrl().newBuilder().addQueryParameter("imdb", imdb).build())
             ?: throw NotFound(imdb)
         val id = TvMazeParse.showId(json.parseToJsonElement(show).jsonObject) ?: throw NotFound(imdb)
-        val list = get("$TVMAZE/shows/$id/episodes".toHttpUrl()) ?: return@withContext emptyList()
-        TvMazeParse.episodes(json.parseToJsonElement(list).jsonArray).filter { seasons.isEmpty() || it.season in seasons }
+        val list = get("$TVMAZE/shows/$id/episodes".toHttpUrl()) ?: return@withContext TvMazeShow(id, emptyList())
+        TvMazeShow(id, TvMazeParse.episodes(json.parseToJsonElement(list).jsonArray).filter { seasons.isEmpty() || it.season in seasons })
     }
 
     /** The body, or null for 404. */
@@ -159,6 +159,9 @@ class MovieLookup(private val userAgent: String) {
         const val TVMAZE = "https://api.tvmaze.com"
     }
 }
+
+/** A series at TVmaze: its id and the episodes asked for. */
+data class TvMazeShow(val id: Long, val episodes: List<EpisodeInfo>)
 
 /** Reading TVmaze answers (pure, for tests). */
 object TvMazeParse {

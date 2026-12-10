@@ -7,7 +7,7 @@ Eine .nfo-Datei neben dem Abbild, mit **show** statt **movie** sowie Staffel und
 
 **<show> <title>…</title> <season>2</season> <disc>3</disc> <uniqueid type="imdb">tt0112178</uniqueid> </show>**
 
-Ohne Staffel und Disc in der .nfo-Datei genügt auch ein Name wie **Serie-S2D3.iso**. Alle Discs einer Serie erscheinen unter [Filme und Serien](videos) als ein Eintrag; öffne ihn, um Staffeln und Discs zu sehen.
+Ohne Staffel und Disc in der .nfo-Datei genügt auch ein Name wie **Serie-S2D3.iso** (die Serie heißt dann nach dem, was vor S2D3 steht, oder nach dem Ordner). Statt einer .nfo-Datei kann auch eine Metadaten-Datei von prmp neben dem Abbild liegen (siehe Metadaten-Dateien unten). Alle Discs einer Serie erscheinen unter [Filme und Serien](videos) als ein Eintrag; öffne ihn, um Staffeln und Discs zu sehen.
 
 ## Folgen
 - Die Seite einer Disc listet ihre Folgen auf. Tippe auf eine, um sie abzuspielen; sie setzt dort fort, wo du sie angehalten hast. Ihr Menü spielt sie von Anfang an ab oder markiert sie als nicht gesehen.
@@ -15,11 +15,24 @@ Ohne Staffel und Disc in der .nfo-Datei genügt auch ein Name wie **Serie-S2D3.i
 - **Weitere Titel** enthält den Titel mit allen Folgen am Stück und die Extras. Ist einer davon doch eine Folge, wähle daneben **Folge…**.
 
 ## Nummerierung
-Die Folgen werden über die Discs einer Staffel gezählt: Disc 3 beginnt nach den Folgen von Disc 1 und 2. Fehlt eine frühere Disc in der Bibliothek, nehmen die Nummern an, dass sie gleich viele Folgen enthält wie diese. Stimmen sie nicht (etwa weil eine Disc eine Doppelfolge als zwei Titel enthält), wähle **Folgen nummerieren…** und gib die Nummer der ersten Folge auf der Disc ein.
+Die Folgen werden über die Discs einer Staffel gezählt: Disc 3 beginnt nach den Folgen von Disc 1 und 2, so wie der Player sie auf diesen Discs findet. Unter **Folgen** steht, was er gezählt hat, etwa „Disc 1: 1–4, Disc 2: 5–8“. Hast du eine frühere Disc selbst nummeriert, wird ab deren letzter Folge weitergezählt. Fehlt eine frühere Disc in der Bibliothek (oder lässt sie sich nicht lesen), wird angenommen, dass sie so viele Folgen enthält wie die anderen Discs im Schnitt; die Nummern gelten dann als geschätzt (mit Fragezeichen), und ein Tippen auf den Hinweis lässt dich sie korrigieren. Von dir festgelegte Nummern gehen immer vor.
 
-Auch ein einzelner Titel lässt sich nummerieren: sein Menü → **Folgennummer…**. Die anderen Folgen auf der Disc werden von ihm aus nummeriert (die davor bis zu ihm hin, die danach von ihm an weiter); **Keine Folge** verschiebt einen Titel, der keine ist, zu den weiteren Titeln. Der Player speichert die Nummern je Disc; die ganze Disc neu zu nummerieren ersetzt sie.
+Stimmen sie nicht (etwa weil eine Disc eine Doppelfolge als zwei Titel enthält), wähle **Folgen nummerieren…** und gib die Nummer der ersten Folge auf der Disc ein. Die späteren Discs der Staffel zählen von ihr aus weiter.
+
+Auch ein einzelner Titel lässt sich nummerieren: sein Menü → **Folgennummer…**. Wähle seine Folge aus der Liste der Folgen der Staffel (mit den Titeln aus dem Episodenführer, sobald nachgeschlagen; die Liste zeigt, welcher Titel der Disc eine Folge gerade hat) oder tippe die Nummer ein. Mit einem aktuellen Player kannst du auch eine andere Staffel wählen, etwa für ein Special auf der Disc: Eine solche Folge erscheint mit ihrer Staffel und zählt nicht für die Nummerierung dieser Staffel. Die anderen Folgen auf der Disc werden von der gewählten aus nummeriert (die davor bis zu ihr hin, die danach von ihr an weiter); **Keine Folge** verschiebt einen Titel, der keine ist, zu den weiteren Titeln; **Automatisch zählen** vergisst die Einstellung. Der Player speichert die Nummern je Disc; die ganze Disc neu zu nummerieren ersetzt sie.
 
 ## Titel und Inhalt der Folgen
 **Details und Folgen nachschlagen** holt die Serie von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze, anhand der IMDb-ID in der .nfo-Datei. Die Anfragen stellt dieses Gerät; der Player speichert die Ergebnisse für alle Discs der Serie. Die Texte von TVmaze sind auf Englisch.
+
+## Metadaten-Dateien
+Stimmen die Folgen, kann der Player alles, was er über jedes Video weiß, aufschreiben, in einer Datei pro Video: **Einstellungen → Online → Metadaten-Dateien exportieren** (oder `prmpctl video export-metadata` auf dem Player). Eine Datei enthält Titel, Jahr, IMDb-ID, Serie, Staffel und Disc, die Folge jedes Titels auf der Disc (und welche Titel keine Folgen sind), den als Haupttitel gewählten Titel einer Film-Disc, die online nachgeschlagenen Details sowie Titel und Inhalt der Folgen. Nichts übers Anschauen (Positionen, Gesehen-Markierungen).
+
+Die Dateien landen im Metadaten-Ordner des Players unter **export**, in denselben Ordnern wie die Videos: **Serie-S2D3.iso** ergibt **export/…/Serie-S2D3.prmp.toml**. In die Videobibliothek selbst schreibt der Player nie. Kopiere sie neben die Videos, zum Beispiel auf dem Player:
+
+`cp -r /var/lib/prmp/metadata/export/. /pfad/zu/den/videos/`
+
+(der Export nennt die tatsächlichen Ordner; `prmpctl video export-metadata --to-library` übernimmt das Kopieren). Neben einem Video tritt die Datei an die Stelle der .nfo-Datei: Der Player liest sie zuerst, die .nfo-Dateien kannst du danach löschen. Bei einer Neuinstallation übernimmt der Player Folgennummern, Haupttitel und Details aus diesen Dateien, sodass nichts neu nachgeschlagen oder nummeriert werden muss. Was du später in der App festlegst, geht der Datei vor; exportiere erneut, um die Dateien auf den neuen Stand zu bringen.
+
+Die Dateien sind einfacher Text (TOML) und lassen sich von Hand bearbeiten: `format = 1`, dann `kind` („film“ oder „series“), `title`, `year`, `imdb`, `season`, `disc`, `plot`, ein Abschnitt `[details]` und je Titel ein Abschnitt `[[titles]]` mit `id` (DVD-Titel ab 0 gezählt, Blu-ray-Playlist-Nummer), `length_ms`, `role` („episode“, „extra“, „play_all“, „main“), `episode`, `season` (nur bei einer anderen Staffel) und `name`. Eine Datei ohne IMDb-ID geht auch.
 
 Blu-rays: Der Player liest die Titel aus den Playlists der Disc (nach Nummer benannt, etwa **Playlist 00800**) und spielt jede Folge einzeln ab. Nur wenn er sie nicht lesen kann, öffnet er die Disc einmal, was einige Sekunden dauern kann. Auf dem Player listet `prmpd --disc-titles ABBILD` auf, was er aus einem Abbild liest.

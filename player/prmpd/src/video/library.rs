@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use super::metafile::{FileTitle, MetaFile};
 use super::series::{Role, classify_titles};
 
 /// Per title: where it stopped, and whether it was watched.
@@ -245,6 +246,32 @@ fn read_nfo(p: &Path) -> (Option<Nfo>, Option<String>) {
     }
 }
 
+/// A metadata file (`ABC.prmp.toml`, any case) next to `ABC.iso`.
+fn prmp_path(video: &Path) -> Option<PathBuf> {
+    let dir = video.parent()?;
+    let want = format!("{}{}", video.file_stem()?.to_str()?, super::metafile::SUFFIX);
+    std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()?.file_name().into_string().ok()).find_map(|e| {
+        let full = dir.join(&e);
+        (e.eq_ignore_ascii_case(&want) && full.is_file()).then_some(full)
+    })
+}
+
+/// Read a metadata file; the second value says what went wrong.
+fn read_prmp(p: &Path) -> (Option<super::metafile::MetaFile>, Option<String>) {
+    let b = match std::fs::read(p) {
+        Ok(b) => b,
+        Err(e) => return (None, Some(format!("cannot read the metadata file: {e}"))),
+    };
+    match super::metafile::MetaFile::parse(&decode_text(&b)) {
+        Err(e) => (None, Some(format!("not a prmp metadata file: {}", e.trim()))),
+        Ok(f) if f.format > super::metafile::FORMAT => {
+            let problem = format!("written by a newer prmp (format {}), read as far as known", f.format);
+            (Some(f), Some(problem))
+        }
+        Ok(f) => (Some(f), None),
+    }
+}
+
 /// The `.nfo` for a video: `ABC.nfo` (any case) next to `ABC.iso`; for the
 /// only video in a folder also `movie.nfo`, `tvshow.nfo` or `<folder>.nfo`
 /// (Kodi's names).
@@ -278,7 +305,13 @@ pub fn disc_kind(path: &Path) -> Kind {
 
 /// A title from the file name: "The_Big_Movie (1999)" → "The Big Movie".
 fn title_from_name(path: &Path) -> (String, Option<i32>) {
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").replace(['_', '.'], " ");
+    clean_title(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""))
+}
+
+/// A title from part of a file name: separators become spaces, a year in
+/// brackets at the end is taken off.
+fn clean_title(name: &str) -> (String, Option<i32>) {
+    let stem = name.replace(['_', '.'], " ");
     let mut title = stem.trim().to_string();
     let mut year = None;
     if let Some(open) = title.rfind('(') {
@@ -293,6 +326,25 @@ fn title_from_name(path: &Path) -> (String, Option<i32>) {
 
 /// Season and disc from a name such as `Series-S2D3` or `Series s02 d03`.
 fn season_disc_from_name(path: &Path) -> Option<(i32, i32)> {
+    season_disc_in_name(path).map(|(s, d, _)| (s, d))
+}
+
+/// The name of a series from a file name with season and disc: what comes
+/// before them (`Star_Trek-S2D3` → "Star Trek"), else the folder's name.
+fn series_from_name(path: &Path) -> Option<String> {
+    let (_, _, at) = season_disc_in_name(path)?;
+    let stem = path.file_stem()?.to_str()?;
+    let (name, _) = clean_title(stem[..at].trim_end_matches([' ', '-', '_', '.', ',']));
+    let name = name.trim_end_matches([' ', '-', ',']).to_string();
+    if !name.is_empty() {
+        return Some(name);
+    }
+    let folder = path.parent()?.file_name()?.to_str()?;
+    Some(clean_title(folder).0).filter(|n| !n.is_empty())
+}
+
+/// Season, disc and where they start in the file name.
+fn season_disc_in_name(path: &Path) -> Option<(i32, i32, usize)> {
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
     let b = stem.as_bytes();
     for i in 0..b.len() {
@@ -312,7 +364,7 @@ fn season_disc_from_name(path: &Path) -> Option<(i32, i32)> {
         }
         if let Some((Some(disc), k)) = digits(j + 1) {
             if !b.get(k).is_some_and(|c| c.is_ascii_alphanumeric()) {
-                return Some((season, disc));
+                return Some((season, disc, i));
             }
         }
     }
@@ -403,6 +455,9 @@ pub struct VideoLibrary {
     conn: Mutex<Connection>,
     /// Details and posters the apps fetched (the metadata folder).
     meta: std::sync::Arc<crate::metadata::MetaStore>,
+    /// Blu-ray images whose playlists could not be read (by size and
+    /// modification time), so that they are not tried each time.
+    unreadable: Mutex<HashMap<String, (i64, i64)>>,
 }
 
 const SCHEMA: &str = "
@@ -432,9 +487,11 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("videos", "nfo_problem", "TEXT"),
     ("video_state", "first_episode", "INTEGER"),
     ("video_state", "main_title", "INTEGER"),
+    // An episode of another season than the disc's (0.6.11).
+    ("title_episode", "season", "INTEGER"),
 ];
 
-const NFO_READER: i64 = 3;
+const NFO_READER: i64 = 4;
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let mut reread = false;
@@ -448,7 +505,8 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     // The .nfo reader's version: a newer one reads every .nfo again
     // (1: series files; 2: any root element, nested tags, movie.nfo;
-    // 3: UTF-16 and Latin-1 files, problems reported).
+    // 3: UTF-16 and Latin-1 files, problems reported; 4: `.prmp.toml`
+    // files, series names from file names without season and disc).
     let reader: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if reread || reader < NFO_READER {
         conn.execute_batch(&format!("UPDATE videos SET nfo_mtime = -1; PRAGMA user_version = {NFO_READER};"))?;
@@ -542,6 +600,10 @@ pub struct TitleInfo {
     /// Episode number within the season.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode: Option<i32>,
+    /// The episode belongs to another season than the disc (set in the
+    /// app); it is left out of the disc's numbering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_ms: Option<i64>,
     pub watched: bool,
@@ -551,12 +613,31 @@ pub struct TitleInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FirstEpisode {
-    /// Set in the app.
+    /// Set in the app (or by a metadata file).
     Set,
     /// Counted from the earlier discs of the season.
     Counted,
-    /// Assumed: as many episodes on each earlier disc as on this one.
+    /// An earlier disc is missing (or its titles cannot be read): it is
+    /// assumed to hold as many episodes as the season's discs on average.
     Guessed,
+}
+
+/// How one earlier disc of the season counts towards a disc's first
+/// episode number (`Titles::episode_basis`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiscEpisodes {
+    pub disc: i32,
+    /// The disc in the library; absent: not in the library.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<i64>,
+    /// Its episodes of the season (assumed, if `from` is `guessed`).
+    pub episodes: i32,
+    /// Its first and last episode numbers (`last` < `first`: none).
+    pub first: i32,
+    pub last: i32,
+    /// `set`: numbered on that disc, the count starts from there;
+    /// `counted`: its titles were counted; `guessed`: assumed.
+    pub from: FirstEpisode,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -568,6 +649,10 @@ pub struct Titles {
     pub first_episode: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_episode_from: Option<FirstEpisode>,
+    /// The earlier discs the first episode number was counted over, from
+    /// disc 1 or the last disc with numbers set.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub episode_basis: Vec<DiscEpisodes>,
     /// A film disc: the title played by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub main_title: Option<i64>,
@@ -586,23 +671,135 @@ pub struct Titles {
 }
 
 impl Titles {
-    /// Episode titles by episode number (else in the order on the disc).
+    /// Episode titles by episode number (else in the order on the disc),
+    /// episodes of another season last.
     pub fn episodes(&self) -> Vec<&TitleInfo> {
         let mut e: Vec<_> = self.titles.iter().filter(|t| t.role == Role::Episode).collect();
-        e.sort_by_key(|t| t.episode.unwrap_or(i32::MAX));
+        e.sort_by_key(|t| (t.season.is_some(), t.season, t.episode.unwrap_or(i32::MAX)));
         e
     }
 }
 
+/// An episode number set for a title in the app (0: not an episode), and
+/// the season if it is not the disc's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetEpisode {
+    pub episode: i32,
+    pub season: Option<i32>,
+}
+
+type SetEpisodes = HashMap<i64, SetEpisode>;
+
 /// Episode numbers set per title make a title an episode, or with 0 not.
-fn apply_set_episodes(titles: &[super::dvd::Title], roles: &mut [Role], set: &HashMap<i64, i32>) {
+fn apply_set_episodes(titles: &[super::dvd::Title], roles: &mut [Role], set: &SetEpisodes) {
     for (t, role) in titles.iter().zip(roles.iter_mut()) {
-        match set.get(&t.id) {
+        match set.get(&t.id).map(|s| s.episode) {
             Some(0) if *role == Role::Episode => *role = Role::Extra,
-            Some(n) if *n > 0 => *role = Role::Episode,
+            Some(n) if n > 0 => *role = Role::Episode,
             _ => {}
         }
     }
+}
+
+/// An episode of the disc's own season (not one set to another season).
+fn of_season(set: &SetEpisodes, id: i64) -> bool {
+    set.get(&id).is_none_or(|s| s.season.is_none())
+}
+
+/// The disc's episodes of its season, in disc order.
+fn season_episodes<'a>(
+    titles: &'a [super::dvd::Title],
+    roles: &'a [Role],
+    set: &'a SetEpisodes,
+) -> impl Iterator<Item = &'a super::dvd::Title> {
+    titles.iter().zip(roles).filter(|(t, r)| **r == Role::Episode && of_season(set, t.id)).map(|(t, _)| t)
+}
+
+/// The first episode number that numbers set for single titles give: the
+/// first such title's number, less the episodes before it.
+fn set_start(titles: &[super::dvd::Title], roles: &[Role], set: &SetEpisodes) -> Option<i32> {
+    season_episodes(titles, roles, set)
+        .enumerate()
+        .find_map(|(k, t)| Some(set.get(&t.id).map(|s| s.episode).filter(|n| *n > 0)? - k as i32))
+        .map(|n| n.max(1))
+}
+
+/// Episode number and (if not the disc's) season of each title: the
+/// season's episodes count on from `first`, and from each number set.
+fn number_titles(
+    titles: &[super::dvd::Title],
+    roles: &[Role],
+    set: &SetEpisodes,
+    first: Option<i32>,
+) -> Vec<(Option<i32>, Option<i32>)> {
+    let mut next = first;
+    titles
+        .iter()
+        .zip(roles)
+        .map(|(t, role)| {
+            if *role != Role::Episode {
+                return (None, None);
+            }
+            match set.get(&t.id) {
+                Some(s) if s.season.is_some() => (Some(s.episode).filter(|n| *n > 0), s.season),
+                s => {
+                    let e = s.map(|s| s.episode).filter(|n| *n > 0).or(next);
+                    next = e.map(|n| n + 1);
+                    (e, None)
+                }
+            }
+        })
+        .collect()
+}
+
+/// What one disc contributes to the numbering of the later discs.
+#[derive(Debug, Clone, Copy)]
+struct DiscSummary {
+    /// Its episodes of the season.
+    count: i32,
+    /// Numbers set on it: its first and last episode.
+    numbered: Option<(i32, i32)>,
+}
+
+/// Where the episode numbers of disc `disc` start, counted over the
+/// earlier discs of its season: `discs` maps disc numbers to the disc in
+/// the library (and what it holds, if its titles are known). A disc with
+/// numbers set restarts the count after its last episode; a missing disc
+/// (or one whose titles are unknown) is assumed to hold `guess` episodes.
+fn count_over_discs(
+    disc: i32,
+    discs: &std::collections::BTreeMap<i32, (i64, Option<DiscSummary>)>,
+    guess: i32,
+) -> (i32, FirstEpisode, Vec<DiscEpisodes>) {
+    let (mut next, mut exact, mut basis) = (1, true, Vec::new());
+    for d in 1..disc {
+        let first = next;
+        let (video, episodes, from) = match discs.get(&d) {
+            Some((id, Some(s))) => match s.numbered {
+                Some((f, last)) => {
+                    next = (last + 1).max(f);
+                    exact = true;
+                    basis.clear();
+                    basis.push(DiscEpisodes {
+                        disc: d,
+                        video: Some(*id),
+                        episodes: s.count,
+                        first: f,
+                        last,
+                        from: FirstEpisode::Set,
+                    });
+                    continue;
+                }
+                None => (Some(*id), s.count, FirstEpisode::Counted),
+            },
+            Some((id, None)) => (Some(*id), guess, FirstEpisode::Guessed),
+            None => (None, guess, FirstEpisode::Guessed),
+        };
+        exact &= from == FirstEpisode::Counted;
+        next += episodes;
+        basis.push(DiscEpisodes { disc: d, video, episodes, first, last: next - 1, from });
+    }
+    (next, if exact { FirstEpisode::Counted } else { FirstEpisode::Guessed }, basis)
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize)]
@@ -624,7 +821,7 @@ impl VideoLibrary {
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
         move_to_metadata(&conn, &state_dir.join("posters"), &meta)?;
-        Ok(VideoLibrary { root: root.into(), conn: Mutex::new(conn), meta })
+        Ok(VideoLibrary { root: root.into(), conn: Mutex::new(conn), meta, unreadable: Default::default() })
     }
 
     pub fn root(&self) -> &Path {
@@ -647,6 +844,9 @@ impl VideoLibrary {
             }
         }
         let mut stats = ScanStats::default();
+        // Metadata files read: what they hold beyond the video's own fields
+        // is taken in after the scan.
+        let mut imports = Vec::new();
         // Videos per folder, for folder-wide posters.
         let mut per_dir: HashMap<PathBuf, usize> = HashMap::new();
         for p in &found {
@@ -657,16 +857,26 @@ impl VideoLibrary {
             let Some(rel) = rel.to_str() else { continue };
             let Ok(md) = std::fs::metadata(abs) else { continue };
             let single = per_dir.get(abs.parent().unwrap_or(Path::new(""))).copied() == Some(1);
-            let nfo_path = nfo_path(abs, single);
+            // A metadata file of prmp's own, else a .nfo.
+            let prmp = prmp_path(abs);
+            let nfo_path = prmp.clone().or_else(|| nfo_path(abs, single));
             let nfo_md = nfo_path.as_ref().and_then(|p| std::fs::metadata(p).ok());
             let (size, mt, nfo_mt) = (md.len() as i64, mtime(&md), nfo_md.as_ref().map(mtime).unwrap_or(0));
             let previous = known.remove(rel);
             if previous == Some((size, mt, nfo_mt)) {
                 continue;
             }
-            let (nfo, nfo_problem) = match &nfo_path {
-                None => (None, None),
-                Some(p) => read_nfo(p),
+            let (nfo, nfo_problem) = match (&prmp, &nfo_path) {
+                (Some(p), _) => {
+                    let (file, problem) = read_prmp(p);
+                    let nfo = file.as_ref().map(|f| f.to_nfo());
+                    if let Some(f) = file {
+                        imports.push((rel.to_string(), f));
+                    }
+                    (nfo, problem)
+                }
+                (None, None) => (None, None),
+                (None, Some(p)) => read_nfo(p),
             };
             if let (Some(p), Some(problem)) = (&nfo_path, &nfo_problem) {
                 tracing::warn!("video library: {}: {problem}", p.display());
@@ -674,8 +884,11 @@ impl VideoLibrary {
             let nfo_rel = nfo_path.as_ref().and_then(|p| p.strip_prefix(&self.root).ok()?.to_str().map(str::to_string));
             let nfo = nfo.unwrap_or_default();
             let (name_title, name_year) = title_from_name(abs);
-            let title = nfo.title.clone().unwrap_or(name_title);
             let from_name = season_disc_from_name(abs);
+            // A series disc named by the file: the series' name, without
+            // season and disc, so that its discs belong together.
+            let name_title = if from_name.is_some() { series_from_name(abs).unwrap_or(name_title) } else { name_title };
+            let title = nfo.title.clone().unwrap_or(name_title);
             let season = nfo.season.or(from_name.map(|s| s.0));
             let disc = nfo.disc.or(from_name.map(|s| s.1));
             let series = nfo.series || season.is_some();
@@ -740,6 +953,12 @@ impl VideoLibrary {
         }
         stats.total = tx.query_row("SELECT count(*) FROM videos", [], |r| r.get::<_, i64>(0))? as usize;
         tx.commit()?;
+        drop(conn);
+        for (rel, f) in imports {
+            if let Err(e) = self.import_file(&rel, &f) {
+                tracing::warn!("video library: {rel}: taking in its metadata file failed: {e}");
+            }
+        }
         Ok(stats)
     }
 
@@ -945,8 +1164,14 @@ impl VideoLibrary {
                 from_mpv = Some(to_titles(t));
             }
         }
+        if self.unreadable.lock().unwrap().get(&v.path) == Some(&(size, mt)) && from_mpv.is_none() {
+            return None;
+        }
         if v.kind == Kind::Dvd {
-            let t = super::dvd::read_titles(&abs)?;
+            let Some(t) = super::dvd::read_titles(&abs) else {
+                self.unreadable.lock().unwrap().insert(v.path.clone(), (size, mt));
+                return None;
+            };
             self.store_titles(v, TitleSource::Ifo, &t);
             return Some((TitleSource::Ifo, t));
         }
@@ -964,8 +1189,28 @@ impl VideoLibrary {
                 self.store_titles(v, TitleSource::Mpv, &old);
                 Some((TitleSource::Mpv, old))
             }
-            (None, None) => None,
+            (None, None) => {
+                self.unreadable.lock().unwrap().insert(v.path.clone(), (size, mt));
+                None
+            }
         }
+    }
+
+    /// The titles of a disc are in the cache (for its image as it is now).
+    fn titles_cached(&self, v: &Video) -> bool {
+        let Ok(md) = std::fs::metadata(self.absolute(v)) else { return false };
+        self.conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT 1 FROM disc_titles WHERE path = ?1 AND size = ?2 AND mtime = ?3",
+                params![v.path, md.len() as i64, mtime(&md)],
+                |_| Ok(()),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
     }
 
     /// The titles of a disc as far as known.
@@ -1017,7 +1262,7 @@ impl VideoLibrary {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         for table in ["title_state", "title_episode"] {
-            let cols = if table == "title_state" { "resume_ms, watched, updated" } else { "episode" };
+            let cols = if table == "title_state" { "resume_ms, watched, updated" } else { "episode, season" };
             let rows: Vec<(i64, Vec<rusqlite::types::Value>)> = {
                 let mut q = tx.prepare(&format!("SELECT title, {cols} FROM {table} WHERE key = ?1"))?;
                 let n = cols.split(',').count();
@@ -1062,23 +1307,45 @@ impl VideoLibrary {
     }
 
     /// Episode numbers set in the app, per title (0: not an episode).
-    fn set_episodes(&self, v: &Video) -> anyhow::Result<HashMap<i64, i32>> {
+    fn set_episodes(&self, v: &Video) -> anyhow::Result<SetEpisodes> {
         let conn = self.conn.lock().unwrap();
-        let mut q = conn.prepare("SELECT title, episode FROM title_episode WHERE key = ?1")?;
-        let m = q.query_map([Self::skey(v)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        let mut q = conn.prepare("SELECT title, episode, season FROM title_episode WHERE key = ?1")?;
+        let m = q
+            .query_map([Self::skey(v)], |r| Ok((r.get(0)?, SetEpisode { episode: r.get(1)?, season: r.get(2)? })))?
+            .collect::<Result<_, _>>()?;
         Ok(m)
     }
 
+    /// The first episode number set for the whole disc, and its main title.
+    fn disc_settings(&self, v: &Video) -> anyhow::Result<(Option<i32>, Option<i64>)> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn
+            .query_row("SELECT first_episode, main_title FROM video_state WHERE key = ?1", [Self::skey(v)], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?
+            .unwrap_or((None, None)))
+    }
+
     /// Set the episode number of one title (0: not an episode; `None`: as
-    /// counted).
-    pub fn set_title_episode(&self, v: &Video, title: i64, episode: Option<i32>) -> anyhow::Result<()> {
+    /// counted), optionally as an episode of another season.
+    pub fn set_title_episode(
+        &self,
+        v: &Video,
+        title: i64,
+        episode: Option<i32>,
+        season: Option<i32>,
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(episode.is_none_or(|n| (0..10_000).contains(&n)), "episode number out of range");
+        anyhow::ensure!(season.is_none_or(|n| (0..1000).contains(&n)), "season out of range");
         anyhow::ensure!((0..100_000).contains(&title), "title out of range");
+        // The disc's own season is not stored: the title then follows the disc.
+        let season = season.filter(|s| Some(*s) != v.season && episode.is_some_and(|e| e > 0));
         let conn = self.conn.lock().unwrap();
         match episode {
             Some(n) => conn.execute(
-                "INSERT OR REPLACE INTO title_episode(key, title, episode) VALUES(?1, ?2, ?3)",
-                params![Self::skey(v), title, n],
+                "INSERT OR REPLACE INTO title_episode(key, title, episode, season) VALUES(?1, ?2, ?3, ?4)",
+                params![Self::skey(v), title, n, season],
             )?,
             None => {
                 conn.execute("DELETE FROM title_episode WHERE key = ?1 AND title = ?2", params![Self::skey(v), title])?
@@ -1104,19 +1371,68 @@ impl VideoLibrary {
                     && o.season == v.season
                     && match (&v.imdb, &o.imdb) {
                         (Some(a), Some(b)) => a == b,
-                        (None, None) => o.title == v.title,
+                        (None, None) => o.title.to_lowercase() == v.title.to_lowercase(),
                         _ => false,
                     }
             })
             .collect())
     }
 
-    fn episode_count(&self, v: &Video) -> Option<usize> {
-        let (source, t) = self.disc_titles(v)?;
-        let lengths: Vec<_> = t.iter().map(|t| t.length_ms).collect();
+    /// What a disc holds for the numbering of the later discs of its
+    /// season (`None`: its titles are not known).
+    fn disc_summary(&self, v: &Video) -> Option<DiscSummary> {
+        let (source, raw) = self.disc_titles(v)?;
+        let lengths: Vec<_> = raw.iter().map(|t| t.length_ms).collect();
         let mut roles = classify_titles(&lengths, true, source != TitleSource::Playlists);
-        apply_set_episodes(&t, &mut roles, &self.set_episodes(v).ok()?);
-        Some(roles.iter().filter(|r| **r == Role::Episode).count())
+        let set = self.set_episodes(v).ok()?;
+        apply_set_episodes(&raw, &mut roles, &set);
+        let count = season_episodes(&raw, &roles, &set).count() as i32;
+        let start = set_start(&raw, &roles, &set).or(self.disc_settings(v).ok()?.0);
+        let numbered = start.map(|first| {
+            let last = number_titles(&raw, &roles, &set, Some(first))
+                .into_iter()
+                .filter(|(_, season)| season.is_none())
+                .filter_map(|(e, _)| e)
+                .max()
+                .unwrap_or(first - 1);
+            (first, last)
+        });
+        Some(DiscSummary { count, numbered })
+    }
+
+    /// The first episode number of a disc without numbers of its own,
+    /// counted over the earlier discs of the season (`own`: its episodes).
+    fn season_start(&self, v: &Video, own: i32) -> anyhow::Result<(i32, FirstEpisode, Vec<DiscEpisodes>)> {
+        let disc = v.disc.unwrap_or(1).clamp(1, 999);
+        let mut discs = std::collections::BTreeMap::new();
+        for o in self.siblings(v)? {
+            if let Some(d) = o.disc.filter(|d| (1..1000).contains(d) && *d != disc) {
+                if let std::collections::btree_map::Entry::Vacant(e) = discs.entry(d) {
+                    e.insert((o.id, self.disc_summary(&o)));
+                }
+            }
+        }
+        // A missing disc: as many episodes as the known discs hold on average.
+        let known: Vec<i32> =
+            discs.values().filter_map(|(_, s)| s.map(|s| s.count)).chain([own]).filter(|c| *c > 0).collect();
+        let guess = if known.is_empty() {
+            own
+        } else {
+            (known.iter().sum::<i32>() + known.len() as i32 / 2) / known.len() as i32
+        };
+        Ok(count_over_discs(disc, &discs, guess))
+    }
+
+    /// Read the titles of the series discs not read yet (for numbering the
+    /// episodes over the discs of a season). Blocking; a few sectors each.
+    pub fn read_series_titles(&self) -> anyhow::Result<usize> {
+        let mut read = 0;
+        for v in self.list("title")?.iter().filter(|v| v.series && v.kind != Kind::File) {
+            if !self.titles_cached(v) && self.disc_titles(v).is_some() {
+                read += 1;
+            }
+        }
+        Ok(read)
     }
 
     /// The titles of a disc with their roles, episode numbers and state.
@@ -1128,20 +1444,13 @@ impl VideoLibrary {
         let lengths: Vec<_> = raw.iter().map(|t| t.length_ms).collect();
         let mut roles = classify_titles(&lengths, v.series, !playlists);
         let key = Self::skey(v);
-        let (state, set_first, set_main): (HashMap<i64, TitleState>, Option<i32>, Option<i64>) = {
+        let state: HashMap<i64, TitleState> = {
             let conn = self.conn.lock().unwrap();
             let mut q = conn.prepare("SELECT title, resume_ms, watched FROM title_state WHERE key = ?1")?;
-            let state = q
-                .query_map([&key], |r| Ok((r.get(0)?, (r.get(1)?, r.get::<_, i64>(2)? != 0))))?
-                .collect::<rusqlite::Result<_>>()?;
-            let (first, main) = conn
-                .query_row("SELECT first_episode, main_title FROM video_state WHERE key = ?1", [&key], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
-                .optional()?
-                .unwrap_or((None, None));
-            (state, first, main)
+            q.query_map([&key], |r| Ok((r.get(0)?, (r.get(1)?, r.get::<_, i64>(2)? != 0))))?
+                .collect::<rusqlite::Result<_>>()?
         };
+        let (set_first, set_main) = self.disc_settings(v)?;
         // A film disc: the main title the user chose, else the guess.
         let (mut main_title, mut main_ambiguous) = (None, false);
         if !v.series {
@@ -1158,51 +1467,23 @@ impl VideoLibrary {
         }
         let set_episodes = if v.series { self.set_episodes(v)? } else { HashMap::new() };
         apply_set_episodes(&raw, &mut roles, &set_episodes);
-        let count = roles.iter().filter(|r| **r == Role::Episode).count();
-        let (first, from) = if !v.series || count == 0 {
-            (None, None)
-        } else if let Some(n) = raw
-            .iter()
-            .zip(&roles)
-            .filter(|(_, r)| **r == Role::Episode)
-            .enumerate()
-            .find_map(|(k, (t, _))| Some(set_episodes.get(&t.id).copied().filter(|n| *n > 0)? - k as i32))
-        {
-            // The first title with a number set: the episodes before it
-            // count up to it.
-            (Some(n.max(1)), Some(FirstEpisode::Set))
-        } else if let Some(n) = set_first {
-            (Some(n), Some(FirstEpisode::Set))
+        let count = season_episodes(&raw, &roles, &set_episodes).count() as i32;
+        let (first, from, basis) = if !v.series || count == 0 {
+            (None, None, Vec::new())
+        } else if let Some(n) = set_start(&raw, &roles, &set_episodes).or(set_first) {
+            // The first title with a number set (the episodes before it
+            // count up to it), else the number set for the disc.
+            (Some(n), Some(FirstEpisode::Set), Vec::new())
         } else {
-            // Count the episodes of the earlier discs of the season.
-            let disc = v.disc.unwrap_or(1).max(1);
-            let earlier: Vec<Video> =
-                self.siblings(v)?.into_iter().filter(|o| o.disc.is_some_and(|d| d >= 1 && d < disc)).collect();
-            let mut discs: Vec<i32> = earlier.iter().filter_map(|o| o.disc).collect();
-            discs.sort_unstable();
-            discs.dedup();
-            let counts: Option<Vec<usize>> = earlier.iter().map(|o| self.episode_count(o)).collect();
-            match counts {
-                Some(c) if discs.len() as i32 == disc - 1 => {
-                    (Some(1 + c.iter().sum::<usize>() as i32), Some(FirstEpisode::Counted))
-                }
-                _ if disc == 1 => (Some(1), Some(FirstEpisode::Counted)),
-                _ => (Some(1 + (disc - 1) * count as i32), Some(FirstEpisode::Guessed)),
-            }
+            let (n, from, basis) = self.season_start(v, count)?;
+            (Some(n), Some(from), basis)
         };
-        let mut next = first;
+        let numbers = number_titles(&raw, &roles, &set_episodes, first);
         let titles = raw
             .iter()
             .zip(&roles)
-            .map(|(t, role)| {
-                let episode = if *role == Role::Episode {
-                    // A number set for this title; the next ones follow.
-                    let e = set_episodes.get(&t.id).copied().filter(|n| *n > 0).or(next);
-                    next = e.map(|n| n + 1);
-                    e
-                } else {
-                    None
-                };
+            .zip(numbers)
+            .map(|((t, role), (episode, season))| {
                 let (resume_ms, watched) = state.get(&t.id).copied().unwrap_or((None, false));
                 TitleInfo {
                     id: t.id,
@@ -1210,6 +1491,7 @@ impl VideoLibrary {
                     chapters: t.chapters,
                     role: *role,
                     episode,
+                    season,
                     resume_ms,
                     watched,
                 }
@@ -1220,6 +1502,7 @@ impl VideoLibrary {
             titles,
             first_episode: first,
             first_episode_from: from,
+            episode_basis: basis,
             main_title,
             main_title_set: set_main.is_some(),
             main_ambiguous,
@@ -1261,6 +1544,254 @@ impl VideoLibrary {
     pub fn set_poster(&self, v: &Video, data: &[u8]) -> anyhow::Result<()> {
         self.meta.set_video_poster(&Self::key(v), data)
     }
+
+    // ---- metadata files (0.6.11) ----
+
+    /// What the metadata file of a video holds: its fields, the details
+    /// looked up online, the episode of each title (numbers only where
+    /// they are not guessed) and the main title chosen for a film disc.
+    pub fn metadata_file(&self, v: &Video) -> anyhow::Result<MetaFile> {
+        let details = self.details(v)?;
+        let d = |k: &str| details.as_ref().and_then(|d| d.get(k));
+        let mut f = MetaFile {
+            format: super::metafile::FORMAT,
+            kind: Some(if v.series { "series" } else { "film" }.into()),
+            title: Some(v.title.clone()),
+            original_title: v.original_title.clone(),
+            year: v.year,
+            imdb: v.imdb.clone().or_else(|| d("imdb")?.as_str().filter(|i| is_imdb(i)).map(str::to_string)),
+            tvmaze: d("tvmaze").and_then(Value::as_i64),
+            season: v.season,
+            disc: v.disc,
+            plot: v.plot.clone(),
+            details: details.as_ref().and_then(super::metafile::details_table),
+            titles: Vec::new(),
+        };
+        if v.kind == Kind::File {
+            return Ok(f);
+        }
+        let episode_info = |season: Option<i32>, number: i32| {
+            d("episodes")?
+                .as_array()?
+                .iter()
+                .find(|e| e["season"].as_i64() == season.map(i64::from) && e["number"].as_i64() == Some(number as i64))
+        };
+        let text = |e: Option<&Value>, k: &str| e.and_then(|e| e[k].as_str()).map(str::to_string);
+        if v.series {
+            let t = self.titles(v)?;
+            let guessed = t.first_episode_from == Some(FirstEpisode::Guessed);
+            for ti in t.titles {
+                let episode = ti.episode.filter(|_| ti.role == Role::Episode && (!guessed || ti.season.is_some()));
+                let info = episode.and_then(|n| episode_info(ti.season.or(v.season), n));
+                f.titles.push(FileTitle {
+                    id: Some(ti.id),
+                    length_ms: ti.length_ms,
+                    role: serde_json::to_value(ti.role).ok().and_then(|r| r.as_str().map(str::to_string)),
+                    episode,
+                    season: ti.season,
+                    name: text(info, "name"),
+                    airdate: text(info, "airdate"),
+                    summary: text(info, "summary"),
+                });
+            }
+        } else if let (_, Some(main)) = self.disc_settings(v)? {
+            let length_ms = self.raw_titles(v).and_then(|t| t.into_iter().find(|t| t.id == main)?.length_ms);
+            f.titles.push(FileTitle { id: Some(main), length_ms, role: Some("main".into()), ..Default::default() });
+        }
+        Ok(f)
+    }
+
+    /// Take in a metadata file read by the scan (the video's own fields are
+    /// in already): episode numbers and the main title where none were set
+    /// on the player, details where none were looked up (or where they came
+    /// from such files too, which then add their episodes).
+    fn import_file(&self, rel: &str, f: &MetaFile) -> anyhow::Result<()> {
+        let id: Option<i64> = self
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT id FROM videos WHERE path = ?1", [rel], |r| r.get(0))
+            .optional()?;
+        let Some(v) = id.map(|id| self.get(id)).transpose()?.flatten() else { return Ok(()) };
+        if v.kind != Kind::File && !f.titles.is_empty() {
+            let t = self.titles(&v)?;
+            let disc: Vec<(i64, Option<u64>)> = t.titles.iter().map(|t| (t.id, t.length_ms)).collect();
+            let auto_episode = |id: i64| t.titles.iter().any(|t| t.id == id && t.role == Role::Episode);
+            let (first, main) = self.disc_settings(&v)?;
+            if v.series && first.is_none() && !t.episodes_set {
+                let mut taken = 0;
+                for ft in &f.titles {
+                    let Some(id) = super::metafile::match_title(ft, &disc) else { continue };
+                    let n = match (ft.role.as_deref(), ft.episode) {
+                        (Some("episode") | None, Some(n)) if n > 0 => n,
+                        (Some("episode"), _) | (None, _) => continue,
+                        _ if auto_episode(id) => 0,
+                        _ => continue,
+                    };
+                    self.set_title_episode(&v, id, Some(n), ft.season.or(v.season))?;
+                    taken += 1;
+                }
+                if taken > 0 {
+                    tracing::info!("video library: {rel}: {taken} episode numbers from its metadata file");
+                }
+            }
+            if !v.series && main.is_none() {
+                let chosen = f.titles.iter().find(|t| t.role.as_deref() == Some("main"));
+                if let Some(id) = chosen.and_then(|t| super::metafile::match_title(t, &disc)) {
+                    self.set_main_title(&v, Some(id))?;
+                }
+            }
+        }
+        // Details: only where nothing was looked up online.
+        let key = Self::key(&v);
+        let stored = self.meta.video_details(&key)?;
+        if stored.as_ref().is_some_and(|d| d["source"] != "file") {
+            return Ok(());
+        }
+        let mut d = stored.and_then(|d| d.as_object().cloned()).unwrap_or_default();
+        let mut changed = false;
+        for (k, val) in f.details_json() {
+            if d.get(&k) != Some(&val) {
+                d.insert(k, val);
+                changed = true;
+            }
+        }
+        let mut episodes: Vec<Value> = d.get("episodes").and_then(|e| e.as_array().cloned()).unwrap_or_default();
+        for t in &f.titles {
+            let (Some(n), Some(season)) = (t.episode.filter(|n| *n > 0), t.season.or(f.season)) else { continue };
+            if t.name.is_none() && t.summary.is_none() && t.airdate.is_none() {
+                continue;
+            }
+            let mut e = serde_json::json!({"season": season, "number": n});
+            for (k, val) in [("name", &t.name), ("summary", &t.summary), ("airdate", &t.airdate)] {
+                if let Some(val) = val {
+                    e[k] = val.clone().into();
+                }
+            }
+            match episodes.iter_mut().find(|x| x["season"] == season && x["number"] == n) {
+                Some(x) if *x == e => {}
+                Some(x) => {
+                    *x = e;
+                    changed = true;
+                }
+                None => {
+                    episodes.push(e);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return Ok(());
+        }
+        episodes.sort_by_key(|e| (e["season"].as_i64(), e["number"].as_i64()));
+        d.insert("episodes".into(), episodes.into());
+        d.insert("source".into(), "file".into());
+        if let Some(imdb) = f.imdb.as_ref().filter(|i| is_imdb(i)) {
+            d.insert("imdb".into(), imdb.clone().into());
+        }
+        if let Some(id) = f.tvmaze {
+            d.insert("tvmaze".into(), id.into());
+        }
+        d.remove("fetched");
+        self.meta.set_video_details(&key, &Value::Object(d))
+    }
+
+    /// Write the metadata files of all videos (or of one) into the
+    /// metadata folder's `export/`, mirroring the library: `ABC.iso` →
+    /// `export/ABC.prmp.toml`. Files that did not change are left alone;
+    /// exporting all removes files of videos no longer in the library.
+    pub fn export_files(&self, only: Option<i64>) -> anyhow::Result<ExportReport> {
+        let dir = self.meta.export_dir();
+        let videos = match only {
+            Some(id) => vec![self.get(id)?.ok_or_else(|| anyhow::anyhow!("no such video"))?],
+            None => self.list("title")?,
+        };
+        let mut report = ExportReport {
+            folder: dir.display().to_string(),
+            library: self.root.display().to_string(),
+            ..Default::default()
+        };
+        let mut keep = std::collections::HashSet::new();
+        for v in &videos {
+            let file = Path::new(&v.path).with_extension("").display().to_string() + super::metafile::SUFFIX;
+            keep.insert(dir.join(&file));
+            let text = match self.metadata_file(v) {
+                Ok(f) => f.render(),
+                Err(e) => {
+                    report.failed.push(ExportFailure { video: v.path.clone(), error: e.to_string() });
+                    continue;
+                }
+            };
+            let target = dir.join(&file);
+            if std::fs::read_to_string(&target).ok().as_deref() == Some(text.as_str()) {
+                report.unchanged += 1;
+            } else if let Err(e) = crate::metadata::write(&target, text.as_bytes()) {
+                report.failed.push(ExportFailure { video: v.path.clone(), error: e.to_string() });
+                continue;
+            } else {
+                report.written += 1;
+            }
+            // The .nfo this file replaces (prmp's own file needs nothing done).
+            let nfo = v.nfo.clone().filter(|n| !n.to_ascii_lowercase().ends_with(super::metafile::SUFFIX));
+            report.files.push(ExportedFile { id: v.id, video: v.path.clone(), file, nfo });
+        }
+        if only.is_none() {
+            report.removed = remove_stale(&dir, &dir, &keep);
+        }
+        Ok(report)
+    }
+}
+
+/// Remove `.prmp.toml` files under `dir` not in `keep` (and folders left
+/// empty); returns how many.
+fn remove_stale(dir: &Path, root: &Path, keep: &std::collections::HashSet<PathBuf>) -> usize {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let p = e.path();
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            n += remove_stale(&p, root, keep);
+            if p != root {
+                let _ = std::fs::remove_dir(&p);
+            }
+        } else if p.to_string_lossy().ends_with(super::metafile::SUFFIX) && !keep.contains(&p) {
+            n += std::fs::remove_file(&p).is_ok() as usize;
+        }
+    }
+    n
+}
+
+/// What an export of metadata files did.
+#[derive(Debug, Default, Serialize)]
+pub struct ExportReport {
+    /// The export folder (absolute).
+    pub folder: String,
+    /// The video library (absolute), where the files belong.
+    pub library: String,
+    pub written: usize,
+    pub unchanged: usize,
+    pub removed: usize,
+    pub files: Vec<ExportedFile>,
+    pub failed: Vec<ExportFailure>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportedFile {
+    pub id: i64,
+    /// The video, relative to the library.
+    pub video: String,
+    /// The metadata file, relative to the export folder (and, copied
+    /// there, to the library).
+    pub file: String,
+    /// The `.nfo` it replaces (relative to the library).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nfo: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportFailure {
+    pub video: String,
+    pub error: String,
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -1654,12 +2185,12 @@ https://www.imdb.com/title/tt0082096/
         // Episode numbers per title: one is no episode, the extra is one,
         // the next ones follow a number set.
         // The extra as the episode after the four keeps their numbers.
-        lib.set_title_episode(&v, 800, Some(13)).unwrap();
+        lib.set_title_episode(&v, 800, Some(13), None).unwrap();
         let got: Vec<_> = lib.titles(&v).unwrap().titles.iter().map(|t| t.episode).collect();
         assert_eq!(got, [None, Some(9), Some(10), Some(11), Some(12), Some(13)]);
-        lib.set_title_episode(&v, 3, Some(0)).unwrap();
-        lib.set_title_episode(&v, 800, Some(15)).unwrap();
-        lib.set_title_episode(&v, 2, Some(13)).unwrap();
+        lib.set_title_episode(&v, 3, Some(0), None).unwrap();
+        lib.set_title_episode(&v, 800, Some(15), None).unwrap();
+        lib.set_title_episode(&v, 2, Some(13), None).unwrap();
         let t = lib.titles(&v).unwrap();
         let got: Vec<_> = t.titles.iter().map(|t| (t.id, t.role, t.episode)).collect();
         // Counted from title 2 backwards (12) and on.
@@ -1685,5 +2216,243 @@ https://www.imdb.com/title/tt0082096/
         // Resetting the watched state keeps the numbers.
         lib.reset_state(&v, None).unwrap();
         assert_eq!(lib.titles(&v).unwrap().titles[3].role, Role::Extra);
+    }
+
+    /// A DVD of a series: `episodes` titles of about 44 minutes (all of
+    /// different lengths) and a trailer.
+    fn series_dvd(episodes: usize) -> Vec<u8> {
+        let times: Vec<[u8; 4]> =
+            (0..episodes).map(|k| [0x00, 0x44, 0x10 + k as u8, 0x40]).chain([[0x00, 0x02, 0x00, 0x40]]).collect();
+        let lists: Vec<Vec<u16>> = (1..=times.len() as u16).map(|i| vec![i]).collect();
+        let refs: Vec<&[u16]> = lists.iter().map(|l| l.as_slice()).collect();
+        crate::video::dvd::test_image(&refs, &times)
+    }
+
+    fn by_disc(lib: &VideoLibrary, disc: i32) -> Video {
+        lib.list("title").unwrap().into_iter().find(|v| v.disc == Some(disc)).unwrap()
+    }
+
+    /// Disc, first and last episode, and how they were found.
+    type Basis = Vec<(i32, i32, i32, FirstEpisode)>;
+
+    fn first(lib: &VideoLibrary, disc: i32) -> (Option<i32>, Option<FirstEpisode>, Basis) {
+        let t = lib.titles(&by_disc(lib, disc)).unwrap();
+        let basis = t.episode_basis.iter().map(|b| (b.disc, b.first, b.last, b.from)).collect();
+        (t.first_episode, t.first_episode_from, basis)
+    }
+
+    #[test]
+    fn numbering_across_discs() {
+        use FirstEpisode::*;
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        // Named by the file only: the discs belong together by the name
+        // before season and disc. Disc 4 is missing.
+        for (disc, episodes) in [(1, 3), (2, 4), (3, 2), (5, 3)] {
+            std::fs::write(r.join(format!("Some_Show - S1D{disc}.iso")), series_dvd(episodes)).unwrap();
+        }
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        assert!(lib.list("title").unwrap().iter().all(|v| v.title == "Some Show" && v.series));
+        assert_eq!(lib.read_series_titles().unwrap(), 4);
+        assert_eq!(lib.read_series_titles().unwrap(), 0);
+        assert_eq!(first(&lib, 1), (Some(1), Some(Counted), vec![]));
+        assert_eq!(first(&lib, 2), (Some(4), Some(Counted), vec![(1, 1, 3, Counted)]));
+        assert_eq!(first(&lib, 3), (Some(8), Some(Counted), vec![(1, 1, 3, Counted), (2, 4, 7, Counted)]));
+        // Disc 4 is assumed to hold the average of the others (3).
+        let t = lib.titles(&by_disc(&lib, 5)).unwrap();
+        assert_eq!((t.first_episode, t.first_episode_from), (Some(13), Some(Guessed)));
+        assert_eq!(
+            t.episode_basis[3],
+            DiscEpisodes { disc: 4, video: None, episodes: 3, first: 10, last: 12, from: Guessed }
+        );
+        assert_eq!(t.episodes().iter().map(|e| e.episode).collect::<Vec<_>>(), [Some(13), Some(14), Some(15)]);
+
+        // Numbers set on disc 2 (its second episode is 11): the later discs
+        // count on from its last episode.
+        lib.set_title_episode(&by_disc(&lib, 2), 1, Some(11), None).unwrap();
+        assert_eq!(first(&lib, 2).0, Some(10));
+        assert_eq!(first(&lib, 3), (Some(14), Some(Counted), vec![(2, 10, 13, Set)]));
+        assert_eq!(first(&lib, 5).2, [(2, 10, 13, Set), (3, 14, 15, Counted), (4, 16, 18, Guessed)]);
+
+        // An episode of another season on disc 3: not counted for season 1.
+        let d3 = by_disc(&lib, 3);
+        lib.set_title_episode(&d3, 0, Some(5), Some(2)).unwrap();
+        let t = lib.titles(&d3).unwrap();
+        let got: Vec<_> = t.titles.iter().map(|t| (t.id, t.role, t.episode, t.season)).collect();
+        assert_eq!(
+            got,
+            [(0, Role::Episode, Some(5), Some(2)), (1, Role::Episode, Some(14), None), (2, Role::Extra, None, None)]
+        );
+        assert_eq!(t.episodes().iter().map(|e| e.id).collect::<Vec<_>>(), [1, 0]);
+        assert_eq!(first(&lib, 5).2[1], (3, 14, 14, Counted));
+        // The disc's own season is stored as no season.
+        lib.set_title_episode(&d3, 0, Some(13), Some(1)).unwrap();
+        assert_eq!(lib.titles(&d3).unwrap().titles[0].season, None);
+        lib.set_title_episode(&d3, 0, None, None).unwrap();
+
+        // With disc 4 in the library everything is counted.
+        std::fs::write(r.join("Some_Show - S1D4.iso"), series_dvd(4)).unwrap();
+        lib.scan().unwrap();
+        assert_eq!(
+            first(&lib, 5),
+            (Some(20), Some(Counted), vec![(2, 10, 13, Set), (3, 14, 15, Counted), (4, 16, 19, Counted)])
+        );
+        // A first number set for disc 3 anchors the count as well.
+        lib.set_first_episode(&by_disc(&lib, 3), Some(30)).unwrap();
+        assert_eq!(first(&lib, 3), (Some(30), Some(Set), vec![]));
+        assert_eq!(first(&lib, 5), (Some(36), Some(Counted), vec![(3, 30, 31, Set), (4, 32, 35, Counted)]));
+    }
+
+    #[test]
+    fn title_episode_season_migrates() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        {
+            // The table as 0.6.9 created it.
+            let c = Connection::open(state.path().join("videos.db")).unwrap();
+            c.execute_batch(
+                "CREATE TABLE title_episode(key TEXT NOT NULL, title INTEGER NOT NULL, episode INTEGER NOT NULL,
+                   PRIMARY KEY(key, title));
+                 INSERT INTO title_episode VALUES('tt1:s1:d2', 3, 7);",
+            )
+            .unwrap();
+        }
+        let lib = VideoLibrary::open(root.path(), state.path(), test_meta(state.path())).unwrap();
+        let v = Video {
+            imdb: Some("tt1".into()),
+            season: Some(1),
+            disc: Some(2),
+            series: true,
+            ..Video::for_stream("x", "p")
+        };
+        assert_eq!(lib.set_episodes(&v).unwrap()[&3], SetEpisode { episode: 7, season: None });
+    }
+
+    #[test]
+    fn metadata_files() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let show = |disc: i32| {
+            format!(
+                "<show><title>Trek</title><season>1</season><disc>{disc}</disc>\
+                 <uniqueid type=\"imdb\">tt0060028</uniqueid></show>"
+            )
+        };
+        std::fs::create_dir(r.join("Trek")).unwrap();
+        for (disc, episodes) in [(1, 3), (2, 2)] {
+            std::fs::write(r.join(format!("Trek/Trek-S1D{disc}.iso")), series_dvd(episodes)).unwrap();
+            std::fs::write(r.join(format!("Trek/Trek-S1D{disc}.nfo")), show(disc)).unwrap();
+        }
+        std::fs::write(r.join("Boot.iso"), series_dvd(3)).unwrap();
+        std::fs::write(r.join("Boot.nfo"), NFO).unwrap();
+        std::fs::write(r.join("clip.mkv"), b"x").unwrap();
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        let d2 = by_disc(&lib, 2);
+        // The episodes of disc 2 as the user set them: the first is an
+        // extra, the trailer is episode 5.
+        lib.set_title_episode(&d2, 0, Some(0), None).unwrap();
+        lib.set_title_episode(&d2, 2, Some(5), None).unwrap();
+        let details = serde_json::json!({"label": "Star Trek", "genres": ["science fiction"], "tvmaze": 490,
+            "summary": "The crew of the Enterprise.\nIn space.",
+            "episodes": [{"season": 1, "number": 4, "name": "The Naked Time", "summary": "A virus."},
+                         {"season": 1, "number": 5, "name": "The Enemy Within"}]});
+        lib.set_details(&d2, &details).unwrap();
+        let boot = lib.list("title").unwrap().into_iter().find(|v| v.title == "Das Boot").unwrap();
+        lib.set_main_title(&boot, Some(2)).unwrap();
+        let want: Vec<_> = lib.titles(&d2).unwrap().titles.iter().map(|t| (t.id, t.role, t.episode)).collect();
+        assert_eq!(want, [(0, Role::Extra, None), (1, Role::Episode, Some(4)), (2, Role::Episode, Some(5))]);
+
+        let report = lib.export_files(None).unwrap();
+        assert_eq!((report.written, report.unchanged, report.failed.len()), (4, 0, 0));
+        let export = state.path().join("metadata/export");
+        let text = std::fs::read_to_string(export.join("Trek/Trek-S1D2.prmp.toml")).unwrap();
+        let f = MetaFile::parse(&text).unwrap();
+        assert_eq!(
+            (f.kind.as_deref(), f.title.as_deref(), f.season, f.disc, f.tvmaze),
+            (Some("series"), Some("Trek"), Some(1), Some(2), Some(490))
+        );
+        let eps: Vec<_> = f.titles.iter().map(|t| (t.id, t.role.as_deref(), t.episode, t.name.as_deref())).collect();
+        assert_eq!(
+            eps,
+            [
+                (Some(0), Some("extra"), None, None),
+                (Some(1), Some("episode"), Some(4), Some("The Naked Time")),
+                (Some(2), Some("episode"), Some(5), Some("The Enemy Within"))
+            ]
+        );
+        assert!(text.contains("[details]\nlabel = \"Star Trek\"\n"), "{text}");
+        let boot_file = MetaFile::parse(&std::fs::read_to_string(export.join("Boot.prmp.toml")).unwrap()).unwrap();
+        assert_eq!(
+            (boot_file.kind.as_deref(), boot_file.imdb.as_deref(), boot_file.titles.len()),
+            (Some("film"), Some("tt0082096"), 1)
+        );
+        assert!(export.join("clip.prmp.toml").exists());
+        let entry = report.files.iter().find(|f| f.video == "Trek/Trek-S1D2.iso").unwrap();
+        assert_eq!(
+            (entry.file.as_str(), entry.nfo.as_deref()),
+            ("Trek/Trek-S1D2.prmp.toml", Some("Trek/Trek-S1D2.nfo"))
+        );
+        // Again: nothing changed; a stale file goes.
+        std::fs::write(export.join("Gone.prmp.toml"), "format = 1").unwrap();
+        let again = lib.export_files(None).unwrap();
+        assert_eq!((again.written, again.unchanged, again.removed), (0, 4, 1));
+
+        // A fresh install: the files next to the images (the .nfo files are
+        // still there, but the metadata files win), a new state.
+        for f in ["Trek/Trek-S1D1", "Trek/Trek-S1D2", "Boot"] {
+            std::fs::copy(export.join(format!("{f}.prmp.toml")), r.join(format!("{f}.prmp.toml"))).unwrap();
+        }
+        std::fs::write(r.join("Trek/Trek-S1D1.nfo"), "<show><title>Other</title></show>").unwrap();
+        let state2 = tempfile::tempdir().unwrap();
+        let lib = VideoLibrary::open(r, state2.path(), test_meta(state2.path())).unwrap();
+        lib.scan().unwrap();
+        let d1 = by_disc(&lib, 1);
+        assert_eq!(
+            (d1.title.as_str(), d1.imdb.as_deref(), d1.nfo.as_deref()),
+            ("Trek", Some("tt0060028"), Some("Trek/Trek-S1D1.prmp.toml"))
+        );
+        let d2 = by_disc(&lib, 2);
+        let t = lib.titles(&d2).unwrap();
+        assert_eq!(t.titles.iter().map(|t| (t.id, t.role, t.episode)).collect::<Vec<_>>(), want);
+        assert_eq!(t.first_episode_from, Some(FirstEpisode::Set));
+        let d = lib.details(&d2).unwrap().unwrap();
+        assert_eq!(
+            (d["source"].as_str(), d["label"].as_str(), d["tvmaze"].as_i64()),
+            (Some("file"), Some("Star Trek"), Some(490))
+        );
+        assert_eq!(d["summary"], "The crew of the Enterprise.\nIn space.");
+        assert_eq!(d["episodes"][1]["name"], "The Enemy Within");
+        assert_eq!(d["episodes"].as_array().unwrap().len(), 2);
+        let boot = lib.list("title").unwrap().into_iter().find(|v| v.title == "Das Boot").unwrap();
+        assert_eq!(lib.titles(&boot).unwrap().main_title, Some(2));
+        // What was set on the player wins over the file at the next reading.
+        lib.set_title_episode(&d2, 1, Some(40), None).unwrap();
+        lib.reread_nfo().unwrap();
+        lib.scan().unwrap();
+        assert_eq!(lib.titles(&d2).unwrap().titles[1].episode, Some(40));
+        // A broken file is reported.
+        std::fs::write(r.join("Boot.prmp.toml"), "format = 1\ntitle = ").unwrap();
+        lib.reread_nfo().unwrap();
+        lib.scan().unwrap();
+        let boot = lib.get(boot.id).unwrap().unwrap();
+        assert!(
+            boot.nfo_problem.as_deref().is_some_and(|p| p.starts_with("not a prmp metadata file")),
+            "{:?}",
+            boot.nfo_problem
+        );
+    }
+
+    #[test]
+    fn series_names_from_files() {
+        let name = |p: &str| series_from_name(Path::new(p));
+        assert_eq!(name("/v/Star_Trek-S2D3-tt0112178.iso").as_deref(), Some("Star Trek"));
+        assert_eq!(name("/v/The.Wire.S01.D02.iso").as_deref(), Some("The Wire"));
+        assert_eq!(name("/v/Lost (2004) s1 d2.iso").as_deref(), Some("Lost"));
+        assert_eq!(name("/v/Lost/S1D2.iso").as_deref(), Some("Lost"));
+        assert_eq!(name("/v/Lost.iso"), None);
     }
 }

@@ -195,11 +195,14 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
     /** The player keeps episode numbers per title (0.6.9 on). */
     val titleEpisodes: Boolean get() = "title_episodes" in repo.status.value?.status?.server?.capabilities.orEmpty()
 
-    /** Set the episode number of [title] (0: not an episode; null: counted). */
-    fun setTitleEpisode(title: Long, episode: Int?) {
+    /** The player keeps episodes of other seasons and metadata files (0.6.11 on). */
+    val metadataFiles: Boolean get() = "metadata_files" in repo.status.value?.status?.server?.capabilities.orEmpty()
+
+    /** Set the episode number of [title] (0: not an episode; null: counted), of [season] if not the disc's. */
+    fun setTitleEpisode(title: Long, episode: Int?, season: Int? = null) {
         viewModelScope.launch {
             try {
-                val t = repo.api!!.setTitleEpisode(id, title, episode)
+                val t = repo.api!!.setTitleEpisode(id, title, episode, season)
                 _state.update { it.copy(titles = t) }
             } catch (e: io.github.hofheinz.prmp.api.ApiException) {
                 repo.report(e)

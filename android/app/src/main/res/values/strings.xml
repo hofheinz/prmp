@@ -789,4 +789,20 @@
     <string name="lights_diag_kind_no_route">no route to the light</string>
     <string name="lights_diag_kind_no_confirm">the stick did not confirm in time</string>
     <string name="lights_diag_kind_disconnected">stick not connected</string>
+    <!-- Episodes across discs, episodes of other seasons, metadata files (0.6.11) -->
+    <string name="video_basis_item">%1$s: %2$d–%3$d</string>
+    <string name="video_basis_item_none">%1$s: none</string>
+    <string name="video_basis_item_set">%1$s: up to %2$d (set)</string>
+    <string name="video_basis_item_guessed">%1$s: %2$d–%3$d?</string>
+    <string name="video_basis_counted">Counted on from the earlier discs: %1$s.</string>
+    <string name="video_basis_guessed">Estimated: an earlier disc is missing from the library or could not be read (%1$s). Tap to correct the numbers.</string>
+    <string name="video_pick_episode">Choose the episode:</string>
+    <string name="video_pick_season">Season</string>
+    <string name="video_pick_number">Episode</string>
+    <string name="video_episode_taken">on %1$s</string>
+    <string name="video_export_metadata">Export metadata files</string>
+    <string name="video_export_metadata_text">Writes one file per video (NAME.prmp.toml) with its details, season, disc and episodes into the player\'s metadata folder. Copied next to the videos, they replace .nfo files and keep everything over a fresh install.</string>
+    <string name="video_export_running">Exporting metadata files…</string>
+    <string name="video_export_done">%1$d metadata files written, %2$d unchanged, in %3$s on the player. Copy them next to the videos (see Help).</string>
+    <string name="video_export_failed">%1$d metadata files could not be written: %2$s</string>
 </resources>

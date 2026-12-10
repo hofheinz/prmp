@@ -787,4 +787,20 @@
     <string name="lights_diag_kind_no_route">kein Weg zur Lampe</string>
     <string name="lights_diag_kind_no_confirm">der Stick hat nicht rechtzeitig bestätigt</string>
     <string name="lights_diag_kind_disconnected">Stick nicht verbunden</string>
+    <!-- Folgen über Discs hinweg, Folgen anderer Staffeln, Metadaten-Dateien (0.6.11) -->
+    <string name="video_basis_item">%1$s: %2$d–%3$d</string>
+    <string name="video_basis_item_none">%1$s: keine</string>
+    <string name="video_basis_item_set">%1$s: bis %2$d (festgelegt)</string>
+    <string name="video_basis_item_guessed">%1$s: %2$d–%3$d?</string>
+    <string name="video_basis_counted">Weitergezählt nach den früheren Discs: %1$s.</string>
+    <string name="video_basis_guessed">Geschätzt: Eine frühere Disc fehlt in der Bibliothek oder ließ sich nicht lesen (%1$s). Tippe, um die Nummern zu korrigieren.</string>
+    <string name="video_pick_episode">Wähle die Folge:</string>
+    <string name="video_pick_season">Staffel</string>
+    <string name="video_pick_number">Folge</string>
+    <string name="video_episode_taken">auf %1$s</string>
+    <string name="video_export_metadata">Metadaten-Dateien exportieren</string>
+    <string name="video_export_metadata_text">Schreibt je Video eine Datei (NAME.prmp.toml) mit Details, Staffel, Disc und Folgen in den Metadaten-Ordner des Players. Neben die Videos kopiert, ersetzen sie .nfo-Dateien und bewahren alles über eine Neuinstallation hinweg.</string>
+    <string name="video_export_running">Metadaten-Dateien werden exportiert…</string>
+    <string name="video_export_done">%1$d Metadaten-Dateien geschrieben, %2$d unverändert, in %3$s auf dem Player. Kopiere sie neben die Videos (siehe Hilfe).</string>
+    <string name="video_export_failed">%1$d Metadaten-Dateien konnten nicht geschrieben werden: %2$s</string>
 </resources>
