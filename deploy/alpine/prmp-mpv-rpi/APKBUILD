@@ -1,0 +1,160 @@
+# Optional companion package of prmp: mpv built against the Raspberry Pi
+# fork of FFmpeg, so the Pi 5's HEVC decoder (V4L2 request API,
+# rpi-hevc-dec) is used. Upstream FFmpeg, and so Alpine's ffmpeg and mpv,
+# cannot reach it yet, and 4K HEVC (UHD Blu-ray) is decoded in software.
+#
+# FFmpeg: the upstream release plus Raspberry Pi OS's patch for it (the
+# same source Raspberry Pi OS "trixie" ships), built as static libraries
+# into this mpv only; nothing of the system's ffmpeg is replaced. mpv and
+# its FFmpeg live in /usr/lib/prmp-mpv; prmpd uses them when they are
+# installed ([mpv] program = "auto"). Built by CI (job alpine-mpv-rpi) or
+# by hand: cd deploy/alpine/prmp-mpv-rpi && abuild -r
+pkgname=prmp-mpv-rpi
+pkgver=0.40.0
+_ffver=7.1.6
+_rpipatch=ffmpeg-7.1.6-rpi_31.patch
+# RPi-Distro/ffmpeg, branch pios/trixie (Debian 7.1.6-0+deb13u1+rpt1).
+_rpicommit=5acff286bae43cb76e471973fb6ff444d728cb9c
+pkgrel=0
+pkgdesc="mpv with Raspberry Pi hardware video decoding (HEVC) for prmp"
+url="https://github.com/hofheinz/prmp"
+arch="aarch64"
+license="GPL-3.0-or-later"
+# The V3D OpenGL driver is loaded at run time, not linked.
+depends="mesa-dri-gallium mesa-egl mesa-gbm"
+makedepends="
+	alsa-lib-dev
+	dav1d-dev
+	eudev-dev
+	lcms2-dev
+	libass-dev
+	libbluray-dev
+	libdisplay-info-dev
+	libdrm-dev
+	libdvdnav-dev
+	libplacebo-dev
+	libxml2-dev
+	linux-headers
+	luajit-dev
+	mesa-dev
+	meson
+	openssl-dev
+	uchardet-dev
+	zimg-dev
+	zlib-dev
+	"
+options="!check"
+source="https://ffmpeg.org/releases/ffmpeg-$_ffver.tar.xz
+	$_rpipatch::https://raw.githubusercontent.com/RPi-Distro/ffmpeg/$_rpicommit/debian/patches/$_rpipatch
+	https://github.com/mpv-player/mpv/archive/v$pkgver/mpv-v$pkgver.tar.gz
+	"
+builddir="$srcdir/mpv-$pkgver"
+_ffsrc="$srcdir/ffmpeg-$_ffver"
+_ffinst="$srcdir/ffinst"
+
+prepare() {
+	# Not default_prepare: it would apply the FFmpeg patch to mpv.
+	cd "$_ffsrc"
+	patch -p1 -i "$srcdir/$_rpipatch"
+	cd "$builddir"
+	echo "$pkgver" > VERSION
+}
+
+build() {
+	# FFmpeg as static libraries with the Raspberry Pi decoders.
+	cd "$_ffsrc"
+	./configure \
+		--prefix="$_ffinst" \
+		--enable-static \
+		--disable-shared \
+		--enable-pic \
+		--disable-programs \
+		--disable-doc \
+		--disable-debug \
+		--disable-epoxy \
+		--enable-gpl \
+		--enable-version3 \
+		--enable-openssl \
+		--enable-libdav1d \
+		--enable-libxml2 \
+		--enable-libdrm \
+		--enable-libudev \
+		--enable-v4l2-request \
+		--enable-sand \
+		--enable-neon
+	grep -q "define CONFIG_HEVC_V4L2REQUEST_HWACCEL 1" config_components.h
+	make
+	make install
+	# mpv links the static libraries: their private dependencies belong
+	# to the ordinary link line.
+	for pc in "$_ffinst"/lib/pkgconfig/*.pc; do
+		awk '
+			/^Libs.private:/ { priv = priv " " substr($0, 15); next }
+			/^Requires.private:/ { rpriv = rpriv " " substr($0, 19); next }
+			{ lines[++n] = $0 }
+			END {
+				for (i = 1; i <= n; i++) {
+					l = lines[i]
+					if (l ~ /^Libs:/) l = l priv
+					if (l ~ /^Requires:/ && rpriv != "")
+						l = (l ~ /^Requires: *$/) ? "Requires:" rpriv : l "," rpriv
+					print l
+				}
+			}' "$pc" > "$pc.new"
+		mv "$pc.new" "$pc"
+	done
+
+	cd "$builddir"
+	PKG_CONFIG_PATH="$_ffinst/lib/pkgconfig" \
+	abuild-meson \
+		-Dbuild-date=false \
+		-Dcplayer=true \
+		-Dlibmpv=false \
+		-Dtests=false \
+		-Dmanpage-build=disabled \
+		-Dhtml-build=disabled \
+		-Dpdf-build=disabled \
+		-Dlua=luajit \
+		-Dalsa=enabled \
+		-Ddrm=enabled \
+		-Dgbm=enabled \
+		-Degl=enabled \
+		-Degl-drm=enabled \
+		-Dgl=enabled \
+		-Dlibbluray=enabled \
+		-Ddvdnav=enabled \
+		-Duchardet=enabled \
+		-Dzimg=enabled \
+		-Dx11=disabled \
+		-Dwayland=disabled \
+		-Dvulkan=disabled \
+		-Dvaapi=disabled \
+		-Dvdpau=disabled \
+		-Dpulse=disabled \
+		-Dpipewire=disabled \
+		-Djack=disabled \
+		-Dsndio=disabled \
+		-Dcaca=disabled \
+		-Dsixel=disabled \
+		-Dcdda=disabled \
+		-Dlibarchive=disabled \
+		-Drubberband=disabled \
+		. output
+	meson compile -C output
+	# The binary must carry the Raspberry Pi HEVC decoder.
+	grep -aq hevc_v4l2request output/mpv
+}
+
+package() {
+	install -Dm755 "$builddir"/output/mpv "$pkgdir"/usr/lib/prmp-mpv/mpv
+	mkdir -p "$pkgdir"/usr/bin
+	ln -s ../lib/prmp-mpv/mpv "$pkgdir"/usr/bin/prmp-mpv
+	install -Dm644 "$_ffsrc"/COPYING.GPLv3 "$builddir"/Copyright \
+		-t "$pkgdir"/usr/share/licenses/$pkgname/
+}
+
+sha512sums="
+7f4a8e515fb73c3cba6958d665bbdcb38e9c3a807b936c8bd696b1ade9300afb579f43ea9b207de1ad94861e45d4ed4ccfc84e8d9d6b08b8780f581cebc454db  ffmpeg-7.1.6.tar.xz
+70160f03693b9b134c3e49c138400588cfe5ff33a4f648f5cc614a1393c0b6fd91529259503dccd905e4a10dbfc8f185834ff71a68ea9b9faf1e4b7c79ff94a8  ffmpeg-7.1.6-rpi_31.patch
+24ccbff7fa34f85c033dc9ed94a364c6226e1081a47086365fc98e332af2004517dede371a005f1d51c2a3306b7dc915df9de4188cea140b1fd988058bbd6e8c  mpv-v0.40.0.tar.gz
+"

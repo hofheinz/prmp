@@ -89,6 +89,8 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let mut cfg = config::Config::load(&config_path)?;
+    cfg.mpv.resolve_program();
+    tracing::info!("mpv: {}", cfg.mpv.program.display());
     if user {
         cfg.use_user_dirs();
         tracing::info!(
@@ -341,6 +343,13 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         if cfg.video.enabled() {
             ro.push(cfg.video.path.clone());
         }
+        // Hardware video decoding (the Pi 5's HEVC decoder through V4L2,
+        // frames in DMA buffers); udev's database names the devices.
+        if cfg.video.enabled() || cfg.live_tv.enabled || player.online().is_some() {
+            rw.extend(hw_decoder_devices());
+            rw.push("/dev/dma_heap".into());
+            ro.push("/run/udev".into());
+        }
         // Shared libraries for mpv (and Python for yt-dlp, under /usr).
         if cfg.video.enabled() || cfg.online_video.enabled || radio.is_some() {
             ro.push("/lib".into());
@@ -430,4 +439,22 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     let _ = std::fs::remove_file(sock);
     display.release();
     Ok(())
+}
+
+/// The V4L2 video and media controller devices (hardware decoders).
+fn hw_decoder_devices() -> Vec<PathBuf> {
+    let Ok(dir) = std::fs::read_dir("/dev") else { return vec![] };
+    let mut v: Vec<PathBuf> = dir
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            let num =
+                |p: &str| n.strip_prefix(p).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()));
+            num("video") || num("media")
+        })
+        .map(|e| e.path())
+        .collect();
+    v.sort();
+    v
 }

@@ -5,7 +5,7 @@ VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' player/Cargo.toml | head 
 PKGREL  ?= 0
 ABUILD_FLAGS ?=
 
-.PHONY: build test apk install clean
+.PHONY: build test apk apk-mpv-rpi install clean
 
 build:
 	cd player && cargo build --release
@@ -25,6 +25,15 @@ apk:
 	sed -i -e 's/^pkgver=.*/pkgver=$(VERSION)/' -e 's/^pkgrel=.*/pkgrel=$(PKGREL)/' dist/local/prmp/APKBUILD
 	cd dist/local/prmp && abuild $(ABUILD_FLAGS) checksum && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
 	@echo; echo "Packages:"; find dist/packages/local -name '*.apk'
+
+# mpv with the Raspberry Pi's FFmpeg (hardware HEVC decoding on the Pi 5).
+apk-mpv-rpi:
+	@command -v abuild >/dev/null || { echo "abuild not found: doas apk add alpine-sdk"; exit 1; }
+	rm -rf dist/local/prmp-mpv-rpi
+	mkdir -p dist/local
+	cp -r deploy/alpine/prmp-mpv-rpi dist/local/
+	cd dist/local/prmp-mpv-rpi && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
+	@echo; echo "Packages:"; find dist/packages/local -name 'prmp-mpv-rpi-*.apk'
 
 # Install or upgrade from the local repository that `make apk` built.
 install:

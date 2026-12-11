@@ -291,6 +291,69 @@ group to join.
 Pairings, library database and metadata are separate per state folder;
 copy `state.dir` (and `metadata.path`) to move from one to the other.
 
+## Video performance on the Raspberry Pi 5
+
+The Pi 5 decodes only HEVC (H.265) in hardware; H.264, VC-1 and MPEG-2
+are always decoded by the CPU, which manages them up to 1080p. 4K
+(UHD Blu-ray, HEVC) plays smoothly only with the hardware decoder, and
+Alpine's ffmpeg cannot use it yet: it needs the Raspberry Pi's FFmpeg
+patches (V4L2 requests). Without them mpv decodes 4K in software, and the
+picture stutters whatever the settings.
+
+**prmp-mpv-rpi** is mpv built with the FFmpeg that Raspberry Pi OS uses,
+for Alpine 3.23 on aarch64. It is installed next to Alpine's mpv
+(`/usr/lib/prmp-mpv/mpv`, also as `prmp-mpv`) and replaces nothing.
+Each release has it as `prmp-mpv-rpi-alpine-aarch64.apk`:
+
+```sh
+doas apk add --allow-untrusted ./prmp-mpv-rpi-alpine-aarch64.apk
+doas rc-service prmpd restart
+```
+
+or build it on the Pi with `make apk-mpv-rpi` (about half an hour).
+prmpd uses it while `[mpv] program = "auto"` (the default since 0.7.1;
+older files are converted when their `program` was `/usr/bin/mpv`); the
+log says which mpv it starts. Keep `--hwdec=auto-safe` in `mpv.args`.
+
+Check that it works:
+
+- `v4l2-ctl --list-devices` (package `v4l-utils`) lists `rpi-hevc-dec`.
+  If not, add `dtoverlay=vc4-kms-v3d` to `config.txt` (the decoder needs
+  no further overlay; `bcm2835_codec` is the Pi 4's codec and plays no
+  part on the Pi 5).
+- The app's video info (Now playing) shows the decoder; or run
+  `prmp-mpv --no-config -v --vo=gpu --gpu-context=drm --hwdec=auto-safe FILE`
+  as the `prmp` user (stop the service first) and look for
+  "Using hardware decoding (drm)".
+- The service gives the `video` group the decoder and its DMA heaps
+  (`/dev/video*`, `/dev/media*`, `/dev/dma_heap/*`) when it starts. If
+  mpv logs "Unable to open any dma_heap device", check their group.
+
+More that can help, especially for 4K HDR:
+
+- `dtoverlay=vc4-kms-v3d,cma-512` in `config.txt`: 4K frames need more
+  contiguous memory than `cma-256`.
+- `--hwdec=drm-copy` in `mpv.args` if the picture is wrong with `drm`.
+- Tone-mapping HDR to an SDR output costs GPU time; cheaper:
+  `--tone-mapping=clip --hdr-compute-peak=no --deband=no`. A TV that
+  takes HDR itself needs none of it.
+- The output mode: a 1080p mode (`video=HDMI-A-1:1920x1080@24`) means
+  scaling 4K down on the GPU; a 2160p mode moves four times the pixels
+  per frame. Try both; matching 24 Hz avoids judder either way.
+- For software decoding (no prmp-mpv-rpi, or H.264):
+  `--vd-lavc-threads=4 --vd-lavc-fast --vd-lavc-skiploopfilter=nonkey
+  --framedrop=decoder+vo` trade picture quality for speed. Keep the CPU
+  at full speed while playing: `echo performance |
+  doas tee /sys/devices/system/cpu/cpufreq/policy0/scaling_governor`.
+- Experimental, for the lightest load: the frames go straight to a
+  display plane, without the GPU:
+  `--vo=gpu --gpu-context=drm --hwdec=drm --gpu-hwdec-interop=drmprime-overlay
+  --drm-drmprime-video-plane=primary --drm-draw-plane=overlay`
+  (subtitles and the OSD may then be missing).
+
+These options were chosen from the hardware's documentation and others'
+reports; they have not been measured on prmp's own Pi.
+
 ## Troubleshooting
 
 - *"Landlock not available: running without sandbox"*: prmpd works

@@ -77,6 +77,37 @@ jobs:
           path: dist/packages/local/aarch64/*.apk
           if-no-files-found: error
 
+  # mpv with the Raspberry Pi's FFmpeg; rebuilt only when its recipe changes.
+  alpine-mpv-rpi:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: dist/mpv-rpi
+          key: prmp-mpv-rpi-alpine3.23-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/APKBUILD') }}
+      - name: Build the Alpine package
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:3.23 sh -euc '
+            apk update
+            apk add alpine-sdk
+            abuild-keygen -a -n
+            cp /root/.abuild/*.rsa.pub /etc/apk/keys/
+            make apk-mpv-rpi ABUILD_FLAGS=-F
+            mkdir -p dist/mpv-rpi
+            cp dist/packages/local/aarch64/prmp-mpv-rpi-*.apk dist/mpv-rpi/
+            chown -R "$OWNER" dist'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prmp-mpv-rpi-alpine-aarch64
+          path: dist/mpv-rpi/*.apk
+          if-no-files-found: error
+
   android:
     runs-on: ubuntu-latest
     defaults:
@@ -191,7 +222,7 @@ jobs:
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    needs: [player, alpine-aarch64, android, android-e2e]
+    needs: [player, alpine-aarch64, alpine-mpv-rpi, android, android-e2e]
     permissions:
       contents: write
     steps:
@@ -215,6 +246,7 @@ jobs:
           mkdir out
           cp artifacts/prmp-android/prmp-android.apk out/prmp-android.apk
           cp artifacts/prmp-alpine-aarch64/*.apk out/prmp-alpine-aarch64.apk
+          cp artifacts/prmp-mpv-rpi-alpine-aarch64/*.apk out/prmp-mpv-rpi-alpine-aarch64.apk
           signing="signed with the project's release key"
           [ "$SIGNED" = true ] || signing="signed with a throwaway key (no release key configured): uninstall the previous version before installing"
           cat > notes.md <<EOF
@@ -222,6 +254,7 @@ jobs:
 
           - **prmp-android.apk** — the Android app (Android 10 or newer), $signing.
           - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
+          - **prmp-mpv-rpi-alpine-aarch64.apk** — optional, for Alpine 3.23 on the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install with \`doas apk add --allow-untrusted prmp-mpv-rpi-alpine-aarch64.apk\`.
 
           Changes: see the commit history up to this tag.
           EOF
