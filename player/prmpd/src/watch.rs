@@ -103,8 +103,24 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    #[tokio::test]
-    async fn rescans_after_changes_settle() {
+    /// On its own thread with a deadline: a hang inside notify (setting up
+    /// or dropping the watcher, which joins its thread) once stalled CI.
+    #[test]
+    fn rescans_after_changes_settle() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(settle());
+            let _ = tx.send(());
+        });
+        match rx.recv_timeout(Duration::from_secs(120)) {
+            Ok(()) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("the watcher test hung"),
+            Err(_) => panic!("the watcher test failed (see above)"),
+        }
+    }
+
+    async fn settle() {
         let dir = tempfile::tempdir().unwrap();
         let root = real(dir.path());
         std::fs::create_dir(root.join("own")).unwrap();
