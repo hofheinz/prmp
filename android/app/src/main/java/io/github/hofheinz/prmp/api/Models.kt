@@ -152,6 +152,10 @@ data class PlayerStatus(
     /** The upmix settings in effect (field → value). */
     @SerialName("upmix_params") val upmixParams: Map<String, Float> = emptyMap(),
     @SerialName("tv_standby") val tvStandby: String = "pause",
+    /** Subtitles at the start of a video: off, forced or on (capability `subtitle_default`). */
+    val subtitles: String = "forced",
+    /** Rises with every status the player makes (absent on older players): the newest wins. */
+    val seq: Long? = null,
     @SerialName("queue_version") val queueVersion: Long = 0,
     @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),
@@ -592,12 +596,40 @@ data class VideoNow(
     val picture: Boolean = true,
     /** The recording, when one plays. */
     val recording: Long? = null,
+    /** How the picture is decoded (absent on older players and without a picture). */
+    val decoder: VideoDecoder? = null,
 ) {
     /** Whether this is video [video] of the library (not a channel, recording or online video). */
     fun isVideo(video: Long) = id == video && video > 0 && channel == null && online == null && recording == null
 
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"
+}
+
+/** How mpv decodes the picture (`status.video.decoder`): [hwdec] "no" is software decoding. */
+@Serializable
+data class VideoDecoder(
+    val hwdec: String = "no",
+    val codec: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val pixfmt: String? = null,
+    val fps: Double? = null,
+    /** Frames dropped by the output (too late) and by the decoder. */
+    val dropped: Long = 0,
+    @SerialName("decoder_dropped") val decoderDropped: Long = 0,
+) {
+    val software: Boolean get() = hwdec.isBlank() || hwdec == "no"
+
+    /** More than 8 bits per sample (yuv420p10, p010, …). */
+    val tenBit: Boolean get() = pixfmt?.let { p -> listOf("10", "12", "p016").any { it in p } } == true
+
+    /** "HEVC 3840×2160 10-bit" */
+    val picture: String get() = listOfNotNull(
+        codec?.uppercase(),
+        if (width != null && height != null) "$width×$height" else null,
+        if (tenBit) "10-bit" else null,
+    ).joinToString(" ")
 }
 
 /** A live TV channel; [number] counts the visible channels from 1 (0: hidden). */

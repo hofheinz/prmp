@@ -4,6 +4,7 @@
 - **Music library**: its size. **Rescan** looks through the music folder again (films: menu of the [Video](videos) tab).
 - **Paired devices**: all devices that may use the player, with their [roles](pairing). Administrators can remove devices.
 - **Sound**: [5.1 surround](surround) and loudness normalisation (ReplayGain). “Automatic” uses album gain, and track gain while shuffling.
+- **Films & TV**: whether films start with subtitles: **Off**, **Only forced** (only the parts in another language, if the film has such a track; the default) or **On**. The setting is stored on the player, for all devices; the player's list of preferred languages chooses the track. The subtitle menu of a playing film changes it at any time.
 - **Behaviour**: what tapping and long-pressing does, the layout of the [Now playing](now-playing) screen, whether albums and films show as tiles or as a list, where the volume keys go, the queue beside other screens, and what happens when the TV switches off.
 - **Lights**: [lights that follow the music](lights-music).
 - **Online**: [lyrics](lyrics) from LRCLIB and [MusicBrainz](musicbrainz) pages, fetched by this device, and the [TV guide](tv), which the player fetches from the address set here. **Fetch all missing details now** fills in lyrics and film details for the whole library at once; details and posters of [films](videos) are downloaded by the player itself, only on request.
