@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -113,11 +114,13 @@ import kotlin.reflect.KClass
 @Serializable object TvChannelsRoute
 @Serializable object RecordingsRoute
 @Serializable object OnlineRoute
+@Serializable object RadioRoute
 @Serializable data class OnlinePlaylistRoute(val id: Long)
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
     MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music),
+    RADIO(RadioRoute, RadioRoute::class, Icons.Filled.Radio, R.string.nav_radio),
     VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video),
     TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv),
     ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online),
@@ -173,7 +176,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     }
     LaunchedEffect(Unit) { if (networkMissing) askNetwork.launch(LocalNetwork.PERMISSION) }
 
-    // A link shared to the app: the Online tab looks it up.
+    // A link shared to the app: the Online videos tab looks it up.
     val shared by repo.sharedLink.collectAsStateWithLifecycle()
     val notEnabled = stringResource(R.string.online_not_enabled)
     LaunchedEffect(shared, snap?.status?.server?.capabilities) {
@@ -200,10 +203,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Films, live TV and lights only when the player offers them.
+            // Radio, films, TV, online videos and lights only when the player offers them.
             val caps = snap?.status?.server?.capabilities.orEmpty()
             Top.entries.filter {
                 when (it) {
+                    Top.RADIO -> "radio" in caps
                     Top.VIDEO -> "video" in caps
                     Top.TV -> "tv" in caps
                     Top.ONLINE -> "online_video" in caps
@@ -264,6 +268,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<QueueRoute> { QueueScreen() }
+                    composable<RadioRoute> { io.github.hofheinz.prmp.ui.radio.RadioScreen() }
                     composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosScreen(
                             onVideo = { nav.navigate(VideoRoute(it)) },

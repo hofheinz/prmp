@@ -1,6 +1,6 @@
-# Live TV
+# TV
 
-The Live TV tab. The player can show live TV channels on the TV: those your provider sends over your home network (IPTV), for example as multicast. The channels play like films, with the same picture and sound settings.
+The TV tab. The player can show live TV channels on the TV: those your provider sends over your home network (IPTV), for example as multicast. The channels play like films, with the same picture and sound settings.
 
 ## Setting it up
 TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device imports the channel list: tap **Channels** (the pencil at the top), and either enter the address of your provider's channel list (an M3U playlist) and tap **Download**, or choose a playlist file. This device downloads the list and passes it on, so the player itself does not need internet access. On the player, **prmpctl live-tv import** *file* does the same.
@@ -14,7 +14,7 @@ Under **Channels** a switch next to each channel shows or hides it. Hidden chann
 Tap a channel to show it on the TV. The [Now playing](now-playing) screen then shows the channel; the skip buttons switch to the next or previous channel. Search and the group buttons at the top help with long lists.
 
 With the TV remote (HDMI-CEC, see [Settings](settings)):
-- **CH+** and **CH−**, or the **up** and **down** arrows while TV is on, switch channels; **CH+/CH−** also start TV with the channel watched last.
+- **CH+** and **CH−**, or the **up** and **down** arrows while TV is on, switch channels; **CH+/CH−** also start TV with the channel watched last (while the [radio](radio) plays, they change the station instead).
 - The **number keys** choose a channel by its number (wait a moment after the last digit).
 - **Play**, **pause** and **stop** work as for videos.
 

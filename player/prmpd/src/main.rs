@@ -16,6 +16,7 @@ mod places;
 mod player;
 mod playlists;
 mod power;
+mod radio;
 mod recordings;
 mod sandbox;
 mod scan;
@@ -177,6 +178,26 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     };
     let power = Arc::new(power::Power::new(cec, cfg.cec.clone(), display.clone(), cfg.display.idle_off_minutes));
 
+    // Downloads the player makes when asked.
+    let net = net::Net::new(&cfg.downloads);
+
+    // Internet radio: needs mpv to receive the streams.
+    let radio = if !cfg.radio.enabled {
+        None
+    } else if !cfg.mpv.program.is_file() {
+        tracing::warn!("internet radio unavailable: {} not found (apk add mpv)", cfg.mpv.program.display());
+        None
+    } else {
+        player::radio_ctl::clean_pipes(&cfg.state.cache_dir);
+        match radio::Radio::open(&cfg.radio, net.clone(), &cfg.state.dir) {
+            Ok(r) => Some(Arc::new(r)),
+            Err(e) => {
+                tracing::warn!("internet radio unavailable: {e}");
+                None
+            }
+        }
+    };
+
     // Audio.
     let sink: Arc<dyn prmp_audio::SinkFactory> = if args.null_output {
         tracing::warn!("--null-output: audio is discarded");
@@ -193,6 +214,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         display.clone(),
         videos.clone(),
         lights,
+        radio.clone(),
     );
 
     if let Some(l) = &player.lights {
@@ -250,7 +272,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         covers,
         scan: scan.clone(),
         meta: meta.clone(),
-        net: net::Net::new(&cfg.downloads),
+        net,
     };
     // The TV guide: fetched by schedule only if an admin device set an
     // address and switched automatic updates on.
@@ -317,7 +339,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             ro.push(cfg.video.path.clone());
         }
         // Shared libraries for mpv (and Python for yt-dlp, under /usr).
-        if cfg.video.enabled() || cfg.online_video.enabled {
+        if cfg.video.enabled() || cfg.online_video.enabled || radio.is_some() {
             ro.push("/lib".into());
         }
         // The MQTT broker for Zigbee2MQTT is the only outgoing connection.
@@ -329,6 +351,11 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         // Online videos: yt-dlp and mpv fetch pages and streams (https).
         if player.online().is_some() {
             connect_tcp.extend(&cfg.online_video.tcp_ports);
+        }
+        // Internet radio: mpv receives the streams (often on other ports
+        // than 80 and 443).
+        if radio.is_some() {
+            connect_tcp.extend(&cfg.radio.tcp_ports);
         }
         // The TV guide and film details, fetched when asked or by the
         // guide's schedule (https).
@@ -396,6 +423,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     drop(watchers);
     player.save_position();
     player.video_shutdown().await;
+    player.radio_shutdown().await;
     let _ = std::fs::remove_file(sock);
     display.release();
     Ok(())

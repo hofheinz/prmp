@@ -313,7 +313,7 @@
     <string name="devices_role_hint">Tippe auf ein Gerät, um seine Rolle zu ändern.</string>
     <string name="device_role_title">Rolle von „%1$s“</string>
     <string name="role_admin_text">Kann zusätzlich die gekoppelten Geräte verwalten und die Lichter einrichten.</string>
-    <string name="role_control_text">Wiedergabe, Warteschlange, Musik, Filme, Fernsehen und Licht.</string>
+    <string name="role_control_text">Wiedergabe, Warteschlange, Musik, Radio, Filme, Fernsehen und Licht.</string>
     <string name="revoke_title">Gerät entfernen?</string>
     <string name="revoke_text">„%1$s“ kann den Player dann nicht mehr steuern.</string>
 
@@ -835,7 +835,7 @@
     <string name="video_export_failed">%1$d Metadaten-Dateien konnten nicht geschrieben werden: %2$s</string>
 
     <!-- Online-Videos -->
-    <string name="nav_online">Online</string>
+    <string name="nav_online">Online-Videos</string>
     <string name="online_title">Online-Videos</string>
     <string name="online_tab_search">Suche</string>
     <string name="online_tab_favorites">Favoriten</string>
@@ -960,4 +960,40 @@
     <string name="volume_keys_tv_up">Fernseher: lauter</string>
     <string name="volume_keys_tv_down">Fernseher: leiser</string>
     <string name="volume_keys_tv_mute">Fernseher: stumm</string>
+    <!-- Internetradio -->
+    <string name="nav_radio">Radio</string>
+    <string name="radio_title">Internetradio</string>
+    <string name="radio_tab_favorites">Favoriten</string>
+    <string name="radio_tab_search">Suche</string>
+    <string name="radio_tab_recent">Zuletzt</string>
+    <string name="radio_search_hint">Name des Senders</string>
+    <string name="radio_search_intro">Durchsuche das Verzeichnis radio-browser.info mit Zehntausenden Sendern aus aller Welt; die Chips grenzen die Suche auf dein Land oder ein Genre ein. Tippe auf einen Sender, um ihn zu hören, auf den Stern, um ihn als Favoriten zu behalten.</string>
+    <string name="radio_search_none">Keine Sender gefunden.</string>
+    <string name="radio_only_country">Nur %1$s</string>
+    <string name="radio_genre_pop">Pop</string>
+    <string name="radio_genre_rock">Rock</string>
+    <string name="radio_genre_jazz">Jazz</string>
+    <string name="radio_genre_classical">Klassik</string>
+    <string name="radio_genre_news">Nachrichten</string>
+    <string name="radio_genre_electronic">Elektronisch</string>
+    <string name="radio_genre_oldies">Oldies</string>
+    <string name="radio_genre_talk">Wortprogramm</string>
+    <string name="radio_favorites_empty">Noch keine Lieblingssender. Suche einen Sender und tippe auf seinen Stern, oder füge einen mit seiner Stream-Adresse hinzu (+ oben).</string>
+    <string name="radio_recent_empty">Noch keine Sender gehört.</string>
+    <string name="radio_recent_clear">Liste leeren</string>
+    <string name="radio_recent_remove">Aus der Liste entfernen</string>
+    <string name="radio_add_station">Sender per Adresse</string>
+    <string name="radio_station_name">Name</string>
+    <string name="radio_stream_address">Stream-Adresse (http oder https)</string>
+    <string name="radio_stream_address_hint">Die Adresse des Streams selbst oder einer Playlist (.m3u, .pls), wie Sender sie auf ihren Webseiten angeben.</string>
+    <string name="radio_kbps">%1$d kbit/s</string>
+    <string name="radio_live">Internetradio</string>
+    <string name="radio_state_loading">Verbinde …</string>
+    <string name="radio_state_buffering">Puffere …</string>
+    <string name="radio_state_reconnecting">Verbindung unterbrochen; neuer Versuch …</string>
+    <string name="radio_state_paused">Angehalten</string>
+    <string name="radio_state_error">Dieser Sender lässt sich gerade nicht abspielen.</string>
+    <string name="radio_previous">Vorheriger Favorit</string>
+    <string name="radio_next">Nächster Favorit</string>
+    <string name="action_move_to_top">An den Anfang verschieben</string>
 </resources>

@@ -558,6 +558,46 @@ class ApiClient(val server: ServerConfig) {
     /** Forget one video of the history, or all of it. */
     suspend fun clearOnlineHistory(url: String? = null) { call("DELETE", url("online/history", "url" to url)) }
 
+    // ---- internet radio ----
+    /** Search the station directory (radio-browser.info, through the player). */
+    suspend fun radioSearch(q: String, country: String? = null, tag: String? = null, limit: Int? = null): RadioSearch =
+        get("radio/search", "q" to q, "country" to country, "tag" to tag, "limit" to limit)
+
+    /** Only what the player keeps of a station (not favourite ids, …). */
+    private fun sendable(s: RadioStation) = s.copy(favId = null, hasLogo = false, played = null)
+    private fun stationJson(s: RadioStation) = ApiJson.encodeToJsonElement(RadioStation.serializer(), sendable(s)) as JsonObject
+
+    suspend fun radioFavorites(): List<RadioStation> = get<RadioStations>("radio/stations").stations
+    /** Add a favourite (a station already there is updated). */
+    suspend fun addRadioFavorite(s: RadioStation, index: Int? = null): RadioStation =
+        send("POST", "radio/stations", JsonObject(stationJson(s) + listOfNotNull(index?.let { "index" to JsonPrimitive(it) })))
+    suspend fun changeRadioFavorite(favId: Long, name: String? = null, url: String? = null): RadioStation =
+        send("PUT", "radio/stations/$favId", buildJsonObject { name?.let { put("name", it) }; url?.let { put("url", it) } })
+    suspend fun removeRadioFavorite(favId: Long) { call("DELETE", url("radio/stations/$favId")) }
+    /** Move a favourite to [to] (its index in the list without it). */
+    suspend fun moveRadioFavorite(favId: Long, to: Int): List<RadioStation> =
+        send<RadioStations>("POST", "radio/stations/$favId/move", buildJsonObject { put("to", to) }).stations
+    /** A favourite's logo, kept by the player. */
+    fun radioLogoUrl(favId: Long): String = url("radio/stations/$favId/logo").toString()
+
+    suspend fun radioRecent(): List<RadioStation> = get<RadioRecent>("radio/recent").recent
+    /** Forget one station of the recent list, or all of them. */
+    suspend fun clearRadioRecent(url: String? = null) { call("DELETE", url("radio/recent", "url" to url)) }
+
+    /** Play a favourite. */
+    suspend fun radioPlayFavorite(favId: Long, force: Boolean = false): PlayerStatus =
+        send("POST", "radio/play", buildJsonObject { put("station", favId); put("force", force) })
+    /** Play a station as listed (search results, recent). */
+    suspend fun radioPlay(s: RadioStation, force: Boolean = false): PlayerStatus =
+        send("POST", "radio/play", buildJsonObject { put("item", stationJson(s)); put("force", force) })
+    /** Play a stream address. */
+    suspend fun radioPlayUrl(url: String, name: String? = null, force: Boolean = false): PlayerStatus =
+        send("POST", "radio/play", buildJsonObject { put("url", url); name?.let { put("name", it) }; put("force", force) })
+    /** The next (1) or previous (-1) favourite. */
+    suspend fun radioStep(step: Int, force: Boolean = false): PlayerStatus =
+        send("POST", "radio/play", buildJsonObject { put("step", step); put("force", force) })
+    suspend fun radioStop(): PlayerStatus = send("POST", "radio/stop")
+
     // ---- recordings ----
     suspend fun recordings(): RecordingList = get("recordings")
     /** Record channel [channel] from [start] to [stop] (a start in the past: from now). */

@@ -8,7 +8,7 @@ and scan the QR code it shows with the new device (or enter address, port and co
 
 ## Roles
 - **Administrator**: everything, including removing devices, changing the library and setting up [lights](lights) (adding devices, rooms, groups).
-- **Control**: play music, films and live TV, change the queue and playlists, switch lights and recall scenes.
+- **Control**: play music, radio, films and TV, change the queue and playlists, switch lights and recall scenes.
 
 The first device paired becomes administrator, later ones control. To choose the role when pairing, run **prmpctl pair --role admin** (or **--role control**).
 

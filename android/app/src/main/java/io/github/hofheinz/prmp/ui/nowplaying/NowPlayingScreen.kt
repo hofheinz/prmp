@@ -93,6 +93,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit) {
         io.github.hofheinz.prmp.ui.videos.VideoNowPlaying(s, v, position)
         return
     }
+    s?.radio?.let { r ->
+        io.github.hofheinz.prmp.ui.radio.RadioNowPlaying(s, r)
+        return
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(24.dp)) {
         IconButton(onClick = onCustomize, modifier = Modifier.align(Alignment.TopEnd).zIndex(1f)) {

@@ -1,10 +1,10 @@
 # Läuft gerade
 
-Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten.
+Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten. Bei Filmen, Fernsehsendern und Online-Videos zeigt es, was auf dem Fernseher läuft; beim [Internetradio](radio) den Sender und was er gerade spielt.
 
 - Während ein Film, eine Aufnahme, ein Online-Video oder ein Sender startet (Fernseher einschalten, Disc lesen, Stream öffnen kann ein paar Sekunden dauern), zeigt dieser Bildschirm, was startet und welcher Schritt gerade läuft.
 - **Wiedergabe/Pause**, **Weiter** und **Zurück** steuern den Player, nicht dieses Gerät: Der Ton kommt aus dem Fernseher oder der Soundbar.
-- **Stopp** (die große quadratische Taste) beendet die Wiedergabe; bei Filmen, Online-Videos und Fernsehen liegt sie unter der Wiedergabetaste.
+- **Stopp** (die große quadratische Taste) beendet die Wiedergabe; bei Filmen, Online-Videos, Fernsehen und Radio liegt sie unter der Wiedergabetaste.
 - **Bild aus** (der durchgestrichene Fernseher neben den Lautstärketasten; bei Filmen, Aufnahmen, Online-Videos und Fernsehen) schaltet das Bild auf dem Fernseher ab, der Ton läuft weiter, etwa um ein Konzert oder die Nachrichten nur zu hören. Solange das Bild aus ist, ist die Taste hervorgehoben; tippst du sie noch einmal an, kommt das Bild zurück. Das Bild bleibt auch für die nächste Folge, das nächste Video einer Liste oder einen anderen Sender aus, bis du es wieder einschaltest oder die Wiedergabe endet.
 - **Zufall** spielt die Warteschlange in zufälliger Reihenfolge; **Wiederholen** wiederholt die Warteschlange oder den Titel.
 - Die Lautstärketasten ändern die Lautstärke des Ausgabegeräts (mit HDMI-CEC Fernseher oder Soundbar, sonst die Lautstärke des Players, deren Wert angezeigt wird). Fernseher und Soundbar haben zusätzlich eine eigene Lautstärke.

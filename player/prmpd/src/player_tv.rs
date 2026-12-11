@@ -79,6 +79,8 @@ impl Player {
         if switching {
             self.display.acquire();
         }
+        // The radio ends (sound and picture come from mpv now).
+        self.radio_yield().await;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
@@ -171,6 +173,8 @@ impl Player {
         if switching {
             self.display.acquire();
         }
+        // The radio ends (sound and picture come from mpv now).
+        self.radio_yield().await;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();

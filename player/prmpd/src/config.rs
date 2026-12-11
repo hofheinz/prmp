@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 8;
+pub const CONFIG_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -33,6 +33,28 @@ pub struct Config {
     pub recordings: RecordingsConfig,
     pub online_video: OnlineVideoConfig,
     pub downloads: DownloadsConfig,
+    pub radio: RadioConfig,
+}
+
+/// Internet radio (since config version 9): stations from the
+/// radio-browser.info directory or by their stream address, decoded by mpv
+/// and played by the music engine.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RadioConfig {
+    pub enabled: bool,
+    /// TCP ports mpv may connect to for streams (the sandbox blocks all
+    /// others).
+    pub tcp_ports: Vec<u16>,
+    /// The radio-browser.info server to ask: "auto" (one of those that
+    /// `all.api.radio-browser.info` names) or a host name.
+    pub directory: String,
+}
+
+impl Default for RadioConfig {
+    fn default() -> Self {
+        RadioConfig { enabled: true, tcp_ports: vec![80, 443, 8000, 8080, 8443, 8888, 9000], directory: "auto".into() }
+    }
 }
 
 /// Downloads the player makes itself (since config version 8): the TV
@@ -484,9 +506,9 @@ end_late_minutes = 5
 const ONLINE_VIDEO_SECTION: &str = r#"
 [online_video]
 # Online videos (YouTube and every other site yt-dlp supports), searched
-# and played on the TV by mpv; the app gets a tab Online. This makes the
-# player connect to the internet. Needs yt-dlp (apk add yt-dlp; keep it up
-# to date, sites change often).
+# and played on the TV by mpv; the app gets a tab Online videos. This
+# makes the player connect to the internet. Needs yt-dlp (apk add yt-dlp;
+# keep it up to date, sites change often).
 enabled = false
 # The yt-dlp program (a name is looked up in PATH).
 yt_dlp = "yt-dlp"
@@ -510,6 +532,22 @@ enabled = true
 # TCP ports the player may connect to for them (the sandbox blocks all
 # others; add the port of a TV guide address that uses another one).
 tcp_ports = [443, 80]
+"#;
+
+/// The `[radio]` section as `--migrate-config` adds it (version 9).
+const RADIO_SECTION: &str = r#"
+[radio]
+# Internet radio: stations found in the radio-browser.info directory (asked
+# only when you search in the app, and only with [downloads] enabled) or
+# added by their stream address. mpv (apk add mpv) receives and decodes the
+# stream; prmpd plays it like music (5.1 upmix, volume, lights).
+enabled = true
+# TCP ports mpv may connect to for streams (the sandbox blocks all others).
+# Many stations use ports besides 80 and 443.
+tcp_ports = [80, 443, 8000, 8080, 8443, 8888, 9000]
+# The directory server: "auto" (one of those all.api.radio-browser.info
+# names) or a host name such as "de1.api.radio-browser.info".
+directory = "auto"
 "#;
 
 const TV_SECTION: &str = r#"
@@ -576,6 +614,16 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
                     if let Ok(mut s) = toml::from_str::<toml::Table>(DOWNLOADS_SECTION) {
                         if let Some(v) = s.remove("downloads") {
                             t.insert("downloads".into(), v);
+                        }
+                    }
+                }
+            }
+            // 8 → 9: [radio] is new; nothing renamed.
+            8 => {
+                if !t.contains_key("radio") {
+                    if let Ok(mut s) = toml::from_str::<toml::Table>(RADIO_SECTION) {
+                        if let Some(v) = s.remove("radio") {
+                            t.insert("radio".into(), v);
                         }
                     }
                 }
@@ -659,6 +707,14 @@ fn migrate_text(text: &str, from: u32) -> String {
                         out.push('\n');
                     }
                     out.push_str(DOWNLOADS_SECTION);
+                }
+            }
+            8 => {
+                if !out.lines().any(|l| l.trim_start().starts_with("[radio]")) {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(RADIO_SECTION);
                 }
             }
             _ => unreachable!("no migration from version {v}"),
@@ -1084,6 +1140,16 @@ impl Config {
             !self.lights.mqtt_base_topic.contains(['+', '#']),
             "lights.mqtt_base_topic must not contain MQTT wildcards"
         );
+        anyhow::ensure!(!self.radio.tcp_ports.contains(&0), "radio.tcp_ports: 1 to 65535");
+        let d = self.radio.directory.trim();
+        anyhow::ensure!(
+            d == "auto"
+                || (!d.is_empty()
+                    && d.len() <= 253
+                    && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+                    && !d.starts_with(['-', '.'])),
+            "radio.directory must be \"auto\" or a host name"
+        );
         let o = &self.online_video;
         if o.enabled {
             // The path goes into mpv's --script-opts, a comma-separated list.
@@ -1224,7 +1290,7 @@ mod tests {
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
         assert!(
             new.starts_with(
-                "version = 8\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
+                "version = 9\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
             ),
             "{new}"
         );
@@ -1256,7 +1322,7 @@ mod tests {
         assert_eq!(from, 7);
         assert!(cfg.downloads.enabled && cfg.online_video.enabled);
         let new = migrate_text(old, 7);
-        assert!(new.starts_with("# mine\nversion = 8\n\n[online_video]\nenabled = true\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 9\n\n[online_video]\nenabled = true\n"), "{new}");
         assert!(new.contains("\n[downloads]\n# Downloads the player makes itself"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(
@@ -1270,8 +1336,50 @@ mod tests {
         // Switched off by hand before: kept.
         let own = "version = 7\n[downloads]\nenabled = false\n";
         let new = migrate_text(own, 7);
-        assert_eq!(new.matches("[downloads]").count(), 1, "{new}");
+        assert_eq!(new.matches("\n[downloads]\n").count(), 1, "{new}");
         assert!(!Config::parse(&new).unwrap().0.downloads.enabled);
+    }
+
+    #[test]
+    fn migration_8_to_9_adds_radio() {
+        let old = "# mine\nversion = 8\n\n[downloads]\nenabled = false\n";
+        let (cfg, from) = Config::parse(old).unwrap();
+        assert_eq!(from, 8);
+        assert!(cfg.radio.enabled && !cfg.downloads.enabled);
+        let new = migrate_text(old, 8);
+        assert!(new.starts_with("# mine\nversion = 9\n\n[downloads]\nenabled = false\n"), "{new}");
+        assert!(new.contains("\n[radio]\n# Internet radio") && new.contains("\ndirectory = \"auto\"\n"), "{new}");
+        let (cfg2, v) = Config::parse(&new).unwrap();
+        assert_eq!(v, CONFIG_VERSION);
+        assert!(cfg2.radio.enabled);
+        assert_eq!(cfg2.radio.tcp_ports, vec![80, 443, 8000, 8080, 8443, 8888, 9000]);
+        assert_eq!(cfg2.radio.directory, "auto");
+        let mut t: toml::Table = toml::from_str(old).unwrap();
+        migrate_table(&mut t, 8);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
+        // A section already there (written by hand) is kept.
+        let own = "version = 8\n[radio]\nenabled = false\ntcp_ports = [8000]\n";
+        let new = migrate_text(own, 8);
+        assert_eq!(new.matches("[radio]").count(), 1, "{new}");
+        let cfg3 = Config::parse(&new).unwrap().0;
+        assert!(!cfg3.radio.enabled);
+        assert_eq!(cfg3.radio.tcp_ports, vec![8000]);
+        // From the oldest version, on disk, with a backup.
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("prmp.toml");
+        std::fs::write(&f, "[library]\npath = \"/m\"\n").unwrap();
+        assert_eq!(Config::migrate_file(&f).unwrap(), Some(1));
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains("\n[radio]\n") && text.contains("\n[downloads]\n"), "{text}");
+        assert!(Config::parse(&text).unwrap().0.radio.enabled);
+        // Checked.
+        for bad in ["[radio]\ntcp_ports = [0]", "[radio]\ndirectory = \"x y\"", "[radio]\ndirectory = \"\""] {
+            let c: Config = toml::from_str(bad).unwrap();
+            assert!(c.validate().is_err(), "{bad}");
+        }
+        let c: Config = toml::from_str("[radio]\ndirectory = \"de1.api.radio-browser.info\"").unwrap();
+        c.validate().unwrap();
     }
 
     #[test]
@@ -1282,7 +1390,7 @@ mod tests {
         assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
         assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
         let new = migrate_text(old, 6);
-        assert!(new.starts_with("# mine\nversion = 8\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 9\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
         assert!(
             new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
             "{new}"

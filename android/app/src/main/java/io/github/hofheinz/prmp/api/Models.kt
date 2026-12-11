@@ -157,11 +157,13 @@ data class PlayerStatus(
     val power: PowerInfo = PowerInfo(),
     /** Absent on older players: CEC volume if [PowerInfo.cec]. */
     val volume: VolumeInfo? = null,
-    /** "music", or "video" while mpv plays [video]. */
+    /** "music", "video" while mpv plays [video], or "radio" while [radio] plays. */
     val mode: String = "music",
     val video: VideoNow? = null,
     /** A video, channel or recording being started (absent on older players). */
     val starting: Starting? = null,
+    /** The internet radio station playing (or paused, reconnecting, failed). */
+    val radio: RadioNow? = null,
     val server: ServerInfo? = null,
     val library: LibraryScan? = null,
 ) {
@@ -1064,3 +1066,57 @@ data class LightPalette(
     /** A built-in one that differs from how prmp comes with it. */
     val changed: Boolean = false,
 )
+
+/** An internet radio station: a search result, a favourite or one played lately. */
+@Serializable
+data class RadioStation(
+    val name: String = "",
+    /** The stream address. */
+    val url: String,
+    /** The radio-browser.info id. */
+    val uuid: String? = null,
+    val homepage: String? = null,
+    /** The logo on the web (search results; the player keeps favourites' logos). */
+    val favicon: String? = null,
+    val country: String? = null,
+    val countrycode: String? = null,
+    val language: String? = null,
+    val tags: List<String> = emptyList(),
+    val codec: String? = null,
+    /** kbit/s. */
+    val bitrate: Int? = null,
+    val hls: Boolean = false,
+    /** A favourite's id. */
+    @SerialName("fav_id") val favId: Long? = null,
+    /** The player has the favourite's logo. */
+    @SerialName("has_logo") val hasLogo: Boolean = false,
+    /** When it was played (recent list; unix seconds). */
+    val played: Long? = null,
+)
+
+/** `status.radio`. */
+@Serializable
+data class RadioNow(
+    val station: RadioStation,
+    /** What plays now, as the station says (ICY title). */
+    val title: String? = null,
+    /** The station's own name for the stream. */
+    @SerialName("stream_name") val streamName: String? = null,
+    val codec: String? = null,
+    val bitrate: Int? = null,
+    /** loading, playing, buffering, reconnecting, paused or error. */
+    val state: String = "loading",
+    val error: String? = null,
+) {
+    /** Sound comes, or is about to (not paused or failed). */
+    val running: Boolean get() = state != "paused" && state != "error"
+}
+
+@Serializable
+data class RadioStations(val stations: List<RadioStation> = emptyList())
+
+@Serializable
+data class RadioRecent(val recent: List<RadioStation> = emptyList())
+
+@Serializable
+data class RadioSearch(val query: String = "", val stations: List<RadioStation> = emptyList())

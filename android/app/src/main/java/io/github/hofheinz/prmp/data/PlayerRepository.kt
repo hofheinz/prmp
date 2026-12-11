@@ -132,7 +132,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _onlineChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
     val onlineChanged: SharedFlow<String?> = _onlineChanged.asSharedFlow()
 
-    /** A link shared to the app (from YouTube, a browser), for the Online tab. */
+    /** Radio favourites or the recent stations changed (`what`: "favorites" or "recent"; null: possibly both). */
+    private val _radioChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
+    val radioChanged: SharedFlow<String?> = _radioChanged.asSharedFlow()
+
+    /** A link shared to the app (from YouTube, a browser), for the Online videos tab. */
     private val _sharedLink = MutableStateFlow<String?>(null)
     val sharedLink: StateFlow<String?> = _sharedLink.asStateFlow()
 
@@ -269,6 +273,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _tvGuideChanged.tryEmit(Unit)
         _recordingsChanged.tryEmit(Unit)
         _onlineChanged.tryEmit(null)
+        _radioChanged.tryEmit(null)
         _lyricsChanged.tryEmit(null)
         _devicesChanged.tryEmit(Unit)
         refreshFavorites()
@@ -354,6 +359,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "tv_guide" -> _tvGuideChanged.tryEmit(Unit)
             "recordings" -> _recordingsChanged.tryEmit(Unit)
             "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
+            "radio" -> _radioChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
@@ -538,7 +544,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     fun togglePlay() {
         val s = _status.value?.status
-        val playing = s?.video?.running ?: (s?.state == PlayState.PLAYING)
+        val playing = s?.video?.running ?: s?.radio?.running ?: (s?.state == PlayState.PLAYING)
         if (playing) command { pause() } else startCommand { force -> play(force = force) }
     }
 

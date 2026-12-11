@@ -95,7 +95,7 @@ adb shell pidof $pkg >/dev/null || { echo "App is not running"; exit 1; }
 [ "$paired" = yes ] || { echo "The app did not pair"; tail -50 "$w/prmpd.log"; exit 1; }
 grep -q "Now playing" "$out/ui.xml" || { echo "Main screen not shown"; exit 1; }
 # Visit the other screens; none of them may crash.
-for label in Music Playlists Favourites Artists Queue Settings; do
+for label in Music Playlists Favourites Artists Radio Queue Settings; do
 	tap "$label" || echo "(could not tap $label)"
 	sleep 2
 done

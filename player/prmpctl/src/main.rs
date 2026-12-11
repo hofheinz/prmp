@@ -77,6 +77,10 @@ enum Cmd {
     /// ([online_video] enabled = true).
     #[command(subcommand)]
     Online(OnlineCmd),
+    /// Internet radio: search the radio-browser.info directory, play
+    /// stations, manage the favourites ([radio] enabled = true).
+    #[command(subcommand)]
+    Radio(RadioCmd),
     // Earlier names, still accepted.
     #[command(hide = true)]
     Import {
@@ -313,6 +317,62 @@ enum OnlineCmd {
     History,
 }
 
+#[derive(Subcommand)]
+enum RadioCmd {
+    /// Search the directory (needs [downloads] enabled = true).
+    Search {
+        /// Part of the station's name.
+        #[arg(required = true, num_args = 1..)]
+        query: Vec<String>,
+        /// Only stations of this country (two-letter code, e.g. DE).
+        #[arg(long)]
+        country: Option<String>,
+        /// Only stations with this genre tag (e.g. jazz).
+        #[arg(long)]
+        tag: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Play a station: a favourite's number (see `prmpctl radio
+    /// favourites`), a directory id (from `search`) or a stream address.
+    /// Without one: the station played last.
+    Play {
+        station: Option<String>,
+        /// A name for a stream address.
+        #[arg(long)]
+        name: Option<String>,
+        /// Take the TV over even if it shows another input.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Stop the radio.
+    Stop,
+    /// The favourites (without a command: list them).
+    #[command(visible_alias = "favorites")]
+    Favourites {
+        #[command(subcommand)]
+        cmd: Option<FavouritesCmd>,
+    },
+    /// The stations played lately.
+    Recent,
+}
+
+#[derive(Subcommand)]
+enum FavouritesCmd {
+    /// List the favourites, numbered.
+    List,
+    /// Add a station: a directory id (from `search`, needs [downloads]) or
+    /// a stream address.
+    Add {
+        station: String,
+        /// Its name (default: the directory's, or the address).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Remove a favourite by its number.
+    Remove { number: usize },
+}
+
 /// Admin devices may also manage the other paired devices.
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum RoleArg {
@@ -414,6 +474,26 @@ fn print_qr(data: &str) -> anyhow::Result<()> {
         y += 2;
     }
     Ok(())
+}
+
+/// A station in one line: name, then country, codec and bitrate, tags.
+fn station_line(s: &Value) -> String {
+    let mut parts = Vec::new();
+    for k in ["countrycode", "codec"] {
+        if let Some(v) = s[k].as_str().filter(|v| !v.is_empty()) {
+            parts.push(v.to_string());
+        }
+    }
+    if let Some(b) = s["bitrate"].as_u64().filter(|b| *b > 0) {
+        parts.push(format!("{b} kbit/s"));
+    }
+    let tags: Vec<&str> =
+        s["tags"].as_array().map(|t| t.iter().filter_map(Value::as_str).take(4).collect()).unwrap_or_default();
+    if !tags.is_empty() {
+        parts.push(tags.join(", "));
+    }
+    let name = s["name"].as_str().filter(|n| !n.is_empty()).or(s["url"].as_str()).unwrap_or("?");
+    if parts.is_empty() { name.to_string() } else { format!("{name}  ({})", parts.join(" · ")) }
 }
 
 /// Unix seconds as local date and time (by the system's `date`), else as they are.
@@ -1112,6 +1192,102 @@ fn main() -> anyhow::Result<()> {
                 println!("Nothing played yet.");
             }
             print_videos(&list);
+        }
+        Cmd::Radio(RadioCmd::Search { query, country, tag, limit }) => {
+            let mut path = format!("/admin/api/radio/search?q={}&limit={limit}", percent_encode(&query.join(" ")));
+            if let Some(c) = country {
+                path.push_str(&format!("&country={}", percent_encode(&c)));
+            }
+            if let Some(t) = tag {
+                path.push_str(&format!("&tag={}", percent_encode(&t)));
+            }
+            let r = request(&args.socket, "GET", &path)?;
+            let list = r["stations"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("Nothing found.");
+            }
+            for s in &list {
+                println!("{}  {}", s["uuid"].as_str().unwrap_or("-"), station_line(s));
+            }
+        }
+        Cmd::Radio(RadioCmd::Play { station, name, force }) => {
+            let mut body = serde_json::json!({"force": force});
+            match station.as_deref().map(str::trim) {
+                None => {}
+                Some(s) if s.contains("://") => {
+                    body["url"] = s.into();
+                    if let Some(n) = name {
+                        body["name"] = n.into();
+                    }
+                }
+                Some(s) => match s.parse::<u32>() {
+                    Ok(n) => body["number"] = n.into(),
+                    Err(_) => body["uuid"] = s.into(),
+                },
+            }
+            let st = request_with(&args.socket, "POST", "/admin/api/radio/play", body.to_string().as_bytes())?;
+            println!("Playing \"{}\".", st["radio"]["station"]["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::Radio(RadioCmd::Stop) => {
+            request(&args.socket, "POST", "/admin/api/radio/stop")?;
+        }
+        Cmd::Radio(RadioCmd::Favourites { cmd: None | Some(FavouritesCmd::List) }) => {
+            let r = request(&args.socket, "GET", "/admin/api/radio/stations")?;
+            let list = r["stations"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("No favourites.");
+            }
+            for (i, s) in list.iter().enumerate() {
+                println!("{:>3}  {}", i + 1, station_line(s));
+            }
+        }
+        Cmd::Radio(RadioCmd::Favourites { cmd: Some(FavouritesCmd::Add { station, name }) }) => {
+            let mut body = if station.contains("://") {
+                serde_json::json!({"url": station, "name": name.clone().unwrap_or_default()})
+            } else {
+                // Look the station up: a favourite or recent one has it, else the directory.
+                let r = request(&args.socket, "GET", "/admin/api/radio/recent")?;
+                let known =
+                    r["recent"].as_array().and_then(|l| l.iter().find(|s| s["uuid"] == station.as_str()).cloned());
+                match known {
+                    Some(s) => s,
+                    None => {
+                        let r = request(
+                            &args.socket,
+                            "GET",
+                            &format!("/admin/api/radio/search?uuid={}", percent_encode(&station)),
+                        )?;
+                        r["stations"].as_array().and_then(|l| l.first().cloned()).context("no such station")?
+                    }
+                }
+            };
+            if let Some(n) = name {
+                body["name"] = n.into();
+            }
+            if let Some(o) = body.as_object_mut() {
+                for k in ["fav_id", "has_logo", "played"] {
+                    o.remove(k);
+                }
+            }
+            let s = request_with(&args.socket, "POST", "/admin/api/radio/stations", body.to_string().as_bytes())?;
+            println!("Added \"{}\".", s["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::Radio(RadioCmd::Favourites { cmd: Some(FavouritesCmd::Remove { number }) }) => {
+            let r = request(&args.socket, "GET", "/admin/api/radio/stations")?;
+            let list = r["stations"].as_array().cloned().unwrap_or_default();
+            let s = number.checked_sub(1).and_then(|i| list.get(i)).context("no favourite with that number")?;
+            request(&args.socket, "DELETE", &format!("/admin/api/radio/stations/{}", s["fav_id"]))?;
+            println!("Removed \"{}\".", s["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::Radio(RadioCmd::Recent) => {
+            let r = request(&args.socket, "GET", "/admin/api/radio/recent")?;
+            let list = r["recent"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("Nothing played yet.");
+            }
+            for s in &list {
+                println!("{}  {}", when(&s["played"]), station_line(s));
+            }
         }
         Cmd::Playlist { cmd: Some(PlaylistCmd::Export { id, file }) } | Cmd::Export { id, file } => {
             let r = request(&args.socket, "GET", &format!("/admin/api/playlists/{id}/m3u8"))?;

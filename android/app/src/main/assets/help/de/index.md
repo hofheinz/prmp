@@ -1,6 +1,6 @@
 # Hilfe
 
-prmp spielt Musik, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lampen; dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
+prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lampen; dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
 
 ## Musik
 - [Läuft gerade](now-playing): der laufende Titel und die Wiedergabetasten
@@ -10,6 +10,9 @@ prmp spielt Musik, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lamp
 - [Intelligente Zufallswiedergabe](smart-shuffle): eine Warteschlange, die lernt, was dir gefällt
 - [Liedtexte](lyrics)
 - [Titelinfo](track-info) und [MusicBrainz](musicbrainz)
+
+## Radio
+- [Internetradio](radio): Sender aus aller Welt, Favoriten und Suche
 
 ## Video
 - [Filme und Serien](videos): DVD- und Blu-ray-Abbilder und Videodateien auf dem Fernseher

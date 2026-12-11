@@ -1,6 +1,6 @@
 # Help
 
-prmp plays music, films and live TV on the player and controls Zigbee lights; this device is the remote. The **?** button at the top of a screen opens the help for that screen.
+prmp plays music, internet radio, films and TV on the player and controls Zigbee lights; this device is the remote. The **?** button at the top of a screen opens the help for that screen.
 
 ## Music
 - [Now playing](now-playing): the current track and the playback buttons
@@ -11,10 +11,13 @@ prmp plays music, films and live TV on the player and controls Zigbee lights; th
 - [Lyrics](lyrics)
 - [Track info](track-info) and [MusicBrainz](musicbrainz)
 
+## Radio
+- [Internet radio](radio): stations from all over the world, favourites and search
+
 ## Video
 - [Films and series](videos): DVD and Blu-ray images and video files on the TV
 - [Series on disc](videos-series): episodes, numbering, episode guides
-- [Live TV](tv): TV channels from your provider
+- [TV](tv): live TV channels from your provider
 - [Online videos](online): YouTube and other sites, with search, favourites and playlists
 - [Recordings](recordings): recording TV programmes
 

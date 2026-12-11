@@ -438,6 +438,10 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `POST /api/v1/tv/play` | Watch a channel: `{channel}`, `{number}`, `{step: 1/-1}` or `{}` for the last one (`force`) |
 | `GET /api/v1/online/search?q=`, `GET …/resolve?url=`, `POST …/play` | Online videos (§8.13e): search, what an address is, play a video, a list or a playlist |
 | `GET/POST /api/v1/online/favorites`, `DELETE …/{id}`; `…/online/playlists[...]`; `GET/DELETE …/online/history` | Online favourites, playlists (entries, move; `If-Match`) and history |
+| `GET /api/v1/radio/search?q=&country=&language=&tag=&limit=` (or `?uuid=`) | Internet radio (§8.13f): search the radio-browser.info directory through the player: `{query, stations: [station]}`; `downloads_off` (503), `download_failed` (502) |
+| `GET/POST /api/v1/radio/stations`, `PUT/DELETE …/{id}`, `POST …/{id}/move`, `GET …/{id}/logo` | Favourite stations (ordered; add a station, rename or change its address, remove, move `{to}`), their logos kept by the player |
+| `GET/DELETE /api/v1/radio/recent[?url=]` | The last 20 stations played |
+| `POST /api/v1/radio/play`, `POST /api/v1/radio/stop` | Play `{station: fav_id}`, `{item: station}`, `{url, name?}`, `{uuid}`, `{number}`, `{step: 1/-1}` or `{}` (the last one), with `force`; stop |
 | `POST /api/v1/pair`, `GET/PUT/DELETE /api/v1/devices[...]` | Pairing, device admin (`PUT {role}` changes a role) |
 
 - An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
@@ -2132,6 +2136,106 @@ feature that makes the player itself go online, so it is strictly opt-in.
   videos fail with yt-dlp's message), downloads, and YouTube's
   recommendations or channel browsing (a channel's address plays its
   videos as a playlist).
+### 8.13f Internet radio
+
+A top-level Radio item next to Music: search a directory of stations,
+keep favourites, play a station through the player's own sound output.
+As with online videos, the player itself goes online, but only for what
+the user asks for: a station while it plays, the directory when the
+user searches, a logo when a station becomes a favourite.
+
+- *Directory*: [radio-browser.info](https://www.radio-browser.info), free
+  and without a key. Its servers are found as its documentation asks:
+  the addresses of `all.api.radio-browser.info`, each named by its
+  reverse lookup, in random order, with `de1`, `de2` and `fi1` as a fallback
+  when DNS gives none; the next server is tried when one fails. Requests
+  go through the download client (`net.rs`: prmp's User-Agent, timeouts,
+  size limits) and only with `[downloads] enabled = true`, else
+  `downloads_off`. Search is `/json/stations/search?hidebroken=true&
+  order=clickcount&reverse=true&limit=N` with `name`, `countrycode`,
+  `language` and `tag` (`tagExact`); playing a directory station counts a
+  click (`/json/url/{stationuuid}`, as the directory asks apps to). A
+  station is `{name, url, uuid, homepage, favicon, country, countrycode,
+  language, tags, codec, bitrate, hls}` (`url` is the directory's
+  `url_resolved`), plus `fav_id`, `has_logo` and `played` where the
+  player knows them; results are deduplicated by stream address.
+- *Storage*: `state_dir/radio.db` (SQLite, `PRAGMA user_version`):
+  favourites (ordered; the station as JSON, unique by address; adding a
+  station that is there already updates it and keeps the user's name),
+  their logos (fetched once in the background when a station with a
+  `favicon` becomes a favourite: PNG, JPEG, GIF, WebP, ICO or BMP, at most
+  2 MB downloaded and 256 KiB kept; larger PNG and JPEG logos are scaled
+  to 256 pixels) and the last
+  20 stations played. Changes are announced as `{"type": "radio", "what":
+  "favorites"|"recent"}`.
+- *Playback through the music engine*: mpv receives the stream (HTTP,
+  HLS, .m3u/.pls playlists, ICY titles; Icecast and Shoutcast) and decodes
+  it into a named pipe: `--no-video --ao=pcm --ao-pcm-file=<fifo>
+  --ao-pcm-waveheader=no --audio-format=float --audio-samplerate=48000
+  --audio-channels=stereo --network-timeout=20 --stream-lavf-o=reconnect=1,
+  reconnect_streamed=1,reconnect_delay_max=4`. prmpd reads the pipe
+  (opened read-write and non-blocking, so it neither blocks nor ends while
+  mpv opens or reopens it; 16 KiB pipe buffer) into a *live source* of the
+  engine (`prmp_audio::live_channel`: blocks of interleaved stereo float
+  through a channel four blocks deep). The engine plays it like a track
+  without a length: gain, upmix, limiter, software volume and the
+  lights' tap work as for music, and mpv is paced by the output (a full
+  pipe blocks its writes), so no clock drift and no buffer grows. When
+  no data comes for 400 ms the engine fills 20 ms steps with silence, so
+  the output never underruns into an error; the session ends when the
+  source closes. Measured on the development machine (a stand-in station
+  serving MP3 at 128 kbit/s over HTTP with ICY titles, real mpv, output
+  paced in real time): first sound 80–110 ms after starting mpv on a
+  local stream; about 0.5 s of sound between mpv and the output (engine
+  queue and pipe); mpv uses about 0.4 % of a core while playing. An
+  earlier engine test feeding a live source measured 1.5 s of sound in
+  989 ms with 515 ms queued.
+- *Titles*: mpv's `metadata` property gives `icy-title` (else
+  `artist - title`), `icy-name` and `icy-br`; mpv applies ICY titles at
+  the time they are heard. The status has `mode: "radio"` and `radio:
+  {station, title, stream_name, codec, bitrate, state, error}` with
+  `state` loading, playing, buffering, reconnecting, paused or error
+  (the top-level `state` stays the music's, as during a video).
+- *Reconnecting*: mpv (ffmpeg) reopens a dropped HTTP connection itself;
+  when mpv ends anyway, or nothing was heard 30 s after starting, prmpd
+  starts it again after 1, 2, 4, 8 and 15 s; a run of a minute resets the
+  count. After that the status shows the error and an `error` event
+  (`radio_error`) says why.
+- *Transport*: the radio replaces whatever plays (music pauses and keeps
+  its place, a video or channel ends, a lights test or speaker test ends
+  the radio). Pause stops the stream (mpv quits; play starts it again);
+  next/previous step through the favourites (wrapping); seeking is
+  refused; stop ends it. On the TV remote (CEC) CH+/CH− and the arrows
+  step through the favourites and number keys choose one by its place
+  while the radio plays, as they choose channels during TV.
+- *Configuration* (format version 9): `[radio] enabled = true` (needs mpv;
+  no capability without it), `tcp_ports = [80, 443, 8000, 8080, 8443,
+  8888, 9000]` (the ports Icecast and Shoutcast streams use; Landlock
+  allows outgoing TCP only to listed ports, so a station on another port
+  needs it added), `directory = "auto"` (or one server's host name).
+  Version 8 files get the section with its comments on migration.
+- *Sandbox*: the pipes live in `cache_dir/radio/` (left-over ones are
+  removed at start), mpv's IPC socket in `state_dir`; `/lib` is readable
+  for mpv as for videos.
+- *API*: see the table in §4; capability `radio`. The same routes are on
+  the admin socket for `prmpctl radio search|play|stop|favourites|recent`
+  (`play` takes a favourite's number, a directory id or a stream address).
+- *App*: the top-level item Radio after Music (only with the capability)
+  with Favourites (tap plays; drag handles reorder; rename, move to the
+  top, remove; "+" adds or plays a stream address), Search (a name and
+  chips for the device's country and a few genres; tap plays, the star
+  keeps it) and Recent. Now playing shows the station's logo and name, the
+  ICY title, the state, a favourite star, previous/next favourite,
+  play/pause, stop and the volume; the mini player and the media session
+  (notification, lock screen) show station and title. Station logos are
+  shown only for favourites, from the player: the app loads nothing from
+  the directory or the stations itself.
+- *Names*: with Radio added, the tabs are Now playing, Music, Radio,
+  Films, TV (was Live TV), Online videos (was Online), Lights, Queue and
+  Settings, so each names what it plays.
+- Not included: recording radio, timers, a station's schedule or
+  podcasts; stations that need a sign-in.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -2150,7 +2254,8 @@ feature that makes the player itself go online, so it is strictly opt-in.
   `[lights] zigbee_device`, `zigbee_channel` and `zigbee_log_frames`;
   version 5 named the sections after what they configure (0.4.0, see
   below); version 6 added `[metadata]` and `[recordings]` (0.6.0); version 7
-  added `[online_video]` (0.6.11).
+  added `[online_video]` (0.6.11); version 8 added `[downloads]`; version
+  9 added `[radio]` (§8.13f).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

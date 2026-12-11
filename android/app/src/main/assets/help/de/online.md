@@ -1,6 +1,6 @@
 # Online-Videos
 
-Der Reiter Online. Der Player kann Videos von YouTube und vielen anderen Seiten auf dem Fernseher abspielen, mit Hilfe der Programme mpv und yt-dlp. Sie laufen wie deine eigenen Filme: Die Seite [Wiedergabe](now-playing) steuert sie, mit denselben Bild- und Toneinstellungen.
+Der Reiter Online-Videos. Der Player kann Videos von YouTube und vielen anderen Seiten auf dem Fernseher abspielen, mit Hilfe der Programme mpv und yt-dlp. Sie laufen wie deine eigenen Filme: Die Seite [Wiedergabe](now-playing) steuert sie, mit denselben Bild- und Toneinstellungen.
 
 **Hinweis:** Für Online-Videos verbindet sich der Player selbst mit dem Internet (Suchen, Videoseiten und die Videos selbst). Deshalb ist die Funktion aus, bis sie in der Konfiguration des Players eingeschaltet wird (**[online_video] enabled = true**, mit yt-dlp auf dem Player installiert).
 
@@ -10,7 +10,7 @@ Tippe in das Suchfeld und drück die Suchtaste der Tastatur. Die Ergebnisse zeig
 ## Eine Adresse abspielen
 Der Link-Knopf oben spielt eine Adresse (https://…) ab, zum Beispiel eine aus dem Browser kopierte. Der Player sieht sie zuerst nach und zeigt, ob es ein einzelnes Video oder eine Playlist ist: Eine Playlist kannst du ganz abspielen oder als eigene Playlist speichern.
 
-Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App **teilen**: Der Reiter Online öffnet sich mit der Adresse.
+Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App **teilen**: Der Reiter Online-Videos öffnet sich mit der Adresse.
 
 ## Favoriten, Playlists und Verlauf
 - **Favoriten** behält Videos (und Online-Playlists), die du wiederfinden willst.

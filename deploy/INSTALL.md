@@ -130,7 +130,7 @@ restart prmpd.
 8. Live TV (optional): channels your provider sends over the home network
    (IPTV), played by mpv (install it as for videos). Set
    `live_tv.enabled = true` and restart prmpd. Import the provider's channel
-   list (an M3U playlist): in the app (Live TV → pencil: enter
+   list (an M3U playlist): in the app (TV → pencil: enter
    the playlist's address, which the phone downloads, or pick a file), or
    with `doas prmpctl live-tv import channels.m3u`; `prmpctl live-tv list` lists
    them. Multicast channels (`udp://@…`, `rtp://@…`) need a router that
@@ -175,7 +175,7 @@ restart prmpd.
 
 11. Online videos (optional): YouTube and the other sites
    [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports, searched in the
-   app's Online tab and played on the TV by mpv. **This makes the player
+   app's Online videos tab and played on the TV by mpv. **This makes the player
    connect to the internet** (everything else keeps it offline), so it is
    off by default. Install mpv (as for videos) and yt-dlp, then set
    `online_video.enabled = true` and restart prmpd:
@@ -200,6 +200,24 @@ restart prmpd.
    `prmpctl online search WORDS`, `prmpctl online play URL`,
    `prmpctl online play --playlist ID`, `prmpctl online favorites`,
    `prmpctl online playlists [ID]` and `prmpctl online history`.
+
+12. Internet radio: stations from the
+   [radio-browser.info](https://www.radio-browser.info) directory, or any
+   stream address, played through the player's own sound output like
+   music (volume, surround upmix and the lights work as for music). It
+   needs mpv (`doas apk add mpv`; no picture is involved) and is on by
+   default (`radio.enabled`); without mpv the Radio item stays hidden.
+   The player connects to a station only while it plays; searching the
+   directory and fetching the logos of favourite stations needs
+   `downloads.enabled = true`. With the sandbox on, streams can be
+   received only on the ports in `radio.tcp_ports` (80, 443 and the
+   usual Icecast/Shoutcast ports 8000, 8080, 8443, 8888, 9000): add a
+   station's port there if it does not play and the log shows mpv's
+   connection being denied ("Permission denied"). Favourites and the recent stations are kept on
+   the player (`state_dir/radio.db`), shared by all phones. On the
+   player: `prmpctl radio search WORDS`, `prmpctl radio play NUMBER|ID|URL`,
+   `prmpctl radio stop`, `prmpctl radio favourites [add|remove]` and
+   `prmpctl radio recent`.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,

@@ -7,12 +7,14 @@
 
 pub mod dsp;
 pub mod engine;
+pub mod live;
 pub mod resample;
 pub mod sink;
 pub mod upmix;
 
 pub use dsp::{Layout, SharedUpmix};
 pub use engine::{Engine, Event, EventFn, Provider, RenderFn, TapFn, TrackSpec};
+pub use live::{F32Frames, LiveSendError, LiveSender, LiveSource, live_channel};
 pub use prmp_media::OpenOptions;
 #[cfg(feature = "alsa")]
 pub use sink::{AlsaFactory, AlsaSink};

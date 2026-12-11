@@ -1,10 +1,10 @@
 # Now playing
 
-Shows the track that is playing, its cover and the playback buttons.
+Shows the track that is playing, its cover and the playback buttons. For films, TV channels and online videos it shows what plays on the TV; for [internet radio](radio) the station and what it plays now.
 
 - While a film, recording, online video or TV channel is starting (switching on the TV, reading a disc, opening a stream can take a few seconds), this screen shows what is starting and the current step.
 - **Play/Pause**, **Next** and **Previous** act on the player, not on this device: the sound comes from the TV or soundbar.
-- **Stop** (the large square button) ends playback; for films, online videos and live TV it is under the play button.
+- **Stop** (the large square button) ends playback; for films, online videos, TV and radio it is under the play button.
 - **Picture off** (the crossed-out TV, next to the volume buttons; for films, recordings, online videos and live TV) switches off the picture on the TV while the sound plays on, for example to listen to a concert or the news. The button is highlighted while the picture is off; tap it again to bring the picture back. The picture stays off for the next episode, the next video of a list or another channel, until you switch it on or playback ends.
 - **Shuffle** plays the queue in random order; **Repeat** repeats the queue or the track.
 - The volume buttons change the volume of the output device (with HDMI-CEC the TV or soundbar; otherwise the player's volume, whose level is shown). The TV remote and the soundbar have their own volume as well.

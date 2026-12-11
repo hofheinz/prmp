@@ -263,6 +263,8 @@ pub enum PlayerError {
     BadRequest(String),
     #[error("{0}")]
     Video(String),
+    #[error("{0}")]
+    Radio(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -295,6 +297,10 @@ pub struct Player {
     chapter_steps: Mutex<(i64, i64, u64)>,
     /// A video being started (see [`Starting`]), shown until it plays.
     starting: Mutex<Option<Value>>,
+    /// Internet radio (when `[radio] enabled` and mpv is there).
+    radio: Option<Arc<crate::radio::Radio>>,
+    /// The station playing, paused or failed.
+    radio_now: Mutex<Option<Arc<radio_ctl::RadioSession>>>,
 }
 
 /// While a video, channel or recording is being started (waking the TV,
@@ -323,6 +329,8 @@ impl Drop for Starting<'_> {
 
 #[path = "player_online.rs"]
 pub mod online_ctl;
+#[path = "player_radio.rs"]
+pub mod radio_ctl;
 #[path = "player_tv.rs"]
 pub mod tv_ctl;
 #[path = "player_video.rs"]
@@ -411,6 +419,7 @@ impl Player {
         display: Arc<crate::display::Display>,
         videos: Option<Arc<crate::video::Videos>>,
         lights: Option<Arc<crate::lights::LightsCtl>>,
+        radio: Option<Arc<crate::radio::Radio>>,
     ) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<EngineEvent>) {
         let mut st: PState = db.get("player").unwrap_or_default();
         st.items.retain(|i| lib.track(i.track_id).is_ok());
@@ -486,6 +495,8 @@ impl Player {
             tv_number: Mutex::new((0, 0)),
             chapter_steps: Mutex::new((0, 0, 0)),
             starting: Mutex::new(None),
+            radio,
+            radio_now: Mutex::new(None),
         });
         (p, erx)
     }
@@ -499,7 +510,7 @@ impl Player {
 
     /// Save the current position (e.g. at shutdown).
     pub fn save_position(&self) {
-        if let Some((item, ms)) = self.engine.position() {
+        if let Some((item, ms)) = self.engine.position().filter(|p| p.0 != radio_ctl::RADIO_ITEM) {
             let mut st = self.state.lock().unwrap();
             st.current = Some(item);
             st.position_ms = ms;
@@ -529,6 +540,7 @@ impl Player {
 
     pub fn status(&self) -> Value {
         let video = self.video_status();
+        let radio = if video.is_none() { self.radio_status() } else { None };
         let st = self.state.lock().unwrap().clone();
         let (current, position_ms) = match (st.status, self.engine.position()) {
             (Status::Playing, Some((item, ms))) => (Some(item), ms),
@@ -561,9 +573,10 @@ impl Player {
             "queue_length": st.items.len(),
             "power": self.power.status(),
             "volume": volume,
-            "mode": if video.is_some() { "video" } else { "music" },
+            "mode": if video.is_some() { "video" } else if radio.is_some() { "radio" } else { "music" },
             "video": video,
             "starting": self.starting.lock().unwrap().clone(),
+            "radio": radio,
         })
     }
 
@@ -646,9 +659,10 @@ impl Player {
         Ok(())
     }
 
-    /// Stop the engine and remember where it was.
+    /// Stop the engine and remember where it was. While the radio plays,
+    /// the engine is the radio's: only the music's state changes.
     fn halt(&self, new_status: Status) {
-        let pos = blocking(|| self.engine.stop());
+        let pos = if self.radio_active() { None } else { blocking(|| self.engine.stop()) };
         let mut st = self.state.lock().unwrap();
         if let Some((item, ms)) = pos {
             st.current = Some(item);
@@ -662,13 +676,19 @@ impl Player {
         self.power.playback_idle();
     }
 
-    pub async fn play(&self, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
+    pub async fn play(self: &Arc<Self>, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {
             if item.is_none() {
                 return self.video_resume(&a, force).await;
             }
             self.video_stop_locked().await;
+        }
+        if self.radio_session().is_some() {
+            if item.is_none() {
+                return if self.radio_active() { Ok(()) } else { self.radio_resume_locked(force).await };
+            }
+            self.radio_yield().await;
         }
         let (target, start_ms) = {
             let st = self.state.lock().unwrap();
@@ -706,6 +726,7 @@ impl Player {
         if self.video_active() {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
+        self.radio_yield().await;
         let surround = layout_of(&self.state.lock().unwrap().layout) == Layout::Surround51;
         // HDMI (CEA-861) order: FL FR LFE FC RL RR.
         let seq = match (channel, surround) {
@@ -744,8 +765,8 @@ impl Player {
         let _op = self.op.lock().await;
         let Some(kind) = kind else {
             l.lights.stop_test();
-            // The engine plays the signal unless music took over.
-            if self.state.lock().unwrap().status != Status::Playing {
+            // The engine plays the signal unless music (or radio) took over.
+            if self.state.lock().unwrap().status != Status::Playing && self.radio_session().is_none() {
                 blocking(|| {
                     self.engine.stop();
                 });
@@ -756,6 +777,7 @@ impl Player {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
         l.test_ready().map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+        self.radio_yield().await;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
@@ -784,6 +806,10 @@ impl Player {
             let _ = self.video_pause(&a, true).await;
             return;
         }
+        if self.radio_session().is_some() {
+            self.radio_pause_locked().await;
+            return;
+        }
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
@@ -791,7 +817,14 @@ impl Player {
         }
     }
 
-    pub async fn toggle(&self, force: bool) -> Result<(), PlayerError> {
+    pub async fn toggle(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
+        if self.radio_session().is_some() && self.active_video().is_none() {
+            if self.radio_active() {
+                self.pause().await;
+                return Ok(());
+            }
+            return self.play(None, force).await;
+        }
         if let Some(a) = self.active_video() {
             let _op = self.op.lock().await;
             return if a.mpv.state().paused {
@@ -815,6 +848,10 @@ impl Player {
             self.video_stop_locked().await;
             return;
         }
+        if self.radio_session().is_some() {
+            self.radio_stop_locked().await;
+            return;
+        }
         self.halt(Status::Stopped);
         self.save();
         self.emit_status();
@@ -830,6 +867,9 @@ impl Player {
                 return self.online_step_locked(&a, true).await;
             }
             return self.video_step(&a, true).await;
+        }
+        if let Some(r) = self.radio_next_locked(1).await {
+            return r;
         }
         let (status, next) = {
             let st = self.state.lock().unwrap();
@@ -861,6 +901,9 @@ impl Player {
             }
             return self.video_step(&a, false).await;
         }
+        if let Some(r) = self.radio_next_locked(-1).await {
+            return r;
+        }
         let (status, cur, pos) = {
             let st = self.state.lock().unwrap();
             match self.engine.position() {
@@ -889,6 +932,9 @@ impl Player {
                 return Err(PlayerError::BadRequest("live TV cannot seek".into()));
             }
             return self.video_seek(&a, position_ms).await;
+        }
+        if self.radio_session().is_some() {
+            return Err(PlayerError::BadRequest("internet radio cannot seek".into()));
         }
         let (status, cur) = {
             let st = self.state.lock().unwrap();
@@ -1033,7 +1079,7 @@ impl Player {
     }
 
     pub async fn queue_add(
-        &self,
+        self: &Arc<Self>,
         tracks: Vec<i64>,
         mode: AddMode,
         play: bool,
@@ -1174,6 +1220,10 @@ impl Player {
     /// Process an audio engine event.
     pub async fn on_engine_event(&self, ev: EngineEvent) {
         match ev {
+            EngineEvent::TrackStarted { item: radio_ctl::RADIO_ITEM, .. } => {
+                self.radio_heard();
+                self.emit_status();
+            }
             EngineEvent::TrackStarted { item, .. } => {
                 {
                     let mut st = self.state.lock().unwrap();
@@ -1188,7 +1238,8 @@ impl Player {
             }
             EngineEvent::Finished => {
                 let _op = self.op.lock().await;
-                if !self.engine.is_active() {
+                // The radio ends its sessions itself.
+                if !self.engine.is_active() && self.radio_session().is_none() {
                     {
                         let mut st = self.state.lock().unwrap();
                         st.status = Status::Stopped;
@@ -1207,6 +1258,7 @@ impl Player {
             EngineEvent::OutputError(message) => {
                 tracing::error!("audio output: {message}");
                 let _op = self.op.lock().await;
+                self.radio_output_failed(&message).await;
                 self.halt(Status::Paused);
                 self.emit(json!({"type": "error", "code": "output_error", "message": message}));
                 self.emit_status();
@@ -1218,7 +1270,10 @@ impl Player {
     pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
         let video = self.active_video();
         let playing = self.state.lock().unwrap().status == Status::Playing
+            || self.radio_active()
             || video.as_ref().is_some_and(|a| a.mpv.state().started && !a.mpv.state().paused);
+        // The radio plays (or is paused): channel and number keys choose stations.
+        let radio = video.is_none() && self.radio_session().is_some();
         match &ev {
             BusEvent::TvPower(PowerStatus::On) => {
                 let mut tv = self.tv.lock().unwrap();
@@ -1255,6 +1310,16 @@ impl Player {
                     }
                     key::FORWARD | key::FAST_FORWARD => self.next().await,
                     key::BACKWARD | key::REWIND => self.previous().await,
+                    // Radio: channel keys and up/down step through the
+                    // favourites, number keys choose one.
+                    key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN if radio => {
+                        let step = if k == key::CHANNEL_UP || k == key::UP { 1 } else { -1 };
+                        self.radio_play(radio_ctl::RadioPick::Step(step), true).await
+                    }
+                    key::NUMBER_0..=key::NUMBER_9 if radio => {
+                        self.radio_digit(k - key::NUMBER_0);
+                        Ok(())
+                    }
                     // Live TV: channel keys, and up/down (not every TV
                     // passes the channel keys on); they also switch TV on.
                     key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {

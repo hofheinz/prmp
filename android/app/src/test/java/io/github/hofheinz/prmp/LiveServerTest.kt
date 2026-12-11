@@ -6,6 +6,7 @@ import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.RadioStation
 import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
@@ -178,6 +179,7 @@ class LiveServerTest {
             seriesDisc(api)
         }
         if (status.server?.capabilities?.contains("tv") == true) liveTv(api)
+        if (status.server?.capabilities?.contains("radio") == true) radio(api)
         if (status.server?.capabilities?.contains("lights") == true) lights(api)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
@@ -559,6 +561,75 @@ class LiveServerTest {
         // The last channel is remembered.
         assertEquals(list[1].id, api.channels().last)
         if (api.status().server?.capabilities?.contains("recordings") == true) recordings(api, list[0])
+    }
+
+    /**
+     * Internet radio: favourites, and a sound file over HTTP standing in for
+     * a station (ci/start-test-player.sh), played by mpv into the engine.
+     */
+    private suspend fun radio(api: ApiClient) {
+        val url = "http://127.0.0.1:17880/radio/test.mp3"
+        val before = api.radioFavorites()
+        val a = api.addRadioFavorite(RadioStation(name = "E2E Radio", url = url, tags = listOf("test"), countrycode = "ch", favId = 99))
+        assertNotNull(a.favId)
+        assertEquals("CH", a.countrycode)
+        val b = api.addRadioFavorite(RadioStation(name = "Second", url = "$url?two"))
+        // The same address again: updated, keeps its place and the user's name.
+        val again = api.addRadioFavorite(RadioStation(name = "Other name", url = url, codec = "MP3"))
+        assertEquals(a.favId, again.favId)
+        assertEquals("E2E Radio", again.name)
+        assertEquals("MP3", again.codec)
+        val bad = runCatching { api.addRadioFavorite(RadioStation(name = "x", url = "file:///etc/passwd")) }.exceptionOrNull() as? ApiException
+        assertEquals("bad_request", bad?.code)
+        var list = api.radioFavorites()
+        assertEquals(before.size + 2, list.size)
+        assertEquals(listOf(a.favId, b.favId), list.takeLast(2).map { it.favId })
+        list = api.moveRadioFavorite(b.favId!!, 0)
+        assertEquals(b.favId, list.first().favId)
+        api.changeRadioFavorite(b.favId!!, name = "Renamed")
+        assertEquals("Renamed", api.radioFavorites().first().name)
+
+        // Play: the player switches to radio mode and the engine plays the stream.
+        api.radioPlayFavorite(a.favId!!)
+        var s = poll(api, "radio playing") { it.radio?.state == "playing" }
+        assertEquals("radio", s.mode)
+        assertEquals("E2E Radio", s.radio!!.station.name)
+        assertEquals("mp3", s.radio!!.codec?.lowercase())
+        assertEquals("bad_request", (runCatching { api.seek(5_000) }.exceptionOrNull() as ApiException).code)
+        // Next and previous: the neighbouring favourites.
+        val order = api.radioFavorites().map { it.favId }
+        val next = order[(order.indexOf(a.favId) + 1) % order.size]
+        api.next()
+        poll(api, "next favourite") { it.radio?.station?.favId == next && it.radio?.state == "playing" }
+        api.previous()
+        poll(api, "previous favourite") { it.radio?.station?.favId == a.favId && it.radio?.state == "playing" }
+        // Pause stops the stream; play tunes in again.
+        api.pause()
+        poll(api, "radio paused") { it.radio?.state == "paused" }
+        api.play()
+        poll(api, "radio again") { it.radio?.state == "playing" && it.radio?.station?.favId == a.favId }
+        api.radioStop()
+        poll(api, "radio stopped") { it.mode == "music" && it.radio == null }
+
+        // An address that is no favourite; stop ends it like any playback.
+        api.radioPlayUrl("$url?three", "Once")
+        s = poll(api, "address playing") { it.radio?.state == "playing" }
+        assertEquals("Once", s.radio!!.station.name)
+        assertEquals(null, s.radio!!.station.favId)
+        api.stop()
+        poll(api, "address stopped") { it.mode == "music" && it.radio == null }
+
+        // The recent list, newest first.
+        val recent = api.radioRecent()
+        assertEquals("$url?three", recent.first().url)
+        assertTrue(recent.any { it.url == url && it.favId == a.favId })
+        api.clearRadioRecent("$url?three")
+        assertTrue(api.radioRecent().none { it.url == "$url?three" })
+
+        api.removeRadioFavorite(a.favId!!)
+        api.removeRadioFavorite(b.favId!!)
+        assertEquals(before.map { it.favId }, api.radioFavorites().map { it.favId })
+        assertEquals(404, (runCatching { api.removeRadioFavorite(a.favId!!) }.exceptionOrNull() as ApiException).status)
     }
 
     /** Record a channel for a few seconds, play the recording, delete it. */

@@ -14,4 +14,4 @@ Der Reiter Filme zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbi
 
 Abbilder ohne Kopierschutz laufen immer; verschlüsselte Discs brauchen zusätzliche Bibliotheken auf dem Player (siehe Installationsanleitung). Während ein Film läuft, pausiert das [Licht zur Musik](lights-music).
 
-Bietet der Player auch Fernsehen an, hat der Reiter zwei Teile: **Filme** und **Fernsehen** (siehe [Fernsehen](tv)).
+Das Fernsehen hat einen eigenen Reiter: siehe [Fernsehen](tv).
