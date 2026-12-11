@@ -39,6 +39,7 @@ import io.github.hofheinz.prmp.ui.online.linkIn
 import io.github.hofheinz.prmp.ui.pairing.PairingScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import io.github.hofheinz.prmp.ui.theme.ScaledUi
+import io.github.hofheinz.prmp.ui.theme.SystemBarsLikeTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val prefs by app.settings.state.collectAsStateWithLifecycle()
+            SystemBarsLikeTheme(this)
             PrmpTheme {
                 ScaledUi(prefs.uiScale) {
                     Surface(color = MaterialTheme.colorScheme.background) { App() }

@@ -1,6 +1,6 @@
 # Playlists
 
-Playlists are stored on the player and shared by all devices.
+Playlists are a tab of [Music](music). They are stored on the player and shared by all devices.
 
 - **New playlist** creates an empty one; add tracks from the [music library](music) with “Add to playlist…”.
 - **Import M3U** reads an M3U or M3U8 file from this device. Entries are matched to tracks in the music library; those not found are listed as missing.

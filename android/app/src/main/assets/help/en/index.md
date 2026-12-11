@@ -6,7 +6,7 @@ prmp plays music, internet radio, films and TV on the player and controls Zigbee
 - [Now playing](now-playing): the current track and the playback buttons
 - [Music](music): artists, albums, tracks, favourites and search
 - [Queue](queue): what plays next
-- [Playlists](playlists): saved lists, M3U import and export
+- [Playlists](playlists) (a tab of Music): saved lists, M3U import and export
 - [Smart shuffle](smart-shuffle): a queue that learns what you like
 - [Lyrics](lyrics)
 - [Track info](track-info) and [MusicBrainz](musicbrainz)

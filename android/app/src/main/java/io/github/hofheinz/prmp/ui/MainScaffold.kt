@@ -80,6 +80,8 @@ import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
 import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
+import io.github.hofheinz.prmp.ui.theme.ScreenTransitions
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
@@ -255,7 +257,15 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 // Tablets in landscape: the queue stays visible beside the other screens.
                 val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && selected != Top.QUEUE
                 Row(Modifier.fillMaxSize()) {
-                NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // Changing screens and going back as set in Settings → Appearance.
+                val animations = LocalAnimations.current
+                NavHost(
+                    nav,
+                    startDestination = NowRoute,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    enterTransition = ScreenTransitions.enter(animations),
+                    exitTransition = ScreenTransitions.exit(animations),
+                ) {
                     composable<NowRoute> {
                         NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) })
                     }

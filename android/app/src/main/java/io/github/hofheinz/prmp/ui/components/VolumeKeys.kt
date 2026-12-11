@@ -1,9 +1,9 @@
 package io.github.hofheinz.prmp.ui.components
 
+import io.github.hofheinz.prmp.ui.theme.appear
+import io.github.hofheinz.prmp.ui.theme.disappear
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -99,7 +99,7 @@ fun VolumeFlash(press: VolumePress?, repo: PlayerRepository) {
     val status by repo.status.collectAsStateWithLifecycle()
     val vol = status?.status?.volumeControl
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
-        AnimatedVisibility(visible && press != null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible && press != null, enter = appear(), exit = disappear()) {
             val p = press ?: return@AnimatedVisibility
             Surface(
                 shape = RoundedCornerShape(24.dp),

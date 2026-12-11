@@ -1,5 +1,7 @@
 package io.github.hofheinz.prmp.ui.smart
 
+import io.github.hofheinz.prmp.ui.theme.fold
+import io.github.hofheinz.prmp.ui.theme.unfold
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -263,7 +265,7 @@ private fun ShuffleTab() {
                         }
                         Text(signed(s.score), color = valueColor(s.score), style = MaterialTheme.typography.labelLarge)
                     }
-                    AnimatedVisibility(expanded) {
+                    AnimatedVisibility(expanded, enter = unfold(), exit = fold()) {
                         Column {
                             Reasons(s, Modifier.padding(top = 8.dp, start = 12.dp))
                             TextButton(onClick = { nav.trackInfo(s.track.id) }) { Text(stringResource(R.string.info_title)) }

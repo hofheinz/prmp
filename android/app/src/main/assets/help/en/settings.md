@@ -4,7 +4,9 @@
 - **Music library**: its size. **Rescan** looks through the music folder again (films: menu of the [Video](videos) tab).
 - **Paired devices**: all devices that may use the player, with their [roles](pairing). Administrators can remove devices.
 - **Sound**: [5.1 surround](surround) and loudness normalisation (ReplayGain). “Automatic” uses album gain, and track gain while shuffling.
-- **Behaviour**: what tapping and long-pressing does, the layout of the [Now playing](now-playing) screen, whether albums and films show as tiles or as a list, where the volume keys go, the queue beside other screens, and what happens when the TV switches off.
+- **Appearance**: light or dark (or as Android is set), the colours (from the wallpaper on Android 12 and later, or one of several fixed palettes), a black background for dark mode (saves power on OLED screens), the animations, the size of the interface, and whether albums and films show as tiles or as a list.
+  - **Animations**: *Normal* follows Android's animation speed (with animations removed in Android's accessibility or developer settings, nothing moves here either). *Reduced* changes screens, also when going back, with a short fade, and list entries no longer slide into place. *Off* changes screens at once.
+- **Behaviour**: what tapping and long-pressing does, the layout of the [Now playing](now-playing) screen, where the volume keys go, the queue beside other screens, and what happens when the TV switches off.
 - **Lights**: [lights that follow the music](lights-music).
 - **Online**: [lyrics](lyrics) from LRCLIB and [MusicBrainz](musicbrainz) pages, fetched by this device, and the [TV guide](tv), which the player fetches from the address set here. **Fetch all missing details now** fills in lyrics and film details for the whole library at once; details and posters of [films](videos) are downloaded by the player itself, only on request.
 

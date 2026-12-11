@@ -82,12 +82,12 @@ import io.github.hofheinz.prmp.data.NowLayout
 import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.data.SwipeAction
 import io.github.hofheinz.prmp.data.TapAction
-import io.github.hofheinz.prmp.data.UiScale
 import io.github.hofheinz.prmp.data.VolumeKeys
 import io.github.hofheinz.prmp.ui.components.label
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.reorderableItem
+import io.github.hofheinz.prmp.ui.theme.listsMove
 
 fun TapAction.label(): Int = when (this) {
     TapAction.PLAY_FROM_HERE -> R.string.tap_play_from_here
@@ -150,7 +150,7 @@ fun NowButton.icon(): ImageVector = when (this) {
     NowButton.LYRICS -> Icons.Filled.Lyrics
 }
 
-/** "Behaviour" settings: taps, swipes, the "Now playing" layout. */
+/** "Behaviour" settings: taps, swipes, the "Now playing" layout, volume keys, online services. */
 @Composable
 fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
     val settings = LocalContext.current.app.settings
@@ -186,21 +186,6 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         headlineContent = { Text(stringResource(R.string.settings_now_layout)) },
         supportingContent = { Text(stringResource(R.string.settings_now_layout_text)) },
         modifier = Modifier.clickable(onClick = onEditNowPlaying),
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_ui_scale)) },
-        supportingContent = { Text(uiScaleLabel(p.uiScale)) },
-        modifier = Modifier.clickable { dialog = "scale" },
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_album_layout)) },
-        supportingContent = { Text(stringResource(p.albumLayout.label())) },
-        modifier = Modifier.clickable { dialog = "albumLayout" },
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_video_layout)) },
-        supportingContent = { Text(stringResource(p.videoLayout.label())) },
-        modifier = Modifier.clickable { dialog = "videoLayout" },
     )
     ListItem(
         headlineContent = { Text(stringResource(R.string.settings_volume_keys)) },
@@ -265,31 +250,12 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         "right" -> Choice(R.string.settings_swipe_right, SwipeAction.entries, p.swipeStartToEnd, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeStartToEnd = v) }
         }
-        "scale" -> Choice(R.string.settings_ui_scale, UiScale.entries, p.uiScale, { uiScaleLabel(it) }, { dialog = null }) { v ->
-            settings.update { it.copy(uiScale = v) }
-        }
-        "albumLayout" -> Choice(R.string.settings_album_layout, LibraryLayout.entries, p.albumLayout, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(albumLayout = v) }
-        }
-        "videoLayout" -> Choice(R.string.settings_video_layout, LibraryLayout.entries, p.videoLayout, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(videoLayout = v) }
-        }
         "volumeKeys" -> Choice(R.string.settings_volume_keys, VolumeKeys.entries, p.volumeKeys, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(volumeKeys = v) }
         }
         "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(swipeEndToStart = v) }
         }
-    }
-}
-
-@Composable
-private fun uiScaleLabel(s: UiScale): String {
-    val auto = UiScale.auto(androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp)
-    val pct = { f: Float -> "${(f * 100).toInt()} %" }
-    return when (s) {
-        UiScale.AUTO -> stringResource(R.string.ui_scale_auto, pct(auto))
-        else -> pct(s.factor!!)
     }
 }
 
@@ -459,7 +425,7 @@ fun NowLayoutScreen(onBack: () -> Unit) {
                         trailingContent = {
                             Checkbox(checked = false, onCheckedChange = { save(NowRows.show(shown, b)) })
                         },
-                        modifier = Modifier.clickable { save(NowRows.show(shown, b)) }.animateItem(),
+                        modifier = Modifier.clickable { save(NowRows.show(shown, b)) }.then(if (listsMove()) Modifier.animateItem() else Modifier),
                     )
                 }
             }

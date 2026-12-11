@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.components
 
+import io.github.hofheinz.prmp.ui.theme.motion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -136,7 +137,7 @@ private fun FastScrollbar(
             shown = false
         }
     }
-    val alpha by animateFloatAsState(if (shown && scrollable) 1f else 0f, tween(if (shown) 150 else 400), label = "scrollbar")
+    val alpha by animateFloatAsState(if (shown && scrollable) 1f else 0f, motion(tween(if (shown) 150 else 400)), label = "scrollbar")
 
     // Scroll to the wanted item; past the loaded ones, to the last loaded one
     // (which loads more) and again whenever more arrive while still dragging.

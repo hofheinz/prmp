@@ -262,6 +262,26 @@
     <string name="settings_this_device">This device</string>
     <string name="settings_about">About</string>
     <string name="settings_behaviour">Behaviour</string>
+    <!-- Appearance (settings) -->
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Light or dark</string>
+    <string name="theme_system">As Android is set</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_palette">Colours</string>
+    <string name="palette_dynamic">From the wallpaper</string>
+    <string name="palette_blue">Blue</string>
+    <string name="palette_green">Green</string>
+    <string name="palette_orange">Orange</string>
+    <string name="palette_raspberry">Raspberry</string>
+    <string name="palette_violet">Violet</string>
+    <string name="settings_pure_black">Black background</string>
+    <string name="settings_pure_black_text">When dark: black instead of dark grey, which saves power on OLED screens</string>
+    <string name="settings_animations">Animations</string>
+    <string name="animations_normal">Normal</string>
+    <string name="animations_reduced">Reduced: short fades, nothing slides</string>
+    <string name="animations_off">Off: screens change at once</string>
+    <!-- End of appearance -->
     <string name="settings_online_metadata">MusicBrainz in the app</string>
     <string name="settings_online_metadata_text">Show artist, album and recording pages from musicbrainz.org inside the app. This device then contacts musicbrainz.org; the player stays offline.</string>
     <string name="settings_side_queue">Queue beside other screens</string>

@@ -1,6 +1,6 @@
 # Playlists
 
-Playlists werden auf dem Player gespeichert und gelten für alle Geräte.
+Playlists sind ein Reiter von [Musik](music). Sie werden auf dem Player gespeichert und gelten für alle Geräte.
 
 - **Neue Playlist** legt eine leere an; Titel fügst du in der [Musikbibliothek](music) mit „Zur Playlist hinzufügen…“ hinzu.
 - **M3U importieren** liest eine M3U- oder M3U8-Datei von diesem Gerät. Die Einträge werden Titeln der Musikbibliothek zugeordnet; nicht gefundene werden als fehlend angezeigt.
