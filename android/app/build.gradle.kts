@@ -63,6 +63,8 @@ android {
     testOptions {
         // android.jar stubs return defaults instead of throwing (e.g. android.util.Log).
         unitTests.isReturnDefaultValues = true
+        // Compose UI tests on the JVM (Robolectric), e.g. dragging in lists.
+        unitTests.isIncludeAndroidResources = true
     }
 
     packaging {
@@ -101,9 +103,18 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 // The live end-to-end test depends on the player it is pointed at.
 tasks.withType<Test>().configureEach {
+    // Show why a test failed (the assertion message) in the build log.
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
     inputs.property("prmpE2eUri", providers.environmentVariable("PRMP_E2E_URI").orElse(""))
 }

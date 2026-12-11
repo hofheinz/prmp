@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
@@ -354,7 +355,10 @@ fun NowLayoutScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
                 )
-                NowPreview(shown)
+                // The saved rows, not the ones being dragged: a preview that
+                // changed its height in the middle of a drag moved the whole
+                // list under the finger.
+                NowPreview(rows)
             }
             item(contentType = "section") { Section(R.string.now_buttons_shown) }
             item(contentType = "first-row") { RowHeader(0, empty = shown.first().isEmpty(), onRemove = null) }
@@ -450,12 +454,16 @@ private fun RowHeader(
     modifier: Modifier = Modifier,
     handle: Modifier? = null,
 ) {
+    // One line, empty or not, as tall as a button's line: heights that change
+    // while dragging make the list jump.
     ListItem(
-        headlineContent = { Text(stringResource(R.string.now_row, row + 1), style = MaterialTheme.typography.titleSmall) },
-        supportingContent = if (empty) {
-            { Text(stringResource(R.string.now_row_empty)) }
-        } else {
-            null
+        headlineContent = {
+            Text(
+                stringResource(if (empty) R.string.now_row_empty else R.string.now_row, row + 1),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {

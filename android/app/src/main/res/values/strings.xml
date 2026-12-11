@@ -400,7 +400,7 @@
     <string name="upmix_small_room">Small room</string>
     <string name="upmix_small_room_text">natural, plus a short, dry room</string>
     <string name="upmix_hall">Concert hall</string>
-    <string name="upmix_hall_text">a hall around you, 2 s reverb</string>
+    <string name="upmix_hall_text">a concert hall around you, 2.2 s reverb</string>
     <string name="upmix_cathedral">Cathedral</string>
     <string name="upmix_cathedral_text">long, diffuse reverb</string>
     <string name="upmix_all_channel">All speakers</string>
@@ -923,7 +923,7 @@
     <string name="now_buttons_shown">Shown</string>
     <string name="now_buttons_hidden">Not shown</string>
     <string name="now_row">Row %1$d</string>
-    <string name="now_row_empty">Empty: drag buttons here, or tap a button to move it here</string>
+    <string name="now_row_empty">Row %1$d (empty)</string>
     <string name="now_row_add">Add row</string>
     <string name="now_row_remove">Remove row (its buttons move to the row above)</string>
     <string name="now_move_to_row">Move to row %1$d</string>

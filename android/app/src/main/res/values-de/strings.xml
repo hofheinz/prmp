@@ -398,7 +398,7 @@
     <string name="upmix_small_room">Kleiner Raum</string>
     <string name="upmix_small_room_text">natürlich, dazu ein kurzer, trockener Raum</string>
     <string name="upmix_hall">Konzertsaal</string>
-    <string name="upmix_hall_text">ein Saal um dich herum, 2 s Nachhall</string>
+    <string name="upmix_hall_text">ein Konzertsaal um dich herum, 2,2 s Nachhall</string>
     <string name="upmix_cathedral">Kathedrale</string>
     <string name="upmix_cathedral_text">langer, diffuser Nachhall</string>
     <string name="upmix_all_channel">Alle Lautsprecher</string>
@@ -921,7 +921,7 @@
     <string name="now_buttons_shown">Angezeigt</string>
     <string name="now_buttons_hidden">Nicht angezeigt</string>
     <string name="now_row">Reihe %1$d</string>
-    <string name="now_row_empty">Leer: zieh Tasten hierher oder tippe eine Taste an, um sie hierher zu verschieben</string>
+    <string name="now_row_empty">Reihe %1$d (leer)</string>
     <string name="now_row_add">Reihe hinzufügen</string>
     <string name="now_row_remove">Reihe entfernen (ihre Tasten rücken in die Reihe darüber)</string>
     <string name="now_move_to_row">In Reihe %1$d verschieben</string>

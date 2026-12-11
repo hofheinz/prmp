@@ -157,39 +157,60 @@ impl UpmixParams {
             "direct" => {
                 UpmixParams { centre: 0.0, steer: 0.0, surround_db: OFF_DB, ambience: 0.0, lfe_db: OFF_DB, ..b }
             }
-            "small_room" => UpmixParams { room_db: -16.0, room_s: 0.5, room_predelay_ms: 6.0, room_damping: 0.6, ..b },
+            // Since 0.6.16 the presets differ more clearly: the rooms about
+            // 8 dB louder (the hall's reverb tail was some 21 dB below the
+            // dry sound, hardly noticed), wide wider, vocal drier.
+            "small_room" => UpmixParams {
+                surround_db: -3.0,
+                room_db: -7.0,
+                room_s: 0.6,
+                room_predelay_ms: 8.0,
+                room_damping: 0.55,
+                room_front: 0.15,
+                ..b
+            },
             "wide" => UpmixParams {
-                centre: 0.5,
+                centre: 0.4,
                 width: 3.0,
-                front_width: 1.3,
-                steer: 0.5,
-                surround_db: -2.0,
-                ambience: 1.3,
-                direct: 0.15,
+                front_width: 1.6,
+                steer: 0.6,
+                surround_db: 0.0,
+                ambience: 1.6,
+                direct: 0.3,
                 surround_delay_ms: 15.0,
                 ..b
             },
             "hall" => UpmixParams {
                 centre: 0.7,
-                surround_db: -4.0,
-                room_db: -9.0,
-                room_s: 2.0,
-                room_predelay_ms: 25.0,
-                room_damping: 0.45,
-                room_front: 0.25,
+                surround_db: -3.0,
+                ambience: 1.2,
+                room_db: -1.0,
+                room_s: 2.2,
+                room_predelay_ms: 30.0,
+                room_damping: 0.4,
+                room_front: 0.35,
                 ..b
             },
             "cathedral" => UpmixParams {
                 centre: 0.6,
-                surround_db: -5.0,
-                room_db: -8.0,
-                room_s: 4.5,
-                room_predelay_ms: 40.0,
-                room_damping: 0.3,
-                room_front: 0.35,
+                surround_db: -4.0,
+                ambience: 1.2,
+                room_db: 0.0,
+                room_s: 5.0,
+                room_predelay_ms: 50.0,
+                room_damping: 0.25,
+                room_front: 0.5,
                 ..b
             },
-            "vocal" => UpmixParams { centre: 1.0, width: 1.0, centre_db: 3.0, steer: 0.2, surround_db: -9.0, ..b },
+            "vocal" => UpmixParams {
+                centre: 1.0,
+                width: 1.0,
+                centre_db: 5.0,
+                front_width: 0.8,
+                steer: 0.2,
+                surround_db: -12.0,
+                ..b
+            },
             "all_channel" => UpmixParams {
                 centre: 0.5,
                 steer: 0.0,
@@ -817,5 +838,108 @@ mod tests {
         out.clear();
         u.flush(&mut out);
         assert!(out.is_empty());
+    }
+}
+
+/// How clearly the presets differ, on a pulsed, music-like signal (a source
+/// a little left of centre, some uncorrelated ambience; 200 ms on, 300 ms
+/// off, so that the room's tail shows in the gaps).
+#[cfg(test)]
+mod measure {
+    use super::*;
+
+    struct Levels {
+        /// Energy per channel (FL FR LFE C SL SR), dB relative to FL + FR.
+        channels: [f64; 6],
+        /// Surround energy in the gaps, dB relative to the fronts and centre while on.
+        tail_back: f64,
+        tail_front: f64,
+        peak: f32,
+    }
+
+    fn db(x: f64) -> f64 {
+        10.0 * x.max(1e-20).log10()
+    }
+
+    fn measure(name: &str, secs: usize) -> Levels {
+        let mut seed = 1u32;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+        };
+        let n = 48_000 * secs;
+        let mut input = Vec::with_capacity(n * 2);
+        let mut lp = 0.0f32;
+        for i in 0..n {
+            let on = (i % 24_000) < 9_600;
+            lp = lp * 0.7 + rnd() * 0.3;
+            let src = if on { lp * 0.5 } else { 0.0 };
+            let (a, b) = if on { (rnd() * 0.05, rnd() * 0.05) } else { (0.0, 0.0) };
+            input.push(src * 0.6 + a);
+            input.push(src * 0.4 + b);
+        }
+        let mut u = Upmixer::new(UpmixParams::preset(name).unwrap());
+        let mut out = Vec::new();
+        u.process(&input, &mut out);
+        let frames = out.len() / 6;
+        let mut e = [0f64; 6];
+        let (mut on_front, mut off_back, mut off_front, mut n_on, mut n_off) = (0f64, 0f64, 0f64, 0f64, 0f64);
+        // From the second second on (the long rooms have filled up).
+        for f in 48_000..frames {
+            let s = &out[f * 6..f * 6 + 6];
+            for c in 0..6 {
+                e[c] += (s[c] as f64).powi(2);
+            }
+            let ph = f % 24_000;
+            if ph < 9_600 {
+                on_front += (s[0] as f64).powi(2) + (s[1] as f64).powi(2) + (s[3] as f64).powi(2);
+                n_on += 1.0;
+            } else if ph > 12_000 {
+                off_back += (s[4] as f64).powi(2) + (s[5] as f64).powi(2);
+                off_front += (s[0] as f64).powi(2) + (s[1] as f64).powi(2);
+                n_off += 1.0;
+            }
+        }
+        let total = e[0] + e[1];
+        Levels {
+            channels: e.map(|x| db(x / total)),
+            tail_back: db((off_back / n_off) / (on_front / n_on)),
+            tail_front: db((off_front / n_off) / (on_front / n_on)),
+            peak: out.iter().fold(0f32, |m, x| m.max(x.abs())),
+        }
+    }
+
+    /// The rooms are clearly audible (0.6.16: about 8 dB more than before,
+    /// when the hall's tail was 21 dB below the dry sound).
+    #[test]
+    fn presets_differ_clearly() {
+        let natural = measure("natural", 3);
+        let small = measure("small_room", 3);
+        let hall = measure("hall", 3);
+        let cathedral = measure("cathedral", 3);
+        let wide = measure("wide", 3);
+        assert!(natural.tail_back < -45.0, "natural has no room: {}", natural.tail_back);
+        assert!(small.tail_back > -32.0, "small room: {}", small.tail_back);
+        assert!(hall.tail_back > -16.0, "hall: {}", hall.tail_back);
+        assert!(cathedral.tail_back > hall.tail_back, "cathedral {} vs hall {}", cathedral.tail_back, hall.tail_back);
+        assert!(hall.tail_front > natural.tail_front + 12.0, "hall in front: {}", hall.tail_front);
+        // Wide: the surrounds clearly louder than with natural.
+        assert!(wide.channels[4] > natural.channels[4] + 6.0, "wide surround: {:?}", wide.channels);
+        // Not louder than the limiter can take quietly.
+        for l in [&natural, &small, &hall, &cathedral, &wide] {
+            assert!(l.peak < 0.5, "peak {}", l.peak);
+        }
+    }
+
+    /// The levels of every preset (`cargo test --release -p prmp-audio preset_levels -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn preset_levels() {
+        println!("preset        FL    FR    LFE   C     SL    SR  | tail back/front, dB vs dry | peak");
+        for name in UpmixParams::PRESETS {
+            let l = measure(name, 12);
+            let ch: Vec<String> = l.channels.iter().map(|x| format!("{x:5.1}")).collect();
+            println!("{name:12} {} | {:6.1} {:6.1} | {:.2}", ch.join(" "), l.tail_back, l.tail_front, l.peak);
+        }
     }
 }

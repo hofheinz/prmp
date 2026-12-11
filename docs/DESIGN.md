@@ -205,8 +205,23 @@ Cost: about 120× real time for the heaviest preset on one x86 core, so a few
 per cent of one Pi 5 core.
 
 Presets: `natural`, `direct` (no upmix: front L/R only, for A/B
-comparisons), `small_room`, `wide`, `hall` (RT60 2 s), `cathedral` (4.5 s),
+comparisons), `small_room`, `wide`, `hall` (RT60 2.2 s), `cathedral` (5 s),
 `vocal`, `all_channel` (party), `night` (centre, little bass and surround).
+
+*More pronounced presets (0.6.16).* After a listening report ("a small
+difference") the presets were measured on a pulsed, music-like signal
+(`upmix::measure`, `cargo test --release -p prmp-audio preset_levels --
+--ignored --nocapture`): the hall's reverb tail in the gaps was 21 dB below
+the dry front sound, the cathedral's 18.5 dB, the small room's 39 dB, and
+apart from the tail the surround level hardly differed from `natural`. Now:
+rooms about 8 dB louder (`hall` −1 dB, `cathedral` 0 dB, `small_room`
+−7 dB) and more of them in front (0.35/0.5/0.15), more ambience behind;
+tails −12.7, −10.1 and −27.5 dB, surrounds 4–5 dB louder than `natural`.
+`wide` has wider fronts (1.6) and its surrounds about 10 dB above
+`natural`'s; `vocal` a +5 dB centre and narrower, drier fronts. Peaks stay
+well below the −0.3 dB limiter after the upmix. Presets are stored by name,
+so the new values apply at once; custom settings keep their own values.
+A test (`presets_differ_clearly`) keeps the differences.
 `PUT /player/options` takes `upmix` (a preset or `custom`) and/or
 `upmix_params` (individual values; the result is stored as `custom`);
 `GET /player/upmix` lists presets, fields and the stored custom values.

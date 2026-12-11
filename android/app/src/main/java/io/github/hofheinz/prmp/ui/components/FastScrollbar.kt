@@ -101,10 +101,12 @@ fun FastScrollbar(
     )
 }
 
-private val TouchWidth = 28.dp
-private val ThumbWidth = 4.dp
-private val ThumbWidthDragged = 8.dp
-private val MinThumbHeight = 48.dp
+// Since 0.6.16 wider and easier to hit: a visible 8 dp handle (12 dp while
+// dragged) in a 48 dp touch target, at least 56 dp tall.
+private val TouchWidth = 48.dp
+private val ThumbWidth = 8.dp
+private val ThumbWidthDragged = 12.dp
+private val MinThumbHeight = 56.dp
 private const val HIDE_AFTER_MS = 1500L
 
 @Composable
@@ -195,7 +197,7 @@ private fun FastScrollbar(
         ) {
             Box(
                 Modifier
-                    .padding(end = 2.dp)
+                    .padding(end = 3.dp)
                     .width(if (dragging) ThumbWidthDragged else ThumbWidth)
                     .fillMaxHeight()
                     .background(

@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,8 +25,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 /**
  * Drag-to-reorder for a LazyColumn: long-press an item, then drag it.
@@ -44,7 +41,7 @@ import kotlinx.coroutines.launch
  * forth nor skips items.
  */
 @Stable
-class ReorderState internal constructor(val list: LazyListState, private val scope: CoroutineScope) {
+class ReorderState internal constructor(val list: LazyListState) {
     var dragged by mutableStateOf<Any?>(null)
         private set
     private var top by mutableFloatStateOf(0f)
@@ -85,13 +82,15 @@ class ReorderState internal constructor(val list: LazyListState, private val sco
             }
             if (target != null && past) {
                 // The list keeps its first visible item in place: when that
-                // one moves, hold the scroll position instead.
+                // one moves, hold the scroll position instead. Requested for
+                // the next layout pass itself (not a frame later, which made
+                // the list jump for a moment).
                 val first = list.firstVisibleItemIndex
                 val firstOffset = list.firstVisibleItemScrollOffset
                 swappedIn = info
                 onSwap(key, target.key)
                 if (cur.index == first || target.index == first) {
-                    scope.launch { list.scrollToItem(first, firstOffset) }
+                    list.requestScrollToItem(first, firstOffset)
                 }
             }
         }
@@ -117,8 +116,7 @@ class ReorderState internal constructor(val list: LazyListState, private val sco
 
 @Composable
 fun rememberReorderState(list: LazyListState, onSwap: (Any, Any) -> Unit, onDrop: (Any) -> Unit): ReorderState {
-    val scope = rememberCoroutineScope()
-    val state = remember(list) { ReorderState(list, scope) }
+    val state = remember(list) { ReorderState(list) }
     val swap by rememberUpdatedState(onSwap)
     val drop by rememberUpdatedState(onDrop)
     state.onSwap = { a, b -> swap(a, b) }
