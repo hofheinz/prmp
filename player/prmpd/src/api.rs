@@ -36,6 +36,8 @@ pub struct AppState {
     pub meta: Arc<crate::metadata::MetaStore>,
     /// Downloads the player makes when asked (TV guide, film details).
     pub net: crate::net::Net,
+    /// Pictures of artists the player downloaded when asked.
+    pub artist_images: Arc<crate::artist_images::ArtistImages>,
 }
 
 /// API error: JSON body `{"error": code, "message": text}`.
@@ -188,6 +190,21 @@ pub fn video_lookup_routes() -> Router<AppState> {
         )
 }
 
+/// Pictures of artists the player downloads when asked (also on the admin
+/// socket, for prmpctl).
+pub fn artist_image_routes() -> Router<AppState> {
+    Router::new()
+        .route("/library/artist", get(lib_artist_get))
+        .route("/library/artists/image", get(artist_image).delete(artist_image_delete))
+        .route("/library/artists/image/lookup", post(artist_image_lookup))
+        .route("/library/artists/image/candidates", get(artist_image_candidates))
+        .route("/library/artists/image/preview", get(artist_image_preview))
+        .route(
+            "/library/artists/images_missing",
+            get(artist_images_missing_get).post(artist_images_missing_start).delete(artist_images_missing_cancel),
+        )
+}
+
 /// Online videos (also on the admin socket, for prmpctl): any paired device.
 pub fn online_routes() -> Router<AppState> {
     Router::new()
@@ -259,6 +276,7 @@ pub fn router(app: AppState) -> Router {
         .route("/queue/{item}", delete(queue_remove))
         .route("/library/stats", get(lib_stats))
         .route("/library/artists", get(lib_artists))
+        .merge(artist_image_routes())
         .route("/library/albums", get(lib_albums))
         .route("/library/albums/{id}", get(lib_album))
         .route("/library/tracks/{id}", get(lib_track))
@@ -442,7 +460,7 @@ async fn device_delete(
 fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
            "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog", "upmix_custom", "speaker_test",
-                            "playlists", "favorites", "software_volume", "formats"]});
+                            "playlists", "favorites", "software_volume", "formats", "artist_images"]});
     if app.player.videos().is_some_and(|v| v.has_library) {
         v["capabilities"].as_array_mut().unwrap().push("video".into());
         v["capabilities"].as_array_mut().unwrap().push("title_episodes".into());
@@ -744,10 +762,341 @@ async fn lib_stats(State(app): State<AppState>) -> ApiResult {
 async fn lib_artists(State(app): State<AppState>, Query(q): Query<PageQ>) -> ApiResult {
     let (offset, limit) = page(&q);
     let lib = app.player.lib.clone();
-    let p = tokio::task::spawn_blocking(move || lib.artists(offset, limit))
-        .await
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
+    let images = app.artist_images.clone();
+    let p = tokio::task::spawn_blocking(move || {
+        let mut p = lib.artists(offset, limit)?;
+        for a in &mut p.items {
+            with_download(&images, a);
+        }
+        Ok::<_, prmp_library::Error>(p)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))??;
     Ok(Json(json!(p)))
+}
+
+// ---- pictures of artists ----
+
+/// A downloaded picture is shown instead of one from the folders (it was
+/// asked for).
+fn with_download(images: &crate::artist_images::ArtistImages, a: &mut prmp_library::Artist) {
+    let mbid = crate::artist_images::single_mbid(a.mbid.as_deref());
+    if let Some((_, version)) = images.image(&a.name, mbid.as_deref()) {
+        a.has_image = true;
+        a.image_version = version;
+    }
+}
+
+#[derive(Deserialize)]
+struct ArtistQ {
+    #[serde(default)]
+    name: String,
+    size: Option<u32>,
+    /// The wide backdrop instead of the picture.
+    #[serde(default)]
+    fanart: bool,
+    /// A MusicBrainz artist (pictures to choose from).
+    mbid: Option<String>,
+}
+
+/// The library's artist by name (404 if there is none), with its MBID.
+fn lib_artist(app: &AppState, name: &str) -> Result<(prmp_library::Artist, Option<String>), ApiError> {
+    let a = app.player.lib.artist(name)?;
+    let mbid = crate::artist_images::single_mbid(a.mbid.as_deref());
+    Ok((a, mbid))
+}
+
+/// An artist with where its picture comes from and, if it was
+/// downloaded, its source, author and licence (or that nothing was found).
+async fn lib_artist_get(State(app): State<AppState>, Query(q): Query<ArtistQ>) -> ApiResult {
+    blocking(move || {
+        let (mut a, mbid) = lib_artist(&app, &q.name)?;
+        let local = a.has_image;
+        with_download(&app.artist_images, &mut a);
+        let download = app.artist_images.find(&a.name, mbid.as_deref()).map(|e| e.info.clone());
+        let downloaded = download.as_ref().is_some_and(|d| d.state == crate::artist_images::State::Image);
+        let source = if downloaded {
+            Some("download")
+        } else if local {
+            Some("folder")
+        } else {
+            None
+        };
+        Ok(Json(json!({"artist": a, "source": source, "download": download})))
+    })
+    .await
+}
+
+async fn artist_image(
+    State(app): State<AppState>,
+    Query(q): Query<ArtistQ>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if q.size.is_some_and(|s| !prmp_library::COVER_SIZES.contains(&s)) {
+        return Err(ApiError::bad(format!("size must be one of {:?}", prmp_library::COVER_SIZES)));
+    }
+    let img = blocking(move || {
+        let (a, mbid) = lib_artist(&app, &q.name)?;
+        let downloaded = if q.fanart { None } else { app.artist_images.image(&a.name, mbid.as_deref()) };
+        let path = match downloaded {
+            Some((p, _)) => p,
+            None => app.player.lib.artist_image(&a.name, q.fanart)?.ok_or_else(ApiError::not_found)?,
+        };
+        app.covers.file(&path, q.size).map_err(|_| ApiError::not_found())
+    })
+    .await?;
+    Ok(image_response(&headers, img.data, img.modified, &img.mime))
+}
+
+/// An image with a strong ETag (answered 304 when the client has it).
+fn image_response(headers: &HeaderMap, data: Vec<u8>, modified: std::time::SystemTime, mime: &str) -> Response {
+    let etag = format!("\"{}\"", &crate::auth::sha256_hex(format!("{modified:?}{}", data.len()).as_bytes())[..16]);
+    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+        return StatusCode::NOT_MODIFIED.into_response();
+    }
+    let mime = if mime == "image/png" { "image/png" } else { "image/jpeg" };
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+        ],
+        data,
+    )
+        .into_response()
+}
+
+fn artist_error(e: crate::artist_images::ArtistError) -> ApiError {
+    use crate::artist_images::ArtistError;
+    use crate::net::NetError;
+    match e {
+        ArtistError::NotFound(m) => ApiError::new(StatusCode::NOT_FOUND, "no_picture", m),
+        ArtistError::Ambiguous(_) => ApiError::new(StatusCode::CONFLICT, "ambiguous", e.to_string()),
+        ArtistError::Net(NetError::Disabled) => downloads_off(),
+        ArtistError::Net(e) => ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string()),
+        ArtistError::Store(m) => internal(m),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct ArtistLookupReq {
+    name: String,
+    /// The MusicBrainz artist (picked by the user; default: the one in the
+    /// tags, else the only one of the name).
+    mbid: Option<String>,
+    /// A picture picked from the candidates (`File:…` on Commons).
+    file: Option<String>,
+}
+
+/// Download a picture of the artist and keep it in the metadata folder;
+/// answers what was stored. 404 `no_picture`: none found (remembered);
+/// 409 `ambiguous`: several artists of the name, choose one.
+async fn artist_image_lookup(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: ArtistLookupReq = body_req(&b)?;
+    let pick = match r.mbid.as_deref() {
+        Some(m) => {
+            Some(crate::artist_images::single_mbid(Some(m)).ok_or_else(|| ApiError::bad("not a MusicBrainz ID"))?)
+        }
+        None => None,
+    };
+    let file = match r.file.as_deref() {
+        Some(f) => Some(crate::artist_images::file_title(f).ok_or_else(|| ApiError::bad("not a file name"))?),
+        None => None,
+    };
+    if !app.net.enabled() {
+        return Err(downloads_off());
+    }
+    let a = app.clone();
+    let name = r.name.clone();
+    let res = blocking(move || {
+        let (artist, mbid) = lib_artist(&a, &r.name)?;
+        Ok(crate::artist_images::fetch(
+            &a.net,
+            Default::default(),
+            &a.artist_images,
+            &artist.name,
+            mbid.as_deref(),
+            pick.as_deref(),
+            file.as_deref(),
+        ))
+    })
+    .await?;
+    app.player.emit(json!({"type": "artist_image", "name": name}));
+    Ok(Json(json!({"download": res.map_err(artist_error)?})))
+}
+
+/// Pictures to choose from (of the MusicBrainz artist `mbid`, else of the
+/// artists called like this one).
+async fn artist_image_candidates(State(app): State<AppState>, Query(q): Query<ArtistQ>) -> ApiResult {
+    let pick = match q.mbid.as_deref() {
+        Some(m) => {
+            Some(crate::artist_images::single_mbid(Some(m)).ok_or_else(|| ApiError::bad("not a MusicBrainz ID"))?)
+        }
+        None => None,
+    };
+    if !app.net.enabled() {
+        return Err(downloads_off());
+    }
+    blocking(move || {
+        let (a, mbid) = lib_artist(&app, &q.name)?;
+        let f = crate::artist_images::Finder::new(&app.net, Default::default());
+        let c = f.candidates(&a.name, pick.or(mbid).as_deref(), &app.artist_images).map_err(artist_error)?;
+        Ok(Json(json!({"candidates": c})))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct PreviewQ {
+    #[serde(default)]
+    file: String,
+}
+
+/// A small copy of a picture to choose from (after `candidates`).
+async fn artist_image_preview(
+    State(app): State<AppState>,
+    Query(q): Query<PreviewQ>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let file = crate::artist_images::file_title(&q.file).ok_or_else(|| ApiError::bad("not a file name"))?;
+    let img = blocking(move || {
+        let p = app.artist_images.preview(&file).ok_or_else(ApiError::not_found)?;
+        app.covers.file(&p, None).map_err(|_| ApiError::not_found())
+    })
+    .await?;
+    Ok(image_response(&headers, img.data, img.modified, &img.mime))
+}
+
+/// Remove the downloaded picture (the folder's, if any, shows again); it
+/// is not fetched again unless asked.
+async fn artist_image_delete(State(app): State<AppState>, Query(q): Query<ArtistQ>) -> ApiResult {
+    let (a, name) = (app.clone(), q.name.clone());
+    let removed = blocking(move || {
+        let (artist, mbid) = lib_artist(&a, &q.name)?;
+        a.artist_images.remove(&artist.name, mbid.as_deref()).map_err(internal)
+    })
+    .await?;
+    app.player.emit(json!({"type": "artist_image", "name": name}));
+    Ok(Json(json!({"removed": removed})))
+}
+
+fn artist_job_state(app: &AppState) -> Value {
+    serde_json::to_value(app.artist_images.job.state()).unwrap_or_default()
+}
+
+async fn artist_images_missing_get(State(app): State<AppState>) -> ApiResult {
+    Ok(Json(artist_job_state(&app)))
+}
+
+/// Look up pictures of all artists without one (in the folders or
+/// downloaded) that were never looked up, one after the other in the
+/// background; answers the job's state.
+async fn artist_images_missing_start(State(app): State<AppState>) -> ApiResult {
+    if !app.net.enabled() {
+        return Err(downloads_off());
+    }
+    if app.artist_images.job.begin() {
+        tokio::spawn(artist_images_job(app.clone()));
+    }
+    Ok(Json(artist_job_state(&app)))
+}
+
+async fn artist_images_missing_cancel(State(app): State<AppState>) -> ApiResult {
+    app.artist_images.job.cancel();
+    Ok(Json(artist_job_state(&app)))
+}
+
+async fn artist_images_job(app: AppState) {
+    use crate::artist_images::{ArtistError, JobFailure, JobState, is_various, single_mbid};
+    let job = &app.artist_images.job;
+    let emit = |s: JobState| {
+        let mut e = serde_json::to_value(s).unwrap_or_default();
+        e["type"] = "artist_images".into();
+        app.player.emit(e);
+    };
+    let (lib, images) = (app.player.lib.clone(), app.artist_images.clone());
+    let todo = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<(String, Option<String>)>> {
+        let all = lib.artists(0, i64::MAX)?.items;
+        Ok(all
+            .into_iter()
+            .filter(|a| !a.has_image && !a.name.trim().is_empty())
+            .map(|a| {
+                let m = single_mbid(a.mbid.as_deref());
+                (a.name, m)
+            })
+            .filter(|(n, m)| !is_various(n, m.as_deref()) && images.find(n, m.as_deref()).is_none())
+            .collect())
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|r| r);
+    let todo = match todo {
+        Ok(t) => t,
+        Err(e) => {
+            emit(job.update(|s| {
+                s.running = false;
+                s.error = Some(e.to_string());
+            }));
+            return;
+        }
+    };
+    tracing::info!("looking up pictures of {} artists", todo.len());
+    emit(job.update(|s| s.total = todo.len()));
+    for (i, (name, mbid)) in todo.into_iter().enumerate() {
+        // Gentle on Wikimedia (MusicBrainz has its own pause).
+        if i > 0 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        if job.cancelled() {
+            break;
+        }
+        let (net, images, n) = (app.net.clone(), app.artist_images.clone(), name.clone());
+        let r = tokio::task::spawn_blocking(move || {
+            crate::artist_images::fetch(&net, Default::default(), &images, &n, mbid.as_deref(), None, None)
+        })
+        .await;
+        let outcome = match r {
+            Ok(Ok(_)) => Ok(true),
+            Ok(Err(ArtistError::NotFound(_) | ArtistError::Ambiguous(_))) => Ok(false),
+            Ok(Err(e @ ArtistError::Net(crate::net::NetError::Disabled))) => {
+                emit(job.update(|s| s.error = Some(e.to_string())));
+                break;
+            }
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        if outcome.is_ok() {
+            app.player.emit(json!({"type": "artist_image", "name": name}));
+        }
+        emit(job.update(|s| {
+            s.done += 1;
+            match outcome {
+                Ok(true) => s.found += 1,
+                Ok(false) => s.not_found += 1,
+                Err(error) => {
+                    tracing::info!("picture of {name}: {error}");
+                    s.failed += 1;
+                    if s.failures.len() < 50 {
+                        s.failures.push(JobFailure { name, error });
+                    }
+                }
+            }
+        }));
+    }
+    let cancelled = job.cancelled();
+    let end = job.update(|s| {
+        s.running = false;
+        s.cancelled = cancelled;
+        s.finished = !cancelled && s.error.is_none();
+    });
+    tracing::info!(
+        "pictures of artists: {} found, {} without, {} failed of {}",
+        end.found,
+        end.not_found,
+        end.failed,
+        end.total
+    );
+    emit(end);
 }
 
 async fn lib_albums(State(app): State<AppState>, Query(q): Query<PageQ>) -> ApiResult {

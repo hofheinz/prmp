@@ -81,6 +81,10 @@ enum Cmd {
     /// stations, manage the favourites ([radio] enabled = true).
     #[command(subcommand)]
     Radio(RadioCmd),
+    /// Pictures of artists: download them from Wikimedia Commons (by the
+    /// MusicBrainz ID) into the metadata folder. Needs [downloads] enabled.
+    #[command(subcommand)]
+    Artist(ArtistCmd),
     // Earlier names, still accepted.
     #[command(hide = true)]
     Import {
@@ -355,6 +359,50 @@ enum RadioCmd {
     },
     /// The stations played lately.
     Recent,
+}
+
+#[derive(Subcommand)]
+enum ArtistCmd {
+    /// Download a picture of an artist (by the MusicBrainz ID in the tags,
+    /// else the only MusicBrainz artist of the name), or remove it.
+    Picture {
+        /// The album artist's name, as in the library.
+        name: String,
+        /// The MusicBrainz artist (if several are called the same; see
+        /// `candidates`).
+        #[arg(long)]
+        mbid: Option<String>,
+        /// A picture from `candidates` (File:… on Wikimedia Commons).
+        #[arg(long)]
+        file: Option<String>,
+        /// Remove the downloaded picture instead.
+        #[arg(long, conflicts_with_all = ["mbid", "file"])]
+        remove: bool,
+    },
+    /// List pictures of the artist (and of others with that name) to
+    /// choose from.
+    Candidates { name: String },
+    /// Download pictures of all artists that have none (in their folders
+    /// or downloaded) and were never looked up; shows the progress.
+    #[command(name = "pictures-missing")]
+    PicturesMissing {
+        /// Stop a running job instead.
+        #[arg(long)]
+        cancel: bool,
+    },
+}
+
+/// Where a downloaded picture is from.
+fn print_attribution(d: &Value) {
+    let opt = |k: &str| d[k].as_str().unwrap_or("?").to_string();
+    match d["state"].as_str() {
+        Some("image") => {
+            println!("Picture of {} stored: {}", opt("name"), opt("file"));
+            println!("  by {}, {} ({})", opt("author"), opt("license"), opt("page"));
+        }
+        Some("removed") => println!("No picture of {} (removed).", opt("name")),
+        _ => println!("No picture of {}: {}", opt("name"), opt("reason")),
+    }
 }
 
 #[derive(Subcommand)]
@@ -1027,6 +1075,69 @@ fn main() -> anyhow::Result<()> {
                     f["id"],
                     f["error"].as_str().unwrap_or("?")
                 );
+            }
+            match st["error"].as_str() {
+                Some(e) => println!("Stopped: {e}"),
+                None if st["cancelled"] == true => println!("Cancelled."),
+                None => println!("Done."),
+            }
+        }
+        Cmd::Artist(ArtistCmd::Picture { name, mbid, file, remove }) => {
+            if remove {
+                let r = request(
+                    &args.socket,
+                    "DELETE",
+                    &format!("/admin/api/library/artists/image?name={}", percent_encode(&name)),
+                )?;
+                println!("{}", if r["removed"] == true { "Removed." } else { "There was no downloaded picture." });
+                return Ok(());
+            }
+            let body = serde_json::json!({ "name": name, "mbid": mbid, "file": file }).to_string();
+            let r = request_with(&args.socket, "POST", "/admin/api/library/artists/image/lookup", body.as_bytes())?;
+            print_attribution(&r["download"]);
+        }
+        Cmd::Artist(ArtistCmd::Candidates { name }) => {
+            let path = format!("/admin/api/library/artists/image/candidates?name={}", percent_encode(&name));
+            let r = request(&args.socket, "GET", &path)?;
+            let list = r["candidates"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("Nothing found.");
+            }
+            for c in list {
+                let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
+                let dis =
+                    if s("disambiguation").is_empty() { String::new() } else { format!(" ({})", s("disambiguation")) };
+                println!("{}{dis}  --mbid {}", s("artist"), s("mbid"));
+                println!("  --file \"{}\"  {}, {}", s("file"), s("author"), s("license"));
+            }
+        }
+        Cmd::Artist(ArtistCmd::PicturesMissing { cancel }) => {
+            let path = "/admin/api/library/artists/images_missing";
+            if cancel {
+                request(&args.socket, "DELETE", path)?;
+                println!("Stopping after the current artist.");
+                return Ok(());
+            }
+            let mut st = request(&args.socket, "POST", path)?;
+            println!("Looking up pictures (prmpctl artist pictures-missing --cancel stops it)…");
+            let mut last = String::new();
+            loop {
+                let line = format!(
+                    "  {} of {} ({} found, {} without a picture, {} failed)",
+                    st["done"], st["total"], st["found"], st["not_found"], st["failed"]
+                );
+                if line != last {
+                    println!("{line}");
+                    last = line;
+                }
+                if st["running"] != true {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+                st = request(&args.socket, "GET", path)?;
+            }
+            for f in st["failures"].as_array().into_iter().flatten() {
+                println!("  {}: {}", f["name"].as_str().unwrap_or("?"), f["error"].as_str().unwrap_or("?"));
             }
             match st["error"].as_str() {
                 Some(e) => println!("Stopped: {e}"),

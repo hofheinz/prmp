@@ -1,5 +1,6 @@
 #!/bin/sh
-# Create a tiny tagged Opus library for end-to-end tests: two albums.
+# Create a tiny tagged Opus library for end-to-end tests: two albums, a
+# picture of one artist.
 # Usage: make-test-library.sh DIR   (needs python3 and opusenc)
 set -eu
 dir=$1
@@ -32,3 +33,14 @@ enc "First Album" "Alpha" "Two" 2 "$tmp/t1.wav" "$dir/Alpha_First Album/02.opus"
 # Synced lyrics next to the first track.
 printf '[ti:One]\n[00:00.50]First line\n[00:01.50]Second line\n' > "$dir/Alpha_First Album/01.lrc"
 enc "Second Album" "Beta" "Three" 1 "$tmp/t2.wav" "$dir/Beta_Second Album/01.opus"
+# A picture of Beta next to its album (artist.png; LiveServerTest).
+python3 - "$dir/Beta_Second Album/artist.png" <<'PY'
+import struct, sys, zlib
+w = h = 16
+raw = b"".join(b"\x00" + bytes([200, 40, 40]) * w for _ in range(h))
+def chunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) \
+    + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png)
+PY

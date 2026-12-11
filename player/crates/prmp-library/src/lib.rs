@@ -5,12 +5,14 @@
 //! and tags are read), and answers browse/search queries.
 //! The index is a cache: it can always be rebuilt from the files.
 
+mod artists;
 mod catalog;
 mod covers;
 mod db;
 mod lyrics;
 mod scan;
 
+pub use artists::{ArtMap, ArtistArt};
 pub use catalog::{Catalog, CatalogAlbum, CatalogTrack};
 pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES, thumbnail};
 pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains, TrackSource};

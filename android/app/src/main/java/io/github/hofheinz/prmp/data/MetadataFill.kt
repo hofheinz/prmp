@@ -19,6 +19,8 @@ data class FillState(
     val done: Int = 0,
     val total: Int = 0,
     val videos: Int = 0,
+    /** Pictures of artists the player downloaded. */
+    val artists: Int = 0,
     val lyrics: Int = 0,
     val failed: Int = 0,
     val finished: Boolean = false,
@@ -30,7 +32,8 @@ data class FillState(
 /**
  * Fetches, once and for the whole library, what is still missing on the
  * player: details and posters of videos with an IMDb ID (the player
- * downloads them, in a job of its own, which this follows) and (if lyrics
+ * downloads them, in a job of its own, which this follows), pictures of
+ * artists without one (the player's job too) and (if lyrics
  * lookups are on) lyrics of tracks nobody looked up yet (fetched here).
  * Everything goes to the player's metadata folder; this device keeps
  * nothing.
@@ -49,11 +52,18 @@ class MetadataFiller(
     @Volatile
     private var videosRunning = false
 
+    @Volatile
+    private var artistsRunning = false
+
     fun cancel() {
         job?.cancel()
         if (videosRunning) {
             videosRunning = false
             scope.launch { runCatching { player.api?.cancelLookupMissing() } }
+        }
+        if (artistsRunning) {
+            artistsRunning = false
+            scope.launch { runCatching { player.api?.cancelArtistImagesMissing() } }
         }
         _state.update { it.copy(running = false) }
     }
@@ -91,6 +101,24 @@ class MetadataFiller(
                         return@launch
                     }
                 }
+                // Pictures of artists: the player's job, after the videos'.
+                if ("artist_images" in caps && "downloads" in caps) {
+                    artistsRunning = true
+                    val before = _state.value
+                    var a = api.artistImagesMissing()
+                    while (true) {
+                        _state.update { it.copy(done = before.done + a.done, total = before.total + a.total, artists = a.found, failed = before.failed + a.failed) }
+                        if (!a.running) break
+                        delay(1000)
+                        a = api.artistImagesMissingState()
+                    }
+                    artistsRunning = false
+                    a.error?.let { throw java.io.IOException(it) }
+                    if (a.cancelled) {
+                        _state.update { it.copy(running = false) }
+                        return@launch
+                    }
+                }
                 for (t in tracks) {
                     when (lyrics.get(t)) {
                         is LyricsResult.Found -> _state.update { s -> s.copy(done = s.done + 1, lyrics = s.lyrics + 1) }
@@ -103,6 +131,7 @@ class MetadataFiller(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 videosRunning = false
+                artistsRunning = false
                 _state.update { it.copy(running = false, error = e.message ?: e.toString()) }
             }
         }

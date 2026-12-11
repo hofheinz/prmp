@@ -9,6 +9,7 @@
 //! video/files/<video path>/details.json, poster.jpg|png   (no IMDb ID)
 //! music/<track path without extension>.lrc | .txt | .none
 //! musicbrainz/<kind>/<MBID>.json
+//! artists/<MBID or name>/info.json, image.jpg|png   (see artist_images.rs)
 //! tv/guide.json
 //! export/<video path without extension>.prmp.toml   (written on request)
 //! ```
@@ -24,8 +25,9 @@ pub const MB_KINDS: &[&str] = &["artist", "release-group", "release", "recording
 
 const README: &str = "prmp metadata folder
 
-Details, posters, lyrics, MusicBrainz pages and the TV guide that the prmp
-apps fetched online for this player (or that it downloaded when asked). Plain files, safe to back up and to
+Details, posters, lyrics, MusicBrainz pages, pictures of artists and the TV
+guide that the prmp apps fetched online for this player (or that it
+downloaded when asked). Plain files, safe to back up and to
 restore; prmp never writes to the music or video library itself.
 
   video/imdb/<IMDb ID>/        details.json, poster.jpg or poster.png
@@ -33,6 +35,9 @@ restore; prmp never writes to the music or video library itself.
   music/<track path>.lrc       synced lyrics (.txt: plain; .none: none found
                                or instrumental)
   musicbrainz/<kind>/<id>.json pages shown in the app
+  artists/<MBID or name>/      pictures of artists (image.jpg or image.png,
+                               downloaded when asked) and where they are
+                               from (info.json: author, licence)
   tv/guide.json                the TV programme guide
   export/<video path>.prmp.toml  metadata files of the videos (written on
                                request); copy them next to the videos, where

@@ -9,9 +9,12 @@ import io.github.hofheinz.prmp.api.Album
 import io.github.hofheinz.prmp.api.AlbumDetail
 import io.github.hofheinz.prmp.api.AlbumSort
 import io.github.hofheinz.prmp.api.Artist
+import io.github.hofheinz.prmp.api.ArtistCandidate
+import io.github.hofheinz.prmp.api.ArtistInfo
 import io.github.hofheinz.prmp.api.Page
 import io.github.hofheinz.prmp.api.SearchResult
 import io.github.hofheinz.prmp.api.Track
+import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -60,6 +63,9 @@ private class Pager<T>(
         state.update { it.copy(error = null) }
         more()
     }
+
+    /** Replace loaded items in place (no reload, the list keeps its place). */
+    fun replace(f: (T) -> T) = state.update { it.copy(items = it.items.map(f)) }
 }
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
@@ -81,6 +87,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 artistPager.reset()
             }
         }
+        // A new or removed picture: that artist's row only.
+        viewModelScope.launch {
+            repo.artistImageChanged.collect { name ->
+                if (name == null) return@collect
+                try {
+                    val a = repo.api!!.artist(name).artist
+                    artistPager.replace { if (it.name == name) a else it }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                }
+            }
+        }
     }
 
     fun setSort(s: AlbumSort) {
@@ -97,15 +115,111 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 }
 
-/** Albums of one artist. */
+data class ArtistUi(
+    /** The artist with where its picture is from (null: not loaded, or an older player). */
+    val info: ArtistInfo? = null,
+    /** The player is looking a picture up. */
+    val looking: Boolean = false,
+    /** Pictures to choose from: null = not asked; loading while [choosing] and null. */
+    val candidates: List<ArtistCandidate>? = null,
+    val choosing: Boolean = false,
+)
+
+/** Albums of one artist, and its picture. */
 class ArtistViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
-    private val repo = application.app.repository
+    private val app = application.app
+    private val repo = app.repository
     val name: String = handle["name"] ?: ""
     private val pager = Pager(this) { off -> repo.api!!.albums(off, PAGE, AlbumSort.YEAR, artist = name) }
     val albums: StateFlow<Paged<Album>> = pager.state.asStateFlow()
+    private val _ui = MutableStateFlow(ArtistUi())
+    val ui: StateFlow<ArtistUi> = _ui.asStateFlow()
 
     init {
         pager.reset()
+        loadInfo()
+        viewModelScope.launch { repo.artistImageChanged.collect { if (it == null || it == name) loadInfo() } }
+        viewModelScope.launch { repo.libraryChanged.collect { loadInfo() } }
+    }
+
+    private fun caps() = repo.status.value?.status?.server?.capabilities.orEmpty()
+
+    /** The artist and its picture (older players answer 404: nothing shown). */
+    fun loadInfo() {
+        viewModelScope.launch {
+            try {
+                val i = repo.api!!.artist(name)
+                _ui.update { it.copy(info = i) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+    }
+
+    /** The player downloads (the player's switch, [downloads]). */
+    private fun downloadsOff(): Boolean = "downloads" !in caps()
+
+    private fun failed(e: Exception) {
+        val code = (e as? io.github.hofheinz.prmp.api.ApiException)?.code
+        repo.report(
+            when (code) {
+                "no_picture" -> app.getString(R.string.artist_picture_none)
+                "downloads_off" -> app.getString(R.string.artist_picture_downloads_off)
+                else -> e.message ?: e.toString()
+            },
+        )
+    }
+
+    /**
+     * Have the player download a picture: [mbid] and [file] picked from
+     * the candidates, else by the MBID in the tags or the name; several
+     * artists of the name open the choice.
+     */
+    fun lookup(mbid: String? = null, file: String? = null) {
+        if (_ui.value.looking) return
+        if (downloadsOff()) {
+            repo.report(app.getString(R.string.artist_picture_downloads_off))
+            return
+        }
+        _ui.update { it.copy(looking = true, candidates = null, choosing = false) }
+        viewModelScope.launch {
+            try {
+                repo.api!!.lookupArtistImage(name, mbid, file)
+                _ui.update { it.copy(looking = false) }
+                loadInfo()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _ui.update { it.copy(looking = false) }
+                loadInfo()
+                if ((e as? io.github.hofheinz.prmp.api.ApiException)?.code == "ambiguous") choose() else failed(e)
+            }
+        }
+    }
+
+    /** Pictures to choose from (the player finds and keeps small copies). */
+    fun choose() {
+        if (_ui.value.choosing) return
+        if (downloadsOff()) {
+            repo.report(app.getString(R.string.artist_picture_downloads_off))
+            return
+        }
+        _ui.update { it.copy(choosing = true, candidates = null) }
+        viewModelScope.launch {
+            try {
+                val c = repo.api!!.artistCandidates(name)
+                _ui.update { if (it.choosing) it.copy(candidates = c) else it }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _ui.update { it.copy(choosing = false) }
+                failed(e)
+            }
+        }
+    }
+
+    fun closeChoice() = _ui.update { it.copy(choosing = false, candidates = null) }
+
+    fun removePicture() {
+        viewModelScope.launch { if (repo.exec { removeArtistImage(name) }) loadInfo() }
     }
 
     fun more() = pager.more()

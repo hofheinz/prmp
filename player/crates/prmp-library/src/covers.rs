@@ -1,5 +1,6 @@
 //! Cover art: `cover.jpg` (or similar) in the album folder, else the embedded
-//! picture of the album's first track. Thumbnails are cached on disk.
+//! picture of the album's first track. Thumbnails are cached on disk, also
+//! of other pictures (artists, see [`Covers::file`]).
 
 use crate::{Error, Library};
 use image::{ImageReader, Limits};
@@ -104,6 +105,34 @@ impl Covers {
     }
 }
 
+impl Covers {
+    /// An image file (a picture of an artist): `size` = `None` returns it as
+    /// it is, else a thumbnail, cached like those of covers.
+    pub fn file(&self, path: &Path, size: Option<u32>) -> Result<CoverImage, CoverError> {
+        let md = fs::metadata(path).map_err(|_| CoverError::NotFound)?;
+        if !md.is_file() || md.len() > MAX_SOURCE_BYTES {
+            return Err(CoverError::NotFound);
+        }
+        let modified = md.modified()?;
+        let name = path.to_string_lossy();
+        let Some(size) = size else {
+            return Ok(CoverImage { mime: mime_for(&name).into(), data: fs::read(path)?, modified });
+        };
+        if !SIZES.contains(&size) {
+            return Err(CoverError::BadSize);
+        }
+        let cached = self.cache_dir.join(format!("f{:016x}-{size}.jpg", crate::scan::fnv1a(&[&name])));
+        if let Ok(c) = fs::metadata(&cached) {
+            if c.modified().map(|m| m >= modified).unwrap_or(false) {
+                return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: c.modified()? });
+            }
+        }
+        let data = thumbnail(&fs::read(path)?, size)?;
+        write_atomic(&cached, &data)?;
+        Ok(CoverImage { mime: "image/jpeg".into(), data, modified: SystemTime::now() })
+    }
+}
+
 /// Decode with strict limits and scale to fit `size`×`size`, as JPEG.
 pub fn thumbnail(src: &[u8], size: u32) -> Result<Vec<u8>, CoverError> {
     let mut limits = Limits::default();
@@ -136,6 +165,22 @@ mod tests {
         assert!(safe_id("h0123456789abcdef"));
         assert!(!safe_id("../etc/passwd"));
         assert!(!safe_id(""));
+    }
+
+    #[test]
+    fn file_thumbnails_are_cached() {
+        let d = tempfile::tempdir().unwrap();
+        let covers = Covers::new(d.path().join("cache")).unwrap();
+        let src = d.path().join("artist.png");
+        image::RgbImage::from_pixel(400, 200, image::Rgb([1, 2, 3])).save(&src).unwrap();
+        let full = covers.file(&src, None).unwrap();
+        assert_eq!(full.mime, "image/png");
+        let t = covers.file(&src, Some(128)).unwrap();
+        assert_eq!(image::load_from_memory(&t.data).unwrap().width(), 128);
+        assert_eq!(fs::read_dir(d.path().join("cache")).unwrap().count(), 1);
+        assert_eq!(covers.file(&src, Some(128)).unwrap().data, t.data);
+        assert!(matches!(covers.file(&src, Some(100)), Err(CoverError::BadSize)));
+        assert!(matches!(covers.file(&d.path().join("none.jpg"), Some(128)), Err(CoverError::NotFound)));
     }
 
     #[test]

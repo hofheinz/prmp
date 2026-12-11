@@ -376,6 +376,32 @@ class ApiClient(val server: ServerConfig) {
     suspend fun albums(offset: Int, limit: Int = 200, sort: AlbumSort = AlbumSort.ARTIST, artist: String? = null): Page<Album> =
         get("library/albums", "offset" to offset, "limit" to limit, "sort" to sort.wire, "artist" to artist)
     suspend fun album(id: String): AlbumDetail = get("library/albums/$id")
+
+    // ---- pictures of artists ----
+    /** The artist's picture ([fanart]: its backdrop); [version] changes with it. */
+    fun artistImageUrl(name: String, size: Int, version: Long, fanart: Boolean = false): String =
+        url("library/artists/image", "name" to name, "size" to size, "fanart" to if (fanart) true else null, "v" to version).toString()
+    suspend fun artist(name: String): ArtistInfo = get("library/artist", "name" to name)
+    /** The player downloads a picture ([mbid], [file]: picked from [artistCandidates]). */
+    suspend fun lookupArtistImage(name: String, mbid: String? = null, file: String? = null): ArtistLookup =
+        ApiJson.decodeFromString(
+            ArtistLookup.serializer(),
+            call(
+                "POST", url("library/artists/image/lookup"),
+                buildJsonObject { put("name", name); mbid?.let { put("mbid", it) }; file?.let { put("file", it) } },
+                slow = true,
+            ),
+        )
+    suspend fun artistCandidates(name: String, mbid: String? = null): List<ArtistCandidate> =
+        ApiJson.decodeFromString(
+            ArtistCandidates.serializer(),
+            call("GET", url("library/artists/image/candidates", "name" to name, "mbid" to mbid), slow = true),
+        ).candidates
+    fun artistPreviewUrl(file: String): String = url("library/artists/image/preview", "file" to file).toString()
+    suspend fun removeArtistImage(name: String) { call("DELETE", url("library/artists/image", "name" to name)) }
+    suspend fun artistImagesMissing(): ArtistFill = send("POST", "library/artists/images_missing")
+    suspend fun artistImagesMissingState(): ArtistFill = get("library/artists/images_missing")
+    suspend fun cancelArtistImagesMissing(): ArtistFill = send("DELETE", "library/artists/images_missing")
     suspend fun search(q: String, limit: Int = 50): SearchResult = get("library/search", "q" to q, "limit" to limit)
     suspend fun rescan() { call("POST", url("library/rescan")) }
     suspend fun track(id: Long): TrackDetail = get("library/tracks/$id")

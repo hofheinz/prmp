@@ -52,6 +52,7 @@ class LiveServerTest {
         assertEquals(stats.albums, albums.total)
         val artists = api.artists(0)
         assertTrue(artists.items.isNotEmpty())
+        artistPictures(api, artists.items)
         val detail = api.album(albums.items.first().id)
         // MusicBrainz IDs map back to the library (release, album artist, recording).
         val byRelease = api.byMbid("11111111-1111-4111-8111-111111111111")
@@ -799,5 +800,22 @@ class LiveServerTest {
         assertEquals("Pilot", api.video(disc.id).details?.episode(1, 1)?.name)
         api.deleteVideoDetails(disc.id)
         api.resetVideo(disc.id)
+    }
+
+    /** Pictures of artists: Beta's artist.png next to its album; none of Alpha (ci/make-test-library.sh). */
+    private suspend fun artistPictures(api: ApiClient, artists: List<io.github.hofheinz.prmp.api.Artist>) {
+        val beta = artists.single { it.name == "Beta" }
+        assertTrue(beta.hasImage && beta.imageVersion > 0)
+        assertEquals(false, artists.single { it.name == "Alpha" }.hasImage)
+        assertEquals(listOf("folder", null), listOf(api.artist("Beta").source, api.artist("Beta").download))
+        assertEquals(null, api.artist("Alpha").source)
+        fun imageGet(url: String): Pair<Int, String?> =
+            api.http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { it.code to it.header("Content-Type") }
+        assertEquals(200 to "image/jpeg", imageGet(api.artistImageUrl("Beta", 128, beta.imageVersion)))
+        assertEquals(404, imageGet(api.artistImageUrl("Alpha", 128, 0)).first)
+        assertEquals(404, imageGet(api.artistImageUrl("Beta", 128, 0, fanart = true)).first)
+        assertEquals(404, (runCatching { api.artist("Nobody") }.exceptionOrNull() as ApiException).status)
+        api.removeArtistImage("Beta")
+        assertEquals("nothing downloaded: the folder's picture stays", "folder", api.artist("Beta").source)
     }
 }

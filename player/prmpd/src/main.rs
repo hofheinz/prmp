@@ -2,6 +2,7 @@
 
 mod admin;
 mod api;
+mod artist_images;
 mod auth;
 mod config;
 mod devices;
@@ -111,6 +112,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
     let covers = Arc::new(prmp_library::Covers::new(cfg.state.cache_dir.join("covers"))?);
     let meta = Arc::new(metadata::MetaStore::open(&cfg.metadata_dir())?);
     tracing::info!("metadata folder {}", meta.root().display());
+    let artist_images = Arc::new(artist_images::ArtistImages::open(meta.root(), &cfg.state.cache_dir));
     if let Err(e) = lyrics::move_to_metadata(&db, &lib, &meta) {
         tracing::warn!("lyrics: moving to the metadata folder: {e}");
     }
@@ -273,6 +275,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         scan: scan.clone(),
         meta: meta.clone(),
         net,
+        artist_images,
     };
     // The TV guide: fetched by schedule only if an admin device set an
     // address and switched automatic updates on.
@@ -357,8 +360,8 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         if radio.is_some() {
             connect_tcp.extend(&cfg.radio.tcp_ports);
         }
-        // The TV guide and film details, fetched when asked or by the
-        // guide's schedule (https).
+        // The TV guide, film details and pictures of artists, fetched when
+        // asked or by the guide's schedule (https).
         if cfg.downloads.enabled {
             connect_tcp.extend(&cfg.downloads.tcp_ports);
         }

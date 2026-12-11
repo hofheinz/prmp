@@ -125,6 +125,21 @@
         <item quantity="other">%1$d Titel</item>
     </plurals>
 
+    <!-- Pictures of artists -->
+    <string name="artist_picture_lookup">Bild suchen</string>
+    <string name="artist_picture_choose">Bild auswählen…</string>
+    <string name="artist_picture_remove">Heruntergeladenes Bild entfernen</string>
+    <string name="artist_picture_none">Kein freies Bild dieses Interpreten gefunden.</string>
+    <string name="artist_picture_downloads_off">Die Downloads des Players sind ausgeschaltet ([downloads] in seiner prmp.toml), daher kann er keine Bilder holen.</string>
+    <string name="artist_picture_credit">Bild: %1$s</string>
+    <string name="artist_picture_source">Wikimedia Commons</string>
+    <string name="artist_picture_from_folder">Bild aus dem Ordner des Interpreten</string>
+    <string name="settings_fill_artists_text">Außerdem Bilder von Interpreten, die keins haben (die lädt der Player von Wikimedia Commons herunter).</string>
+    <plurals name="settings_fill_artists">
+        <item quantity="one">Bild von %1$d Interpret.</item>
+        <item quantity="other">Bilder von %1$d Interpreten.</item>
+    </plurals>
+
     <!-- Queue -->
     <string name="queue_count">%1$d Titel</string>
     <string name="queue_count_shuffled">%1$d Titel, zufällige Reihenfolge</string>
