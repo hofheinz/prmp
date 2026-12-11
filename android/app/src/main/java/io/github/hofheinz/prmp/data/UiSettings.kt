@@ -190,6 +190,15 @@ enum class VolumeKeys(val target: String?) {
     DEVICE(null),
 }
 
+/** How a library view shows its entries (since 0.6.16). */
+enum class LibraryLayout {
+    /** Large covers or posters side by side (default). */
+    TILES,
+
+    /** One entry per row with a small cover, like the artists. */
+    LIST,
+}
+
 data class UiPrefs(
     val tap: TapAction = TapAction.PLAY_FROM_HERE,
     /** Long press on a track or album in the library, search, favourites. */
@@ -218,10 +227,14 @@ data class UiPrefs(
     val volumeKeys: VolumeKeys = VolumeKeys.OUTPUT,
     /** The volume keys also change the player's volume with the screen locked or another app in front, while it plays. */
     val volumeKeysOutside: Boolean = true,
+    /** Albums (library tab and an artist's albums): tiles or a list. */
+    val albumLayout: LibraryLayout = LibraryLayout.TILES,
+    /** Films & series: tiles or a list. */
+    val videoLayout: LibraryLayout = LibraryLayout.TILES,
 )
 
 /** Format of the stored settings; older ones are migrated step by step. */
-const val UI_SETTINGS_VERSION = 4
+const val UI_SETTINGS_VERSION = 5
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -264,6 +277,10 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                         remove("now_buttons")
                     }
                 }
+                // 4 -> 5 (0.6.16): "album_layout" and "video_layout" added
+                // (tiles or a list); without them the views stay tiles, as
+                // until then, so nothing to change.
+                4 -> {}
                 else -> {}
             }
         }
@@ -300,6 +317,8 @@ class UiSettings(context: Context) {
             uiScale = enumOf("ui_scale", d.uiScale),
             volumeKeys = enumOf("volume_keys", d.volumeKeys),
             volumeKeysOutside = prefs.getBoolean("volume_keys_outside", d.volumeKeysOutside),
+            albumLayout = enumOf("album_layout", d.albumLayout),
+            videoLayout = enumOf("video_layout", d.videoLayout),
         )
     }
 
@@ -332,6 +351,8 @@ class UiSettings(context: Context) {
             putString("ui_scale", p.uiScale.name)
             putString("volume_keys", p.volumeKeys.name)
             putBoolean("volume_keys_outside", p.volumeKeysOutside)
+            putString("album_layout", p.albumLayout.name)
+            putString("video_layout", p.videoLayout.name)
         }
     }
 }

@@ -96,6 +96,21 @@ class UiSettingsTest {
     }
 
     @Test
+    fun layoutsStartAsTiles() {
+        // 4 -> 5: nothing to change; the new keys are absent, so the views stay tiles.
+        val p = Prefs("settings_version" to 4, "tap" to "PLAY_NOW", "now_rows" to "PLAY_PAUSE")
+        migrate(p)
+        assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "now_rows" to "PLAY_PAUSE"), p.map)
+        assertEquals(5, UI_SETTINGS_VERSION)
+        assertEquals(LibraryLayout.TILES, UiPrefs().albumLayout)
+        assertEquals(LibraryLayout.TILES, UiPrefs().videoLayout)
+        // A list chosen later is kept by a migration that runs again.
+        p.map["album_layout"] = "LIST"
+        migrate(p)
+        assertEquals("LIST", p.map["album_layout"])
+    }
+
+    @Test
     fun rowsAreStoredAndRead() {
         val rows = listOf(listOf(NowButton.PLAY_PAUSE, NowButton.STOP), emptyList(), listOf(NowButton.VOLUME))
         val stored = NowLayout(rows, true).encodeRows()

@@ -2,6 +2,7 @@
 
 Der Reiter Filme zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbilder (ISO) und Videodateien aus seinem Videoordner auf dem Fernseher ab. Filme mit einer .nfo-Datei (etwa aus einer Medienverwaltung) zeigen Titel, Jahr und Handlung (Kodis movie.nfo oder tvshow.nfo funktionieren auch für einen Ordner mit nur einem Video). Eine Metadaten-Datei von prmp (NAME.prmp.toml, siehe [Serien auf Disc](videos-series)) tritt an die Stelle einer .nfo-Datei.
 
+- Filme und Serien erscheinen als Kacheln mit großen Plakaten oder als Liste mit einem Eintrag je Zeile, sodass mehr auf den Bildschirm passen: die Taste Kacheln/Liste oben schaltet um (die Wahl bleibt erhalten; auch in den [Einstellungen](settings) → Bedienung).
 - Tippe auf einen Film, um seine Details zu sehen; **Abspielen** startet ihn auf dem Fernseher. Hast du ihn vorher angehalten, kannst du an der gleichen Stelle fortsetzen.
 - Während ein Film läuft, ist dieses Gerät die Fernbedienung: Pause, 10 Sekunden springen, Kapitel, Tonspur und Untertitel, und das Bild lässt sich abschalten, während der Ton weiterläuft (siehe [Läuft gerade](now-playing)). Mehrere Kapitelsprünge kurz nacheinander ergeben einen Sprung.
 - Nach einem Film zeigt der Fernseher Schwarz. Nach 10 Minuten ohne Wiedergabe beendet der Player das Bild und schaltet den Fernseher aus, wenn er den Player zeigt (einstellbar: `idle_off_minutes` in `[display]`).

@@ -393,6 +393,12 @@
     </plurals>
     <string name="settings_ui_scale">Größe der Oberfläche</string>
     <string name="ui_scale_auto">Automatisch (%1$s auf diesem Bildschirm)</string>
+    <string name="settings_album_layout">Alben anzeigen als</string>
+    <string name="settings_video_layout">Filme &amp; Serien anzeigen als</string>
+    <string name="layout_tiles">Kacheln (große Bilder)</string>
+    <string name="layout_list">Liste (eine Zeile je Eintrag, mehr auf einmal)</string>
+    <string name="action_show_list">Als Liste zeigen</string>
+    <string name="action_show_tiles">Als Kacheln zeigen</string>
     <string name="upmix_direct">Direkt (ohne Upmix)</string>
     <string name="upmix_direct_text">Stereo nur über die Frontlautsprecher, zum Vergleich</string>
     <string name="upmix_small_room">Kleiner Raum</string>

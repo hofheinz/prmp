@@ -71,6 +71,12 @@ import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import io.github.hofheinz.prmp.ui.components.LayoutToggle
+import io.github.hofheinz.prmp.data.LibraryLayout
+import io.github.hofheinz.prmp.app
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,11 +86,14 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
     val state by vm.state.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
     var sortMenu by remember { mutableStateOf(false) }
+    val settings = LocalContext.current.app.settings
+    val prefs by settings.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.videos_films)) },
             actions = {
                 HelpAction("videos")
+                LayoutToggle(prefs.videoLayout) { l -> settings.update { it.copy(videoLayout = l) } }
                 if (state.scanning) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
                 IconButton(onClick = vm::rescan, enabled = !state.scanning) { Icon(Icons.Filled.Refresh, stringResource(R.string.action_rescan)) }
                 Box {
@@ -117,36 +126,107 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> Box(Modifier.fillMaxSize()) {
-                val gridState = rememberLazyGridState()
                 val entries = remember(state.videos) { groupVideos(state.videos) }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(132.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    state = gridState,
-                ) {
-                    items(entries, key = { it.key }) { e ->
-                        when (e) {
-                            is VideoEntry.Single -> VideoCard(e.video) { onVideo(e.video.id) }
-                            is VideoEntry.Series -> SeriesCard(e) { if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.seriesKey) }
-                        }
+                val open = { e: VideoEntry ->
+                    when (e) {
+                        is VideoEntry.Single -> onVideo(e.video.id)
+                        is VideoEntry.Series -> if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.seriesKey)
                     }
                 }
-                FastScrollbar(
-                    gridState,
-                    Modifier.align(Alignment.TopEnd),
-                    // By year: the year; titles are ordered by a sort title not known here.
-                    label = if (sort == "year") { i -> when (val e = entries.getOrNull(i)) {
-                        is VideoEntry.Single -> e.video.year?.toString()
-                        is VideoEntry.Series -> e.first.year?.toString()
-                        null -> null
-                    }  } else null,
-                )
+                // By year: the year; titles are ordered by a sort title not known here.
+                val label: ((Int) -> String?)? = if (sort == "year") { i -> when (val e = entries.getOrNull(i)) {
+                    is VideoEntry.Single -> e.video.year?.toString()
+                    is VideoEntry.Series -> e.first.year?.toString()
+                    null -> null
+                }  } else null
+                when (prefs.videoLayout) {
+                    LibraryLayout.LIST -> {
+                        val listState = rememberLazyListState()
+                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                            items(entries, key = { it.key }) { e -> VideoRow(e) { open(e) } }
+                        }
+                        FastScrollbar(listState, Modifier.align(Alignment.TopEnd), label = label)
+                    }
+                    LibraryLayout.TILES -> {
+                        val gridState = rememberLazyGridState()
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(132.dp),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.fillMaxSize(),
+                            state = gridState,
+                        ) {
+                            items(entries, key = { it.key }) { e ->
+                                when (e) {
+                                    is VideoEntry.Single -> VideoCard(e.video) { open(e) }
+                                    is VideoEntry.Series -> SeriesCard(e) { open(e) }
+                                }
+                            }
+                        }
+                        FastScrollbar(gridState, Modifier.align(Alignment.TopEnd), label = label)
+                    }
+                }
             }
         }
     }
+}
+
+/** A film or series as a list row: small poster, title, what the tile shows below it. */
+@Composable
+private fun VideoRow(e: VideoEntry, onClick: () -> Unit) {
+    val v = when (e) {
+        is VideoEntry.Single -> e.video
+        is VideoEntry.Series -> e.first
+    }
+    val watched = when (e) {
+        is VideoEntry.Single -> v.watched
+        is VideoEntry.Series -> e.watched
+    }
+    val resume = when (e) {
+        is VideoEntry.Single -> v.resumeMs != null
+        is VideoEntry.Series -> e.discs.any { it.resumeMs != null }
+    }
+    ListItem(
+        headlineContent = { Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            val line = when (e) {
+                is VideoEntry.Single -> videoLine(v)
+                is VideoEntry.Series -> seriesLine(e)
+            }
+            if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingContent = {
+            Column(Modifier.width(40.dp)) {
+                Poster(v.id, v.hasPoster, 128, Modifier.fillMaxWidth(), corner = 4.dp, version = v.added + (if (v.hasDetails) 1 else 0))
+                if (resume) {
+                    LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth().padding(top = 2.dp).height(3.dp), drawStopIndicator = {})
+                }
+            }
+        },
+        trailingContent = if (watched) ({
+            Icon(Icons.Filled.CheckCircle, stringResource(R.string.video_watched), tint = MaterialTheme.colorScheme.primary)
+        }) else null,
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+/** Below a film's title: year and disc kind. */
+@Composable
+private fun videoLine(v: Video): String = listOfNotNull(v.year?.toString(), kindLabel(v.kind)).joinToString(" · ")
+
+/** Below a series' title: its seasons and discs. */
+@Composable
+private fun seriesLine(e: VideoEntry.Series): String {
+    val seasons = e.seasons
+    return listOfNotNull(
+        when (seasons.size) {
+            0 -> null
+            1 -> stringResource(R.string.video_season, seasons[0])
+            else -> "${stringResource(R.string.video_season, seasons.first())}–${seasons.last()}"
+        },
+        if (e.discs.size > 1) androidx.compose.ui.res.pluralStringResource(R.plurals.video_discs, e.discs.size, e.discs.size) else discLabel(e.first),
+    ).joinToString(" · ")
 }
 
 @Composable
@@ -169,7 +249,7 @@ private fun VideoCard(v: Video, onClick: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
-            listOfNotNull(v.year?.toString(), kindLabel(v.kind)).joinToString(" · "),
+            videoLine(v),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -196,16 +276,8 @@ private fun SeriesCard(e: VideoEntry.Series, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val seasons = e.seasons
         Text(
-            listOfNotNull(
-                when (seasons.size) {
-                    0 -> null
-                    1 -> stringResource(R.string.video_season, seasons[0])
-                    else -> "${stringResource(R.string.video_season, seasons.first())}–${seasons.last()}"
-                },
-                if (e.discs.size > 1) androidx.compose.ui.res.pluralStringResource(R.plurals.video_discs, e.discs.size, e.discs.size) else discLabel(v),
-            ).joinToString(" · "),
+            seriesLine(e),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

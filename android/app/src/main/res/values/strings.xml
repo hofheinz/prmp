@@ -395,6 +395,12 @@
     </plurals>
     <string name="settings_ui_scale">Interface size</string>
     <string name="ui_scale_auto">Automatic (%1$s on this screen)</string>
+    <string name="settings_album_layout">Show albums as</string>
+    <string name="settings_video_layout">Show films &amp; series as</string>
+    <string name="layout_tiles">Tiles (large pictures)</string>
+    <string name="layout_list">List (one per row, more at once)</string>
+    <string name="action_show_list">Show as list</string>
+    <string name="action_show_tiles">Show as tiles</string>
     <string name="upmix_direct">Direct (no upmix)</string>
     <string name="upmix_direct_text">stereo on the front speakers only, for comparing</string>
     <string name="upmix_small_room">Small room</string>
