@@ -161,6 +161,20 @@ enum VideoCmd {
         #[arg(value_enum)]
         state: Option<OnOff>,
     },
+    /// Subtitles at the start of a video, for all apps (without a choice:
+    /// show it): off, only forced ones (parts in another language), or on.
+    /// `[mpv] subtitle_languages` chooses the track.
+    Subtitles {
+        #[arg(value_enum)]
+        mode: Option<SubtitleMode>,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum SubtitleMode {
+    Off,
+    Forced,
+    On,
 }
 
 #[derive(Subcommand)]
@@ -1063,6 +1077,24 @@ fn main() -> anyhow::Result<()> {
                 Some(false) => println!("Picture off (sound only)."),
                 None if st["video"].is_object() => bail!("this player cannot switch the picture off"),
                 None => println!("No video is playing."),
+            }
+        }
+        Cmd::Video(VideoCmd::Subtitles { mode }) => {
+            if let Some(m) = mode {
+                let m = match m {
+                    SubtitleMode::Off => "off",
+                    SubtitleMode::Forced => "forced",
+                    SubtitleMode::On => "on",
+                };
+                let body = serde_json::json!({ "subtitles": m }).to_string();
+                request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
+            }
+            let st = request(&args.socket, "GET", "/admin/status")?;
+            match st["subtitles"].as_str() {
+                Some("off") => println!("Subtitles: off."),
+                Some("on") => println!("Subtitles: on, in the preferred languages."),
+                Some(_) => println!("Subtitles: only forced (parts in another language)."),
+                None => bail!("this player has no subtitle setting"),
             }
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {

@@ -16,6 +16,19 @@ use crate::config::Config;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+/// Subtitles at the start of a video (player setting `subtitles`, shared
+/// by all apps): none, only forced ones (the parts in another language),
+/// or on. The configured languages (`[mpv] subtitle_languages`) pick the
+/// track; the app's subtitle menu changes it while a video plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleMode {
+    Off,
+    #[default]
+    Forced,
+    On,
+}
+
 pub struct Videos {
     pub lib: Arc<VideoLibrary>,
     /// A video folder is configured (otherwise mpv serves only TV).
@@ -41,6 +54,8 @@ pub struct Videos {
     /// starts without picture too, until it is switched on again or the
     /// video ends.
     pub(crate) picture_off: std::sync::atomic::AtomicBool,
+    /// The player's setting, for each mpv run.
+    pub(crate) subtitles: Mutex<SubtitleMode>,
 }
 
 /// The video mpv is playing.
@@ -129,6 +144,7 @@ impl Videos {
             probing: Default::default(),
             fill: Default::default(),
             picture_off: Default::default(),
+            subtitles: Default::default(),
         })
     }
 
@@ -164,12 +180,37 @@ impl Videos {
         if !self.mpv.audio_languages.trim().is_empty() {
             args.push(format!("--alang={}", self.mpv.audio_languages.replace(' ', "")));
         }
-        if !self.mpv.subtitle_languages.trim().is_empty() {
-            args.push(format!("--slang={}", self.mpv.subtitle_languages.replace(' ', "")));
+        let slang: Vec<String> =
+            self.mpv.subtitle_languages.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        if !slang.is_empty() {
+            args.push(format!("--slang={}", slang.join(",")));
         }
-        // Sound only: mpv keeps its (black) window (`--force-window`).
+        // Subtitles at the start, unless `mpv.args` chooses itself.
+        let mut forced_subs = None;
+        if !has(&args, "--sid") && !has(&args, "--subs-fallback") {
+            match *self.subtitles.lock().unwrap() {
+                SubtitleMode::Off => args.push("--sid=no".into()),
+                // prmpd picks the forced track (see mpv::forced_sub): mpv's
+                // own options for this differ between versions.
+                SubtitleMode::Forced => {
+                    args.push("--sid=no".into());
+                    forced_subs = Some(slang);
+                }
+                // Full subtitles in the preferred languages, else any
+                // (default-flagged first); also in the language of the sound.
+                // (mpv would otherwise prefer a forced track in the sound's
+                // language: `--subs-fallback-forced`, 0.37 and later.)
+                SubtitleMode::On => args.extend(
+                    ["--subs-fallback=yes", "--subs-fallback-forced=no", "--subs-with-matching-audio=yes"]
+                        .map(String::from),
+                ),
+            }
+        }
+        // Sound only: mpv keeps its (black) window (`--force-window`), and
+        // shows no subtitles on it.
         if self.picture_off.load(std::sync::atomic::Ordering::SeqCst) {
             args.push("--vid=no".into());
+            args.push("--sub-visibility=no".into());
         }
         // A DVD title plays on into the next one (dvdnav): stop at its end.
         if let Target::Dvd(iso, Some(n)) = &target {
@@ -202,6 +243,7 @@ impl Videos {
             // allows writes; AACS keys are read from /etc/xdg/aacs.
             env,
             window: true,
+            forced_subs,
         }
     }
 
@@ -237,6 +279,7 @@ impl Videos {
         }
         let mut spec = self.spec(Target::Bluray(self.lib.absolute(v), None), 0, None);
         spec.args = vec!["--vo=null".into(), "--ao=null".into(), "--pause".into()];
+        spec.forced_subs = None;
         spec.socket = self.socket.with_file_name("mpv-probe.sock");
         let mpv = Mpv::start(&spec).await.ok()?;
         let mut ch = mpv.changes();
@@ -371,5 +414,41 @@ mod tests {
         v.picture_off.store(true, Ordering::SeqCst);
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--vid=no".to_string()));
         assert!(v.spec(Target::Stream("udp://@239.0.0.1:5000".into()), 0, None).args.contains(&"--vid=no".to_string()));
+        // No subtitles drawn on the black window.
+        assert!(v.spec(target.clone(), 0, None).args.contains(&"--sub-visibility=no".to_string()));
+    }
+
+    #[test]
+    fn subtitles_at_the_start() {
+        let d = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.state.dir = d.path().join("state");
+        cfg.state.cache_dir = d.path().join("cache");
+        cfg.video.path = d.path().join("videos");
+        cfg.mpv.subtitle_languages = "de, en".into();
+        for p in [&cfg.state.dir, &cfg.state.cache_dir, &cfg.video.path] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let meta = Arc::new(crate::metadata::MetaStore::open(&d.path().join("metadata")).unwrap());
+        let v = Videos::new(&cfg, meta).unwrap();
+        let target = Target::File(cfg.video.path.join("a.mkv"));
+        let spec = |v: &Videos| v.spec(target.clone(), 0, None);
+        // The default: only forced subtitles, chosen by prmpd.
+        let s = spec(&v);
+        assert!(s.args.contains(&"--slang=de,en".to_string()) && s.args.contains(&"--sid=no".to_string()));
+        assert_eq!(s.forced_subs, Some(vec!["de".to_string(), "en".to_string()]));
+        *v.subtitles.lock().unwrap() = SubtitleMode::Off;
+        let s = spec(&v);
+        assert!(s.args.contains(&"--sid=no".to_string()) && s.forced_subs.is_none());
+        *v.subtitles.lock().unwrap() = SubtitleMode::On;
+        let s = spec(&v);
+        assert!(!s.args.iter().any(|a| a.starts_with("--sid")) && s.forced_subs.is_none());
+        assert!(s.args.contains(&"--subs-fallback=yes".to_string()));
+        // mpv.args choosing itself wins.
+        let mut v = v;
+        v.mpv.args.push("--sid=1".into());
+        *v.subtitles.lock().unwrap() = SubtitleMode::Forced;
+        let s = spec(&v);
+        assert!(!s.args.contains(&"--sid=no".to_string()) && s.forced_subs.is_none());
     }
 }

@@ -79,6 +79,9 @@ pub struct PState {
     pub trim: Option<u8>,
     #[serde(default)]
     pub trim_muted: bool,
+    /// Subtitles at the start of a video (unset: only forced).
+    #[serde(default)]
+    pub subtitles: Option<crate::video::SubtitleMode>,
 }
 
 impl PState {
@@ -295,6 +298,8 @@ pub struct Player {
     tv_number: Mutex<(u32, u64)>,
     /// Chapter keys pressed in a row: (chapter to count from, steps, press counter).
     chapter_steps: Mutex<(i64, i64, u64)>,
+    /// Counts statuses (`seq`).
+    status_seq: std::sync::atomic::AtomicU64,
     /// A video being started (see [`Starting`]), shown until it plays.
     starting: Mutex<Option<Value>>,
     /// Internet radio (when `[radio] enabled` and mpv is there).
@@ -387,6 +392,7 @@ pub struct Options {
     /// Individual upmix values (field → value); makes the upmix "custom".
     pub upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     pub tv_standby: Option<OnTvStandby>,
+    pub subtitles: Option<crate::video::SubtitleMode>,
 }
 
 /// Upmix settings as a JSON object (field name → value).
@@ -440,6 +446,9 @@ impl Player {
         }
         let layout = layout_of(&st.layout);
         let upmix = st.upmix_params();
+        if let Some(v) = &videos {
+            *v.subtitles.lock().unwrap() = st.subtitles.unwrap_or_default();
+        }
         let state = Arc::new(Mutex::new(st));
         let provider = Arc::new(QueueProvider {
             state: state.clone(),
@@ -494,6 +503,7 @@ impl Player {
             lights,
             tv_number: Mutex::new((0, 0)),
             chapter_steps: Mutex::new((0, 0, 0)),
+            status_seq: Default::default(),
             starting: Mutex::new(None),
             radio,
             radio_now: Mutex::new(None),
@@ -569,6 +579,10 @@ impl Player {
             "upmix": st.upmix,
             "upmix_params": upmix_json(&st.upmix_params()),
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
+            "subtitles": st.subtitles.unwrap_or_default(),
+            // Rises with every status: an app keeps the newest when the
+            // answer to a command and an event arrive out of order.
+            "seq": self.status_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
             "queue_version": st.version,
             "queue_length": st.items.len(),
             "power": self.power.status(),
@@ -827,11 +841,9 @@ impl Player {
         }
         if let Some(a) = self.active_video() {
             let _op = self.op.lock().await;
-            return if a.mpv.state().paused {
-                self.video_resume(&a, force).await
-            } else {
-                self.video_pause(&a, true).await
-            };
+            // mpv's own state now: the reported one may lag a command behind.
+            let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
+            return if paused { self.video_resume(&a, force).await } else { self.video_pause(&a, true).await };
         }
         let playing = self.state.lock().unwrap().status == Status::Playing;
         if playing {
@@ -956,7 +968,7 @@ impl Player {
     }
 
     pub async fn set_options(&self, o: Options) -> Result<(), PlayerError> {
-        let Options { shuffle, repeat, replaygain, layout, upmix, upmix_params, tv_standby } = o;
+        let Options { shuffle, repeat, replaygain, layout, upmix, upmix_params, tv_standby, subtitles } = o;
         let _op = self.op.lock().await;
         if let Some(r) = &replaygain {
             if !matches!(r.as_str(), "auto" | "album" | "track" | "off") {
@@ -1021,6 +1033,12 @@ impl Player {
             }
             if tv_standby.is_some() {
                 st.tv_standby = tv_standby;
+            }
+            if let Some(m) = subtitles {
+                st.subtitles = Some(m);
+                if let Some(v) = &self.videos {
+                    *v.subtitles.lock().unwrap() = m;
+                }
             }
             layout_changed && st.status == Status::Playing
         };

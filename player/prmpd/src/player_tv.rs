@@ -66,9 +66,8 @@ impl Player {
         // The same channel again: nothing to do.
         if let Some(a) = self.active_video() {
             if a.channel.as_ref().is_some_and(|c| c.id == channel.id) && !a.mpv.has_exited() {
-                if a.mpv.state().paused {
-                    self.video_resume(&a, force).await?;
-                }
+                // Continues it if paused.
+                self.video_resume(&a, force).await?;
                 return Ok(());
             }
         }

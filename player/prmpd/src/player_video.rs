@@ -355,8 +355,15 @@ impl Player {
         }
     }
 
+    /// Pause (`true`) or continue: the state wanted, so a repeated press
+    /// or a command crossing a status event changes nothing. Returns once
+    /// mpv reports the new state (see [`Mpv::set_paused`]).
     pub(super) async fn video_pause(&self, a: &Active, pause: bool) -> Result<(), PlayerError> {
-        a.mpv.set("pause", json!(pause)).await.map_err(|e| PlayerError::Video(e.to_string()))?;
+        let changed = a.mpv.set_paused(pause).await.map_err(|e| PlayerError::Video(e.to_string()))?;
+        if changed {
+            tracing::debug!("video: {}", if pause { "paused" } else { "continued" });
+            self.emit_status();
+        }
         if pause {
             self.power.playback_idle()
         } else {
@@ -365,7 +372,12 @@ impl Player {
         Ok(())
     }
 
+    /// Continue a paused video: the TV is asked (and woken, or taken over
+    /// with `force`) only if it is paused, not on every press of Play.
     pub(super) async fn video_resume(&self, a: &Active, force: bool) -> Result<(), PlayerError> {
+        if !a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))? {
+            return Ok(());
+        }
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
@@ -470,6 +482,10 @@ impl Player {
         let err = |e: crate::video::mpv::MpvError| PlayerError::Video(e.to_string());
         if let Some(v) = &audio {
             a.mpv.set("aid", track(v)?).await.map_err(err)?;
+            // Only forced subtitles: those for the new language.
+            if sub.is_none() {
+                a.mpv.choose_forced_subs(v.as_i64()).await;
+            }
         }
         if let Some(v) = &sub {
             a.mpv.set("sid", track(v)?).await.map_err(err)?;
@@ -514,7 +530,10 @@ impl Player {
         }
         // First the flag, so that a run starting meanwhile takes it.
         videos.picture_off.store(!on, Ordering::SeqCst);
-        let r = a.mpv.set("vid", json!(if on { "auto" } else { "no" })).await;
+        // On again: back to where it plays (not live TV, which shows the
+        // picture from its next key frame within a second or two).
+        let seek = a.channel.is_none() && a.mpv.state().duration_ms.is_some();
+        let r = a.mpv.set_picture(on, seek).await;
         if self.active_video().is_none() {
             // The video ended meanwhile: the next one starts with picture.
             videos.picture_off.store(false, Ordering::SeqCst);
@@ -554,8 +573,26 @@ impl Player {
             "online": Self::online_status(&a),
             "recording": a.recording,
             "picture": !self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)),
+            "decoder": decoder_status(&st.decoder),
         }))
     }
+}
+
+/// How the picture is decoded (absent without a picture, or until known).
+fn decoder_status(d: &crate::video::mpv::Decoder) -> Option<Value> {
+    d.codec.as_ref()?;
+    d.width?;
+    Some(json!({
+        "hwdec": d.hwdec.as_deref().unwrap_or("no"),
+        "codec": d.codec,
+        "width": d.width,
+        "height": d.height,
+        "pixfmt": d.pixfmt,
+        "fps": d.fps.map(|f| (f * 1000.0).round() / 1000.0),
+        "dropped": d.dropped.unwrap_or(0),
+        "decoder_dropped": d.decoder_dropped.unwrap_or(0),
+        "delayed": d.delayed.unwrap_or(0),
+    }))
 }
 
 /// Where to start: (position, title, episodes to follow).

@@ -173,6 +173,8 @@ pub fn video_admin_routes() -> Router<AppState> {
     Router::new()
         .route("/videos/export_metadata", post(videos_export))
         .route("/video/select", post(video_select))
+        // For `prmpctl video subtitles`.
+        .route("/player/options", put(options))
         .merge(video_lookup_routes())
 }
 
@@ -475,6 +477,9 @@ fn server_info(app: &AppState) -> Value {
     // Picture off, sound on, while a video plays (`POST /video/select {picture}`).
     if app.player.videos().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("video_picture".into());
+        // Subtitles at the start of a video (`PUT /player/options {subtitles}`,
+        // `status.subtitles`), and `video.decoder` in the status (0.7.1).
+        v["capabilities"].as_array_mut().unwrap().push("subtitle_default".into());
     }
     v
 }
@@ -596,6 +601,8 @@ struct OptionsReq {
     /// Individual upmix values (field → value); makes the upmix "custom".
     upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     tv_standby: Option<crate::config::OnTvStandby>,
+    /// Subtitles at the start of a video: off, forced or on.
+    subtitles: Option<crate::video::SubtitleMode>,
 }
 
 async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
@@ -609,6 +616,7 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             upmix: r.upmix,
             upmix_params: r.upmix_params,
             tv_standby: r.tv_standby,
+            subtitles: r.subtitles,
         })
         .await?;
     Ok(Json(app.player.status()))
