@@ -1,5 +1,6 @@
 //! Incremental library scanner.
 
+use crate::artists::{ARTIST_NAMES, DirImages, FANART_NAMES, FOLDER_NAMES};
 use crate::db::{REBUILD_DERIVED, open_conn};
 use crate::{Library, Result};
 use prmp_media::{CueSheet, MediaInfo, Tags};
@@ -85,7 +86,7 @@ struct Row<'a> {
 }
 
 /// FNV-1a 64-bit: a stable hash for album keys of untagged albums.
-fn fnv1a(parts: &[&str]) -> u64 {
+pub(crate) fn fnv1a(parts: &[&str]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for p in parts {
         for &b in p.as_bytes().iter().chain(std::iter::once(&0u8)) {
@@ -207,6 +208,8 @@ struct Scanner<'a> {
     stats: ScanStats,
     in_batch: usize,
     progress: &'a (dyn Fn(ScanProgress) + Sync),
+    /// Pictures of artists (and backdrops) found in the folders.
+    images: Vec<(String, DirImages)>,
 }
 
 impl Scanner<'_> {
@@ -242,6 +245,7 @@ impl Scanner<'_> {
         let mut files = Vec::new();
         let mut cues = Vec::new();
         let mut covers: Vec<(usize, String)> = Vec::new();
+        let mut pics: [Vec<(usize, String)>; 3] = Default::default();
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
@@ -261,12 +265,27 @@ impl Scanner<'_> {
                 } else if let Some(rank) = COVER_NAMES.iter().position(|c| *c == lower) {
                     covers.push((rank, name.to_string()));
                 }
+                for (i, names) in [ARTIST_NAMES, FOLDER_NAMES, FANART_NAMES].iter().enumerate() {
+                    if let Some(rank) = names.iter().position(|c| *c == lower) {
+                        pics[i].push((rank, name.to_string()));
+                    }
+                }
             }
         }
         covers.sort();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         cues.sort_by(|a, b| a.0.cmp(&b.0));
         if let Some(rel_dir) = rel_string(self.root, dir) {
+            let [artist, folder, fanart] = pics.map(|mut p| {
+                p.sort();
+                p.into_iter().next().map(|(_, n)| n)
+            });
+            // folder.jpg next to audio files is the album's cover.
+            let folder = folder.filter(|_| files.is_empty() && cues.is_empty());
+            let found = DirImages { artist, folder, fanart };
+            if !rel_dir.is_empty() && !found.is_empty() {
+                self.images.push((rel_dir.clone(), found));
+            }
             if !files.is_empty() {
                 self.conn.execute(
                     "INSERT INTO dirs(dir, cover) VALUES(?1, ?2) ON CONFLICT(dir) DO UPDATE SET cover = excluded.cover",
@@ -526,6 +545,7 @@ impl Library {
             stats: ScanStats::default(),
             in_batch: 0,
             progress,
+            images: Vec::new(),
         };
         let root = self.root().to_path_buf();
         if !root.is_dir() {
@@ -545,11 +565,20 @@ impl Library {
             sc.conn.execute("DELETE FROM tracks WHERE id = ?1", [id])?;
         }
         sc.conn.execute_batch("DELETE FROM dirs WHERE dir NOT IN (SELECT DISTINCT dir FROM tracks)")?;
+        sc.conn.execute_batch("DELETE FROM dir_images")?;
+        {
+            let mut stmt =
+                sc.conn.prepare("INSERT INTO dir_images(dir, artist, folder, fanart) VALUES(?1, ?2, ?3, ?4)")?;
+            for (dir, i) in &sc.images {
+                stmt.execute(params![dir, i.artist, i.folder, i.fanart])?;
+            }
+        }
         sc.stats.removed = removed.len() as u64;
         if sc.stats.added + sc.stats.updated + sc.stats.removed > 0 || is_empty_derived(&sc.conn)? {
             sc.conn.execute_batch(REBUILD_DERIVED)?;
         }
         sc.conn.execute_batch("COMMIT")?;
+        self.forget_art();
         sc.stats.duration_ms = start.elapsed().as_millis() as u64;
         Ok(sc.stats)
     }

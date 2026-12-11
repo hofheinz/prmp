@@ -127,6 +127,21 @@
         <item quantity="other">%1$d tracks</item>
     </plurals>
 
+    <!-- Pictures of artists -->
+    <string name="artist_picture_lookup">Look up picture</string>
+    <string name="artist_picture_choose">Choose picture…</string>
+    <string name="artist_picture_remove">Remove downloaded picture</string>
+    <string name="artist_picture_none">No free picture of this artist found.</string>
+    <string name="artist_picture_downloads_off">The player\'s downloads are switched off ([downloads] in its prmp.toml), so it cannot fetch pictures.</string>
+    <string name="artist_picture_credit">Picture: %1$s</string>
+    <string name="artist_picture_source">Wikimedia Commons</string>
+    <string name="artist_picture_from_folder">Picture from the artist\'s folder</string>
+    <string name="settings_fill_artists_text">Also pictures of artists that have none (the player downloads them from Wikimedia Commons).</string>
+    <plurals name="settings_fill_artists">
+        <item quantity="one">Pictures of %1$d artist.</item>
+        <item quantity="other">Pictures of %1$d artists.</item>
+    </plurals>
+
     <!-- Queue -->
     <string name="queue_count">%1$d tracks</string>
     <string name="queue_count_shuffled">%1$d tracks, shuffled</string>

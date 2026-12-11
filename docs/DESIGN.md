@@ -347,6 +347,9 @@ to them would have to be published), while prmp's code keeps its licence.
 - Covers: `cover.jpg` from the album folder, else the embedded picture.
   The Pi generates thumbnails (e.g. 256 px and 768 px WebP/JPEG) and caches
   them, and serves them with strong `ETag`s for app-side caching.
+- Pictures of artists: `artist.jpg`/`folder.jpg` in the artist's folder,
+  `artist.jpg` next to an album, else the album covers; downloaded ones on
+  request (§8.13g).
 
 ### 3.3 Playback engine
 
@@ -417,6 +420,10 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/library/catalog[?version=]` | Compact listing of all tracks for the app's smart shuffle (§8.2); `{"unchanged": true}` if the given version is current |
 | `GET /api/v1/library/mbid/{mbid}` | Albums (release or release group), tracks (recording) and the artist tagged with a MusicBrainz ID |
 | `GET /api/v1/covers/{id}?size=256` | Cover art |
+| `GET /api/v1/library/artist?name=` | One album artist (as in the list: `has_image`, `has_fanart`, `image_version`, `covers`) with `source` of its picture (`folder`, `download`, null) and `download` (what was downloaded: state, author, licence, page) (§8.13g) |
+| `GET /api/v1/library/artists/image?name=&size=[&fanart=true]`, `DELETE …` | The artist's picture (or backdrop), with `ETag`; remove a downloaded one (events `artist_image`) |
+| `POST /api/v1/library/artists/image/lookup`, `GET …/image/candidates?name=[&mbid=]`, `GET …/image/preview?file=` | Download a picture (`{name, mbid?, file?}`; `no_picture` 404, `ambiguous` 409, `downloads_off` 503, `download_failed` 502); pictures to choose from and their previews |
+| `GET/POST/DELETE /api/v1/library/artists/images_missing` | The job that downloads pictures of all artists without one: `{"running", "done", "total", "found", "not_found", "failed", …}`, also as `artist_images` events |
 | `GET/POST /api/v1/playlists`, `GET/PUT/DELETE /api/v1/playlists/{id}` | List, create (from tracks, an album or the queue), get (entries resolved), rename, delete |
 | `POST/PUT /api/v1/playlists/{id}/entries`, `DELETE …/entries/{index}`, `POST …/move` | Insert, replace, remove, move entries; optional `If-Match: "<version>"` (412 `version_conflict`) |
 | `POST /api/v1/playlists/{id}/queue` | Queue a playlist (`mode`, `play`); `item_ids[i]` is the queue item of entry `i` |
@@ -1608,6 +1615,9 @@ backed up and survives reinstalls; the libraries are never written to:
   `.none` (looked up, nothing found / instrumental), with the source in the
   first line;
 - `musicbrainz/<kind>/<mbid>.json` (pages the app showed);
+- `artists/<MBID or name>/image.jpg|png` and `info.json` (pictures of
+  artists the player downloaded when asked, with author and licence, or
+  "nothing found" / "removed"; §8.13g);
 - `tv/guide.json`;
 - `export/<video path without extension>.prmp.toml`: metadata files of
   the videos, written on request (0.6.11, see 8.13d).
@@ -2328,6 +2338,55 @@ user searches, a logo when a station becomes a favourite.
   Settings, so each names what it plays.
 - Not included: recording radio, timers, a station's schedule or
   podcasts; stations that need a sign-in.
+
+### 8.13g Pictures of artists
+
+The Artists tab and the artist screen show a picture of each artist,
+without going online unless asked:
+
+- *From the folders* (the scan notes them, schema version 3 of the index,
+  table `dir_images`; a format-2 index gets the table without a rescan
+  from scratch): Kodi's and Jellyfin's names. `artist.jpg|jpeg|png` or
+  `folder.jpg|jpeg|png` in the artist's folder, i.e. the folder above an
+  album folder (above `CD1`, `Disc 2`, … of a multi-disc album), taken
+  only if most albums under it are the artist's: never the library root, a
+  genre folder or a folder of compilations of several artists. Else
+  `artist.jpg|png` in one of the artist's album folders (`folder.jpg`
+  there is the album's cover). `fanart.jpg|png` in the artist's folder is
+  a wide backdrop for the artist screen. This is worked out once after
+  each scan, in memory.
+- *Without a picture*: up to four album covers of the artist (newest
+  first, `covers` in the list). Rows and tiles show the newest one in the
+  round place of the picture; the artist screen shows four as a 2×2
+  collage (or the one). Nothing is generated on the player: the covers
+  are the albums' cached thumbnails.
+- *Downloaded, only on request* (`[downloads] enabled`, no setting of its
+  own): "Look up picture" on the artist screen, "Choose picture…" (from a
+  list), "Remove picture", Settings → Online → "Fetch all metadata now"
+  (artists without any picture, never looked up), or `prmpctl artist
+  picture NAME` / `pictures-missing`. The source is Wikimedia Commons,
+  whose files are under free licences: the artist's MusicBrainz ID (from
+  `MUSICBRAINZ_ALBUMARTISTID`, picked by the user, or the only MusicBrainz
+  artist of exactly that name — several bands called "Nirvana" make the
+  app offer a choice) → the Wikidata item with that ID (P434) → its image
+  (P18, preferred rank first) → Commons' description (author, licence,
+  page) and a copy 1000 px wide. Author, licence and a link to the page
+  are shown under the picture. MusicBrainz is asked at most once a
+  second; all requests carry the player's User-Agent. The picture and
+  `info.json` go to the metadata folder (`artists/<MBID or name>/`), so
+  every phone sees them; the music folders are never written to. A
+  downloaded picture is shown instead of the folder's (it was asked for);
+  removing it shows the folder's again and keeps the artist out of
+  "fetch all missing". "Nothing found" is remembered the same way.
+- *Serving*: `GET /library/artists/image?name=&size=` like covers
+  (thumbnails 128–1024 px cached in the cache folder, strong `ETag`); the
+  list says `has_image` and `image_version`, so the app asks only for
+  pictures that exist and reloads changed ones. Events: `artist_image`
+  (one artist's picture changed), `artist_images` (the job's progress);
+  a scan's end reloads the list anyway.
+- *Layout*: the Artists tab follows the albums' tiles/list setting (round
+  pictures with the name below, or rows with a round picture), so the
+  app's settings did not change.
 
 ### 8.14 Versions
 

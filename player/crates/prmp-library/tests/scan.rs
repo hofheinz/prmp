@@ -318,3 +318,79 @@ fn other_formats_cue_sheets_and_chapters() {
     let st = lib.scan(&|_| {}).unwrap();
     assert_eq!((st.added, st.removed), (1, 2), "{st:?}");
 }
+
+/// Pictures of artists: artist.jpg / folder.jpg in the artist's folder,
+/// artist.png in an album folder, covers standing in; found by the scan.
+#[test]
+fn artist_pictures() {
+    if !have_opusenc() {
+        eprintln!("opusenc not installed; skipping");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("music");
+    let tags = |artist: &'static str, album: &'static str, date: &'static str| {
+        [("TITLE", "t"), ("ARTIST", artist), ("ALBUMARTIST", artist), ("ALBUM", album), ("DATE", date)]
+    };
+    let pic = |p: &Path| image::RgbImage::from_pixel(32, 32, image::Rgb([9, 9, 9])).save(p).unwrap();
+    // Alpha/Old, Alpha/New (with a cover), Alpha/Double/CD1 (folder.jpg = its cover).
+    opus(&root.join("Alpha/Old"), "01.opus", 0.3, &tags("Alpha", "Old", "1990"));
+    opus(&root.join("Alpha/New"), "01.opus", 0.3, &tags("Alpha", "New", "2020"));
+    pic(&root.join("Alpha/New/cover.jpg"));
+    opus(&root.join("Alpha/Double/CD1"), "01.opus", 0.3, &tags("Alpha", "Double", "2000"));
+    pic(&root.join("Alpha/Double/folder.jpg"));
+    // Beta - Album in the root, with artist.png next to the tracks.
+    opus(&root.join("Beta - Album"), "01.opus", 0.3, &tags("Beta", "Album", "2001"));
+    // Gamma and Delta share a folder of compilations, which has a folder.jpg.
+    opus(&root.join("Compilations/One"), "01.opus", 0.3, &tags("Gamma", "One", "2001"));
+    opus(&root.join("Compilations/Two"), "01.opus", 0.3, &tags("Delta", "Two", "2001"));
+    pic(&root.join("Compilations/folder.jpg"));
+
+    let lib = Library::open(&root, tmp.path().join("lib.db")).unwrap();
+    lib.scan(&|_| {}).unwrap();
+    let by_name = |lib: &Library| -> std::collections::HashMap<String, prmp_library::Artist> {
+        lib.artists(0, 100).unwrap().items.into_iter().map(|a| (a.name.clone(), a)).collect()
+    };
+    let a = by_name(&lib);
+    assert!(a.values().all(|a| !a.has_image && !a.has_fanart), "none yet");
+    assert_eq!(a["Alpha"].covers.len(), 1, "New has a cover (album covers are looked for next to the tracks)");
+    assert_eq!(a["Gamma"].covers.len(), 0);
+
+    // Pictures appear with the next scan.
+    pic(&root.join("Alpha/folder.jpg"));
+    pic(&root.join("Alpha/fanart.jpg"));
+    std::fs::copy(root.join("Alpha/folder.jpg"), root.join("Beta - Album/artist.png")).unwrap();
+    lib.scan(&|_| {}).unwrap();
+    let a = by_name(&lib);
+    assert!(a["Alpha"].has_image && a["Alpha"].has_fanart && a["Alpha"].image_version > 0);
+    assert!(a["Beta"].has_image && !a["Beta"].has_fanart);
+    assert!(!a["Gamma"].has_image && !a["Delta"].has_image, "a shared folder is nobody's");
+    assert_eq!(lib.artist_image("Alpha", false).unwrap(), Some(root.join("Alpha/folder.jpg")));
+    assert_eq!(lib.artist_image("Alpha", true).unwrap(), Some(root.join("Alpha/fanart.jpg")));
+    assert_eq!(lib.artist_image("Beta", false).unwrap(), Some(root.join("Beta - Album/artist.png")));
+    assert_eq!(lib.artist_image("Gamma", false).unwrap(), None);
+    let one = lib.artist("Alpha").unwrap();
+    assert_eq!((one.album_count, one.has_image, one.covers.len()), (3, true, 1));
+    assert!(lib.artist("Nobody").is_err());
+    // artist.jpg wins over folder.jpg.
+    pic(&root.join("Alpha/artist.jpg"));
+    lib.scan(&|_| {}).unwrap();
+    assert_eq!(lib.artist_image("Alpha", false).unwrap(), Some(root.join("Alpha/artist.jpg")));
+    let covers = Covers::new(tmp.path().join("covers")).unwrap();
+    let path = lib.artist_image("Alpha", false).unwrap().unwrap();
+    assert_eq!(covers.file(&path, Some(128)).unwrap().mime, "image/jpeg");
+
+    // An index of format 2 (0.7.0) keeps its tracks and gets the new table.
+    drop(lib);
+    let db = tmp.path().join("lib.db");
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("DROP TABLE dir_images; PRAGMA user_version = 2;").unwrap();
+    }
+    let lib = Library::open(&root, &db).unwrap();
+    assert_eq!(lib.counts().unwrap().0, 6, "tracks kept");
+    assert!(!by_name(&lib)["Alpha"].has_image, "until the next scan");
+    let st = lib.scan(&|_| {}).unwrap();
+    assert_eq!((st.added, st.updated), (0, 0));
+    assert!(by_name(&lib)["Alpha"].has_image);
+}

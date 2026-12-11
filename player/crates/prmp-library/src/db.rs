@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS track_tags(
 );
 CREATE INDEX IF NOT EXISTS track_tags_track ON track_tags(track_id);
 CREATE TABLE IF NOT EXISTS dirs(dir TEXT PRIMARY KEY, cover TEXT);
+CREATE TABLE IF NOT EXISTS dir_images(dir TEXT PRIMARY KEY, artist TEXT, folder TEXT, fanart TEXT);
 CREATE TABLE IF NOT EXISTS albums(
     id TEXT PRIMARY KEY,
     release_mbid TEXT,
@@ -174,6 +175,16 @@ pub struct Artist {
     pub sort_name: String,
     pub mbid: Option<String>,
     pub album_count: i64,
+    /// A picture of the artist: from the artist's folder (or one the player
+    /// downloaded when asked; prmpd adds those).
+    pub has_image: bool,
+    /// A wide backdrop (`fanart.jpg` in the artist's folder).
+    pub has_fanart: bool,
+    /// Changes when the picture does (for caches); 0 without one.
+    pub image_version: i64,
+    /// Up to four of the artist's albums with a cover, newest first: what
+    /// to show without a picture.
+    pub covers: Vec<String>,
 }
 
 /// Library entries tagged with one MusicBrainz ID.
@@ -210,6 +221,8 @@ pub struct Library {
     root: PathBuf,
     db_path: PathBuf,
     pub(crate) conn: Mutex<Connection>,
+    /// Pictures of the artists, worked out once after each scan.
+    pub(crate) art: Mutex<Option<std::sync::Arc<crate::artists::ArtMap>>>,
 }
 
 pub(crate) fn open_conn(db_path: &Path) -> Result<Connection> {
@@ -247,6 +260,19 @@ fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
         release_group_mbid: r.get(15)?,
         artist_mbid: r.get(16)?,
         format: r.get(17)?,
+    })
+}
+
+fn artist_from_row(r: &Row) -> rusqlite::Result<Artist> {
+    Ok(Artist {
+        name: r.get(0)?,
+        sort_name: r.get(1)?,
+        mbid: r.get(2)?,
+        album_count: r.get(3)?,
+        has_image: false,
+        has_fanart: false,
+        image_version: 0,
+        covers: vec![],
     })
 }
 
@@ -312,16 +338,23 @@ impl Library {
         let db_path = db_path.into();
         let conn = open_conn(&db_path)?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version != SCHEMA_VERSION {
+        if version == 2 {
+            // 2 → 3: pictures in the folders (artist.jpg, …), filled by the next scan.
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS dir_images(dir TEXT PRIMARY KEY, artist TEXT, folder TEXT, fanart TEXT);",
+            )?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        } else if version != SCHEMA_VERSION {
             // The index is a cache: on schema change, start over.
             conn.execute_batch(
                 "DROP TABLE IF EXISTS tracks_fts; DROP TABLE IF EXISTS track_tags; DROP TABLE IF EXISTS albums;
-                 DROP TABLE IF EXISTS dirs; DROP TABLE IF EXISTS tracks; DROP TABLE IF EXISTS meta;",
+                 DROP TABLE IF EXISTS dirs; DROP TABLE IF EXISTS dir_images; DROP TABLE IF EXISTS tracks;
+                 DROP TABLE IF EXISTS meta;",
             )?;
             conn.execute_batch(SCHEMA)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        Ok(Library { root, db_path, conn: Mutex::new(conn) })
+        Ok(Library { root, db_path, conn: Mutex::new(conn), art: Mutex::new(None) })
     }
 
     pub fn root(&self) -> &Path {
@@ -332,7 +365,7 @@ impl Library {
         &self.db_path
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -402,18 +435,38 @@ impl Library {
     }
 
     pub fn artists(&self, offset: i64, limit: i64) -> Result<Page<Artist>> {
-        let conn = self.conn();
-        let total: i64 = conn.query_row("SELECT count(DISTINCT albumartist) FROM albums", [], |r| r.get(0))?;
-        let mut stmt = conn.prepare_cached(
-            "SELECT albumartist, max(albumartist_sort), max(albumartist_mbid), count(*) FROM albums
-             GROUP BY albumartist ORDER BY max(albumartist_sort) COLLATE NOCASE, albumartist LIMIT ?1 OFFSET ?2",
-        )?;
-        let items = stmt
-            .query_map(params![limit, offset], |r| {
-                Ok(Artist { name: r.get(0)?, sort_name: r.get(1)?, mbid: r.get(2)?, album_count: r.get(3)? })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        let (total, mut items) = {
+            let conn = self.conn();
+            let total: i64 = conn.query_row("SELECT count(DISTINCT albumartist) FROM albums", [], |r| r.get(0))?;
+            let mut stmt = conn.prepare_cached(
+                "SELECT albumartist, max(albumartist_sort), max(albumartist_mbid), count(*) FROM albums
+                 GROUP BY albumartist ORDER BY max(albumartist_sort) COLLATE NOCASE, albumartist LIMIT ?1 OFFSET ?2",
+            )?;
+            let items: Vec<Artist> =
+                stmt.query_map(params![limit, offset], artist_from_row)?.collect::<rusqlite::Result<_>>()?;
+            (total, items)
+        };
+        let art = self.artist_art()?;
+        for a in &mut items {
+            art.fill(a);
+        }
         Ok(Page { items, total, offset })
+    }
+
+    /// One album artist, by exact name.
+    pub fn artist(&self, name: &str) -> Result<Artist> {
+        let mut a = self
+            .conn()
+            .query_row(
+                "SELECT albumartist, max(albumartist_sort), max(albumartist_mbid), count(*) FROM albums
+                 WHERE albumartist = ?1 GROUP BY albumartist",
+                [name],
+                artist_from_row,
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        self.artist_art()?.fill(&mut a);
+        Ok(a)
     }
 
     /// Albums, optionally restricted to one album artist (exact name) or one

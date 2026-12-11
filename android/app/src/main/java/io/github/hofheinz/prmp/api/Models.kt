@@ -66,9 +66,78 @@ data class Artist(
     @SerialName("sort_name") val sortName: String = "",
     val mbid: String? = null,
     @SerialName("album_count") val albumCount: Int = 0,
+    /** A picture of the artist (from its folder, or downloaded by the player). */
+    @SerialName("has_image") val hasImage: Boolean = false,
+    /** A wide backdrop (fanart.jpg in the artist's folder). */
+    @SerialName("has_fanart") val hasFanart: Boolean = false,
+    /** Changes with the picture (for the image cache). */
+    @SerialName("image_version") val imageVersion: Long = 0,
+    /** Up to four albums with a cover, newest first: shown without a picture. */
+    val covers: List<String> = emptyList(),
 ) {
     val favoriteKey: String get() = mbid ?: "name:$name"
 }
+
+/** One artist with where its picture is from (`GET /library/artist`). */
+@Serializable
+data class ArtistInfo(
+    val artist: Artist,
+    /** "folder", "download" or null (no picture). */
+    val source: String? = null,
+    /** What the player downloaded, or that nothing was found / it was removed. */
+    val download: ArtistDownload? = null,
+)
+
+/** A downloaded picture of an artist and where it is from (Wikimedia Commons). */
+@Serializable
+data class ArtistDownload(
+    val name: String = "",
+    /** "image", "none" (looked up, nothing found) or "removed". */
+    val state: String = "image",
+    val mbid: String? = null,
+    val reason: String? = null,
+    val file: String? = null,
+    /** The file's page on Commons (author, licence). */
+    val page: String? = null,
+    val license: String? = null,
+    @SerialName("license_url") val licenseUrl: String? = null,
+    val author: String? = null,
+    val fetched: Long = 0,
+)
+
+@Serializable
+data class ArtistLookup(val download: ArtistDownload? = null)
+
+/** A picture of an artist to choose from. */
+@Serializable
+data class ArtistCandidate(
+    val mbid: String,
+    /** The MusicBrainz artist's name and disambiguation. */
+    val artist: String,
+    val disambiguation: String? = null,
+    val wikidata: String = "",
+    val file: String,
+    val page: String? = null,
+    val license: String? = null,
+    val author: String? = null,
+)
+
+@Serializable
+data class ArtistCandidates(val candidates: List<ArtistCandidate> = emptyList())
+
+/** The player's job that downloads pictures of all artists without one. */
+@Serializable
+data class ArtistFill(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val found: Int = 0,
+    @SerialName("not_found") val notFound: Int = 0,
+    val failed: Int = 0,
+    val finished: Boolean = false,
+    val cancelled: Boolean = false,
+    val error: String? = null,
+)
 
 @Serializable
 data class Page<T>(val items: List<T>, val total: Int, val offset: Int)

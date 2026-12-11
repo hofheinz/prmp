@@ -218,6 +218,16 @@ restart prmpd.
    player: `prmpctl radio search WORDS`, `prmpctl radio play NUMBER|ID|URL`,
    `prmpctl radio stop`, `prmpctl radio favourites [add|remove]` and
    `prmpctl radio recent`.
+13. Pictures of artists: put `artist.jpg` (or `folder.jpg`) into an
+   artist's folder (`Artist/Album/…`), or `artist.jpg` next to an album;
+   `fanart.jpg` in the artist's folder becomes a wide backdrop. Without
+   one, the app shows the artist's album covers. The player can also
+   download a picture (Wikimedia Commons, found by the MusicBrainz ID)
+   when you ask in the app, never on its own and not at all with
+   `downloads.enabled = false`, into the metadata folder (`artists/`),
+   with its author and licence. On the player: `prmpctl artist picture
+   NAME`, `prmpctl artist candidates NAME`, `prmpctl artist
+   pictures-missing`.
 
 The service sets `/dev/cec*` to group `video` if the device manager left it
 root-only. Sound (`/dev/snd/*`, group `audio`) and DRM (`/dev/dri/card*`,

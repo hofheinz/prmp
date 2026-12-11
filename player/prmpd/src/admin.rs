@@ -1,8 +1,8 @@
 //! Local administration over a Unix socket (mode 0600, owner = the daemon
 //! user), used by `prmpctl`: pairing, device list/revocation, rescans,
-//! playlist import/export, online videos, internet radio and the playing
-//! video's picture (`/admin/api/...` = the API's playlist, online, radio
-//! and video routes).
+//! playlist import/export, online videos, internet radio, pictures of
+//! artists and the playing video's picture (`/admin/api/...` = the API's
+//! playlist, online, radio, artist picture and video routes).
 
 use crate::api::AppState;
 use crate::auth::CODE_LEN;
@@ -47,6 +47,7 @@ pub fn router(s: AdminState) -> Router {
                 .merge(crate::api::online_routes())
                 .merge(crate::api::radio_routes())
                 .merge(crate::api::lights_atmosphere_routes())
+                .merge(crate::api::artist_image_routes())
                 .with_state(s.app.clone()),
         )
         .with_state(s)

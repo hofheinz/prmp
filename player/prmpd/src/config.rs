@@ -524,8 +524,9 @@ search_results = 20
 const DOWNLOADS_SECTION: &str = r#"
 [downloads]
 # Downloads the player makes itself, each only when asked in the app: the
-# TV guide (also on a schedule, if switched on in the app) and details of
-# films and series (Wikidata, Wikipedia, TVmaze). Until version 0.6.13 the
+# TV guide (also on a schedule, if switched on in the app), details of
+# films and series (Wikidata, Wikipedia, TVmaze) and pictures of artists
+# (MusicBrainz, Wikidata, Wikimedia Commons). Until version 0.6.13 the
 # apps fetched these and sent them to the player. false: the player makes
 # no such connections at all.
 enabled = true

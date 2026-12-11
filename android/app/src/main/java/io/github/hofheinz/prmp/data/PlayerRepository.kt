@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.Response
@@ -125,6 +126,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     val playlistsChanged: SharedFlow<Long?> = _playlistsChanged.asSharedFlow()
 
     /** The video library or a video's state changed (scan, resume position, details). */
+    private val _artistImageChanged = MutableSharedFlow<String?>(extraBufferCapacity = 16)
+    /** A picture of an artist changed (its name; null: not said). */
+    val artistImageChanged: SharedFlow<String?> = _artistImageChanged.asSharedFlow()
     private val _videosChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val videosChanged: SharedFlow<Unit> = _videosChanged.asSharedFlow()
 
@@ -350,6 +354,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "favorites" -> scope.launch { refreshFavorites() }
             "playlists" -> _playlistsChanged.tryEmit(obj["playlist"]?.jsonPrimitive?.longOrNull)
             "videos" -> _videosChanged.tryEmit(Unit)
+            "artist_image" -> _artistImageChanged.tryEmit(obj["name"]?.jsonPrimitive?.contentOrNull)
             "lights" -> _lightsChanged.tryEmit(Unit)
             "zigbee" -> _zigbee.tryEmit(obj)
             // Only while debug mode is on (Lights → music → diagnostics).

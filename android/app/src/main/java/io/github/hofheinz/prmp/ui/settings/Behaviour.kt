@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -575,8 +576,9 @@ private fun MetadataFillItem() {
                     when {
                         fill.running -> stringResource(R.string.settings_fill_progress, fill.done, fill.total)
                         fill.error != null -> stringResource(R.string.settings_fill_failed, fill.error.orEmpty())
-                        fill.finished -> stringResource(R.string.settings_fill_done, fill.videos, fill.lyrics, fill.failed)
-                        else -> stringResource(R.string.settings_fill_text)
+                        fill.finished -> stringResource(R.string.settings_fill_done, fill.videos, fill.lyrics, fill.failed) +
+                            if (fill.artists > 0) "\n" + pluralStringResource(R.plurals.settings_fill_artists, fill.artists, fill.artists) else ""
+                        else -> stringResource(R.string.settings_fill_text) + " " + stringResource(R.string.settings_fill_artists_text)
                     } + if (fill.downloadsOff) "\n" + stringResource(R.string.video_downloads_off) else "",
                     color = if (fill.error != null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
                 )
