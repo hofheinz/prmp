@@ -84,7 +84,8 @@ class NowLayoutDragTest {
         handles[handle].performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(
-            listOf(NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.LYRICS, NowButton.VOLUME),
+            // 2.2 rows up: past the row break and Lyrics.
+            listOf(NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.VOLUME, NowButton.LYRICS),
             app.settings.state.value.now.rows[1],
         )
     }
