@@ -37,6 +37,11 @@ fn is_false(b: &bool) -> bool {
 }
 
 /// An http(s) address.
+/// A directory id (a UUID): hex digits and dashes.
+pub fn valid_uuid(uuid: &str) -> bool {
+    (32..=36).contains(&uuid.len()) && uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
 pub fn valid_url(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -58,6 +63,7 @@ fn clip_opt(s: Option<&str>, max: usize) -> Option<String> {
 /// A radio station as lists show it (search results, favourites, recent).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Station {
+    #[serde(default)]
     pub name: String,
     /// The stream address (for directory stations the resolved one).
     pub url: String,
@@ -147,6 +153,8 @@ pub struct Search {
     /// A genre (exact tag).
     pub tag: String,
     pub limit: Option<u32>,
+    /// One station by its directory id instead.
+    pub uuid: String,
 }
 
 impl Search {
@@ -344,13 +352,24 @@ impl Directory {
 
     /// Search the directory (blocking).
     pub fn search(&self, s: &Search) -> Result<Vec<Station>, NetError> {
+        if !s.uuid.is_empty() {
+            return Ok(self.by_uuid(&s.uuid)?.into_iter().collect());
+        }
         Ok(parse_stations(&self.get(&format!("/json/stations/search?{}", s.query()))?))
+    }
+
+    /// One station by its directory id (blocking).
+    pub fn by_uuid(&self, uuid: &str) -> Result<Option<Station>, NetError> {
+        if !valid_uuid(uuid) {
+            return Ok(None);
+        }
+        Ok(parse_stations(&self.get(&format!("/json/stations/byuuid/{uuid}"))?).into_iter().next())
     }
 
     /// Tell the directory a station was played (its popularity counts;
     /// the directory asks apps to do this). Blocking; errors are only logged.
     pub fn count_click(&self, uuid: &str) {
-        if uuid.is_empty() || !uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        if !valid_uuid(uuid) {
             return;
         }
         if let Err(e) = self.get(&format!("/json/url/{uuid}")) {
@@ -763,6 +782,8 @@ mod tests {
 
     #[test]
     fn search_query() {
+        assert!(valid_uuid("960e57c5-0601-11e8-ae97-52543be04c81"));
+        assert!(!valid_uuid("960e57c5/../x") && !valid_uuid(""));
         let s = Search { q: "SWR 3".into(), country: "de".into(), tag: "pop".into(), ..Default::default() };
         assert_eq!(
             s.query(),

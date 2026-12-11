@@ -2126,6 +2126,9 @@ struct RadioPlayReq {
     step: Option<i32>,
     /// The favourite numbered so (from 1).
     number: Option<u32>,
+    /// A station by its directory id: a favourite, one played lately, or
+    /// looked up in the directory.
+    uuid: Option<String>,
     force: bool,
 }
 
@@ -2134,6 +2137,14 @@ async fn radio_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use crate::player::radio_ctl::RadioPick;
     let r: RadioPlayReq = body(&b)?;
     radio(&app)?;
+    if let Some(uuid) = r.uuid {
+        if r.station.is_some() || r.item.is_some() || r.url.is_some() || r.step.is_some() || r.number.is_some() {
+            return Err(ApiError::bad("give one of station, item, url, uuid, step or number"));
+        }
+        let s = radio_by_uuid(&app, uuid).await?;
+        app.player.radio_play(RadioPick::Station(Box::new(s)), r.force).await?;
+        return Ok(Json(app.player.status()));
+    }
     let pick = match (r.station, r.item, r.url, r.step, r.number) {
         (Some(id), None, None, None, None) => RadioPick::Favorite(id),
         (None, Some(s), None, None, None) => RadioPick::Station(Box::new(s)),
@@ -2145,10 +2156,36 @@ async fn radio_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
         (None, None, None, Some(s), None) if s != 0 => RadioPick::Step(s.signum()),
         (None, None, None, None, Some(n)) => RadioPick::Number(n),
         (None, None, None, None, None) => RadioPick::Last,
-        _ => return Err(ApiError::bad("give one of station, item, url, step or number")),
+        _ => return Err(ApiError::bad("give one of station, item, url, uuid, step or number")),
     };
     app.player.radio_play(pick, r.force).await?;
     Ok(Json(app.player.status()))
+}
+
+/// A station by its directory id: a favourite, one played lately, else
+/// from the directory.
+async fn radio_by_uuid(app: &AppState, uuid: String) -> Result<crate::radio::Station, ApiError> {
+    use crate::net::NetError;
+    let r = radio(app)?;
+    if !crate::radio::valid_uuid(&uuid) {
+        return Err(ApiError::bad("not a station id"));
+    }
+    blocking(move || {
+        let id = Some(uuid.as_str());
+        if let Some(s) = r.store.find("", id).map_err(internal)? {
+            return Ok(s);
+        }
+        if let Some(s) = r.store.recent().map_err(internal)?.into_iter().find(|s| s.uuid.as_deref() == id) {
+            return Ok(s);
+        }
+        match r.directory.by_uuid(&uuid) {
+            Ok(Some(s)) => Ok(s),
+            Ok(None) => Err(ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such station")),
+            Err(NetError::Disabled) => Err(downloads_off()),
+            Err(e) => Err(ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string())),
+        }
+    })
+    .await
 }
 
 async fn radio_stop(State(app): State<AppState>) -> ApiResult {
