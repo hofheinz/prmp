@@ -592,10 +592,11 @@ impl Mpv {
 
     /// Subtitles "only forced": once the tracks are known, a forced track
     /// in the language of the sound (else of the preferred languages).
-    /// Only once playback has started: mpv (0.41) applies its own initial
-    /// track choice (`--sid=no`) until then, over a track set earlier.
+    /// Only once mpv has chosen its tracks, which its first
+    /// `playback-restart` marks: mpv 0.41 reports a position (`started`)
+    /// already at `file-loaded`, before any audio track is selected.
     async fn forced_subs_at_start(self: Arc<Self>) {
-        let known = |s: &State| s.started || s.end.is_some();
+        let known = |s: &State| s.restarts > 0 || s.end.is_some();
         if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
             return;
         }
