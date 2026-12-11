@@ -260,6 +260,7 @@ pub struct MpvConfig {
     pub args: Vec<String>,
     /// Audio formats passed through to the soundbar undecoded
     /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
+    /// Of these, only the formats the HDMI device announces (its ELD).
     pub audio_passthrough: String,
     /// Preferred audio and subtitle languages (mpv `--alang`/`--slang`),
     /// e.g. "de,en".

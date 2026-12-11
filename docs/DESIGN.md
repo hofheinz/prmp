@@ -938,7 +938,11 @@ program, so prmp's licence is unaffected).
   `--dvd-device` for DVDs) full screen on the DRM output
   (`--vo=gpu --gpu-context=drm`), with its audio on the same ALSA device
   (`--audio-device=alsa/hdmi:…`) and AC-3/E-AC-3/DTS passed through to the
-  soundbar (`mpv.audio_passthrough`). The music engine closes the ALSA
+  soundbar (`mpv.audio_passthrough`), but only the formats the HDMI
+  device announces in its ELD (ALSA control "ELD", read at each start):
+  the Pi's HDMI driver checks only rates and channels, so a format the
+  device cannot decode (DTS on many TVs and soundbars) would play as
+  silence; mpv decodes those itself. The music engine closes the ALSA
   device when paused, so the two never hold it at the same time. prmpd
   controls mpv over its JSON IPC socket and follows position, pause,
   audio/subtitle tracks, chapters and disc titles, and whether playback
@@ -1104,9 +1108,11 @@ program, so prmp's licence is unaffected).
   linked statically against FFmpeg 7.1 with Raspberry Pi OS's patch
   (`--enable-v4l2-request --enable-sand`), the only way to reach the Pi 5's
   HEVC decoder (rpi-hevc-dec, stateless V4L2) until upstream FFmpeg has
-  V4L2 request support. CI builds it in the job `alpine-mpv-rpi` only
-  when its APKBUILD changes (cached by the recipe's hash) and attaches it
-  to each release; its sources are pinned by checksum. The service's
+  V4L2 request support. CI builds it in the job `alpine-mpv-rpi` for
+  Alpine 3.23 when its APKBUILD changes (cached by the recipe's hash) and
+  for edge also weekly, since edge's library versions move (an edge build
+  failure does not hold up the release; that file is then missing); both
+  are attached to each release. Its sources are pinned by checksum. The service's
   `start_pre` gives the `video` group the decoder devices and DMA heaps,
   which some device managers leave to root.
 - *Series on disc*: a `.nfo` with `<show>` (or `<tvshow>`) and `<season>`,

@@ -77,23 +77,37 @@ jobs:
           path: dist/packages/local/aarch64/*.apk
           if-no-files-found: error
 
-  # mpv with the Raspberry Pi's FFmpeg; rebuilt only when its recipe changes.
+  # mpv with the Raspberry Pi's FFmpeg, for Alpine 3.23 and for edge (its
+  # libraries change, so a 3.23 build may not install there). Rebuilt when
+  # the recipe changes, for edge also every week. The edge build may fail
+  # (a moving target) without holding up the release.
   alpine-mpv-rpi:
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        alpine: ["3.23", "edge"]
+    continue-on-error: ${{ matrix.alpine == 'edge' }}
     steps:
       - name: Checkout
         env:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
+      - name: Cache key
+        id: key
+        run: |
+          stamp=recipe
+          [ "${{ matrix.alpine }}" = edge ] && stamp=$(date -u +%G-W%V)
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: cache
         with:
           path: dist/mpv-rpi
-          key: prmp-mpv-rpi-alpine3.23-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/APKBUILD') }}
+          key: prmp-mpv-rpi-alpine${{ matrix.alpine }}-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/APKBUILD') }}-${{ steps.key.outputs.stamp }}
       - name: Build the Alpine package
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:3.23 sh -euc '
+          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:${{ matrix.alpine }} sh -euc '
             apk update
             apk add alpine-sdk
             abuild-keygen -a -n
@@ -104,7 +118,7 @@ jobs:
             chown -R "$OWNER" dist'
       - uses: actions/upload-artifact@v4
         with:
-          name: prmp-mpv-rpi-alpine-aarch64
+          name: prmp-mpv-rpi-alpine${{ matrix.alpine }}-aarch64
           path: dist/mpv-rpi/*.apk
           if-no-files-found: error
 
@@ -246,7 +260,12 @@ jobs:
           mkdir out
           cp artifacts/prmp-android/prmp-android.apk out/prmp-android.apk
           cp artifacts/prmp-alpine-aarch64/*.apk out/prmp-alpine-aarch64.apk
-          cp artifacts/prmp-mpv-rpi-alpine-aarch64/*.apk out/prmp-mpv-rpi-alpine-aarch64.apk
+          cp artifacts/prmp-mpv-rpi-alpine3.23-aarch64/*.apk out/prmp-mpv-rpi-alpine3.23-aarch64.apk
+          edge="(no build for Alpine edge this time)"
+          if ls artifacts/prmp-mpv-rpi-alpineedge-aarch64/*.apk >/dev/null 2>&1; then
+            cp artifacts/prmp-mpv-rpi-alpineedge-aarch64/*.apk out/prmp-mpv-rpi-alpine-edge-aarch64.apk
+            edge="**prmp-mpv-rpi-alpine-edge-aarch64.apk** for Alpine edge"
+          fi
           signing="signed with the project's release key"
           [ "$SIGNED" = true ] || signing="signed with a throwaway key (no release key configured): uninstall the previous version before installing"
           cat > notes.md <<EOF
@@ -254,7 +273,7 @@ jobs:
 
           - **prmp-android.apk** — the Android app (Android 10 or newer), $signing.
           - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
-          - **prmp-mpv-rpi-alpine-aarch64.apk** — optional, for Alpine 3.23 on the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install with \`doas apk add --allow-untrusted prmp-mpv-rpi-alpine-aarch64.apk\`.
+          - **prmp-mpv-rpi-alpine3.23-aarch64.apk** (Alpine 3.23), $edge — optional, for the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install the one for your Alpine with \`doas apk add --allow-untrusted FILE\`.
 
           Changes: see the commit history up to this tag.
           EOF

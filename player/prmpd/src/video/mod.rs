@@ -174,8 +174,10 @@ impl Videos {
         if !has(&args, "--audio-buffer") {
             args.push("--audio-buffer=0.5".into());
         }
-        if !self.mpv.audio_passthrough.trim().is_empty() {
-            args.push(format!("--audio-spdif={}", self.mpv.audio_passthrough.replace(' ', "")));
+        let sink = if has(&args, "--audio-spdif") { None } else { prmp_audio::hdmi::hdmi_sink(&self.audio_device) };
+        let passthrough = passthrough_for(&self.mpv.audio_passthrough, sink.as_ref());
+        if !passthrough.is_empty() {
+            args.push(format!("--audio-spdif={passthrough}"));
         }
         if !self.mpv.audio_languages.trim().is_empty() {
             args.push(format!("--alang={}", self.mpv.audio_languages.replace(' ', "")));
@@ -392,8 +394,39 @@ pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>, r
     }
 }
 
+/// The formats of `configured` (mpv `--audio-spdif`) that the device on
+/// the HDMI output decodes. Sent there undecoded, any other plays as
+/// silence (e.g. DTS on most TVs and many soundbars); mpv decodes those
+/// itself. Without an ELD (not HDMI, nothing connected), all configured.
+pub fn passthrough_for(configured: &str, sink: Option<&prmp_audio::hdmi::HdmiSink>) -> String {
+    let all: Vec<&str> = configured.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
+    let Some(sink) = sink else { return all.join(",") };
+    let (keep, drop): (Vec<&str>, Vec<&str>) = all.iter().partition(|c| sink.decodes(c));
+    if !drop.is_empty() {
+        tracing::info!(
+            "HDMI device {:?} decodes {}: mpv decodes {} itself",
+            sink.name,
+            sink.describe(),
+            drop.join(", ")
+        );
+    }
+    keep.join(",")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn passthrough_follows_the_hdmi_device() {
+        use prmp_audio::hdmi::HdmiSink;
+        let tv = HdmiSink { name: "TV".into(), formats: vec![(1, 2), (2, 6), (10, 8)] };
+        assert_eq!(super::passthrough_for("ac3,eac3,dts", Some(&tv)), "ac3,eac3");
+        assert_eq!(super::passthrough_for("ac3, eac3, dts", None), "ac3,eac3,dts");
+        assert_eq!(super::passthrough_for("dts", Some(&tv)), "");
+        assert_eq!(super::passthrough_for("", Some(&tv)), "");
+        let avr = HdmiSink { name: "AVR".into(), formats: vec![(1, 8), (2, 6), (7, 6), (11, 8), (12, 8)] };
+        assert_eq!(super::passthrough_for("ac3,eac3,dts,dts-hd,truehd", Some(&avr)), "ac3,dts,dts-hd,truehd");
+    }
+
     use super::*;
     use std::sync::atomic::Ordering;
 

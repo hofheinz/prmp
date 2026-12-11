@@ -7,6 +7,7 @@
 
 pub mod dsp;
 pub mod engine;
+pub mod hdmi;
 pub mod live;
 pub mod resample;
 pub mod sink;

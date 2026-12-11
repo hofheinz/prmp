@@ -301,12 +301,16 @@ patches (V4L2 requests). Without them mpv decodes 4K in software, and the
 picture stutters whatever the settings.
 
 **prmp-mpv-rpi** is mpv built with the FFmpeg that Raspberry Pi OS uses,
-for Alpine 3.23 on aarch64. It is installed next to Alpine's mpv
-(`/usr/lib/prmp-mpv/mpv`, also as `prmp-mpv`) and replaces nothing.
-Each release has it as `prmp-mpv-rpi-alpine-aarch64.apk`:
+for aarch64. It is installed next to Alpine's mpv
+(`/usr/lib/prmp-mpv/mpv`, also as `prmp-mpv`) and replaces nothing. It
+uses Alpine's libraries, so take the build for your Alpine: each release
+has `prmp-mpv-rpi-alpine3.23-aarch64.apk` and, usually,
+`prmp-mpv-rpi-alpine-edge-aarch64.apk` (built for edge as it stood then;
+if an edge upgrade later breaks it, `apk` says which library is missing:
+take the newer release's file or build it yourself):
 
 ```sh
-doas apk add --allow-untrusted ./prmp-mpv-rpi-alpine-aarch64.apk
+doas apk add --allow-untrusted ./prmp-mpv-rpi-alpine-edge-aarch64.apk
 doas rc-service prmpd restart
 ```
 
@@ -442,6 +446,14 @@ reports; they have not been measured on prmp's own Pi.
   folder; prmpd never writes there) and lists the `.nfo` files that are
   no longer read. Then `prmpctl rescan video`.
 
+- *A film plays without sound* (often DTS): surround formats in
+  `mpv.audio_passthrough` go to the TV or soundbar undecoded, and a
+  device without that decoder stays silent. Since 0.7.1 prmpd passes
+  through only what the HDMI device announces and lets mpv decode the
+  rest; the log says so ("HDMI device "…" decodes AC-3, E-AC-3: mpv
+  decodes dts itself"). A soundbar behind the TV (ARC) can still lack a
+  format the TV announces: then remove it from `mpv.audio_passthrough`
+  (e.g. `"ac3,eac3"`), or set `""` to have mpv decode everything.
 - *Choppy video sound after seeking, pausing or switching the audio
   track* (regular noise–silence bursts): a vc4-hdmi kernel problem
   (raspberrypi/linux#7118). prmpd reopens mpv's audio output after such
