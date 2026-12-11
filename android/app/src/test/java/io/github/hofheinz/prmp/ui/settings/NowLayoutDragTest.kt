@@ -43,7 +43,8 @@ class NowLayoutDragTest {
 
         val volume = rule.onNodeWithText(app.getString(R.string.now_button_volume))
         val anchor = rule.onNodeWithText(app.getString(R.string.now_buttons_hidden))
-        val handles = rule.onAllNodesWithContentDescription(app.getString(R.string.action_drag))
+        // The handles themselves (a clickable row merges them into itself).
+        val handles = rule.onAllNodesWithContentDescription(app.getString(R.string.action_drag), useUnmergedTree = true)
         val volumeY = volume.getBoundsInRoot().let { (it.top.value + it.bottom.value) / 2 }
         val handle: Int = handles.fetchSemanticsNodes().indices.minBy { i: Int ->
             abs(handles[i].getBoundsInRoot().let { (it.top.value + it.bottom.value) / 2 } - volumeY)
