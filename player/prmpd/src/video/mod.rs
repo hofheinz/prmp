@@ -7,6 +7,7 @@ pub mod library;
 pub mod lookup;
 pub mod metafile;
 pub mod mpv;
+pub mod picture;
 pub mod series;
 
 pub use library::{Kind, Video, VideoLibrary};
@@ -56,6 +57,12 @@ pub struct Videos {
     pub(crate) picture_off: std::sync::atomic::AtomicBool,
     /// The player's setting, for each mpv run.
     pub(crate) subtitles: Mutex<SubtitleMode>,
+    /// The display mode setting: "auto" or a fixed mode (`WxH@R`).
+    pub(crate) video_mode: Mutex<String>,
+    /// The HDMI connector configured (`[display] connector`).
+    connector: Option<String>,
+    /// Pictures of files probed (by path and modification time).
+    sources: Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, picture::Source)>>,
 }
 
 /// The video mpv is playing.
@@ -127,6 +134,14 @@ impl Videos {
             },
             false => None,
         };
+        for name in cfg.mpv.profiles.keys() {
+            if !picture::PROFILES.iter().any(|(n, _)| n == name) {
+                tracing::warn!(
+                    "[mpv.profiles] {name}: no such profile (there are {})",
+                    picture::PROFILES.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")
+                );
+            }
+        }
         let cache_dir = cfg.state.cache_dir.join("mpv");
         std::fs::create_dir_all(&cache_dir)?;
         Ok(Videos {
@@ -145,6 +160,9 @@ impl Videos {
             fill: Default::default(),
             picture_off: Default::default(),
             subtitles: Default::default(),
+            video_mode: Mutex::new(picture::AUTO.into()),
+            connector: cfg.display.connector.clone(),
+            sources: Default::default(),
         })
     }
 
@@ -246,7 +264,152 @@ impl Videos {
             env,
             window: true,
             forced_subs,
+            picture: None,
         }
+    }
+
+    /// Start mpv for `target`, in the display mode and with the profiles
+    /// that suit it.
+    pub async fn start(
+        &self,
+        target: Target,
+        start_ms: u64,
+        volume: Option<(f64, bool)>,
+    ) -> Result<Arc<Mpv>, mpv::MpvError> {
+        let plan = self.plan(&target).await;
+        self.start_with(plan, target, start_ms, volume).await
+    }
+
+    /// As [`Videos::start`], planned beforehand (while the black screen
+    /// still hides the console).
+    pub async fn start_with(
+        &self,
+        plan: picture::Plan,
+        target: Target,
+        start_ms: u64,
+        volume: Option<(f64, bool)>,
+    ) -> Result<Arc<Mpv>, mpv::MpvError> {
+        let mut spec = self.spec(target, start_ms, volume);
+        spec.picture = Some(plan);
+        Mpv::start(&spec).await
+    }
+
+    /// The display mode and profiles for `target`.
+    pub async fn plan(&self, target: &Target) -> picture::Plan {
+        let user = self.mpv.args.clone();
+        let has = |p: &str| user.iter().any(|a| a.starts_with(p));
+        let setting = self.video_mode.lock().unwrap().clone();
+        let source = self.source(target).await;
+        let mut plan =
+            picture::Plan { configured: self.mpv.profiles.clone(), user: user.clone(), ..Default::default() };
+        plan.picture.setting = setting.clone();
+        // The display mode, unless `[mpv] args` set one.
+        if !has("--drm-mode") {
+            if let Some(out) = self.output().await {
+                let mode = if setting == picture::AUTO {
+                    source.as_ref().and_then(|s| picture::choose_mode(&out.modes, s))
+                } else {
+                    let m = picture::find_mode(&out.modes, &setting);
+                    if m.is_none() {
+                        tracing::warn!("display mode {setting} is not one the TV offers; using its preferred mode");
+                    }
+                    m
+                };
+                if let Some(m) = mode {
+                    if !has("--drm-device") && !has("--drm-connector") {
+                        plan.mode_args.push(format!("--drm-device={}", out.card.display()));
+                        plan.mode_args.push(format!("--drm-connector={}", out.connector));
+                    }
+                    plan.mode_args.push(format!("--drm-mode={}", m.name()));
+                    plan.picture.mode = Some(m.name());
+                }
+            }
+        }
+        // The profiles the kind of video calls for, as far as known now.
+        if let Some(s) = &source {
+            let rpi = self.mpv.program.as_path() == std::path::Path::new(crate::config::RPI_MPV);
+            let facts = picture::Facts {
+                codec: s.codec.clone(),
+                hardware: s.codec.as_deref().map(|c| c == "hevc" && rpi),
+                hdr: s.hdr,
+                hdr_output: picture::hdr_output(&user),
+            };
+            let profiles = picture::profiles_for(&facts);
+            plan.profile_args = picture::profile_args(&profiles, &self.mpv.profiles, &user);
+            plan.picture.profiles = profiles.iter().map(|p| p.to_string()).collect();
+        }
+        if let Some(s) = &source {
+            tracing::info!(
+                "video source {}: display {}, profiles {}",
+                s.describe(),
+                plan.picture.mode.as_deref().unwrap_or("unchanged"),
+                if plan.picture.profiles.is_empty() { "none".into() } else { plan.picture.profiles.join("+") }
+            );
+        }
+        plan.picture.source = source;
+        plan
+    }
+
+    /// The HDMI output (as the black screen uses it) and its modes.
+    pub async fn output(&self) -> Option<prmp_display::Output> {
+        let connector = self.connector.clone();
+        tokio::task::spawn_blocking(move || prmp_display::output(connector.as_deref()))
+            .await
+            .ok()
+            .and_then(|r| r.map_err(|e| tracing::debug!("display modes: {e}")).ok())
+    }
+
+    /// What the picture of `target` is, before mpv shows it: from the
+    /// disc's own description, or for a file by letting mpv open it
+    /// without decoding. Streams: not known.
+    async fn source(&self, target: &Target) -> Option<picture::Source> {
+        let t = target.clone();
+        match target {
+            Target::Bluray(..) | Target::BlurayPlaylist(..) | Target::Dvd(..) => {
+                tokio::task::spawn_blocking(move || match t {
+                    Target::Bluray(p, _) => bluray::source(&p, None),
+                    Target::BlurayPlaylist(p, n) => bluray::source(&p, u32::try_from(n).ok()),
+                    Target::Dvd(p, n) => dvd::read_source(&p, n),
+                    _ => None,
+                })
+                .await
+                .ok()
+                .flatten()
+            }
+            Target::File(p) => self.probe_file(p).await,
+            Target::Stream(_) | Target::Online(_) => None,
+        }
+    }
+
+    async fn probe_file(&self, path: &std::path::Path) -> Option<picture::Source> {
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+        if let Some((t, s)) = self.sources.lock().unwrap().get(path) {
+            if *t == modified {
+                return Some(s.clone());
+            }
+        }
+        let _one = self.probing.lock().await;
+        let mut spec = self.spec(Target::File(path.to_path_buf()), 0, None);
+        spec.args = ["--vo=null", "--ao=null", "--pause", "--aid=no", "--sid=no"].map(String::from).to_vec();
+        spec.forced_subs = None;
+        spec.window = false;
+        spec.socket = self.socket.with_file_name("mpv-probe.sock");
+        let mpv = Mpv::start(&spec).await.ok()?;
+        // The track list comes at once (a file without a picture: none of
+        // its tracks is video); `started` alone may come before it.
+        let known = |s: &mpv::State| s.video_track.is_some() || s.end.is_some() || (s.started && !s.tracks.is_empty());
+        mpv.wait_for(std::time::Duration::from_secs(10), known).await;
+        let found = mpv.state().video_track;
+        mpv.quit().await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), mpv.wait()).await;
+        if let Some(s) = &found {
+            let mut cache = self.sources.lock().unwrap();
+            if cache.len() > 200 {
+                cache.clear();
+            }
+            cache.insert(path.to_path_buf(), (modified, s.clone()));
+        }
+        found
     }
 
     pub fn active(&self) -> Option<Active> {

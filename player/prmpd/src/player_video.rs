@@ -3,7 +3,7 @@
 //! commands while a video plays.
 
 use super::*;
-use crate::video::mpv::{Mpv, MpvError, mpv_volume};
+use crate::video::mpv::{MpvError, mpv_volume};
 use crate::video::{Active, Videos};
 use std::sync::atomic::Ordering;
 
@@ -94,18 +94,19 @@ impl Player {
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        let mut target = videos.target(&video, title);
+        let plan = videos.plan(&target).await;
         self.display.release();
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
         starting.phase("opening");
-        let mut target = videos.target(&video, title);
         let mut switched = false;
-        let mut started = Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await;
+        let mut started = videos.start_with(plan, target.clone(), start, self.mpv_volume()).await;
         // A disc image of the other kind than detected: try that.
         if let (Err(MpvError::Exited(_)), Some(other)) = (&started, target.other_disc()) {
             tracing::info!("{}: not playable as {target:?}; trying the other disc format", video.path);
-            started = Mpv::start(&videos.spec(other.clone(), start, self.mpv_volume())).await;
+            started = videos.start(other.clone(), start, self.mpv_volume()).await;
             target = other;
             switched = true;
         }
@@ -199,7 +200,7 @@ impl Player {
             if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
                 self.video_record(&videos, &a, &fin);
                 let target = a.target.with_title(a.next[0]);
-                if let Ok(m) = Mpv::start(&videos.spec(target.clone(), 0, self.mpv_volume())).await {
+                if let Ok(m) = videos.start(target.clone(), 0, self.mpv_volume()).await {
                     let next = Active { mpv: m, target, next: a.next[1..].to_vec(), ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
                     if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
@@ -218,7 +219,7 @@ impl Player {
                 if let Some(other) = a.target.other_disc() {
                     tried_other = true;
                     tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);
-                    if let Ok(m) = Mpv::start(&videos.spec(other.clone(), start, self.mpv_volume())).await {
+                    if let Ok(m) = videos.start(other.clone(), start, self.mpv_volume()).await {
                         let next = Active { mpv: m, target: other, ..a.clone() };
                         let mut cur = videos.active.lock().unwrap();
                         if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
@@ -389,7 +390,7 @@ impl Player {
         let mut changes = a.mpv.changes();
         changes.mark_unchanged();
         a.mpv
-            .command(json!(["seek", position_ms as f64 / 1000.0, "absolute"]))
+            .seek_shown(&[json!(position_ms as f64 / 1000.0), json!("absolute")])
             .await
             .map_err(|e| PlayerError::Video(e.to_string()))?;
         a.mpv.reopen_audio_soon();
@@ -447,7 +448,7 @@ impl Player {
         }
         // No chapters: ±10 s.
         a.mpv
-            .command(json!(["seek", if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0, "relative"]))
+            .seek_shown(&[json!(if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0), json!("relative")])
             .await
             .map_err(|e| PlayerError::Video(e.to_string()))?;
         a.mpv.reopen_audio_soon();
@@ -457,7 +458,7 @@ impl Player {
     /// Relative seek by remote keys (left/right).
     pub(super) async fn video_nudge(&self, a: &Active, forward: bool) {
         let s = if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0;
-        if a.mpv.command(json!(["seek", s, "relative"])).await.is_ok() {
+        if a.mpv.seek_shown(&[json!(s), json!("relative")]).await.is_ok() {
             a.mpv.reopen_audio_soon();
         }
     }
@@ -491,13 +492,17 @@ impl Player {
             a.mpv.set("sid", track(v)?).await.map_err(err)?;
         }
         if let Some(c) = chapter {
-            if let Err(e) = a.mpv.set("chapter", json!(c)).await {
-                // Some sources (DVDs with some mpv versions) refuse to set
-                // the chapter; its start is known, so seek there.
-                let start = usize::try_from(c).ok().and_then(|i| a.mpv.state().chapters.get(i).map(|ch| ch.start_ms));
-                match start {
-                    Some(ms) => self.video_seek(&a, ms).await?,
-                    None => return Err(err(e)),
+            match a.mpv.set("chapter", json!(c)).await {
+                Ok(()) => a.mpv.show_progress().await,
+                Err(e) => {
+                    // Some sources (DVDs with some mpv versions) refuse to set
+                    // the chapter; its start is known, so seek there.
+                    let start =
+                        usize::try_from(c).ok().and_then(|i| a.mpv.state().chapters.get(i).map(|ch| ch.start_ms));
+                    match start {
+                        Some(ms) => self.video_seek(&a, ms).await?,
+                        None => return Err(err(e)),
+                    }
                 }
             }
         }
@@ -574,6 +579,8 @@ impl Player {
             "recording": a.recording,
             "picture": !self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)),
             "decoder": decoder_status(&st.decoder),
+            // The display mode and mpv profiles it is shown with (0.7.2).
+            "output": a.mpv.picture(),
         }))
     }
 }
@@ -592,6 +599,7 @@ fn decoder_status(d: &crate::video::mpv::Decoder) -> Option<Value> {
         "dropped": d.dropped.unwrap_or(0),
         "decoder_dropped": d.decoder_dropped.unwrap_or(0),
         "delayed": d.delayed.unwrap_or(0),
+        "hdr": d.hdr(),
     }))
 }
 

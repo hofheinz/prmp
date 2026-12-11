@@ -50,17 +50,95 @@ fn is_hdmi(info: &connector::Info) -> bool {
     matches!(info.interface(), connector::Interface::HDMIA | connector::Interface::HDMIB)
 }
 
+/// One display mode of a connector, as mpv's `--drm-mode` names it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Mode {
+    pub width: u32,
+    pub height: u32,
+    /// Exact refresh rate (e.g. 23.976), as mpv computes it.
+    pub refresh: f64,
+    /// The TV's preferred mode.
+    pub preferred: bool,
+    pub interlaced: bool,
+}
+
+impl Mode {
+    /// `3840x2160@23.98`: mpv's `--drm-mode` matches the rate to 0.01 Hz.
+    pub fn name(&self) -> String {
+        format!("{}x{}@{:.2}", self.width, self.height, self.refresh)
+    }
+
+    fn of(m: &drm::control::Mode) -> Mode {
+        let (w, h) = m.size();
+        let (_, _, htotal) = m.hsync();
+        let (_, _, vtotal) = m.vsync();
+        let interlaced = m.flags().contains(drm::control::ModeFlags::INTERLACE);
+        let mut refresh = if htotal > 0 && vtotal > 0 {
+            m.clock() as f64 * 1000.0 / htotal as f64 / vtotal as f64
+        } else {
+            m.vrefresh() as f64
+        };
+        if interlaced {
+            refresh *= 2.0;
+        }
+        Mode {
+            width: w as u32,
+            height: h as u32,
+            refresh,
+            preferred: m.mode_type().contains(ModeTypeFlags::PREFERRED),
+            interlaced,
+        }
+    }
+}
+
+/// A connected HDMI output: its card, connector and modes.
+#[derive(Debug, Clone)]
+pub struct Output {
+    /// The DRM device, e.g. `/dev/dri/card1` (mpv's `--drm-device`).
+    pub card: PathBuf,
+    /// The connector, e.g. `HDMI-A-1` (mpv's `--drm-connector`).
+    pub connector: String,
+    /// In the kernel's order (mpv's mode numbers).
+    pub modes: Vec<Mode>,
+}
+
+fn cards() -> Result<Vec<PathBuf>> {
+    let mut cards: Vec<PathBuf> = std::fs::read_dir("/dev/dri")?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("card")))
+        .collect();
+    cards.sort();
+    Ok(cards)
+}
+
+/// The connected HDMI output (optionally the one named), as
+/// [`BlackScreen::new`] chooses it. Needs no DRM master.
+pub fn output(preferred: Option<&str>) -> Result<Output> {
+    for path in cards()? {
+        let Ok(f) = OpenOptions::new().read(true).write(true).open(&path) else { continue };
+        let card = Card(f);
+        let Ok(res) = card.resource_handles() else { continue };
+        for &h in res.connectors() {
+            let Ok(info) = card.get_connector(h, false) else { continue };
+            let name = connector_name(&info);
+            if is_hdmi(&info)
+                && preferred.is_none_or(|p| p == name)
+                && info.state() == connector::State::Connected
+                && !info.modes().is_empty()
+            {
+                return Ok(Output { card: path, connector: name, modes: info.modes().iter().map(Mode::of).collect() });
+            }
+        }
+    }
+    Err(Error::NoOutput)
+}
+
 impl BlackScreen {
     /// Find a connected HDMI connector (optionally the one named, e.g.
     /// `HDMI-A-1`) on any `/dev/dri/card*` and show black on it.
     pub fn new(preferred: Option<&str>) -> Result<Self> {
-        let mut cards: Vec<PathBuf> = std::fs::read_dir("/dev/dri")?
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("card")))
-            .collect();
-        cards.sort();
-        for path in cards {
+        for path in cards()? {
             match Self::on_card(&path, preferred) {
                 Ok(s) => return Ok(s),
                 Err(e) => tracing::debug!("{}: {e}", path.display()),

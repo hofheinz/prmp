@@ -175,7 +175,8 @@ pub fn video_admin_routes() -> Router<AppState> {
     Router::new()
         .route("/videos/export_metadata", post(videos_export))
         .route("/video/select", post(video_select))
-        // For `prmpctl video subtitles`.
+        .route("/video/modes", get(video_modes))
+        // For `prmpctl video subtitles` and `prmpctl video mode`.
         .route("/player/options", put(options))
         .merge(video_lookup_routes())
 }
@@ -312,6 +313,7 @@ pub fn router(app: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(crate::metadata::MAX_POSTER + 1024)),
         )
         .route("/video/select", post(video_select))
+        .route("/video/modes", get(video_modes))
         .route("/tv/channels", get(tv_channels))
         .route(
             "/tv/channels/import",
@@ -498,6 +500,9 @@ fn server_info(app: &AppState) -> Value {
         // Subtitles at the start of a video (`PUT /player/options {subtitles}`,
         // `status.subtitles`), and `video.decoder` in the status (0.7.1).
         v["capabilities"].as_array_mut().unwrap().push("subtitle_default".into());
+        // The display mode for videos (`GET /video/modes`, `PUT /player/options
+        // {video_mode}`, `status.video_mode`), and `video.output` (0.7.2).
+        v["capabilities"].as_array_mut().unwrap().push("video_mode".into());
     }
     v
 }
@@ -621,6 +626,8 @@ struct OptionsReq {
     tv_standby: Option<crate::config::OnTvStandby>,
     /// Subtitles at the start of a video: off, forced or on.
     subtitles: Option<crate::video::SubtitleMode>,
+    /// Display mode for videos: "auto" or one of `GET /video/modes`.
+    video_mode: Option<String>,
 }
 
 async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
@@ -635,6 +642,7 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             upmix_params: r.upmix_params,
             tv_standby: r.tv_standby,
             subtitles: r.subtitles,
+            video_mode: r.video_mode,
         })
         .await?;
     Ok(Json(app.player.status()))
@@ -1769,6 +1777,29 @@ async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
         app.player.video_picture(on).await?;
     }
     ok()
+}
+
+/// The display modes the TV offers (for the video mode setting).
+async fn video_modes(State(app): State<AppState>) -> ApiResult {
+    let videos = app.player.videos().ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_video", "no video"))?;
+    let setting = videos.video_mode.lock().unwrap().clone();
+    let (connector, modes) = match videos.output().await {
+        Some(o) => {
+            let mut seen = std::collections::HashSet::new();
+            let modes: Vec<Value> = o
+                .modes
+                .iter()
+                .filter(|m| !m.interlaced && seen.insert(m.name()))
+                .map(|m| {
+                    json!({"name": m.name(), "width": m.width, "height": m.height,
+                           "refresh": (m.refresh * 1000.0).round() / 1000.0, "preferred": m.preferred})
+                })
+                .collect();
+            (Some(o.connector), modes)
+        }
+        None => (None, Vec::new()),
+    };
+    Ok(Json(json!({"setting": setting, "connector": connector, "modes": modes})))
 }
 
 // ---- live TV ----

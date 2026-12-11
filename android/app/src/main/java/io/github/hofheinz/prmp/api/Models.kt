@@ -223,6 +223,8 @@ data class PlayerStatus(
     @SerialName("tv_standby") val tvStandby: String = "pause",
     /** Subtitles at the start of a video: off, forced or on (capability `subtitle_default`). */
     val subtitles: String = "forced",
+    /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00 (capability `video_mode`). */
+    @SerialName("video_mode") val videoMode: String = "auto",
     /** Rises with every status the player makes (absent on older players): the newest wins. */
     val seq: Long? = null,
     @SerialName("queue_version") val queueVersion: Long = 0,
@@ -667,6 +669,8 @@ data class VideoNow(
     val recording: Long? = null,
     /** How the picture is decoded (absent on older players and without a picture). */
     val decoder: VideoDecoder? = null,
+    /** The display mode and mpv profiles the video is shown with (capability `video_mode`). */
+    val output: VideoOutput? = null,
 ) {
     /** Whether this is video [video] of the library (not a channel, recording or online video). */
     fun isVideo(video: Long) = id == video && video > 0 && channel == null && online == null && recording == null
@@ -699,6 +703,37 @@ data class VideoDecoder(
         if (width != null && height != null) "$width×$height" else null,
         if (tenBit) "10-bit" else null,
     ).joinToString(" ")
+}
+
+/** `status.video.output`: [mode] null keeps the TV's mode as it is. */
+@Serializable
+data class VideoOutput(
+    val mode: String? = null,
+    val setting: String = "auto",
+    val profiles: List<String> = emptyList(),
+)
+
+/** `GET /video/modes`: the TV's display modes and the setting. */
+@Serializable
+data class VideoModes(
+    val setting: String = "auto",
+    val connector: String? = null,
+    val modes: List<DisplayMode> = emptyList(),
+)
+
+@Serializable
+data class DisplayMode(
+    val name: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val refresh: Double = 0.0,
+    val preferred: Boolean = false,
+)
+
+/** "1920x1080@23.98" → "1920×1080 · 23.98 Hz" */
+fun displayModeLabel(name: String): String {
+    val (size, rate) = name.split('@').let { it[0] to it.getOrNull(1) }
+    return listOfNotNull(size.replace('x', '×'), rate?.let { "$it Hz" }).joinToString(" · ")
 }
 
 /** A live TV channel; [number] counts the visible channels from 1 (0: hidden). */

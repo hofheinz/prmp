@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::online::{Item, Online};
-use crate::video::mpv::Mpv;
 use crate::video::{Active, Target, Video, Videos};
 
 /// Videos of a list that may fail one after the other before it stops.
@@ -109,7 +108,7 @@ impl Player {
             l.suspend(true);
         }
         let target = Target::Online(item.url.clone());
-        let mpv = match Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await {
+        let mpv = match videos.start(target.clone(), start, self.mpv_volume()).await {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
@@ -207,7 +206,7 @@ impl Player {
         let item = next.item().clone();
         let start = if item.live { 0 } else { online.store.resume(&item.url).ok().flatten().unwrap_or(0) };
         let target = Target::Online(item.url.clone());
-        let m = Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await.ok()?;
+        let m = videos.start(target.clone(), start, self.mpv_volume()).await.ok()?;
         let run = Active {
             video: Video::for_stream(&item.title, &item.url),
             mpv: m,

@@ -541,6 +541,12 @@
     <string name="subtitles_forced">Only forced (parts in another language)</string>
     <string name="subtitles_on">On</string>
     <string name="settings_subtitles_text">For all devices. The player\'s language list chooses the track; the subtitle menu of a playing video changes it.</string>
+    <string name="settings_video_mode">HDMI output mode</string>
+    <string name="settings_video_mode_text">For all devices. Auto switches the TV to each video\'s resolution and frame rate (films at 24 Hz, 4K in 4K, DVDs in SD) and lets the TV scale; a fixed mode is used for every video.</string>
+    <string name="video_mode_auto">Auto (follows the video)</string>
+    <string name="video_mode_preferred">TV\'s preferred</string>
+    <string name="video_output_mode">TV %1$s</string>
+    <string name="video_output_profiles">profile %1$s</string>
     <string name="video_decoding_software">software decoding</string>
     <string name="video_decoding_hardware">hardware decoding (%1$s)</string>
     <plurals name="video_frames_dropped">

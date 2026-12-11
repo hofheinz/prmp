@@ -117,6 +117,7 @@ class ApiClient(val server: ServerConfig) {
         tvStandby: String? = null,
         upmixParams: Map<String, Float>? = null,
         subtitles: String? = null,
+        videoMode: String? = null,
     ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
             upmixParams?.let { m -> put("upmix_params", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
@@ -127,7 +128,11 @@ class ApiClient(val server: ServerConfig) {
             upmix?.let { put("upmix", it) }
             tvStandby?.let { put("tv_standby", it) }
             subtitles?.let { put("subtitles", it) }
+            videoMode?.let { put("video_mode", it) }
         })
+
+    /** The TV's display modes (capability `video_mode`). */
+    suspend fun videoModes(): VideoModes = get("video/modes")
 
     suspend fun upmixInfo(): UpmixInfo = get("player/upmix")
 

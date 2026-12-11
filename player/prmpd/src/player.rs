@@ -82,6 +82,9 @@ pub struct PState {
     /// Subtitles at the start of a video (unset: only forced).
     #[serde(default)]
     pub subtitles: Option<crate::video::SubtitleMode>,
+    /// The display mode for videos: "auto" (unset) or a fixed `WxH@R`.
+    #[serde(default)]
+    pub video_mode: Option<String>,
 }
 
 impl PState {
@@ -393,6 +396,7 @@ pub struct Options {
     pub upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     pub tv_standby: Option<OnTvStandby>,
     pub subtitles: Option<crate::video::SubtitleMode>,
+    pub video_mode: Option<String>,
 }
 
 /// Upmix settings as a JSON object (field name → value).
@@ -448,6 +452,7 @@ impl Player {
         let upmix = st.upmix_params();
         if let Some(v) = &videos {
             *v.subtitles.lock().unwrap() = st.subtitles.unwrap_or_default();
+            *v.video_mode.lock().unwrap() = st.video_mode.clone().unwrap_or_else(|| crate::video::picture::AUTO.into());
         }
         let state = Arc::new(Mutex::new(st));
         let provider = Arc::new(QueueProvider {
@@ -580,6 +585,7 @@ impl Player {
             "upmix_params": upmix_json(&st.upmix_params()),
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "subtitles": st.subtitles.unwrap_or_default(),
+            "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
             // Rises with every status: an app keeps the newest when the
             // answer to a command and an event arrive out of order.
             "seq": self.status_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
@@ -968,7 +974,12 @@ impl Player {
     }
 
     pub async fn set_options(&self, o: Options) -> Result<(), PlayerError> {
-        let Options { shuffle, repeat, replaygain, layout, upmix, upmix_params, tv_standby, subtitles } = o;
+        let Options { shuffle, repeat, replaygain, layout, upmix, upmix_params, tv_standby, subtitles, video_mode } = o;
+        if let Some(m) = &video_mode {
+            if !crate::video::picture::valid_setting(m) {
+                return Err(PlayerError::BadRequest("video_mode must be auto or a mode like 1920x1080@50.00".into()));
+            }
+        }
         let _op = self.op.lock().await;
         if let Some(r) = &replaygain {
             if !matches!(r.as_str(), "auto" | "album" | "track" | "off") {
@@ -1039,6 +1050,13 @@ impl Player {
                 if let Some(v) = &self.videos {
                     *v.subtitles.lock().unwrap() = m;
                 }
+            }
+            // From the next video on.
+            if let Some(m) = video_mode {
+                if let Some(v) = &self.videos {
+                    *v.video_mode.lock().unwrap() = m.clone();
+                }
+                st.video_mode = (m != crate::video::picture::AUTO).then_some(m);
             }
             layout_changed && st.status == Status::Playing
         };

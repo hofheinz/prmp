@@ -172,6 +172,10 @@ enum VideoCmd {
         #[arg(value_enum)]
         mode: Option<SubtitleMode>,
     },
+    /// The display mode for videos, for all apps (without a choice: show it
+    /// and the TV's modes): "auto" follows each video's resolution and frame
+    /// rate; a mode such as 1920x1080@50.00 is used for every video.
+    Mode { mode: Option<String> },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -1206,6 +1210,28 @@ fn main() -> anyhow::Result<()> {
                 Some("on") => println!("Subtitles: on, in the preferred languages."),
                 Some(_) => println!("Subtitles: only forced (parts in another language)."),
                 None => bail!("this player has no subtitle setting"),
+            }
+        }
+        Cmd::Video(VideoCmd::Mode { mode }) => {
+            if let Some(m) = mode {
+                let body = serde_json::json!({ "video_mode": m }).to_string();
+                request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
+            }
+            let r = request(&args.socket, "GET", "/admin/api/video/modes")?;
+            match r["setting"].as_str() {
+                Some("auto") => println!("Display mode: auto (follows each video)."),
+                Some(m) => println!("Display mode: {m} (fixed)."),
+                None => bail!("this player has no display mode setting"),
+            }
+            match r["modes"].as_array().filter(|m| !m.is_empty()) {
+                Some(modes) => {
+                    println!("Modes of {}:", r["connector"].as_str().unwrap_or("the TV"));
+                    for m in modes {
+                        let preferred = if m["preferred"].as_bool() == Some(true) { "  (preferred)" } else { "" };
+                        println!("  {}{preferred}", m["name"].as_str().unwrap_or("?"));
+                    }
+                }
+                None => println!("No TV connected (or its modes cannot be read)."),
             }
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {

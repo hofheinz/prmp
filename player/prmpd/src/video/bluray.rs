@@ -343,6 +343,86 @@ pub struct Playlist {
     pub number: u32,
     pub clips: Vec<(String, u32, u32)>,
     pub chapters: u32,
+    /// The main video stream (of the first clip), if the playlist says.
+    pub video: Option<StreamVideo>,
+}
+
+/// A Blu-ray video stream's attributes (from the playlist's stream table).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StreamVideo {
+    /// 0x02 MPEG-2, 0x1B H.264, 0x24 HEVC, 0xEA VC-1.
+    pub coding: u8,
+    /// 1 480i, 2 576i, 3 480p, 4 1080i, 5 720p, 6 1080p, 7 576p, 8 2160p.
+    pub format: u8,
+    /// 1 23.976, 2 24, 3 25, 4 29.97, 6 50, 7 59.94.
+    pub rate: u8,
+    /// HEVC only: 0 SDR, 1 HDR10, 2 Dolby Vision, …
+    pub dynamic_range: Option<u8>,
+}
+
+impl StreamVideo {
+    pub fn source(&self) -> Option<super::picture::Source> {
+        let (width, height, interlaced) = match self.format {
+            1 => (720, 480, true),
+            2 => (720, 576, true),
+            3 => (720, 480, false),
+            4 => (1920, 1080, true),
+            5 => (1280, 720, false),
+            6 => (1920, 1080, false),
+            7 => (720, 576, false),
+            8 => (3840, 2160, false),
+            _ => return None,
+        };
+        let fps = match self.rate {
+            1 => Some(24000.0 / 1001.0),
+            2 => Some(24.0),
+            3 => Some(25.0),
+            4 => Some(30000.0 / 1001.0),
+            6 => Some(50.0),
+            7 => Some(60000.0 / 1001.0),
+            _ => None,
+        };
+        let codec = match self.coding {
+            0x01 | 0x02 => Some("mpeg2video"),
+            0x1B => Some("h264"),
+            0x24 => Some("hevc"),
+            0xEA => Some("vc1"),
+            _ => None,
+        };
+        Some(super::picture::Source {
+            width,
+            height,
+            fps,
+            interlaced,
+            codec: codec.map(str::to_string),
+            hdr: Some(self.dynamic_range.is_some_and(|d| d != 0)),
+        })
+    }
+}
+
+/// The first video stream in the stream table of the play item at `at`.
+fn stream_video(b: &[u8], at: usize) -> Option<StreamVideo> {
+    let multi_angle = (be16(b, at + 11)? >> 4) & 1 == 1;
+    let mut stn = at + 34;
+    if multi_angle {
+        let angles = *b.get(stn)? as usize;
+        stn += 2 + angles.saturating_sub(1) * 10;
+    }
+    if *b.get(stn + 4)? == 0 {
+        return None;
+    }
+    let entry = stn + 16;
+    let attrs = entry + 1 + *b.get(entry)? as usize;
+    let len = *b.get(attrs)? as usize;
+    let a = b.get(attrs + 1..attrs + 1 + len)?;
+    let coding = *a.first()?;
+    let fr = *a.get(1)?;
+    Some(StreamVideo {
+        coding,
+        format: fr >> 4,
+        rate: fr & 0x0f,
+        dynamic_range: if coding == 0x24 { a.get(2).map(|d| d >> 4) } else { None },
+    })
 }
 
 impl Playlist {
@@ -375,7 +455,11 @@ pub fn parse_mpls(number: u32, b: &[u8]) -> Option<Playlist> {
     let n = be16(b, list + 6)?;
     let mut clips = Vec::with_capacity(n as usize);
     let mut at = list + 10;
-    for _ in 0..n {
+    let mut video = None;
+    for i in 0..n {
+        if i == 0 {
+            video = stream_video(b, at);
+        }
         let len = be16(b, at)? as usize;
         let name = std::str::from_utf8(b.get(at + 2..at + 7)?).ok()?.to_string();
         clips.push((name, be32(b, at + 14)?, be32(b, at + 18)?));
@@ -386,7 +470,7 @@ pub fn parse_mpls(number: u32, b: &[u8]) -> Option<Playlist> {
         Some(n) => (0..n as usize).filter(|i| b.get(marks + 6 + i * 14 + 1) == Some(&1)).count() as u32,
         None => 0,
     };
-    Some(Playlist { number, clips, chapters })
+    Some(Playlist { number, clips, chapters, video })
 }
 
 /// The playlists of a Blu-ray image, by number; `None` if the image is
@@ -411,6 +495,17 @@ pub fn playlists<R: Read + Seek>(r: &mut R) -> Option<Vec<Playlist>> {
         }
     }
     Some(out)
+}
+
+/// What the picture of playlist `number` (else of the longest one) is.
+pub fn source(path: &std::path::Path, number: Option<u32>) -> Option<super::picture::Source> {
+    let mut f = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let lists = playlists(&mut f)?;
+    let list = match number {
+        Some(n) => lists.iter().find(|p| p.number == n),
+        None => lists.iter().max_by_key(|p| p.length_ms()),
+    }?;
+    list.video?.source()
 }
 
 /// The titles worth offering: long enough, without loops, each clip
@@ -760,6 +855,45 @@ mod tests {
         assert_eq!(p.clips, vec![("00001".into(), 45_000, 45_000 * 61), ("00002".into(), 0, 45_000 * 30)]);
         assert_eq!((p.length_ms(), p.chapters), (90_000, 5));
         assert_eq!(parse_mpls(1, b"MOVIEOBJ"), None);
+    }
+
+    #[test]
+    fn stream_table_video() {
+        // One play item (34 bytes before its stream table), then a stream
+        // table with one HEVC 2160p 23.976 HDR10 video stream.
+        let mut item = vec![0u8; 34];
+        item[0..2].copy_from_slice(&((34 - 2 + 16 + 10 + 5) as u16).to_be_bytes());
+        item[2..7].copy_from_slice(b"00001");
+        item[7..11].copy_from_slice(b"M2TS");
+        item[14..18].copy_from_slice(&0u32.to_be_bytes());
+        item[18..22].copy_from_slice(&(45_000u32 * 60).to_be_bytes());
+        let mut stn = vec![0u8; 16];
+        stn[4] = 1;
+        item.extend(stn);
+        item.extend([9, 1, 0x10, 0x11, 0, 0, 0, 0, 0, 0]); // stream entry
+        item.extend([4, 0x24, 0x81, 0x12, 0]); // coding, format/rate, HDR10
+        let list = 58usize;
+        let marks = list + 10 + item.len();
+        let mut b = vec![0u8; marks + 6];
+        b[0..8].copy_from_slice(b"MPLS0300");
+        b[8..12].copy_from_slice(&(list as u32).to_be_bytes());
+        b[12..16].copy_from_slice(&(marks as u32).to_be_bytes());
+        b[list + 6..list + 8].copy_from_slice(&1u16.to_be_bytes());
+        b[list + 10..marks].copy_from_slice(&item);
+        let p = parse_mpls(1, &b).unwrap();
+        let v = p.video.unwrap();
+        assert_eq!((v.coding, v.format, v.rate, v.dynamic_range), (0x24, 8, 1, Some(1)));
+        let s = v.source().unwrap();
+        assert_eq!((s.width, s.height, s.codec.as_deref(), s.hdr), (3840, 2160, Some("hevc"), Some(true)));
+        assert!((s.fps.unwrap() - 23.976).abs() < 0.001);
+        // H.264 1080i 29.97: interlaced, shown at 59.94.
+        let at = list + 10 + 34 + 16 + 10 + 1;
+        b[at..at + 2].copy_from_slice(&[0x1B, 0x44]);
+        let s = parse_mpls(1, &b).unwrap().video.unwrap().source().unwrap();
+        assert_eq!((s.height, s.interlaced, s.hdr), (1080, true, Some(false)));
+        assert!((s.picture_rate().unwrap() - 59.94).abs() < 0.01);
+        // The test images' items have no stream table.
+        assert_eq!(parse_mpls(7, &image::mpls(&[("00001", 0, 45_000)], 0)).unwrap().video, None);
     }
 
     #[test]

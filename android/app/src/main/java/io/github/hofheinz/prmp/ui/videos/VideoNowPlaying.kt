@@ -138,7 +138,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        v.decoder?.let { DecoderLine(it) }
+        v.decoder?.let { DecoderLine(it, v.output) }
         if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
         Spacer(Modifier.height(16.dp))
         if (channel == null) Column(Modifier.widthIn(max = 640.dp)) {
@@ -286,15 +286,23 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
     }
 }
 
-/** "HEVC 3840×2160 10-bit · software decoding · 312 frames dropped" */
+/**
+ * "HEVC 3840×2160 10-bit · software decoding · 312 frames dropped", and
+ * below "TV 3840×2160 · 23.98 Hz · profile hevc+hdr".
+ */
 @Composable
-private fun DecoderLine(d: VideoDecoder) {
+private fun DecoderLine(d: VideoDecoder, out: io.github.hofheinz.prmp.api.VideoOutput?) {
     val dropped = d.dropped + d.decoderDropped
-    val line = listOfNotNull(
+    var line = listOfNotNull(
         d.picture.takeIf { it.isNotEmpty() },
         if (d.software) stringResource(R.string.video_decoding_software) else stringResource(R.string.video_decoding_hardware, d.hwdec),
         if (dropped > 0) pluralStringResource(R.plurals.video_frames_dropped, dropped.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), dropped) else null,
     ).joinToString(" · ")
+    if (out != null) {
+        val mode = out.mode?.let { stringResource(R.string.video_output_mode, io.github.hofheinz.prmp.api.displayModeLabel(it)) }
+        val profiles = out.profiles.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.video_output_profiles, it.joinToString("+")) }
+        listOfNotNull(mode, profiles).takeIf { it.isNotEmpty() }?.let { line += "\n" + it.joinToString(" · ") }
+    }
     Text(
         line,
         style = MaterialTheme.typography.labelMedium,

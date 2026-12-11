@@ -333,21 +333,49 @@ Check that it works:
   (`/dev/video*`, `/dev/media*`, `/dev/dma_heap/*`) when it starts. If
   mpv logs "Unable to open any dma_heap device", check their group.
 
+### Output mode and profiles (0.7.2)
+
+The HDMI output mode is a setting in the app (Settings, Films & TV) or
+`prmpctl video mode`. With **auto** (the default) prmpd switches the TV to
+the film's resolution and frame rate before mpv starts: a UHD Blu-ray or
+4K file in 2160p at 23.98/24 Hz, a 1080p film in 1080p, a DVD in 576p50
+or 480p59.94. The picture then needs no scaling on the Pi (the TV does
+it), and the matching rate avoids judder. prmpd reads this from the
+Blu-ray's playlist, the DVD's IFO, or for a file by letting mpv open it
+briefly (no decoding). Live TV and online videos keep the TV's mode. A
+fixed mode (`prmpctl video mode` lists the TV's modes) is used for every
+video. A `--drm-mode` in `mpv.args` overrides the setting.
+
+prmpd also picks one of three option **profiles** by the kind of video,
+shown in the log ("video: … display 3840x2160@23.98; profiles hevc+hdr")
+and in the app's Now playing:
+
+- `hevc` (decoded in hardware): `--deband=no --scale=bilinear
+  --cscale=bilinear --dscale=bilinear`;
+- `software` (every other codec: H.264, MPEG-2, VC-1):
+  `--vd-lavc-threads=4 --vd-lavc-skiploopfilter=all --vd-lavc-fast
+  --framedrop=decoder+vo`, which trade some picture quality for speed;
+- `hdr` (an HDR film, with mpv tone-mapping to SDR):
+  `--tone-mapping=clip --hdr-compute-peak=no`. Not used when `mpv.args`
+  ask for an HDR output (`--target-trc=pq`).
+
+`[mpv.profiles]` replaces a profile's options (`software = []` switches it
+off); see `prmp.toml.example`. `[mpv] args` apply to every video and win
+over the profiles, so options like `--deinterlace=auto` belong there.
+HDR, and the codec of streams, is known only once mpv decodes: such a
+profile is then set while the video plays (options that only act when the
+decoder starts, `vd-lavc-*`, take effect from the next video).
+
+On a jump, pause, continue or chapter change mpv shows its own display
+(position bar and time) for 2.5 s. `--osd-level=0` in `mpv.args`
+switches it off; other `--osd-*` options there change it.
+
 More that can help, especially for 4K HDR:
 
 - `dtoverlay=vc4-kms-v3d,cma-512` in `config.txt`: 4K frames need more
   contiguous memory than `cma-256`.
 - `--hwdec=drm-copy` in `mpv.args` if the picture is wrong with `drm`.
-- Tone-mapping HDR to an SDR output costs GPU time; cheaper:
-  `--tone-mapping=clip --hdr-compute-peak=no --deband=no`. A TV that
-  takes HDR itself needs none of it.
-- The output mode: a 1080p mode (`video=HDMI-A-1:1920x1080@24`) means
-  scaling 4K down on the GPU; a 2160p mode moves four times the pixels
-  per frame. Try both; matching 24 Hz avoids judder either way.
-- For software decoding (no prmp-mpv-rpi, or H.264):
-  `--vd-lavc-threads=4 --vd-lavc-fast --vd-lavc-skiploopfilter=nonkey
-  --framedrop=decoder+vo` trade picture quality for speed. Keep the CPU
-  at full speed while playing: `echo performance |
+- Keep the CPU at full speed while playing: `echo performance |
   doas tee /sys/devices/system/cpu/cpufreq/policy0/scaling_governor`.
 - Experimental, for the lightest load: the frames go straight to a
   display plane, without the GPU:
@@ -465,6 +493,12 @@ reports; they have not been measured on prmp's own Pi.
   decoding`) and warns (`software decoding of 3840x2160 hevc: playback may
   stutter`); the app's Now playing shows the same with the dropped frames.
   See "Video performance on the Raspberry Pi 5" above.
+- *The picture takes a few seconds to appear, or stays dark*: with the
+  output mode "auto" the TV changes its mode for each film, which most TVs
+  take a second or two for. If a mode the TV announces does not work, set
+  a fixed mode (`prmpctl video mode` lists them; `prmpctl video mode auto`
+  goes back). A `--drm-mode` in `mpv.args` (or `video=` in `cmdline.txt`,
+  which only sets the mode at boot) is no longer needed for that.
 - *Console visible between videos*: the init script clears tty1 at start
   (`PRMPD_CLEAR_CONSOLE` in `/etc/conf.d/prmpd`); adding
   `consoleblank=0 vt.global_cursor_default=0` to `cmdline.txt` hides the

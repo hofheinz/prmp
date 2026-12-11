@@ -3,7 +3,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 10
+version = 11
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
@@ -82,7 +82,10 @@ untagged_gain_db = 0.0
 # "auto": prmp's mpv for the Raspberry Pi 5 (apk prmp-mpv-rpi, hardware
 # HEVC decoding) if installed, else /usr/bin/mpv.
 program = "auto"
-# Full screen on the HDMI output without a desktop.
+# Full screen on the HDMI output without a desktop. Options here apply to
+# every video (e.g. "--deinterlace=auto") and win over the profiles below.
+# The display mode (auto = follows the video, or a fixed one) is set in the
+# app (Settings) or with `prmpctl video mode`.
 args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
 # Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
 # eARC soundbars may also take "truehd" and "dts-hd". Only those the HDMI
@@ -93,6 +96,14 @@ audio_passthrough = "ac3,eac3,dts"
 # or with `prmpctl video subtitles`.
 audio_languages = ""
 subtitle_languages = ""
+# Options per kind of video, chosen by prmpd (shown in the log and the app):
+# "hevc" (hardware decoding on the Pi 5), "software" (other codecs), "hdr"
+# (HDR on an SDR TV). A list here replaces prmpd's own; [] switches a profile
+# off. The args above apply to every video and win over these.
+# [mpv.profiles]
+# hevc = ["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]
+# software = ["--vd-lavc-threads=4", "--vd-lavc-skiploopfilter=all", "--vd-lavc-fast", "--framedrop=decoder+vo"]
+# hdr = ["--tone-mapping=clip", "--hdr-compute-peak=no"]
 
 [display]
 black_screen = true

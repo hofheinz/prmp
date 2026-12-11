@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 10;
+pub const CONFIG_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -266,6 +266,10 @@ pub struct MpvConfig {
     /// e.g. "de,en".
     pub audio_languages: String,
     pub subtitle_languages: String,
+    /// Options per kind of video (`hevc`, `software`, `hdr`), replacing
+    /// prmpd's own (see `video::picture::PROFILES`); `args` apply to every
+    /// video and win over them.
+    pub profiles: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// mpv built against the Raspberry Pi's FFmpeg (hardware HEVC decoding on
@@ -295,6 +299,7 @@ impl Default for MpvConfig {
             audio_passthrough: "ac3,eac3,dts".into(),
             audio_languages: String::new(),
             subtitle_languages: String::new(),
+            profiles: Default::default(),
         }
     }
 }
@@ -659,6 +664,8 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
                     }
                 }
             }
+            // 10 → 11: [mpv.profiles] is new (optional); nothing renamed.
+            10 => {}
             // 4 → 5: sections named after what they configure.
             4 => {
                 for (old, new) in V5_SECTIONS {
@@ -749,6 +756,7 @@ fn migrate_text(text: &str, from: u32) -> String {
                 }
             }
             9 => out = auto_mpv(&out),
+            10 => out = add_to_section(&out, "mpv", &mpv_profiles_comment()),
             _ => unreachable!("no migration from version {v}"),
         }
     }
@@ -778,6 +786,51 @@ fn auto_mpv(text: &str) -> String {
 }
 
 const MPV_AUTO_COMMENT: &str = "# \"auto\": prmp's mpv for the Raspberry Pi 5 (apk prmp-mpv-rpi, hardware\n# HEVC decoding) if installed, else /usr/bin/mpv.";
+
+/// 10 → 11: the profiles, documented (commented out) in [mpv].
+pub fn mpv_profiles_comment() -> String {
+    let mut s = String::from(
+        "# Options per kind of video, chosen by prmpd (shown in the log and the app):\n\
+         # \"hevc\" (hardware decoding on the Pi 5), \"software\" (other codecs), \"hdr\"\n\
+         # (HDR on an SDR TV). A list here replaces prmpd's own; [] switches a profile\n\
+         # off. The args above apply to every video and win over these.\n\
+         # [mpv.profiles]\n",
+    );
+    for (name, args) in crate::video::picture::PROFILES {
+        let list: Vec<String> = args.iter().map(|a| format!("\"{a}\"")).collect();
+        s += &format!("# {name} = [{}]\n", list.join(", "));
+    }
+    s
+}
+
+/// Lines added to section `name`, after its last setting (if the file
+/// has that section).
+fn add_to_section(text: &str, name: &str, block: &str) -> String {
+    if text.contains(block.lines().next().unwrap_or_default()) {
+        return text.to_string();
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let header = lines.iter().position(|l| {
+        let t = l.trim();
+        t.starts_with('[') && !t.starts_with("[[") && t.trim_matches(|c| c == '[' || c == ']').trim() == name
+    });
+    // No such section: nothing to document it in.
+    let Some(h) = header else { return text.to_string() };
+    let end = lines[h + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| h + 1 + i);
+    let last = (h..end).rev().find(|&i| {
+        let t = lines[i].trim();
+        !t.is_empty() && !t.starts_with('#')
+    });
+    let at = last.unwrap_or(h) + 1;
+    let mut out: Vec<String> = lines[..at].iter().map(|l| l.to_string()).collect();
+    out.extend(block.lines().map(String::from));
+    out.extend(lines[at..].iter().map(|l| l.to_string()));
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
 
 /// The section (`[name]`) a line index lies in.
 fn section_of(lines: &[String], i: usize) -> Option<String> {
@@ -1299,10 +1352,11 @@ mod tests {
         let old =
             "version = 9\n[mpv]\n# mine\nprogram = \"/usr/bin/mpv\"\nargs = []\n[video]\nprogram = \"/usr/bin/mpv\"\n";
         let new = migrate_text(old, 9);
+        let new = new.replace(&mpv_profiles_comment(), "");
         assert_eq!(
             new,
             format!(
-                "version = 10\n[mpv]\n# mine\n{MPV_AUTO_COMMENT}\nprogram = \"auto\"\nargs = []\n[video]\nprogram = \"/usr/bin/mpv\"\n"
+                "version = 11\n[mpv]\n# mine\n{MPV_AUTO_COMMENT}\nprogram = \"auto\"\nargs = []\n[video]\nprogram = \"/usr/bin/mpv\"\n"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -1311,9 +1365,39 @@ mod tests {
         // Another mpv stays.
         let other = "version = 9\n[mpv]\nprogram = \"/opt/mpv\"\n";
         assert_eq!(Config::parse(other).unwrap().0.mpv.program, PathBuf::from("/opt/mpv"));
-        assert_eq!(migrate_text(other, 9), "version = 10\n[mpv]\nprogram = \"/opt/mpv\"\n");
+        assert_eq!(
+            migrate_text(other, 9),
+            format!("version = 11\n[mpv]\nprogram = \"/opt/mpv\"\n{}", mpv_profiles_comment())
+        );
         // Not set: the default, "auto".
         assert_eq!(Config::parse("version = 9\n").unwrap().0.mpv.program, PathBuf::from("auto"));
+    }
+
+    #[test]
+    fn migration_10_to_11_documents_the_profiles() {
+        let old =
+            "version = 10\n[mpv]\nprogram = \"auto\"\nargs = [\"--deinterlace=auto\"]\n\n# The picture.\n[display]\n";
+        let new = migrate_text(old, 10);
+        let block = mpv_profiles_comment();
+        assert_eq!(
+            new,
+            format!(
+                "version = 11\n[mpv]\nprogram = \"auto\"\nargs = [\"--deinterlace=auto\"]\n{block}\n# The picture.\n[display]\n"
+            )
+        );
+        assert_eq!(migrate_text(&new, 11), new);
+        assert!(block.contains("# hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]\n"), "{block}");
+        // Without [mpv]: nothing to add to.
+        assert_eq!(migrate_text("version = 10\n", 10), "version = 11\n");
+        // Profiles set: read.
+        let cfg =
+            Config::parse("version = 11\n[mpv]\n[mpv.profiles]\nhdr = [\"--tone-mapping=mobius\"]\nsoftware = []\n")
+                .unwrap()
+                .0;
+        assert_eq!(cfg.mpv.profiles["hdr"], ["--tone-mapping=mobius"]);
+        assert!(cfg.mpv.profiles["software"].is_empty());
+        // The example shows them as prmpd has them.
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(&block));
     }
 
     #[test]
@@ -1379,9 +1463,10 @@ mod tests {
         // A minimal file.
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
         assert!(
-            new.starts_with(
-                "version = 10\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
-            ),
+            new.starts_with(&format!(
+                "version = 11\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n{}\n[live_tv]\nenabled = true\n\n[metadata]\n",
+                mpv_profiles_comment()
+            )),
             "{new}"
         );
     }
@@ -1412,7 +1497,7 @@ mod tests {
         assert_eq!(from, 7);
         assert!(cfg.downloads.enabled && cfg.online_video.enabled);
         let new = migrate_text(old, 7);
-        assert!(new.starts_with("# mine\nversion = 10\n\n[online_video]\nenabled = true\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 11\n\n[online_video]\nenabled = true\n"), "{new}");
         assert!(new.contains("\n[downloads]\n# Downloads the player makes itself"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(
@@ -1437,7 +1522,7 @@ mod tests {
         assert_eq!(from, 8);
         assert!(cfg.radio.enabled && !cfg.downloads.enabled);
         let new = migrate_text(old, 8);
-        assert!(new.starts_with("# mine\nversion = 10\n\n[downloads]\nenabled = false\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 11\n\n[downloads]\nenabled = false\n"), "{new}");
         assert!(new.contains("\n[radio]\n# Internet radio") && new.contains("\ndirectory = \"auto\"\n"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(v, CONFIG_VERSION);
@@ -1480,7 +1565,7 @@ mod tests {
         assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
         assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
         let new = migrate_text(old, 6);
-        assert!(new.starts_with("# mine\nversion = 10\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 11\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
         assert!(
             new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
             "{new}"

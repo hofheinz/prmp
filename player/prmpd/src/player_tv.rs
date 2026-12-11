@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::tv::Channel;
-use crate::video::mpv::Mpv;
 use crate::video::{Active, Video};
 
 /// Which channel to play.
@@ -97,7 +96,7 @@ impl Player {
             l.suspend(true);
         }
         let target = crate::video::Target::Stream(channel.url.clone());
-        let mpv = match Mpv::start(&videos.spec(target.clone(), 0, self.mpv_volume())).await {
+        let mpv = match videos.start(target.clone(), 0, self.mpv_volume()).await {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
@@ -190,7 +189,7 @@ impl Player {
         }
         let target = crate::video::Target::File(path.clone());
         let title = format!("{} – {}", r.channel, r.title);
-        let mpv = match Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await {
+        let mpv = match videos.start(target.clone(), start, self.mpv_volume()).await {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();

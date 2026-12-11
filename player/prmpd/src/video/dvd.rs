@@ -202,6 +202,43 @@ pub fn titles<R: Read + Seek>(r: &mut R) -> Option<Vec<Title>> {
     Some(out)
 }
 
+/// The picture of a title (else the first one) of a DVD image, from its
+/// title set's video attributes: NTSC or PAL, interlaced.
+pub fn source<R: Read + Seek>(r: &mut R, title: Option<i64>) -> Option<super::picture::Source> {
+    let vmg = find_vmg(r)?;
+    let ifo = read_at(r, vmg, SECTOR as usize)?;
+    let tt = be32(&ifo, 0xC4)? as u64;
+    let table = read_at(r, vmg + tt, SECTOR as usize)?;
+    let i = title.unwrap_or(0).max(0) as usize;
+    let vts_sector = be32(&table, 8 + i * 12 + 8)? as u64;
+    let vts = [vmg + vts_sector, vts_sector]
+        .into_iter()
+        .find_map(|s| read_at(r, s, SECTOR as usize).filter(|b| b.starts_with(b"DVDVIDEO-VTS")))?;
+    let (a, b) = (*vts.get(0x200)?, *vts.get(0x201)?);
+    let pal = (a >> 4) & 3 == 1;
+    let height = if pal { 576 } else { 480 };
+    let (width, height) = match (b >> 3) & 7 {
+        0 => (720, height),
+        1 => (704, height),
+        2 => (352, height),
+        _ => (352, height / 2),
+    };
+    Some(super::picture::Source {
+        width,
+        height,
+        fps: Some(if pal { 25.0 } else { 30000.0 / 1001.0 }),
+        interlaced: true,
+        codec: Some(if a >> 6 == 0 { "mpeg1video" } else { "mpeg2video" }.into()),
+        hdr: Some(false),
+    })
+}
+
+/// The picture of the DVD image at `path`.
+pub fn read_source(path: &std::path::Path, title: Option<i64>) -> Option<super::picture::Source> {
+    let mut f = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    source(&mut f, title)
+}
+
 /// The titles of the DVD image at `path`.
 pub fn read_titles(path: &std::path::Path) -> Option<Vec<Title>> {
     let mut f = std::io::BufReader::new(std::fs::File::open(path).ok()?);
@@ -298,6 +335,22 @@ mod tests {
         // 44:30.12 at 25 fps, 45:00.00, 43:05.00 (BCD)
         let times = [[0x00, 0x44, 0x30, 0x40 | 0x12], [0x00, 0x45, 0x00, 0x40], [0x00, 0x43, 0x05, 0x40]];
         test_image(&[&[1, 2, 3], &[1], &[2], &[3]], &times)
+    }
+
+    #[test]
+    fn video_attributes() {
+        let mut img = image();
+        let s = source(&mut Cursor::new(&img), Some(2)).unwrap();
+        assert_eq!((s.width, s.height, s.interlaced), (720, 480, true));
+        assert!((s.picture_rate().unwrap() - 59.94).abs() < 0.01);
+        // MPEG-2, PAL.
+        img[10 * SECTOR as usize + 0x200] = 0x50;
+        let s = source(&mut Cursor::new(&img), None).unwrap();
+        assert_eq!(
+            (s.width, s.height, s.codec.as_deref(), s.picture_rate()),
+            (720, 576, Some("mpeg2video"), Some(50.0))
+        );
+        assert_eq!(source(&mut Cursor::new(vec![0u8; 50_000]), None), None);
     }
 
     #[test]

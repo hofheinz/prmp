@@ -1115,6 +1115,37 @@ program, so prmp's licence is unaffected).
   are attached to each release. Its sources are pinned by checksum. The service's
   `start_pre` gives the `video` group the decoder devices and DMA heaps,
   which some device managers leave to root.
+- *Output mode and profiles* (0.7.2, `video/picture.rs`): mpv reads
+  `--drm-mode` only when its video output starts, and changing the option
+  later does not restart it (only a change of `vo` would, a reinit with a
+  visible gap). So prmpd decides before mpv starts, from what it knows of
+  the source: Blu-ray playlists' stream tables (STN: coding type, video
+  format and frame-rate codes, HEVC dynamic range), the DVD title set's
+  video attributes (NTSC/PAL, interlaced), or for files a short mpv run
+  (`--vo=null --ao=null --pause --aid=no --sid=no`, the `track-list`'s
+  `demux-w/h/fps` and codec; cached by path and mtime). The modes come
+  from the connector (prmp-display, the same output as the black screen;
+  no DRM master needed) and are passed as `--drm-device`, `--drm-connector`
+  and `--drm-mode=WxH@R`, which mpv matches to 0.01 Hz with the same
+  formula (clock / htotal / vtotal). Auto takes the smallest progressive
+  mode the picture fits in (1088 lines fit in 1080), then a refresh rate
+  that is a whole multiple of the picture rate (25/30 fps prefer twice the
+  rate, so interlaced video is shown field by field), else one of the same
+  1000/1001 family, else the TV's preferred rate. Streams: no mode (mpv's
+  default, the preferred one). The setting is player state
+  (`video_mode`), like `subtitles`.
+  Profiles are fixed rules, not load-adaptive: codec HEVC with prmp's
+  mpv → `hevc`, any other software decoding → `software`, HDR on an SDR
+  output → `hdr`. Options of profiles known at the start go on mpv's
+  command line before `[mpv] args` (and those `args` set themselves are
+  left out). Once mpv reports the decoder (`hwdec-current`,
+  `video-params/gamma`) missing profiles are added with `set` while
+  playing. The status reports `video.output` {mode, setting, profiles}.
+  OSD: commands over IPC default to `no-osd`, so seeks are sent as
+  `["osd-msg-bar", "seek", …]` and pause/continue/chapter changes are
+  followed by `show-progress`; `--osd-on-seek=msg-bar`,
+  `--osd-duration=2500` and `--osd-bar-align-y=0.85` come before
+  `[mpv] args`.
 - *Series on disc*: a `.nfo` with `<show>` (or `<tvshow>`) and `<season>`,
   `<disc>` marks a disc of a TV series; without them a name like
   `Show-S2D3.iso` gives season and disc. The discs of a series share

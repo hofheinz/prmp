@@ -95,6 +95,9 @@ pub struct Spec {
     /// and prmpd picks a forced track itself once the tracks are known,
     /// in the language of the sound, else in these languages (in order).
     pub forced_subs: Option<Vec<String>>,
+    /// The display mode and profiles chosen for the picture, and the rules
+    /// for adding profiles once mpv reports the decoder (videos only).
+    pub picture: Option<super::picture::Plan>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -146,12 +149,19 @@ pub struct Decoder {
     pub decoder_dropped: Option<u64>,
     /// Frames shown late (`vo-delayed-frame-count`).
     pub delayed: Option<u64>,
+    /// Transfer function (`pq` and `hlg`: HDR).
+    pub gamma: Option<String>,
 }
 
 impl Decoder {
     /// More than 8 bits per sample (`yuv420p10`, `p010`, …).
     pub fn ten_bit(&self) -> bool {
         self.pixfmt.as_deref().is_some_and(|p| ["10", "12", "p016"].iter().any(|b| p.contains(b)))
+    }
+
+    /// HDR (PQ or HLG), once the picture is known.
+    pub fn hdr(&self) -> Option<bool> {
+        self.gamma.as_deref().map(|g| g == "pq" || g == "hlg")
     }
 
     /// Decoded in software (or not known to be in hardware).
@@ -200,6 +210,9 @@ pub struct State {
     pub restarts: u64,
     #[serde(skip)]
     pub decoder: Decoder,
+    /// The video track as the container describes it (before decoding).
+    #[serde(skip)]
+    pub video_track: Option<super::picture::Source>,
     /// Playback stands still although not paused: seeking, waiting for
     /// data, or not started yet (mpv's `core-idle`).
     pub idle: bool,
@@ -280,6 +293,10 @@ pub struct Mpv {
     last_vid: Mutex<Option<i64>>,
     /// See [`Spec::forced_subs`].
     forced_subs: Option<Vec<String>>,
+    /// See [`Spec::picture`].
+    plan: Mutex<Option<super::picture::Plan>>,
+    /// mpv shows the picture (and its on-screen display).
+    osd: bool,
 }
 
 /// How long after a jump or track change the audio device is reopened
@@ -347,6 +364,7 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
             // With hardware decoding `pixelformat` names the hardware
             // surface (drm_prime); `hw-pixelformat` the format inside.
             d.pixfmt = data["hw-pixelformat"].as_str().or(data["pixelformat"].as_str()).map(str::to_string);
+            d.gamma = data["gamma"].as_str().map(str::to_string);
         }
         "container-fps" => st.decoder.fps = data.as_f64(),
         "frame-drop-count" | "decoder-frame-drop-count" | "vo-delayed-frame-count" => {
@@ -378,6 +396,23 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
             st.idle = idle;
         }
         "track-list" => {
+            let videos: Vec<&Value> =
+                data.as_array().map(|a| a.iter().filter(|t| t["type"] == "video").collect()).unwrap_or_default();
+            st.video_track = videos
+                .iter()
+                .find(|t| t["selected"].as_bool() == Some(true))
+                .or(videos.first())
+                .filter(|t| t["albumart"].as_bool() != Some(true))
+                .and_then(|t| {
+                    Some(super::picture::Source {
+                        width: t["demux-w"].as_u64()? as u32,
+                        height: t["demux-h"].as_u64()? as u32,
+                        fps: t["demux-fps"].as_f64(),
+                        interlaced: false,
+                        codec: t["codec"].as_str().map(str::to_string),
+                        hdr: None,
+                    })
+                });
             st.tracks = data
                 .as_array()
                 .map(|a| {
@@ -470,7 +505,15 @@ impl Mpv {
                 // Take the display at once (black), not only once the disc or
                 // stream is open: otherwise the kernel console shows meanwhile.
                 .arg("--force-window=immediate")
-                .arg("--osd-level=1");
+                // mpv's own on-screen display: a bar and the position on a
+                // jump; prmpd shows the same on play and pause.
+                .arg("--osd-level=1")
+                .arg("--osd-on-seek=msg-bar")
+                .arg("--osd-duration=2500")
+                .arg("--osd-bar-align-y=0.85");
+        }
+        if let Some(p) = &spec.picture {
+            cmd.args(p.args());
         }
         if spec.start_ms > 0 {
             cmd.arg(format!("--start={:.3}", spec.start_ms as f64 / 1000.0));
@@ -513,6 +556,8 @@ impl Mpv {
             ctl: tokio::sync::Mutex::new(()),
             last_vid: Mutex::new(None),
             forced_subs: spec.forced_subs.clone(),
+            plan: Mutex::new(spec.picture.clone()),
+            osd: spec.window,
         });
         // Reader: replies and events.
         {
@@ -645,9 +690,9 @@ impl Mpv {
         if !self.wait_for(Duration::from_secs(120), complete).await {
             return;
         }
-        let Some((line, warn)) = self.state().decoder.report() else { return };
+        let d = self.state().decoder;
+        let Some((line, warn)) = d.report() else { return };
         if warn {
-            let d = self.state().decoder;
             tracing::warn!(
                 "software decoding of {}x{} {}: playback may stutter; see INSTALL.md (Video performance)",
                 d.width.unwrap_or(0),
@@ -655,7 +700,34 @@ impl Mpv {
                 d.codec.as_deref().unwrap_or("video")
             );
         }
-        tracing::info!("video: {line}");
+        // Profiles known only now (HDR; a stream's codec): set while playing.
+        let more = self.plan.lock().unwrap().as_ref().map(|p| p.more_profiles(&d));
+        if let Some((new, sets)) = more.filter(|m| !m.0.is_empty()) {
+            for (name, value) in &sets {
+                if let Err(e) = self.command(json!(["set", name, value])).await {
+                    tracing::warn!("mpv profile option {name}={value}: {e}");
+                }
+            }
+            if let Some(p) = self.plan.lock().unwrap().as_mut() {
+                p.picture.profiles.extend(new.iter().map(|s| s.to_string()));
+            }
+            tracing::info!("mpv profile {} added while playing", new.join("+"));
+        }
+        let picture = self.picture();
+        let how = match &picture {
+            Some(p) => format!(
+                "; display {}; profiles {}",
+                p.mode.as_deref().unwrap_or("as it is (TV's preferred mode)"),
+                if p.profiles.is_empty() { "none".to_string() } else { p.profiles.join("+") }
+            ),
+            None => String::new(),
+        };
+        tracing::info!("video: {line}{how}");
+    }
+
+    /// The display mode and profiles mpv shows this video with.
+    pub fn picture(&self) -> Option<super::picture::Picture> {
+        self.plan.lock().unwrap().as_ref().map(|p| p.picture.clone())
     }
 
     pub async fn command(&self, args: Value) -> Result<Value, MpvError> {
@@ -756,7 +828,23 @@ impl Mpv {
         }
         self.set("pause", json!(pause)).await?;
         self.wait_for(Duration::from_secs(1), |s| s.mpv_paused == pause && s.paused == pause).await;
+        self.show_progress().await;
         Ok(true)
+    }
+
+    /// mpv's on-screen display: the position bar, the time and whether it
+    /// plays or pauses (as mpv's own keys would show it).
+    pub async fn show_progress(&self) {
+        if self.osd {
+            let _ = self.command(json!(["show-progress"])).await;
+        }
+    }
+
+    /// A seek (mpv's `seek` arguments) that mpv shows on screen.
+    pub async fn seek_shown(&self, args: &[Value]) -> Result<Value, MpvError> {
+        let mut cmd = vec![json!(if self.osd { "osd-msg-bar" } else { "no-osd" }), json!("seek")];
+        cmd.extend(args.iter().cloned());
+        self.command(Value::Array(cmd)).await
     }
 
     /// Reopen the audio output now (with `ctl` held), cancelling one that
@@ -1168,6 +1256,7 @@ mod tests {
             env: vec![],
             window: true,
             forced_subs: None,
+            picture: None,
         };
         let mpv = Mpv::start(&spec).await.unwrap();
         let st = until(&mpv, "start", |s| s.started && s.duration_ms.is_some() && !s.tracks.is_empty()).await;
@@ -1238,6 +1327,7 @@ mod tests {
             env: vec![],
             window: true,
             forced_subs: None,
+            picture: None,
         };
         let get =
             |mpv: Arc<Mpv>, p: &'static str| async move { mpv.command(json!(["get_property", p])).await.unwrap() };
@@ -1354,6 +1444,7 @@ mod tests {
             env: vec![],
             window: true,
             forced_subs: None,
+            picture: None,
         }
     }
 
@@ -1432,6 +1523,47 @@ mod tests {
         assert!(!st.paused && !st.hold);
         watch.abort();
         assert!(!shown_paused.load(Ordering::SeqCst), "the status never showed a pause");
+        mpv.quit().await;
+    }
+
+    /// The picture plan: every profile option is one mpv knows; the video
+    /// track is described before decoding; profiles known only once
+    /// decoded are set while playing; seeks and pauses use mpv's OSD.
+    #[tokio::test]
+    async fn real_mpv_picture_plan() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = make_clip(dir.path());
+        let mut spec = test_spec(dir.path(), clip, &["--vo=null", "--ao=null"]);
+        let all: Vec<&str> = super::super::picture::PROFILES.iter().map(|p| p.0).collect();
+        let plan = super::super::picture::Plan {
+            profile_args: super::super::picture::profile_args(&all, &Default::default(), &[]),
+            ..Default::default()
+        };
+        spec.picture = Some(plan);
+        let mpv = Mpv::start(&spec).await.expect("mpv takes every profile option");
+        let st = until(&mpv, "video track", |s| s.video_track.is_some() && s.started).await;
+        let v = st.video_track.unwrap();
+        assert_eq!((v.width, v.height, v.codec.as_deref()), (320, 180, Some("h264")));
+        assert!(v.fps.is_some_and(|f| (f - 25.0).abs() < 0.01), "{v:?}");
+        // Software decoding: the profile is added while playing.
+        until(&mpv, "decoder", |s| s.decoder.pixfmt.is_some() && s.decoder.hwdec.is_some()).await;
+        for _ in 0..100 {
+            if mpv.picture().is_some_and(|p| !p.profiles.is_empty()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(mpv.picture().unwrap().profiles, ["software"]);
+        assert_eq!(get(&mpv, "framedrop").await, json!("decoder+vo"));
+        assert_eq!(get(&mpv, "vd-lavc-threads").await, json!(4));
+        mpv.seek_shown(&[json!(10.0), json!("absolute")]).await.expect("seek with OSD");
+        until(&mpv, "seek", |s| s.position_ms.is_some_and(|p| p >= 9_900)).await;
+        assert!(mpv.set_paused(true).await.unwrap());
+        mpv.show_progress().await;
         mpv.quit().await;
     }
 
