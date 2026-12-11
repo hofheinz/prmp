@@ -85,4 +85,38 @@ class ModelsTest {
         val paused = playing.copy(state = PlayState.PAUSED)
         assertEquals(1000, StatusSnapshot.extrapolate(paused, receivedAt = 10_000, now = 12_000))
     }
+
+    /** prmpd's radio status (player_radio.rs `radio_status()`) and a search answer. */
+    @Test
+    fun decodesRadio() {
+        val s = ApiJson.decodeFromString(
+            PlayerStatus.serializer(),
+            """
+            {"type":"status","state":"paused","mode":"radio","video":null,
+             "radio":{"station":{"fav_id":3,"has_logo":true,"name":"SWR3","url":"https://liveradio.swr.de/sw282p3/swr3/",
+               "uuid":"960e57c5-0601-11e8-ae97-52543be04c81","countrycode":"DE","tags":["pop","rock"],"codec":"MP3","bitrate":128},
+              "title":"Artist - Song","stream_name":"SWR3","codec":"mp3","bitrate":128,"state":"reconnecting","error":"loading failed"}}
+            """.trimIndent(),
+        )
+        assertEquals("radio", s.mode)
+        val r = s.radio!!
+        assertEquals(3L, r.station.favId)
+        assertTrue(r.station.hasLogo)
+        assertEquals(listOf("pop", "rock"), r.station.tags)
+        assertEquals("Artist - Song", r.title)
+        assertEquals("reconnecting", r.state)
+        assertTrue(r.running)
+        assertFalse(r.copy(state = "paused").running)
+        assertFalse(r.copy(state = "error").running)
+        // Music status without radio: none.
+        assertNull(ApiJson.decodeFromString(PlayerStatus.serializer(), statusJson).radio)
+
+        val found = ApiJson.decodeFromString(
+            io.github.hofheinz.prmp.api.RadioSearch.serializer(),
+            """{"query":"jazz","stations":[{"name":"Jazz FM","url":"http://jazz.example/stream","hls":true,"bitrate":0}]}""",
+        )
+        assertEquals("Jazz FM", found.stations.single().name)
+        assertTrue(found.stations.single().hls)
+        assertNull(found.stations.single().favId)
+    }
 }
