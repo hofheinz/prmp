@@ -52,11 +52,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.api.VideoDecoder
 import io.github.hofheinz.prmp.api.VideoNow
 import io.github.hofheinz.prmp.api.VideoTrack
 import io.github.hofheinz.prmp.app
@@ -71,6 +74,7 @@ import java.util.Locale
 @Composable
 fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
     val repo = LocalContext.current.app.repository
+    val playBusy by repo.playBusy.collectAsStateWithLifecycle()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -134,6 +138,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        v.decoder?.let { DecoderLine(it) }
         if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
         Spacer(Modifier.height(16.dp))
         if (channel == null) Column(Modifier.widthIn(max = 640.dp)) {
@@ -179,7 +184,9 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                             { repo.command { seek((position - 10_000).coerceAtLeast(0)) } },
                         )
                     }
-                    FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
+                    // Until the player has answered, a second press waits (it
+                    // would only repeat the first, the button not yet changed).
+                    FilledIconButton(onClick = repo::togglePlay, enabled = !playBusy, modifier = Modifier.size(z.play)) {
                         when (v.state) {
                             "loading", "buffering" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
                             "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
@@ -277,6 +284,23 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
             }
         }
     }
+}
+
+/** "HEVC 3840×2160 10-bit · software decoding · 312 frames dropped" */
+@Composable
+private fun DecoderLine(d: VideoDecoder) {
+    val dropped = d.dropped + d.decoderDropped
+    val line = listOfNotNull(
+        d.picture.takeIf { it.isNotEmpty() },
+        if (d.software) stringResource(R.string.video_decoding_software) else stringResource(R.string.video_decoding_hardware, d.hwdec),
+        if (dropped > 0) pluralStringResource(R.plurals.video_frames_dropped, dropped.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), dropped) else null,
+    ).joinToString(" · ")
+    Text(
+        line,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** "Deutsch · AC3 5.1 · Commentary" */

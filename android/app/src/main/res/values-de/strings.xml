@@ -498,6 +498,18 @@
     <string name="video_picture_off">Bild aus, nur Ton</string>
     <string name="video_picture_on">Bild an</string>
     <string name="video_picture_off_note">Bild aus – nur Ton</string>
+    <string name="settings_videos">Filme &amp; TV</string>
+    <string name="settings_subtitles">Untertitel beim Start</string>
+    <string name="subtitles_off">Aus</string>
+    <string name="subtitles_forced">Nur erzwungene (Stellen in anderer Sprache)</string>
+    <string name="subtitles_on">An</string>
+    <string name="settings_subtitles_text">Für alle Geräte. Die Sprachliste des Players wählt die Spur; im Untertitel-Menü eines laufenden Videos kannst du sie ändern.</string>
+    <string name="video_decoding_software">Software-Dekodierung</string>
+    <string name="video_decoding_hardware">Hardware-Dekodierung (%1$s)</string>
+    <plurals name="video_frames_dropped">
+        <item quantity="one">%1$d Bild ausgelassen</item>
+        <item quantity="other">%1$d Bilder ausgelassen</item>
+    </plurals>
     <string name="lights_title">Licht</string>
     <string name="lights_summary">Zigbee-Lampen, die der Musik folgen (experimentell)</string>
     <string name="lights_intro">Mit dem Player gekoppelte Zigbee-Lampen nehmen die Farben des Albumcovers an und folgen auf Wunsch der Lautstärke oder dem Takt. Endet die Musik oder beginnt ein Video, kehren sie in ihren vorherigen Zustand zurück.</string>

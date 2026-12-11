@@ -407,7 +407,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 |---|---|
 | `GET /api/v1/status` | Player state, current track, position, volume, power |
 | `POST /api/v1/player/{play,pause,stop,next,previous,seek}` | Transport |
-| `PUT /api/v1/player/options` | shuffle, repeat, replaygain, layout (stereo/5.1), upmix preset, tv_standby |
+| `PUT /api/v1/player/options` | shuffle, repeat, replaygain, layout (stereo/5.1), upmix preset, tv_standby, subtitles (off/forced/on, at the start of a video) |
 | `POST /api/v1/volume/{up,down,mute,unmute,0…100}` | CEC or software volume (the level only with software volume); `?target=player` the player's own volume, also with CEC (0.6.13), `?target=tv` the TV's by CEC |
 | `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
 | `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
@@ -941,6 +941,16 @@ program, so prmp's licence is unaffected).
   reopen its audio output (`ao-reload`) 0.7 s after the last seek or
   audio/chapter/title change (debounced), gives mpv a 0.5 s audio buffer
   (unless `mpv.args` sets one) and logs mpv's `ao`/`spdif` warnings.
+  Continuing after a pause is such a restart too (vc4-hdmi cannot pause a
+  stream, so mpv drops it on pause and starts it again in place on
+  continue): since 0.7.1 prmpd reopens the output while still paused and
+  only then continues, so the sound starts on a fresh device. Without a
+  picture (see *Picture off*) mpv's clock is the sound, and `ao-reload`
+  alone would drop the buffered 0.5 s (the sound jumps ahead); there prmpd
+  holds playback still, reopens, seeks back exactly to where it was (in
+  this order: seeking first and reopening after still jumps, measured with
+  mpv 0.37) and continues. The short internal pause is not shown in the
+  status. Pause, picture and audio reopening are serialised per mpv run.
 - *Main title of a film disc*: guessed from the title lengths (the longest
   title of at most 5 h, since decoy or looping playlists can be longer);
   when other titles are within 2 s of it (decoy playlists on copy-protected
@@ -959,7 +969,15 @@ program, so prmp's licence is unaffected).
   (or none), a chapter or a disc title, and switches the picture off and on
   (`picture`, capability `video_picture`): off sets mpv's `vid=no`, so the
   sound plays on while mpv's window (`--force-window`) stays black on the
-  TV. Each mpv run plays one file, so prmpd keeps the switch and starts what
+  TV, and `sub-visibility=no` (mpv would draw the subtitles on the black
+  window; `--sub-visibility=no` for runs started without picture). On again
+  restores the previous video track and seeks exactly to the current
+  position (held paused meanwhile, audio reopened before continuing):
+  mpv would otherwise start the picture only at the next key frame of the
+  data it has read ahead, which on Blu-rays could mean black until the
+  user seeks (reported; with local test files mpv 0.37 refreshes by
+  itself, so the seek is a safeguard there). Live TV is not sought; its
+  picture comes with the next key frame. Each mpv run plays one file, so prmpd keeps the switch and starts what
   follows in the same video session (the next episode, the next video of an
   online list, another channel or video started while one plays) with
   `--vid=no`, until it is switched on or video playback ends (stop, the end,
@@ -967,6 +985,57 @@ program, so prmp's licence is unaffected).
   refuses it. On the admin socket: `prmpctl video picture [on|off]`.
   Software volume sets mpv's volume; with CEC the soundbar's volume is
   used as for music. Starting music ends the video.
+- *Play/pause audit (0.7.1)*: reports of a play button that did not
+  change, of chopped sound after a few presses (also with the picture off)
+  that only a seek cured, and of the picture not coming back after picture
+  on. Findings, app button to mpv: (1) `POST /player/pause|play|toggle`
+  answered with a status read right after mpv acknowledged `set pause`,
+  before mpv's `pause` property event arrived, so the answer still said
+  "playing"; when it arrived after the websocket event "paused" the app
+  went back to "playing" and stayed there (no further event). (2) `toggle`
+  decided from that reported state too, so a quick second press could
+  repeat the first. (3) Every continue restarted the ALSA stream in place
+  (the vc4-hdmi problem above), and only a seek reopened the device; more
+  presses meant more chances to lose the framing. (4) Play also asked the
+  TV over CEC when the video was already playing. Changes: pause and play
+  are explicit target states on the player (`Mpv::set_paused`: mpv's
+  `pause` asked directly, nothing done if it is there already, otherwise
+  the change, audio reopened before continuing, and the answer only once
+  mpv reports the new state, at most 1 s); `toggle` reads mpv's `pause`
+  directly; Play on a playing video does nothing (no CEC, no audio
+  restart); the app sends pause or play by what the player last reported,
+  disables the button until the answer, and keeps the newest status by
+  `seq`. State itself (`loading`/`playing`/`paused`/`buffering`) is still
+  derived from `pause` and `core-idle`, which mpv reports reliably;
+  `--video-sync` and audio filters are not involved (prmpd sets neither).
+  Real-mpv tests (`video::mpv` tests, `--ao=null`) cover rapid pause/play
+  round trips (reported state, one audio reopening per continue, none for
+  a no-op), continuing without picture at the paused position (fails
+  without the fix: a 0.5–0.7 s jump), picture off/on with subtitles hidden
+  and frames back at once without a visible pause, and the subtitle modes.
+  Not verifiable here: the vc4-hdmi noise itself (needs the Pi, HDMI and a
+  receiver).
+- *Subtitles at the start* (0.7.1): a player setting `subtitles` (`off`,
+  `forced`, `on`; `PUT /player/options`, `status.subtitles`, kept in the
+  player state like `tv_standby`, capability `subtitle_default`; default
+  `forced`; `prmpctl video subtitles`). `off` starts mpv with `--sid=no`;
+  `on` with `--subs-fallback=yes --subs-fallback-forced=no
+  --subs-with-matching-audio=yes` (full subtitles in `--slang` order, else
+  any; mpv 0.37 would otherwise prefer a forced track in the sound's
+  language even when `--slang` names a full one). `forced` starts with
+  `--sid=no` and prmpd picks the track itself once mpv has listed the
+  tracks: a forced track in the language of the selected sound, else in
+  the first of `subtitle_languages` that has one (language codes compared
+  across ISO 639-1/-2), else a lone forced track without language, else
+  none; when the user changes the audio track, the forced track follows
+  unless a full track was chosen. mpv's own options for this differ
+  between versions (`--subs-with-matching-audio` became a choice with
+  `forced` after 0.37), so prmpd does not rely on them. Forced subtitles
+  that exist only as forced events inside a full track (common on
+  Blu-ray PGS) are not found this way. `mpv.args` with `--sid` or
+  `--subs-fallback` overrides the setting. Every mpv run (next episode,
+  next online video, channel) takes the setting anew; the subtitle menu
+  changes the track of the running video as before.
 - *Resume*: where a video stopped is kept (with the disc title); within
   the last 5 % (credits) or at the end it counts as watched. The app
   offers "Resume at 1:02:03" and "From the start". While the video (or
@@ -986,8 +1055,19 @@ program, so prmp's licence is unaffected).
   the phase ("Switching on the TV…"), then "Opening…" while mpv loads.
 - *Status*: `mode` is `"video"` and `video` holds the title, state,
   position, duration, tracks, chapters, disc titles, `recording` (the
-  recording's id, when one plays) and `picture` (false
-  while the picture is off); the app shows a
+  recording's id, when one plays), `picture` (false
+  while the picture is off) and `decoder` (0.7.1: `hwdec`, `codec`,
+  `width`, `height`, `pixfmt`, `fps`, `dropped`, `decoder_dropped`,
+  `delayed`, from mpv's `hwdec-current`, `video-format`, `video-params`,
+  `container-fps` and frame drop counters; absent without a picture). The
+  drop counters cause a status event only every 50 frames. prmpd logs one
+  line per video with the decoding, and warns when a picture of 2160 lines
+  (or HEVC 1080p in 10 bits) is decoded in software (the Pi 5's only
+  hardware decoder, HEVC, needs FFmpeg's V4L2 request API). Each status
+  carries `seq`, counting up per prmpd run: the app ignores a status older
+  than the one it shows (the answer to a command can arrive after the event
+  for the same change, or the other way round), and starts again at 0 when
+  its event socket (re)connects; the app shows a
   video "Now playing" screen and a Videos tab (only if the player reports
   the `video` capability).
 - *Sandbox*: mpv runs inside prmpd's Landlock sandbox: it can read the

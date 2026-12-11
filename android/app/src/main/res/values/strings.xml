@@ -500,6 +500,18 @@
     <string name="video_picture_off">Picture off, sound only</string>
     <string name="video_picture_on">Picture on</string>
     <string name="video_picture_off_note">Picture off – sound only</string>
+    <string name="settings_videos">Films &amp; TV</string>
+    <string name="settings_subtitles">Subtitles at the start</string>
+    <string name="subtitles_off">Off</string>
+    <string name="subtitles_forced">Only forced (parts in another language)</string>
+    <string name="subtitles_on">On</string>
+    <string name="settings_subtitles_text">For all devices. The player\'s language list chooses the track; the subtitle menu of a playing video changes it.</string>
+    <string name="video_decoding_software">software decoding</string>
+    <string name="video_decoding_hardware">hardware decoding (%1$s)</string>
+    <plurals name="video_frames_dropped">
+        <item quantity="one">%1$d frame dropped</item>
+        <item quantity="other">%1$d frames dropped</item>
+    </plurals>
     <string name="lights_title">Lights</string>
     <string name="lights_summary">Zigbee bulbs that follow the music (experimental)</string>
     <string name="lights_intro">Zigbee bulbs paired with the player change colour with each album cover and, if you like, with the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>

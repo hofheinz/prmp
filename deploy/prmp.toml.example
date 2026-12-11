@@ -85,7 +85,9 @@ args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
 # Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
 # eARC soundbars may also take "truehd" and "dts-hd".
 audio_passthrough = "ac3,eac3,dts"
-# Preferred audio and subtitle languages, e.g. "de,en".
+# Preferred audio and subtitle languages, e.g. "de,en". Whether a video
+# starts with subtitles (off, only forced, on) is set in the app (Settings)
+# or with `prmpctl video subtitles`.
 audio_languages = ""
 subtitle_languages = ""
 

@@ -173,6 +173,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _server.value = config
         _unauthorized.value = false
         _status.value = null
+        synchronized(this) { lastSeq = 0 }
         _queue.value = null
         if (users > 0) connect()
     }
@@ -238,6 +239,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 events(a).collect { ev ->
                     when (ev) {
                         is WsEvent.Open -> {
+                            // Perhaps a restarted player, counting from 1 again.
+                            synchronized(this@PlayerRepository) { lastSeq = 0 }
                             _connection.value = Connection.CONNECTED
                             backoff = 1_000L
                             refreshQueue()
@@ -384,7 +387,18 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
+    /** The newest status shown (`seq`); 0 after (re)connecting. */
+    private var lastSeq = 0L
+
     private fun applyStatus(status: PlayerStatus) {
+        // The answer to a command and a status event can arrive in either
+        // order: never go back to an older status (e.g. "playing" after the
+        // event "paused" for the same press).
+        synchronized(this) {
+            val seq = status.seq
+            if (seq != null && seq < lastSeq) return
+            if (seq != null) lastSeq = seq
+        }
         val first = _status.value == null
         // Only the first status of a connection (and GET /status) names the
         // server and its capabilities; later events leave them out.
@@ -542,10 +556,27 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
+    private val _playBusy = MutableStateFlow(false)
+
+    /** A play/pause command is on its way (the button waits for the player's answer). */
+    val playBusy: StateFlow<Boolean> = _playBusy.asStateFlow()
+
+    /**
+     * Play or pause, by what the player last reported: an explicit command,
+     * so a press crossing a status event changes nothing rather than the
+     * opposite. The player answers once the change is done.
+     */
     fun togglePlay() {
         val s = _status.value?.status
         val playing = s?.video?.running ?: s?.radio?.running ?: (s?.state == PlayState.PLAYING)
-        if (playing) command { pause() } else startCommand { force -> play(force = force) }
+        scope.launch {
+            _playBusy.value = true
+            try {
+                if (playing) exec { pause() } else execStart { force -> play(force = force) }
+            } finally {
+                _playBusy.value = false
+            }
+        }
     }
 
     fun volume(cmd: String, target: String? = null) = command { volume(cmd, target) }

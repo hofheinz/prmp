@@ -139,6 +139,11 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
             Section(stringResource(R.string.settings_sound))
             SoundSettings(onSurround, onLights)
 
+            if ("subtitle_default" in snap?.status?.server?.capabilities.orEmpty()) {
+                Section(stringResource(R.string.settings_videos))
+                VideoSettings()
+            }
+
             val smart = ctx.app.smartShuffle
             val smartState by smart.state.collectAsStateWithLifecycle()
             val plays by androidx.compose.runtime.produceState(0, smartState.historyVersion) { value = smart.count() }

@@ -456,6 +456,20 @@ class LiveServerTest {
         val video = s.video!!
         assertEquals(2, video.tracks.count { it.type == "audio" })
         assertEquals(listOf("Opening", "Finale"), video.chapters.map { it.title })
+        val subtitleDefault = "subtitle_default" in api.status().server!!.capabilities
+        if (subtitleDefault) {
+            // Subtitles at the start: by default only forced ones, here the
+            // forced German track for the German sound.
+            assertEquals("forced", s.subtitles)
+            val forced = poll(api, "forced subtitles") { st -> st.video!!.tracks.any { it.type == "sub" && it.selected } }
+            assertTrue(forced.video!!.tracks.single { it.type == "sub" && it.selected }.forced)
+            // How the picture is decoded (mpv without a GPU: software).
+            val d = poll(api, "decoder") { it.video?.decoder != null }.video!!.decoder!!
+            assertEquals("h264" to 320, d.codec to d.width)
+            assertTrue(d.software)
+            // Statuses count up: the app keeps the newest.
+            assertTrue(api.status().seq!! < api.status().seq!!)
+        }
         api.seek(40_000)
         poll(api, "seek") { (it.video?.positionMs ?: 0) in 39_000..45_000 && it.video?.chapter == 1 }
         api.videoSelect(audio = "2", sub = "no")
@@ -466,14 +480,34 @@ class LiveServerTest {
         api.videoSelect(picture = false)
         val off = poll(api, "picture off") { it.video?.picture == false }
         poll(api, "playing on without picture") { (it.video?.positionMs ?: 0) > (off.video!!.positionMs ?: 0) + 500 && it.video?.picture == false }
+        if (subtitleDefault) {
+            // No picture: nothing decoded; subtitles chosen meanwhile stay chosen.
+            poll(api, "no picture decoded") { it.video?.decoder == null }
+            api.videoSelect(sub = "1")
+            poll(api, "subtitles while off") { st -> st.video!!.tracks.any { it.type == "sub" && it.id == 1L && it.selected } }
+        }
+        val before = api.status().video!!.positionMs ?: 0
         api.videoSelect(picture = true)
-        poll(api, "picture on") { it.video?.picture == true && it.video?.state == "playing" }
+        val on = poll(api, "picture on") { it.video?.picture == true && it.video?.state == "playing" }
+        if (subtitleDefault) {
+            // The picture is back at once, where the sound was (no seek needed).
+            poll(api, "picture decoded again") { it.video?.decoder?.width == 320 }
+            assertTrue("$before -> ${on.video!!.positionMs}", (on.video!!.positionMs ?: 0) in (before - 500)..(before + 3_000))
+            assertTrue(on.video!!.tracks.any { it.type == "sub" && it.id == 1L && it.selected })
+        }
         // Previous: first to the start of the chapter, then to the one before.
         api.previous()
         poll(api, "chapter start") { (it.video?.positionMs ?: 0) in 29_500..33_000 }
         api.previous()
         poll(api, "previous chapter") { it.video?.chapter == 0 }
         api.seek(41_000)
+        // Pause and play answer with the new state; repeating one changes nothing.
+        assertEquals("paused", api.pause().video?.state)
+        assertEquals("paused", api.pause().video?.state)
+        assertTrue(api.play().video!!.running)
+        assertTrue(api.play().video!!.running)
+        assertEquals("paused", api.toggle().video?.state)
+        assertTrue(api.toggle().video!!.running)
         api.pause()
         s = poll(api, "paused") { it.video?.state == "paused" }
         assertTrue((s.video!!.positionMs ?: 0) >= 40_000)
@@ -498,6 +532,21 @@ class LiveServerTest {
         assertTrue(poll(api, "picture back") { it.video?.state == "playing" }.video!!.picture)
         api.stop()
         poll(api, "music mode again") { it.mode == "music" }
+        if (subtitleDefault) {
+            // The setting decides the subtitles of the next video.
+            assertEquals("off", api.setOptions(subtitles = "off").subtitles)
+            api.playVideo(v.id, resume = false)
+            poll(api, "playing without subtitles") { it.video?.state == "playing" }
+            Thread.sleep(500)
+            assertTrue(api.status().video!!.tracks.none { it.type == "sub" && it.selected })
+            api.setOptions(subtitles = "on")
+            api.playVideo(v.id, resume = false)
+            // Full subtitles (not the forced track mpv itself would prefer).
+            poll(api, "playing with subtitles") { s2 -> s2.video?.state == "playing" && s2.video!!.tracks.any { it.type == "sub" && it.selected && !it.forced } }
+            assertEquals("forced", api.setOptions(subtitles = "forced").subtitles)
+            api.stop()
+            poll(api, "music mode once more") { it.mode == "music" }
+        }
 
         api.resetVideo(v.id)
         assertEquals(null, api.video(v.id).video.resumeMs)

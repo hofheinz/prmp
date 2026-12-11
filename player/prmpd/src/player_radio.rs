@@ -377,6 +377,7 @@ impl Player {
                 .map(|k| (k.to_string(), cache.clone()))
                 .collect(),
             window: false,
+            forced_subs: None,
         }
     }
 
@@ -781,6 +782,7 @@ mod tests {
             volume: None,
             env: vec![("HOME".into(), tmp.path().display().to_string())],
             window: false,
+            forced_subs: None,
         };
         let mpv = Mpv::start(&spec).await.expect("mpv starts");
 

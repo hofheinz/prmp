@@ -116,6 +116,7 @@ class ApiClient(val server: ServerConfig) {
         upmix: String? = null,
         tvStandby: String? = null,
         upmixParams: Map<String, Float>? = null,
+        subtitles: String? = null,
     ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
             upmixParams?.let { m -> put("upmix_params", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
@@ -125,6 +126,7 @@ class ApiClient(val server: ServerConfig) {
             layout?.let { put("layout", it) }
             upmix?.let { put("upmix", it) }
             tvStandby?.let { put("tv_standby", it) }
+            subtitles?.let { put("subtitles", it) }
         })
 
     suspend fun upmixInfo(): UpmixInfo = get("player/upmix")

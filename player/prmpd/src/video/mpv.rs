@@ -91,6 +91,10 @@ pub struct Spec {
     /// Take the display (full screen, black at once); not for sound only
     /// (internet radio, where mpv writes the sound into a pipe).
     pub window: bool,
+    /// Subtitles "only forced": mpv starts without subtitles (`--sid=no`)
+    /// and prmpd picks a forced track itself once the tracks are known,
+    /// in the language of the sound, else in these languages (in order).
+    pub forced_subs: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -123,12 +127,79 @@ pub struct DiscTitle {
     pub length_ms: Option<u64>,
 }
 
+/// How the picture is decoded (from mpv's `hwdec-current`, `video-format`,
+/// `video-params`, `container-fps` and the frame drop counters); empty
+/// without a picture.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Decoder {
+    /// mpv's hardware decoder in use (`drm`, `v4l2m2m`, …), `no` for software.
+    pub hwdec: Option<String>,
+    /// Codec, e.g. `hevc`, `h264`.
+    pub codec: Option<String>,
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+    /// Pixel format of the decoded picture, e.g. `yuv420p10`.
+    pub pixfmt: Option<String>,
+    pub fps: Option<f64>,
+    /// Frames dropped by the output (late) and by the decoder.
+    pub dropped: Option<u64>,
+    pub decoder_dropped: Option<u64>,
+    /// Frames shown late (`vo-delayed-frame-count`).
+    pub delayed: Option<u64>,
+}
+
+impl Decoder {
+    /// More than 8 bits per sample (`yuv420p10`, `p010`, …).
+    pub fn ten_bit(&self) -> bool {
+        self.pixfmt.as_deref().is_some_and(|p| ["10", "12", "p016"].iter().any(|b| p.contains(b)))
+    }
+
+    /// Decoded in software (or not known to be in hardware).
+    pub fn software(&self) -> bool {
+        self.hwdec.as_deref().is_none_or(|h| h.is_empty() || h == "no")
+    }
+
+    /// A one-line report ("hevc 3840x2160 10-bit 23.976 fps, software
+    /// decoding"), and whether it is a warning: a picture this large
+    /// decoded in software stutters on a small computer like the Pi.
+    pub fn report(&self) -> Option<(String, bool)> {
+        let codec = self.codec.as_deref()?;
+        let (w, h) = (self.width?, self.height?);
+        let mut line = format!("{codec} {w}x{h}");
+        if let Some(p) = &self.pixfmt {
+            line += &format!(" {p}");
+        }
+        if let Some(f) = self.fps.filter(|f| *f > 0.0) {
+            line += &format!(" {f:.3} fps");
+        }
+        line += &match self.hwdec.as_deref() {
+            Some(hw) if !self.software() => format!(", hardware decoding ({hw})"),
+            _ => ", software decoding".into(),
+        };
+        let big = w >= 3840 || h >= 2160 || (codec == "hevc" && h >= 1080 && self.ten_bit());
+        Some((line, big && self.software()))
+    }
+}
+
 /// What mpv reported last.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
     pub position_ms: Option<u64>,
     pub duration_ms: Option<u64>,
+    /// Paused, as shown: while prmpd holds playback still for a moment
+    /// (see [`Mpv::reopen_audio`]) the state from before.
     pub paused: bool,
+    /// mpv's own `pause`, as last reported.
+    #[serde(skip)]
+    pub mpv_paused: bool,
+    /// prmpd holds playback still for a moment: `pause` changes are not shown.
+    #[serde(skip)]
+    pub hold: bool,
+    /// `playback-restart` events so far (a seek has finished).
+    #[serde(skip)]
+    pub restarts: u64,
+    #[serde(skip)]
+    pub decoder: Decoder,
     /// Playback stands still although not paused: seeking, waiting for
     /// data, or not started yet (mpv's `core-idle`).
     pub idle: bool,
@@ -200,6 +271,15 @@ pub struct Mpv {
     child: Mutex<Option<tokio::process::Child>>,
     /// Bumped by [`Mpv::reopen_audio_soon`]: only the last of a burst acts.
     audio_reopen: AtomicU64,
+    /// Audio outputs reopened (`ao-reload`) so far.
+    audio_reloads: AtomicU64,
+    /// One change of pause, picture or audio output at a time: each looks
+    /// at mpv's state, then acts on it.
+    ctl: tokio::sync::Mutex<()>,
+    /// The video track before the picture was switched off.
+    last_vid: Mutex<Option<i64>>,
+    /// See [`Spec::forced_subs`].
+    forced_subs: Option<Vec<String>>,
 }
 
 /// How long after a jump or track change the audio device is reopened
@@ -219,7 +299,18 @@ const OBSERVED: &[&str] = &[
     "core-idle",
     "metadata",
     "audio-codec-name",
+    "hwdec-current",
+    "video-format",
+    "video-params",
+    "container-fps",
+    "frame-drop-count",
+    "decoder-frame-drop-count",
+    "vo-delayed-frame-count",
 ];
+
+/// Drop counters change with every late frame: a status event only every
+/// this many (and at the first).
+const DROPS_PER_EVENT: u64 = 50;
 
 fn ms(v: &Value) -> Option<u64> {
     v.as_f64().filter(|s| *s >= 0.0).map(|s| (s * 1000.0) as u64)
@@ -240,7 +331,36 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
             return false;
         }
         "duration" => st.duration_ms = ms(data),
-        "pause" => st.paused = data.as_bool().unwrap_or(false),
+        "pause" => {
+            st.mpv_paused = data.as_bool().unwrap_or(false);
+            if st.hold || st.paused == st.mpv_paused {
+                return false;
+            }
+            st.paused = st.mpv_paused;
+        }
+        "hwdec-current" => st.decoder.hwdec = data.as_str().map(str::to_string),
+        "video-format" => st.decoder.codec = data.as_str().filter(|s| !s.is_empty()).map(str::to_string),
+        "video-params" => {
+            let d = &mut st.decoder;
+            d.width = data["w"].as_u64();
+            d.height = data["h"].as_u64();
+            // With hardware decoding `pixelformat` names the hardware
+            // surface (drm_prime); `hw-pixelformat` the format inside.
+            d.pixfmt = data["hw-pixelformat"].as_str().or(data["pixelformat"].as_str()).map(str::to_string);
+        }
+        "container-fps" => st.decoder.fps = data.as_f64(),
+        "frame-drop-count" | "decoder-frame-drop-count" | "vo-delayed-frame-count" => {
+            let d = &mut st.decoder;
+            let slot = match name {
+                "frame-drop-count" => &mut d.dropped,
+                "decoder-frame-drop-count" => &mut d.decoder_dropped,
+                _ => &mut d.delayed,
+            };
+            let (old, new) = (slot.unwrap_or(0), data.as_u64());
+            *slot = new;
+            let new = new.unwrap_or(0);
+            return (old == 0) != (new == 0) || old / DROPS_PER_EVENT != new / DROPS_PER_EVENT;
+        }
         "core-idle" => {
             let idle = data.as_bool().unwrap_or(false);
             if idle == st.idle {
@@ -389,6 +509,10 @@ impl Mpv {
             exited: erx,
             child: Mutex::new(Some(child)),
             audio_reopen: AtomicU64::new(0),
+            audio_reloads: AtomicU64::new(0),
+            ctl: tokio::sync::Mutex::new(()),
+            last_vid: Mutex::new(None),
+            forced_subs: spec.forced_subs.clone(),
         });
         // Reader: replies and events.
         {
@@ -419,7 +543,11 @@ impl Mpv {
                                 }
                                 true
                             }
-                            Some("seek") | Some("playback-restart") => true,
+                            Some("playback-restart") => {
+                                st.restarts += 1;
+                                true
+                            }
+                            Some("seek") => true,
                             _ => false,
                         }
                     };
@@ -436,7 +564,79 @@ impl Mpv {
             // Older mpv versions lack some properties; that is fine.
             let _ = mpv.command(json!(["observe_property", i + 1, p])).await;
         }
+        if mpv.forced_subs.is_some() {
+            tokio::spawn(mpv.clone().forced_subs_at_start());
+        }
+        if spec.window {
+            tokio::spawn(mpv.clone().report_decoder());
+        }
         Ok(mpv)
+    }
+
+    /// Wait (at most `limit`) until `f` holds for the reported state.
+    pub async fn wait_for(&self, limit: Duration, f: impl Fn(&State) -> bool) -> bool {
+        let mut ch = self.changes();
+        tokio::time::timeout(limit, async {
+            loop {
+                if f(&self.state()) {
+                    return true;
+                }
+                if ch.changed().await.is_err() {
+                    return f(&self.state());
+                }
+            }
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    /// Subtitles "only forced": once the tracks are known, a forced track
+    /// in the language of the sound (else of the preferred languages).
+    async fn forced_subs_at_start(self: Arc<Self>) {
+        let known =
+            |s: &State| s.started || s.end.is_some() || s.tracks.iter().any(|t| t.kind == "audio" && t.selected);
+        if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
+            return;
+        }
+        let st = self.state();
+        let audio = st.tracks.iter().find(|t| t.kind == "audio" && t.selected).map(|t| t.id);
+        self.choose_forced_subs(audio).await;
+    }
+
+    /// With subtitles "only forced": choose the forced track for the audio
+    /// track `audio` (after the sound changed), unless the user chose a
+    /// full subtitle track.
+    pub async fn choose_forced_subs(&self, audio: Option<i64>) {
+        let Some(langs) = &self.forced_subs else { return };
+        let st = self.state();
+        if st.tracks.iter().any(|t| t.kind == "sub" && t.selected && !t.forced) {
+            return;
+        }
+        let pick = forced_sub(&st.tracks, audio, langs);
+        tracing::debug!("forced subtitles: {pick:?}");
+        let _ = self.set("sid", pick.map(|id| json!(id)).unwrap_or(json!("no"))).await;
+    }
+
+    /// Log once how the picture is decoded, and warn where a large picture
+    /// is decoded in software.
+    async fn report_decoder(self: Arc<Self>) {
+        let complete = |s: &State| {
+            s.end.is_some() || (s.decoder.hwdec.is_some() && s.decoder.pixfmt.is_some() && s.decoder.report().is_some())
+        };
+        if !self.wait_for(Duration::from_secs(120), complete).await {
+            return;
+        }
+        let Some((line, warn)) = self.state().decoder.report() else { return };
+        if warn {
+            let d = self.state().decoder;
+            tracing::warn!(
+                "software decoding of {}x{} {}: playback may stutter; see INSTALL.md (Video performance)",
+                d.width.unwrap_or(0),
+                d.height.unwrap_or(0),
+                d.codec.as_deref().unwrap_or("video")
+            );
+        }
+        tracing::info!("video: {line}");
     }
 
     pub async fn command(&self, args: Value) -> Result<Value, MpvError> {
@@ -503,11 +703,149 @@ impl Mpv {
             if mpv.audio_reopen.load(Ordering::SeqCst) != generation || mpv.has_exited() {
                 return;
             }
-            match mpv.command(json!(["ao-reload"])).await {
-                Ok(_) => tracing::debug!("mpv: audio output reopened"),
-                Err(e) => tracing::debug!("mpv: ao-reload: {e}"),
+            let _ctl = mpv.ctl.lock().await;
+            if mpv.audio_reopen.load(Ordering::SeqCst) == generation {
+                mpv.reopen_audio().await;
             }
         });
+    }
+
+    /// Audio outputs reopened so far.
+    pub fn audio_reloads(&self) -> u64 {
+        self.audio_reloads.load(Ordering::SeqCst)
+    }
+
+    /// mpv's `pause`, asked now: the reported one may not yet show a
+    /// command that was just sent.
+    pub async fn paused_now(&self) -> Result<bool, MpvError> {
+        Ok(self.command(json!(["get_property", "pause"])).await?.as_bool().unwrap_or(false))
+    }
+
+    /// Pause or continue: the state wanted, not a toggle; nothing happens
+    /// if mpv is there already (returns false). Continuing reopens the
+    /// audio output first: mpv would restart the paused ALSA stream in
+    /// place, the same trouble as after a seek ([`Mpv::reopen_audio_soon`]),
+    /// heard as chopped sound until the next seek. Returns once mpv reports
+    /// the new state (at most 1 s), so a status read afterwards shows it.
+    pub async fn set_paused(&self, pause: bool) -> Result<bool, MpvError> {
+        let _ctl = self.ctl.lock().await;
+        if self.paused_now().await? == pause {
+            return Ok(false);
+        }
+        if !pause {
+            self.reopen_audio().await;
+        }
+        self.set("pause", json!(pause)).await?;
+        self.wait_for(Duration::from_secs(1), |s| s.mpv_paused == pause && s.paused == pause).await;
+        Ok(true)
+    }
+
+    /// Reopen the audio output now (with `ctl` held), cancelling one that
+    /// is due. Without a picture mpv's clock is the sound: `ao-reload`
+    /// would drop what is buffered (0.5 s) and the sound would jump ahead.
+    /// So playback is held still (the status keeps showing it playing),
+    /// the device reopened while nothing plays, playback sought back
+    /// exactly to where it was (in this order: seeking first and reopening
+    /// after still jumps), and then it continues. With a picture mpv keeps
+    /// the sound in step with the picture by itself.
+    async fn reopen_audio(&self) {
+        self.audio_reopen.fetch_add(1, Ordering::SeqCst);
+        let audio_only = matches!(self.command(json!(["get_property", "vid"])).await, Ok(Value::Bool(false)));
+        if !audio_only {
+            self.ao_reload().await;
+            return;
+        }
+        let Ok(paused) = self.paused_now().await else { return };
+        if !paused {
+            self.hold(true);
+            let _ = self.set("pause", json!(true)).await;
+        }
+        let pos = self.time_pos().await;
+        self.ao_reload().await;
+        self.seek_exactly(pos).await;
+        if !paused {
+            let _ = self.set("pause", json!(false)).await;
+            self.wait_for(Duration::from_secs(1), |s| !s.mpv_paused).await;
+            self.hold(false);
+        }
+    }
+
+    async fn time_pos(&self) -> Option<f64> {
+        self.command(json!(["get_property", "time-pos"])).await.ok()?.as_f64()
+    }
+
+    /// Seek exactly to `pos` (s), and wait (briefly) until mpv has.
+    async fn seek_exactly(&self, pos: Option<f64>) {
+        let Some(pos) = pos else { return };
+        let before = self.state().restarts;
+        if self.command(json!(["seek", pos, "absolute+exact"])).await.is_ok() {
+            self.wait_for(Duration::from_secs(3), |s| s.restarts > before).await;
+        }
+    }
+
+    async fn ao_reload(&self) {
+        match self.command(json!(["ao-reload"])).await {
+            Ok(_) => {
+                self.audio_reloads.fetch_add(1, Ordering::SeqCst);
+                tracing::debug!("mpv: audio output reopened");
+            }
+            Err(e) => tracing::debug!("mpv: ao-reload: {e}"),
+        }
+    }
+
+    /// Hold the shown pause state (`true`), or show mpv's again.
+    fn hold(&self, on: bool) {
+        let mut st = self.state.lock().unwrap();
+        st.hold = on;
+        if !on {
+            st.paused = st.mpv_paused;
+        }
+    }
+
+    /// Picture off (`vid=no`, sound only) or on again. Off also hides the
+    /// subtitles, which mpv would otherwise draw on its black window. On
+    /// again, mpv would show the picture only from the next key frame of
+    /// the data it reads ahead (on Blu-rays and streams it may stay black
+    /// until a seek), so with `seek` it seeks exactly to where playback is,
+    /// held still meanwhile, with the audio output reopened as after any
+    /// seek (see [`Mpv::reopen_audio`]).
+    pub async fn set_picture(&self, on: bool, seek: bool) -> Result<(), MpvError> {
+        let _ctl = self.ctl.lock().await;
+        let vid = self.command(json!(["get_property", "vid"])).await?;
+        if !on {
+            if let Some(id) = vid.as_i64() {
+                *self.last_vid.lock().unwrap() = Some(id);
+            }
+            self.set("vid", json!("no")).await?;
+            let _ = self.set("sub-visibility", json!(false)).await;
+            return Ok(());
+        }
+        let _ = self.set("sub-visibility", json!(true)).await;
+        if vid != Value::Bool(false) {
+            return Ok(());
+        }
+        let track = self.last_vid.lock().unwrap().map(|id| json!(id)).unwrap_or(json!("auto"));
+        if !seek {
+            return self.set("vid", track).await;
+        }
+        let paused = self.paused_now().await?;
+        if !paused {
+            self.hold(true);
+            let _ = self.set("pause", json!(true)).await;
+        }
+        let pos = self.time_pos().await;
+        let r = self.set("vid", track).await;
+        if r.is_ok() {
+            self.audio_reopen.fetch_add(1, Ordering::SeqCst);
+            self.ao_reload().await;
+            self.seek_exactly(pos).await;
+        }
+        if !paused {
+            let _ = self.set("pause", json!(false)).await;
+            self.wait_for(Duration::from_secs(1), |s| !s.mpv_paused).await;
+            self.hold(false);
+        }
+        r
     }
 
     pub fn has_exited(&self) -> bool {
@@ -551,6 +889,70 @@ async fn connect(socket: &Path, child: &mut tokio::process::Child) -> Result<Uni
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     Err(MpvError::NoSocket)
+}
+
+/// The forced subtitle track to show: in the language of the sound
+/// (`audio`), else in the first of `langs` that has one; a forced track
+/// without a language only if it is the only one.
+pub fn forced_sub(tracks: &[TrackInfo], audio: Option<i64>, langs: &[String]) -> Option<i64> {
+    let forced: Vec<&TrackInfo> = tracks.iter().filter(|t| t.kind == "sub" && t.forced).collect();
+    let audio_lang =
+        audio.and_then(|id| tracks.iter().find(|t| t.kind == "audio" && t.id == id)).and_then(|t| t.lang.as_deref());
+    let of =
+        |lang: &str| forced.iter().find(|t| t.lang.as_deref().is_some_and(|l| same_language(l, lang))).map(|t| t.id);
+    audio_lang.and_then(of).or_else(|| langs.iter().find_map(|l| of(l))).or_else(|| match forced.as_slice() {
+        [only] if only.lang.is_none() => Some(only.id),
+        _ => None,
+    })
+}
+
+/// Whether two language codes (ISO 639-1 or -2, `de`, `deu`, `ger`,
+/// `de-CH`) name the same language.
+pub fn same_language(a: &str, b: &str) -> bool {
+    fn norm(code: &str) -> String {
+        let c = code.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+        const THREE: &[(&str, &[&str])] = &[
+            ("de", &["deu", "ger"]),
+            ("en", &["eng"]),
+            ("fr", &["fra", "fre"]),
+            ("it", &["ita"]),
+            ("es", &["spa"]),
+            ("pt", &["por"]),
+            ("nl", &["nld", "dut"]),
+            ("rm", &["roh"]),
+            ("da", &["dan"]),
+            ("sv", &["swe"]),
+            ("no", &["nor", "nob", "nno", "nb", "nn"]),
+            ("fi", &["fin"]),
+            ("is", &["isl", "ice"]),
+            ("pl", &["pol"]),
+            ("cs", &["ces", "cze"]),
+            ("sk", &["slk", "slo"]),
+            ("sl", &["slv"]),
+            ("hr", &["hrv"]),
+            ("sr", &["srp"]),
+            ("hu", &["hun"]),
+            ("ro", &["ron", "rum"]),
+            ("bg", &["bul"]),
+            ("el", &["ell", "gre"]),
+            ("tr", &["tur"]),
+            ("ru", &["rus"]),
+            ("uk", &["ukr"]),
+            ("ar", &["ara"]),
+            ("he", &["heb"]),
+            ("fa", &["fas", "per"]),
+            ("hi", &["hin"]),
+            ("th", &["tha"]),
+            ("vi", &["vie"]),
+            ("id", &["ind"]),
+            ("ja", &["jpn"]),
+            ("ko", &["kor"]),
+            ("zh", &["zho", "chi"]),
+        ];
+        THREE.iter().find(|(_, l)| l.contains(&c.as_str())).map(|(two, _)| two.to_string()).unwrap_or(c)
+    }
+    let (a, b) = (norm(a), norm(b));
+    !a.is_empty() && a == b
 }
 
 /// mpv's volume (0–100, cubic) for a linear gain.
@@ -635,7 +1037,8 @@ mod tests {
         std::process::Command::new(cmd).arg("--version").output().is_ok_and(|o| o.status.success())
     }
 
-    /// A 20 s clip with two audio tracks, a subtitle track and two chapters.
+    /// A 20 s clip with two audio tracks (German, English), two subtitle
+    /// tracks (German; English, forced) and two chapters.
     pub(crate) fn make_clip(dir: &Path) -> PathBuf {
         let chapters = dir.join("chapters.txt");
         std::fs::write(
@@ -645,6 +1048,8 @@ mod tests {
         .unwrap();
         let srt = dir.join("subs.srt");
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:05,000\nHallo\n").unwrap();
+        let forced = dir.join("forced.srt");
+        std::fs::write(&forced, "1\n00:00:01,000 --> 00:00:05,000\nForeign words\n").unwrap();
         let out = dir.join("clip.mkv");
         let st = std::process::Command::new("ffmpeg")
             .args([
@@ -670,6 +1075,8 @@ mod tests {
             .arg("-i")
             .arg(&srt)
             .arg("-i")
+            .arg(&forced)
+            .arg("-i")
             .arg(&chapters)
             .args([
                 "-map",
@@ -680,10 +1087,12 @@ mod tests {
                 "2:a",
                 "-map",
                 "3:s",
+                "-map",
+                "4:s",
                 "-map_metadata",
-                "4",
+                "5",
                 "-map_chapters",
-                "4",
+                "5",
             ])
             .args(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-c:s", "srt"])
             .args([
@@ -693,6 +1102,12 @@ mod tests {
                 "language=eng",
                 "-metadata:s:s:0",
                 "language=deu",
+                "-metadata:s:s:1",
+                "language=eng",
+                "-disposition:s:0",
+                "0",
+                "-disposition:s:1",
+                "forced",
             ])
             .arg(&out)
             .status()
@@ -733,6 +1148,7 @@ mod tests {
             volume: Some((50.0, false)),
             env: vec![],
             window: true,
+            forced_subs: None,
         };
         let mpv = Mpv::start(&spec).await.unwrap();
         let st = until(&mpv, "start", |s| s.started && s.duration_ms.is_some() && !s.tracks.is_empty()).await;
@@ -802,6 +1218,7 @@ mod tests {
             volume: None,
             env: vec![],
             window: true,
+            forced_subs: None,
         };
         let get =
             |mpv: Arc<Mpv>, p: &'static str| async move { mpv.command(json!(["get_property", p])).await.unwrap() };
@@ -822,5 +1239,284 @@ mod tests {
         until(&mpv, "sound plays on", |s| s.position_ms.is_some_and(|p| p > at + 300) && !s.paused).await;
         mpv.quit().await;
         assert!(mpv.wait().await.started);
+    }
+
+    #[test]
+    fn forced_subtitles() {
+        let t = |id, kind: &str, lang: Option<&str>, forced| TrackInfo {
+            id,
+            kind: kind.into(),
+            lang: lang.map(str::to_string),
+            forced,
+            ..Default::default()
+        };
+        let tracks = vec![
+            t(1, "audio", Some("deu"), false),
+            t(2, "audio", Some("eng"), false),
+            t(3, "audio", None, false),
+            t(1, "sub", Some("ger"), false),
+            t(2, "sub", Some("de"), true),
+            t(3, "sub", Some("eng"), true),
+        ];
+        let langs = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // In the language of the sound.
+        assert_eq!(forced_sub(&tracks, Some(1), &langs(&["en"])), Some(2));
+        assert_eq!(forced_sub(&tracks, Some(2), &langs(&["de"])), Some(3));
+        // Sound without a language: the preferred languages decide.
+        assert_eq!(forced_sub(&tracks, Some(3), &langs(&["fr", "en"])), Some(3));
+        assert_eq!(forced_sub(&tracks, None, &langs(&[])), None);
+        // Never a full track.
+        let full = vec![t(1, "audio", Some("deu"), false), t(1, "sub", Some("deu"), false)];
+        assert_eq!(forced_sub(&full, Some(1), &langs(&["de"])), None);
+        // A forced track without a language, alone: that one.
+        let bare = vec![t(1, "audio", Some("deu"), false), t(4, "sub", None, true)];
+        assert_eq!(forced_sub(&bare, Some(1), &langs(&[])), Some(4));
+        assert!(same_language("de-CH", "ger") && same_language("ENG", "en") && !same_language("de", "en"));
+        assert!(!same_language("", "") && same_language("xyz", "xyz"));
+    }
+
+    #[test]
+    fn decoder_report() {
+        let mut d = Decoder::default();
+        assert_eq!(d.report(), None);
+        d = Decoder {
+            hwdec: Some("no".into()),
+            codec: Some("hevc".into()),
+            width: Some(3840),
+            height: Some(2160),
+            pixfmt: Some("yuv420p10".into()),
+            fps: Some(23.976),
+            ..Default::default()
+        };
+        assert!(d.ten_bit() && d.software());
+        assert_eq!(d.report(), Some(("hevc 3840x2160 yuv420p10 23.976 fps, software decoding".to_string(), true)));
+        d.hwdec = Some("drm".into());
+        assert!(!d.report().unwrap().1);
+        assert!(d.report().unwrap().0.ends_with("hardware decoding (drm)"));
+        // HEVC 1080p in 10 bits is too much for the Pi's CPU as well; 8 bits not.
+        let hd = Decoder { width: Some(1920), height: Some(1080), ..d.clone() };
+        assert!(Decoder { hwdec: None, ..hd.clone() }.report().unwrap().1);
+        assert!(!Decoder { hwdec: None, pixfmt: Some("yuv420p".into()), ..hd }.report().unwrap().1);
+        // Drop counters: an event at the first and then every 50.
+        let mut st = State::default();
+        assert!(apply(&mut st, "frame-drop-count", &json!(1)));
+        assert!(!apply(&mut st, "frame-drop-count", &json!(2)));
+        assert!(apply(&mut st, "frame-drop-count", &json!(50)));
+        assert_eq!(st.decoder.dropped, Some(50));
+        apply(
+            &mut st,
+            "video-params",
+            &json!({"w": 320, "h": 180, "pixelformat": "drm_prime", "hw-pixelformat": "nv12"}),
+        );
+        assert_eq!((st.decoder.width, st.decoder.pixfmt.as_deref()), (Some(320), Some("nv12")));
+        // No picture: no parameters.
+        apply(&mut st, "video-params", &Value::Null);
+        assert_eq!(st.decoder.width, None);
+    }
+
+    #[test]
+    fn held_pause_is_not_shown() {
+        let mut st = State::default();
+        assert!(apply(&mut st, "pause", &json!(true)));
+        assert!(!apply(&mut st, "pause", &json!(true)), "unchanged");
+        st.hold = true;
+        assert!(!apply(&mut st, "pause", &json!(false)));
+        assert!(st.paused && !st.mpv_paused);
+    }
+
+    fn test_spec(dir: &Path, clip: PathBuf, args: &[&str]) -> Spec {
+        Spec {
+            program: "mpv".into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            socket: dir.join("mpv.sock"),
+            target: Target::File(clip),
+            start_ms: 0,
+            volume: None,
+            env: vec![],
+            window: true,
+            forced_subs: None,
+        }
+    }
+
+    async fn get(mpv: &Mpv, p: &str) -> Value {
+        mpv.command(json!(["get_property", p])).await.unwrap_or(Value::Null)
+    }
+
+    /// Picture off hides the subtitles (mpv would draw them on its black
+    /// window). On again, the picture is back at once where the sound is,
+    /// without a seek by the user, and the status never shows the short
+    /// internal pause.
+    #[tokio::test]
+    async fn real_mpv_picture_on_again() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = make_clip(dir.path());
+        let spec = test_spec(dir.path(), clip, &["--vo=null", "--ao=null", "--audio-buffer=0.5", "--sid=1"]);
+        let mpv = Mpv::start(&spec).await.unwrap();
+        let st = until(&mpv, "playing with picture", |s| {
+            s.position_ms.is_some_and(|p| p > 500) && s.decoder.width.is_some()
+        })
+        .await;
+        assert_eq!(
+            (st.decoder.codec.as_deref(), st.decoder.width, st.decoder.hwdec.as_deref()),
+            (Some("h264"), Some(320), Some("no"))
+        );
+        assert_eq!(get(&mpv, "sid").await, json!(1));
+
+        mpv.set_picture(false, true).await.unwrap();
+        assert_eq!(get(&mpv, "vid").await, json!(false));
+        assert_eq!(get(&mpv, "sub-visibility").await, json!(false), "no subtitles on the black window");
+        assert_eq!(get(&mpv, "sid").await, json!(1), "the track stays chosen");
+        until(&mpv, "no picture parameters", |s| s.decoder.width.is_none()).await;
+        let at = mpv.state().position_now().unwrap();
+        until(&mpv, "sound plays on", |s| s.position_ms.is_some_and(|p| p > at + 300)).await;
+
+        // Watch what the status would show meanwhile.
+        let shown_paused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let watch = {
+            let (mpv, seen) = (mpv.clone(), shown_paused.clone());
+            tokio::spawn(async move {
+                loop {
+                    if mpv.state().paused {
+                        seen.store(true, Ordering::SeqCst);
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+        };
+        let reloads = mpv.audio_reloads();
+        let before = mpv.state().position_now().unwrap();
+        let t0 = Instant::now();
+        mpv.set_picture(true, true).await.unwrap();
+        assert_eq!(get(&mpv, "vid").await, json!(1));
+        assert_eq!(get(&mpv, "sub-visibility").await, json!(true));
+        assert!(mpv.audio_reloads() > reloads, "audio reopened after the seek");
+        // Frames flow again at once: mpv measures their rate.
+        assert!(mpv.wait_for(Duration::from_secs(1), |s| s.decoder.width == Some(320)).await);
+        let mut fps = Value::Null;
+        for _ in 0..20 {
+            fps = get(&mpv, "estimated-vf-fps").await;
+            if fps.as_f64().is_some_and(|f| f > 1.0) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(fps.as_f64().is_some_and(|f| f > 1.0), "frames shown: {fps}");
+        // Where it was: neither back nor ahead.
+        let now = mpv.state().position_now().unwrap();
+        let elapsed = t0.elapsed().as_millis() as u64;
+        assert!(now + 300 >= before && now <= before + elapsed + 600, "{before} -> {now} in {elapsed} ms");
+        let st = until(&mpv, "playing on", |s| s.position_ms.is_some_and(|p| p > now + 300)).await;
+        assert!(!st.paused && !st.hold);
+        watch.abort();
+        assert!(!shown_paused.load(Ordering::SeqCst), "the status never showed a pause");
+        mpv.quit().await;
+    }
+
+    /// Play/pause: the state wanted, confirmed before answering, under
+    /// rapid presses too; continuing reopens the audio output once, and
+    /// Play while playing changes nothing.
+    #[tokio::test]
+    async fn real_mpv_pause_round_trips() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = make_clip(dir.path());
+        let spec = test_spec(dir.path(), clip, &["--vo=null", "--ao=null", "--audio-buffer=0.5"]);
+        let mpv = Mpv::start(&spec).await.unwrap();
+        until(&mpv, "start", |s| s.started && s.position_ms.is_some_and(|p| p > 300)).await;
+        assert!(!mpv.set_paused(false).await.unwrap(), "already playing");
+        assert_eq!(mpv.audio_reloads(), 0, "no audio restart when nothing changes");
+        for i in 0..8 {
+            let pause = i % 2 == 0;
+            assert!(mpv.set_paused(pause).await.unwrap());
+            // Confirmed at once: a status read now shows it.
+            assert_eq!(mpv.state().paused, pause, "round {i}");
+            assert_eq!(mpv.paused_now().await.unwrap(), pause);
+            assert!(!mpv.set_paused(pause).await.unwrap(), "the same again: nothing");
+        }
+        assert_eq!(mpv.audio_reloads(), 4, "once per continue");
+        // Presses crossing each other: whatever comes last holds, and the
+        // reported state agrees with mpv.
+        let mut tasks = Vec::new();
+        for i in 0..7 {
+            let m = mpv.clone();
+            tasks.push(tokio::spawn(async move { m.set_paused(i % 2 == 0).await }));
+        }
+        for t in tasks {
+            t.await.unwrap().unwrap();
+        }
+        mpv.set_paused(true).await.unwrap();
+        assert!(mpv.state().paused && mpv.paused_now().await.unwrap());
+
+        // Without a picture, the sound continues where it paused: not
+        // ahead by the dropped audio buffer (0.5 s).
+        mpv.set_picture(false, false).await.unwrap();
+        mpv.set_paused(false).await.unwrap();
+        until(&mpv, "playing without picture", |s| !s.idle && !s.paused).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        for _ in 0..3 {
+            mpv.set_paused(true).await.unwrap();
+            let at = get(&mpv, "time-pos").await.as_f64().unwrap();
+            let t0 = Instant::now();
+            mpv.set_paused(false).await.unwrap();
+            let now = get(&mpv, "time-pos").await.as_f64().unwrap();
+            let elapsed = t0.elapsed().as_secs_f64();
+            assert!(now >= at - 0.1 && now <= at + elapsed + 0.25, "paused at {at}, continued at {now} ({elapsed} s)");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        // A seek while playing without picture: the reopening after it
+        // does not jump ahead either.
+        mpv.command(json!(["seek", 10.0, "absolute+exact"])).await.unwrap();
+        until(&mpv, "seek", |s| s.position_ms.is_some_and(|p| (9_900..10_500).contains(&p))).await;
+        let reloads = mpv.audio_reloads();
+        let at = get(&mpv, "time-pos").await.as_f64().unwrap();
+        let t0 = Instant::now();
+        {
+            let _ctl = mpv.ctl.lock().await;
+            mpv.reopen_audio().await;
+        }
+        let now = get(&mpv, "time-pos").await.as_f64().unwrap();
+        assert!(mpv.audio_reloads() > reloads);
+        assert!(now <= at + t0.elapsed().as_secs_f64() + 0.25, "{at} -> {now}");
+        assert!(!mpv.state().paused && !mpv.paused_now().await.unwrap(), "playing on");
+        mpv.quit().await;
+    }
+
+    /// Subtitles "only forced": prmpd picks the forced track of the sound's
+    /// language, follows a change of the sound, and keeps a full track the
+    /// user chose.
+    #[tokio::test]
+    async fn real_mpv_forced_subtitles() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = make_clip(dir.path());
+        let mut spec =
+            test_spec(dir.path(), clip, &["--vo=null", "--ao=null", "--alang=eng", "--slang=de", "--sid=no"]);
+        spec.forced_subs = Some(vec!["de".into()]);
+        let mpv = Mpv::start(&spec).await.unwrap();
+        let st =
+            until(&mpv, "forced English subtitles", |s| s.tracks.iter().any(|t| t.kind == "sub" && t.selected)).await;
+        let sub = st.tracks.iter().find(|t| t.kind == "sub" && t.selected).unwrap();
+        assert!(sub.forced && sub.lang.as_deref() == Some("eng"), "{sub:?}");
+        // German sound: no forced German track, so none.
+        mpv.set("aid", json!(1)).await.unwrap();
+        mpv.choose_forced_subs(Some(1)).await;
+        assert_eq!(get(&mpv, "sid").await, json!(false));
+        // A full track the user chose stays.
+        mpv.set("sid", json!(1)).await.unwrap();
+        until(&mpv, "German subtitles", |s| s.tracks.iter().any(|t| t.kind == "sub" && t.id == 1 && t.selected)).await;
+        mpv.set("aid", json!(2)).await.unwrap();
+        mpv.choose_forced_subs(Some(2)).await;
+        assert_eq!(get(&mpv, "sid").await, json!(1));
+        mpv.quit().await;
     }
 }
