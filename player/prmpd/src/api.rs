@@ -169,7 +169,10 @@ pub fn lights_test_routes() -> Router<AppState> {
 
 /// Video routes without a device check, for the admin socket (prmpctl).
 pub fn video_admin_routes() -> Router<AppState> {
-    Router::new().route("/videos/export_metadata", post(videos_export)).merge(video_lookup_routes())
+    Router::new()
+        .route("/videos/export_metadata", post(videos_export))
+        .route("/video/select", post(video_select))
+        .merge(video_lookup_routes())
 }
 
 /// Details of films and series, downloaded by the player when asked
@@ -449,6 +452,10 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.online().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("online_video".into());
+    }
+    // Picture off, sound on, while a video plays (`POST /video/select {picture}`).
+    if app.player.videos().is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("video_picture".into());
     }
     v
 }
@@ -1372,11 +1379,19 @@ struct VideoSelectReq {
     sub: Option<Value>,
     chapter: Option<i64>,
     title: Option<i64>,
+    /// `false`: picture off, sound only; `true`: picture on again.
+    picture: Option<bool>,
 }
 
 async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: VideoSelectReq = body_req(&b)?;
-    app.player.video_select(r.audio, r.sub, r.chapter, r.title).await?;
+    let others = r.audio.is_some() || r.sub.is_some() || r.chapter.is_some() || r.title.is_some();
+    if others || r.picture.is_none() {
+        app.player.video_select(r.audio, r.sub, r.chapter, r.title).await?;
+    }
+    if let Some(on) = r.picture {
+        app.player.video_picture(on).await?;
+    }
     ok()
 }
 

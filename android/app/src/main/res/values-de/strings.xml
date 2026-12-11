@@ -479,6 +479,9 @@
     <string name="video_chapters">Kapitel</string>
     <string name="video_chapter_n">Kapitel %1$d</string>
     <string name="video_title_n">Titel %1$d</string>
+    <string name="video_picture_off">Bild aus, nur Ton</string>
+    <string name="video_picture_on">Bild an</string>
+    <string name="video_picture_off_note">Bild aus – nur Ton</string>
     <string name="lights_title">Licht</string>
     <string name="lights_summary">Zigbee-Lampen, die der Musik folgen (experimentell)</string>
     <string name="lights_intro">Mit dem Player gekoppelte Zigbee-Lampen nehmen die Farben des Albumcovers an und folgen auf Wunsch der Lautstärke oder dem Takt. Endet die Musik oder beginnt ein Video, kehren sie in ihren vorherigen Zustand zurück.</string>

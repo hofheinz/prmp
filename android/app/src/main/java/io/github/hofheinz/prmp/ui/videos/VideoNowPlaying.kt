@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.TvOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -121,6 +123,13 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (!v.picture) {
+            Text(
+                stringResource(R.string.video_picture_off_note),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
@@ -234,20 +243,35 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
             }
         }
         val vol = s.volumeControl
-        if (vol.adjustable) {
+        // Picture off, sound on (capability video_picture): next to mute, highlighted while off.
+        val pictureSwitch = "video_picture" in s.server?.capabilities.orEmpty()
+        if (vol.adjustable || pictureSwitch) {
             val z = TransportSizes.Roomy
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TransportButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") })
-                TransportButton(
-                    Icons.AutoMirrored.Filled.VolumeOff,
-                    stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
-                    z.other,
-                    z.otherIcon,
-                    { repo.volume("mute") },
-                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                )
-                if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
-                TransportButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") })
+                if (vol.adjustable) {
+                    TransportButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") })
+                    TransportButton(
+                        Icons.AutoMirrored.Filled.VolumeOff,
+                        stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+                        z.other,
+                        z.otherIcon,
+                        { repo.volume("mute") },
+                        tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    )
+                    if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
+                    TransportButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") })
+                }
+                if (pictureSwitch) {
+                    if (vol.adjustable) Spacer(Modifier.width(16.dp))
+                    TransportButton(
+                        Icons.Filled.TvOff,
+                        stringResource(if (v.picture) R.string.video_picture_off else R.string.video_picture_on),
+                        z.other,
+                        z.otherIcon,
+                        { repo.command { videoSelect(picture = !v.picture) } },
+                        tint = if (!v.picture) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    )
+                }
             }
         }
     }

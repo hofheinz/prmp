@@ -4,6 +4,7 @@ Shows the track that is playing, its cover and the playback buttons.
 
 - **Play/Pause**, **Next** and **Previous** act on the player, not on this device: the sound comes from the TV or soundbar.
 - **Stop** (the large square button) ends playback; for films, online videos and live TV it is under the play button.
+- **Picture off** (the crossed-out TV, next to the volume buttons; for films, recordings, online videos and live TV) switches off the picture on the TV while the sound plays on, for example to listen to a concert or the news. The button is highlighted while the picture is off; tap it again to bring the picture back. The picture stays off for the next episode, the next video of a list or another channel, until you switch it on or playback ends.
 - **Shuffle** plays the queue in random order; **Repeat** repeats the queue or the track.
 - The volume buttons change the volume of the output device (with HDMI-CEC the TV or soundbar; otherwise the player's volume, whose level is shown). The TV remote and the soundbar have their own volume as well.
 - The **volume keys of this phone or tablet** do the same as the volume buttons here by default: they change the volume of the output device (with HDMI-CEC the TV or soundbar); a short note at the top shows the level or the direction. In [Settings](settings) under “Volume keys” they can change the player's own volume instead, or stay with this device; “Also outside the app” lets them work with the screen locked while the player plays.

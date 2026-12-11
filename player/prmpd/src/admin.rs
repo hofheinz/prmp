@@ -1,7 +1,7 @@
 //! Local administration over a Unix socket (mode 0600, owner = the daemon
 //! user), used by `prmpctl`: pairing, device list/revocation, rescans,
-//! playlist import/export and online videos (`/admin/api/...` = the API's
-//! playlist and online routes).
+//! playlist import/export, online videos and the playing video's picture
+//! (`/admin/api/...` = the API's playlist, online and video routes).
 
 use crate::api::AppState;
 use crate::auth::CODE_LEN;

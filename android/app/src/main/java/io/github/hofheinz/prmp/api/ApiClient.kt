@@ -334,12 +334,14 @@ class ApiClient(val server: ServerConfig) {
     suspend fun setAtmosphereShortcuts(group: Long, palettes: List<String>): LightsInfo =
         send("PUT", "lights/groups/$group/shortcuts", buildJsonObject { put("palettes", JsonArray(palettes.map(::JsonPrimitive))) })
 
-    suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null) {
+    /** [picture] false switches the picture off, the sound playing on (capability `video_picture`). */
+    suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null, picture: Boolean? = null) {
         call("POST", url("video/select"), buildJsonObject {
             audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
             sub?.let { put("sub", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
             chapter?.let { put("chapter", it) }
             title?.let { put("title", it) }
+            picture?.let { put("picture", it) }
         })
     }
 

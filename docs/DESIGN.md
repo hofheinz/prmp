@@ -429,7 +429,7 @@ State machine per device (TV = logical address 0, audio system = 5):
 | `GET /api/v1/videos/lookup/search?q=&lang=` | Films and series in Wikidata by title: `{"hits": [{"qid", "imdb", "label", "description"?, "year"?}]}` (0.6.14) |
 | `GET/POST/DELETE /api/v1/videos/lookup_missing` | The job that downloads all missing details (POST `{"lang"}` starts it, DELETE stops it): `{"running", "done", "total", "found", "failed", "finished", "cancelled", "error"?, "failures"?}`, also as `video_lookup` events (0.6.14) |
 | `GET /api/v1/videos/{id}/titles`, `PUT …/episodes` | Titles of a disc with roles, episode numbers and state; set the first episode number (§8.3) |
-| `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video |
+| `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video; `{"picture": false}` switches the picture off (sound only), `true` on again (capability `video_picture`) |
 | `GET /api/v1/tv/channels` | Live TV channels in list order (with numbers, hidden flags), the current and the last one |
 | `POST /api/v1/tv/channels/import` | Replace the channel list with an M3U playlist's channels (admin; body: the playlist) |
 | `PUT /api/v1/tv/channels/{id}` | Show or hide a channel (`{hidden}`, admin) |
@@ -945,14 +945,23 @@ program, so prmp's licence is unaffected).
   into one jump, since bursts of chapter changes upset the audio on some
   Blu-rays), the TV remote's arrow keys seek by
   ten seconds. `POST /video/select` chooses the audio track, subtitles
-  (or none), a chapter or a disc title. Software volume sets mpv's volume;
-  with CEC the soundbar's volume is used as for music. Starting music
-  ends the video.
+  (or none), a chapter or a disc title, and switches the picture off and on
+  (`picture`, capability `video_picture`): off sets mpv's `vid=no`, so the
+  sound plays on while mpv's window (`--force-window`) stays black on the
+  TV. Each mpv run plays one file, so prmpd keeps the switch and starts what
+  follows in the same video session (the next episode, the next video of an
+  online list, another channel or video started while one plays) with
+  `--vid=no`, until it is switched on or video playback ends (stop, the end,
+  music); the next session starts with picture. A video without sound
+  refuses it. On the admin socket: `prmpctl video picture [on|off]`.
+  Software volume sets mpv's volume; with CEC the soundbar's volume is
+  used as for music. Starting music ends the video.
 - *Resume*: where a video stopped is kept (with the disc title); within
   the last 5 % (credits) or at the end it counts as watched. The app
   offers "Resume at 1:02:03" and "From the start".
 - *Status*: `mode` is `"video"` and `video` holds the title, state,
-  position, duration, tracks, chapters and disc titles; the app shows a
+  position, duration, tracks, chapters, disc titles and `picture` (false
+  while the picture is off); the app shows a
   video "Now playing" screen and a Videos tab (only if the player reports
   the `video` capability).
 - *Sandbox*: mpv runs inside prmpd's Landlock sandbox: it can read the

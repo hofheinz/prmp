@@ -149,6 +149,14 @@ enum VideoCmd {
         #[arg(long, default_value = "en")]
         lang: String,
     },
+    /// Switch the picture of the playing video (film, TV, online video) off,
+    /// the sound playing on, or on again (without on/off: show it). Off stays
+    /// off for the next episode, video or channel until switched on again or
+    /// the video ends.
+    Picture {
+        #[arg(value_enum)]
+        state: Option<OnOff>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -962,6 +970,19 @@ fn main() -> anyhow::Result<()> {
                     h["label"].as_str().unwrap_or("?"),
                     h["description"].as_str().unwrap_or("")
                 );
+            }
+        }
+        Cmd::Video(VideoCmd::Picture { state }) => {
+            if let Some(st) = state {
+                let body = serde_json::json!({ "picture": matches!(st, OnOff::On) }).to_string();
+                request_with(&args.socket, "POST", "/admin/api/video/select", body.as_bytes())?;
+            }
+            let st = request(&args.socket, "GET", "/admin/status")?;
+            match st["video"]["picture"].as_bool() {
+                Some(true) => println!("Picture on."),
+                Some(false) => println!("Picture off (sound only)."),
+                None if st["video"].is_object() => bail!("this player cannot switch the picture off"),
+                None => println!("No video is playing."),
             }
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {

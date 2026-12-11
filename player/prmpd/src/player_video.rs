@@ -108,7 +108,7 @@ impl Player {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
-                self.lights_resume();
+                self.after_video();
                 return Err(PlayerError::Video(format!("{}: {e}", video.title)));
             }
         };
@@ -302,7 +302,7 @@ impl Player {
             *cur = None;
             drop(cur);
             self.display.acquire();
-            self.lights_resume();
+            self.after_video();
             self.power.playback_idle();
             if a.recording.is_some() {
                 self.emit(json!({"type": "recordings"}));
@@ -318,7 +318,11 @@ impl Player {
     /// End the current video (if any) and wait for mpv to exit. The display
     /// stays released.
     pub(super) async fn video_end(&self, videos: &Videos) -> bool {
-        let Some(a) = videos.active.lock().unwrap().take() else { return false };
+        let Some(a) = videos.active.lock().unwrap().take() else {
+            // No video: the next one starts with its picture.
+            videos.picture_off.store(false, Ordering::SeqCst);
+            return false;
+        };
         a.stopping.store(true, Ordering::SeqCst);
         a.mpv.quit().await;
         let fin = a.mpv.wait().await;
@@ -331,7 +335,7 @@ impl Player {
         if let Some(v) = self.videos.clone() {
             if self.video_end(&v).await {
                 self.display.acquire();
-                self.lights_resume();
+                self.after_video();
                 self.power.playback_idle();
                 self.emit(json!({"type": "videos"}));
                 self.emit_status();
@@ -489,6 +493,33 @@ impl Player {
         Ok(())
     }
 
+    /// Switch the picture off (`on` false: mpv shows black, the sound plays
+    /// on) or on again. It stays off for what follows in this video session
+    /// (next episode, next video of a list, another channel) until switched
+    /// on or the video ends ([`Player::after_video`]).
+    pub async fn video_picture(&self, on: bool) -> Result<(), PlayerError> {
+        let videos = self.videos.as_ref().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        let a = self.active_video().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        if !on {
+            // Without sound mpv would stand still with nothing to play.
+            let st = a.mpv.state();
+            if st.started && !st.tracks.iter().any(|t| t.kind == "audio") {
+                return Err(PlayerError::BadRequest("this video has no sound".into()));
+            }
+        }
+        // First the flag, so that a run starting meanwhile takes it.
+        videos.picture_off.store(!on, Ordering::SeqCst);
+        let r = a.mpv.set("vid", json!(if on { "auto" } else { "no" })).await;
+        if self.active_video().is_none() {
+            // The video ended meanwhile: the next one starts with picture.
+            videos.picture_off.store(false, Ordering::SeqCst);
+        }
+        r.map_err(|e| PlayerError::Video(e.to_string()))?;
+        tracing::info!("video: picture {}", if on { "on" } else { "off (sound only)" });
+        self.emit_status();
+        Ok(())
+    }
+
     /// The `video` part of the status.
     pub(super) fn video_status(&self) -> Option<Value> {
         let a = self.active_video()?;
@@ -516,6 +547,7 @@ impl Player {
             "playlists": !a.playlists.is_empty(),
             "channel": a.channel,
             "online": Self::online_status(&a),
+            "picture": !self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)),
         }))
     }
 }
@@ -552,10 +584,14 @@ fn choose_start(
 }
 
 impl Player {
-    /// Music again after a video: the lights may follow it.
-    pub(super) fn lights_resume(&self) {
+    /// Music (or nothing) again after a video: the lights may follow it,
+    /// and the next video starts with its picture.
+    pub(super) fn after_video(&self) {
         if let Some(l) = &self.lights {
             l.suspend(false);
+        }
+        if let Some(v) = &self.videos {
+            v.picture_off.store(false, Ordering::SeqCst);
         }
     }
 }

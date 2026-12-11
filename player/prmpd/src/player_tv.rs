@@ -97,7 +97,7 @@ impl Player {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
-                self.lights_resume();
+                self.after_video();
                 self.power.playback_idle();
                 self.emit_status();
                 return Err(PlayerError::Video(format!("{}: {e}", channel.name)));
@@ -185,7 +185,7 @@ impl Player {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
-                self.lights_resume();
+                self.after_video();
                 self.power.playback_idle();
                 self.emit_status();
                 return Err(PlayerError::Video(format!("{title}: {e}")));

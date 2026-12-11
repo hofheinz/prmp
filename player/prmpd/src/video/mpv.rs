@@ -727,4 +727,45 @@ mod tests {
             }
         }
     }
+
+    /// Picture off: mpv plays the sound on and keeps its (black) window
+    /// (`--force-window`), at start (`--vid=no`, for the next run) and while
+    /// playing; `auto` brings the picture back.
+    #[tokio::test]
+    async fn real_mpv_picture_off() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = make_clip(dir.path());
+        let spec = Spec {
+            program: "mpv".into(),
+            args: vec!["--vo=null".into(), "--ao=null".into(), "--vid=no".into()],
+            socket: dir.path().join("mpv.sock"),
+            target: Target::File(clip),
+            start_ms: 0,
+            volume: None,
+            env: vec![],
+        };
+        let get =
+            |mpv: Arc<Mpv>, p: &'static str| async move { mpv.command(json!(["get_property", p])).await.unwrap() };
+        let mpv = Mpv::start(&spec).await.unwrap();
+        let st = until(&mpv, "start without picture", |s| s.started && !s.tracks.is_empty()).await;
+        assert!(st.tracks.iter().any(|t| t.kind == "audio" && t.selected));
+        assert_eq!(get(mpv.clone(), "vid").await, json!(false));
+        assert_eq!(get(mpv.clone(), "vo-configured").await, json!(true), "the window stays");
+        let at = st.position_ms.unwrap();
+        until(&mpv, "playing on", |s| s.position_ms.is_some_and(|p| p > at + 300)).await;
+
+        mpv.set("vid", json!("auto")).await.unwrap();
+        assert_eq!(get(mpv.clone(), "vid").await, json!(1));
+        mpv.set("vid", json!("no")).await.unwrap();
+        assert_eq!(get(mpv.clone(), "vid").await, json!(false));
+        assert_eq!(get(mpv.clone(), "vo-configured").await, json!(true));
+        let at = mpv.state().position_ms.unwrap();
+        until(&mpv, "sound plays on", |s| s.position_ms.is_some_and(|p| p > at + 300) && !s.paused).await;
+        mpv.quit().await;
+        assert!(mpv.wait().await.started);
+    }
 }

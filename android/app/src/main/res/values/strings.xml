@@ -481,6 +481,9 @@
     <string name="video_chapters">Chapters</string>
     <string name="video_chapter_n">Chapter %1$d</string>
     <string name="video_title_n">Title %1$d</string>
+    <string name="video_picture_off">Picture off, sound only</string>
+    <string name="video_picture_on">Picture on</string>
+    <string name="video_picture_off_note">Picture off – sound only</string>
     <string name="lights_title">Lights</string>
     <string name="lights_summary">Zigbee bulbs that follow the music (experimental)</string>
     <string name="lights_intro">Zigbee bulbs paired with the player change colour with each album cover and, if you like, with the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>
