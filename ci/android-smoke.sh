@@ -42,13 +42,22 @@ PY
 # virtual camera and closes again without a crash.
 adb logcat -c
 adb shell am start -W -n $pkg/.MainActivity
-# Wait for the pairing screen (a slow first start can take a while; a
-# "not responding" dialog on a slow emulator is dismissed with Wait).
-for _ in $(seq 30); do
+# Wait for the pairing screen (a slow first start can take a while). A
+# "not responding" dialog on a slow emulator: prmp's own is dismissed with
+# Wait; another app's (often the launcher) is closed and prmp brought back.
+for _ in $(seq 45); do
 	sleep 2
 	adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 || continue
 	grep -q 'Scan QR code' "$out/ui.xml" && break
-	grep -q 'text="Wait"' "$out/ui.xml" && tap "Wait" || true
+	if grep -q "isn.*t responding" "$out/ui.xml"; then
+		if grep -q 'text="prmp isn.*t responding"' "$out/ui.xml"; then
+			tap "Wait" || true
+		else
+			tap "Close app" || tap "Wait" || true
+			sleep 2
+			adb shell am start -W -n $pkg/.MainActivity >/dev/null || true
+		fi
+	fi
 done
 if ! tap "Scan QR code"; then
 	echo "Texts on screen:"

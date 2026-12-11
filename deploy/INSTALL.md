@@ -448,17 +448,11 @@ reports; they have not been measured on prmp's own Pi.
   changes (since 0.7.1 also when a paused video continues); a kernel with
   the fix (raspberrypi/linux#7751) avoids it. If it persists, try
   `mpv.audio_passthrough = ""` and look for `mpv:` warnings in the log.
-- *Video performance on the Raspberry Pi 5* (a 4K or HEVC film stutters):
-  the Pi 5 decodes only HEVC in hardware (`rpi-hevc-dec`, a V4L2
-  "stateless" decoder), and mpv can use it only with an FFmpeg that has the
-  V4L2 request API; otherwise mpv decodes in software, which is too slow
-  for 4K. prmpd logs for each video how it is decoded (`video: hevc
-  3840x2160 yuv420p10 23.976 fps, software decoding`) and warns
-  (`software decoding of 3840x2160 hevc: playback may stutter`); the app's
-  Now playing shows the same with the dropped frames. To check:
-  `v4l2-ctl --list-devices` (package `v4l-utils`) lists `rpi-hevc-dec` if
-  the kernel offers the decoder, and `mpv -v --hwdec=auto-safe FILE`
-  prints `Using hardware decoding (…)` when mpv uses it.
+- *A 4K or HEVC film stutters*: prmpd logs for each video how it is
+  decoded (`video: hevc 3840x2160 yuv420p10 23.976 fps, software
+  decoding`) and warns (`software decoding of 3840x2160 hevc: playback may
+  stutter`); the app's Now playing shows the same with the dropped frames.
+  See "Video performance on the Raspberry Pi 5" above.
 - *Console visible between videos*: the init script clears tty1 at start
   (`PRMPD_CLEAR_CONSOLE` in `/etc/conf.d/prmpd`); adding
   `consoleblank=0 vt.global_cursor_default=0` to `cmdline.txt` hides the
