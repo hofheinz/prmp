@@ -1,6 +1,6 @@
 # Online videos
 
-The Online tab. The player can play videos from YouTube and many other sites on the TV, with the help of the programs mpv and yt-dlp. They play like your own films: the [Now playing](now-playing) screen controls them, with the same picture and sound settings.
+The Online videos tab. The player can play videos from YouTube and many other sites on the TV, with the help of the programs mpv and yt-dlp. They play like your own films: the [Now playing](now-playing) screen controls them, with the same picture and sound settings.
 
 **Note:** for online videos the player itself connects to the internet (searches, video pages and the videos themselves). This is why the feature is off until it is switched on in the player's configuration (**[online_video] enabled = true**, with yt-dlp installed on the player).
 
@@ -10,7 +10,7 @@ Type in the search field and press the search key on the keyboard. The results s
 ## Playing an address
 The link button at the top plays an address (https://…), for example one copied from a browser. The player looks it up first and shows whether it is a single video or a playlist: a playlist can be played as a whole or saved as one of your playlists.
 
-You can also **share** a video from the YouTube app or a browser to this app: the Online tab opens with the address.
+You can also **share** a video from the YouTube app or a browser to this app: the Online videos tab opens with the address.
 
 ## Favourites, playlists and history
 - **Favourites** keeps videos (and online playlists) you want to find again.

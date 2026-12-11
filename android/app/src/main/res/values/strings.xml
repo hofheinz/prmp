@@ -315,7 +315,7 @@
     <string name="devices_role_hint">Tap a device to change its role.</string>
     <string name="device_role_title">Role of “%1$s”</string>
     <string name="role_admin_text">Can also manage the paired devices and set up the lights.</string>
-    <string name="role_control_text">Playback, queue, music, films, live TV and lights.</string>
+    <string name="role_control_text">Playback, queue, music, radio, films, TV and lights.</string>
     <string name="revoke_title">Remove device?</string>
     <string name="revoke_text">“%1$s” will no longer be able to control the player.</string>
 
@@ -455,7 +455,7 @@
     <string name="speaker_sr">Surround right</string>
     <string name="speaker_lfe">Subwoofer</string>
     <string name="nav_video">Films</string>
-    <string name="nav_tv">Live TV</string>
+    <string name="nav_tv">TV</string>
     <string name="videos_empty">No videos found. The player looks for disc images and video files in the folder set as video.path.</string>
     <string name="video_on_tv">On the TV</string>
     <string name="video_watched">Watched</string>
@@ -644,7 +644,7 @@
     <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The player makes the requests and stores the results for all discs of the series.</string>
     <string name="video_next_episodes">Then %1$d more</string>
     <string name="videos_films">Films &amp; series</string>
-    <string name="tv_title">Live TV</string>
+    <string name="tv_title">TV</string>
     <string name="tv_manage">Channels</string>
     <string name="tv_all">All</string>
     <string name="tv_search_hint">Channel name or number</string>
@@ -827,7 +827,7 @@
     <string name="video_export_failed">%1$d metadata files could not be written: %2$s</string>
 
     <!-- Online videos -->
-    <string name="nav_online">Online</string>
+    <string name="nav_online">Online videos</string>
     <string name="online_title">Online videos</string>
     <string name="online_tab_search">Search</string>
     <string name="online_tab_favorites">Favourites</string>
@@ -952,4 +952,40 @@
     <string name="volume_keys_tv_up">TV: louder</string>
     <string name="volume_keys_tv_down">TV: quieter</string>
     <string name="volume_keys_tv_mute">TV: mute</string>
+    <!-- Internet radio -->
+    <string name="nav_radio">Radio</string>
+    <string name="radio_title">Internet radio</string>
+    <string name="radio_tab_favorites">Favourites</string>
+    <string name="radio_tab_search">Search</string>
+    <string name="radio_tab_recent">Recent</string>
+    <string name="radio_search_hint">Station name</string>
+    <string name="radio_search_intro">Search the radio-browser.info directory, with tens of thousands of stations worldwide; the chips narrow the search down to your country or a genre. Tap a station to play it, the star to keep it as a favourite.</string>
+    <string name="radio_search_none">No stations found.</string>
+    <string name="radio_only_country">Only %1$s</string>
+    <string name="radio_genre_pop">Pop</string>
+    <string name="radio_genre_rock">Rock</string>
+    <string name="radio_genre_jazz">Jazz</string>
+    <string name="radio_genre_classical">Classical</string>
+    <string name="radio_genre_news">News</string>
+    <string name="radio_genre_electronic">Electronic</string>
+    <string name="radio_genre_oldies">Oldies</string>
+    <string name="radio_genre_talk">Talk</string>
+    <string name="radio_favorites_empty">No favourite stations yet. Search for a station and tap its star, or add one by its stream address (+ at the top).</string>
+    <string name="radio_recent_empty">No stations played yet.</string>
+    <string name="radio_recent_clear">Clear the list</string>
+    <string name="radio_recent_remove">Remove from the list</string>
+    <string name="radio_add_station">Station by address</string>
+    <string name="radio_station_name">Name</string>
+    <string name="radio_stream_address">Stream address (http or https)</string>
+    <string name="radio_stream_address_hint">The address of the stream itself or of a playlist (.m3u, .pls), as stations give it on their web pages.</string>
+    <string name="radio_kbps">%1$d kbit/s</string>
+    <string name="radio_live">Internet radio</string>
+    <string name="radio_state_loading">Tuning in…</string>
+    <string name="radio_state_buffering">Buffering…</string>
+    <string name="radio_state_reconnecting">Connection lost; trying again…</string>
+    <string name="radio_state_paused">Paused</string>
+    <string name="radio_state_error">This station cannot be played right now.</string>
+    <string name="radio_previous">Previous favourite</string>
+    <string name="radio_next">Next favourite</string>
+    <string name="action_move_to_top">Move to the top</string>
 </resources>

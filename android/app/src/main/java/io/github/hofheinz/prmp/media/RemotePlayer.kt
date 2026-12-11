@@ -70,6 +70,20 @@ class RemotePlayer(
         COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
     ).build()
 
+    /** The radio: no seeking, shuffle or repeat; next and previous step through the favourites. */
+    private val radioCommands = commands.buildUpon().removeAll(
+        COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+        COMMAND_SEEK_TO_MEDIA_ITEM,
+        COMMAND_SET_SHUFFLE_MODE,
+        COMMAND_SET_REPEAT_MODE,
+    ).build()
+    private val radioVolumeCommands = volumeCommands.buildUpon().removeAll(
+        COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+        COMMAND_SEEK_TO_MEDIA_ITEM,
+        COMMAND_SET_SHUFFLE_MODE,
+        COMMAND_SET_REPEAT_MODE,
+    ).build()
+
     private val remoteInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
     private val localInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_LOCAL).build()
 
@@ -125,6 +139,34 @@ class RemotePlayer(
                 .setContentPositionMs(PositionSupplier.getExtrapolating(snap.videoPositionNow(), if (playing) 1f else 0f))
                 .setPlayWhenReady(video.running || video.state == "loading", PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
                 .setPlaybackState(if (video.state == "loading" || video.state == "buffering") STATE_BUFFERING else STATE_READY)
+                .build()
+        }
+        val radio = s?.radio
+        if (radio != null && api != null) {
+            // The radio: one item, the station and what it plays now.
+            windowIds = emptyList()
+            val st = radio.station
+            val title = radio.title?.takeIf { it.isNotBlank() }
+            val meta = MediaMetadata.Builder()
+                .setTitle(title ?: st.name)
+                .setArtist(if (title != null) st.name else null)
+                .setStation(st.name)
+                .apply { st.favId?.takeIf { st.hasLogo }?.let { setArtworkUri(api.radioLogoUrl(it).toUri()) } }
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .build()
+            val item = MediaItemData.Builder("radio")
+                .setMediaItem(MediaItem.Builder().setMediaId("radio").setMediaMetadata(meta).build())
+                .setIsDynamic(true)
+                .build()
+            val waiting = radio.state == "loading" || radio.state == "buffering" || radio.state == "reconnecting"
+            return builder
+                .setAvailableCommands(if (keys != null) radioVolumeCommands else radioCommands)
+                .setPlaylist(listOf(item))
+                .setCurrentMediaItemIndex(0)
+                .setContentPositionMs(0)
+                .setPlayWhenReady(radio.running, PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                .setPlaybackState(if (waiting) STATE_BUFFERING else STATE_READY)
                 .build()
         }
         val current = s?.current

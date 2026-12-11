@@ -6,7 +6,7 @@ cat <<'MSG'
        (the prmp user needs read access to the music folder).
     2. rc-update add prmpd && rc-service prmpd start
     3. prmpctl pair            (as root, to pair the app)
-  Optional: apk add mpv (videos, live TV); yt-dlp too for online videos.
+  Optional: apk add mpv (videos, live TV, radio); yt-dlp too for online videos.
   Log: /var/log/prmp/prmpd.log
 
 MSG

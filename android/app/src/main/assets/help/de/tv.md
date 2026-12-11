@@ -14,7 +14,7 @@ Unter **Sender** blendet ein Schalter neben jedem Sender diesen ein oder aus. Au
 Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Seite [Wiedergabe](now-playing) zeigt dann den Sender; die Sprungtasten schalten zum nächsten oder vorherigen Sender. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.
 
 Mit der Fernbedienung des Fernsehers (HDMI-CEC, siehe [Einstellungen](settings)):
-- **CH+** und **CH−**, oder die Pfeile **nach oben** und **nach unten**, während das Fernsehen läuft, schalten um; **CH+/CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender.
+- **CH+** und **CH−**, oder die Pfeile **nach oben** und **nach unten**, während das Fernsehen läuft, schalten um; **CH+/CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender (während das [Radio](radio) läuft, wechseln sie stattdessen den Radiosender).
 - Die **Zifferntasten** wählen einen Sender über seine Nummer (nach der letzten Ziffer kurz warten).
 - **Wiedergabe**, **Pause** und **Stopp** funktionieren wie bei Filmen.
 

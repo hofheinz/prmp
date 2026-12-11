@@ -24,7 +24,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.RadioNow
 import io.github.hofheinz.prmp.api.VideoNow
+import io.github.hofheinz.prmp.ui.radio.StationLogo
+import io.github.hofheinz.prmp.ui.radio.radioStateText
 import androidx.compose.foundation.layout.height
 import io.github.hofheinz.prmp.data.StatusSnapshot
 
@@ -63,6 +66,33 @@ private fun VideoBar(v: VideoNow, position: Long, onOpen: () -> Unit, onToggle: 
     }
 }
 
+@Composable
+private fun RadioBar(r: RadioNow, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            StationLogo(r.station, 48.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(r.station.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    radioStateText(r)?.takeIf { r.state != "playing" } ?: r.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.radio_live),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onToggle) {
+                if (r.running) {
+                    Icon(Icons.Filled.Pause, stringResource(R.string.action_pause))
+                } else {
+                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))
+                }
+            }
+            IconButton(onClick = onNext) { Icon(Icons.Filled.SkipNext, stringResource(R.string.radio_next)) }
+        }
+    }
+}
+
 /** Compact now-playing bar shown below the library and queue. */
 @Composable
 fun MiniPlayer(
@@ -75,6 +105,10 @@ fun MiniPlayer(
     val s = snap?.status ?: return
     s.video?.let { v ->
         VideoBar(v, position, onOpen, onToggle)
+        return
+    }
+    s.radio?.let { r ->
+        RadioBar(r, onOpen, onToggle, onNext)
         return
     }
     val track = s.current?.track ?: return

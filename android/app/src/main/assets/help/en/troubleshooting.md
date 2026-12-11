@@ -17,5 +17,8 @@ Check that the files are in the music folder and in a supported format ([Music](
 ## Lights do not react
 See [Lights](lights): the message at the top says whether the player is connected to the Zigbee network. Bulbs far from the Zigbee stick may need a mains-powered device (another bulb, a plug) in between.
 
+## A radio station does not play
+Searching needs **[downloads] enabled = true** in the player's configuration, and the player must reach radio-browser.info. A station that does not play may have moved: search for it again, or look up its current stream address on its web page. Streams on unusual ports need the port in **[radio] tcp_ports** (the player's sandbox only lets it connect to the ports listed there). The player's log names the station and the reason. See [Internet radio](radio).
+
 ## A TV channel shows no picture
-See [Live TV](tv): multicast channels need a router that forwards them to the player's network; channels over HTTP need their port in the player's configuration. The player's log names the channel it could not receive.
+See [TV](tv): multicast channels need a router that forwards them to the player's network; channels over HTTP need their port in the player's configuration. The player's log names the channel it could not receive.

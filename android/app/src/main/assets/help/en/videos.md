@@ -13,4 +13,4 @@ The Films tab lists films and series. The player plays DVD and Blu-ray disc imag
 
 Images without copy protection always play; encrypted discs need extra libraries on the player (see the installation guide). While a film plays, [lights that follow the music](lights-music) pause.
 
-When the player also offers live TV, the tab has two parts: **Films** and **Live TV** (see [Live TV](tv)).
+Live TV has its own tab: see [TV](tv).
