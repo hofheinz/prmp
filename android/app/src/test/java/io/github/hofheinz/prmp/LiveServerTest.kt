@@ -447,6 +447,14 @@ class LiveServerTest {
         poll(api, "seek") { (it.video?.positionMs ?: 0) in 39_000..45_000 && it.video?.chapter == 1 }
         api.videoSelect(audio = "2", sub = "no")
         poll(api, "audio track 2") { st -> st.video!!.tracks.any { it.type == "audio" && it.id == 2L && it.selected } }
+        // Picture off: the sound plays on; on again.
+        assertTrue("video_picture" in api.status().server!!.capabilities)
+        assertTrue(s.video!!.picture)
+        api.videoSelect(picture = false)
+        val off = poll(api, "picture off") { it.video?.picture == false }
+        poll(api, "playing on without picture") { (it.video?.positionMs ?: 0) > (off.video!!.positionMs ?: 0) + 500 && it.video?.picture == false }
+        api.videoSelect(picture = true)
+        poll(api, "picture on") { it.video?.picture == true && it.video?.state == "playing" }
         // Previous: first to the start of the chapter, then to the one before.
         api.previous()
         poll(api, "chapter start") { (it.video?.positionMs ?: 0) in 29_500..33_000 }
@@ -466,10 +474,17 @@ class LiveServerTest {
         poll(api, "resumed") { (it.video?.positionMs ?: 0) >= 40_000 }
         api.playVideo(v.id, resume = false)
         poll(api, "from the start") { it.video?.state == "playing" && (it.video?.positionMs ?: 99_999) < 30_000 }
+        // Picture off ends with the video: the next one starts with picture.
+        api.videoSelect(picture = false)
+        poll(api, "picture off again") { it.video?.picture == false }
         // Playing music ends the video.
         api.play(api.queue().items.first().id)
         poll(api, "music again") { it.mode == "music" && it.state == PlayState.PLAYING }
         api.stop()
+        api.playVideo(v.id, resume = false)
+        assertTrue(poll(api, "picture back") { it.video?.state == "playing" }.video!!.picture)
+        api.stop()
+        poll(api, "music mode again") { it.mode == "music" }
 
         api.resetVideo(v.id)
         assertEquals(null, api.video(v.id).video.resumeMs)
@@ -504,8 +519,14 @@ class LiveServerTest {
         api.tvPlay(number = 1)
         var s = poll(api, "channel 1") { it.video?.channel?.number == 1 && it.video?.state == "playing" }
         assertEquals("Pattern One", s.video!!.channel!!.name)
+        // Picture off stays off when switching channels.
+        api.videoSelect(picture = false)
+        poll(api, "picture off") { it.video?.picture == false }
         api.next()
-        poll(api, "channel 2") { it.video?.channel?.number == 2 && it.video?.state == "playing" }
+        s = poll(api, "channel 2") { it.video?.channel?.number == 2 && it.video?.state == "playing" }
+        assertTrue(!s.video!!.picture)
+        api.videoSelect(picture = true)
+        poll(api, "picture on") { it.video?.picture == true }
         api.next()
         poll(api, "around to channel 1") { it.video?.channel?.number == 1 && it.video?.state == "playing" }
         assertEquals("bad_request", (runCatching { api.seek(5_000) }.exceptionOrNull() as ApiException).code)

@@ -7,7 +7,9 @@ import io.github.hofheinz.prmp.api.Queue
 import io.github.hofheinz.prmp.api.RepeatMode
 import io.github.hofheinz.prmp.data.StatusSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelsTest {
@@ -49,6 +51,19 @@ class ModelsTest {
         assertEquals(PlayState.STOPPED, s.state)
         assertNull(s.current)
         assertNull(s.durationMs)
+    }
+
+    @Test
+    fun decodesVideoPicture() {
+        fun video(extra: String) = ApiJson.decodeFromString(
+            PlayerStatus.serializer(),
+            """{"type":"status","state":"paused","mode":"video",
+               "video":{"id":-1,"title":"Pattern One","state":"playing","tracks":[],"chapters":[]$extra}}""",
+        ).video!!
+        // Older players do not report it: the picture is on.
+        assertTrue(video("").picture)
+        assertFalse(video(",\"picture\":false").picture)
+        assertTrue(video(",\"picture\":true").picture)
     }
 
     @Test

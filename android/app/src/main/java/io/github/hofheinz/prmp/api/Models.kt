@@ -562,6 +562,8 @@ data class VideoNow(
     val channel: Channel? = null,
     /** The online video (YouTube, …) and its list, when one plays. */
     val online: OnlineNow? = null,
+    /** False: the picture is switched off, the sound plays on (capability `video_picture`). */
+    val picture: Boolean = true,
 ) {
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"

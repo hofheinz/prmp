@@ -36,6 +36,11 @@ pub struct Videos {
     probing: tokio::sync::Mutex<()>,
     /// The "fetch all missing details" job (0.6.14).
     pub fill: Arc<lookup::Fill>,
+    /// The picture is switched off (sound only). Each mpv run plays one
+    /// file, so what follows (the next episode, video of a list, channel)
+    /// starts without picture too, until it is switched on again or the
+    /// video ends.
+    pub(crate) picture_off: std::sync::atomic::AtomicBool,
 }
 
 /// The video mpv is playing.
@@ -123,6 +128,7 @@ impl Videos {
             scanning: Default::default(),
             probing: Default::default(),
             fill: Default::default(),
+            picture_off: Default::default(),
         })
     }
 
@@ -160,6 +166,10 @@ impl Videos {
         }
         if !self.mpv.subtitle_languages.trim().is_empty() {
             args.push(format!("--slang={}", self.mpv.subtitle_languages.replace(' ', "")));
+        }
+        // Sound only: mpv keeps its (black) window (`--force-window`).
+        if self.picture_off.load(std::sync::atomic::Ordering::SeqCst) {
+            args.push("--vid=no".into());
         }
         // A DVD title plays on into the next one (dvdnav): stop at its end.
         if let Target::Dvd(iso, Some(n)) = &target {
@@ -335,5 +345,30 @@ pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>, r
         }
         Ok(Err(e)) => tracing::warn!("video scan failed: {e}"),
         Err(e) => tracing::warn!("video scan failed: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn picture_off_carries_over_to_the_next_run() {
+        let d = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.state.dir = d.path().join("state");
+        cfg.state.cache_dir = d.path().join("cache");
+        cfg.video.path = d.path().join("videos");
+        for p in [&cfg.state.dir, &cfg.state.cache_dir, &cfg.video.path] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let meta = Arc::new(crate::metadata::MetaStore::open(&d.path().join("metadata")).unwrap());
+        let v = Videos::new(&cfg, meta).unwrap();
+        let target = Target::File(cfg.video.path.join("a.mkv"));
+        assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--vid")));
+        v.picture_off.store(true, Ordering::SeqCst);
+        assert!(v.spec(target.clone(), 0, None).args.contains(&"--vid=no".to_string()));
+        assert!(v.spec(Target::Stream("udp://@239.0.0.1:5000".into()), 0, None).args.contains(&"--vid=no".to_string()));
     }
 }
