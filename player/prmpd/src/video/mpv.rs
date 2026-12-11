@@ -98,6 +98,8 @@ pub struct Spec {
     /// The display mode and profiles chosen for the picture, and the rules
     /// for adding profiles once mpv reports the decoder (videos only).
     pub picture: Option<super::picture::Plan>,
+    /// Remove black bars by themselves (see [`super::view`]).
+    pub black_bars: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -297,6 +299,12 @@ pub struct Mpv {
     plan: Mutex<Option<super::picture::Plan>>,
     /// mpv shows the picture (and its on-screen display).
     osd: bool,
+    /// How the picture is shown (deinterlacing, aspect, zoom, quality).
+    view: Mutex<super::view::View>,
+    /// The scaling options at the start, for quality "normal" again.
+    quality_base: Mutex<Option<Vec<Value>>>,
+    /// Bumped by each black bar detection: an older one gives up.
+    bars_run: AtomicU64,
 }
 
 /// How long after a jump or track change the audio device is reopened
@@ -558,6 +566,9 @@ impl Mpv {
             forced_subs: spec.forced_subs.clone(),
             plan: Mutex::new(spec.picture.clone()),
             osd: spec.window,
+            view: Mutex::new(super::view::View::from_args(&spec.args)),
+            quality_base: Mutex::new(None),
+            bars_run: AtomicU64::new(0),
         });
         // Reader: replies and events.
         {
@@ -614,6 +625,9 @@ impl Mpv {
         }
         if spec.window {
             tokio::spawn(mpv.clone().report_decoder());
+            if spec.black_bars {
+                tokio::spawn(mpv.clone().remove_black_bars(false));
+            }
         }
         Ok(mpv)
     }
@@ -838,6 +852,204 @@ impl Mpv {
         if self.osd {
             let _ = self.command(json!(["show-progress"])).await;
         }
+    }
+
+    /// How the picture is shown now.
+    pub fn view(&self) -> super::view::View {
+        self.view.lock().unwrap().clone()
+    }
+
+    /// A message on the TV (mpv's on-screen display).
+    async fn show_text(&self, text: &str) {
+        if self.osd {
+            let _ = self.command(json!(["show-text", text, 2000])).await;
+        }
+    }
+
+    /// Change how the picture is shown: `what` is `deinterlace`, `aspect`,
+    /// `zoom` or `quality`, `value` one of its values or `cycle` (the
+    /// next). Returns the value now in effect.
+    pub async fn set_view(self: &Arc<Self>, what: &str, value: &str) -> Result<String, MpvError> {
+        use super::view::*;
+        let bad = |values: &[&str]| MpvError::Command(format!("{what}: one of {}, or cycle", values.join(", ")));
+        let current = self.view();
+        let chosen = match what {
+            "deinterlace" => {
+                let mut v = pick(DEINTERLACE, &current.deinterlace, value).ok_or_else(|| bad(DEINTERLACE))?;
+                // mpv before 0.38 knows only yes and no.
+                if let Err(e) = self.set("deinterlace", json!(v)).await {
+                    if v != "auto" {
+                        return Err(e);
+                    }
+                    v = if value == "cycle" { "yes" } else { return Err(e) };
+                    self.set("deinterlace", json!(v)).await?;
+                }
+                self.view.lock().unwrap().deinterlace = v.into();
+                self.show_text(&format!("Deinterlace: {v}")).await;
+                v
+            }
+            "aspect" => {
+                let v = pick(ASPECTS, &current.aspect, value).ok_or_else(|| bad(ASPECTS))?;
+                self.set("video-aspect-override", json!(aspect_property(v))).await?;
+                self.view.lock().unwrap().aspect = v.into();
+                self.show_text(&format!("Aspect: {v}")).await;
+                v
+            }
+            "zoom" => {
+                let v = pick(ZOOMS, &current.zoom, value).ok_or_else(|| bad(ZOOMS))?;
+                match v {
+                    "bars" => {
+                        self.set("panscan", json!(0.0)).await?;
+                        self.view.lock().unwrap().zoom = "bars".into();
+                        self.show_text("Removing black bars …").await;
+                        let found = self.clone().remove_black_bars(true).await;
+                        if !found {
+                            self.view.lock().unwrap().zoom = "normal".into();
+                            self.show_text("No black bars found").await;
+                            return Ok("normal".into());
+                        }
+                    }
+                    _ => {
+                        self.bars_run.fetch_add(1, Ordering::SeqCst);
+                        self.uncrop().await;
+                        self.set("panscan", json!(if v == "fill" { 1.0 } else { 0.0 })).await?;
+                        self.view.lock().unwrap().zoom = v.into();
+                        self.show_text(if v == "fill" { "Zoom: fill the screen" } else { "Zoom: normal" }).await;
+                    }
+                }
+                v
+            }
+            "quality" => {
+                let v = pick(QUALITIES, &current.quality, value).ok_or_else(|| bad(QUALITIES))?;
+                if self.quality_base.lock().unwrap().is_none() {
+                    let mut base = Vec::new();
+                    for o in QUALITY_OPTIONS {
+                        base.push(self.command(json!(["get_property", o])).await.unwrap_or(Value::Null));
+                    }
+                    *self.quality_base.lock().unwrap() = Some(base);
+                }
+                let values: Vec<Value> = match quality_values(v) {
+                    Some(q) => q.iter().map(|x| json!(x)).collect(),
+                    None => self.quality_base.lock().unwrap().clone().unwrap_or_default(),
+                };
+                for (o, x) in QUALITY_OPTIONS.iter().zip(values) {
+                    if !x.is_null() {
+                        if let Err(e) = self.set(o, x).await {
+                            tracing::debug!("mpv {o}: {e}");
+                        }
+                    }
+                }
+                self.view.lock().unwrap().quality = v.into();
+                self.show_text(&format!("Picture quality: {v}")).await;
+                v
+            }
+            _ => return Err(MpvError::Command(format!("no picture setting {what}"))),
+        };
+        Ok(chosen.to_string())
+    }
+
+    /// Sound later (positive) or earlier than the picture.
+    pub async fn set_audio_delay(&self, ms: i64) -> Result<(), MpvError> {
+        let ms = ms.clamp(-5000, 5000);
+        self.set("audio-delay", json!(ms as f64 / 1000.0)).await?;
+        self.view.lock().unwrap().audio_delay_ms = ms;
+        self.show_text(&format!("Audio delay: {ms} ms")).await;
+        Ok(())
+    }
+
+    /// mpv's statistics on the TV, on or off.
+    pub async fn toggle_info(&self) -> Result<bool, MpvError> {
+        self.command(json!(["script-binding", "stats/display-stats-toggle"])).await?;
+        let mut v = self.view.lock().unwrap();
+        v.info = !v.info;
+        Ok(v.info)
+    }
+
+    /// Show the whole picture again (black bars removed before).
+    async fn uncrop(&self) {
+        let cropped = self.view.lock().unwrap().crop.take().is_some();
+        if cropped && self.set("video-crop", json!("")).await.is_err() {
+            let _ = self.command(json!(["vf", "remove", "@prmpcrop"])).await;
+        }
+    }
+
+    /// Find black bars while the video plays and remove them (see
+    /// [`super::view`]): `now`, on request, as soon as they are clear;
+    /// otherwise by themselves, once the picture has played a while and
+    /// the bars stayed the same. Only for pictures decoded in software.
+    /// True if bars were removed.
+    pub async fn remove_black_bars(self: Arc<Self>, now: bool) -> bool {
+        use super::view::{Found, judge};
+        let run = self.bars_run.fetch_add(1, Ordering::SeqCst) + 1;
+        let known =
+            |s: &State| s.end.is_some() || (s.started && s.decoder.hwdec.is_some() && s.decoder.width.is_some());
+        if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
+            return false;
+        }
+        let d = self.state().decoder;
+        if !d.software() {
+            tracing::info!("black bars: not with hardware decoding");
+            return false;
+        }
+        let params = self.command(json!(["get_property", "video-params"])).await.unwrap_or(Value::Null);
+        let (w, h) = (params["w"].as_i64().unwrap_or(0), params["h"].as_i64().unwrap_or(0));
+        let dar = params["aspect"].as_f64().unwrap_or(0.0);
+        if w <= 0 || h <= 0 || dar <= 0.0 {
+            return false;
+        }
+        // A label of its own: an earlier run may still be removing its filter.
+        let label = format!("prmpbars{run}");
+        if let Err(e) =
+            self.command(json!(["vf", "add", format!("@{label}:lavfi-cropdetect=limit=24:round=2:reset=0")])).await
+        {
+            tracing::info!("black bars: cropdetect unavailable ({e})");
+            return false;
+        }
+        let from = self.state().position_now().unwrap_or(0);
+        // Played this long (ms) before the bars count, and the same this
+        // many times in a row (a look every 2 s).
+        let (played, same) = if now { (2000, 2) } else { (10_000, 3) };
+        let limit = if now { 20 } else { 45 };
+        let (mut last, mut streak, mut applied) = (None, 0, false);
+        for _ in 0..limit {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if self.has_exited() || self.bars_run.load(Ordering::SeqCst) != run {
+                break;
+            }
+            let st = self.state();
+            if st.paused || st.position_now().unwrap_or(0) < from + played {
+                continue;
+            }
+            let meta =
+                self.command(json!(["get_property", format!("vf-metadata/{label}")])).await.unwrap_or(Value::Null);
+            let found = Found::of(&meta).and_then(|f| judge(w, h, dar, f));
+            streak = if found.is_some() && found == last { streak + 1 } else { 1 };
+            last = found;
+            let Some(f) = found.filter(|_| streak >= same) else { continue };
+            let crop = f.crop();
+            if self.view.lock().unwrap().crop.as_deref() != Some(crop.as_str()) {
+                // mpv 0.38 and later crop while showing; older ones with a filter.
+                if self.set("video-crop", json!(crop)).await.is_err() {
+                    let _ = self.command(json!(["vf", "remove", "@prmpcrop"])).await;
+                    let vf = format!("@prmpcrop:lavfi-crop=w={}:h={}:x={}:y={}", f.w, f.h, f.x, f.y);
+                    if let Err(e) = self.command(json!(["vf", "add", vf])).await {
+                        tracing::info!("black bars: cannot crop ({e})");
+                        break;
+                    }
+                }
+                tracing::info!("black bars removed: {w}x{h} shows {crop}");
+                let mut v = self.view.lock().unwrap();
+                v.crop = Some(crop);
+                v.zoom = "bars".into();
+                applied = true;
+            }
+            if now {
+                break;
+            }
+        }
+        // Keep the filter no longer than needed (it looks at every picture).
+        let _ = self.command(json!(["vf", "remove", format!("@{label}")])).await;
+        applied || self.view.lock().unwrap().crop.is_some()
     }
 
     /// A seek (mpv's `seek` arguments) that mpv shows on screen.
@@ -1257,6 +1469,7 @@ mod tests {
             window: true,
             forced_subs: None,
             picture: None,
+            black_bars: false,
         };
         let mpv = Mpv::start(&spec).await.unwrap();
         let st = until(&mpv, "start", |s| s.started && s.duration_ms.is_some() && !s.tracks.is_empty()).await;
@@ -1328,6 +1541,7 @@ mod tests {
             window: true,
             forced_subs: None,
             picture: None,
+            black_bars: false,
         };
         let get =
             |mpv: Arc<Mpv>, p: &'static str| async move { mpv.command(json!(["get_property", p])).await.unwrap() };
@@ -1445,6 +1659,7 @@ mod tests {
             window: true,
             forced_subs: None,
             picture: None,
+            black_bars: false,
         }
     }
 
@@ -1564,6 +1779,61 @@ mod tests {
         until(&mpv, "seek", |s| s.position_ms.is_some_and(|p| p >= 9_900)).await;
         assert!(mpv.set_paused(true).await.unwrap());
         mpv.show_progress().await;
+        mpv.quit().await;
+    }
+
+    /// Black bars are found and removed (on request, and by themselves),
+    /// and the picture settings reach mpv (0.7.3).
+    #[tokio::test]
+    async fn real_mpv_black_bars_and_view() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        // A 16:9 picture letterboxed in a 4:3 PAL frame, as on many DVDs.
+        let clip = dir.path().join("letterbox.mkv");
+        let st = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=720x432:rate=25", "-t", "40"])
+            .args(["-vf", "pad=720:576:0:72:black,setdar=4/3", "-c:v", "libx264", "-preset", "ultrafast"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let mut spec = test_spec(dir.path(), clip, &["--vo=null", "--ao=null", "--hwdec=no"]);
+        spec.black_bars = true;
+        let mpv = Mpv::start(&spec).await.unwrap();
+        // By themselves: after the picture has played a while.
+        for _ in 0..900 {
+            if mpv.view().crop.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let v = mpv.view();
+        assert_eq!((v.crop.as_deref(), v.zoom.as_str()), (Some("720x432+0+72"), "bars"));
+        // Back to the whole picture, then on request.
+        assert_eq!(mpv.set_view("zoom", "normal").await.unwrap(), "normal");
+        assert_eq!(mpv.view().crop, None);
+        assert_eq!(mpv.set_view("zoom", "bars").await.unwrap(), "bars");
+        assert_eq!(mpv.view().crop.as_deref(), Some("720x432+0+72"));
+        assert_eq!(mpv.set_view("zoom", "cycle").await.unwrap(), "fill");
+        assert_eq!(get(&mpv, "panscan").await, json!(1.0));
+        // Deinterlacing (mpv before 0.38 knows no "auto": then "yes").
+        let d = mpv.set_view("deinterlace", "cycle").await.unwrap();
+        assert!(d == "auto" || d == "yes", "{d}");
+        assert_eq!(mpv.set_view("aspect", "16:9").await.unwrap(), "16:9");
+        assert_eq!(get(&mpv, "video-aspect-override").await.as_f64().map(|a| (a * 100.0).round()), Some(178.0));
+        assert_eq!(mpv.set_view("aspect", "auto").await.unwrap(), "auto");
+        let scale = get(&mpv, "scale").await;
+        assert_eq!(mpv.set_view("quality", "fast").await.unwrap(), "fast");
+        assert_eq!(get(&mpv, "scale").await, json!("bilinear"));
+        assert_eq!(mpv.set_view("quality", "normal").await.unwrap(), "normal");
+        assert_eq!(get(&mpv, "scale").await, scale);
+        assert!(mpv.set_view("quality", "ultra").await.is_err());
+        mpv.set_audio_delay(120).await.unwrap();
+        assert_eq!(get(&mpv, "audio-delay").await.as_f64(), Some(0.12));
+        assert_eq!(mpv.view().audio_delay_ms, 120);
         mpv.quit().await;
     }
 

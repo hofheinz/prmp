@@ -215,10 +215,27 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
     val metadataFiles: Boolean get() = "metadata_files" in repo.status.value?.status?.server?.capabilities.orEmpty()
 
     /** Set the episode number of [title] (0: not an episode; null: counted), of [season] if not the disc's. */
-    fun setTitleEpisode(title: Long, episode: Int?, season: Int? = null) {
+    fun setTitleEpisode(title: Long, episode: Int?, season: Int? = null, count: Int = 1) {
         viewModelScope.launch {
             try {
-                val t = repo.api!!.setTitleEpisode(id, title, episode, season)
+                val t = repo.api!!.setTitleEpisode(id, title, episode, season, count)
+                _state.update { it.copy(titles = t) }
+            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
+                repo.report(e)
+            } catch (e: java.io.IOException) {
+                repo.report(e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** The player names titles and takes titles holding several episodes (0.7.3 on). */
+    val titleNames: Boolean get() = "title_names" in repo.status.value?.status?.server?.capabilities.orEmpty()
+
+    /** Name [title]; null: the name from the episode guide. */
+    fun setTitleName(title: Long, name: String?) {
+        viewModelScope.launch {
+            try {
+                val t = repo.api!!.setTitleName(id, title, name)
                 _state.update { it.copy(titles = t) }
             } catch (e: io.github.hofheinz.prmp.api.ApiException) {
                 repo.report(e)

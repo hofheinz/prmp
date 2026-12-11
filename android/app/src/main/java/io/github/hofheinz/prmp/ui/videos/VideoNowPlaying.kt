@@ -21,7 +21,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Movie
@@ -37,6 +43,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +69,7 @@ import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.VideoDecoder
 import io.github.hofheinz.prmp.api.VideoNow
 import io.github.hofheinz.prmp.api.VideoTrack
+import io.github.hofheinz.prmp.api.VideoView
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.components.StopButton
@@ -251,6 +259,10 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 ) { i -> repo.command { videoSelect(title = titles[i].id) } }
             }
         }
+        // How the picture is shown (capability video_view, 0.7.3).
+        if ("video_view" in s.server?.capabilities.orEmpty() && v.picture) {
+            v.view?.let { view -> PictureControls(view) { repo.command(it) } }
+        }
         val vol = s.volumeControl
         // Picture off, sound on (capability video_picture): next to mute, highlighted while off.
         val pictureSwitch = "video_picture" in s.server?.capabilities.orEmpty()
@@ -325,6 +337,62 @@ private fun trackLabel(t: VideoTrack): String {
     val codec = t.codec?.uppercase()?.replace("TRUEHD", "TrueHD")
     val parts = listOfNotNull(lang, listOfNotNull(codec, channels).joinToString(" ").takeIf { it.isNotEmpty() }, t.title, if (t.forced) "forced" else null)
     return parts.joinToString(" · ").ifEmpty { "#${t.id}" }
+}
+
+/** Deinterlacing, aspect, zoom (black bars), quality, audio delay and mpv's statistics on the TV. */
+@Composable
+private fun PictureControls(view: VideoView, send: (suspend io.github.hofheinz.prmp.api.ApiClient.() -> Unit) -> Unit) {
+    val deinterlace = mapOf(
+        "no" to stringResource(R.string.video_deinterlace_no),
+        "auto" to stringResource(R.string.video_deinterlace_auto),
+        "yes" to stringResource(R.string.video_deinterlace_yes),
+    )
+    val zoom = mapOf(
+        "normal" to stringResource(R.string.video_zoom_normal),
+        "bars" to stringResource(R.string.video_zoom_bars),
+        "fill" to stringResource(R.string.video_zoom_fill),
+    )
+    val quality = mapOf(
+        "fast" to stringResource(R.string.video_quality_fast),
+        "normal" to stringResource(R.string.video_quality_normal),
+        "high" to stringResource(R.string.video_quality_high),
+    )
+    val original = stringResource(R.string.video_aspect_auto)
+    val aspect = { a: String -> if (a == "auto") original else a }
+    val delays = listOf(-300L, -200L, -100L, -50L, 0L, 50L, 100L, 200L, 300L)
+    val delayLabel = @Composable { ms: Long -> stringResource(R.string.video_audio_delay, if (ms > 0) "+$ms" else ms.toString()) }
+    val delayOptions = (delays + view.audioDelayMs).distinct().sorted()
+    val delayLabels = delayOptions.map { delayLabel(it) }
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
+        Picker(Icons.Filled.Crop, zoom[view.zoom] ?: view.zoom, VideoView.ZOOMS.map { (zoom[it] ?: it) to (it == view.zoom) }) { i ->
+            send { videoSelect(zoom = VideoView.ZOOMS[i]) }
+        }
+        Picker(
+            Icons.Filled.AspectRatio,
+            stringResource(R.string.video_aspect, aspect(view.aspect)),
+            VideoView.ASPECTS.map { aspect(it) to (it == view.aspect) },
+        ) { i -> send { videoSelect(aspect = VideoView.ASPECTS[i]) } }
+        Picker(
+            Icons.Filled.Reorder,
+            stringResource(R.string.video_deinterlace, deinterlace[view.deinterlace] ?: view.deinterlace),
+            VideoView.DEINTERLACE.map { (deinterlace[it] ?: it) to (it == view.deinterlace) },
+        ) { i -> send { videoSelect(deinterlace = VideoView.DEINTERLACE[i]) } }
+        Picker(
+            Icons.Filled.HighQuality,
+            stringResource(R.string.video_quality, quality[view.quality] ?: view.quality),
+            VideoView.QUALITIES.map { (quality[it] ?: it) to (it == view.quality) },
+        ) { i -> send { videoSelect(quality = VideoView.QUALITIES[i]) } }
+        Picker(Icons.Filled.AvTimer, delayLabel(view.audioDelayMs), delayLabels.mapIndexed { i, l -> l to (delayOptions[i] == view.audioDelayMs) }) { i ->
+            send { videoSelect(audioDelayMs = delayOptions[i]) }
+        }
+        FilterChip(
+            selected = view.info,
+            onClick = { send { videoSelect(info = !view.info) } },
+            label = { Text(stringResource(R.string.video_info)) },
+            leadingIcon = { Icon(Icons.Filled.Analytics, null, Modifier.size(18.dp)) },
+        )
+    }
 }
 
 @Composable

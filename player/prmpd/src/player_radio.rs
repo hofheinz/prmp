@@ -379,6 +379,7 @@ impl Player {
             window: false,
             forced_subs: None,
             picture: None,
+            black_bars: false,
         }
     }
 
@@ -785,6 +786,7 @@ mod tests {
             window: false,
             forced_subs: None,
             picture: None,
+            black_bars: false,
         };
         let mpv = Mpv::start(&spec).await.expect("mpv starts");
 

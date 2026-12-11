@@ -91,12 +91,13 @@ impl Player {
                 .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         }
         starting.phase("opening");
-        self.display.release();
+        let target = crate::video::Target::Stream(channel.url.clone());
+        let mut plan = videos.plan(&target).await;
+        self.hand_over(&videos, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
-        let target = crate::video::Target::Stream(channel.url.clone());
-        let mpv = match videos.start(target.clone(), 0, self.mpv_volume()).await {
+        let mpv = match videos.start_with(plan, target.clone(), 0, self.mpv_volume()).await {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();
@@ -183,13 +184,14 @@ impl Player {
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         starting.phase("opening");
-        self.display.release();
+        let target = crate::video::Target::File(path.clone());
+        let mut plan = videos.plan(&target).await;
+        self.hand_over(&videos, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
-        let target = crate::video::Target::File(path.clone());
         let title = format!("{} – {}", r.channel, r.title);
-        let mpv = match videos.start(target.clone(), start, self.mpv_volume()).await {
+        let mpv = match videos.start_with(plan, target.clone(), start, self.mpv_volume()).await {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();

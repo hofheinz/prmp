@@ -305,6 +305,7 @@ pub fn router(app: AppState) -> Router {
         .route("/videos/{id}/main_title", put(video_main_title))
         .route("/videos/{id}/episodes", put(video_episodes))
         .route("/videos/{id}/titles/{title}/episode", put(video_title_episode))
+        .route("/videos/{id}/titles/{title}/name", put(video_title_name))
         .route("/videos/{id}/details", put(video_details_put).delete(video_details_delete))
         .route(
             "/videos/{id}/poster",
@@ -470,6 +471,8 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("title_episodes".into());
         // Episodes of other seasons, numbering over discs, .prmp.toml files (0.6.11).
         v["capabilities"].as_array_mut().unwrap().push("metadata_files".into());
+        // Titles named in the app, titles holding several episodes (0.7.3).
+        v["capabilities"].as_array_mut().unwrap().push("title_names".into());
     }
     // The player fetches the TV guide and film details itself when asked (0.6.14).
     if app.net.enabled() {
@@ -490,6 +493,10 @@ fn server_info(app: &AppState) -> Value {
     if app.player.online().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("online_video".into());
     }
+    // Remote keys assigned to actions (`{remote_keys}` option, 0.7.3).
+    if app.player.cfg_remote_keys() {
+        v["capabilities"].as_array_mut().unwrap().push("remote_keys".into());
+    }
     // Internet radio, played by the music engine (0.6.17).
     if app.player.radio().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("radio".into());
@@ -503,6 +510,10 @@ fn server_info(app: &AppState) -> Value {
         // The display mode for videos (`GET /video/modes`, `PUT /player/options
         // {video_mode}`, `status.video_mode`), and `video.output` (0.7.2).
         v["capabilities"].as_array_mut().unwrap().push("video_mode".into());
+        // Picture settings while a video plays (`POST /video/select
+        // {deinterlace, aspect, zoom, quality, audio_delay_ms, info}`,
+        // `video.view`), black bars (`{black_bars}` option) (0.7.3).
+        v["capabilities"].as_array_mut().unwrap().push("video_view".into());
     }
     v
 }
@@ -628,6 +639,10 @@ struct OptionsReq {
     subtitles: Option<crate::video::SubtitleMode>,
     /// Display mode for videos: "auto" or one of `GET /video/modes`.
     video_mode: Option<String>,
+    /// When black bars are removed by themselves: never, always or dvd.
+    black_bars: Option<crate::video::view::BlackBars>,
+    /// Remote keys assigned (key → action, "default": its own function).
+    remote_keys: Option<std::collections::BTreeMap<String, String>>,
 }
 
 async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
@@ -643,6 +658,8 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             tv_standby: r.tv_standby,
             subtitles: r.subtitles,
             video_mode: r.video_mode,
+            black_bars: r.black_bars,
+            remote_keys: r.remote_keys,
         })
         .await?;
     Ok(Json(app.player.status()))
@@ -1477,6 +1494,35 @@ struct TitleEpisodeReq {
     /// The season, if not the disc's (0.6.11).
     #[serde(default)]
     season: Option<i32>,
+    /// Episodes the title holds, from `episode` on (0.7.3; default 1).
+    #[serde(default)]
+    count: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct TitleNameReq {
+    /// The title's name; null or "": the one from the episode guide.
+    name: Option<String>,
+}
+
+/// Name a disc title (0.7.3), e.g. a double episode that the episode
+/// guide lists as two parts.
+async fn video_title_name(State(app): State<AppState>, Path((id, title)): Path<(i64, i64)>, b: Bytes) -> ApiResult {
+    let v = videos(&app)?;
+    let r: TitleNameReq = body_req(&b)?;
+    let video = {
+        let v = v.clone();
+        tokio::task::spawn_blocking(move || {
+            let video = video_of(&v, id)?;
+            v.lib.set_title_name(&video, title, r.name.as_deref()).map_err(|e| ApiError::bad(e.to_string()))?;
+            Ok::<_, ApiError>(video)
+        })
+        .await
+        .map_err(internal)??
+    };
+    app.player.emit(json!({"type": "videos", "changed": id}));
+    let t = v.titles(&video).await.map_err(internal)?;
+    Ok(Json(serde_json::to_value(t).map_err(internal)?))
 }
 
 async fn video_title_episode(State(app): State<AppState>, Path((id, title)): Path<(i64, i64)>, b: Bytes) -> ApiResult {
@@ -1489,7 +1535,9 @@ async fn video_title_episode(State(app): State<AppState>, Path((id, title)): Pat
             if !video.series {
                 return Err(ApiError::bad("not a disc of a series"));
             }
-            v.lib.set_title_episode(&video, title, r.episode, r.season).map_err(|e| ApiError::bad(e.to_string()))?;
+            v.lib
+                .set_title_episodes(&video, title, r.episode, r.season, r.count.unwrap_or(1))
+                .map_err(|e| ApiError::bad(e.to_string()))?;
             Ok(video)
         })
         .await
@@ -1765,16 +1813,40 @@ struct VideoSelectReq {
     title: Option<i64>,
     /// `false`: picture off, sound only; `true`: picture on again.
     picture: Option<bool>,
+    /// Picture settings (0.7.3): a value or "cycle".
+    deinterlace: Option<String>,
+    aspect: Option<String>,
+    zoom: Option<String>,
+    quality: Option<String>,
+    audio_delay_ms: Option<i64>,
+    /// mpv's statistics on the TV.
+    info: Option<bool>,
 }
 
 async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: VideoSelectReq = body_req(&b)?;
     let others = r.audio.is_some() || r.sub.is_some() || r.chapter.is_some() || r.title.is_some();
-    if others || r.picture.is_none() {
+    let view = [&r.deinterlace, &r.aspect, &r.zoom, &r.quality].iter().any(|v| v.is_some())
+        || r.audio_delay_ms.is_some()
+        || r.info.is_some();
+    if others || (r.picture.is_none() && !view) {
         app.player.video_select(r.audio, r.sub, r.chapter, r.title).await?;
     }
     if let Some(on) = r.picture {
         app.player.video_picture(on).await?;
+    }
+    for (what, value) in
+        [("deinterlace", &r.deinterlace), ("aspect", &r.aspect), ("zoom", &r.zoom), ("quality", &r.quality)]
+    {
+        if let Some(v) = value {
+            app.player.video_view(what, v).await?;
+        }
+    }
+    if let Some(ms) = r.audio_delay_ms {
+        app.player.video_audio_delay(ms).await?;
+    }
+    if let Some(on) = r.info {
+        app.player.video_info(on).await?;
     }
     ok()
 }

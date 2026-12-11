@@ -96,6 +96,26 @@ impl Display {
         s.blanked = false;
     }
 
+    /// Show black in display mode `name` (one of the TV's, as
+    /// `prmp_display::Mode::name` gives it), before mpv takes the display
+    /// in that mode: the TV then switches while black, and mpv finds the
+    /// mode set. False if nothing changed (the mode is shown already, or
+    /// there is no black screen).
+    pub fn switch_mode(&self, name: &str) -> bool {
+        let mut s = self.screen.lock().unwrap();
+        if s.blanked {
+            return false;
+        }
+        let Some(d) = s.black.as_mut() else { return false };
+        match d.set_mode(name) {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::debug!("display mode {name}: {e}");
+                false
+            }
+        }
+    }
+
     /// Re-set the mode after the TV came back (HDMI hot-plug); not while
     /// the picture is switched off.
     pub fn refresh(&self) {

@@ -5,6 +5,7 @@ import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
 import io.github.hofheinz.prmp.api.RepeatMode
+import io.github.hofheinz.prmp.api.combinedEpisodeName
 import io.github.hofheinz.prmp.data.StatusSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,5 +137,37 @@ class ModelsTest {
         assertEquals("Jazz FM", found.stations.single().name)
         assertTrue(found.stations.single().hls)
         assertNull(found.stations.single().favId)
+    }
+
+    @Test
+    fun episodesHeldByOneTitle() {
+        assertEquals("Pilot", combinedEpisodeName(listOf("Pilot (1)", "Pilot (2)")))
+        assertEquals("The Cage", combinedEpisodeName(listOf("The Cage: Part One", "The Cage: Part Two")))
+        assertEquals("Encounter at Farpoint", combinedEpisodeName(listOf("Encounter at Farpoint, Part 1", "Encounter at Farpoint, Part 2")))
+        assertEquals("Der Anfang", combinedEpisodeName(listOf("Der Anfang - Teil 1", "Der Anfang - Teil 2")))
+        // Names that only start alike: both.
+        assertEquals("The Cage / The Menagerie", combinedEpisodeName(listOf("The Cage", "The Menagerie")))
+        assertEquals("Part 1 / Part 2", combinedEpisodeName(listOf("Part 1", "Part 2")))
+        assertEquals("Pilot", combinedEpisodeName(listOf("Pilot", "Pilot")))
+        assertNull(combinedEpisodeName(emptyList()))
+
+        val t = ApiJson.decodeFromString(
+            io.github.hofheinz.prmp.api.TitleInfo.serializer(),
+            """{"id":0,"role":"episode","episode":1,"last_episode":2,"name":"Pilot","watched":false,"chapters":3}""",
+        )
+        assertEquals(2, t.episodeCount)
+        assertEquals("Pilot", t.name)
+        val st = ApiJson.decodeFromString(
+            PlayerStatus.serializer(),
+            statusJson.replaceFirst("{", """{"black_bars":"always","remote_keys":{"up":"zoom"},"""),
+        )
+        assertEquals("always", st.blackBars)
+        assertEquals(mapOf("up" to "zoom"), st.remoteKeys)
+        val view = ApiJson.decodeFromString(
+            io.github.hofheinz.prmp.api.VideoView.serializer(),
+            """{"deinterlace":"auto","aspect":"16:9","zoom":"bars","quality":"normal","audio_delay_ms":-40,"crop":"720x432+0+72","info":false}""",
+        )
+        assertEquals("bars", view.zoom)
+        assertEquals(-40L, view.audioDelayMs)
     }
 }

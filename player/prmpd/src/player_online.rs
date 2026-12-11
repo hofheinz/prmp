@@ -103,12 +103,13 @@ impl Player {
                 .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         }
         starting.phase("opening");
-        self.display.release();
+        let target = Target::Online(item.url.clone());
+        let mut plan = videos.plan(&target).await;
+        self.hand_over(&videos, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
-        let target = Target::Online(item.url.clone());
-        let mpv = match videos.start(target.clone(), start, self.mpv_volume()).await {
+        let mpv = match videos.start_with(plan, target.clone(), start, self.mpv_volume()).await {
             Ok(m) => m,
             Err(e) => {
                 self.display.acquire();

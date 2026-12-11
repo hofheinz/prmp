@@ -85,6 +85,12 @@ pub struct PState {
     /// The display mode for videos: "auto" (unset) or a fixed `WxH@R`.
     #[serde(default)]
     pub video_mode: Option<String>,
+    /// When black bars are removed by themselves (0.7.3; unset: DVDs).
+    #[serde(default)]
+    pub black_bars: Option<crate::video::view::BlackBars>,
+    /// Remote keys assigned to actions (0.7.3): key name → action.
+    #[serde(default)]
+    pub remote_keys: std::collections::BTreeMap<String, String>,
 }
 
 impl PState {
@@ -339,6 +345,8 @@ impl Drop for Starting<'_> {
 pub mod online_ctl;
 #[path = "player_radio.rs"]
 pub mod radio_ctl;
+#[path = "player_remote.rs"]
+pub mod remote_ctl;
 #[path = "player_tv.rs"]
 pub mod tv_ctl;
 #[path = "player_video.rs"]
@@ -397,6 +405,9 @@ pub struct Options {
     pub tv_standby: Option<OnTvStandby>,
     pub subtitles: Option<crate::video::SubtitleMode>,
     pub video_mode: Option<String>,
+    pub black_bars: Option<crate::video::view::BlackBars>,
+    /// Key → action; "default" gives a key its own function back.
+    pub remote_keys: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Upmix settings as a JSON object (field name → value).
@@ -453,6 +464,7 @@ impl Player {
         if let Some(v) = &videos {
             *v.subtitles.lock().unwrap() = st.subtitles.unwrap_or_default();
             *v.video_mode.lock().unwrap() = st.video_mode.clone().unwrap_or_else(|| crate::video::picture::AUTO.into());
+            *v.black_bars.lock().unwrap() = st.black_bars.unwrap_or_default();
         }
         let state = Arc::new(Mutex::new(st));
         let provider = Arc::new(QueueProvider {
@@ -586,6 +598,8 @@ impl Player {
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "subtitles": st.subtitles.unwrap_or_default(),
             "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
+            "black_bars": st.black_bars.unwrap_or_default(),
+            "remote_keys": st.remote_keys,
             // Rises with every status: an app keeps the newest when the
             // answer to a command and an event arrive out of order.
             "seq": self.status_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
@@ -974,7 +988,22 @@ impl Player {
     }
 
     pub async fn set_options(&self, o: Options) -> Result<(), PlayerError> {
-        let Options { shuffle, repeat, replaygain, layout, upmix, upmix_params, tv_standby, subtitles, video_mode } = o;
+        let Options {
+            shuffle,
+            repeat,
+            replaygain,
+            layout,
+            upmix,
+            upmix_params,
+            tv_standby,
+            subtitles,
+            video_mode,
+            black_bars,
+            remote_keys,
+        } = o;
+        if let Some(m) = &remote_keys {
+            remote_ctl::check_keys(m)?;
+        }
         if let Some(m) = &video_mode {
             if !crate::video::picture::valid_setting(m) {
                 return Err(PlayerError::BadRequest("video_mode must be auto or a mode like 1920x1080@50.00".into()));
@@ -1057,6 +1086,21 @@ impl Player {
                     *v.video_mode.lock().unwrap() = m.clone();
                 }
                 st.video_mode = (m != crate::video::picture::AUTO).then_some(m);
+            }
+            if let Some(b) = black_bars {
+                if let Some(v) = &self.videos {
+                    *v.black_bars.lock().unwrap() = b;
+                }
+                st.black_bars = Some(b);
+            }
+            if let Some(m) = remote_keys {
+                for (k, a) in m {
+                    if a == "default" {
+                        st.remote_keys.remove(&k);
+                    } else {
+                        st.remote_keys.insert(k, a);
+                    }
+                }
             }
             layout_changed && st.status == Status::Playing
         };
@@ -1335,6 +1379,12 @@ impl Player {
             BusEvent::ActiveSource { ours: false, .. } if playing && self.cfg.cec.pause_on_source_change => {
                 tracing::info!("TV switched to another source: pausing");
                 self.pause().await;
+            }
+            BusEvent::Key(k) if self.cfg.cec.remote_keys && self.remote_action(k).is_some() => {
+                let action = self.remote_action(k).unwrap_or_default();
+                if let Err(e) = self.remote_do(&action).await {
+                    tracing::debug!("remote key {k:#x} ({action}): {e}");
+                }
             }
             BusEvent::Key(k) if self.cfg.cec.remote_keys => {
                 let r = match k {

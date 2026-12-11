@@ -2440,6 +2440,79 @@ without going online unless asked:
   pictures with the name below, or rows with a round picture), so the
   app's settings did not change.
 
+### 8.13h Picture, remote keys and disc titles (0.7.3)
+
+- *Output mode, revised* (`video/picture.rs`, `choose_mode`): letting the
+  TV scale SD (576p50) looked worse than mpv's scaling and every mode
+  change costs the TV a few seconds, so auto now only picks among the
+  TV's progressive modes of its own shape (the preferred mode's aspect
+  within 3%), at most 60.5 Hz, and from 1080 lines up where the TV has
+  them: the smallest size class the picture fits (8 lines of slack),
+  then larger, then smaller ones. The rate comes first: each multiple of
+  the picture rate (interlaced: field rate, then frame rate; 24.5–31 fps:
+  twice, then once; else 1–5×) is tried in every size class before the
+  1000/1001 neighbour of the chosen class, then the preferred mode. An
+  unknown rate keeps the preferred refresh at that size.
+- *Mode change on the black screen*: prmpd's own framebuffer
+  (prmp-display, `BlackScreen::set_mode`) switches the connector to the
+  chosen mode before it hands the display to mpv, so the TV resyncs
+  while the screen is black and mpv starts in a mode already set. HDMI
+  audio is unreliable for a moment after a mode change (the ELD drops
+  out), so prmpd waits 1.5 s and then until the ELD is back (at most
+  4 s) before it decides on passthrough; if mpv still exits at once after
+  a switch, it is started once more after 2 s.
+- *Streams remember their format*: live TV channels and online videos
+  have no format before they play; once mpv reports the video track,
+  prmpd keeps it per URL (`mpv/streams.json` in the cache folder, at
+  most 1000), and the next start of that channel uses it for the mode.
+- *software-hd*: with software decoding above 720 lines,
+  `--vd-lavc-skiploopfilter=all --vd-lavc-fast` (until 0.7.2 in
+  `software`, so SD lost picture quality it did not need to).
+- *Black bars* (`video/view.rs`, `mpv.rs` `remove_black_bars`): mpv's
+  `lavfi-cropdetect` filter is added under its own label while the video
+  plays; prmpd reads `vf-metadata/<label>` every 2 s and crops
+  (`video-crop`, mpv ≥ 0.38; else a `lavfi-crop` filter) once the
+  result is the same several times in a row (automatically 3 times, from
+  10 s on, at most 45 tries; on request twice, from 2 s), the bars are at
+  least 4% of the picture, nearly symmetric, and the picture left has a
+  usual aspect ratio (4:3, 16:9, 1.85, 2.35, …): a dark scene is not a
+  bar. Then the filter is removed. The filter cannot read hardware
+  frames, so this works only for software-decoded video (all DVDs).
+  Setting `black_bars` (player state): `never`, `dvd` (default) or
+  `always`.
+- *Picture controls* (`POST /video/select`, capability `video_view`):
+  `deinterlace` (no, auto, yes; mpv before 0.38 has no auto and gets
+  yes), `aspect` (auto, 16:9, 4:3, 1.85:1, 2.35:1 →
+  `video-aspect-override`), `zoom` (normal, bars = remove the black
+  bars now, fill = `panscan` 1), `quality` (fast: bilinear scaling, no
+  deband; normal: the options mpv started with; high: spline36/mitchell
+  and deband; costs GPU time, so not for 4K), `audio_delay_ms` (±5000)
+  and `info` (mpv's statistics page on the TV). Each also takes `cycle`.
+  They hold for the running mpv; the status reports `video.view`. mpv
+  confirms each change on the TV (`show-text`).
+- *Remote keys* (player state `remote_keys`, capability `remote_keys`):
+  the CEC keys up, down, left, right, select, volume up/down and mute can
+  each be given an action: none, play_pause, stop, next, previous,
+  seek_back, seek_forward, volume_up, volume_down, mute, channel_up,
+  channel_down, picture, subtitles, audio_track, deinterlace, aspect,
+  zoom, quality, info, osd, shuffle, repeat. Keys not assigned do what
+  they did. Many TVs keep the volume keys for themselves or the soundbar
+  and never pass them on over CEC.
+- *Disc titles* (`video/library.rs`): a title can hold several episodes
+  (`PUT /videos/{id}/titles/{title}/episode {episode, season?, count}`,
+  1–20; column `title_episode.count`): a double-length pilot that the
+  episode guide lists as Part 1 and Part 2 is one title, episodes 1–2,
+  and the numbering after it counts on from 3. Its name is then made of
+  the guide's names ("Pilot (1)" + "Pilot (2)" → "Pilot"; else both
+  joined). A title can also be named by hand (`PUT …/titles/{title}/name
+  {name|null}`, table `title_name`, capability `title_names`), for any
+  case the guide does not fit. Both go into the metadata file
+  (`episode_count`, `title_name`) and are read back from it if the
+  library has none.
+- *Configuration version 12*: only the comment on `[mpv.profiles]`
+  changed (it names software-hd); migration replaces the old comment.
+  Versions 10 and 11 changed `[mpv]` (`program = "auto"`, the profiles).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -2459,7 +2532,7 @@ without going online unless asked:
   version 5 named the sections after what they configure (0.4.0, see
   below); version 6 added `[metadata]` and `[recordings]` (0.6.0); version 7
   added `[online_video]` (0.6.11); version 8 added `[downloads]`; version
-  9 added `[radio]` (§8.13f).
+  9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

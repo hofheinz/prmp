@@ -372,6 +372,8 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                                 onTitleEpisode = vm::setTitleEpisode,
                                 perTitle = vm.titleEpisodes,
                                 otherSeasons = vm.metadataFiles,
+                                titleNames = vm.titleNames,
+                                onTitleName = vm::setTitleName,
                                 numbering = numbering,
                                 onNumbering = { numbering = it },
                             )

@@ -3,7 +3,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 11
+version = 12
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
@@ -97,12 +97,14 @@ audio_passthrough = "ac3,eac3,dts"
 audio_languages = ""
 subtitle_languages = ""
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
-# "hevc" (hardware decoding on the Pi 5), "software" (other codecs), "hdr"
-# (HDR on an SDR TV). A list here replaces prmpd's own; [] switches a profile
-# off. The args above apply to every video and win over these.
+# "hevc" (hardware decoding on the Pi 5), "software" (other codecs),
+# "software-hd" (in addition for HD and larger), "hdr" (HDR on an SDR TV).
+# A list here replaces prmpd's own; [] switches a profile off. The args
+# above apply to every video and win over these.
 # [mpv.profiles]
 # hevc = ["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]
-# software = ["--vd-lavc-threads=4", "--vd-lavc-skiploopfilter=all", "--vd-lavc-fast", "--framedrop=decoder+vo"]
+# software = ["--vd-lavc-threads=4", "--framedrop=decoder+vo"]
+# software-hd = ["--vd-lavc-skiploopfilter=all", "--vd-lavc-fast"]
 # hdr = ["--tone-mapping=clip", "--hdr-compute-peak=no"]
 
 [display]

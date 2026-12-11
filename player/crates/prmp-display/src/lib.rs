@@ -224,6 +224,36 @@ impl BlackScreen {
         Ok(())
     }
 
+    /// The mode shown, as [`Mode::name`] gives it.
+    pub fn mode(&self) -> String {
+        Mode::of(&self.mode).name()
+    }
+
+    /// Show black in the TV's mode `name` (as [`Mode::name`] gives it);
+    /// false if it is shown already. The TV takes a moment to follow.
+    pub fn set_mode(&mut self, name: &str) -> Result<bool> {
+        if self.mode() == name {
+            return Ok(false);
+        }
+        let info = self.card.get_connector(self.connector, false)?;
+        let mode = info
+            .modes()
+            .iter()
+            .find(|m| !Mode::of(m).interlaced && Mode::of(m).name() == name)
+            .copied()
+            .ok_or(Error::NoOutput)?;
+        if let Some(fb) = self.fb.take() {
+            let _ = self.card.destroy_framebuffer(fb);
+        }
+        if let Some(db) = self.buffer.take() {
+            let _ = self.card.destroy_dumb_buffer(db);
+        }
+        self.mode = mode;
+        self.apply()?;
+        tracing::info!("display mode {name}");
+        Ok(true)
+    }
+
     /// Re-apply the black picture, e.g. after a hotplug event.
     pub fn refresh(&mut self) -> Result<()> {
         self.apply()

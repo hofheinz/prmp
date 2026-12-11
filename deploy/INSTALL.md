@@ -333,28 +333,34 @@ Check that it works:
   (`/dev/video*`, `/dev/media*`, `/dev/dma_heap/*`) when it starts. If
   mpv logs "Unable to open any dma_heap device", check their group.
 
-### Output mode and profiles (0.7.2)
+### Output mode and profiles (0.7.2, revised in 0.7.3)
 
 The HDMI output mode is a setting in the app (Settings, Films & TV) or
 `prmpctl video mode`. With **auto** (the default) prmpd switches the TV to
-the film's resolution and frame rate before mpv starts: a UHD Blu-ray or
-4K file in 2160p at 23.98/24 Hz, a 1080p film in 1080p, a DVD in 576p50
-or 480p59.94. The picture then needs no scaling on the Pi (the TV does
-it), and the matching rate avoids judder. prmpd reads this from the
+a mode with the film's frame rate before mpv starts: a 24p Blu-ray in
+1080p at 23.98 Hz, a 4K film in 2160p at 23.98/24 Hz, a PAL DVD or
+European TV channel at 50 Hz, an NTSC DVD at 59.94 Hz. It uses only the
+TV's progressive modes of its own shape, from 1080p up (mpv scales SD and
+720p, which looks better than most TVs' scaling and saves mode changes).
+The mode is changed while the screen is still black, and prmpd waits for
+HDMI to settle before it starts mpv. prmpd reads the format from the
 Blu-ray's playlist, the DVD's IFO, or for a file by letting mpv open it
-briefly (no decoding). Live TV and online videos keep the TV's mode. A
-fixed mode (`prmpctl video mode` lists the TV's modes) is used for every
-video. A `--drm-mode` in `mpv.args` overrides the setting.
+briefly (no decoding); live TV channels and online videos are known from
+their last play. A fixed mode (`prmpctl video mode` lists the TV's
+modes) is used for every video. A `--drm-mode` in `mpv.args` overrides
+the setting.
 
-prmpd also picks one of three option **profiles** by the kind of video,
-shown in the log ("video: … display 3840x2160@23.98; profiles hevc+hdr")
-and in the app's Now playing:
+prmpd also picks option **profiles** by the kind of video, shown in the
+log ("video: … display 1920x1080@23.98; profiles software") and in the
+app's Now playing:
 
 - `hevc` (decoded in hardware): `--deband=no --scale=bilinear
   --cscale=bilinear --dscale=bilinear`;
 - `software` (every other codec: H.264, MPEG-2, VC-1):
-  `--vd-lavc-threads=4 --vd-lavc-skiploopfilter=all --vd-lavc-fast
-  --framedrop=decoder+vo`, which trade some picture quality for speed;
+  `--vd-lavc-threads=4 --framedrop=decoder+vo`;
+- `software-hd` (software decoding above 720 lines):
+  `--vd-lavc-skiploopfilter=all --vd-lavc-fast`, which trade some
+  picture quality for speed;
 - `hdr` (an HDR film, with mpv tone-mapping to SDR):
   `--tone-mapping=clip --hdr-compute-peak=no`. Not used when `mpv.args`
   ask for an HDR output (`--target-trc=pq`).
@@ -365,6 +371,24 @@ over the profiles, so options like `--deinterlace=auto` belong there.
 HDR, and the codec of streams, is known only once mpv decodes: such a
 profile is then set while the video plays (options that only act when the
 decoder starts, `vd-lavc-*`, take effect from the next video).
+
+**Black bars** around the picture (a 2.35:1 film on a 16:9 DVD, a 4:3
+programme in a 16:9 frame) are found and cut away while the video plays,
+after about 10 s, for DVDs by default (app: Settings, Films & TV, "Black
+bars": keep them, remove on DVDs, remove whenever possible). It works only
+for video decoded in software, not for HEVC in hardware. Now playing has
+the same as a button (Zoom), with aspect ratio, deinterlacing, picture
+quality, audio delay and mpv's statistics; the TV remote's arrow, OK and
+volume keys can be given these actions too (Settings, Films & TV, "TV
+remote keys").
+
+If **jumping** in some recordings shows blocky artefacts for a moment,
+try `--hr-seek=yes` in `mpv.args`: mpv then also decodes the 10-second
+jumps (arrow keys, the app's ±10 s) from the previous key frame up to the
+exact position, as it already does for a jump to a position on the
+app's bar; a jump takes a little longer. Broadcasts that refresh the
+picture gradually instead of with key frames may still show a few frames
+of it.
 
 On a jump, pause, continue or chapter change mpv shows its own display
 (position bar and time) for 2.5 s. `--osd-level=0` in `mpv.args`

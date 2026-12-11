@@ -1,8 +1,13 @@
 package io.github.hofheinz.prmp.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +50,126 @@ fun VideoSettings() {
         }
     }
     if ("video_mode" in st.server?.capabilities.orEmpty()) VideoModeSetting(st.videoMode)
+    if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
+    if ("remote_keys" in st.server?.capabilities.orEmpty()) RemoteKeysSetting(st.remoteKeys)
+}
+
+private val BLACK_BARS = listOf("never", "dvd", "always")
+
+private fun blackBarsLabel(v: String) = when (v) {
+    "never" -> R.string.black_bars_never
+    "always" -> R.string.black_bars_always
+    else -> R.string.black_bars_dvd
+}
+
+/** When black bars (letterbox, windowbox) are removed by themselves. */
+@Composable
+private fun BlackBarsSetting(current: String) {
+    val repo = LocalContext.current.app.repository
+    var open by rememberSaveable { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_black_bars)) },
+        supportingContent = { Text(stringResource(blackBarsLabel(current)) + "\n" + stringResource(R.string.settings_black_bars_text)) },
+        modifier = Modifier.clickable { open = true },
+    )
+    if (open) {
+        Choice(R.string.settings_black_bars, BLACK_BARS, current, { stringResource(blackBarsLabel(it)) }, { open = false }) { v ->
+            repo.command { setOptions(blackBars = v) }
+        }
+    }
+}
+
+/** The TV remote's keys that can be assigned (as the player names them). */
+internal val REMOTE_KEYS = listOf("up", "down", "left", "right", "select", "volume_up", "volume_down", "mute")
+
+/** What a key can do; "default" is what it always did. */
+internal val REMOTE_ACTIONS = listOf(
+    "default", "none", "play_pause", "stop", "next", "previous", "seek_back", "seek_forward",
+    "volume_up", "volume_down", "mute", "channel_up", "channel_down", "picture", "subtitles", "audio_track",
+    "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat",
+)
+
+internal fun remoteKeyLabel(k: String) = when (k) {
+    "up" -> R.string.remote_key_up
+    "down" -> R.string.remote_key_down
+    "left" -> R.string.remote_key_left
+    "right" -> R.string.remote_key_right
+    "select" -> R.string.remote_key_select
+    "volume_up" -> R.string.remote_key_volume_up
+    "volume_down" -> R.string.remote_key_volume_down
+    else -> R.string.remote_key_mute
+}
+
+internal fun remoteActionLabel(a: String) = when (a) {
+    "none" -> R.string.remote_action_none
+    "play_pause" -> R.string.remote_action_play_pause
+    "stop" -> R.string.remote_action_stop
+    "next" -> R.string.remote_action_next
+    "previous" -> R.string.remote_action_previous
+    "seek_back" -> R.string.remote_action_seek_back
+    "seek_forward" -> R.string.remote_action_seek_forward
+    "volume_up" -> R.string.remote_action_volume_up
+    "volume_down" -> R.string.remote_action_volume_down
+    "mute" -> R.string.remote_action_mute
+    "channel_up" -> R.string.remote_action_channel_up
+    "channel_down" -> R.string.remote_action_channel_down
+    "picture" -> R.string.remote_action_picture
+    "subtitles" -> R.string.remote_action_subtitles
+    "audio_track" -> R.string.remote_action_audio_track
+    "zoom" -> R.string.remote_action_zoom
+    "aspect" -> R.string.remote_action_aspect
+    "deinterlace" -> R.string.remote_action_deinterlace
+    "quality" -> R.string.remote_action_quality
+    "info" -> R.string.remote_action_info
+    "osd" -> R.string.remote_action_osd
+    "shuffle" -> R.string.remote_action_shuffle
+    "repeat" -> R.string.remote_action_repeat
+    else -> R.string.remote_action_default
+}
+
+/** The TV remote's arrow, center and volume keys, each assigned to an action (or what it always did). */
+@Composable
+private fun RemoteKeysSetting(assigned: Map<String, String>) {
+    val repo = LocalContext.current.app.repository
+    var open by rememberSaveable { mutableStateOf(false) }
+    var key by rememberSaveable { mutableStateOf<String?>(null) }
+    val summary = if (assigned.isEmpty()) {
+        stringResource(R.string.remote_keys_as_usual)
+    } else {
+        val parts = mutableListOf<String>()
+        for (k in REMOTE_KEYS.filter { it in assigned }) {
+            parts += stringResource(remoteKeyLabel(k)) + ": " + stringResource(remoteActionLabel(assigned.getValue(k)))
+        }
+        parts.joinToString(", ")
+    }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_remote_keys)) },
+        supportingContent = { Text(summary + "\n" + stringResource(R.string.settings_remote_keys_text)) },
+        modifier = Modifier.clickable { open = true },
+    )
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(stringResource(R.string.settings_remote_keys)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (k in REMOTE_KEYS) {
+                        ListItem(
+                            headlineContent = { Text(stringResource(remoteKeyLabel(k))) },
+                            supportingContent = { Text(stringResource(remoteActionLabel(assigned[k] ?: "default"))) },
+                            modifier = Modifier.clickable { key = k },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+    key?.let { k ->
+        Choice(R.string.settings_remote_key_action, REMOTE_ACTIONS, assigned[k] ?: "default", { stringResource(remoteActionLabel(it)) }, { key = null }) { a ->
+            repo.command { setOptions(remoteKeys = mapOf(k to a)) }
+        }
+    }
 }
 
 /** The display mode for videos: auto (follows each video) or one of the TV's modes, fixed. */

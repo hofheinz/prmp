@@ -9,6 +9,7 @@ pub mod metafile;
 pub mod mpv;
 pub mod picture;
 pub mod series;
+pub mod view;
 
 pub use library::{Kind, Video, VideoLibrary};
 pub use mpv::{Mpv, Target};
@@ -59,10 +60,14 @@ pub struct Videos {
     pub(crate) subtitles: Mutex<SubtitleMode>,
     /// The display mode setting: "auto" or a fixed mode (`WxH@R`).
     pub(crate) video_mode: Mutex<String>,
+    /// When black bars are removed by themselves.
+    pub(crate) black_bars: Mutex<view::BlackBars>,
     /// The HDMI connector configured (`[display] connector`).
     connector: Option<String>,
     /// Pictures of files probed (by path and modification time).
     sources: Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, picture::Source)>>,
+    /// Pictures of streams, as they were the last time.
+    streams: Arc<picture::StreamFormats>,
 }
 
 /// The video mpv is playing.
@@ -153,7 +158,6 @@ impl Videos {
             mpv: cfg.mpv.clone(),
             audio_device: cfg.audio.device.clone(),
             socket: cfg.state.dir.join("mpv.sock"),
-            cache_dir,
             active: Mutex::new(None),
             scanning: Default::default(),
             probing: Default::default(),
@@ -161,8 +165,11 @@ impl Videos {
             picture_off: Default::default(),
             subtitles: Default::default(),
             video_mode: Mutex::new(picture::AUTO.into()),
+            black_bars: Default::default(),
             connector: cfg.display.connector.clone(),
             sources: Default::default(),
+            streams: Arc::new(picture::StreamFormats::open(cache_dir.join("streams.json"))),
+            cache_dir,
         })
     }
 
@@ -182,6 +189,7 @@ impl Videos {
 
     /// The mpv command line for `target`.
     pub fn spec(&self, target: Target, start_ms: u64, volume: Option<(f64, bool)>) -> mpv::Spec {
+        let dvd = matches!(target, Target::Dvd(..));
         let mut args = self.mpv.args.clone();
         let has = |a: &[String], p: &str| a.iter().any(|x| x.starts_with(p));
         if !has(&args, "--ao") && !has(&args, "--audio-device") && !self.audio_device.is_empty() {
@@ -265,6 +273,11 @@ impl Videos {
             window: true,
             forced_subs,
             picture: None,
+            black_bars: match *self.black_bars.lock().unwrap() {
+                view::BlackBars::Never => false,
+                view::BlackBars::Always => true,
+                view::BlackBars::Dvd => dvd,
+            },
         }
     }
 
@@ -289,9 +302,68 @@ impl Videos {
         start_ms: u64,
         volume: Option<(f64, bool)>,
     ) -> Result<Arc<Mpv>, mpv::MpvError> {
-        let mut spec = self.spec(target, start_ms, volume);
-        spec.picture = Some(plan);
-        Mpv::start(&spec).await
+        let url = match &target {
+            Target::Stream(u) | Target::Online(u) => Some(u.clone()),
+            _ => None,
+        };
+        let switched = plan.switched;
+        let mut spec = self.spec(target.clone(), start_ms, volume);
+        spec.picture = Some(plan.clone());
+        let mpv = match Mpv::start(&spec).await {
+            // Right after a mode change: once more (the TV may not have
+            // been ready after all).
+            Err(mpv::MpvError::Exited(e)) if switched => {
+                tracing::info!("mpv failed right after the display mode change ({e}); trying again");
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                let mut spec = self.spec(target, start_ms, volume);
+                spec.picture = Some(plan);
+                Mpv::start(&spec).await?
+            }
+            r => r?,
+        };
+        // A stream: what it shows, for the display mode next time.
+        if let Some(url) = url {
+            let (m, streams) = (mpv.clone(), self.streams.clone());
+            tokio::spawn(async move {
+                if m.wait_for(std::time::Duration::from_secs(60), |s| s.video_track.is_some() || s.end.is_some()).await
+                {
+                    if let Some(s) = m.state().video_track {
+                        tokio::task::spawn_blocking(move || streams.set(&url, s));
+                    }
+                }
+            });
+        }
+        Ok(mpv)
+    }
+
+    /// Wait for the TV after a display mode change: its HDMI link and with
+    /// it the audio it announces (ELD) go away for a moment, and mpv
+    /// started meanwhile may find no sound device or the wrong formats
+    /// (0.7.3). `had_sink`: the ELD was readable before the change.
+    pub async fn settle(&self, had_sink: bool) {
+        use std::time::{Duration, Instant};
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if !had_sink {
+            tokio::time::sleep(Duration::from_millis(1000)).await;
+            return;
+        }
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(4) {
+            let device = self.audio_device.clone();
+            let sink = tokio::task::spawn_blocking(move || prmp_audio::hdmi::hdmi_sink(&device)).await.ok().flatten();
+            if sink.is_some() {
+                tracing::debug!("TV settled after the mode change");
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        tracing::info!("the TV announces no audio after the mode change; starting anyway");
+    }
+
+    /// The HDMI audio sink is readable (as for [`Videos::settle`]).
+    pub async fn has_sink(&self) -> bool {
+        let device = self.audio_device.clone();
+        tokio::task::spawn_blocking(move || prmp_audio::hdmi::hdmi_sink(&device).is_some()).await.unwrap_or(false)
     }
 
     /// The display mode and profiles for `target`.
@@ -332,6 +404,7 @@ impl Videos {
                 codec: s.codec.clone(),
                 hardware: s.codec.as_deref().map(|c| c == "hevc" && rpi),
                 hdr: s.hdr,
+                height: Some(s.height),
                 hdr_output: picture::hdr_output(&user),
             };
             let profiles = picture::profiles_for(&facts);
@@ -377,7 +450,7 @@ impl Videos {
                 .flatten()
             }
             Target::File(p) => self.probe_file(p).await,
-            Target::Stream(_) | Target::Online(_) => None,
+            Target::Stream(url) | Target::Online(url) => self.streams.get(url),
         }
     }
 

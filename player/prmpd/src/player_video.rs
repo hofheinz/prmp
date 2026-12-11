@@ -22,6 +22,22 @@ const CHAPTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(350)
 const CHAPTER_BACK_MS: u64 = 5_000;
 
 impl Player {
+    /// Give the display to mpv. A display mode change is made on the
+    /// black screen first and the TV given time to follow (its HDMI link,
+    /// and with it the audio it announces, drop for a moment), so that mpv
+    /// starts in a settled mode (0.7.3).
+    pub(super) async fn hand_over(&self, videos: &crate::video::Videos, plan: &mut crate::video::picture::Plan) {
+        if let Some(mode) = plan.picture.mode.clone() {
+            let had_sink = videos.has_sink().await;
+            let d = self.display.clone();
+            if tokio::task::spawn_blocking(move || d.switch_mode(&mode)).await.unwrap_or(false) {
+                videos.settle(had_sink).await;
+                plan.switched = true;
+            }
+        }
+        self.display.release();
+    }
+
     pub fn videos(&self) -> Option<&Arc<Videos>> {
         self.videos.as_ref()
     }
@@ -95,8 +111,8 @@ impl Player {
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         let mut target = videos.target(&video, title);
-        let plan = videos.plan(&target).await;
-        self.display.release();
+        let mut plan = videos.plan(&target).await;
+        self.hand_over(&videos, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
@@ -581,6 +597,8 @@ impl Player {
             "decoder": decoder_status(&st.decoder),
             // The display mode and mpv profiles it is shown with (0.7.2).
             "output": a.mpv.picture(),
+            // Deinterlacing, aspect, zoom, quality, black bars (0.7.3).
+            "view": a.mpv.view(),
         }))
     }
 }
@@ -687,6 +705,8 @@ mod tests {
             role: Role::PlayAll,
             episode: None,
             season: None,
+            last_episode: None,
+            name: None,
             resume_ms: None,
             watched: false,
         }];
@@ -698,6 +718,8 @@ mod tests {
                 role: Role::Episode,
                 episode: Some(i as i32 + 9),
                 season: None,
+                last_episode: None,
+                name: None,
                 resume_ms: (i == 2).then_some(5_000),
                 watched: *w,
             });

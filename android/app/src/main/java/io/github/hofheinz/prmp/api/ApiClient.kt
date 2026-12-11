@@ -118,6 +118,9 @@ class ApiClient(val server: ServerConfig) {
         upmixParams: Map<String, Float>? = null,
         subtitles: String? = null,
         videoMode: String? = null,
+        blackBars: String? = null,
+        /** Key → action; "default" gives a key its own function back. */
+        remoteKeys: Map<String, String>? = null,
     ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
             upmixParams?.let { m -> put("upmix_params", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
@@ -129,6 +132,8 @@ class ApiClient(val server: ServerConfig) {
             tvStandby?.let { put("tv_standby", it) }
             subtitles?.let { put("subtitles", it) }
             videoMode?.let { put("video_mode", it) }
+            blackBars?.let { put("black_bars", it) }
+            remoteKeys?.let { m -> put("remote_keys", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
         })
 
     /** The TV's display modes (capability `video_mode`). */
@@ -172,11 +177,16 @@ class ApiClient(val server: ServerConfig) {
         send("PUT", "videos/$id/episodes", buildJsonObject { put("first", first?.let(::JsonPrimitive) ?: JsonNull) })
 
     /** Episode number of one title of a series disc; 0: not an episode; null: counted. [season]: another season than the disc's. */
-    suspend fun setTitleEpisode(id: Long, title: Long, episode: Int?, season: Int? = null): DiscTitles =
+    suspend fun setTitleEpisode(id: Long, title: Long, episode: Int?, season: Int? = null, count: Int = 1): DiscTitles =
         send("PUT", "videos/$id/titles/$title/episode", buildJsonObject {
             put("episode", episode?.let(::JsonPrimitive) ?: JsonNull)
             if (season != null) put("season", season)
+            if (count > 1) put("count", count)
         })
+
+    /** Name a disc title; null or blank: the name from the episode guide (capability `title_names`). */
+    suspend fun setTitleName(id: Long, title: Long, name: String?): DiscTitles =
+        send("PUT", "videos/$id/titles/$title/name", buildJsonObject { put("name", name?.let(::JsonPrimitive) ?: JsonNull) })
 
     /** Write the metadata files (.prmp.toml) of all videos into the player's metadata folder. */
     suspend fun exportVideoMetadata(): MetadataExport = send("POST", "videos/export_metadata", buildJsonObject { })
@@ -342,8 +352,26 @@ class ApiClient(val server: ServerConfig) {
         send("PUT", "lights/groups/$group/shortcuts", buildJsonObject { put("palettes", JsonArray(palettes.map(::JsonPrimitive))) })
 
     /** [picture] false switches the picture off, the sound playing on (capability `video_picture`). */
-    suspend fun videoSelect(audio: String? = null, sub: String? = null, chapter: Int? = null, title: Long? = null, picture: Boolean? = null) {
+    suspend fun videoSelect(
+        audio: String? = null,
+        sub: String? = null,
+        chapter: Int? = null,
+        title: Long? = null,
+        picture: Boolean? = null,
+        deinterlace: String? = null,
+        aspect: String? = null,
+        zoom: String? = null,
+        quality: String? = null,
+        audioDelayMs: Long? = null,
+        info: Boolean? = null,
+    ) {
         call("POST", url("video/select"), buildJsonObject {
+            deinterlace?.let { put("deinterlace", it) }
+            aspect?.let { put("aspect", it) }
+            zoom?.let { put("zoom", it) }
+            quality?.let { put("quality", it) }
+            audioDelayMs?.let { put("audio_delay_ms", it) }
+            info?.let { put("info", it) }
             audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
             sub?.let { put("sub", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
             chapter?.let { put("chapter", it) }

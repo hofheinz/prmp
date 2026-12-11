@@ -176,6 +176,41 @@ enum VideoCmd {
     /// and the TV's modes): "auto" follows each video's resolution and frame
     /// rate; a mode such as 1920x1080@50.00 is used for every video.
     Mode { mode: Option<String> },
+    /// When black bars (letterbox, windowbox) are removed by themselves,
+    /// for all apps (without a choice: show it): never, always (videos
+    /// decoded in software) or only for DVDs.
+    Bars {
+        #[arg(value_enum)]
+        when: Option<BlackBars>,
+    },
+    /// Change a picture setting of the playing video: deinterlace (no,
+    /// auto, yes), aspect (auto, 16:9, 4:3, 1.85:1, 2.35:1), zoom (normal,
+    /// bars, fill), quality (fast, normal, high); "cycle" takes the next.
+    View {
+        #[arg(value_enum)]
+        setting: ViewSetting,
+        value: String,
+    },
+    /// Assign a key of the TV remote (up, down, left, right, select,
+    /// volume_up, volume_down, mute) to an action, e.g. zoom, deinterlace,
+    /// picture, subtitles, seek_back, play_pause; "default" gives it its
+    /// own function back. Without arguments: show the assignments.
+    Key { key: Option<String>, action: Option<String> },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum BlackBars {
+    Never,
+    Always,
+    Dvd,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ViewSetting {
+    Deinterlace,
+    Aspect,
+    Zoom,
+    Quality,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -1232,6 +1267,55 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
                 None => println!("No TV connected (or its modes cannot be read)."),
+            }
+        }
+        Cmd::Video(VideoCmd::Bars { when }) => {
+            if let Some(w) = when {
+                let w = match w {
+                    BlackBars::Never => "never",
+                    BlackBars::Always => "always",
+                    BlackBars::Dvd => "dvd",
+                };
+                let body = serde_json::json!({ "black_bars": w }).to_string();
+                request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
+            }
+            let st = request(&args.socket, "GET", "/admin/status")?;
+            match st["black_bars"].as_str() {
+                Some("never") => println!("Black bars: kept."),
+                Some("always") => println!("Black bars: removed (videos decoded in software)."),
+                Some(_) => println!("Black bars: removed on DVDs."),
+                None => bail!("this player has no black bar setting"),
+            }
+        }
+        Cmd::Video(VideoCmd::View { setting, value }) => {
+            let name = match setting {
+                ViewSetting::Deinterlace => "deinterlace",
+                ViewSetting::Aspect => "aspect",
+                ViewSetting::Zoom => "zoom",
+                ViewSetting::Quality => "quality",
+            };
+            let body = serde_json::json!({ name: value }).to_string();
+            request_with(&args.socket, "POST", "/admin/api/video/select", body.as_bytes())?;
+            let st = request(&args.socket, "GET", "/admin/status")?;
+            if let Some(v) = st["video"]["view"][name].as_str() {
+                println!("{name}: {v}");
+            }
+        }
+        Cmd::Video(VideoCmd::Key { key, action }) => {
+            if let Some(k) = &key {
+                let a = action.as_deref().context("an action, or \"default\"")?;
+                let body = serde_json::json!({ "remote_keys": { k.as_str(): a } }).to_string();
+                request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
+            }
+            let st = request(&args.socket, "GET", "/admin/status")?;
+            match st["remote_keys"].as_object() {
+                Some(m) if m.is_empty() => println!("All remote keys do what they always do."),
+                Some(m) => {
+                    for (k, a) in m {
+                        println!("{k}: {}", a.as_str().unwrap_or("?"));
+                    }
+                }
+                None => bail!("this player does not assign remote keys"),
             }
         }
         Cmd::LiveTv(TvCmd::Import { file }) => {

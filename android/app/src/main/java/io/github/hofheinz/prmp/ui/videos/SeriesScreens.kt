@@ -119,12 +119,10 @@ fun discLabel(v: Video): String? = when {
 
 @Composable
 private fun episodeRange(t: DiscTitles?): String? {
-    val numbers = t?.episodes?.filter { it.season == null }?.mapNotNull { it.episode } ?: return null
-    return when {
-        numbers.isEmpty() -> null
-        numbers.size == 1 -> stringResource(R.string.video_episode_n, numbers[0])
-        else -> stringResource(R.string.video_episodes_range, numbers.first(), numbers.last())
-    }
+    val own = t?.episodes?.filter { it.season == null && it.episode != null } ?: return null
+    val first = own.firstOrNull()?.episode ?: return null
+    val last = own.last().let { it.lastEpisode ?: it.episode!! }
+    return if (last == first) stringResource(R.string.video_episode_n, first) else stringResource(R.string.video_episodes_range, first, last)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -248,16 +246,21 @@ fun EpisodeList(
     onFirstEpisode: (Int?) -> Unit,
     numbering: Boolean,
     onNumbering: (Boolean) -> Unit,
-    onTitleEpisode: (title: Long, episode: Int?, season: Int?) -> Unit = { _, _, _ -> },
+    onTitleEpisode: (title: Long, episode: Int?, season: Int?, count: Int) -> Unit = { _, _, _, _ -> },
     /** The player keeps episode numbers per title. */
     perTitle: Boolean = false,
     /** The player takes episodes of other seasons (0.6.11). */
     otherSeasons: Boolean = false,
+    /** The player names titles and takes titles holding several episodes (0.7.3). */
+    titleNames: Boolean = false,
+    onTitleName: (title: Long, name: String?) -> Unit = { _, _ -> },
 ) {
     var others by rememberSaveable { mutableStateOf(false) }
     val here = rememberVideoHere(v.id)
     // The title whose episode number is being set.
     var numberTitle by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The title being named.
+    var nameTitle by rememberSaveable { mutableStateOf<Long?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.video_episodes), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         if (t != null && t.firstEpisodeFrom == "guessed" && !t.episodesSet) {
@@ -274,7 +277,11 @@ fun EpisodeList(
         else -> {
             NumberingBasis(t, onNumbering)
             for (e in t.episodes) {
-                EpisodeRow(v, e, details, here?.title(e.id), onPlayTitle, onReset, onNumber = if (perTitle) ({ numberTitle = e.id }) else null)
+                EpisodeRow(
+                    v, e, details, here?.title(e.id), onPlayTitle, onReset,
+                    onNumber = if (perTitle) ({ numberTitle = e.id }) else null,
+                    onName = if (titleNames) ({ nameTitle = e.id }) else null,
+                )
             }
             SeasonCountNote(t)
             if (t.others.isNotEmpty()) {
@@ -299,10 +306,26 @@ fun EpisodeList(
             guide = details?.episodes.orEmpty(),
             holders = holders,
             otherSeasons = otherSeasons,
+            currentCount = numbered.episodeCount,
+            counts = titleNames,
             onDismiss = { numberTitle = null },
-            onSet = { n, season ->
+            onSet = { n, season, count ->
                 numberTitle = null
-                onTitleEpisode(numbered.id, n, season?.takeIf { otherSeasons && it != v.season })
+                onTitleEpisode(numbered.id, n, season?.takeIf { otherSeasons && it != v.season }, count)
+            },
+        )
+    }
+    val named = nameTitle?.let { id -> t?.titles?.firstOrNull { it.id == id } }
+    if (named != null && t != null) {
+        val guide = details?.episodesName(named.season ?: v.season, named.episode, named.lastEpisode)
+        TitleNameDialog(
+            label = titleLabel(t, named.id),
+            current = named.name,
+            guide = guide,
+            onDismiss = { nameTitle = null },
+            onSet = {
+                nameTitle = null
+                onTitleName(named.id, it)
             },
         )
     }
@@ -323,8 +346,11 @@ private fun EpisodeRow(
     onPlayTitle: (title: Long, resume: Boolean) -> Unit,
     onReset: (title: Long) -> Unit,
     onNumber: (() -> Unit)?,
+    onName: (() -> Unit)?,
 ) {
     val info = details?.episode(e.season ?: v.season, e.episode)
+    // A title that holds several episodes: their names as one.
+    val name = e.name ?: details?.episodesName(e.season ?: v.season, e.episode, e.lastEpisode) ?: info?.name
     var expanded by rememberSaveable(e.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val repo = LocalContext.current.app.repository
@@ -338,9 +364,10 @@ private fun EpisodeRow(
     Column(Modifier.fillMaxWidth().clickable(onClick = click).padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                val number = if (e.season != null && e.episode != null) stringResource(R.string.video_season_episode, e.season, e.episode) else e.episode?.toString()
+                val through = e.lastEpisode?.let { "–$it" }.orEmpty()
+                val number = if (e.season != null && e.episode != null) stringResource(R.string.video_season_episode, e.season, e.episode) + through else e.episode?.let { "$it$through" }
                 Text(
-                    listOfNotNull(number, info?.name ?: e.episode?.takeIf { e.season == null }?.let { stringResource(R.string.video_episode_n, it) })
+                    listOfNotNull(number, name ?: e.episode?.takeIf { e.season == null }?.let { stringResource(R.string.video_episode_n, it) + through })
                         .distinct().joinToString(" · "),
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -361,6 +388,9 @@ private fun EpisodeRow(
                     }
                     if (onNumber != null) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_number)) }, onClick = { menu = false; onNumber() })
+                    }
+                    if (onName != null) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.video_title_rename)) }, onClick = { menu = false; onName() })
                     }
                 }
             }
@@ -515,10 +545,15 @@ private fun TitleEpisodeDialog(
     guide: List<EpisodeInfo>,
     holders: Map<Pair<Int, Int>, String>,
     otherSeasons: Boolean,
+    /** Episodes the title holds now. */
+    currentCount: Int = 1,
+    /** The player takes titles holding several episodes. */
+    counts: Boolean = false,
     onDismiss: () -> Unit,
-    onSet: (Int?, Int?) -> Unit,
+    onSet: (Int?, Int?, Int) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf(current?.toString().orEmpty()) }
+    var count by rememberSaveable { mutableStateOf(currentCount) }
     var seasonText by rememberSaveable { mutableStateOf((currentSeason ?: discSeason)?.toString().orEmpty()) }
     val n = text.trim().toIntOrNull()?.takeIf { it in 1..9999 }
     val season = seasonText.trim().toIntOrNull()?.takeIf { it in 0..999 } ?: discSeason
@@ -579,13 +614,53 @@ private fun TitleEpisodeDialog(
                         modifier = Modifier.width(120.dp),
                     )
                 }
+                if (counts) {
+                    // A double-length pilot the guide lists as two episodes.
+                    Text(stringResource(R.string.video_title_episode_count), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (c in 1..4) {
+                            FilterChip(selected = c == count, onClick = { count = c }, label = { Text(c.toString()) })
+                        }
+                    }
+                }
                 Row {
-                    if (isEpisode) TextButton(onClick = { onSet(0, null) }) { Text(stringResource(R.string.video_no_episode)) }
-                    TextButton(onClick = { onSet(null, null) }) { Text(stringResource(R.string.video_count_again)) }
+                    if (isEpisode) TextButton(onClick = { onSet(0, null, 1) }) { Text(stringResource(R.string.video_no_episode)) }
+                    TextButton(onClick = { onSet(null, null, 1) }) { Text(stringResource(R.string.video_count_again)) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSet(n, season) }, enabled = n != null) { Text(stringResource(R.string.action_ok)) } },
+        confirmButton = { TextButton(onClick = { onSet(n, season, count) }, enabled = n != null) { Text(stringResource(R.string.action_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/**
+ * Name a title, e.g. a double episode the guide lists as two parts; the
+ * name from the episode guide again with [guide] (null: none).
+ */
+@Composable
+private fun TitleNameDialog(label: String, current: String?, guide: String?, onDismiss: () -> Unit, onSet: (String?) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current ?: guide.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.video_title_rename_title, label)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.video_title_rename_text))
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(200) },
+                    label = { Text(stringResource(R.string.video_title_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (current != null) {
+                    TextButton(onClick = { onSet(null) }) { Text(stringResource(R.string.video_title_name_guide)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSet(text.trim().ifEmpty { null }) }) { Text(stringResource(R.string.action_ok)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

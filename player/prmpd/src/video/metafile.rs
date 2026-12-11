@@ -69,6 +69,10 @@ pub struct FileTitle {
     pub episode: Option<i32>,
     /// Only for an episode of another season than the disc's.
     pub season: Option<i32>,
+    /// Episodes the title holds, if more than one (0.7.3).
+    pub episode_count: Option<i32>,
+    /// The name given to the title in the app (0.7.3).
+    pub title_name: Option<String>,
     pub name: Option<String>,
     pub airdate: Option<String>,
     pub summary: Option<String>,
@@ -148,6 +152,8 @@ impl MetaFile {
             opt_str(&mut out, "role", &t.role);
             opt_num(&mut out, "episode", t.episode);
             opt_num(&mut out, "season", t.season);
+            opt_num(&mut out, "episode_count", t.episode_count);
+            opt_str(&mut out, "title_name", &t.title_name);
             opt_str(&mut out, "name", &t.name);
             opt_str(&mut out, "airdate", &t.airdate);
             opt_str(&mut out, "summary", &t.summary);

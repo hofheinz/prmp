@@ -225,6 +225,10 @@ data class PlayerStatus(
     val subtitles: String = "forced",
     /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00 (capability `video_mode`). */
     @SerialName("video_mode") val videoMode: String = "auto",
+    /** When black bars are removed by themselves: never, always or dvd (capability `video_view`). */
+    @SerialName("black_bars") val blackBars: String = "dvd",
+    /** Remote keys assigned to actions: key → action (capability `remote_keys`). */
+    @SerialName("remote_keys") val remoteKeys: Map<String, String> = emptyMap(),
     /** Rises with every status the player makes (absent on older players): the newest wins. */
     val seq: Long? = null,
     @SerialName("queue_version") val queueVersion: Long = 0,
@@ -466,6 +470,37 @@ data class VideoDetails(
 ) {
     fun episode(season: Int?, number: Int?): EpisodeInfo? =
         if (season == null || number == null) null else episodes.firstOrNull { it.season == season && it.number == number }
+
+    /** The name of episodes [first] to [last] as one title holds them ("Pilot" for "Pilot (1)" and "Pilot (2)"). */
+    fun episodesName(season: Int?, first: Int?, last: Int?): String? {
+        if (last == null || first == null || last <= first) return episode(season, first)?.name
+        val names = (first..last).map { episode(season, it)?.name ?: return episode(season, first)?.name }
+        return combinedEpisodeName(names)
+    }
+}
+
+/**
+ * One name for several episodes the guide lists as parts: what their names
+ * share when the rest of each is a part number ("Pilot (1)", "Pilot (2)" →
+ * "Pilot"; "The Cage: Part One", "… Part Two" → "The Cage"), else all of them.
+ */
+fun combinedEpisodeName(names: List<String>): String? {
+    if (names.isEmpty()) return null
+    if (names.distinct().size == 1) return names[0]
+    val part = """(part|teil|pt\.?|partie|parte)"""
+    val number = """(\d+|one|two|three|four|five|i{1,3}|iv|v|eins|zwei|drei|vier|fünf)"""
+    val marker = Regex("""(?i)^[\s,:;.\-–—(\[#]*($part[\s.#]*)?$number[\s)\]]*$""")
+    val trailing = Regex("""(?i)[\s,:;.\-–—(\[#]*($part)?[\s.#]*$""")
+    var prefix = names.reduce { a, b -> a.commonPrefixWith(b, ignoreCase = true) }
+    while (prefix.isNotEmpty()) {
+        val p = prefix
+        if (names.all { marker.matches(it.substring(p.length)) }) {
+            val name = trailing.replace(names[0].substring(0, p.length), "")
+            return if (name.length >= 2) name else names.joinToString(" / ")
+        }
+        prefix = prefix.dropLast(1)
+    }
+    return names.joinToString(" / ")
 }
 
 /** An episode as TVmaze describes it. */
@@ -519,9 +554,16 @@ data class TitleInfo(
     val episode: Int? = null,
     /** Set only for an episode of another season than the disc's. */
     val season: Int? = null,
+    /** A title that holds several episodes: the last of them (capability `title_names`). */
+    @SerialName("last_episode") val lastEpisode: Int? = null,
+    /** The name given to the title in the app (capability `title_names`). */
+    val name: String? = null,
     @SerialName("resume_ms") val resumeMs: Long? = null,
     val watched: Boolean = false,
-)
+) {
+    /** Episodes the title holds. */
+    val episodeCount: Int get() = if (episode != null && lastEpisode != null) lastEpisode - episode + 1 else 1
+}
 
 /** How many episodes the episode guide lists for a season, and how many its discs in the library hold. */
 @Serializable
@@ -671,6 +713,8 @@ data class VideoNow(
     val decoder: VideoDecoder? = null,
     /** The display mode and mpv profiles the video is shown with (capability `video_mode`). */
     val output: VideoOutput? = null,
+    /** Deinterlacing, aspect, zoom, quality (capability `video_view`). */
+    val view: VideoView? = null,
 ) {
     /** Whether this is video [video] of the library (not a channel, recording or online video). */
     fun isVideo(video: Long) = id == video && video > 0 && channel == null && online == null && recording == null
@@ -712,6 +756,31 @@ data class VideoOutput(
     val setting: String = "auto",
     val profiles: List<String> = emptyList(),
 )
+
+/** `status.video.view`: how the picture is shown; each setting is changed with `POST /video/select`. */
+@Serializable
+data class VideoView(
+    /** no, auto or yes. */
+    val deinterlace: String = "no",
+    /** auto, 16:9, 4:3, 1.85:1 or 2.35:1. */
+    val aspect: String = "auto",
+    /** normal, bars (black bars removed) or fill. */
+    val zoom: String = "normal",
+    /** fast, normal or high. */
+    val quality: String = "normal",
+    @SerialName("audio_delay_ms") val audioDelayMs: Long = 0,
+    /** The part of the picture shown, when black bars are removed. */
+    val crop: String? = null,
+    /** mpv's statistics on the TV. */
+    val info: Boolean = false,
+) {
+    companion object {
+        val DEINTERLACE = listOf("no", "auto", "yes")
+        val ASPECTS = listOf("auto", "16:9", "4:3", "1.85:1", "2.35:1")
+        val ZOOMS = listOf("normal", "bars", "fill")
+        val QUALITIES = listOf("fast", "normal", "high")
+    }
+}
 
 /** `GET /video/modes`: the TV's display modes and the setting. */
 @Serializable

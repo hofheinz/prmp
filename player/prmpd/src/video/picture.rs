@@ -7,20 +7,24 @@
 //!
 //! mpv option profiles are chosen by simple rules from the kind of video:
 //! `hevc` (decoded in hardware on the Pi 5: cheap scaling, no debanding),
-//! `software` (any other codec: more decoder threads, faster decoding,
-//! frames dropped rather than late), `hdr` (HDR on an SDR output: cheap
-//! tone mapping). `[mpv.profiles]` replaces their options; `[mpv] args`
+//! `software` (any other codec: more decoder threads, frames dropped
+//! rather than late), `software-hd` (in addition for software-decoded HD
+//! and larger: faster, rougher decoding; SD would look blocky with it),
+//! `hdr` (HDR on an SDR output: cheap tone mapping). `[mpv.profiles]` replaces their options; `[mpv] args`
 //! apply to every video and win over the profiles.
 
 use prmp_display::Mode;
-use serde::Serialize;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// The setting value that follows the video.
 pub const AUTO: &str = "auto";
 
 /// What is known of a video's picture before mpv shows it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Source {
     pub width: u32,
     pub height: u32,
@@ -57,49 +61,111 @@ impl Source {
     }
 }
 
-/// The display mode for `source` among the TV's `modes`: the smallest
-/// resolution the picture fits in (the largest if it fits in none), then
-/// the refresh rate that is a whole multiple of the picture rate (25 and
-/// 30 fps prefer twice the rate, which also shows interlaced video field by
-/// field), else the TV's preferred rate.
-pub fn choose_mode<'a>(modes: &'a [Mode], source: &Source) -> Option<&'a Mode> {
-    let progressive: Vec<&Mode> = modes.iter().filter(|m| !m.interlaced).collect();
-    let fits = |m: &Mode| m.width + 8 >= source.width && m.height + 8 >= source.height;
-    let area = |m: &Mode| m.width as u64 * m.height as u64;
-    let size = progressive
-        .iter()
-        .filter(|m| fits(m))
-        .min_by_key(|m| area(m))
-        .or_else(|| progressive.iter().max_by_key(|m| area(m)))
-        .map(|m| (m.width, m.height))?;
-    let at_size: Vec<&Mode> = progressive.into_iter().filter(|m| (m.width, m.height) == size).collect();
-    let usual = |m: &&&Mode| m.refresh <= 60.5;
-    let fallback = || {
-        at_size
-            .iter()
-            .find(|m| m.preferred)
-            .or_else(|| at_size.iter().filter(usual).max_by(|a, b| a.refresh.total_cmp(&b.refresh)))
-            .or(at_size.first())
-            .copied()
-    };
-    let Some(rate) = source.picture_rate() else { return fallback() };
-    let multiples: &[f64] = if (24.5..31.0).contains(&rate) { &[2.0, 1.0, 4.0] } else { &[1.0, 2.0, 3.0, 4.0, 5.0] };
-    for k in multiples {
-        let want = rate * k;
-        if let Some(m) = at_size.iter().find(|m| (m.refresh - want).abs() <= want * 0.0005) {
-            return Some(m);
+/// The pictures of streams (live TV channels, online videos) as mpv
+/// found them, by URL: a stream says nothing before it plays, so the
+/// display mode follows what it was the last time (0.7.3). Kept in the
+/// cache folder.
+pub struct StreamFormats {
+    path: PathBuf,
+    map: Mutex<HashMap<String, Source>>,
+}
+
+/// Streams remembered at most.
+const STREAMS_KEPT: usize = 1000;
+
+impl StreamFormats {
+    pub fn open(path: PathBuf) -> Self {
+        let map = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        StreamFormats { path, map: Mutex::new(map) }
+    }
+
+    pub fn get(&self, url: &str) -> Option<Source> {
+        self.map.lock().unwrap().get(url).cloned()
+    }
+
+    /// Remember what `url` showed; written only when it changed.
+    pub fn set(&self, url: &str, source: Source) {
+        let mut map = self.map.lock().unwrap();
+        if map.get(url) == Some(&source) {
+            return;
+        }
+        if map.len() >= STREAMS_KEPT {
+            map.clear();
+        }
+        map.insert(url.to_string(), source);
+        let json = serde_json::to_vec(&*map).unwrap_or_default();
+        let tmp = self.path.with_extension("tmp");
+        if let Err(e) = std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &self.path)) {
+            tracing::debug!("{}: {e}", self.path.display());
         }
     }
-    // No exact multiple: of the usual rates, one of the same family
-    // (23.976, 29.97, 59.94 are 1000/1001 of a whole rate).
+}
+
+/// The highest refresh rate considered (higher modes cost the Pi too much).
+const MAX_RATE: f64 = 60.5;
+
+/// The display mode for `source` among the TV's `modes` (0.7.3).
+///
+/// Only progressive modes of the TV's own shape (that of its preferred
+/// mode, usually 16:9) from 1080 lines up count: SD modes (720x576,
+/// 720x480) have no square pixels, which mpv assumes, and a 4:3 mode
+/// stretches a wide picture; mpv scales any picture into a 16:9 mode with
+/// the right shape. Of these, the smallest size class the picture fits in
+/// (1080p for SD and HD, 2160p above), and there the rate comes first: a
+/// whole multiple of the picture rate (field rate for interlaced video; 25
+/// and 30 fps prefer twice the rate), else that rate in another size, else
+/// a rate of the same family (23.976, 29.97, 59.94 are 1000/1001 of a
+/// whole rate), else the TV's preferred mode.
+pub fn choose_mode<'a>(modes: &'a [Mode], source: &Source) -> Option<&'a Mode> {
+    let area = |m: &Mode| m.width as u64 * m.height as u64;
+    let preferred =
+        modes.iter().find(|m| m.preferred && !m.interlaced).or_else(|| modes.iter().max_by_key(|m| area(m)))?;
+    let shape = preferred.width as f64 / preferred.height.max(1) as f64;
+    let same_shape = |m: &&Mode| ((m.width as f64 / m.height.max(1) as f64) / shape - 1.0).abs() < 0.03;
+    let mut usable: Vec<&Mode> =
+        modes.iter().filter(|m| !m.interlaced && m.refresh <= MAX_RATE).filter(same_shape).collect();
+    if usable.iter().any(|m| m.height >= 1080) {
+        usable.retain(|m| m.height >= 1080);
+    }
+    if usable.is_empty() {
+        return Some(preferred);
+    }
+    // Size classes, smallest first; the one the picture fits in first, then
+    // the larger ones, then the smaller ones.
+    let mut sizes: Vec<(u32, u32)> = usable.iter().map(|m| (m.width, m.height)).collect();
+    sizes.sort_by_key(|&(w, h)| w as u64 * h as u64);
+    sizes.dedup();
+    let fits = |&(w, h): &(u32, u32)| w + 8 >= source.width && h + 8 >= source.height;
+    let chosen = sizes.iter().position(fits).unwrap_or(sizes.len() - 1);
+    let order: Vec<(u32, u32)> = sizes[chosen..].iter().chain(sizes[..chosen].iter().rev()).copied().collect();
+    let at = |size: (u32, u32)| usable.iter().copied().filter(move |m| (m.width, m.height) == size);
+    let Some(rate) = source.picture_rate() else {
+        // Rate unknown: the preferred rate at that size, else the highest.
+        return at(order[0])
+            .find(|m| (m.refresh - preferred.refresh).abs() < 0.01)
+            .or_else(|| at(order[0]).max_by(|a, b| a.refresh.total_cmp(&b.refresh)));
+    };
+    // Interlaced video: field rate, else frame rate (every other field).
+    let multiples: &[f64] = if source.interlaced {
+        &[1.0, 0.5]
+    } else if (24.5..31.0).contains(&rate) {
+        &[2.0, 1.0]
+    } else {
+        &[1.0, 2.0, 3.0, 4.0, 5.0]
+    };
+    for size in &order {
+        for k in multiples {
+            let want = rate * k;
+            if let Some(m) = at(*size).find(|m| (m.refresh - want).abs() <= want * 0.0005) {
+                return Some(m);
+            }
+        }
+    }
     let ntsc = |r: f64| (r * 1.001 - (r * 1.001).round()).abs() < 0.01 && (r - r.round()).abs() > 0.01;
-    at_size
-        .iter()
-        .filter(usual)
+    at(order[0])
         .filter(|m| ntsc(m.refresh) == ntsc(rate))
         .max_by(|a, b| a.refresh.total_cmp(&b.refresh))
-        .copied()
-        .or_else(fallback)
+        .or(Some(preferred))
 }
 
 /// A mode setting (`WxH@R`) among the TV's modes, within 0.01 Hz as mpv
@@ -121,7 +187,8 @@ pub fn valid_setting(s: &str) -> bool {
 /// The profiles and their options.
 pub const PROFILES: &[(&str, &[&str])] = &[
     ("hevc", &["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]),
-    ("software", &["--vd-lavc-threads=4", "--vd-lavc-skiploopfilter=all", "--vd-lavc-fast", "--framedrop=decoder+vo"]),
+    ("software", &["--vd-lavc-threads=4", "--framedrop=decoder+vo"]),
+    ("software-hd", &["--vd-lavc-skiploopfilter=all", "--vd-lavc-fast"]),
     ("hdr", &["--tone-mapping=clip", "--hdr-compute-peak=no"]),
 ];
 
@@ -132,6 +199,8 @@ pub struct Facts {
     /// Decoded in hardware; `None`: not known yet.
     pub hardware: Option<bool>,
     pub hdr: Option<bool>,
+    /// Lines of the picture, if known.
+    pub height: Option<u32>,
     /// The output shows HDR itself (`[mpv] args` ask for a PQ/HLG target).
     pub hdr_output: bool,
 }
@@ -148,6 +217,9 @@ pub fn profiles_for(f: &Facts) -> Vec<&'static str> {
         } else {
             "software"
         });
+        if !hardware && f.height.is_some_and(|h| h > 720) {
+            out.push("software-hd");
+        }
     }
     if f.hdr == Some(true) && !f.hdr_output {
         out.push("hdr");
@@ -225,6 +297,8 @@ pub struct Plan {
     pub configured: BTreeMap<String, Vec<String>>,
     /// `[mpv] args`.
     pub user: Vec<String>,
+    /// The display mode was changed on the black screen just before.
+    pub switched: bool,
 }
 
 impl Plan {
@@ -240,6 +314,7 @@ impl Plan {
             codec: d.codec.clone(),
             hardware: d.hwdec.as_ref().map(|_| !d.software()),
             hdr: d.hdr(),
+            height: d.height.map(|h| h as u32),
             hdr_output: hdr_output(&self.user),
         };
         let new: Vec<&'static str> =
@@ -299,19 +374,43 @@ mod tests {
         assert_eq!(pick(&src(1440, 1080, Some(25.0), true)), "1920x1080@50.00");
         // 1088 lines (coded height) still fit.
         assert_eq!(pick(&src(1920, 1088, Some(50.0), false)), "1920x1080@50.00");
-        // 25 fps prefers 50 Hz; PAL DVDs (interlaced) too.
+        // 25 fps prefers 50 Hz; interlaced video shows its fields.
         assert_eq!(pick(&src(1920, 1080, Some(25.0), false)), "1920x1080@50.00");
-        assert_eq!(pick(&src(720, 576, Some(25.0), true)), "720x576@50.00");
-        assert_eq!(pick(&src(720, 480, Some(30000.0 / 1001.0), true)), "720x480@59.94");
-        assert_eq!(pick(&src(1280, 720, Some(50.0), false)), "1280x720@50.00");
-        // No 23.976 at 720: the same family is not there either; preferred
-        // rate missing at that size → the highest usual rate.
-        assert_eq!(pick(&src(1280, 720, Some(24000.0 / 1001.0), false)), "1280x720@60.00");
         // Larger than any mode: the largest.
         assert_eq!(pick(&src(4096, 2160, Some(24.0), false)), "3840x2160@24.00");
-        // Rate unknown: the preferred mode at that size, else the highest.
+        // Rate unknown: the preferred rate at that size, else the highest.
         assert_eq!(pick(&src(3840, 2160, None, false)), "3840x2160@60.00");
         assert_eq!(pick(&src(1920, 1080, None, false)), "1920x1080@60.00");
+    }
+
+    #[test]
+    fn sd_and_720p_show_in_1080p() {
+        // No SD modes (their pixels are not square), no 720p: 1080p at the
+        // field rate.
+        assert_eq!(pick(&src(720, 576, Some(25.0), true)), "1920x1080@50.00");
+        assert_eq!(pick(&src(720, 576, Some(25.0), false)), "1920x1080@50.00");
+        assert_eq!(pick(&src(720, 480, Some(30000.0 / 1001.0), true)), "1920x1080@59.94");
+        assert_eq!(pick(&src(1280, 720, Some(50.0), false)), "1920x1080@50.00");
+        assert_eq!(pick(&src(1280, 720, Some(24000.0 / 1001.0), false)), "1920x1080@23.98");
+    }
+
+    #[test]
+    fn rate_before_size() {
+        // A TV without 1080p at 24 Hz: 24 Hz in 2160p rather than 60 Hz.
+        let mut modes = vec![m(3840, 2160, 60.0), m(3840, 2160, 24.0), m(1920, 1080, 60.0), m(1920, 1080, 50.0)];
+        modes[0].preferred = true;
+        assert_eq!(choose_mode(&modes, &src(1920, 1080, Some(24.0), false)).unwrap().name(), "3840x2160@24.00");
+        // No 50 Hz anywhere for 25 fps: 25 Hz.
+        let modes = vec![m(1920, 1080, 60.0), m(1920, 1080, 25.0)];
+        assert_eq!(choose_mode(&modes, &src(720, 576, Some(25.0), true)).unwrap().name(), "1920x1080@25.00");
+        // A 4:3 mode never: a 16:9 TV's 1440x1080 is passed over.
+        let mut modes = vec![m(1920, 1080, 50.0), m(1440, 1080, 50.0), m(1024, 768, 60.0)];
+        modes[0].preferred = true;
+        assert_eq!(choose_mode(&modes, &src(1024, 768, Some(25.0), false)).unwrap().name(), "1920x1080@50.00");
+        // Above 60 Hz: not chosen.
+        let mut modes = vec![m(1920, 1080, 60.0), m(1920, 1080, 120.0)];
+        modes[0].preferred = true;
+        assert_eq!(choose_mode(&modes, &src(1920, 1080, Some(24.0), false)).unwrap().name(), "1920x1080@60.00");
     }
 
     #[test]
@@ -321,6 +420,17 @@ mod tests {
         assert_eq!(choose_mode(&modes, &s).unwrap().name(), "1920x1080@59.94");
         let s = src(1920, 1080, Some(24.0), false);
         assert_eq!(choose_mode(&modes, &s).unwrap().name(), "1920x1080@60.00");
+    }
+
+    #[test]
+    fn stream_formats_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("streams.json");
+        let f = StreamFormats::open(path.clone());
+        assert_eq!(f.get("http://tv/1"), None);
+        let sd = Source { codec: Some("h264".into()), ..src(720, 576, Some(25.0), false) };
+        f.set("http://tv/1", sd.clone());
+        assert_eq!(StreamFormats::open(path).get("http://tv/1"), Some(sd));
     }
 
     #[test]
@@ -345,11 +455,14 @@ mod tests {
             codec: Some(codec.into()),
             hardware: hw,
             hdr,
+            height: Some(1080),
             hdr_output: false,
         };
         assert_eq!(profiles_for(&f("hevc", None, Some(true))), ["hevc", "hdr"]);
-        assert_eq!(profiles_for(&f("hevc", Some(false), None)), ["software"]);
-        assert_eq!(profiles_for(&f("h264", None, None)), ["software"]);
+        assert_eq!(profiles_for(&f("hevc", Some(false), None)), ["software", "software-hd"]);
+        assert_eq!(profiles_for(&f("h264", None, None)), ["software", "software-hd"]);
+        // SD decoded in software: no rougher decoding (it would look blocky).
+        assert_eq!(profiles_for(&Facts { height: Some(576), ..f("h264", None, None) }), ["software"]);
         assert_eq!(profiles_for(&f("h264", Some(true), None)), Vec::<&str>::new());
         assert_eq!(profiles_for(&Facts { hdr: Some(true), ..Default::default() }), ["hdr"]);
         assert_eq!(
@@ -393,6 +506,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(plan.more_profiles(&d).0, ["software"]);
+        let d = super::super::mpv::Decoder { height: Some(1080), ..d };
+        assert_eq!(plan.more_profiles(&d).0, ["software", "software-hd"]);
     }
 
     #[test]
