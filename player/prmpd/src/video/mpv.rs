@@ -592,29 +592,39 @@ impl Mpv {
 
     /// Subtitles "only forced": once the tracks are known, a forced track
     /// in the language of the sound (else of the preferred languages).
+    /// Only once playback has started: mpv (0.41) applies its own initial
+    /// track choice (`--sid=no`) until then, over a track set earlier.
     async fn forced_subs_at_start(self: Arc<Self>) {
-        let known =
-            |s: &State| s.started || s.end.is_some() || s.tracks.iter().any(|t| t.kind == "audio" && t.selected);
+        let known = |s: &State| s.started || s.end.is_some();
         if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
             return;
         }
-        let st = self.state();
-        let audio = st.tracks.iter().find(|t| t.kind == "audio" && t.selected).map(|t| t.id);
-        self.choose_forced_subs(audio).await;
+        for _ in 0..3 {
+            let st = self.state();
+            let audio = st.tracks.iter().find(|t| t.kind == "audio" && t.selected).map(|t| t.id);
+            let Some(pick) = self.choose_forced_subs(audio).await else { return };
+            let shown = |s: &State| s.tracks.iter().any(|t| t.kind == "sub" && t.id == pick && t.selected);
+            if self.wait_for(Duration::from_secs(1), shown).await || self.has_exited() {
+                return;
+            }
+        }
+        tracing::debug!("forced subtitles: mpv did not take the track");
     }
 
     /// With subtitles "only forced": choose the forced track for the audio
     /// track `audio` (after the sound changed), unless the user chose a
     /// full subtitle track.
-    pub async fn choose_forced_subs(&self, audio: Option<i64>) {
-        let Some(langs) = &self.forced_subs else { return };
+    /// Returns the track chosen, if any.
+    pub async fn choose_forced_subs(&self, audio: Option<i64>) -> Option<i64> {
+        let langs = self.forced_subs.as_ref()?;
         let st = self.state();
         if st.tracks.iter().any(|t| t.kind == "sub" && t.selected && !t.forced) {
-            return;
+            return None;
         }
         let pick = forced_sub(&st.tracks, audio, langs);
         tracing::debug!("forced subtitles: {pick:?}");
         let _ = self.set("sid", pick.map(|id| json!(id)).unwrap_or(json!("no"))).await;
+        pick
     }
 
     /// Log once how the picture is decoded, and warn where a large picture
