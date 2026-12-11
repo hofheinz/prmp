@@ -5,7 +5,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 ## Musik
 - [Läuft gerade](now-playing): der laufende Titel und die Wiedergabetasten
 - [Musik](music): Interpreten, Alben, Titel, Favoriten und Suche
-- [Warteschlange](queue): was als Nächstes läuft
+- [Warteschlange](queue) (ein Reiter von Musik): was als Nächstes läuft
 - [Playlists](playlists) (ein Reiter von Musik): gespeicherte Listen, M3U-Import und -Export
 - [Intelligente Zufallswiedergabe](smart-shuffle): eine Warteschlange, die lernt, was dir gefällt
 - [Liedtexte](lyrics)

@@ -32,14 +32,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,15 +68,30 @@ import io.github.hofheinz.prmp.ui.components.LayoutToggle
 import io.github.hofheinz.prmp.data.LibraryLayout
 import io.github.hofheinz.prmp.ui.components.indexLetter
 import io.github.hofheinz.prmp.ui.playlists.PlaylistsList
+import io.github.hofheinz.prmp.ui.queue.QueueScreen
 
+/** The tab of Music that shows the queue (the last one). */
+const val QUEUE_TAB = 4
+
+/**
+ * Music: albums, artists, playlists, favourites and the queue as tabs.
+ * The shown [tab] is kept by the caller, so that the queue can be opened
+ * from elsewhere.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearch: () -> Unit, onPlaylist: (Long) -> Unit) {
+fun LibraryScreen(
+    onAlbum: (String) -> Unit,
+    onArtist: (String) -> Unit,
+    onSearch: () -> Unit,
+    onPlaylist: (Long) -> Unit,
+    tab: Int,
+    onTab: (Int) -> Unit,
+) {
     val vm: LibraryViewModel = viewModel()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artists by vm.artists.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     var sortMenu by rememberSaveable { mutableStateOf(false) }
     val settings = LocalContext.current.app.settings
     val prefs by settings.state.collectAsStateWithLifecycle()
@@ -86,7 +100,7 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
         TopAppBar(
             title = { Text(stringResource(R.string.nav_music)) },
             actions = {
-                HelpAction("music")
+                HelpAction(if (tab == QUEUE_TAB) "queue" else "music")
                 IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
                 if (tab == 0) {
                     LayoutToggle(prefs.albumLayout) { l -> settings.update { it.copy(albumLayout = l) } }
@@ -115,14 +129,15 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
                 }
             },
         )
-        PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.tab_albums)) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.tab_artists)) })
-            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.tab_playlists)) })
-            Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text(stringResource(R.string.tab_favorites)) })
+        // Scrolls where the labels do not fit (phones, long German words).
+        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+            for ((i, label) in listOf(R.string.tab_albums, R.string.tab_artists, R.string.tab_playlists, R.string.tab_favorites, R.string.nav_queue).withIndex()) {
+                Tab(selected = tab == i, onClick = { onTab(i) }, text = { Text(stringResource(label), maxLines = 1) })
+            }
         }
         when (tab) {
             0 -> AlbumGrid(albums, vm::moreAlbums, vm::retry, onAlbum, sort = sort)
+            QUEUE_TAB -> QueueScreen(inMusic = true)
             2 -> PlaylistsList(onPlaylist)
             3 -> FavoritesList()
             else -> Box(Modifier.fillMaxSize()) {

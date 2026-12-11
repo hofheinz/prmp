@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,9 +60,13 @@ import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.reorderableItem
 
+/**
+ * The queue: a tab of Music ([inMusic]: its actions in a bar of its own
+ * below the tabs) or, on wide screens, a panel beside the other screens.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueueScreen() {
+fun QueueScreen(inMusic: Boolean = false) {
     val ctx = LocalContext.current
     val repo = ctx.app.repository
     val nav = LocalNavigator.current
@@ -127,30 +133,39 @@ fun QueueScreen() {
         if (i > 0) list.scrollToItem(i - 1)
     }
 
+    val count = if (shuffled) stringResource(R.string.queue_count_shuffled, entries.size) else stringResource(R.string.queue_count, entries.size)
+    val actions: @Composable () -> Unit = {
+        IconButton(onClick = nav::smartShuffle) {
+            Icon(Icons.Filled.AutoAwesome, stringResource(R.string.smart_title))
+        }
+        IconButton(onClick = { nav.addToPlaylist(PlaylistSource(fromQueue = true)) }, enabled = entries.isNotEmpty()) {
+            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_save_queue))
+        }
+        IconButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) {
+            Icon(Icons.Filled.ClearAll, stringResource(R.string.action_clear_queue))
+        }
+    }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text(stringResource(R.string.nav_queue))
-                    Text(
-                        if (shuffled) stringResource(R.string.queue_count_shuffled, entries.size) else stringResource(R.string.queue_count, entries.size),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            },
-            actions = {
-                HelpAction("queue")
-                IconButton(onClick = nav::smartShuffle) {
-                    Icon(Icons.Filled.AutoAwesome, stringResource(R.string.smart_title))
-                }
-                IconButton(onClick = { nav.addToPlaylist(PlaylistSource(fromQueue = true)) }, enabled = entries.isNotEmpty()) {
-                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_save_queue))
-                }
-                IconButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) {
-                    Icon(Icons.Filled.ClearAll, stringResource(R.string.action_clear_queue))
-                }
-            },
-        )
+        if (inMusic) {
+            // Below the tabs of Music (whose help button opens the queue's help).
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                actions()
+            }
+        } else {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.nav_queue))
+                        Text(count, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                actions = {
+                    HelpAction("queue")
+                    actions()
+                },
+            )
+        }
         if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

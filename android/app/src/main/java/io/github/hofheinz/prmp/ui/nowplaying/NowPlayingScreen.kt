@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -75,7 +76,7 @@ import io.github.hofheinz.prmp.ui.components.rememberPosition
 import io.github.hofheinz.prmp.ui.formatDuration
 
 @Composable
-fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit) {
+fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQueue: () -> Unit) {
     val ctx = LocalContext.current
     val repo = ctx.app.repository
     val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
@@ -99,6 +100,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(24.dp)) {
+        // The queue is a tab of Music; this opens it from here.
+        IconButton(onClick = onQueue, modifier = Modifier.align(Alignment.TopStart).zIndex(1f)) {
+            Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.nav_queue), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         IconButton(onClick = onCustomize, modifier = Modifier.align(Alignment.TopEnd).zIndex(1f)) {
             Icon(Icons.Filled.Tune, stringResource(R.string.settings_now_layout), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

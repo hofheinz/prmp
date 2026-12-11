@@ -68,6 +68,8 @@ interface Navigator {
     fun musicBrainz(kind: MbKind, id: String)
     fun lyrics(trackId: Long)
     fun smartShuffle()
+    /** The queue: Music, its Queue tab. */
+    fun queue()
     /** The help on [topic] (see `assets/help`). */
     fun help(topic: String)
 }
@@ -83,6 +85,7 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> {
         override fun musicBrainz(kind: MbKind, id: String) {}
         override fun lyrics(trackId: Long) {}
         override fun smartShuffle() {}
+        override fun queue() {}
     }
 }
 
