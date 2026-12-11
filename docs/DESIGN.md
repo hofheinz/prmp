@@ -555,19 +555,32 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
     phone's hardware volume buttons map to CEC volume;
   - `ui` — now playing, library, queue, settings, pairing (Google code
     scanner, or manual entry with fingerprint comparison; `prmp://pair` links).
-- Tablet layout (M5): on wide windows (≥ 1000 dp, e.g. the Tab S7+ in
+- Navigation (since 0.7.1): the top-level items are Now playing, Music,
+  Radio, Films, TV, Online videos, Lights (each of these five only when the
+  player offers it) and Settings. Music has the tabs Albums, Artists,
+  Playlists, Favourites and Queue (the queue is music only; Now playing has
+  a button that opens it).
+- Tablet layout (M5): on wide windows (≥ 960 dp, e.g. the Tab S7+ in
   landscape) the queue stays visible as a side panel next to every other
-  screen (can be switched off); albums show cover and details beside the
+  screen (can be switched off; hidden while the Queue tab of Music is open); albums show cover and details beside the
   track list (≥ 840 dp); "Now playing" puts the cover beside the controls;
   text-heavy screens (settings, track info, MusicBrainz) keep a readable
   width. A full list-detail layout for the library may follow.
 - Library views (since 0.6.16): albums (the Albums tab and an artist's
   albums) and Films & series show large tiles by default or, switched by
-  the button in their top bar or in Settings → Behaviour, a list with one
+  the button in their top bar or in Settings → Appearance (before 0.7.1
+  Behaviour), a list with one
   entry per row and a small cover or poster, so more fit on the screen.
   The choice is kept per view in the app settings (`album_layout`,
   `video_layout`: `TILES` or `LIST`; app settings version 5, which needs
   no migration of stored values).
+- Appearance (since 0.7.1, Settings → Appearance): light, dark or as
+  Android is set; colours from the wallpaper (Android 12+) or one of five
+  fixed palettes grown from a seed colour with Material's tones; a black
+  background for dark mode; animations Normal (Android's animation speed),
+  Reduced (short fades, nothing slides) or Off (screens change at once,
+  also going back). Stored as `theme`, `palette`, `pure_black`,
+  `animations` (app settings version 6, no migration of stored values).
 - **Online metadata (optional, off by default)**: an in-app MusicBrainz
   browser (M5), queried *from the app*, never from the Pi. It shows artists
   (release groups by type), release groups, releases (labels, formats,

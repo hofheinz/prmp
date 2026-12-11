@@ -10,6 +10,7 @@ Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten. Bei Filmen, Fern
 - **Zufall** spielt die Warteschlange in zufälliger Reihenfolge; **Wiederholen** wiederholt die Warteschlange oder den Titel.
 - Die Lautstärketasten ändern die Lautstärke des Ausgabegeräts (mit HDMI-CEC Fernseher oder Soundbar, sonst die Lautstärke des Players, deren Wert angezeigt wird). Fernseher und Soundbar haben zusätzlich eine eigene Lautstärke.
 - Die **Lautstärketasten dieses Handys oder Tablets** wirken standardmäßig wie die Lautstärketasten hier: Sie ändern die Lautstärke des Ausgabegeräts (mit HDMI-CEC Fernseher oder Soundbar); ein kurzer Hinweis oben zeigt den Wert oder die Richtung. In den [Einstellungen](settings) unter „Lautstärketasten“ kannst du sie stattdessen die eigene Lautstärke des Players ändern lassen oder bei diesem Gerät lassen; mit „Auch außerhalb der App“ wirken sie auch bei gesperrtem Bildschirm, solange der Player spielt.
+- Die **Warteschlangen**-Taste oben links öffnet die [Warteschlange](queue) (ein Reiter von [Musik](music)); die Taste oben rechts ordnet die Tasten dieser Ansicht an.
 - Das Menü führt zum Album oder Interpreten in der [Musikbibliothek](music), zu den [Liedtexten](lyrics) und zur [Titelinfo](track-info).
 
 ## Die Ansicht einrichten

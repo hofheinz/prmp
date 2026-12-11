@@ -260,6 +260,26 @@
     <string name="settings_this_device">Dieses Gerät</string>
     <string name="settings_about">Über</string>
     <string name="settings_behaviour">Bedienung</string>
+    <!-- Appearance (settings) -->
+    <string name="settings_appearance">Darstellung</string>
+    <string name="settings_theme">Hell oder dunkel</string>
+    <string name="theme_system">Wie in Android eingestellt</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="settings_palette">Farben</string>
+    <string name="palette_dynamic">Passend zum Hintergrundbild</string>
+    <string name="palette_blue">Blau</string>
+    <string name="palette_green">Grün</string>
+    <string name="palette_orange">Orange</string>
+    <string name="palette_raspberry">Himbeere</string>
+    <string name="palette_violet">Violett</string>
+    <string name="settings_pure_black">Schwarzer Hintergrund</string>
+    <string name="settings_pure_black_text">Im dunklen Modus Schwarz statt Dunkelgrau; spart bei OLED-Bildschirmen Strom</string>
+    <string name="settings_animations">Animationen</string>
+    <string name="animations_normal">Normal</string>
+    <string name="animations_reduced">Weniger: kurz überblenden, nichts gleitet</string>
+    <string name="animations_off">Aus: Bildschirme wechseln sofort</string>
+    <!-- End of appearance -->
     <string name="settings_online_metadata">MusicBrainz in der App</string>
     <string name="settings_online_metadata_text">Seiten zu Interpreten, Alben und Aufnahmen von musicbrainz.org in der App zeigen. Dieses Gerät verbindet sich dann mit musicbrainz.org; der Player bleibt offline.</string>
     <string name="settings_side_queue">Warteschlange neben anderen Ansichten</string>

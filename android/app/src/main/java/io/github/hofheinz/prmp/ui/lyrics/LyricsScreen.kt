@@ -1,9 +1,14 @@
 package io.github.hofheinz.prmp.ui.lyrics
 
+import androidx.compose.animation.core.spring
+import io.github.hofheinz.prmp.ui.theme.motion
 import android.app.Application
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import io.github.hofheinz.prmp.data.Animations
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -212,13 +217,15 @@ private fun Synced(t: Track, lines: List<LyricLine>, d: LyricsData) {
 
     // Keep the current line about a third from the top, unless the user
     // scrolled in the last few seconds.
+    val glide = LocalAnimations.current != Animations.OFF
     LaunchedEffect(current) {
         if (current < 0 || System.currentTimeMillis() - userScrolledAt < 4000) return@LaunchedEffect
         val info = list.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == current }
         if (item != null) {
             val target = (info.viewportEndOffset - info.viewportStartOffset) / 3
-            list.animateScrollBy((item.offset - target).toFloat())
+            val by = (item.offset - target).toFloat()
+            if (glide) list.animateScrollBy(by) else list.scrollBy(by)
         } else {
             list.scrollToItem(maxOf(0, current - 2))
         }
@@ -237,6 +244,7 @@ private fun Synced(t: Track, lines: List<LyricLine>, d: LyricsData) {
                     current >= 0 && i < current -> MaterialTheme.colorScheme.onSurfaceVariant
                     else -> MaterialTheme.colorScheme.onSurface
                 },
+                motion(spring()),
                 label = "line",
             )
             Text(

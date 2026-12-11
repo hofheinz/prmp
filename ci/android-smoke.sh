@@ -94,8 +94,9 @@ fi
 adb shell pidof $pkg >/dev/null || { echo "App is not running"; exit 1; }
 [ "$paired" = yes ] || { echo "The app did not pair"; tail -50 "$w/prmpd.log"; exit 1; }
 grep -q "Now playing" "$out/ui.xml" || { echo "Main screen not shown"; exit 1; }
-# Visit the other screens; none of them may crash.
-for label in Music Playlists Favourites Artists Radio Queue Settings; do
+# Visit the other screens; none of them may crash. The queue is the last
+# tab of Music (the tab row scrolls; after Favourites it is in view).
+for label in Music Playlists Favourites Queue Artists Radio Settings; do
 	tap "$label" || echo "(could not tap $label)"
 	sleep 2
 done
@@ -105,7 +106,9 @@ if grep -q "FATAL EXCEPTION" "$out/logcat-screens.txt"; then
 	echo "App crashed on a screen:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-screens.txt"; exit 1
 fi
 adb shell pidof $pkg >/dev/null || { echo "App died while visiting screens"; exit 1; }
-# Smart shuffle: from the (empty) queue, fill it, then the other tabs.
+# Smart shuffle: from the (empty) queue, opened with the queue button of
+# "Now playing" (Music, its Queue tab), fill it, then the other tabs.
+tap "Now playing" && sleep 2
 tap Queue && sleep 2
 tap "Smart shuffle" && sleep 2
 tap "Replace the queue and play" && sleep 5

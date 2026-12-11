@@ -199,6 +199,42 @@ enum class LibraryLayout {
     LIST,
 }
 
+/** Light or dark (since 0.7.1). */
+enum class ThemeMode {
+    /** As Android is set (default). */
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
+/** Colours of the app (since 0.7.1). */
+enum class Palette {
+    /** From the wallpaper (Android 12 and later; before, [BLUE]). Default. */
+    DYNAMIC,
+
+    /** The fixed colours of earlier versions (without dynamic colour). */
+    BLUE,
+    GREEN,
+    ORANGE,
+    RASPBERRY,
+    VIOLET,
+}
+
+/**
+ * How much moves on screen (since 0.7.1): changing screens, going back,
+ * list entries moving into place. [NORMAL] follows Android's animation
+ * speed (with animations removed there, nothing moves here either).
+ */
+enum class Animations {
+    NORMAL,
+
+    /** Short fades instead of slides and crossfades. */
+    REDUCED,
+
+    /** Screens and lists change at once. */
+    OFF,
+}
+
 data class UiPrefs(
     val tap: TapAction = TapAction.PLAY_FROM_HERE,
     /** Long press on a track or album in the library, search, favourites. */
@@ -231,10 +267,15 @@ data class UiPrefs(
     val albumLayout: LibraryLayout = LibraryLayout.TILES,
     /** Films & series: tiles or a list. */
     val videoLayout: LibraryLayout = LibraryLayout.TILES,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val palette: Palette = Palette.DYNAMIC,
+    /** Dark mode with a black background (OLED screens). */
+    val pureBlack: Boolean = false,
+    val animations: Animations = Animations.NORMAL,
 )
 
 /** Format of the stored settings; older ones are migrated step by step. */
-const val UI_SETTINGS_VERSION = 5
+const val UI_SETTINGS_VERSION = 6
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -281,6 +322,11 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                 // (tiles or a list); without them the views stay tiles, as
                 // until then, so nothing to change.
                 4 -> {}
+                // 5 -> 6 (0.7.1): appearance: "theme", "palette",
+                // "pure_black" and "animations" added; without them the app
+                // looks and moves as until then (Android's light or dark
+                // mode, dynamic colour, the usual animations).
+                5 -> {}
                 else -> {}
             }
         }
@@ -319,6 +365,10 @@ class UiSettings(context: Context) {
             volumeKeysOutside = prefs.getBoolean("volume_keys_outside", d.volumeKeysOutside),
             albumLayout = enumOf("album_layout", d.albumLayout),
             videoLayout = enumOf("video_layout", d.videoLayout),
+            themeMode = enumOf("theme", d.themeMode),
+            palette = enumOf("palette", d.palette),
+            pureBlack = prefs.getBoolean("pure_black", d.pureBlack),
+            animations = enumOf("animations", d.animations),
         )
     }
 
@@ -353,6 +403,10 @@ class UiSettings(context: Context) {
             putBoolean("volume_keys_outside", p.volumeKeysOutside)
             putString("album_layout", p.albumLayout.name)
             putString("video_layout", p.videoLayout.name)
+            putString("theme", p.themeMode.name)
+            putString("palette", p.palette.name)
+            putBoolean("pure_black", p.pureBlack)
+            putString("animations", p.animations.name)
         }
     }
 }

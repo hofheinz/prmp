@@ -101,13 +101,32 @@ class UiSettingsTest {
         val p = Prefs("settings_version" to 4, "tap" to "PLAY_NOW", "now_rows" to "PLAY_PAUSE")
         migrate(p)
         assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "now_rows" to "PLAY_PAUSE"), p.map)
-        assertEquals(5, UI_SETTINGS_VERSION)
         assertEquals(LibraryLayout.TILES, UiPrefs().albumLayout)
         assertEquals(LibraryLayout.TILES, UiPrefs().videoLayout)
         // A list chosen later is kept by a migration that runs again.
         p.map["album_layout"] = "LIST"
         migrate(p)
         assertEquals("LIST", p.map["album_layout"])
+    }
+
+    @Test
+    fun appearanceStartsAsBefore() {
+        // 5 -> 6: nothing to change; without the new keys the app looks as until then.
+        val p = Prefs("settings_version" to 5, "tap" to "PLAY_NOW", "album_layout" to "LIST")
+        migrate(p)
+        assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "album_layout" to "LIST"), p.map)
+        assertEquals(6, UI_SETTINGS_VERSION)
+        val d = UiPrefs()
+        assertEquals(ThemeMode.SYSTEM, d.themeMode)
+        assertEquals(Palette.DYNAMIC, d.palette)
+        assertFalse(d.pureBlack)
+        assertEquals(Animations.NORMAL, d.animations)
+        // Chosen later, kept by a migration that runs again.
+        p.map["animations"] = "OFF"
+        p.map["palette"] = "GREEN"
+        migrate(p)
+        assertEquals("OFF", p.map["animations"])
+        assertEquals("GREEN", p.map["palette"])
     }
 
     @Test

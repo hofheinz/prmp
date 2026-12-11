@@ -153,6 +153,9 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 modifier = Modifier.clickable(onClick = onSmartShuffle),
             )
 
+            Section(stringResource(R.string.settings_appearance))
+            AppearanceSettings()
+
             Section(stringResource(R.string.settings_behaviour))
             BehaviourSettings(onEditNowPlaying)
 

@@ -50,6 +50,7 @@ import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.lights.paletteName
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
+import io.github.hofheinz.prmp.ui.theme.SystemBarsLikeTheme
 import kotlinx.coroutines.launch
 
 /** Choose (and order) the lights, rooms, groups, scenes and atmospheres of a lights widget. */
@@ -69,6 +70,7 @@ class LightsWidgetConfigure : ComponentActivity() {
         }
         val chosen = WidgetStore.load(this, widget)
         setContent {
+            SystemBarsLikeTheme(this)
             PrmpTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {

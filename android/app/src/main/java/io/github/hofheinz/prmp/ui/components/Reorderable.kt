@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import io.github.hofheinz.prmp.data.Animations
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -126,16 +128,23 @@ fun rememberReorderState(list: LazyListState, onSwap: (Any, Any) -> Unit, onDrop
 
 /**
  * [reorderable] plus the list's item animation, which the dragged item
- * leaves out (it follows the finger, not the animation).
+ * leaves out (it follows the finger, not the animation). With fewer
+ * animations (Settings → Appearance) entries jump into place; with none
+ * they do not fade either.
  */
 @Composable
-fun LazyItemScope.reorderableItem(state: ReorderState, key: Any, longPress: Boolean = true): Modifier =
-    Modifier.reorderable(state, key, longPress).animateItem(
-        placementSpec = if (state.dragged == key) null else spring(
+fun LazyItemScope.reorderableItem(state: ReorderState, key: Any, longPress: Boolean = true): Modifier {
+    val animations = LocalAnimations.current
+    val fade = if (animations == Animations.OFF) null else spring<Float>(stiffness = Spring.StiffnessMediumLow)
+    return Modifier.reorderable(state, key, longPress).animateItem(
+        fadeInSpec = fade,
+        placementSpec = if (state.dragged == key || animations != Animations.NORMAL) null else spring(
             stiffness = Spring.StiffnessMediumLow,
             visibilityThreshold = IntOffset.VisibilityThreshold,
         ),
+        fadeOutSpec = fade,
     )
+}
 
 /**
  * Draws the item with [key] while it is dragged, and with [longPress] makes

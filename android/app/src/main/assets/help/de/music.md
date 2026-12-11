@@ -2,8 +2,8 @@
 
 Der Reiter Musik zeigt die Musikbibliothek: alles, was der Player in seinem Musikordner gefunden hat. Alle gekoppelten Geräte sehen dieselbe Bibliothek.
 
-- **Interpreten**, **Alben** und **Titel** sind Reiter; die Sortiertaste ändert die Reihenfolge.
-- Alben erscheinen als Kacheln mit großen Covern oder als Liste mit einem Album je Zeile, sodass mehr auf den Bildschirm passen: die Taste Kacheln/Liste oben schaltet um (die Wahl bleibt erhalten; auch in den [Einstellungen](settings) → Bedienung). Das gilt für den Reiter Alben und für die Alben eines Interpreten.
+- **Alben**, **Interpreten**, **[Playlists](playlists)**, **Favoriten** und die **[Warteschlange](queue)** sind Reiter (wisch die Reiter zur Seite, wenn nicht alle hineinpassen); die Sortiertaste ändert die Reihenfolge der Alben.
+- Alben erscheinen als Kacheln mit großen Covern oder als Liste mit einem Album je Zeile, sodass mehr auf den Bildschirm passen: die Taste Kacheln/Liste oben schaltet um (die Wahl bleibt erhalten; auch in den [Einstellungen](settings) → Darstellung). Das gilt für den Reiter Alben und für die Alben eines Interpreten.
 - **Suchen** durchsucht Interpreten, Alben und Titel.
 - **Favoriten** werden auf dem Player gespeichert und gelten für alle Geräte.
 - Tippe auf einen Titel, um ihn abzuspielen (was genau geschieht, legst du in den [Einstellungen](settings) fest); drücke lange auf einen Titel oder ein Album für weitere Möglichkeiten: als Nächstes abspielen, zur Warteschlange hinzufügen, zu einer Playlist hinzufügen, Informationen.

@@ -1,5 +1,7 @@
 package io.github.hofheinz.prmp.ui.tv
 
+import io.github.hofheinz.prmp.data.Animations
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import io.github.hofheinz.prmp.ui.videos.rememberHere
 import io.github.hofheinz.prmp.ui.videos.hereNote
 import io.github.hofheinz.prmp.ui.videos.Here
@@ -182,7 +184,7 @@ private fun recordLabel(rec: Recording?, onAir: Boolean, guessed: Boolean): Stri
 /** A red dot that pulses while a recording runs. */
 @Composable
 private fun RecDot(running: Boolean, tint: Color, description: String?) {
-    val alpha = if (running) {
+    val alpha = if (running && LocalAnimations.current != Animations.OFF) {
         val t = rememberInfiniteTransition(label = "rec")
         t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "rec").value
     } else {

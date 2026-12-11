@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LiveTv
@@ -35,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +67,7 @@ import io.github.hofheinz.prmp.ui.components.rememberPosition
 import io.github.hofheinz.prmp.ui.library.AlbumScreen
 import io.github.hofheinz.prmp.ui.library.ArtistScreen
 import io.github.hofheinz.prmp.ui.library.LibraryScreen
+import io.github.hofheinz.prmp.ui.library.QUEUE_TAB
 import io.github.hofheinz.prmp.ui.library.SearchScreen
 import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
 import io.github.hofheinz.prmp.data.MbKind
@@ -80,13 +81,14 @@ import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
 import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
+import io.github.hofheinz.prmp.ui.theme.ScreenTransitions
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
 
 @Serializable object NowRoute
 @Serializable object MusicRoute
-@Serializable object QueueRoute
 @Serializable object SettingsRoute
 @Serializable object SearchRoute
 @Serializable data class AlbumRoute(val id: String)
@@ -125,7 +127,6 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
     TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv),
     ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online),
     LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
-    QUEUE(QueueRoute, QueueRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
 
@@ -141,6 +142,8 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         Top.entries.firstOrNull { t -> entry?.destination?.hasRoute(t.cls) == true }?.let { tab = it }
     }
     val selected = tab
+    // The tab of Music (the queue is its last one), kept while other screens are shown.
+    var musicTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
@@ -163,6 +166,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             override fun musicBrainz(kind: MbKind, id: String) = nav.navigate(MusicBrainzRoute(kind.path, id))
             override fun lyrics(trackId: Long) = nav.navigate(LyricsRoute(trackId))
             override fun smartShuffle() = nav.navigate(SmartRoute)
+            override fun queue() {
+                musicTab = QUEUE_TAB
+                if (tab == Top.MUSIC) nav.backToTop(Top.MUSIC) else nav.goTop(MusicRoute)
+                tab = Top.MUSIC
+            }
             override fun help(topic: String) = nav.navigate(HelpRoute(topic))
         }
     }
@@ -252,12 +260,22 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     )
                 }
                 BoxWithConstraints(Modifier.weight(1f)) {
-                // Tablets in landscape: the queue stays visible beside the other screens.
-                val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && selected != Top.QUEUE
+                // Tablets in landscape: the queue stays visible beside the other
+                // screens (not twice, beside the Queue tab of Music).
+                val queueTabShown = entry?.destination?.hasRoute(MusicRoute::class) == true && musicTab == QUEUE_TAB
+                val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && !queueTabShown
                 Row(Modifier.fillMaxSize()) {
-                NavHost(nav, startDestination = NowRoute, modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // Changing screens and going back as set in Settings → Appearance.
+                val animations = LocalAnimations.current
+                NavHost(
+                    nav,
+                    startDestination = NowRoute,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    enterTransition = ScreenTransitions.enter(animations),
+                    exitTransition = ScreenTransitions.exit(animations),
+                ) {
                     composable<NowRoute> {
-                        NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) })
+                        NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) }, onQueue = navigator::queue)
                     }
                     composable<MusicRoute> {
                         LibraryScreen(
@@ -265,9 +283,10 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             onArtist = { nav.navigate(ArtistRoute(it)) },
                             onSearch = { nav.navigate(SearchRoute) },
                             onPlaylist = { nav.navigate(PlaylistRoute(it)) },
+                            tab = musicTab,
+                            onTab = { musicTab = it },
                         )
                     }
-                    composable<QueueRoute> { QueueScreen() }
                     composable<RadioRoute> { io.github.hofheinz.prmp.ui.radio.RadioScreen() }
                     composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosScreen(
