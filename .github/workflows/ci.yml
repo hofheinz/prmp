@@ -110,8 +110,7 @@ jobs:
           docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:${{ matrix.alpine }} sh -euc '
             apk update
             apk add alpine-sdk
-            abuild-keygen -a -n
-            cp /root/.abuild/*.rsa.pub /etc/apk/keys/
+            abuild-keygen -a -i -n
             make apk-mpv-rpi ABUILD_FLAGS=-F
             mkdir -p dist/mpv-rpi
             cp dist/packages/local/aarch64/prmp-mpv-rpi-*.apk dist/mpv-rpi/
