@@ -2,7 +2,8 @@
 //! options suit it.
 //!
 //! The display mode is a player setting: "auto" follows the video (its
-//! resolution and frame rate, as far as known before mpv starts), any
+//! frame rate, and its size from 1080 lines up, as far as known before
+//! mpv starts; see [`choose_mode`]), any
 //! other value is one of the TV's modes (`3840x2160@23.98`), fixed.
 //!
 //! mpv option profiles are chosen by simple rules from the kind of video:

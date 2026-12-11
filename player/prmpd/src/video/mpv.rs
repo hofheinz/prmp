@@ -656,13 +656,16 @@ impl Mpv {
     /// prmpd connected). Not on `started`: mpv 0.41 reports a position
     /// already at `file-loaded`, before it selects any track. Without
     /// sound, the first position must do; the check below repeats the
-    /// choice if mpv's own selection came later.
+    /// choice if mpv's own selection came later. Always with the track
+    /// list: a `playback-restart` seen before it would find nothing to
+    /// choose from.
     async fn forced_subs_at_start(self: Arc<Self>) {
         let known = |s: &State| {
             s.end.is_some()
-                || s.restarts > 0
-                || s.tracks.iter().any(|t| t.kind == "audio" && t.selected)
-                || (s.started && !s.tracks.iter().any(|t| t.kind == "audio"))
+                || (!s.tracks.is_empty()
+                    && (s.restarts > 0
+                        || s.tracks.iter().any(|t| t.kind == "audio" && t.selected)
+                        || (s.started && !s.tracks.iter().any(|t| t.kind == "audio"))))
         };
         if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
             return;

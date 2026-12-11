@@ -173,8 +173,9 @@ enum VideoCmd {
         mode: Option<SubtitleMode>,
     },
     /// The display mode for videos, for all apps (without a choice: show it
-    /// and the TV's modes): "auto" follows each video's resolution and frame
-    /// rate; a mode such as 1920x1080@50.00 is used for every video.
+    /// and the TV's modes): "auto" follows each video's frame rate, in 1080p
+    /// or larger for larger videos; a mode such as 1920x1080@50.00 is used
+    /// for every video.
     Mode { mode: Option<String> },
     /// When black bars (letterbox, windowbox) are removed by themselves,
     /// for all apps (without a choice: show it): never, always (videos
