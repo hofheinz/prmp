@@ -72,6 +72,7 @@ impl Player {
                 return Ok(());
             }
         }
+        let starting = self.starting("channel", json!(channel.id), &channel.name);
         // Another video or channel: end it, and show black until the next
         // one has the display.
         let switching = self.video_end(&videos).await;
@@ -83,11 +84,13 @@ impl Player {
             self.save();
         }
         if !switching {
+            starting.phase("tv");
             let power = self.power.clone();
             tokio::task::spawn_blocking(move || power.prepare_blocking(force))
                 .await
                 .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         }
+        starting.phase("opening");
         self.display.release();
         if let Some(l) = &self.lights {
             l.suspend(true);
@@ -163,6 +166,7 @@ impl Player {
         let r = rec.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
         let path = rec.path(&r).filter(|p| p.is_file()).ok_or(PlayerError::NoSuchItem)?;
         let start = if resume { r.resume_ms.unwrap_or(0).max(0) as u64 } else { 0 };
+        let starting = self.starting("recording", json!(id), &r.title);
         let switching = self.video_end(&videos).await;
         if switching {
             self.display.acquire();
@@ -171,10 +175,12 @@ impl Player {
             self.halt(Status::Paused);
             self.save();
         }
+        starting.phase("tv");
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        starting.phase("opening");
         self.display.release();
         if let Some(l) = &self.lights {
             l.suspend(true);

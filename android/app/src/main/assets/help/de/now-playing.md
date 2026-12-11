@@ -2,6 +2,7 @@
 
 Zeigt den laufenden Titel, sein Cover und die Wiedergabetasten.
 
+- Während ein Film, eine Aufnahme, ein Online-Video oder ein Sender startet (Fernseher einschalten, Disc lesen, Stream öffnen kann ein paar Sekunden dauern), zeigt dieser Bildschirm, was startet und welcher Schritt gerade läuft.
 - **Wiedergabe/Pause**, **Weiter** und **Zurück** steuern den Player, nicht dieses Gerät: Der Ton kommt aus dem Fernseher oder der Soundbar.
 - **Stopp** (die große quadratische Taste) beendet die Wiedergabe; bei Filmen, Online-Videos und Fernsehen liegt sie unter der Wiedergabetaste.
 - **Bild aus** (der durchgestrichene Fernseher neben den Lautstärketasten; bei Filmen, Aufnahmen, Online-Videos und Fernsehen) schaltet das Bild auf dem Fernseher ab, der Ton läuft weiter, etwa um ein Konzert oder die Nachrichten nur zu hören. Solange das Bild aus ist, ist die Taste hervorgehoben; tippst du sie noch einmal an, kommt das Bild zurück. Das Bild bleibt auch für die nächste Folge, das nächste Video einer Liste oder einen anderen Sender aus, bis du es wieder einschaltest oder die Wiedergabe endet.

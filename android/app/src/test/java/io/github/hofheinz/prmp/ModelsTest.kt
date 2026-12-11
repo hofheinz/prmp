@@ -85,4 +85,22 @@ class ModelsTest {
         val paused = playing.copy(state = PlayState.PAUSED)
         assertEquals(1000, StatusSnapshot.extrapolate(paused, receivedAt = 10_000, now = 12_000))
     }
+
+    @Test
+    fun startingAndPlayingVideo() {
+        fun status(extra: String) = ApiJson.decodeFromString(PlayerStatus.serializer(), """{"state":"paused",$extra}""")
+        val film = status(""""starting":{"kind":"video","id":7,"name":"Film","phase":"tv"}""").starting!!
+        assertTrue(film.isVideo(7))
+        assertTrue(!film.isVideo(8) && !film.isRecording(7))
+        assertEquals("tv", film.phase)
+        val online = status(""""starting":{"kind":"online","id":"https://example.org/v","name":"V","phase":"opening"}""").starting!!
+        assertTrue(online.isOnline("https://example.org/v"))
+        assertEquals(null, online.number)
+        // Older players: no starting; streams play as video 0.
+        assertEquals(null, status(""""mode":"music"""").starting)
+        val rec = status(""""mode":"video","video":{"id":0,"title":"R","recording":3}""").video!!
+        assertEquals(3L, rec.recording)
+        assertTrue(!rec.isVideo(0))
+        assertTrue(status(""""mode":"video","video":{"id":7,"title":"Film"}""").video!!.isVideo(7))
+    }
 }

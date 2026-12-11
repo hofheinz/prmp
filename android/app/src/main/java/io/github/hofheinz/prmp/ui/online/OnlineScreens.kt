@@ -1,5 +1,9 @@
 package io.github.hofheinz.prmp.ui.online
 
+import io.github.hofheinz.prmp.ui.videos.rememberHere
+import io.github.hofheinz.prmp.ui.videos.hereNote
+import io.github.hofheinz.prmp.ui.videos.RowPlayButton
+import io.github.hofheinz.prmp.ui.videos.Here
 import android.app.Application
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -244,7 +248,8 @@ fun Thumbnail(url: String?, width: Int = 112) {
 
 /** "Channel · 12:34", "Live", "Playlist", and where it was left. */
 @Composable
-private fun details(i: OnlineItem): String = listOfNotNull(
+private fun details(i: OnlineItem, here: Here? = null): String = listOfNotNull(
+    hereNote(here),
     i.channel,
     when {
         i.live -> stringResource(R.string.online_live)
@@ -252,7 +257,7 @@ private fun details(i: OnlineItem): String = listOfNotNull(
         i.durationMs != null -> formatDuration(i.durationMs)
         else -> null
     },
-    i.resumeMs?.let { stringResource(R.string.online_resume_short, formatDuration(it)) },
+    i.resumeMs?.takeIf { here == null }?.let { stringResource(R.string.online_resume_short, formatDuration(it)) },
 ).joinToString(" · ")
 
 /**
@@ -272,12 +277,21 @@ fun VideoRow(
     var menu by remember { mutableStateOf(false) }
     val state by vm.state.collectAsStateWithLifecycle()
     val favorite = state.favorites?.any { it.url == i.url } == true
+    val here = rememberHere({ it.isOnline(i.url) }, { it.online?.url == i.url })
     ListItem(
         leadingContent = { Thumbnail(i.thumbnail) },
         headlineContent = { Text(i.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(details(i), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Text(
+                details(i, here),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (here != null) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+            )
+        },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (here != null) RowPlayButton(here, onPlay)
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -297,7 +311,10 @@ fun VideoRow(
             }
         },
         colors = ListItemDefaults.colors(),
-        modifier = Modifier.combinedClickable(onLongClick = { menu = true }, onClick = onPlay),
+        modifier = Modifier.combinedClickable(
+            onLongClick = { menu = true },
+            onClick = { if (here is Here.Playing) vm.repo.togglePlay() else if (here == null) onPlay() },
+        ),
     )
 }
 

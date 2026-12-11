@@ -469,6 +469,16 @@
     <string name="video_not_found">This film is not in Wikidata.</string>
     <string name="video_downloads_off">The player\'s downloads are switched off ([downloads] in its prmp.toml), so it cannot fetch details.</string>
     <string name="video_minutes">%1$d min</string>
+    <string name="playing_starting">Starting…</string>
+    <string name="playing_pause_at">Pause · %1$s</string>
+    <string name="playing_continue_at">Continue · %1$s</string>
+    <string name="playing_continue">Continue</string>
+    <string name="playing_note">Playing now · %1$s</string>
+    <string name="playing_paused_note">Paused · %1$s</string>
+    <string name="starting_preparing">Getting ready…</string>
+    <string name="starting_tv">Switching on the TV…</string>
+    <string name="starting_opening">Opening…</string>
+    <string name="starting_note">Playback starts in a moment.</string>
     <string name="video_resume_at">Resume at %1$s</string>
     <string name="video_from_start">From the start</string>
     <string name="video_wikipedia">Wikipedia</string>

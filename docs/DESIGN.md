@@ -965,9 +965,24 @@ program, so prmp's licence is unaffected).
   used as for music. Starting music ends the video.
 - *Resume*: where a video stopped is kept (with the disc title); within
   the last 5 % (credits) or at the end it counts as watched. The app
-  offers "Resume at 1:02:03" and "From the start".
+  offers "Resume at 1:02:03" and "From the start". While the video (or
+  one of its disc titles, an episode, an online video, a recording) plays,
+  its play buttons in the app follow the playback instead (0.6.18):
+  "Pause · 0:12:34" / "Continue · 0:12:34" pause and continue where it is,
+  "Now playing" opens the transport, and list rows say "Playing now"; so
+  a button never jumps back to the position stored when playback started.
+- *Starting*: until mpv plays, nothing of the video is in the status
+  (ending the previous video, reading a disc's titles, switching the TV on
+  and opening the file or stream take seconds). Meanwhile the status
+  carries `starting: {kind, id, name, phase}` (kind `video`, `channel`,
+  `recording` or `online`; id the video's, channel's or recording's
+  number or the online address; phase `preparing`, `tv`, `opening`),
+  set by a guard in each start path and gone (with a status event) on
+  success or failure. The app's Now playing shows the name, a spinner and
+  the phase ("Switching on the TV…"), then "Opening…" while mpv loads.
 - *Status*: `mode` is `"video"` and `video` holds the title, state,
-  position, duration, tracks, chapters, disc titles and `picture` (false
+  position, duration, tracks, chapters, disc titles, `recording` (the
+  recording's id, when one plays) and `picture` (false
   while the picture is off); the app shows a
   video "Now playing" screen and a Videos tab (only if the player reports
   the `video` capability).

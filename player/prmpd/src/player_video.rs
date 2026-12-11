@@ -66,6 +66,7 @@ impl Player {
         let _op = self.op.lock().await;
         let video =
             videos.lib.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
+        let starting = self.starting("video", json!(id), &video.title);
         // A series disc: its episodes (probed if need be). A film disc: the
         // titles as far as known, for a main title the user chose.
         let titles = if video.series {
@@ -86,6 +87,7 @@ impl Player {
             self.halt(Status::Paused);
             self.save();
         }
+        starting.phase("tv");
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
@@ -94,6 +96,7 @@ impl Player {
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
+        starting.phase("opening");
         let mut target = videos.target(&video, title);
         let mut switched = false;
         let mut started = Mpv::start(&videos.spec(target.clone(), start, self.mpv_volume())).await;
@@ -547,6 +550,7 @@ impl Player {
             "playlists": !a.playlists.is_empty(),
             "channel": a.channel,
             "online": Self::online_status(&a),
+            "recording": a.recording,
             "picture": !self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)),
         }))
     }

@@ -174,7 +174,7 @@ class LiveServerTest {
 
         // Videos, when the test player has mpv (it plays without picture or sound).
         if (status.server?.capabilities?.contains("video") == true) {
-            videos(api)
+            videos(api, events)
             seriesDisc(api)
         }
         if (status.server?.capabilities?.contains("tv") == true) liveTv(api)
@@ -399,7 +399,7 @@ class LiveServerTest {
 
     private val LightsSettingsForTest = io.github.hofheinz.prmp.api.LightsSettings(effect = "pulse", intensity = 0.5f, leadMs = 80)
 
-    private suspend fun videos(api: ApiClient) {
+    private suspend fun videos(api: ApiClient, events: LinkedBlockingQueue<String>) {
         val all = api.videos().videos
         val v = all.single { !it.series }
         assertEquals("Test Pattern", v.title)
@@ -436,9 +436,20 @@ class LiveServerTest {
         assertEquals(listOf("Wolfgang Petersen"), api.video(v.id).details?.directors)
 
         // Play: the player switches to video mode; transport goes to mpv.
+        // While it starts, the status says what and how far (Now playing shows it).
+        events.clear()
         api.playVideo(v.id)
         var s = poll(api, "video playing") { it.video?.state == "playing" }
         assertEquals("video", s.mode)
+        assertEquals(null, s.starting)
+        assertTrue(s.video!!.isVideo(v.id))
+        val phases = generateSequence { events.poll() }.filter { it.startsWith("{") }
+            .map { kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject }
+            .mapNotNull { it["starting"] as? kotlinx.serialization.json.JsonObject }
+            .map { kotlinx.serialization.json.Json.decodeFromJsonElement(io.github.hofheinz.prmp.api.Starting.serializer(), it) }
+            .toList()
+        assertTrue("starting events: $phases", phases.isNotEmpty() && phases.all { it.isVideo(v.id) && it.name == v.title })
+        assertTrue("phases: $phases", phases.any { it.phase == "opening" })
         assertTrue(s.state != PlayState.PLAYING)
         val video = s.video!!
         assertEquals(2, video.tracks.count { it.type == "audio" })
@@ -578,7 +589,9 @@ class LiveServerTest {
         assertEquals(2_000_000_000L, list.space.max)
 
         api.playRecording(rec.id)
-        poll(api, "the recording plays") { it.video?.state == "playing" && it.video?.title?.contains("Test recording") == true }
+        val recPlaying = poll(api, "the recording plays") { it.video?.state == "playing" && it.video?.title?.contains("Test recording") == true }
+        assertEquals(rec.id, recPlaying.video!!.recording)
+        assertTrue(!recPlaying.video!!.isVideo(recPlaying.video!!.id))
         assertEquals(rec.id, api.recordings().playing)
         api.stop()
         poll(api, "music mode") { it.mode == "music" }

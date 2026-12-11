@@ -350,9 +350,9 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                     VideoBody(v, details, state.looking, onLookup = { vm.lookup() }, onFind = { finding = true }, onPlay = { resume ->
                         vm.play(resume)
                         onPlaying()
-                    }, series = {
+                    }, onOpen = onPlaying, series = {
                         if (v.series) {
-                            SeriesPlayButtons(v, state.titles) { resume ->
+                            SeriesPlayButtons(v, state.titles, onOpen = onPlaying) { resume ->
                                 vm.play(resume)
                                 onPlaying()
                             }
@@ -380,6 +380,7 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                     }, filmTitles = {
                         if (v.kind != "file") {
                             FilmTitles(
+                                rememberVideoHere(v.id),
                                 state.titles, state.titlesLoading,
                                 onShow = vm::showTitles,
                                 onPlayTitle = { title ->
@@ -439,6 +440,7 @@ private fun VideoBody(
     onLookup: () -> Unit,
     onFind: () -> Unit,
     onPlay: (resume: Boolean) -> Unit,
+    onOpen: () -> Unit,
     series: @Composable () -> Unit,
     filmTitles: @Composable () -> Unit = {},
 ) {
@@ -447,8 +449,18 @@ private fun VideoBody(
         if (maxWidth > 500.dp) Column { Headline(v, d) }
     }
     Spacer(Modifier.height(12.dp))
+    val here = rememberVideoHere(v.id)
     if (v.series) series() else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (v.resumeMs != null) {
+        if (here != null) {
+            PlayingButtons(here, onOpen)
+            if (here is Here.Playing) {
+                OutlinedButton(onClick = { onPlay(false) }) {
+                    Icon(Icons.Filled.Replay, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.video_from_start))
+                }
+            }
+        } else if (v.resumeMs != null) {
             Button(onClick = { onPlay(true) }) {
                 Icon(Icons.Filled.PlayArrow, null)
                 Spacer(Modifier.width(6.dp))
@@ -527,6 +539,7 @@ private fun VideoBody(
  */
 @Composable
 private fun FilmTitles(
+    here: Here?,
     titles: io.github.hofheinz.prmp.api.DiscTitles?,
     loading: Boolean,
     onShow: () -> Unit,
@@ -567,6 +580,7 @@ private fun FilmTitles(
             )
             titles.titles.forEach { t ->
                 val main = t.id == titles.mainTitle
+                val th = here?.title(t.id)
                 ListItem(
                     headlineContent = {
                         Text(
@@ -578,13 +592,15 @@ private fun FilmTitles(
                             fontWeight = if (main) androidx.compose.ui.text.font.FontWeight.Bold else null,
                         )
                     },
-                    supportingContent = t.resumeMs?.let { { Text(stringResource(R.string.video_resume_at, formatDuration(it))) } },
+                    supportingContent = (hereNote(th) ?: t.resumeMs?.let { stringResource(R.string.video_resume_at, formatDuration(it)) })?.let {
+                        { Text(it, color = if (th != null) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified) }
+                    },
                     trailingContent = {
                         Row {
                             if (!main) {
                                 TextButton(onClick = { onMain(t.id) }) { Text(stringResource(R.string.video_make_main)) }
                             }
-                            IconButton(onClick = { onPlayTitle(t.id) }) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play)) }
+                            RowPlayButton(th) { onPlayTitle(t.id) }
                         }
                     },
                     modifier = Modifier.widthIn(max = 560.dp),

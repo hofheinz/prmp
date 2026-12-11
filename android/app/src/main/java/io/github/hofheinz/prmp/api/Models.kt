@@ -160,6 +160,8 @@ data class PlayerStatus(
     /** "music", or "video" while mpv plays [video]. */
     val mode: String = "music",
     val video: VideoNow? = null,
+    /** A video, channel or recording being started (absent on older players). */
+    val starting: Starting? = null,
     val server: ServerInfo? = null,
     val library: LibraryScan? = null,
 ) {
@@ -531,6 +533,28 @@ data class VideoChapter(val title: String? = null, @SerialName("start_ms") val s
 @Serializable
 data class DiscTitle(val id: Long, @SerialName("length_ms") val lengthMs: Long? = null)
 
+/**
+ * What the player is starting (`status.starting`): [kind] video, channel,
+ * recording or online; [id] the video's, channel's or recording's number,
+ * or the online video's address; [phase] preparing, tv or opening.
+ */
+@Serializable
+data class Starting(
+    val kind: String = "video",
+    val id: kotlinx.serialization.json.JsonElement? = null,
+    val name: String = "",
+    val phase: String = "preparing",
+) {
+    private val primitive get() = id as? kotlinx.serialization.json.JsonPrimitive
+    val number: Long? get() = primitive?.content?.toLongOrNull()
+    val url: String? get() = primitive?.takeIf { it.isString }?.content
+
+    /** Whether this starts video [video] of the library. */
+    fun isVideo(video: Long) = kind == "video" && number == video
+    fun isRecording(recording: Long) = kind == "recording" && number == recording
+    fun isOnline(address: String) = kind == "online" && url == address
+}
+
 /** The video mpv is playing (`status.video`). */
 @Serializable
 data class VideoNow(
@@ -564,7 +588,12 @@ data class VideoNow(
     val online: OnlineNow? = null,
     /** False: the picture is switched off, the sound plays on (capability `video_picture`). */
     val picture: Boolean = true,
+    /** The recording, when one plays. */
+    val recording: Long? = null,
 ) {
+    /** Whether this is video [video] of the library (not a channel, recording or online video). */
+    fun isVideo(video: Long) = id == video && video > 0 && channel == null && online == null && recording == null
+
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"
 }

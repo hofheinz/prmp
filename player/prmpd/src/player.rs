@@ -293,6 +293,32 @@ pub struct Player {
     tv_number: Mutex<(u32, u64)>,
     /// Chapter keys pressed in a row: (chapter to count from, steps, press counter).
     chapter_steps: Mutex<(i64, i64, u64)>,
+    /// A video being started (see [`Starting`]), shown until it plays.
+    starting: Mutex<Option<Value>>,
+}
+
+/// While a video, channel or recording is being started (waking the TV,
+/// reading a disc, opening the stream), the status says so in `starting`:
+/// `{kind, id, name, phase}`; dropped (success or failure), it is gone.
+pub(crate) struct Starting<'a> {
+    player: &'a Player,
+}
+
+impl Starting<'_> {
+    /// The step under way: `preparing`, `tv` (switching the TV on) or `opening`.
+    pub fn phase(&self, phase: &str) {
+        if let Some(v) = self.player.starting.lock().unwrap().as_mut() {
+            v["phase"] = json!(phase);
+        }
+        self.player.emit_status();
+    }
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.player.starting.lock().unwrap().take();
+        self.player.emit_status();
+    }
 }
 
 #[path = "player_online.rs"]
@@ -459,6 +485,7 @@ impl Player {
             lights,
             tv_number: Mutex::new((0, 0)),
             chapter_steps: Mutex::new((0, 0, 0)),
+            starting: Mutex::new(None),
         });
         (p, erx)
     }
@@ -482,6 +509,13 @@ impl Player {
 
     fn emit_status(&self) {
         let _ = self.events.send(self.status());
+    }
+
+    /// Mark a video as being started; see [`Starting`].
+    pub(crate) fn starting(&self, kind: &str, id: Value, name: &str) -> Starting<'_> {
+        *self.starting.lock().unwrap() = Some(json!({"kind": kind, "id": id, "name": name, "phase": "preparing"}));
+        self.emit_status();
+        Starting { player: self }
     }
 
     fn emit_queue(&self) {
@@ -529,6 +563,7 @@ impl Player {
             "volume": volume,
             "mode": if video.is_some() { "video" } else { "music" },
             "video": video,
+            "starting": self.starting.lock().unwrap().clone(),
         })
     }
 

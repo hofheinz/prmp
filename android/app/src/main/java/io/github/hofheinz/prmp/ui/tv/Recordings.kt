@@ -1,5 +1,8 @@
 package io.github.hofheinz.prmp.ui.tv
 
+import io.github.hofheinz.prmp.ui.videos.rememberHere
+import io.github.hofheinz.prmp.ui.videos.hereNote
+import io.github.hofheinz.prmp.ui.videos.Here
 import android.app.Application
 import android.text.format.Formatter
 import androidx.compose.animation.core.RepeatMode
@@ -350,7 +353,8 @@ fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                         }
                     }
                     items(list.recordings, key = { it.id }) { r ->
-                        val playing = r.id == list.playing
+                        val here = rememberHere({ it.isRecording(r.id) }, { it.recording == r.id })
+                        val playing = r.id == list.playing || here != null
                         val canPlay = r.file != null && r.bytes > 0 && r.state != "scheduled"
                         ListItem(
                             leadingContent = {
@@ -372,6 +376,7 @@ fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                             supportingContent = {
                                 Column {
                                     Text(listOfNotNull(r.channel, period(r), if (r.bytes > 0) size(r.bytes) else null).joinToString(" · "))
+                                    hereNote(here)?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                                     r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                     if (open == r.id) r.desc?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 }
@@ -393,7 +398,11 @@ fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                             },
                             colors = if (playing) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
                             modifier = Modifier.clickable {
-                                if (canPlay) {
+                                if (here is Here.Playing) {
+                                    vm.repo.togglePlay()
+                                } else if (here != null) {
+                                    onPlaying()
+                                } else if (canPlay) {
                                     vm.play(r, resume = true)
                                     onPlaying()
                                 } else {

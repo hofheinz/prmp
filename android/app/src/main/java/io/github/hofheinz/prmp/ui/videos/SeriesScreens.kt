@@ -1,5 +1,8 @@
 package io.github.hofheinz.prmp.ui.videos
 
+import io.github.hofheinz.prmp.app
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -204,7 +207,11 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
 
 /** Buttons for a disc of a series: continue with the next episode, or from the first. */
 @Composable
-fun SeriesPlayButtons(v: Video, t: DiscTitles?, onPlay: (resume: Boolean) -> Unit) {
+fun SeriesPlayButtons(v: Video, t: DiscTitles?, onOpen: () -> Unit, onPlay: (resume: Boolean) -> Unit) {
+    rememberVideoHere(v.id)?.let { here ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { PlayingButtons(here, onOpen) }
+        return
+    }
     val eps = t?.episodes.orEmpty()
     val resumeTitle = eps.firstOrNull { it.id == v.resumeTitle }?.takeIf { v.resumeMs != null }
     val next = resumeTitle ?: eps.firstOrNull { !it.watched }
@@ -248,6 +255,7 @@ fun EpisodeList(
     otherSeasons: Boolean = false,
 ) {
     var others by rememberSaveable { mutableStateOf(false) }
+    val here = rememberVideoHere(v.id)
     // The title whose episode number is being set.
     var numberTitle by rememberSaveable { mutableStateOf<Long?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +274,7 @@ fun EpisodeList(
         else -> {
             NumberingBasis(t, onNumbering)
             for (e in t.episodes) {
-                EpisodeRow(v, e, details, onPlayTitle, onReset, onNumber = if (perTitle) ({ numberTitle = e.id }) else null)
+                EpisodeRow(v, e, details, here?.title(e.id), onPlayTitle, onReset, onNumber = if (perTitle) ({ numberTitle = e.id }) else null)
             }
             SeasonCountNote(t)
             if (t.others.isNotEmpty()) {
@@ -311,6 +319,7 @@ private fun EpisodeRow(
     v: Video,
     e: TitleInfo,
     details: VideoDetails?,
+    here: Here?,
     onPlayTitle: (title: Long, resume: Boolean) -> Unit,
     onReset: (title: Long) -> Unit,
     onNumber: (() -> Unit)?,
@@ -318,7 +327,15 @@ private fun EpisodeRow(
     val info = details?.episode(e.season ?: v.season, e.episode)
     var expanded by rememberSaveable(e.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clickable { onPlayTitle(e.id, true) }.padding(vertical = 8.dp)) {
+    val repo = LocalContext.current.app.repository
+    val click = {
+        when (here) {
+            null -> onPlayTitle(e.id, true)
+            is Here.Playing -> repo.togglePlay()
+            Here.Starting -> {}
+        }
+    }
+    Column(Modifier.fillMaxWidth().clickable(onClick = click).padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 val number = if (e.season != null && e.episode != null) stringResource(R.string.video_season_episode, e.season, e.episode) else e.episode?.toString()
@@ -328,11 +345,12 @@ private fun EpisodeRow(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
-                    listOfNotNull(e.lengthMs?.let(::formatDuration), info?.airdate).joinToString(" · "),
+                    listOfNotNull(hereNote(here), e.lengthMs?.let(::formatDuration), info?.airdate).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (here != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (here != null) RowPlayButton(here) {}
             if (e.watched) Icon(Icons.Filled.CheckCircle, stringResource(R.string.video_watched), tint = MaterialTheme.colorScheme.primary)
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }

@@ -117,7 +117,9 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                 " " + if (channel != null) {
                     stringResource(if (v.state == "loading") R.string.tv_tuning else R.string.tv_live)
                 } else if (online != null) {
-                    stringResource(if (online.live) R.string.online_live_on_tv else R.string.online_on_tv)
+                    stringResource(if (v.state == "loading") R.string.starting_opening else if (online.live) R.string.online_live_on_tv else R.string.online_on_tv)
+                } else if (v.state == "loading") {
+                    stringResource(R.string.starting_opening)
                 } else {
                     listOfNotNull(stringResource(R.string.video_on_tv), v.year?.toString()).joinToString(" · ")
                 },

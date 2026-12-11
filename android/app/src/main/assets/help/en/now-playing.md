@@ -2,6 +2,7 @@
 
 Shows the track that is playing, its cover and the playback buttons.
 
+- While a film, recording, online video or TV channel is starting (switching on the TV, reading a disc, opening a stream can take a few seconds), this screen shows what is starting and the current step.
 - **Play/Pause**, **Next** and **Previous** act on the player, not on this device: the sound comes from the TV or soundbar.
 - **Stop** (the large square button) ends playback; for films, online videos and live TV it is under the play button.
 - **Picture off** (the crossed-out TV, next to the volume buttons; for films, recordings, online videos and live TV) switches off the picture on the TV while the sound plays on, for example to listen to a concert or the news. The button is highlighted while the picture is off; tap it again to bring the picture back. The picture stays off for the next episode, the next video of a list or another channel, until you switch it on or playback ends.
