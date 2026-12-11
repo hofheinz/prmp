@@ -4,6 +4,7 @@
 //! session; resuming starts a new one at the remembered position.
 
 use crate::dsp::{Chain, Layout, SharedUpmix};
+use crate::live::LiveSource;
 use crate::resample::{OUT_RATE, Resampler};
 use crate::sink::SinkFactory;
 use crate::upmix::UpmixParams;
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Frames per message from decoder to output (~85 ms).
 const CHUNK_FRAMES: usize = 4096;
@@ -165,6 +166,29 @@ impl Engine {
 
     /// Start playing `spec` at `start_ms`, replacing any current session.
     pub fn play(&self, spec: TrackSpec, start_ms: u64) {
+        let provider = self.provider.clone();
+        let open = self.open.lock().unwrap().clone();
+        self.session_with("prmp-decode", start_ms, move |chain, tx, stop| {
+            decode_thread(spec, start_ms, chain, provider, open, tx, stop)
+        });
+    }
+
+    /// Play a live source (internet radio) as `item` with `gain_db`,
+    /// replacing any current session. It plays until stopped or until the
+    /// source's senders are all gone (then [`Event::Finished`]). The item
+    /// is reported with [`Event::TrackStarted`] when its first sound is
+    /// heard; gaps in the source are filled with silence.
+    pub fn play_live(&self, item: u64, source: LiveSource, gain_db: f32) {
+        self.session_with("prmp-live", 0, move |chain, tx, stop| live_thread(item, source, gain_db, chain, tx, stop));
+    }
+
+    /// A session whose audio `source` makes through the output chain.
+    fn session_with(
+        &self,
+        name: &str,
+        start_ms: u64,
+        source: impl FnOnce(Chain, SyncSender<Msg>, Arc<AtomicBool>) + Send + 'static,
+    ) {
         let mut guard = self.session.lock().unwrap();
         if let Some(s) = guard.take() {
             s.shutdown();
@@ -176,12 +200,10 @@ impl Engine {
         let layout = *self.layout.lock().unwrap();
         let dec = {
             let stop = stop.clone();
-            let provider = self.provider.clone();
             let chain = Chain::with_upmix(layout, self.upmix.clone());
-            let open = self.open.lock().unwrap().clone();
             std::thread::Builder::new()
-                .name("prmp-decode".into())
-                .spawn(move || decode_thread(spec, start_ms, chain, provider, open, tx, stop))
+                .name(name.into())
+                .spawn(move || source(chain, tx, stop))
                 .expect("spawn decoder thread")
         };
         let out = {
@@ -459,6 +481,76 @@ fn decode_thread(
                 return;
             }
         }
+    }
+}
+
+/// A live source with nothing coming for this long: silence is played
+/// (the output device should not run dry; the HDMI audio of a Pi handles
+/// that badly).
+const LIVE_GAP: Duration = Duration::from_millis(400);
+/// Silence is played in steps this long while nothing comes.
+const LIVE_STEP: Duration = Duration::from_millis(20);
+/// Blocks of a live source are joined to at least this many frames.
+const LIVE_MIN_FRAMES: usize = 2048;
+
+fn live_thread(item: u64, source: LiveSource, gain_db: f32, chain: Chain, tx: SyncSender<Msg>, stop: Arc<AtomicBool>) {
+    let mut feed = Feed { chain, rs: None, rate: 48_000, tmp: Vec::new() };
+    feed.chain.set_gain_db(gain_db);
+    if !feed.set_rate(source.rate, &tx) {
+        return;
+    }
+    let rx = &source.rx;
+    // The first sound: only then is the item playing.
+    let mut block = loop {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(b) => break b,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = tx.send(Msg::End);
+                return;
+            }
+        }
+    };
+    if tx.send(Msg::Track { item, start_ms: 0, duration_ms: None }).is_err() {
+        return;
+    }
+    let mut last = Instant::now();
+    let silence = vec![0f32; 2 * (source.rate.max(1) as u128 * LIVE_STEP.as_millis() / 1000) as usize];
+    loop {
+        // Join what has arrived meanwhile.
+        while block.len() < LIVE_MIN_FRAMES * 2 {
+            match rx.try_recv() {
+                Ok(b) => block.extend_from_slice(&b),
+                Err(_) => break,
+            }
+        }
+        if !block.is_empty() {
+            last = Instant::now();
+            if !feed.push(&block, &tx) {
+                return;
+            }
+        }
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        block = match rx.recv_timeout(LIVE_STEP) {
+            Ok(b) => b,
+            Err(RecvTimeoutError::Timeout) => {
+                if last.elapsed() >= LIVE_GAP && !feed.push(&silence, &tx) {
+                    return;
+                }
+                Vec::new()
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                if feed.finish(&tx) {
+                    let _ = tx.send(Msg::End);
+                }
+                return;
+            }
+        };
     }
 }
 

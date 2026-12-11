@@ -1463,6 +1463,7 @@ dependencies = [
  "futures-util",
  "hyper",
  "hyper-util",
+ "image",
  "landlock",
  "libc",
  "nix",

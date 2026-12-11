@@ -68,6 +68,7 @@ impl From<PlayerError> for ApiError {
             PlayerError::Power(p) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "cec_error", p.to_string()),
             PlayerError::BadRequest(m) => Self::bad(m),
             PlayerError::Video(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "video_error", m),
+            PlayerError::Radio(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "radio_error", m),
         }
     }
 }
@@ -206,6 +207,19 @@ pub fn online_routes() -> Router<AppState> {
         .route("/online/history", get(online_history).delete(online_history_clear))
 }
 
+/// Internet radio (also on the admin socket, for prmpctl): any paired device.
+pub fn radio_routes() -> Router<AppState> {
+    Router::new()
+        .route("/radio/search", get(radio_search))
+        .route("/radio/stations", get(radio_stations).post(radio_station_add))
+        .route("/radio/stations/{id}", put(radio_station_put).delete(radio_station_delete))
+        .route("/radio/stations/{id}/move", post(radio_station_move))
+        .route("/radio/stations/{id}/logo", get(radio_logo))
+        .route("/radio/recent", get(radio_recent).delete(radio_recent_clear))
+        .route("/radio/play", post(radio_play))
+        .route("/radio/stop", post(radio_stop))
+}
+
 /// Atmospheres (also on the admin socket, for prmpctl).
 pub fn lights_atmosphere_routes() -> Router<AppState> {
     Router::new()
@@ -319,6 +333,7 @@ pub fn router(app: AppState) -> Router {
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
         .merge(online_routes())
+        .merge(radio_routes())
         .route("/devices", get(devices))
         .route("/devices/me", get(device_me))
         .route("/devices/{id}", put(device_put).delete(device_delete))
@@ -452,6 +467,10 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.online().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("online_video".into());
+    }
+    // Internet radio, played by the music engine (0.6.17).
+    if app.player.radio().is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("radio".into());
     }
     // Picture off, sound on, while a video plays (`POST /video/select {picture}`).
     if app.player.videos().is_some() {
@@ -1939,6 +1958,203 @@ async fn online_history_clear(State(app): State<AppState>, Query(q): Query<Onlin
     let n = blocking(move || o.store.clear_history(q.url.as_deref()).map_err(internal)).await?;
     online_changed(&app, "history", None);
     Ok(Json(json!({"removed": n})))
+}
+
+// ---- internet radio ----
+
+fn radio(app: &AppState) -> Result<Arc<crate::radio::Radio>, ApiError> {
+    app.player
+        .radio()
+        .cloned()
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "radio_off", "internet radio is not enabled ([radio])"))
+}
+
+impl From<crate::radio::EditError> for ApiError {
+    fn from(e: crate::radio::EditError) -> Self {
+        use crate::radio::EditError as E;
+        match e {
+            E::NotFound => Self::not_found(),
+            E::Bad(m) => Self::bad(m),
+            E::Db(e) => internal(e),
+        }
+    }
+}
+
+fn radio_changed(app: &AppState, what: &str) {
+    app.player.radio_refresh();
+    app.player.emit(json!({"type": "radio", "what": what}));
+}
+
+/// Search the radio-browser.info directory (the player asks it now).
+async fn radio_search(State(app): State<AppState>, Query(q): Query<crate::radio::Search>) -> ApiResult {
+    use crate::net::NetError;
+    let r = radio(&app)?;
+    let r2 = r.clone();
+    let q2 = q.clone();
+    let found = blocking(move || {
+        r2.directory.search(&q2).map_err(|e| match e {
+            NetError::Disabled => downloads_off(),
+            e => ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string()),
+        })
+    })
+    .await?;
+    let found = blocking(move || Ok(r.store.annotate(found))).await?;
+    Ok(Json(json!({"query": q.q.trim(), "stations": found})))
+}
+
+async fn radio_stations(State(app): State<AppState>) -> ApiResult {
+    let r = radio(&app)?;
+    blocking(move || Ok(Json(json!({"stations": r.store.favorites().map_err(internal)?})))).await
+}
+
+#[derive(Deserialize)]
+struct RadioAddReq {
+    #[serde(flatten)]
+    station: crate::radio::Station,
+    /// Where in the list (default: at the end).
+    #[serde(default)]
+    index: Option<usize>,
+}
+
+/// Add a favourite (from a search, or a name and stream address); one
+/// already there is updated. The player fetches its logo (once).
+async fn radio_station_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let req: RadioAddReq = body_req(&b)?;
+    let r = radio(&app)?;
+    let r2 = r.clone();
+    let fav = blocking(move || Ok(r2.store.add_favorite(req.station, req.index)?)).await?;
+    radio_changed(&app, "favorites");
+    if let (Some(id), Some(url), false, true) = (fav.fav_id, fav.favicon.clone(), fav.has_logo, app.net.enabled()) {
+        let app2 = app.clone();
+        tokio::task::spawn_blocking(move || match r.directory.fetch_logo(&url) {
+            Ok(data) => {
+                if r.store.set_logo(id, &data).unwrap_or(false) {
+                    radio_changed(&app2, "favorites");
+                }
+            }
+            Err(e) => tracing::info!("radio: logo of \"{}\": {e}", fav.name),
+        });
+    }
+    let r = radio(&app)?;
+    let id = fav.fav_id.unwrap_or_default();
+    blocking(move || Ok(Json(json!(r.store.favorite(id).map_err(internal)?.ok_or_else(ApiError::not_found)?)))).await
+}
+
+/// Rename a favourite or change its stream address (`{"name", "url"}`).
+async fn radio_station_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let c: crate::radio::Change = body_req(&b)?;
+    let r = radio(&app)?;
+    let s = blocking(move || Ok(r.store.change(id, c)?)).await?;
+    radio_changed(&app, "favorites");
+    Ok(Json(json!(s)))
+}
+
+async fn radio_station_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let r = radio(&app)?;
+    if !blocking(move || r.store.remove_favorite(id).map_err(internal)).await? {
+        return Err(ApiError::not_found());
+    }
+    radio_changed(&app, "favorites");
+    ok()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RadioMove {
+    /// The new index (in the list without the station).
+    to: usize,
+}
+
+async fn radio_station_move(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let m: RadioMove = body_req(&b)?;
+    let r = radio(&app)?;
+    let list = blocking(move || Ok(r.store.move_favorite(id, m.to)?)).await?;
+    radio_changed(&app, "favorites");
+    Ok(Json(json!({"stations": list})))
+}
+
+async fn radio_logo(State(app): State<AppState>, Path(id): Path<i64>, headers: HeaderMap) -> Response {
+    let Ok(r) = radio(&app) else { return ApiError::not_found().into_response() };
+    let Ok(Ok(Some((data, fetched)))) = tokio::task::spawn_blocking(move || r.store.logo(id)).await else {
+        return ApiError::not_found().into_response();
+    };
+    let etag = format!("\"{fetched}-{}\"", data.len());
+    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+        return StatusCode::NOT_MODIFIED.into_response();
+    }
+    let mime = crate::radio::image_mime(&data).unwrap_or("application/octet-stream");
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+        ],
+        data,
+    )
+        .into_response()
+}
+
+async fn radio_recent(State(app): State<AppState>) -> ApiResult {
+    let r = radio(&app)?;
+    blocking(move || Ok(Json(json!({"recent": r.store.recent().map_err(internal)?})))).await
+}
+
+#[derive(Deserialize)]
+struct RadioRecentQ {
+    /// One station (its stream address); none: all.
+    url: Option<String>,
+}
+
+async fn radio_recent_clear(State(app): State<AppState>, Query(q): Query<RadioRecentQ>) -> ApiResult {
+    let r = radio(&app)?;
+    let n = blocking(move || r.store.clear_recent(q.url.as_deref()).map_err(internal)).await?;
+    radio_changed(&app, "recent");
+    Ok(Json(json!({"removed": n})))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct RadioPlayReq {
+    /// A favourite's id.
+    station: Option<i64>,
+    /// A station as listed (search results, recent).
+    item: Option<crate::radio::Station>,
+    /// A stream address (and a name for it).
+    url: Option<String>,
+    name: Option<String>,
+    /// The next (1) or previous (-1) favourite.
+    step: Option<i32>,
+    /// The favourite numbered so (from 1).
+    number: Option<u32>,
+    force: bool,
+}
+
+/// Play a station; with nothing given, the one played last.
+async fn radio_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    use crate::player::radio_ctl::RadioPick;
+    let r: RadioPlayReq = body(&b)?;
+    radio(&app)?;
+    let pick = match (r.station, r.item, r.url, r.step, r.number) {
+        (Some(id), None, None, None, None) => RadioPick::Favorite(id),
+        (None, Some(s), None, None, None) => RadioPick::Station(Box::new(s)),
+        (None, None, Some(url), None, None) => RadioPick::Station(Box::new(crate::radio::Station {
+            name: r.name.unwrap_or_default(),
+            url,
+            ..Default::default()
+        })),
+        (None, None, None, Some(s), None) if s != 0 => RadioPick::Step(s.signum()),
+        (None, None, None, None, Some(n)) => RadioPick::Number(n),
+        (None, None, None, None, None) => RadioPick::Last,
+        _ => return Err(ApiError::bad("give one of station, item, url, step or number")),
+    };
+    app.player.radio_play(pick, r.force).await?;
+    Ok(Json(app.player.status()))
+}
+
+async fn radio_stop(State(app): State<AppState>) -> ApiResult {
+    radio(&app)?;
+    app.player.radio_stop().await;
+    Ok(Json(app.player.status()))
 }
 
 // ---- lights ----

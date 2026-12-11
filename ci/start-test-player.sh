@@ -37,6 +37,15 @@ start_early_minutes = 0
 end_late_minutes = 0
 TOML
 	mkdir -p "$w/recordings"
+	# Internet radio: a sound file over HTTP stands in for a station
+	# (http://127.0.0.1:17880/radio/test.mp3).
+	mkdir -p "$w/videos/radio"
+	ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=440:duration=120 -ac 2 -b:a 128k \
+		"$w/videos/radio/test.mp3"
+	cat >> "$w/prmp.toml" <<TOML
+[radio]
+tcp_ports = [17880]
+TOML
 	# A TV guide (XMLTV, gzip) around the time of starting, which the
 	# player fetches from the same server (LiveServerTest).
 	mkdir -p "$w/videos/epg"

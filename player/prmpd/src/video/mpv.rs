@@ -88,6 +88,9 @@ pub struct Spec {
     pub volume: Option<(f64, bool)>,
     /// Environment for mpv (e.g. cache directories inside the sandbox).
     pub env: Vec<(String, String)>,
+    /// Take the display (full screen, black at once); not for sound only
+    /// (internet radio, where mpv writes the sound into a pipe).
+    pub window: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -145,6 +148,19 @@ pub struct State {
     /// Ended by us because playback never started (see `give_up`).
     #[serde(skip)]
     pub gave_up: bool,
+    /// What a stream says is playing now (internet radio: the ICY title,
+    /// usually "Artist - Title").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_title: Option<String>,
+    /// The stream's own name for itself (`icy-name`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_name: Option<String>,
+    /// The bit rate the stream announces (`icy-br`, kbit/s).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_bitrate: Option<u32>,
+    /// The audio codec (mpv's `audio-codec-name`, e.g. "mp3", "aac").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_codec: Option<String>,
 }
 
 impl State {
@@ -201,6 +217,8 @@ const OBSERVED: &[&str] = &[
     "disc-title",
     "disc-title-list",
     "core-idle",
+    "metadata",
+    "audio-codec-name",
 ];
 
 fn ms(v: &Value) -> Option<u64> {
@@ -276,6 +294,27 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
                 .unwrap_or_default()
         }
         "chapter" => st.chapter = data.as_i64(),
+        "metadata" => {
+            let text = |k: &str| {
+                data.as_object()?
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(k))
+                    .and_then(|(_, v)| v.as_str())
+                    .map(|s| s.chars().filter(|c| !c.is_control()).take(300).collect::<String>().trim().to_string())
+                    .filter(|s| !s.is_empty())
+            };
+            let title = text("icy-title").or_else(|| match (text("artist"), text("title")) {
+                (Some(a), Some(t)) => Some(format!("{a} - {t}")),
+                (_, t) => t,
+            });
+            let name = text("icy-name");
+            let br = text("icy-br").and_then(|b| b.split(',').next()?.trim().parse().ok()).filter(|&b: &u32| b > 0);
+            if title == st.stream_title && name == st.stream_name && br == st.stream_bitrate {
+                return false;
+            }
+            (st.stream_title, st.stream_name, st.stream_bitrate) = (title, name, br);
+        }
+        "audio-codec-name" => st.audio_codec = data.as_str().filter(|s| !s.is_empty()).map(str::to_string),
         "disc-title" => st.disc_title = data.as_i64().or_else(|| data.as_str().and_then(|s| s.parse().ok())),
         "disc-title-list" => {
             st.disc_titles = data
@@ -303,14 +342,16 @@ impl Mpv {
             .arg(format!("--input-ipc-server={}", spec.socket.display()))
             .arg("--idle=no")
             .arg("--keep-open=no")
-            .arg("--fullscreen")
-            // Take the display at once (black), not only once the disc or
-            // stream is open: otherwise the kernel console shows meanwhile.
-            .arg("--force-window=immediate")
             .arg("--input-default-bindings=no")
             .arg("--input-vo-keyboard=no")
-            .arg("--save-position-on-quit=no")
-            .arg("--osd-level=1");
+            .arg("--save-position-on-quit=no");
+        if spec.window {
+            cmd.arg("--fullscreen")
+                // Take the display at once (black), not only once the disc or
+                // stream is open: otherwise the kernel console shows meanwhile.
+                .arg("--force-window=immediate")
+                .arg("--osd-level=1");
+        }
         if spec.start_ms > 0 {
             cmd.arg(format!("--start={:.3}", spec.start_ms as f64 / 1000.0));
         }
@@ -576,6 +617,18 @@ mod tests {
         std::thread::sleep(Duration::from_millis(30));
         assert!(st.position_now().unwrap() >= held + 25);
         assert!((mpv_volume(1.0) - 100.0).abs() < 1e-9 && (mpv_volume(0.125) - 50.0).abs() < 1e-9);
+        // Stream metadata: the ICY title, else artist and title.
+        let icy = json!({"icy-name": "Test FM", "icy-br": "128", "icy-title": "Band - Song\u{1}"});
+        assert!(apply(&mut st, "metadata", &icy));
+        assert_eq!((st.stream_title.as_deref(), st.stream_name.as_deref()), (Some("Band - Song"), Some("Test FM")));
+        assert_eq!(st.stream_bitrate, Some(128));
+        assert!(!apply(&mut st, "metadata", &icy), "unchanged");
+        apply(&mut st, "metadata", &json!({"ARTIST": "A", "TITLE": "T"}));
+        assert_eq!((st.stream_title.as_deref(), st.stream_name.as_deref()), (Some("A - T"), None));
+        apply(&mut st, "metadata", &json!({"icy-title": ""}));
+        assert_eq!(st.stream_title, None);
+        assert!(apply(&mut st, "audio-codec-name", &json!("aac")));
+        assert_eq!(st.audio_codec.as_deref(), Some("aac"));
     }
 
     fn have(cmd: &str) -> bool {
@@ -679,6 +732,7 @@ mod tests {
             start_ms: 2000,
             volume: Some((50.0, false)),
             env: vec![],
+            window: true,
         };
         let mpv = Mpv::start(&spec).await.unwrap();
         let st = until(&mpv, "start", |s| s.started && s.duration_ms.is_some() && !s.tracks.is_empty()).await;
@@ -747,6 +801,7 @@ mod tests {
             start_ms: 0,
             volume: None,
             env: vec![],
+            window: true,
         };
         let get =
             |mpv: Arc<Mpv>, p: &'static str| async move { mpv.command(json!(["get_property", p])).await.unwrap() };

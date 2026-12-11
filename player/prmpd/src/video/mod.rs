@@ -201,6 +201,7 @@ impl Videos {
             // Caches (shaders, libbluray, yt-dlp) go where the sandbox
             // allows writes; AACS keys are read from /etc/xdg/aacs.
             env,
+            window: true,
         }
     }
 

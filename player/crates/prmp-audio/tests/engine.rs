@@ -308,3 +308,72 @@ fn tap_sees_the_output_before_the_volume() {
     assert_eq!(n, data.lock().unwrap().len(), "every sample passes the tap");
     assert!(peak > 0.1, "before the volume (muted output): peak {peak}");
 }
+
+/// A live source (internet radio): what is pushed plays in order, a gap is
+/// filled with silence, the end of the source ends the session. The feeder
+/// is paced by the (simulated real-time) output: the buffer between them
+/// stays small.
+#[test]
+fn live_source_plays_fills_gaps_and_paces_the_feeder() {
+    let factory = MemoryFactory { pace: Some(Duration::from_micros(20_833)), ..Default::default() };
+    let data = factory.sink.data.clone();
+    let (etx, erx) = mpsc::channel();
+    let etx = Mutex::new(etx);
+    let engine = Engine::new(
+        Arc::new(factory),
+        Arc::new(Queue(Mutex::new(Vec::new()))),
+        Arc::new(move |e| {
+            let _ = etx.lock().unwrap().send(e);
+        }),
+    );
+    // When the marker block is heard.
+    let heard = Arc::new(Mutex::new(None::<std::time::Instant>));
+    let h = heard.clone();
+    engine.set_tap(Some(Arc::new(move |buf: &[f32], _ch, at| {
+        if buf.contains(&0.75) {
+            h.lock().unwrap().get_or_insert(at);
+        }
+    })));
+    let (tx, source) = prmp_audio::live_channel(48_000);
+    engine.play_live(7, source, 0.0);
+    let block = |v: f32| vec![v; 1024 * 2];
+    let feeder = std::thread::spawn(move || {
+        let t0 = std::time::Instant::now();
+        // 1.5 s of sound, as fast as the engine takes it.
+        for _ in 0..70 {
+            assert!(tx.send(block(0.5)));
+        }
+        let fed = t0.elapsed();
+        // The marker, once the buffers are full.
+        let sent = std::time::Instant::now();
+        assert!(tx.send(block(0.75)));
+        // A stall of 1 s, then 0.5 s more, then the end.
+        std::thread::sleep(Duration::from_secs(1));
+        for _ in 0..23 {
+            assert!(tx.send(block(-0.5)));
+        }
+        (fed, sent)
+    });
+    let (fed, sent) = feeder.join().unwrap();
+    let evs = wait_finished(&erx);
+    assert_eq!(evs[0], Event::TrackStarted { item: 7, start_ms: 0, duration_ms: None });
+    // 70 blocks of 1024 frames is 1.49 s: the feeder had to wait for the output.
+    assert!(fed > Duration::from_millis(700), "the output paces the feeder: {fed:?}");
+    let latency = heard.lock().unwrap().unwrap() - sent;
+    eprintln!("live: 1.5 s fed in {fed:?}; buffered between feeder and output: {latency:?}");
+    assert!(latency < Duration::from_millis(1200), "{latency:?}");
+    let d = data.lock().unwrap();
+    let left: Vec<f32> = d.chunks(2).map(|f| f[0]).collect();
+    let count = |v: f32| left.iter().filter(|&&x| (x - v).abs() < 1e-3).count();
+    assert_eq!(count(0.5), 70 * 1024);
+    assert_eq!(count(0.75), 1024);
+    assert_eq!(count(-0.5), 23 * 1024);
+    // In order, with silence (the stall) between the marker and the rest.
+    let last_marker = left.iter().rposition(|&x| (x - 0.75).abs() < 1e-3).unwrap();
+    let first_after = left.iter().position(|&x| (x + 0.5).abs() < 1e-3).unwrap();
+    let first_marker = left.iter().position(|&x| (x - 0.75).abs() < 1e-3).unwrap();
+    assert!(left[..first_marker].iter().all(|&x| (x - 0.5).abs() < 1e-3 || x == 0.0));
+    let gap = first_after - last_marker - 1;
+    assert!(gap > 48_000 / 4, "silence filled the stall: {gap} frames");
+    assert!(left[last_marker + 1..first_after].iter().all(|&x| x == 0.0));
+}

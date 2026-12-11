@@ -3,13 +3,26 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 8
+version = 9
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
 # audiobooks (.m4b, .aax, CUE sheets).
 path = "/srv/music"
 scan_on_start = true
+
+[radio]
+# Internet radio: stations found in the radio-browser.info directory (asked
+# only when you search in the app, and only with [downloads] enabled) or
+# added by their stream address. mpv (apk add mpv) receives and decodes the
+# stream; prmpd plays it like music (5.1 upmix, volume, lights).
+enabled = true
+# TCP ports mpv may connect to for streams (the sandbox blocks all others).
+# Many stations use ports besides 80 and 443.
+tcp_ports = [80, 443, 8000, 8080, 8443, 8888, 9000]
+# The directory server: "auto" (one of those all.api.radio-browser.info
+# names) or a host name such as "de1.api.radio-browser.info".
+directory = "auto"
 
 [video]
 # Folder with disc images (.iso, Blu-ray or DVD) and video files.
@@ -30,9 +43,9 @@ tcp_ports = []
 
 [online_video]
 # Online videos (YouTube and every other site yt-dlp supports), searched
-# and played on the TV by mpv; the app gets a tab Online. This makes the
-# player connect to the internet. Needs yt-dlp (apk add yt-dlp; keep it up
-# to date, sites change often).
+# and played on the TV by mpv; the app gets a tab Online videos. This
+# makes the player connect to the internet. Needs yt-dlp (apk add yt-dlp;
+# keep it up to date, sites change often).
 enabled = false
 # The yt-dlp program (a name is looked up in PATH).
 yt_dlp = "yt-dlp"
@@ -65,7 +78,7 @@ target_lufs = -18.0
 untagged_gain_db = 0.0
 
 [mpv]
-# mpv (apk add mpv) plays videos and live TV.
+# mpv (apk add mpv) plays videos and live TV, and receives internet radio.
 program = "/usr/bin/mpv"
 # Full screen on the HDMI output without a desktop.
 args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
@@ -136,8 +149,8 @@ admin_socket = "/run/prmp/admin.sock"
 
 [security]
 # Landlock self-sandbox (file access, no outgoing TCP connections except
-# to the MQTT broker of [lights] and the ports of [live_tv] and
-# [online_video]).
+# to the MQTT broker of [lights] and the ports of [radio], [live_tv],
+# [online_video] and [downloads]).
 sandbox = true
 pairing_minutes = 5
 
@@ -169,9 +182,10 @@ end_late_minutes = 5
 [downloads]
 # Downloads the player makes itself, each only when asked in the app: the
 # TV guide (also on a schedule, if switched on in the app) and details of
-# films and series (Wikidata, Wikipedia, TVmaze). Until version 0.6.13 the
-# apps fetched these and sent them to the player. false: the player makes
-# no such connections at all.
+# films and series (Wikidata, Wikipedia, TVmaze), the internet radio
+# directory (radio-browser.info) and the logos of favourite stations. Until
+# version 0.6.13 the apps fetched these and sent them to the player. false:
+# the player makes no such connections at all.
 enabled = true
 # TCP ports the player may connect to for them (the sandbox blocks all
 # others; add the port of a TV guide address that uses another one).
