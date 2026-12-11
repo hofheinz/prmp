@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Surface
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -161,8 +165,12 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, recordOn: C
     }
 }
 
-/** A channel's programmes, by day. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * A channel's programmes: one continuous list over all days (a heading per
+ * day, kept at the top while its day scrolls by); the day chips follow the
+ * list, and a chip scrolls to its day (0.6.16; before, one day at a time).
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit, canRecord: Boolean = false) {
     val repo = LocalContext.current.app.repository
@@ -177,7 +185,7 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
         }
     }
     val today = dayStart(now)
-    var day by rememberSaveable(channel.id) { mutableStateOf(today) }
+    val scope = rememberCoroutineScope()
     var open by rememberSaveable(channel.id) { mutableStateOf<Long?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().widthIn(max = 760.dp)) {
@@ -203,17 +211,46 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                 else -> {
                     val byDay = list.filter { it.stop > now }.groupBy { dayStart(it.start) }.toSortedMap()
                     val days = byDay.keys.toList()
-                    val shownDay = if (day in byDay) day else days.first()
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(days) { d -> FilterChip(selected = d == shownDay, onClick = { day = d }, label = { Text(dayLabel(d, today)) }) }
+                    // Where each day's heading is in the list: heading, then its programmes.
+                    val headingAt = remember(byDay) {
+                        var i = 0
+                        days.associateWith { d -> i.also { i += 1 + byDay.getValue(d).size } }
                     }
-                    val shown = byDay.getValue(shownDay)
                     val state = rememberLazyListState()
-                    LaunchedEffect(shownDay) { state.scrollToItem(0) }
+                    val chips = rememberLazyListState()
+                    // The day at the top of the list.
+                    val shownDay by remember(byDay) {
+                        derivedStateOf {
+                            val first = state.firstVisibleItemIndex
+                            days.lastOrNull { headingAt.getValue(it) <= first } ?: days.first()
+                        }
+                    }
+                    LaunchedEffect(shownDay) { chips.animateScrollToItem(days.indexOf(shownDay).coerceAtLeast(0)) }
+                    LazyRow(state = chips, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(days) { d ->
+                            FilterChip(
+                                selected = d == shownDay,
+                                onClick = { scope.launch { state.animateScrollToItem(headingAt.getValue(d)) } },
+                                label = { Text(dayLabel(d, today)) },
+                            )
+                        }
+                    }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 2000.dp), state = state, contentPadding = PaddingValues(bottom = 24.dp)) {
-                        items(shown, key = { it.start }) { p ->
-                            ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p)) {
-                                open = if (open == p.start) null else p.start
+                        for ((d, programmes) in byDay) {
+                            stickyHeader(key = "day-$d", contentType = "day") {
+                                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        dayLabel(d, today),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                            items(programmes, key = { it.start }, contentType = { "programme" }) { p ->
+                                ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p)) {
+                                    open = if (open == p.start) null else p.start
+                                }
                             }
                         }
                     }

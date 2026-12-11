@@ -265,6 +265,19 @@ copy `state.dir` (and `metadata.path`) to move from one to the other.
 
 ## Troubleshooting
 
+- *"Landlock not available: running without sandbox"*: prmpd works
+  normally, only without its self-sandbox. Landlock is a kernel feature
+  that any process may use without privileges; no package or group is
+  missing. Since 0.6.16 the log line says which case it is:
+  "built without Landlock" (the kernel lacks `CONFIG_SECURITY_LANDLOCK`;
+  only another kernel helps; `grep LANDLOCK /boot/config-*` shows it) or
+  "Landlock but it is off" (built in, but not in the kernel's list of
+  security modules): then add it to that list on the kernel command line.
+  `cat /sys/kernel/security/lsm` shows the current list, e.g.
+  `capability,yama`; on the Pi append `lsm=capability,yama,landlock` (the
+  current list plus `landlock`) to the single line in `cmdline.txt` on the
+  boot partition, and reboot. The log then says `Landlock sandbox fully
+  enforced`.
 - *A Zigbee bulb does not join* (an IKEA bulb keeps pulsing after the
   six switches): update to 0.6.5 or later (it asks the ConBee III's own
   stack to open, which its firmware needs; the log says `the stick

@@ -53,7 +53,60 @@ pub fn restrict(paths: &Paths) -> anyhow::Result<()> {
     match status.ruleset {
         RulesetStatus::FullyEnforced => tracing::info!("Landlock sandbox fully enforced"),
         RulesetStatus::PartiallyEnforced => tracing::info!("Landlock sandbox partially enforced (older kernel)"),
-        RulesetStatus::NotEnforced => tracing::warn!("Landlock not available: running without sandbox"),
+        RulesetStatus::NotEnforced => {
+            tracing::warn!("Landlock not available: running without sandbox ({})", why_unavailable())
+        }
     }
     Ok(())
+}
+
+/// Why the kernel offers no Landlock: asked directly, since the library only
+/// says "not enforced". Landlock needs no privileges, packages or groups; it
+/// is a kernel feature that must be built in and switched on at boot.
+fn why_unavailable() -> String {
+    explain(landlock_abi())
+}
+
+/// The kernel's Landlock ABI version, or the error number.
+fn landlock_abi() -> Result<i64, i32> {
+    const LANDLOCK_CREATE_RULESET_VERSION: libc::c_ulong = 1;
+    // SAFETY: with this flag and no attributes the call only returns the
+    // ABI version (or an error); it creates nothing.
+    let r = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<libc::c_void>(),
+            0usize,
+            LANDLOCK_CREATE_RULESET_VERSION,
+        )
+    };
+    if r < 0 { Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { Ok(r) }
+}
+
+fn explain(abi: Result<i64, i32>) -> String {
+    match abi {
+        Err(libc::ENOSYS) => {
+            "this kernel is built without Landlock (CONFIG_SECURITY_LANDLOCK); only another kernel can add it".into()
+        }
+        Err(libc::EOPNOTSUPP) => {
+            "the kernel has Landlock but it is off: add \"landlock\" to the lsm= list on the kernel \
+             command line (see /sys/kernel/security/lsm for the current list) and reboot"
+                .into()
+        }
+        Err(e) => format!("the kernel refused it (error {e})"),
+        Ok(v) => format!("the kernel offers Landlock ABI {v}, but it could not be applied"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explains_why() {
+        assert!(explain(Err(libc::ENOSYS)).contains("built without"));
+        assert!(explain(Err(libc::EOPNOTSUPP)).contains("lsm="));
+        // Whatever this machine says, it is an explanation.
+        assert!(!why_unavailable().is_empty());
+    }
 }
