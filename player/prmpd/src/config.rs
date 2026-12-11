@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 9;
+pub const CONFIG_VERSION: u32 = 10;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -252,7 +252,8 @@ impl VideoConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MpvConfig {
-    /// The mpv program.
+    /// The mpv program; "auto" = prmp's build for the Raspberry Pi 5
+    /// ([`RPI_MPV`], package prmp-mpv-rpi) if installed, else /usr/bin/mpv.
     pub program: PathBuf,
     /// Output and decoding options for mpv (default: full-screen on the
     /// DRM output without a desktop, hardware decoding where safe).
@@ -266,10 +267,29 @@ pub struct MpvConfig {
     pub subtitle_languages: String,
 }
 
+/// mpv built against the Raspberry Pi's FFmpeg (hardware HEVC decoding on
+/// the Pi 5), installed by the package prmp-mpv-rpi.
+pub const RPI_MPV: &str = "/usr/lib/prmp-mpv/mpv";
+/// The distribution's mpv.
+pub const SYSTEM_MPV: &str = "/usr/bin/mpv";
+
+impl MpvConfig {
+    /// Replace "auto" by the mpv to use.
+    pub fn resolve_program(&mut self) {
+        if self.program.as_os_str() == "auto" {
+            self.program = Self::auto_program(Path::new(RPI_MPV));
+        }
+    }
+
+    fn auto_program(rpi: &Path) -> PathBuf {
+        if rpi.is_file() { rpi.to_path_buf() } else { PathBuf::from(SYSTEM_MPV) }
+    }
+}
+
 impl Default for MpvConfig {
     fn default() -> Self {
         MpvConfig {
-            program: "/usr/bin/mpv".into(),
+            program: "auto".into(),
             args: vec!["--vo=gpu".into(), "--gpu-context=drm".into(), "--hwdec=auto-safe".into()],
             audio_passthrough: "ac3,eac3,dts".into(),
             audio_languages: String::new(),
@@ -628,6 +648,15 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
                     }
                 }
             }
+            // 9 → 10: the distribution's mpv, the old default, becomes
+            // "auto" (prmp's Raspberry Pi build when it is installed).
+            9 => {
+                if let Some(m) = t.get_mut("mpv").and_then(|m| m.as_table_mut()) {
+                    if m.get("program").and_then(|p| p.as_str()) == Some(SYSTEM_MPV) {
+                        m.insert("program".into(), toml::Value::String("auto".into()));
+                    }
+                }
+            }
             // 4 → 5: sections named after what they configure.
             4 => {
                 for (old, new) in V5_SECTIONS {
@@ -717,11 +746,36 @@ fn migrate_text(text: &str, from: u32) -> String {
                     out.push_str(RADIO_SECTION);
                 }
             }
+            9 => out = auto_mpv(&out),
             _ => unreachable!("no migration from version {v}"),
         }
     }
     set_version_line(&out, CONFIG_VERSION)
 }
+
+/// 9 → 10: `program = "/usr/bin/mpv"` in [mpv] becomes "auto".
+fn auto_mpv(text: &str) -> String {
+    let lines: Vec<String> = text.lines().map(String::from).collect();
+    let mut out = Vec::with_capacity(lines.len() + 2);
+    for (i, l) in lines.iter().enumerate() {
+        let is_old = l.split_once('=').is_some_and(|(k, v)| {
+            k.trim() == "program" && v.trim().trim_matches('"') == SYSTEM_MPV && v.trim().starts_with('"')
+        });
+        if is_old && section_of(&lines, i).as_deref() == Some("mpv") {
+            out.push(MPV_AUTO_COMMENT.to_string());
+            out.push("program = \"auto\"".to_string());
+        } else {
+            out.push(l.clone());
+        }
+    }
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+const MPV_AUTO_COMMENT: &str = "# \"auto\": prmp's mpv for the Raspberry Pi 5 (apk prmp-mpv-rpi, hardware\n# HEVC decoding) if installed, else /usr/bin/mpv.";
 
 /// The section (`[name]`) a line index lies in.
 fn section_of(lines: &[String], i: usize) -> Option<String> {
@@ -1239,6 +1293,40 @@ mod tests {
     }
 
     #[test]
+    fn migration_9_to_10_makes_the_system_mpv_auto() {
+        let old =
+            "version = 9\n[mpv]\n# mine\nprogram = \"/usr/bin/mpv\"\nargs = []\n[video]\nprogram = \"/usr/bin/mpv\"\n";
+        let new = migrate_text(old, 9);
+        assert_eq!(
+            new,
+            format!(
+                "version = 10\n[mpv]\n# mine\n{MPV_AUTO_COMMENT}\nprogram = \"auto\"\nargs = []\n[video]\nprogram = \"/usr/bin/mpv\"\n"
+            )
+        );
+        let mut t: toml::Table = toml::from_str(old).unwrap();
+        migrate_table(&mut t, 9);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        // Another mpv stays.
+        let other = "version = 9\n[mpv]\nprogram = \"/opt/mpv\"\n";
+        assert_eq!(Config::parse(other).unwrap().0.mpv.program, PathBuf::from("/opt/mpv"));
+        assert_eq!(migrate_text(other, 9), "version = 10\n[mpv]\nprogram = \"/opt/mpv\"\n");
+        // Not set: the default, "auto".
+        assert_eq!(Config::parse("version = 9\n").unwrap().0.mpv.program, PathBuf::from("auto"));
+    }
+
+    #[test]
+    fn auto_mpv_prefers_the_raspberry_pi_build() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rpi = tmp.path().join("mpv");
+        assert_eq!(MpvConfig::auto_program(&rpi), PathBuf::from(SYSTEM_MPV));
+        std::fs::write(&rpi, "").unwrap();
+        assert_eq!(MpvConfig::auto_program(&rpi), rpi);
+        let mut m = MpvConfig { program: "/opt/mpv".into(), ..MpvConfig::default() };
+        m.resolve_program();
+        assert_eq!(m.program, PathBuf::from("/opt/mpv"));
+    }
+
+    #[test]
     fn migration_4_to_5_renames_sections() {
         // The version-4 example, with some values changed, as a user's file.
         let old = include_str!("testdata/prmp.v4.toml")
@@ -1256,7 +1344,7 @@ mod tests {
             assert_eq!(cfg.audio.replaygain, "track");
             assert_eq!(cfg.audio.device, "hdmi:CARD=vc4hdmi0,DEV=0");
             assert_eq!(cfg.mpv.args[0], "--vo=x");
-            assert_eq!(cfg.mpv.program, PathBuf::from("/usr/bin/mpv"));
+            assert_eq!(cfg.mpv.program, PathBuf::from("auto"));
             assert_eq!(cfg.mpv.audio_languages, "de");
             assert_eq!(cfg.lights.mqtt_base_topic, "z");
             assert_eq!(cfg.lights.mqtt_password_file, Some(PathBuf::from("/etc/prmp/mqtt-password")));
@@ -1277,7 +1365,7 @@ mod tests {
         for h in ["[library]", "[output]", "[playback]", "[tv]"] {
             assert!(!new.contains(&format!("{h}\n")), "{h}: {new}");
         }
-        assert!(new.contains("[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/usr/bin/mpv\"\n# Full screen on the HDMI output without a desktop.\nargs = [\"--vo=x\""), "{new}");
+        assert!(new.contains("[mpv]\n# mpv, which plays videos and live TV.\n# \"auto\": prmp's mpv for the Raspberry Pi 5 (apk prmp-mpv-rpi, hardware\n# HEVC decoding) if installed, else /usr/bin/mpv.\nprogram = \"auto\"\n# Full screen on the HDMI output without a desktop.\nargs = [\"--vo=x\""), "{new}");
         assert!(
             new.contains("volume = \"auto\"\n\n# Loudness normalisation")
                 || new.contains("volume = \"auto\"\n# Loudness normalisation"),
@@ -1290,7 +1378,7 @@ mod tests {
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
         assert!(
             new.starts_with(
-                "version = 9\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
+                "version = 10\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n\n[live_tv]\nenabled = true\n\n[metadata]\n"
             ),
             "{new}"
         );
@@ -1322,7 +1410,7 @@ mod tests {
         assert_eq!(from, 7);
         assert!(cfg.downloads.enabled && cfg.online_video.enabled);
         let new = migrate_text(old, 7);
-        assert!(new.starts_with("# mine\nversion = 9\n\n[online_video]\nenabled = true\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 10\n\n[online_video]\nenabled = true\n"), "{new}");
         assert!(new.contains("\n[downloads]\n# Downloads the player makes itself"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(
@@ -1347,7 +1435,7 @@ mod tests {
         assert_eq!(from, 8);
         assert!(cfg.radio.enabled && !cfg.downloads.enabled);
         let new = migrate_text(old, 8);
-        assert!(new.starts_with("# mine\nversion = 9\n\n[downloads]\nenabled = false\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 10\n\n[downloads]\nenabled = false\n"), "{new}");
         assert!(new.contains("\n[radio]\n# Internet radio") && new.contains("\ndirectory = \"auto\"\n"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(v, CONFIG_VERSION);
@@ -1390,7 +1478,7 @@ mod tests {
         assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
         assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
         let new = migrate_text(old, 6);
-        assert!(new.starts_with("# mine\nversion = 9\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 10\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
         assert!(
             new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
             "{new}"

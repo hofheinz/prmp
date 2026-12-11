@@ -993,7 +993,22 @@ program, so prmp's licence is unaffected).
 - *Sandbox*: mpv runs inside prmpd's Landlock sandbox: it can read the
   video folder and system files, write only its socket and caches in
   prmpd's state and cache directories, and has no network access.
-  Encrypted Blu-rays need libaacs and keys in `/etc/xdg/aacs/`.
+  Encrypted Blu-rays need libaacs and keys in `/etc/xdg/aacs/`. For
+  hardware decoding it may also use the V4L2 decoder devices
+  (`/dev/video*`, `/dev/media*`), `/dev/dma_heap` and (read-only) udev's
+  database in `/run/udev`.
+- *Which mpv*: `[mpv] program = "auto"` (default; config version 10
+  turned the old default `/usr/bin/mpv` into it) picks
+  `/usr/lib/prmp-mpv/mpv` from the optional package prmp-mpv-rpi when it
+  is installed, else Alpine's `/usr/bin/mpv`. prmp-mpv-rpi is mpv 0.40
+  linked statically against FFmpeg 7.1 with Raspberry Pi OS's patch
+  (`--enable-v4l2-request --enable-sand`), the only way to reach the Pi 5's
+  HEVC decoder (rpi-hevc-dec, stateless V4L2) until upstream FFmpeg has
+  V4L2 request support. CI builds it in the job `alpine-mpv-rpi` only
+  when its APKBUILD changes (cached by the recipe's hash) and attaches it
+  to each release; its sources are pinned by checksum. The service's
+  `start_pre` gives the `video` group the decoder devices and DMA heaps,
+  which some device managers leave to root.
 - *Series on disc*: a `.nfo` with `<show>` (or `<tvshow>`) and `<season>`,
   `<disc>` marks a disc of a TV series; without them a name like
   `Show-S2D3.iso` gives season and disc. The discs of a series share

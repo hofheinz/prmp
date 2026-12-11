@@ -3,7 +3,7 @@
 # the values shown are the defaults.
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 9
+version = 10
 
 [music]
 # Root folder of the music library (mounted read-only is fine): albums,
@@ -79,7 +79,9 @@ untagged_gain_db = 0.0
 
 [mpv]
 # mpv (apk add mpv) plays videos and live TV, and receives internet radio.
-program = "/usr/bin/mpv"
+# "auto": prmp's mpv for the Raspberry Pi 5 (apk prmp-mpv-rpi, hardware
+# HEVC decoding) if installed, else /usr/bin/mpv.
+program = "auto"
 # Full screen on the HDMI output without a desktop.
 args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
 # Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
