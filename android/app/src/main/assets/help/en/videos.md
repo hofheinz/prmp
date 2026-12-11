@@ -2,6 +2,7 @@
 
 The Films tab lists films and series. The player plays DVD and Blu-ray disc images (ISO) and video files from its video folder on the TV. Films with an .nfo file (for example from a media manager) show title, year and plot (Kodi's movie.nfo or tvshow.nfo also work for a folder with a single video). A metadata file of prmp's own (NAME.prmp.toml, see [Series on disc](videos-series)) takes the place of an .nfo file.
 
+- Films and series show as tiles with large posters or as a list with one per row, so more fit on the screen: the tiles/list button at the top switches (the choice is kept; also in [Settings](settings) → Behaviour).
 - Tap a film to see its details; **Play** starts it on the TV. If you stopped it before, you can resume where you left off.
 - While a film plays, this device is the remote: pause, skip 10 seconds, chapters, audio track and subtitles. Several chapter skips in quick succession make one jump.
 - After a film the TV shows black. After 10 minutes without playback the player stops the picture and switches the TV off if it shows the player (configurable: `idle_off_minutes` in `[display]`).

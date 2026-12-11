@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,6 +65,8 @@ import io.github.hofheinz.prmp.api.AlbumSort
 import io.github.hofheinz.prmp.ui.AlbumMenu
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import io.github.hofheinz.prmp.ui.components.LayoutToggle
+import io.github.hofheinz.prmp.data.LibraryLayout
 import io.github.hofheinz.prmp.ui.components.indexLetter
 import io.github.hofheinz.prmp.ui.playlists.PlaylistsList
 
@@ -76,6 +79,8 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
     val sort by vm.sort.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sortMenu by rememberSaveable { mutableStateOf(false) }
+    val settings = LocalContext.current.app.settings
+    val prefs by settings.state.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -84,6 +89,7 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
                 HelpAction("music")
                 IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
                 if (tab == 0) {
+                    LayoutToggle(prefs.albumLayout) { l -> settings.update { it.copy(albumLayout = l) } }
                     Box {
                         IconButton(onClick = { sortMenu = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.action_sort))
@@ -143,7 +149,10 @@ fun LibraryScreen(onAlbum: (String) -> Unit, onArtist: (String) -> Unit, onSearc
     }
 }
 
-/** Grid of album covers, loading more pages near the end. */
+/**
+ * Albums as a grid of covers or, as the settings say, a list with one
+ * album per row; more pages load near the end.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumGrid(
@@ -160,47 +169,80 @@ fun AlbumGrid(
     val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
     val next = stringResource(R.string.msg_play_next)
     val added = stringResource(R.string.msg_added)
-    val gridState = rememberLazyGridState()
+    // A bubble only where the sort key is known here (the artist order uses sort names).
+    val label: ((Int) -> String?)? = when (sort) {
+        AlbumSort.TITLE -> { i -> albums.items.getOrNull(i)?.let { indexLetter(it.title) } }
+        AlbumSort.YEAR -> { i -> albums.items.getOrNull(i)?.year }
+        else -> null
+    }
+    val total = albums.total.takeIf { it >= 0 }
+
+    /** Tap opens the album; a long press does what the settings say (default: its menu). */
+    @Composable
+    fun Entry(a: Album, content: @Composable (Modifier, @Composable () -> Unit) -> Unit) {
+        var menu by remember { mutableStateOf(false) }
+        val onLong = {
+            runAlbumAction(prefs.longPress, a, repo, nav, next, added, open = { onAlbum(a.id) }, menu = { menu = true })
+        }
+        content(Modifier.combinedClickable(onLongClick = onLong) { onAlbum(a.id) }) { AlbumMenu(a, menu) { menu = false } }
+    }
+
     Box(Modifier.fillMaxSize()) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
-        contentPadding = PaddingValues(12.dp),
-        modifier = Modifier.fillMaxSize(),
-        state = gridState,
-    ) {
-        itemsIndexed(albums.items, key = { _, a -> a.id }) { i, a ->
-            if (i >= albums.items.size - 40) loadMore()
-            var menu by remember { mutableStateOf(false) }
-            // Tap opens the album; a long press does what the settings say (default: its menu).
-            val onLong = {
-                runAlbumAction(prefs.longPress, a, repo, nav, next, added, open = { onAlbum(a.id) }, menu = { menu = true })
+        when (prefs.albumLayout) {
+            LibraryLayout.LIST -> {
+                val listState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(albums.items, key = { _, a -> a.id }) { i, a ->
+                        if (i >= albums.items.size - 40) loadMore()
+                        Entry(a) { click, menu ->
+                            Box {
+                                menu()
+                                ListItem(
+                                    headlineContent = { Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = {
+                                        val line = if (showArtist) listOfNotNull(a.albumartist.ifBlank { null }, a.year).joinToString(" · ") else a.year.orEmpty()
+                                        if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    leadingContent = { Cover(a.id, 128, Modifier.size(56.dp)) },
+                                    modifier = click,
+                                )
+                            }
+                        }
+                    }
+                    item { PagerFooter(albums, retry) }
+                }
+                FastScrollbar(listState, Modifier.align(Alignment.TopEnd), totalItems = total, label = label)
             }
-            Column(Modifier.padding(6.dp).combinedClickable(onLongClick = onLong) { onAlbum(a.id) }) {
-                AlbumMenu(a, menu) { menu = false }
-                Cover(a.id, 256, Modifier.fillMaxWidth())
-                Text(a.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                Text(
-                    if (showArtist) a.albumartist else a.year.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            LibraryLayout.TILES -> {
+                val gridState = rememberLazyGridState()
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(150.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    state = gridState,
+                ) {
+                    itemsIndexed(albums.items, key = { _, a -> a.id }) { i, a ->
+                        if (i >= albums.items.size - 40) loadMore()
+                        Entry(a) { click, menu ->
+                            Column(Modifier.padding(6.dp).then(click)) {
+                                menu()
+                                Cover(a.id, 256, Modifier.fillMaxWidth())
+                                Text(a.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                                Text(
+                                    if (showArtist) a.albumartist else a.year.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) { PagerFooter(albums, retry) }
+                }
+                FastScrollbar(gridState, Modifier.align(Alignment.TopEnd), totalItems = total, label = label)
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { PagerFooter(albums, retry) }
-    }
-    FastScrollbar(
-        gridState,
-        Modifier.align(Alignment.TopEnd),
-        totalItems = albums.total.takeIf { it >= 0 },
-        // A bubble only where the sort key is known here (the artist order uses sort names).
-        label = when (sort) {
-            AlbumSort.TITLE -> { i -> albums.items.getOrNull(i)?.let { indexLetter(it.title) } }
-            AlbumSort.YEAR -> { i -> albums.items.getOrNull(i)?.year }
-            else -> null
-        },
-    )
     }
 }
 
@@ -224,6 +266,8 @@ fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
     val vm: ArtistViewModel = viewModel()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val openMb = rememberMusicBrainzOpener()
+    val settings = LocalContext.current.app.settings
+    val prefs by settings.state.collectAsStateWithLifecycle()
     val mbid = albums.items.firstNotNullOfOrNull { it.albumartistMbid?.takeIf { m -> !m.contains(';') } }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -231,6 +275,7 @@ fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
                 HelpAction("music")
+                LayoutToggle(prefs.albumLayout) { l -> settings.update { it.copy(albumLayout = l) } }
                 if (mbid != null) {
                     IconButton(onClick = { openMb(MbKind.ARTIST, mbid) }) { Icon(Icons.Filled.Info, stringResource(R.string.mb_open_artist)) }
                 }

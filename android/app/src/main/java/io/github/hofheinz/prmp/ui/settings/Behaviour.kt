@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.LibraryLayout
 import io.github.hofheinz.prmp.data.NowButton
 import io.github.hofheinz.prmp.data.NowLayout
 import io.github.hofheinz.prmp.data.QueueLongPress
@@ -113,6 +114,11 @@ fun VolumeKeys.label(): Int = when (this) {
     VolumeKeys.OUTPUT -> R.string.volume_keys_output
     VolumeKeys.PLAYER -> R.string.volume_keys_player
     VolumeKeys.DEVICE -> R.string.volume_keys_device
+}
+
+fun LibraryLayout.label(): Int = when (this) {
+    LibraryLayout.TILES -> R.string.layout_tiles
+    LibraryLayout.LIST -> R.string.layout_list
 }
 
 fun NowButton.label(): Int = when (this) {
@@ -186,6 +192,16 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         modifier = Modifier.clickable { dialog = "scale" },
     )
     ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_album_layout)) },
+        supportingContent = { Text(stringResource(p.albumLayout.label())) },
+        modifier = Modifier.clickable { dialog = "albumLayout" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_video_layout)) },
+        supportingContent = { Text(stringResource(p.videoLayout.label())) },
+        modifier = Modifier.clickable { dialog = "videoLayout" },
+    )
+    ListItem(
         headlineContent = { Text(stringResource(R.string.settings_volume_keys)) },
         supportingContent = { Text(stringResource(p.volumeKeys.label())) },
         modifier = Modifier.clickable { dialog = "volumeKeys" },
@@ -250,6 +266,12 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         }
         "scale" -> Choice(R.string.settings_ui_scale, UiScale.entries, p.uiScale, { uiScaleLabel(it) }, { dialog = null }) { v ->
             settings.update { it.copy(uiScale = v) }
+        }
+        "albumLayout" -> Choice(R.string.settings_album_layout, LibraryLayout.entries, p.albumLayout, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(albumLayout = v) }
+        }
+        "videoLayout" -> Choice(R.string.settings_video_layout, LibraryLayout.entries, p.videoLayout, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(videoLayout = v) }
         }
         "volumeKeys" -> Choice(R.string.settings_volume_keys, VolumeKeys.entries, p.volumeKeys, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(volumeKeys = v) }

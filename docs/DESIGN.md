@@ -542,6 +542,13 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
   track list (≥ 840 dp); "Now playing" puts the cover beside the controls;
   text-heavy screens (settings, track info, MusicBrainz) keep a readable
   width. A full list-detail layout for the library may follow.
+- Library views (since 0.6.16): albums (the Albums tab and an artist's
+  albums) and Films & series show large tiles by default or, switched by
+  the button in their top bar or in Settings → Behaviour, a list with one
+  entry per row and a small cover or poster, so more fit on the screen.
+  The choice is kept per view in the app settings (`album_layout`,
+  `video_layout`: `TILES` or `LIST`; app settings version 5, which needs
+  no migration of stored values).
 - **Online metadata (optional, off by default)**: an in-app MusicBrainz
   browser (M5), queried *from the app*, never from the Pi. It shows artists
   (release groups by type), release groups, releases (labels, formats,
