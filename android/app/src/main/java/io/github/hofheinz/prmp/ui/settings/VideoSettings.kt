@@ -85,6 +85,7 @@ internal val REMOTE_KEYS = listOf("up", "down", "left", "right", "select", "volu
 /** What a key can do; "default" is what it always did. */
 internal val REMOTE_ACTIONS = listOf(
     "default", "none", "play_pause", "stop", "next", "previous", "seek_back", "seek_forward",
+    "seek_back_minute", "seek_forward_minute",
     "volume_up", "volume_down", "mute", "channel_up", "channel_down", "picture", "subtitles", "audio_track",
     "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat",
 )
@@ -108,6 +109,8 @@ internal fun remoteActionLabel(a: String) = when (a) {
     "previous" -> R.string.remote_action_previous
     "seek_back" -> R.string.remote_action_seek_back
     "seek_forward" -> R.string.remote_action_seek_forward
+    "seek_back_minute" -> R.string.remote_action_seek_back_minute
+    "seek_forward_minute" -> R.string.remote_action_seek_forward_minute
     "volume_up" -> R.string.remote_action_volume_up
     "volume_down" -> R.string.remote_action_volume_down
     "mute" -> R.string.remote_action_mute

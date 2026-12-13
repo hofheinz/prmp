@@ -27,6 +27,8 @@ pub const ACTIONS: &[&str] = &[
     "previous",
     "seek_back",
     "seek_forward",
+    "seek_back_minute",
+    "seek_forward_minute",
     "volume_up",
     "volume_down",
     "mute",
@@ -78,6 +80,24 @@ impl Player {
         self.state.lock().unwrap().remote_keys.get(name).cloned()
     }
 
+    /// Jump `ms` forward (negative: back) in the video, else in the music
+    /// (the radio has nowhere to jump).
+    async fn remote_seek(self: &Arc<Self>, video: Option<&crate::video::Active>, ms: i64) -> Result<(), PlayerError> {
+        if let Some(a) = video {
+            self.video_skip(a, ms).await;
+            return Ok(());
+        }
+        let st = self.state.lock().unwrap().clone();
+        if st.current.is_none() || self.radio_session().is_some() {
+            return Ok(());
+        }
+        let now = match (st.status, self.engine.position()) {
+            (Status::Playing, Some((_, ms))) => ms,
+            _ => st.position_ms,
+        };
+        self.seek(now.saturating_add_signed(ms)).await
+    }
+
     /// Do what a key is assigned to.
     pub async fn remote_do(self: &Arc<Self>, action: &str) -> Result<(), PlayerError> {
         let video = self.active_video();
@@ -91,24 +111,11 @@ impl Player {
             }
             "next" => self.next().await,
             "previous" => self.previous().await,
-            "seek_back" | "seek_forward" => match &video {
-                Some(a) => {
-                    self.video_nudge(a, action == "seek_forward").await;
-                    Ok(())
-                }
-                None => {
-                    let st = self.state.lock().unwrap().clone();
-                    if st.current.is_none() || self.radio_session().is_some() {
-                        return Ok(());
-                    }
-                    let now = match (st.status, self.engine.position()) {
-                        (Status::Playing, Some((_, ms))) => ms,
-                        _ => st.position_ms,
-                    };
-                    let to = if action == "seek_forward" { now + 10_000 } else { now.saturating_sub(10_000) };
-                    self.seek(to).await
-                }
-            },
+            "seek_back" | "seek_forward" | "seek_back_minute" | "seek_forward_minute" => {
+                let step: i64 = if action.ends_with("_minute") { 60_000 } else { 10_000 };
+                let ms = if action.starts_with("seek_forward") { step } else { -step };
+                self.remote_seek(video.as_ref(), ms).await
+            }
             "volume_up" => self.volume("up", None).await,
             "volume_down" => self.volume("down", None).await,
             "mute" => self.volume("mute", None).await,

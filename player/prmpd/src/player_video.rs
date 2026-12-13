@@ -94,6 +94,10 @@ impl Player {
             None
         };
         let (start, title, next) = choose_start(&video, titles.as_ref(), resume, title);
+        if !self.on_screen() {
+            starting.phase("tv");
+            self.prepare_tv(force).await?;
+        }
         // Another video: end it, and show black until the next one has the
         // display (preparing the TV and opening a disc take a while).
         if self.video_end(&videos).await {
@@ -105,11 +109,6 @@ impl Player {
             self.halt(Status::Paused);
             self.save();
         }
-        starting.phase("tv");
-        let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         let mut target = videos.target(&video, title);
         let mut plan = videos.plan(&target).await;
         self.hand_over(&videos, &mut plan).await;
@@ -473,7 +472,12 @@ impl Player {
 
     /// Relative seek by remote keys (left/right).
     pub(super) async fn video_nudge(&self, a: &Active, forward: bool) {
-        let s = if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0;
+        self.video_skip(a, if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS }).await;
+    }
+
+    /// Jump `ms` forward (negative: back), shown on the TV.
+    pub(super) async fn video_skip(&self, a: &Active, ms: i64) {
+        let s = ms as f64 / 1000.0;
         if a.mpv.seek_shown(&[json!(s), json!("relative")]).await.is_ok() {
             a.mpv.reopen_audio_soon();
         }

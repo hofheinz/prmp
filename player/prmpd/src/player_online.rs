@@ -84,6 +84,10 @@ impl Player {
         let item = now.item().clone();
         let start = if resume && !item.live { online.store.resume(&item.url).ok().flatten().unwrap_or(0) } else { 0 };
         let starting = self.starting("online", json!(item.url), &item.title);
+        if !self.on_screen() {
+            starting.phase("tv");
+            self.prepare_tv(force).await?;
+        }
         // Another video: end it, and show black until this one has the display.
         let switching = self.video_end(&videos).await;
         if switching {
@@ -94,13 +98,6 @@ impl Player {
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
-        }
-        if !switching {
-            starting.phase("tv");
-            let power = self.power.clone();
-            tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-                .await
-                .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         }
         starting.phase("opening");
         let target = Target::Online(item.url.clone());

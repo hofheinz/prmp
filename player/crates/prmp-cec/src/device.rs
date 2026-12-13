@@ -209,7 +209,9 @@ impl Cec {
     pub fn set_active_source(&self) -> Result<()> {
         let (me, pa) = self.me()?;
         self.transmit(&Message::new(me, LA_BROADCAST, op::ACTIVE_SOURCE, &pa_bytes(pa)))?;
-        self.inner.state.lock().unwrap().active_source = Some(pa);
+        let mut st = self.inner.state.lock().unwrap();
+        st.active_source = Some(pa);
+        st.last_route = Some(pa);
         Ok(())
     }
 

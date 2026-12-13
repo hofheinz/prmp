@@ -570,6 +570,8 @@
     <string name="remote_action_previous">Previous</string>
     <string name="remote_action_seek_back">Back 10 s</string>
     <string name="remote_action_seek_forward">Forward 10 s</string>
+    <string name="remote_action_seek_back_minute">Back 1 min</string>
+    <string name="remote_action_seek_forward_minute">Forward 1 min</string>
     <string name="remote_action_volume_up">Louder</string>
     <string name="remote_action_volume_down">Quieter</string>
     <string name="remote_action_mute">Mute</string>

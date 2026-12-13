@@ -556,6 +556,24 @@ impl Player {
         Starting { player: self }
     }
 
+    /// Before something starts: the TV on and showing the player
+    /// ([`crate::power::Power::prepare_blocking`]). Called before what
+    /// plays is ended, so a refusal ("the TV shows another source")
+    /// changes nothing; skipped while a video or the radio plays, as the TV
+    /// shows the player then.
+    pub(super) async fn prepare_tv(&self, force: bool) -> Result<(), PlayerError> {
+        let power = self.power.clone();
+        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
+            .await
+            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        Ok(())
+    }
+
+    /// Whether a video or the radio plays (or is paused): the TV shows the player.
+    pub(super) fn on_screen(&self) -> bool {
+        self.active_video().is_some() || self.radio_session().is_some()
+    }
+
     fn emit_queue(&self) {
         let v = self.state.lock().unwrap().version;
         let _ = self.events.send(json!({"type": "queue", "version": v}));
@@ -712,6 +730,7 @@ impl Player {
 
     pub async fn play(self: &Arc<Self>, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
+        let on_screen = self.on_screen();
         if let Some(a) = self.active_video() {
             if item.is_none() {
                 return self.video_resume(&a, force).await;
@@ -736,10 +755,9 @@ impl Player {
                 },
             }
         };
-        let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        if !on_screen {
+            self.prepare_tv(force).await?;
+        }
         self.start(target, start_ms)?;
         self.save();
         self.emit_status();

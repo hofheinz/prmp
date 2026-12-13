@@ -174,13 +174,37 @@ pub struct BusState {
     pub phys_addr: Option<u16>,
     pub log_addr: Option<u8>,
     pub active_source: Option<u16>,
+    /// The last active source seen, kept when the TV goes to standby (it
+    /// usually comes back on that input) and when nobody answers.
+    pub last_route: Option<u16>,
     pub tv_power: Option<PowerStatus>,
     pub audio_system_present: Option<bool>,
+}
+
+/// Whether the physical address `route` is `to` or a device in front of
+/// it (its leading digits up to the first 0 are the same as `to`'s).
+fn leads_to(route: u16, to: u16) -> bool {
+    let depth = (0..4).take_while(|i| (route >> (12 - 4 * i)) & 0xf != 0).count();
+    if depth == 0 {
+        return false; // the TV itself (0.0.0.0)
+    }
+    let mask = !(0xffffu16 >> (4 * depth));
+    route == to & mask && route & !mask == 0
 }
 
 impl BusState {
     pub fn we_are_active(&self) -> bool {
         self.phys_addr.is_some() && self.active_source == self.phys_addr
+    }
+
+    /// Another device the TV shows, or showed last as far as known (the
+    /// active source, else the last route seen). `None`: the player, or
+    /// nothing known (say, the TV was switched by its own remote).
+    /// A route to a device in front of the player (a soundbar or receiver
+    /// it is plugged into, `1.0.0.0` for `1.1.0.0`) counts as the player.
+    pub fn other_source(&self) -> Option<u16> {
+        let ours = self.phys_addr;
+        self.active_source.or(self.last_route).filter(|pa| !ours.is_some_and(|o| leads_to(*pa, o)))
     }
 
     /// Process a received message: returns replies to send and events.
@@ -218,6 +242,17 @@ impl BusState {
                     } else {
                         self.active_source = Some(pa);
                         events.push(BusEvent::ActiveSource { phys_addr: pa, ours: false });
+                    }
+                }
+            }
+            op::INACTIVE_SOURCE => {
+                // That device has nothing to show any more.
+                if let Some(pa) = m.phys_addr() {
+                    if self.active_source == Some(pa) {
+                        self.active_source = None;
+                    }
+                    if self.last_route == Some(pa) {
+                        self.last_route = None;
                     }
                 }
             }
@@ -260,7 +295,6 @@ impl BusState {
             | op::REPORT_PHYSICAL_ADDR
             | op::DEVICE_VENDOR_ID
             | op::SET_OSD_NAME
-            | op::INACTIVE_SOURCE
             | op::ROUTING_INFORMATION
             | op::REPORT_AUDIO_STATUS
             | op::SET_SYSTEM_AUDIO_MODE
@@ -276,6 +310,9 @@ impl BusState {
                     replies.push(reply(op::FEATURE_ABORT, &[opcode, ABORT_REFUSED]));
                 }
             }
+        }
+        if let Some(pa) = self.active_source {
+            self.last_route = Some(pa);
         }
         (replies, events)
     }
@@ -324,6 +361,32 @@ mod tests {
         assert_eq!(e, vec![BusEvent::TvPower(PowerStatus::Standby), BusEvent::Standby { from: 0 }]);
         assert_eq!(s.tv_power, Some(PowerStatus::Standby));
         assert!(!s.we_are_active());
+    }
+
+    #[test]
+    fn routes_in_front_of_the_player() {
+        assert!(leads_to(0x1100, 0x1100));
+        assert!(leads_to(0x1000, 0x1100), "a receiver the player is plugged into");
+        assert!(!leads_to(0x2000, 0x1100));
+        assert!(!leads_to(0x1200, 0x1100));
+        assert!(!leads_to(0x1110, 0x1100), "a device behind the player is not the player");
+        assert!(!leads_to(0x0000, 0x1100), "the TV's own tuner");
+    }
+
+    #[test]
+    fn other_source_survives_standby() {
+        let mut s = state();
+        assert_eq!(s.other_source(), None, "nothing known");
+        s.handle(&Message::new(0, 15, op::ACTIVE_SOURCE, &[0x40, 0x00]));
+        s.handle(&Message::new(0, 15, op::STANDBY, &[]));
+        // The TV comes back on the player's input (its own remote): no one
+        // else is known.
+        assert_eq!((s.active_source, s.other_source()), (None, None));
+        s.handle(&Message::new(8, 15, op::ACTIVE_SOURCE, &[0x10, 0x00]));
+        s.handle(&Message::new(0, 15, op::STANDBY, &[]));
+        assert_eq!(s.other_source(), Some(0x1000), "the TV last showed the other device");
+        s.handle(&Message::new(8, 0, op::INACTIVE_SOURCE, &[0x10, 0x00]));
+        assert_eq!(s.other_source(), None, "that device has stopped");
     }
 
     #[test]

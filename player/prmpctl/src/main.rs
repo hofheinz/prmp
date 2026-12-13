@@ -10,6 +10,8 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+mod control;
+
 /// A user's prmpd: `$XDG_RUNTIME_DIR/prmp/admin.sock` or
 /// `$XDG_STATE_HOME/prmp/admin.sock` (as prmpd chooses), if it exists.
 fn default_socket() -> PathBuf {
@@ -37,6 +39,46 @@ struct Args {
 enum Cmd {
     /// Show player, library scan and network status.
     Status,
+    /// Play: continue what is paused, or start the queue (as the app's play
+    /// button). Films, channels, recordings and stations have their own
+    /// commands to start them.
+    Play {
+        /// Switch the TV to the player even if it shows another source.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Pause.
+    Pause,
+    /// Play or pause, whatever plays.
+    Toggle {
+        /// Switch the TV to the player even if it shows another source.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Stop whatever plays (music, video, live TV, radio).
+    Stop,
+    /// The next track, chapter, episode, channel or station.
+    Next,
+    /// The previous one (or back to the start).
+    Previous,
+    /// Jump to a position (1:23:45, 83:12, 90 for seconds) or by some time
+    /// (+30, -1:00, +5m).
+    Seek {
+        #[arg(allow_hyphen_values = true)]
+        position: String,
+    },
+    /// Louder, quieter, or mute (again: sound on).
+    Volume {
+        #[arg(value_enum)]
+        cmd: VolumeArg,
+    },
+    /// Recordings of live TV ([recordings] folder): list them (without a
+    /// command), plan, cancel, delete, play.
+    #[command(visible_alias = "recording")]
+    Recordings {
+        #[command(subcommand)]
+        cmd: Option<RecCmd>,
+    },
     /// Pair a new app: shows a QR code and a code to type in. The first
     /// device becomes admin, later ones control, unless --role says otherwise.
     Pair {
@@ -96,6 +138,62 @@ enum Cmd {
     Export { id: i64, file: Option<PathBuf> },
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum VolumeArg {
+    Up,
+    Down,
+    Mute,
+}
+
+#[derive(Subcommand)]
+enum RecCmd {
+    /// List the recordings: planned, running, done (newest first).
+    List,
+    /// Plan a recording. From the guide: the next programme on CHANNEL whose
+    /// title has the words given, or without words the programme on at --at
+    /// (default: now). Any stretch of time, also without a guide: --for or
+    /// --until (from --at, default now). The extra minutes before and after
+    /// ([recordings]) are added by the player.
+    ///
+    /// Times: now, +30m, 20:15 (the next 20:15), "tomorrow 20:15",
+    /// "2026-12-24 20:15", "24.12. 20:15". Lengths: 90m, 1h30m, 1:30.
+    #[command(visible_alias = "schedule")]
+    Add {
+        /// The channel: its number, its name, or a part of the name.
+        channel: String,
+        /// Words of the programme's title (or subtitle) in the guide.
+        title: Vec<String>,
+        /// The programme on at this time, or the first with the title from
+        /// then; with --for or --until, the start.
+        #[arg(long)]
+        at: Option<String>,
+        /// Record until this time (a stretch of time, not a programme).
+        #[arg(long, conflicts_with = "length")]
+        until: Option<String>,
+        /// Record this long (a stretch of time, not a programme).
+        #[arg(long = "for", value_name = "LENGTH")]
+        length: Option<String>,
+        /// The recording's name (default: the programme's title; for a
+        /// stretch of time the words given, else the channel's name).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Cancel a planned recording, or end a running one (what it got is kept).
+    Cancel { id: i64 },
+    /// Delete a recording and its file.
+    Delete { id: i64 },
+    /// Play a recording on the TV, from where it was left.
+    Play {
+        id: i64,
+        /// From the start.
+        #[arg(long)]
+        from_start: bool,
+        /// Switch the TV to the player even if it shows another source.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
 #[derive(Subcommand)]
 enum PlaylistCmd {
     /// List the playlists.
@@ -114,6 +212,22 @@ enum PlaylistCmd {
 
 #[derive(Subcommand)]
 enum VideoCmd {
+    /// List the films, series discs and video files with their ids, or
+    /// those whose title has the words given.
+    List { words: Vec<String> },
+    /// Play a video on the TV (its id from `list`), from where it was left.
+    Play {
+        id: i64,
+        /// From the start.
+        #[arg(long)]
+        from_start: bool,
+        /// A disc's title (default: the main title, or the next episode).
+        #[arg(long)]
+        title: Option<i64>,
+        /// Switch the TV to the player even if it shows another source.
+        #[arg(long)]
+        force: bool,
+    },
     /// Write a metadata file (NAME.prmp.toml) for each video into the
     /// metadata folder's export/, which mirrors the video library. Next to
     /// the videos they replace .nfo files.
@@ -303,6 +417,22 @@ enum TvCmd {
     /// List the channels.
     #[command(visible_alias = "channels")]
     List,
+    /// Watch a channel: its number, its name, or a part of the name.
+    #[command(alias = "watch")]
+    Play {
+        channel: String,
+        /// Switch the TV to the player even if it shows another source.
+        #[arg(long)]
+        force: bool,
+    },
+    /// A channel's programmes from the guide, from now on.
+    #[command(visible_alias = "programs")]
+    Programmes {
+        channel: String,
+        /// How many hours ahead.
+        #[arg(long, default_value_t = 24)]
+        hours: u32,
+    },
     /// The programme guide: where it comes from, when it was fetched
     /// (without a command: show that).
     Guide {
@@ -517,6 +647,12 @@ fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyh
     let body =
         if head.to_ascii_lowercase().contains("transfer-encoding: chunked") { dechunk(body) } else { body.to_string() };
     if !(200..300).contains(&status) {
+        // prmpd answers {"error": code, "message": text}.
+        if let Ok(e) = serde_json::from_str::<Value>(&body) {
+            if let (Some(code), Some(msg)) = (e["error"].as_str(), e["message"].as_str()) {
+                bail!("{msg} ({code}, {status})");
+            }
+        }
         bail!("{status}: {}", body.trim());
     }
     Ok(serde_json::from_str(&body).unwrap_or(Value::String(body)))
@@ -884,6 +1020,89 @@ fn main() -> anyhow::Result<()> {
             let s = request(&args.socket, "GET", "/admin/status")?;
             println!("{}", serde_json::to_string_pretty(&s)?);
         }
+        Cmd::Play { force } => {
+            let body = serde_json::json!({"force": force});
+            let st = request_with(&args.socket, "POST", "/admin/api/player/play", body.to_string().as_bytes())
+                .map_err(control::tv_in_use)?;
+            println!("{}", control::now_line(&st));
+        }
+        Cmd::Toggle { force } => {
+            let body = serde_json::json!({"force": force});
+            let st = request_with(&args.socket, "POST", "/admin/api/player/toggle", body.to_string().as_bytes())
+                .map_err(control::tv_in_use)?;
+            println!("{}", control::now_line(&st));
+        }
+        Cmd::Pause | Cmd::Stop | Cmd::Next | Cmd::Previous => {
+            let what = match args.cmd {
+                Cmd::Pause => "pause",
+                Cmd::Stop => "stop",
+                Cmd::Next => "next",
+                _ => "previous",
+            };
+            let st = request(&args.socket, "POST", &format!("/admin/api/player/{what}"))?;
+            println!("{}", control::now_line(&st));
+        }
+        Cmd::Seek { position } => {
+            let (ms, jump) = control::parse_position(&position)?;
+            control::seek(&args.socket, ms, jump)?;
+        }
+        Cmd::Volume { cmd } => {
+            let cmd = match cmd {
+                VolumeArg::Up => "up",
+                VolumeArg::Down => "down",
+                VolumeArg::Mute => "mute",
+            };
+            request(&args.socket, "POST", &format!("/admin/api/volume/{cmd}"))?;
+        }
+        Cmd::Recordings { cmd: None | Some(RecCmd::List) } => {
+            control::print_recordings(&request(&args.socket, "GET", "/admin/api/recordings")?);
+        }
+        Cmd::Recordings { cmd: Some(RecCmd::Add { channel, title, at, until, length, name }) } => {
+            control::record(&args.socket, &channel, &title, at.as_deref(), until.as_deref(), length.as_deref(), name)?;
+        }
+        Cmd::Recordings { cmd: Some(RecCmd::Cancel { id }) } => {
+            request(&args.socket, "POST", &format!("/admin/api/recordings/{id}/stop"))?;
+            println!("Recording {id} cancelled (or ended; what it got is kept).");
+        }
+        Cmd::Recordings { cmd: Some(RecCmd::Delete { id }) } => {
+            request(&args.socket, "DELETE", &format!("/admin/api/recordings/{id}")).map_err(|e| {
+                if e.to_string().contains("(recording,") {
+                    anyhow::anyhow!(
+                        "recording {id} is still running: end it with \"prmpctl recordings cancel {id}\" first"
+                    )
+                } else {
+                    e
+                }
+            })?;
+            println!("Recording {id} deleted.");
+        }
+        Cmd::Recordings { cmd: Some(RecCmd::Play { id, from_start, force }) } => {
+            let body = serde_json::json!({"resume": !from_start, "force": force});
+            let st = request_with(
+                &args.socket,
+                "POST",
+                &format!("/admin/api/recordings/{id}/play"),
+                body.to_string().as_bytes(),
+            )
+            .map_err(control::tv_in_use)?;
+            println!("{}", control::now_line(&st));
+        }
+        Cmd::Video(VideoCmd::List { words }) => {
+            control::print_video_list(&control::videos(&args.socket)?, &words);
+        }
+        Cmd::Video(VideoCmd::Play { id, from_start, title, force }) => {
+            let body = serde_json::json!({"resume": !from_start, "title": title, "force": force});
+            let st = request_with(
+                &args.socket,
+                "POST",
+                &format!("/admin/api/videos/{id}/play"),
+                body.to_string().as_bytes(),
+            )
+            .map_err(control::tv_in_use)?;
+            println!("{}", control::now_line(&st));
+        }
+        Cmd::LiveTv(TvCmd::Play { channel, force }) => control::watch(&args.socket, &channel, force)?,
+        Cmd::LiveTv(TvCmd::Programmes { channel, hours }) => control::print_programmes(&args.socket, &channel, hours)?,
         Cmd::Devices => {
             let d = request(&args.socket, "GET", "/admin/devices")?;
             let list = d["devices"].as_array().cloned().unwrap_or_default();

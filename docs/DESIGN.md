@@ -373,7 +373,12 @@ State machine per device (TV = logical address 0, audio system = 5):
 - **On play request**: if the TV is in standby → `<Image View On>`, wait for
   power "on", then `<Active Source>`. If the TV is on *with another active
   source* → refuse with error `tv_in_use`; the app shows "TV in use" with an
-  **override** button, which retries with `force=true`.
+  **override** button, which retries with `force=true`. The other source is
+  the last one seen switching the TV (Active Source, Routing Change, Set
+  Stream Path), kept across the TV's standby; a TV switched by its own
+  remote often says nothing, so with no other source known prmp simply
+  claims the TV (since 0.7.6, see §8.13k). Switching from one video, channel
+  or station to the next does not ask again.
 - Remember which devices *prmp* switched on (`owned_power`).
 - **Idle timeout** (`[display] idle_off_minutes`, default 10 min after stop
   or pause, also right after start-up): the black screen's CRTC is switched
@@ -2493,7 +2498,8 @@ without going online unless asked:
 - *Remote keys* (player state `remote_keys`, capability `remote_keys`):
   the CEC keys up, down, left, right, select, volume up/down and mute can
   each be given an action: none, play_pause, stop, next, previous,
-  seek_back, seek_forward, volume_up, volume_down, mute, channel_up,
+  seek_back, seek_forward, seek_back_minute,
+  seek_forward_minute, volume_up, volume_down, mute, channel_up,
   channel_down, picture, subtitles, audio_track, deinterlace, aspect,
   zoom, quality, info, osd, shuffle, repeat. Keys not assigned do what
   they did. Many TVs keep the volume keys for themselves or the soundbar
@@ -2554,6 +2560,43 @@ without going online unless asked:
   live TV), its volume the picture switch (a row of its own when the
   volume is hidden); the radio's favourite is the station's star. The
   layout button is on every Now playing view.
+
+### 8.13k Fixes and remote control from the shell (0.7.6)
+
+- *TV in use*: prmpd asked whenever it had not seen itself become the
+  active source. After the TV had been switched to the Pi with its own
+  remote, or came back from standby, nobody answers Request Active Source,
+  so it asked although the TV showed the Pi. Now it asks only when another
+  source is known (`BusState::other_source()`: the active source, else the
+  last route seen, `last_route`, which survives Standby and is cleared by
+  that device's Inactive Source); otherwise it claims the TV. A route to a
+  device the player is plugged into (a soundbar or receiver: `1.0.0.0` for
+  the player at `1.1.0.0`) counts as the player. A start no
+  longer ends what plays before the TV is ready: films, recordings,
+  channels, online videos and stations first prepare the TV (only when
+  nothing is on screen) and only then stop the current video, so a refused
+  or failed start leaves it playing. Requests that fail are logged (server
+  errors as warnings, refusals such as `tv_in_use` as information), and the
+  decision about the TV is logged with the source it saw; a takeover that
+  still does not start shows up there.
+- *Remote keys*: the actions `seek_back_minute` and `seek_forward_minute`
+  jump 1 min in videos and music (`video_skip` for videos; the 10 s actions
+  use the same path).
+- *prmpctl* controls playback on the admin socket, which now also serves
+  the player routes (`api::control_routes()`): `play [--force]`, `pause`,
+  `toggle`, `stop`, `next`, `previous`, `seek POS` (`1:23:45`, `+30`,
+  `-1:00`, `+5m`), `volume up|down|mute`; `video list [WORDS]`, `video play
+  ID [--title N] [--from-start]`; `live-tv play CHANNEL`, `live-tv
+  programmes CHANNEL [--hours N]`; `recordings` (list), `recordings add
+  CHANNEL [TITLE WORDS] [--at TIME] [--for LENGTH | --until TIME] [--name
+  NAME]`, `recordings cancel|delete|play ID`. A channel is its number, name
+  or a unique part of the name. `recordings add` with title words plans the
+  next programme in the guide whose title or subtitle contains them, without
+  words the programme on at `--at` (default now); `--for`/`--until` record a
+  stretch of time without the guide. Times are local: `20:15` (the next
+  one), `tomorrow 20:15`, `24.12. 20:15`, `2026-12-24 20:15`, `+30m`.
+  Deleting a running recording is refused with `409 recording` (was a
+  500); prmpctl shows the server's message instead of its JSON.
 
 ### 8.14 Versions
 

@@ -163,7 +163,17 @@ restart prmpd.
    simultaneous recordings, `start_early_minutes`/`end_late_minutes` pad
    each programme. Next to every `.ts` file a `.ts.json` note keeps the
    channel, title and times, so a reinstalled player finds its recordings
-   again.
+   again. On the player, `doas prmpctl recordings add 3 tatort` plans the
+   next programme on channel 3 (number, name or part of it) whose title
+   has these words; `--at "tomorrow 20:15"` picks the programme on then, and
+   `--for 90m` or `--until 22:00` records a stretch of time without the
+   guide. `prmpctl recordings` lists them, `recordings cancel|delete|play
+   ID` do what they say, `prmpctl live-tv programmes 3` shows the guide.
+
+   prmpctl also controls playback: `play`, `pause`, `toggle`, `stop`,
+   `next`, `previous`, `seek 1:20:00` or `seek +5m`, `volume up|down|mute`,
+   `video list|play`, `live-tv play CHANNEL` (`--force` takes the TV over
+   from another source). `prmpctl help COMMAND` explains each.
 
 10. Metadata folder: details and posters of films and series and the TV
    guide (which the player downloads when asked in the app), and lyrics and

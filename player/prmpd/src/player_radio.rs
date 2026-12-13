@@ -153,6 +153,9 @@ impl Player {
                 return Ok(());
             }
         }
+        if !self.on_screen() {
+            self.prepare_tv(force).await?;
+        }
         // A video ends; the display shows black again (radio is sound only).
         if let Some(v) = self.videos.clone() {
             if self.video_end(&v).await {
@@ -163,16 +166,10 @@ impl Player {
         }
         // Another station: end it (without stopping the engine, which the
         // new one takes over).
-        let switching = self.radio_end(false).await;
+        self.radio_end(false).await;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
-        }
-        if !switching {
-            let power = self.power.clone();
-            tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-                .await
-                .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         }
         // The lights follow the radio like music.
         if let Some(l) = &self.lights {

@@ -57,6 +57,14 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        // What a client is told is logged too: a failed start that showed
+        // only in the app left nothing to go by (0.7.6). Not "not found",
+        // which lookups answer all the time.
+        if self.0.is_server_error() {
+            tracing::warn!("request failed: {} ({})", self.2, self.1);
+        } else if self.0 != StatusCode::NOT_FOUND && self.0 != StatusCode::UNAUTHORIZED {
+            tracing::info!("request refused: {} ({})", self.2, self.1);
+        }
         (self.0, Json(json!({"error": self.1, "message": self.2}))).into_response()
     }
 }
@@ -246,6 +254,29 @@ pub fn lights_atmosphere_routes() -> Router<AppState> {
         .route("/lights/atmospheres", get(lights_atmospheres))
         .route("/lights/groups/{id}/atmosphere", post(lights_atmosphere_start).delete(lights_atmosphere_stop))
         .route("/lights/palettes/restore", post(lights_palettes_restore))
+}
+
+/// Playing and recording from the player itself (`prmpctl play`,
+/// `prmpctl recordings`, …; 0.7.6): the admin socket's counterparts of
+/// the app's routes, which need no device.
+pub fn control_routes() -> Router<AppState> {
+    Router::new()
+        .route("/player/play", post(play))
+        .route("/player/pause", post(pause))
+        .route("/player/toggle", post(toggle))
+        .route("/player/stop", post(stop))
+        .route("/player/next", post(next))
+        .route("/player/previous", post(previous))
+        .route("/player/seek", post(seek))
+        .route("/volume/{cmd}", post(volume))
+        .route("/tv/play", post(tv_play))
+        .route("/tv/guide", get(tv_guide_get))
+        .route("/recordings", get(rec_list).post(rec_add))
+        .route("/recordings/{id}", delete(rec_delete))
+        .route("/recordings/{id}/stop", post(rec_stop))
+        .route("/recordings/{id}/play", post(rec_play))
+        .route("/videos", get(videos_list))
+        .route("/videos/{id}/play", post(video_play))
 }
 
 pub fn tv_admin_routes() -> Router<AppState> {
@@ -2134,6 +2165,10 @@ async fn rec_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResu
         app.player.stop().await;
     }
     let rec = recorder(&app)?;
+    let r = rec.clone();
+    if blocking(move || r.get(id).map_err(internal)).await?.is_some_and(|r| r.state == "recording") {
+        return Err(ApiError::new(StatusCode::CONFLICT, "recording", "the recording is still running: stop it first"));
+    }
     match blocking(move || rec.delete(id).map_err(internal)).await? {
         true => ok(),
         false => Err(ApiError::not_found()),

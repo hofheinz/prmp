@@ -123,9 +123,20 @@ impl Power {
             if !cec.state().we_are_active() {
                 let _ = cec.request_active_source();
                 std::thread::sleep(Duration::from_millis(800));
-                if !cec.state().we_are_active() {
-                    if !force {
-                        return Err(PowerError::TvInUse);
+                let st = cec.state();
+                if !st.we_are_active() {
+                    // Ask only when another device is known to be shown (or
+                    // to have been, before the TV went to standby). Nobody
+                    // answering is the usual case when the TV shows the
+                    // player but was switched to it by its own remote: the
+                    // TV says nothing then (0.7.6; before, it asked).
+                    match st.other_source() {
+                        Some(pa) if !force => {
+                            tracing::info!("the TV shows another source ({}): asking first", prmp_cec::pa_string(pa));
+                            return Err(PowerError::TvInUse);
+                        }
+                        Some(pa) => tracing::info!("taking the TV over from {}", prmp_cec::pa_string(pa)),
+                        None => tracing::info!("the TV is on and shows no other known source: claiming it"),
                     }
                     cec.set_active_source()?;
                     std::thread::sleep(Duration::from_millis(1500));

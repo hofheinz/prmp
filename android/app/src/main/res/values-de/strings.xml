@@ -568,6 +568,8 @@
     <string name="remote_action_previous">Zurück</string>
     <string name="remote_action_seek_back">10 s zurück</string>
     <string name="remote_action_seek_forward">10 s vor</string>
+    <string name="remote_action_seek_back_minute">1 min zurück</string>
+    <string name="remote_action_seek_forward_minute">1 min vor</string>
     <string name="remote_action_volume_up">Lauter</string>
     <string name="remote_action_volume_down">Leiser</string>
     <string name="remote_action_mute">Stumm</string>

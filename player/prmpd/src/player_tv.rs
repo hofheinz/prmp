@@ -71,6 +71,10 @@ impl Player {
             }
         }
         let starting = self.starting("channel", json!(channel.id), &channel.name);
+        if !self.on_screen() {
+            starting.phase("tv");
+            self.prepare_tv(force).await?;
+        }
         // Another video or channel: end it, and show black until the next
         // one has the display.
         let switching = self.video_end(&videos).await;
@@ -82,13 +86,6 @@ impl Player {
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
             self.save();
-        }
-        if !switching {
-            starting.phase("tv");
-            let power = self.power.clone();
-            tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-                .await
-                .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         }
         starting.phase("opening");
         let target = crate::video::Target::Stream(channel.url.clone());
@@ -168,6 +165,10 @@ impl Player {
         let path = rec.path(&r).filter(|p| p.is_file()).ok_or(PlayerError::NoSuchItem)?;
         let start = if resume { r.resume_ms.unwrap_or(0).max(0) as u64 } else { 0 };
         let starting = self.starting("recording", json!(id), &r.title);
+        if !self.on_screen() {
+            starting.phase("tv");
+            self.prepare_tv(force).await?;
+        }
         let switching = self.video_end(&videos).await;
         if switching {
             self.display.acquire();
@@ -178,11 +179,6 @@ impl Player {
             self.halt(Status::Paused);
             self.save();
         }
-        starting.phase("tv");
-        let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         starting.phase("opening");
         let target = crate::video::Target::File(path.clone());
         let mut plan = videos.plan(&target).await;
