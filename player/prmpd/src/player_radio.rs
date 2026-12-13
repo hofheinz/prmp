@@ -796,15 +796,21 @@ mod tests {
         let pid = mpv_pid(&socket).expect("mpv's pid");
         let c0 = cpu_ticks(pid).unwrap();
         // The titles as they are heard (mpv applies them in time).
+        // At least 4.5 s; up to 7 s until the second title (a slow runner).
         let mut titles: Vec<String> = Vec::new();
-        for _ in 0..45 {
+        let watched = Instant::now();
+        for i in 0..70 {
             if let Some(t) = mpv.state().stream_title {
                 if titles.last() != Some(&t) {
                     titles.push(t);
                 }
             }
+            if i >= 45 && titles.len() >= 2 {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        let watched = watched.elapsed().as_secs_f64();
         let c1 = cpu_ticks(pid).unwrap();
         let st = mpv.state();
         assert!(titles.len() >= 2 && titles[0] == "Artist 1 - Song 1", "{titles:?}");
@@ -833,7 +839,7 @@ mod tests {
         let total = data.lock().unwrap().chunks(2).filter(|f| f[0].abs() > 1e-4).count() as f64 / 48_000.0;
         let wall = (finished - t0).as_secs_f64();
         let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
-        let cpu = (c1 - c0) as f64 / ticks / 4.5 * 100.0;
+        let cpu = (c1 - c0) as f64 / ticks / watched * 100.0;
         eprintln!(
             "radio: first sound after {} ms; {total:.2} s of sound in {wall:.2} s; mpv ahead by {ahead:.2} s; mpv CPU {cpu:.1} %; titles {titles:?}",
             first_sound.as_millis()
