@@ -101,7 +101,7 @@ impl Player {
         // Another video: end it, and show black until the next one has the
         // display (preparing the TV and opening a disc take a while).
         if self.video_end(&videos).await {
-            self.display.acquire();
+            self.display_back().await;
         }
         // The radio ends (sound and picture come from mpv now).
         self.radio_yield().await;
@@ -171,6 +171,8 @@ impl Player {
     ) {
         // Videos of an online list that failed in a row.
         let mut skips = 0;
+        // Started again after mpv quit at once (once per call).
+        let mut retried = false;
         loop {
             let fwd = {
                 let p = self.clone();
@@ -204,6 +206,34 @@ impl Player {
             stall.abort();
             fwd.abort();
             let stopping = a.stopping.load(Ordering::SeqCst);
+            // mpv quit before it opened anything, without a reason of its
+            // own: its video (or audio) output did not start, say because
+            // the display was still busy after the one before. Once more.
+            if !fin.started
+                && !stopping
+                && !fin.gave_up
+                && !retried
+                && fin.error.is_none()
+                && fin.end.as_deref().is_none_or(|e| e == "error")
+            {
+                retried = true;
+                tracing::info!(
+                    "{}: {}; trying once more",
+                    a.video.path,
+                    fin.failure().unwrap_or_else(|| "mpv quit at once".into())
+                );
+                self.display_free().await;
+                if let Ok(m) = videos.start(a.target.clone(), start, self.mpv_volume()).await {
+                    let next = Active { mpv: m, ..a.clone() };
+                    let mut cur = videos.active.lock().unwrap();
+                    if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
+                        *cur = Some(next.clone());
+                        drop(cur);
+                        a = next;
+                        continue;
+                    }
+                }
+            }
             // An online video ended (or could not be played): the next of its list.
             if !stopping && a.online.is_some() {
                 if let Some(next) = self.online_next(&videos, &a, &fin, &mut skips).await {
@@ -215,6 +245,7 @@ impl Player {
             if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
                 self.video_record(&videos, &a, &fin);
                 let target = a.target.with_title(a.next[0]);
+                self.display_free().await;
                 if let Ok(m) = videos.start(target.clone(), 0, self.mpv_volume()).await {
                     let next = Active { mpv: m, target, next: a.next[1..].to_vec(), ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
@@ -234,6 +265,7 @@ impl Player {
                 if let Some(other) = a.target.other_disc() {
                     tried_other = true;
                     tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);
+                    self.display_free().await;
                     if let Ok(m) = videos.start(other.clone(), start, self.mpv_volume()).await {
                         let next = Active { mpv: m, target: other, ..a.clone() };
                         let mut cur = videos.active.lock().unwrap();
@@ -313,7 +345,7 @@ impl Player {
         self.video_record(videos, a, fin);
         if fin.started {
         } else if !a.stopping.load(Ordering::SeqCst) {
-            let msg = fin.error.clone().unwrap_or_else(|| "mpv could not play it".into());
+            let msg = fin.not_played();
             tracing::warn!("{}: {msg}", a.video.path);
             self.emit(json!({"type": "error", "code": "video_error", "message": format!("{}: {msg}", a.video.title)}));
         }

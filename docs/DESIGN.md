@@ -2598,6 +2598,38 @@ without going online unless asked:
   Deleting a running recording is refused with `409 recording` (was a
   500); prmpctl shows the server's message instead of its JSON.
 
+### 8.13l Switching from one video to the next (0.7.7)
+
+- *Symptom*: switching from a recording to live TV sometimes failed with
+  "mpv could not play it"; trying again worked. The message comes when mpv
+  ends before playing without giving a reason. mpv quits like that, at
+  once, when its video output cannot start (`--force-window=immediate`
+  opens it before anything else: "Error opening/initializing the VO
+  window"). The likely cause: after one mpv exits, the kernel can hold
+  the display for a moment longer (the black screen's comment already
+  noted this), and prmpd started the next mpv at once.
+- *Waiting for the display*: between two mpv runs prmpd now takes the
+  black screen back and waits (at most 4 s, `Display::acquire_settled`)
+  until it gets it, and only then hands the display to the next mpv; for
+  a direct switch, the next episode, the other disc format and the next
+  online video. It waits only if the black screen has worked before and
+  the error is a busy output, not a missing one.
+- *Trying once more*: if mpv still quits without having played and
+  without a reason (no `end-file` error), prmpd starts it once more, after
+  waiting for the display again. If mpv dies before prmpd connects to it,
+  it is started once more too (before 0.7.7 only right after a display
+  mode change).
+- *mpv's reasons*: mpv ran with `--no-terminal`, which also silences its
+  error messages, so the log had no `mpv:` lines (contrary to the hint in
+  the "has not started playing" warning). It now runs with `--quiet
+  --input-terminal=no`: errors go to stderr, are logged (as information
+  until playback starts, then as debug, since a damaged stream makes the
+  decoder complain often), and the last ones become the reason when mpv
+  gives none ("mpv could not play it: …").
+- mpv no longer hands channels, recordings and files to yt-dlp when they
+  fail to open (`--ytdl=no` except for online videos), which only delayed
+  the error.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

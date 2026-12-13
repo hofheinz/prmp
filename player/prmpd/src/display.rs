@@ -3,13 +3,15 @@
 //! output for a moment (and shows its console), so taking it back is retried.
 //! After a long idle time the picture is switched off altogether.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How long to keep trying to get the display back after mpv.
 const RETRY_FOR: Duration = Duration::from_secs(10);
 const RETRY_EVERY: Duration = Duration::from_millis(250);
+/// Between tries while waiting for the display (see `acquire_settled`).
+const RETRY_SHORT: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct Screen {
@@ -25,11 +27,20 @@ pub struct Display {
     /// Bumped by every acquire and release: a retry loop from an older
     /// acquire gives up.
     generation: AtomicU64,
+    /// The black screen was shown at least once: the output works, so a
+    /// failure right after mpv is the output still being busy.
+    worked: AtomicBool,
 }
 
 impl Display {
     pub fn new(enabled: bool, connector: Option<String>) -> Self {
-        let d = Display { enabled, connector, screen: Mutex::default(), generation: AtomicU64::new(0) };
+        let d = Display {
+            enabled,
+            connector,
+            screen: Mutex::default(),
+            generation: AtomicU64::new(0),
+            worked: AtomicBool::new(false),
+        };
         if let Err(e) = d.try_acquire(None) {
             if d.enabled {
                 tracing::warn!("black screen unavailable: {e}");
@@ -51,8 +62,40 @@ impl Display {
         if s.black.is_none() {
             s.black = Some(prmp_display::BlackScreen::new(self.connector.as_deref())?);
             s.blanked = false;
+            self.worked.store(true, Ordering::SeqCst);
         }
         Ok(())
+    }
+
+    /// Show black now, waiting (at most `limit`) while the output is still
+    /// busy because the mpv that just exited has not let go of it yet:
+    /// the next mpv would fail to start its video output meanwhile. False
+    /// if the black screen could not be shown (no HDMI output found: no
+    /// waiting then). Blocks; for switching from one video to the next.
+    pub fn acquire_settled(&self, limit: Duration) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        let start = std::time::Instant::now();
+        loop {
+            match self.try_acquire(None) {
+                Ok(()) => {
+                    if start.elapsed() >= RETRY_SHORT {
+                        tracing::info!("the display was free again after {:?}", start.elapsed());
+                    }
+                    return true;
+                }
+                Err(prmp_display::Error::Io(e)) if start.elapsed() < limit && self.worked.load(Ordering::SeqCst) => {
+                    tracing::debug!("display still busy: {e}");
+                    std::thread::sleep(RETRY_SHORT);
+                }
+                Err(e) => {
+                    tracing::warn!("black screen unavailable after {:?}: {e}", start.elapsed());
+                    return false;
+                }
+            }
+        }
     }
 
     /// Show black (again), if configured; retried in the background while

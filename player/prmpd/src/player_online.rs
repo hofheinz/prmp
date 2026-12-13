@@ -89,9 +89,8 @@ impl Player {
             self.prepare_tv(force).await?;
         }
         // Another video: end it, and show black until this one has the display.
-        let switching = self.video_end(&videos).await;
-        if switching {
-            self.display.acquire();
+        if self.video_end(&videos).await {
+            self.display_back().await;
         }
         // The radio ends (sound and picture come from mpv now).
         self.radio_yield().await;
@@ -194,7 +193,7 @@ impl Player {
         }
         if failed {
             *skips += 1;
-            let msg = fin.error.clone().unwrap_or_else(|| "mpv could not play it".into());
+            let msg = fin.not_played();
             tracing::warn!("online: {}: {msg}; next video", o.item().url);
             self.emit(json!({"type": "error", "code": "video_error", "message": format!("{}: {msg}", a.video.title)}));
         } else {
@@ -204,6 +203,7 @@ impl Player {
         let item = next.item().clone();
         let start = if item.live { 0 } else { online.store.resume(&item.url).ok().flatten().unwrap_or(0) };
         let target = Target::Online(item.url.clone());
+        self.display_free().await;
         let m = videos.start(target.clone(), start, self.mpv_volume()).await.ok()?;
         let run = Active {
             video: Video::for_stream(&item.title, &item.url),

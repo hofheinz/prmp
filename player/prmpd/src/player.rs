@@ -369,6 +369,8 @@ enum Reaction {
 
 /// A second standby this soon after we woke the TV is the user's answer.
 const REWAKE_GUARD: Duration = Duration::from_secs(10 * 60);
+/// How long to wait for the display after one video, before the next.
+const DISPLAY_SETTLE: Duration = Duration::from_secs(4);
 
 fn standby_reaction(mode: OnTvStandby, tv: TvWatch, now: Instant, min_on: Duration) -> Reaction {
     match mode {
@@ -561,6 +563,23 @@ impl Player {
     /// plays is ended, so a refusal ("the TV shows another source")
     /// changes nothing; skipped while a video or the radio plays, as the TV
     /// shows the player then.
+    /// After a video ended for the next: black until the next has the
+    /// display, waiting until it is free (see
+    /// [`crate::display::Display::acquire_settled`]); otherwise the next
+    /// mpv may fail to start its video output.
+    pub(super) async fn display_back(&self) {
+        let d = self.display.clone();
+        let _ = tokio::task::spawn_blocking(move || d.acquire_settled(DISPLAY_SETTLE)).await;
+    }
+
+    /// Between two mpv runs that follow each other directly (the next
+    /// episode, another try): wait until the first has let go of the
+    /// display, then leave it to the next.
+    pub(super) async fn display_free(&self) {
+        self.display_back().await;
+        self.display.release();
+    }
+
     pub(super) async fn prepare_tv(&self, force: bool) -> Result<(), PlayerError> {
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))

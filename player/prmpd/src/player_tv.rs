@@ -77,9 +77,8 @@ impl Player {
         }
         // Another video or channel: end it, and show black until the next
         // one has the display.
-        let switching = self.video_end(&videos).await;
-        if switching {
-            self.display.acquire();
+        if self.video_end(&videos).await {
+            self.display_back().await;
         }
         // The radio ends (sound and picture come from mpv now).
         self.radio_yield().await;
@@ -169,9 +168,8 @@ impl Player {
             starting.phase("tv");
             self.prepare_tv(force).await?;
         }
-        let switching = self.video_end(&videos).await;
-        if switching {
-            self.display.acquire();
+        if self.video_end(&videos).await {
+            self.display_back().await;
         }
         // The radio ends (sound and picture come from mpv now).
         self.radio_yield().await;

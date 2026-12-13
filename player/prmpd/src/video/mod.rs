@@ -200,6 +200,12 @@ impl Videos {
         if !has(&args, "--audio-buffer") {
             args.push("--audio-buffer=0.5".into());
         }
+        // Only online videos go through yt-dlp (their own options turn it
+        // on): a TV channel or a file that fails would otherwise be handed
+        // to it as a web page, which only delays the error.
+        if !matches!(target, Target::Online(..)) && !has(&args, "--ytdl") {
+            args.push("--ytdl=no".into());
+        }
         let sink = if has(&args, "--audio-spdif") { None } else { prmp_audio::hdmi::hdmi_sink(&self.audio_device) };
         let passthrough = passthrough_for(&self.mpv.audio_passthrough, sink.as_ref());
         if !passthrough.is_empty() {
@@ -310,11 +316,17 @@ impl Videos {
         let mut spec = self.spec(target.clone(), start_ms, volume);
         spec.picture = Some(plan.clone());
         let mpv = match Mpv::start(&spec).await {
-            // Right after a mode change: once more (the TV may not have
-            // been ready after all).
-            Err(mpv::MpvError::Exited(e)) if switched => {
-                tracing::info!("mpv failed right after the display mode change ({e}); trying again");
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            // mpv quit at once: once more. Right after a mode change the
+            // TV may not have been ready after all; otherwise the display
+            // or sound device may still have been busy after the mpv before
+            // (0.7.7). A file it cannot open fails twice.
+            Err(mpv::MpvError::Exited(e)) => {
+                if switched {
+                    tracing::info!("mpv failed right after the display mode change ({e}); trying again");
+                } else {
+                    tracing::info!("mpv quit at once ({e}); trying again");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(if switched { 2 } else { 1 })).await;
                 let mut spec = self.spec(target, start_ms, volume);
                 spec.picture = Some(plan);
                 Mpv::start(&spec).await?

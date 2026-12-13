@@ -465,6 +465,11 @@ reports; they have not been measured on prmp's own Pi.
   `mpv --no-config --vo=gpu --gpu-context=drm --hwdec=auto-safe FILE`
   as the same user, outside any desktop session, shows mpv's own errors. Since 0.6.4 prmpd
   gives up after a minute without picture and the app shows the error.
+- *"mpv could not play it"*: since 0.7.7 the log has mpv's own error
+  messages (`mpv: …` lines) and the message ends with them. When mpv
+  quits at once without playing, prmpd tries once more by itself
+  (`… trying once more`); switching from one video to the next waits until
+  the display is free (`the display was free again after …`).
 - *ConBee III: devices still do not join* and the log warns that the
   firmware is older than 0x26550900: update the stick. Its firmware
   0x26540900 fixed failed joins. On a computer with internet access, get

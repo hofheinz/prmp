@@ -518,7 +518,7 @@ impl Player {
         let result = match (&fin.error, fin.started) {
             (Some(e), _) => Err(e.clone()),
             (None, true) => Ok(fin.end.clone().unwrap_or_else(|| "mpv exited".into())),
-            (None, false) => Err("mpv could not play it".into()),
+            (None, false) => Err(fin.not_played()),
         };
         (result, played)
     }

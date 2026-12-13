@@ -245,6 +245,9 @@ impl Decoder {
     }
 }
 
+/// mpv's last messages kept in [`State::messages`].
+const MESSAGES_KEPT: usize = 8;
+
 /// What mpv reported last.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
@@ -283,6 +286,10 @@ pub struct State {
     pub end: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// mpv's last error messages (its log on stderr): the reason when it
+    /// quits without one, say because the video output could not start.
+    #[serde(skip)]
+    pub messages: Vec<String>,
     /// Ended by us because playback never started (see `give_up`).
     #[serde(skip)]
     pub gave_up: bool,
@@ -309,6 +316,27 @@ impl State {
             (false, Some(at)) => p + at.elapsed().as_millis() as u64,
             _ => p,
         })
+    }
+
+    /// Why mpv ended without playing: its `end-file` error, else its last
+    /// error messages (the ALSA library's own chatter left out).
+    pub fn failure(&self) -> Option<String> {
+        if let Some(e) = &self.error {
+            return Some(e.clone());
+        }
+        let said: Vec<&str> =
+            self.messages.iter().map(|m| m.trim()).filter(|m| !m.is_empty() && !m.starts_with("ALSA lib")).collect();
+        let last = &said[said.len().saturating_sub(2)..];
+        (!last.is_empty()).then(|| last.join(" "))
+    }
+
+    /// The message for a run that did not play.
+    pub fn not_played(&self) -> String {
+        match (&self.error, self.failure()) {
+            (Some(e), _) => e.clone(),
+            (None, Some(m)) => format!("mpv could not play it: {m}"),
+            (None, None) => "mpv could not play it".into(),
+        }
     }
 }
 
@@ -554,7 +582,11 @@ impl Mpv {
         let _ = std::fs::remove_file(&spec.socket);
         let mut cmd = tokio::process::Command::new(&spec.program);
         cmd.arg("--no-config")
-            .arg("--no-terminal")
+            // Errors on stderr (logged, kept for `State::failure`), no
+            // status line, no keys from the terminal. `--no-terminal` would
+            // silence the messages too.
+            .arg("--quiet")
+            .arg("--input-terminal=no")
             .arg("--msg-level=all=error,ao=warn,spdif=warn")
             .arg(format!("--input-ipc-server={}", spec.socket.display()))
             .arg("--idle=no")
@@ -588,16 +620,35 @@ impl Mpv {
         cmd.envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.spawn().map_err(MpvError::Spawn)?;
+        let state: Arc<Mutex<State>> = Arc::default();
         if let Some(err) = child.stderr.take() {
+            let state = state.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(err).lines();
                 while let Ok(Some(l)) = lines.next_line().await {
-                    tracing::info!("mpv: {l}");
+                    let mut st = state.lock().unwrap();
+                    // Once it plays, a damaged stream can make the decoder
+                    // complain many times a second: not in the usual log.
+                    if st.started {
+                        tracing::debug!("mpv: {l}");
+                    } else {
+                        tracing::info!("mpv: {l}");
+                    }
+                    if st.messages.len() == MESSAGES_KEPT {
+                        st.messages.remove(0);
+                    }
+                    st.messages.push(l);
                 }
             });
         }
         let stream = match connect(&spec.socket, &mut child).await {
             Ok(s) => s,
+            Err(MpvError::Exited(status)) => {
+                // Give the stderr reader a moment for mpv's last words.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let st = state.lock().unwrap().clone();
+                return Err(MpvError::Exited(st.failure().unwrap_or(status)));
+            }
             Err(e) => {
                 let _ = child.kill().await;
                 return Err(e);
@@ -610,7 +661,7 @@ impl Mpv {
             writer: tokio::sync::Mutex::new(write),
             pending: Arc::default(),
             next_id: AtomicU64::new(1),
-            state: Arc::default(),
+            state,
             changed: crx,
             exited: erx,
             child: Mutex::new(Some(child)),
@@ -1365,6 +1416,24 @@ pub fn mpv_volume(gain: f32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failure_from_messages() {
+        let mut st = State::default();
+        assert_eq!(st.failure(), None);
+        st.messages = vec![
+            "ALSA lib confmisc.c:165:(snd_config_get_card) Cannot get card index for vc4hdmi0".into(),
+            "[vo/gpu/drm] Failed to acquire DRM master: Permission denied".into(),
+            "[vo/gpu] Failed initializing any suitable GPU context!".into(),
+            "Error opening/initializing the VO window.".into(),
+        ];
+        assert_eq!(
+            st.failure().as_deref(),
+            Some("[vo/gpu] Failed initializing any suitable GPU context! Error opening/initializing the VO window.")
+        );
+        st.error = Some("loading failed".into());
+        assert_eq!(st.failure().as_deref(), Some("loading failed"));
+    }
 
     #[test]
     fn targets() {
