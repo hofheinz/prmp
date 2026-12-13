@@ -88,6 +88,47 @@ Dropped: ${frame-drop-count} (decoder ${decoder-frame-drop-count})  delayed ${vo
 Audio: ${?audio-codec-name:${audio-codec-name}}  ${?audio-params/channel-count:${audio-params/channel-count} ch}  ${?audio-params/samplerate:${audio-params/samplerate} Hz}  A/V ${?avsync:${avsync}}\n\
 Cache: ${?demuxer-cache-duration:${demuxer-cache-duration} s}  ${?video-bitrate:video ${video-bitrate}}";
 
+/// The command showing [`INFO_TEXT`] for 1.5 s. Commands over IPC are not
+/// expanded unless asked (`expand-properties`): without it the TV showed
+/// the `${…}` themselves (0.7.4), had it shown text at all (fonts).
+fn info_command() -> Value {
+    json!(["expand-properties", "show-text", INFO_TEXT, 1500])
+}
+
+/// Whether a font file is under one of `dirs` (looked into a few levels deep).
+fn has_fonts(dirs: &[PathBuf]) -> bool {
+    fn walk(d: &std::path::Path, depth: u32) -> bool {
+        let Ok(rd) = std::fs::read_dir(d) else { return false };
+        rd.flatten().any(|e| {
+            let p = e.path();
+            if p.is_dir() {
+                depth > 0 && walk(&p, depth - 1)
+            } else {
+                p.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                    matches!(x.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc" | "pfb" | "pcf" | "woff" | "woff2")
+                })
+            }
+        })
+    }
+    dirs.iter().any(|d| walk(d, 4))
+}
+
+/// mpv draws no text on the TV without a font (position, messages, the
+/// statistics, text subtitles); only the bar and its symbols. Said once in
+/// the log.
+fn warn_without_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut dirs = vec![PathBuf::from("/usr/share/fonts"), PathBuf::from("/usr/local/share/fonts")];
+        if let Some(h) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(h).join(".local/share/fonts"));
+        }
+        if !has_fonts(&dirs) {
+            tracing::warn!("video: no fonts installed, so mpv shows no text on the TV (install font-dejavu)");
+        }
+    });
+}
+
 pub struct Spec {
     pub program: PathBuf,
     /// Output and decoding options (`--vo=…`, `--hwdec=…`, …).
@@ -522,6 +563,7 @@ impl Mpv {
             .arg("--input-vo-keyboard=no")
             .arg("--save-position-on-quit=no");
         if spec.window {
+            warn_without_fonts();
             cmd.arg("--fullscreen")
                 // Take the display at once (black), not only once the disc or
                 // stream is open: otherwise the kernel console shows meanwhile.
@@ -987,7 +1029,7 @@ impl Mpv {
         };
         let run = self.info_run.fetch_add(1, Ordering::SeqCst) + 1;
         if on {
-            self.command(json!(["show-text", INFO_TEXT, 1500])).await?;
+            self.command(info_command()).await?;
             let me = self.clone();
             tokio::spawn(async move {
                 loop {
@@ -995,7 +1037,7 @@ impl Mpv {
                     if me.info_run.load(Ordering::SeqCst) != run || me.has_exited() {
                         return;
                     }
-                    if me.command(json!(["show-text", INFO_TEXT, 1500])).await.is_err() {
+                    if me.command(info_command()).await.is_err() {
                         return;
                     }
                 }
@@ -1881,9 +1923,21 @@ mod tests {
         let shown = mpv.command(json!(["expand-text", plain])).await.unwrap();
         let shown = shown.as_str().unwrap_or_default();
         assert!(shown.contains("Video: ") && shown.contains("Dropped: 0"), "{shown}");
+        assert_eq!(info_command()[0], "expand-properties");
         assert!(mpv.toggle_info().await.unwrap() && mpv.view().info);
         assert!(!mpv.toggle_info().await.unwrap() && !mpv.view().info);
         mpv.quit().await;
+    }
+
+    #[test]
+    fn fonts_found_in_subfolders() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!has_fonts(&[d.path().to_path_buf(), d.path().join("missing")]));
+        std::fs::create_dir_all(d.path().join("truetype/dejavu")).unwrap();
+        std::fs::write(d.path().join("truetype/dejavu/README"), "").unwrap();
+        assert!(!has_fonts(&[d.path().to_path_buf()]));
+        std::fs::write(d.path().join("truetype/dejavu/DejaVuSans.TTF"), "").unwrap();
+        assert!(has_fonts(&[d.path().to_path_buf()]));
     }
 
     /// Play/pause: the state wanted, confirmed before answering, under

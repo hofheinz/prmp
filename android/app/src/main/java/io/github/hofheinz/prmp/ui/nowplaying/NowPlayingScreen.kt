@@ -2,9 +2,8 @@ package io.github.hofheinz.prmp.ui.nowplaying
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,9 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -69,10 +65,12 @@ import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.RepeatMode
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
-import io.github.hofheinz.prmp.ui.components.TransportSizes
+import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.rememberPosition
+import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 
 @Composable
@@ -86,16 +84,18 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
     val position = rememberPosition(snap)
     val s = snap?.status
     val track = s?.current?.track
+    // Customizing the buttons is there whatever plays (the same rows for
+    // music, videos and radio).
     s?.starting?.let {
-        io.github.hofheinz.prmp.ui.videos.StartingView(it)
+        WithCustomize(onCustomize) { io.github.hofheinz.prmp.ui.videos.StartingView(it) }
         return
     }
     s?.video?.let { v ->
-        io.github.hofheinz.prmp.ui.videos.VideoNowPlaying(s, v, position)
+        WithCustomize(onCustomize) { io.github.hofheinz.prmp.ui.videos.VideoNowPlaying(s, v, position, prefs.now.rows) }
         return
     }
     s?.radio?.let { r ->
-        io.github.hofheinz.prmp.ui.radio.RadioNowPlaying(s, r)
+        io.github.hofheinz.prmp.ui.radio.RadioNowPlaying(s, r, prefs.now.rows, onCustomize)
         return
     }
 
@@ -104,9 +104,7 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         IconButton(onClick = onQueue, modifier = Modifier.align(Alignment.TopStart).zIndex(1f)) {
             Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.nav_queue), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = onCustomize, modifier = Modifier.align(Alignment.TopEnd).zIndex(1f)) {
-            Icon(Icons.Filled.Tune, stringResource(R.string.settings_now_layout), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        CustomizeButton(onCustomize, Modifier.align(Alignment.TopEnd).zIndex(1f))
         val wide = maxWidth > maxHeight && maxWidth > 700.dp
         if (track == null) {
             Text(
@@ -154,6 +152,23 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
     }
 }
 
+/** The button that opens the layout of this screen (its buttons, the details). */
+@Composable
+fun CustomizeButton(onCustomize: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onCustomize, modifier = modifier) {
+        Icon(Icons.Filled.Tune, stringResource(R.string.settings_now_layout), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** [content] with [CustomizeButton] in the top corner, where the music screen has it. */
+@Composable
+private fun WithCustomize(onCustomize: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        content()
+        CustomizeButton(onCustomize, Modifier.align(Alignment.TopEnd).padding(24.dp).zIndex(1f))
+    }
+}
+
 /** More about the current track: numbers, genre, album artist, queue position, next track. */
 @Composable
 private fun Details(track: Track, s: PlayerStatus, queue: Queue?) {
@@ -182,7 +197,6 @@ private fun Details(track: Track, s: PlayerStatus, queue: Queue?) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton>>, track: Track, onInfo: () -> Unit) {
     val repo = LocalContext.current.app.repository
@@ -209,114 +223,70 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
     }
     Spacer(Modifier.height(8.dp))
     val vol = s.volumeControl
-    // The volume controls: down, mute, the level (software volume), up.
-    val volumeWidth = { z: TransportSizes ->
-        if (!vol.adjustable) 0.dp else z.other * 3 + if (vol.software && vol.level != null) 40.dp else 0.dp
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val shownRows = rows.filter { it.isNotEmpty() }
-        val z = TransportSizes.forRows(maxWidth, shownRows, volumeWidth)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            for (row in shownRows) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    for (b in row) {
-                        when (b) {
-                            NowButton.SHUFFLE -> IconToggleButton(
-                                checked = s.shuffle,
-                                onCheckedChange = { on -> repo.command { setOptions(shuffle = on) } },
-                                modifier = Modifier.size(z.other),
-                            ) {
-                                Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle), Modifier.size(z.otherIcon))
-                            }
-                            NowButton.PREVIOUS -> TransportButton(
-                                Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { previous() } },
-                            )
-                            NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
-                                if (s.state == PlayState.PLAYING) {
-                                    Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
-                                } else {
-                                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
-                                }
-                            }
-                            NowButton.NEXT -> TransportButton(
-                                Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { next() } },
-                            )
-                            NowButton.REPEAT -> {
-                                val nextRepeat = when (s.repeat) {
-                                    RepeatMode.OFF -> RepeatMode.ALL
-                                    RepeatMode.ALL -> RepeatMode.ONE
-                                    RepeatMode.ONE -> RepeatMode.OFF
-                                }
-                                IconToggleButton(
-                                    checked = s.repeat != RepeatMode.OFF,
-                                    onCheckedChange = { repo.command { setOptions(repeat = nextRepeat) } },
-                                    modifier = Modifier.size(z.other),
-                                ) {
-                                    Icon(
-                                        if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                                        stringResource(R.string.action_repeat),
-                                        Modifier.size(z.otherIcon),
-                                    )
-                                }
-                            }
-                            NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
-                            NowButton.FAVORITE -> if (favs != null) {
-                                val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
-                                TransportButton(
-                                    if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                    stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
-                                    z.other,
-                                    z.otherIcon,
-                                    { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) },
-                                    tint = if (fav) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                )
-                            }
-                            NowButton.INFO -> TransportButton(Icons.Filled.Info, stringResource(R.string.action_info), z.other, z.otherIcon, onInfo)
-                            NowButton.LYRICS -> TransportButton(
-                                Icons.Filled.Lyrics, stringResource(R.string.action_lyrics), z.other, z.otherIcon, { nav.lyrics(track.id) },
-                            )
-                            NowButton.ADD_TO_PLAYLIST -> TransportButton(
-                                Icons.AutoMirrored.Filled.PlaylistAdd,
-                                stringResource(R.string.action_add_to_playlist),
-                                z.other,
-                                z.otherIcon,
-                                { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
-                            )
-                            NowButton.VOLUME -> {
-                                if (vol.adjustable) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TransportButton(
-                                            Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") },
-                                        )
-                                        TransportButton(
-                                            Icons.AutoMirrored.Filled.VolumeOff,
-                                            stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
-                                            z.other,
-                                            z.otherIcon,
-                                            { repo.volume("mute") },
-                                            tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                        )
-                                        if (vol.software && vol.level != null) {
-                                            Text(
-                                                stringResource(R.string.volume_level, vol.level),
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
-                                        }
-                                        TransportButton(
-                                            Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+    NowButtonRows(rows, { b, z -> if (b == NowButton.VOLUME) volumeWidth(vol, z) else z.width(b) { 0.dp } }) { b, z ->
+        when (b) {
+            NowButton.SHUFFLE -> IconToggleButton(
+                checked = s.shuffle,
+                onCheckedChange = { on -> repo.command { setOptions(shuffle = on) } },
+                modifier = Modifier.size(z.other),
+            ) {
+                Icon(Icons.Filled.Shuffle, stringResource(R.string.action_shuffle), Modifier.size(z.otherIcon))
+            }
+            NowButton.PREVIOUS -> TransportButton(
+                Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { previous() } },
+            )
+            NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
+                if (s.state == PlayState.PLAYING) {
+                    Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
+                } else {
+                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
                 }
             }
+            NowButton.NEXT -> TransportButton(
+                Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { next() } },
+            )
+            NowButton.REPEAT -> {
+                val nextRepeat = when (s.repeat) {
+                    RepeatMode.OFF -> RepeatMode.ALL
+                    RepeatMode.ALL -> RepeatMode.ONE
+                    RepeatMode.ONE -> RepeatMode.OFF
+                }
+                IconToggleButton(
+                    checked = s.repeat != RepeatMode.OFF,
+                    onCheckedChange = { repo.command { setOptions(repeat = nextRepeat) } },
+                    modifier = Modifier.size(z.other),
+                ) {
+                    Icon(
+                        if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        stringResource(R.string.action_repeat),
+                        Modifier.size(z.otherIcon),
+                    )
+                }
+            }
+            NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
+            NowButton.FAVORITE -> if (favs != null) {
+                val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
+                TransportButton(
+                    if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
+                    z.other,
+                    z.otherIcon,
+                    { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) },
+                    tint = if (fav) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
+            }
+            NowButton.INFO -> TransportButton(Icons.Filled.Info, stringResource(R.string.action_info), z.other, z.otherIcon, onInfo)
+            NowButton.LYRICS -> TransportButton(
+                Icons.Filled.Lyrics, stringResource(R.string.action_lyrics), z.other, z.otherIcon, { nav.lyrics(track.id) },
+            )
+            NowButton.ADD_TO_PLAYLIST -> TransportButton(
+                Icons.AutoMirrored.Filled.PlaylistAdd,
+                stringResource(R.string.action_add_to_playlist),
+                z.other,
+                z.otherIcon,
+                { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
+            )
+            NowButton.VOLUME -> VolumeButtons(vol, z)
         }
     }
 }

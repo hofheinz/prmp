@@ -2539,6 +2539,22 @@ without going online unless asked:
 - *Releases*: the release job deletes all older releases (and their
   files) once the new one is published; the tags stay.
 
+### 8.13j Fixes (0.7.5)
+
+- *Information on the TV*: commands over mpv's JSON IPC are not expanded
+  unless prefixed with `expand-properties`; without it the text was shown
+  with its `${…}` as written (0.7.4). More basic: mpv's text (libass)
+  needs a font, and without one it draws only the bar and its symbols
+  (built-in font), no position, messages, statistics or text subtitles.
+  The package now depends on `font-dejavu`; prmpd logs a warning when it
+  starts mpv for the TV and finds no font file.
+- *Now playing*: videos, live TV and radio arrange their buttons in the
+  rows set for Now playing (`NowButtonRows`), leaving out those they do
+  not have. A video's play/pause carries the 10 s skips on both sides (not
+  live TV), its volume the picture switch (a row of its own when the
+  volume is hidden); the radio's favourite is the station's star. The
+  layout button is on every Now playing view.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

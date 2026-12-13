@@ -337,7 +337,7 @@
     <string name="swipe_none">Nichts</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Titelnummer, Genre, Position in der Warteschlange, nächster Titel</string>
-    <string name="now_buttons_hint">Die Tasten stehen Reihe für Reihe, wie in der Vorschau. Zieh eine Taste am Griff, um die Reihenfolge zu ändern, auch in eine andere Reihe, oder tippe sie an, um sie in eine Reihe zu verschieben. Nimm das Häkchen weg, um eine Taste auszublenden; kreuze eine unter „Nicht angezeigt“ an, um sie in der letzten Reihe anzufügen.</string>
+    <string name="now_buttons_hint">Die Tasten stehen Reihe für Reihe, wie in der Vorschau. Zieh eine Taste am Griff, um die Reihenfolge zu ändern, auch in eine andere Reihe, oder tippe sie an, um sie in eine Reihe zu verschieben. Nimm das Häkchen weg, um eine Taste auszublenden; kreuze eine unter „Nicht angezeigt“ an, um sie in der letzten Reihe anzufügen. Videos, Fernsehen und Radio verwenden dieselben Reihen mit den Tasten, die sie haben (bei Videos sitzen die 10-s-Sprünge neben Abspielen/Pause, der Bildschalter neben der Lautstärke).</string>
     <string name="now_button_play_pause">Abspielen/Pause</string>
     <string name="now_button_volume">Lautstärke (Fernseher/Soundbar)</string>
     <string name="settings_app_version">prmp für Android %1$s</string>

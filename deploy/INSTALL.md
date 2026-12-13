@@ -73,6 +73,9 @@ restart prmpd.
 
 5. Videos (optional): install mpv (`doas apk add mpv`), set `video.path` to
    the folder with the disc images (`.iso`) and video files, and restart.
+   The package brings a font (`font-dejavu`): without one mpv shows no text
+   on the TV (position, messages, statistics, text subtitles), and prmpd
+   warns in its log.
    A Kodi-style `ABC.nfo` next to `ABC.iso` gives title, year, plot and the
    IMDb ID; `ABC-poster.jpg` or `ABC.jpg` is used as the poster. For a disc
    of a TV series use `<show>` instead of `<movie>` and add `<season>` and

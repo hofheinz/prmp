@@ -339,7 +339,7 @@
     <string name="swipe_none">Nothing</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Track number, genre, queue position, next track</string>
-    <string name="now_buttons_hint">The buttons are shown row by row, as below. Drag a button by its handle to change the order, also into another row, or tap it to move it to a row. Untick a button to hide it; tick one under “Not shown” to add it to the last row.</string>
+    <string name="now_buttons_hint">The buttons are shown row by row, as below. Drag a button by its handle to change the order, also into another row, or tap it to move it to a row. Untick a button to hide it; tick one under “Not shown” to add it to the last row. Videos, live TV and radio use the same rows, with the buttons they have (on videos, the 10 s skips sit next to play/pause; the picture switch next to the volume).</string>
     <string name="now_button_play_pause">Play/pause</string>
     <string name="now_button_volume">Volume (TV/soundbar)</string>
     <string name="settings_app_version">prmp for Android %1$s</string>

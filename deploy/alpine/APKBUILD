@@ -11,6 +11,9 @@ license="MIT"
 # Optional, not dependencies: mpv (videos, live TV, recordings, internet
 # radio), ffmpeg (recordings of internet channels with all audio tracks)
 # and yt-dlp (online videos, [online_video]); see INSTALL.md.
+# A font is: without one mpv shows no text on the TV (position, messages,
+# the statistics, text subtitles).
+depends="font-dejavu"
 makedepends="cargo cmake samurai linux-headers alsa-lib-dev pkgconf"
 checkdepends="opus-tools"
 install="$pkgname.pre-install $pkgname.pre-upgrade $pkgname.post-install $pkgname.post-upgrade"

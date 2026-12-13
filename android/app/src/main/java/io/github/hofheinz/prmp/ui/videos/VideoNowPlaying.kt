@@ -2,7 +2,6 @@ package io.github.hofheinz.prmp.ui.videos
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -18,9 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
@@ -71,16 +67,20 @@ import io.github.hofheinz.prmp.api.VideoNow
 import io.github.hofheinz.prmp.api.VideoTrack
 import io.github.hofheinz.prmp.api.VideoView
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.NowButton
+import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
+import io.github.hofheinz.prmp.ui.components.VolumeButtons
+import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 import java.util.Locale
 
 /** Now playing while mpv shows a video on the TV: transport, tracks, chapters, titles. */
 @Composable
-fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
+fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<List<NowButton>>) {
     val repo = LocalContext.current.app.repository
     val playBusy by repo.playBusy.collectAsStateWithLifecycle()
     Column(
@@ -170,22 +170,47 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-            val z = TransportSizes.forWidth(maxWidth)
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TransportButton(
-                        Icons.Filled.SkipPrevious,
-                        stringResource(if (channel != null) R.string.tv_channel_down else if (inList) R.string.online_previous else R.string.video_previous_chapter),
-                        z.skip,
-                        z.skipIcon,
-                        { repo.command { previous() } },
-                    )
+        // The buttons as arranged for "Now playing" (its settings), those a
+        // video has: previous/next (chapter, channel, video in a list),
+        // play/pause with the 10 s skips around it (not live TV), stop, the
+        // volume with the picture switch. Without the volume, the switch
+        // gets a row of its own.
+        val vol = s.volumeControl
+        // Picture off, sound on (capability video_picture): next to mute, highlighted while off.
+        val pictureSwitch = "video_picture" in s.server?.capabilities.orEmpty()
+        val pictureButton: @Composable (TransportSizes) -> Unit = { z ->
+            TransportButton(
+                Icons.Filled.TvOff,
+                stringResource(if (v.picture) R.string.video_picture_off else R.string.video_picture_on),
+                z.other,
+                z.otherIcon,
+                { repo.command { videoSelect(picture = !v.picture) } },
+                tint = if (!v.picture) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            )
+        }
+        val volumeShown = vol.adjustable && rows.any { NowButton.VOLUME in it }
+        NowButtonRows(
+            rows,
+            { b, z ->
+                when (b) {
+                    NowButton.PREVIOUS, NowButton.NEXT -> z.skip
+                    NowButton.PLAY_PAUSE -> if (channel == null) z.play + (z.skip + z.gap) * 2 else z.play
+                    NowButton.STOP -> z.stop
+                    NowButton.VOLUME -> volumeWidth(vol, z)?.let { w -> if (pictureSwitch) w + 16.dp + z.other else w }
+                    else -> null
+                }
+            },
+            Modifier.widthIn(max = 640.dp),
+        ) { b, z ->
+            when (b) {
+                NowButton.PREVIOUS -> TransportButton(
+                    Icons.Filled.SkipPrevious,
+                    stringResource(if (channel != null) R.string.tv_channel_down else if (inList) R.string.online_previous else R.string.video_previous_chapter),
+                    z.skip,
+                    z.skipIcon,
+                    { repo.command { previous() } },
+                )
+                NowButton.PLAY_PAUSE -> Row(horizontalArrangement = Arrangement.spacedBy(z.gap), verticalAlignment = Alignment.CenterVertically) {
                     if (channel == null) {
                         TransportButton(
                             Icons.Filled.Replay10, stringResource(R.string.video_back_10), z.skip, z.skipIcon,
@@ -207,18 +232,26 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
                             { repo.command { seek(position + 10_000) } },
                         )
                     }
-                    TransportButton(
-                        Icons.Filled.SkipNext,
-                        stringResource(if (channel != null) R.string.tv_channel_up else if (inList) R.string.online_next else R.string.video_next_chapter),
-                        z.skip,
-                        z.skipIcon,
-                        { repo.command { next() } },
-                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                StopButton(z, onClick = { repo.command { stop() } })
+                NowButton.NEXT -> TransportButton(
+                    Icons.Filled.SkipNext,
+                    stringResource(if (channel != null) R.string.tv_channel_up else if (inList) R.string.online_next else R.string.video_next_chapter),
+                    z.skip,
+                    z.skipIcon,
+                    { repo.command { next() } },
+                )
+                NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } })
+                NowButton.VOLUME -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    VolumeButtons(vol, z)
+                    if (pictureSwitch) {
+                        Spacer(Modifier.width(16.dp))
+                        pictureButton(z)
+                    }
+                }
+                else -> {}
             }
         }
+        if (pictureSwitch && !volumeShown) pictureButton(TransportSizes.Roomy)
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
             val audio = v.tracks.filter { it.type == "audio" }
@@ -262,38 +295,6 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long) {
         // How the picture is shown (capability video_view, 0.7.3).
         if ("video_view" in s.server?.capabilities.orEmpty() && v.picture) {
             v.view?.let { view -> PictureControls(view) { repo.command(it) } }
-        }
-        val vol = s.volumeControl
-        // Picture off, sound on (capability video_picture): next to mute, highlighted while off.
-        val pictureSwitch = "video_picture" in s.server?.capabilities.orEmpty()
-        if (vol.adjustable || pictureSwitch) {
-            val z = TransportSizes.Roomy
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (vol.adjustable) {
-                    TransportButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") })
-                    TransportButton(
-                        Icons.AutoMirrored.Filled.VolumeOff,
-                        stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
-                        z.other,
-                        z.otherIcon,
-                        { repo.volume("mute") },
-                        tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                    )
-                    if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
-                    TransportButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") })
-                }
-                if (pictureSwitch) {
-                    if (vol.adjustable) Spacer(Modifier.width(16.dp))
-                    TransportButton(
-                        Icons.Filled.TvOff,
-                        stringResource(if (v.picture) R.string.video_picture_off else R.string.video_picture_on),
-                        z.other,
-                        z.otherIcon,
-                        { repo.command { videoSelect(picture = !v.picture) } },
-                        tint = if (!v.picture) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                    )
-                }
-            }
         }
     }
 }

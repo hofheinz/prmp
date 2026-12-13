@@ -1,7 +1,6 @@
 package io.github.hofheinz.prmp.ui.radio
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,9 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
@@ -45,10 +41,14 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.RadioNow
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.NowButton
+import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
-import io.github.hofheinz.prmp.ui.components.TransportSizes
+import io.github.hofheinz.prmp.ui.components.VolumeButtons
+import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.nowplaying.CustomizeButton
 
 /** What the station state means, for the status line. */
 @Composable
@@ -67,7 +67,7 @@ fun radioStateText(r: RadioNow): String? = when (r.state) {
  * and the volume.
  */
 @Composable
-fun RadioNowPlaying(s: PlayerStatus, r: RadioNow) {
+fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, onCustomize: () -> Unit) {
     val repo = LocalContext.current.app.repository
     // Favourites decide the star and what next/previous do.
     val vm: RadioViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -80,7 +80,10 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { HelpAction("radio") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            CustomizeButton(onCustomize)
+            HelpAction("radio")
+        }
         StationLogo(favorite ?: station, 160.dp)
         Spacer(Modifier.height(16.dp))
         Text(
@@ -126,69 +129,60 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(16.dp))
-        BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-            val z = TransportSizes.forWidth(maxWidth)
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(z.gap, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TransportButton(
-                        if (favorite != null) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        stringResource(if (favorite != null) R.string.action_unfavorite else R.string.action_favorite),
-                        z.skip,
-                        z.skipIcon,
-                        { vm.setFavorite(favorite ?: station, favorite == null) },
-                        tint = if (favorite != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                    )
-                    TransportButton(
-                        Icons.Filled.SkipPrevious,
-                        stringResource(R.string.radio_previous),
-                        z.skip,
-                        z.skipIcon,
-                        { repo.command { previous() } },
-                        enabled = hasNeighbours,
-                    )
-                    FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
-                        when (r.state) {
-                            "loading", "buffering", "reconnecting" ->
-                                CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
-                            "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
-                            else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
-                        }
-                    }
-                    TransportButton(
-                        Icons.Filled.SkipNext,
-                        stringResource(R.string.radio_next),
-                        z.skip,
-                        z.skipIcon,
-                        { repo.command { next() } },
-                        enabled = hasNeighbours,
-                    )
-                    // Balances the star, so play/pause stays in the middle.
-                    Spacer(Modifier.size(z.skip))
-                }
-                Spacer(Modifier.height(8.dp))
-                StopButton(z, onClick = { repo.command { radioStop() } })
-            }
-        }
+        // The buttons as arranged for "Now playing" (its settings), those
+        // the radio has: the station's favourite star, the neighbouring
+        // favourites, play/pause, stop, the volume.
         val vol = s.volumeControl
-        if (vol.adjustable) {
-            val z = TransportSizes.Roomy
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TransportButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.action_volume_down), z.other, z.otherIcon, { repo.volume("down") })
-                TransportButton(
-                    Icons.AutoMirrored.Filled.VolumeOff,
-                    stringResource(if (vol.muted) R.string.action_unmute else R.string.action_mute),
+        NowButtonRows(
+            rows,
+            { b, z ->
+                when (b) {
+                    NowButton.FAVORITE -> z.other
+                    NowButton.PREVIOUS, NowButton.NEXT -> z.skip
+                    NowButton.PLAY_PAUSE -> z.play
+                    NowButton.STOP -> z.stop
+                    NowButton.VOLUME -> volumeWidth(vol, z)
+                    else -> null
+                }
+            },
+            Modifier.widthIn(max = 640.dp),
+        ) { b, z ->
+            when (b) {
+                NowButton.FAVORITE -> TransportButton(
+                    if (favorite != null) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    stringResource(if (favorite != null) R.string.action_unfavorite else R.string.action_favorite),
                     z.other,
                     z.otherIcon,
-                    { repo.volume("mute") },
-                    tint = if (vol.muted) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    { vm.setFavorite(favorite ?: station, favorite == null) },
+                    tint = if (favorite != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
                 )
-                if (vol.software && vol.level != null) Text(stringResource(R.string.volume_level, vol.level), style = MaterialTheme.typography.labelMedium)
-                TransportButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.action_volume_up), z.other, z.otherIcon, { repo.volume("up") })
+                NowButton.PREVIOUS -> TransportButton(
+                    Icons.Filled.SkipPrevious,
+                    stringResource(R.string.radio_previous),
+                    z.skip,
+                    z.skipIcon,
+                    { repo.command { previous() } },
+                    enabled = hasNeighbours,
+                )
+                NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
+                    when (r.state) {
+                        "loading", "buffering", "reconnecting" ->
+                            CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
+                        "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
+                        else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
+                    }
+                }
+                NowButton.NEXT -> TransportButton(
+                    Icons.Filled.SkipNext,
+                    stringResource(R.string.radio_next),
+                    z.skip,
+                    z.skipIcon,
+                    { repo.command { next() } },
+                    enabled = hasNeighbours,
+                )
+                NowButton.STOP -> StopButton(z, onClick = { repo.command { radioStop() } })
+                NowButton.VOLUME -> VolumeButtons(vol, z)
+                else -> {}
             }
         }
     }
