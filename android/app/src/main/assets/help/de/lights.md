@@ -25,4 +25,4 @@ Lege das Widget **prmp-Licht** auf deinen Startbildschirm (lange auf den Startbi
 - **Szenen** eines Raums oder einer Gruppe: Ein Tipp ruft die Szene ab; die zuletzt abgerufene ist bernsteinfarben. **Nächste Szene** schaltet durch die Szenen, wie die Pfeiltasten einer Fernbedienung.
 - **Atmosphären** eines Raums: Ein Tipp startet die [Atmosphäre](lights-atmospheres) (bernsteinfarben, solange sie läuft), ein weiterer beendet sie.
 
-Um die Tasten zu ändern, tippe auf den Rand des Widgets oder halte es auf den meisten Telefonen gedrückt und wähle seine Einstellungen. Das Widget braucht, wie die App, Verbindung zum Player.
+Um die Tasten zu ändern, tippe auf den Rand des Widgets oder halte es auf den meisten Telefonen gedrückt und wähle seine Einstellungen; das Kreuz entfernt eine Taste. Tasten, deren Licht, Raum oder Szene es auf dem Player nicht mehr gibt, fallen dort weg, und umbenannte zeigen ihren neuen Namen. Das Widget braucht, wie die App, Verbindung zum Player. Es zeigt die Zustände, wie der Player sie zuletzt gemeldet hat: sofort bei Änderungen in der App, nach einem Tippen aufs Widget, beim Entsperren des Telefons und sonst mindestens jede halbe Stunde.

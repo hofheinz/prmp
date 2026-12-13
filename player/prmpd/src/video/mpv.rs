@@ -77,6 +77,17 @@ impl Target {
     }
 }
 
+/// The information on the TV (mpv's property expansion): the picture as
+/// decoded and shown, dropped frames, sound and sync, the stream cache.
+/// Smaller than other messages (`osd-ass-cc` lets the size tag through).
+const INFO_TEXT: &str = "${osd-ass-cc/0}{\\fs26}${osd-ass-cc/1}\
+Video: ${video-format}  ${?video-params/w:${video-params/w}x${video-params/h}}  ${?container-fps:${container-fps} fps}\n\
+Hardware decoding: ${hwdec-current}  ${?video-params/pixelformat:${video-params/pixelformat}}\n\
+Display: ${?display-width:${display-width}x${display-height}}  ${?display-fps:${display-fps} Hz}  ${?estimated-vf-fps:shown ${estimated-vf-fps} fps}\n\
+Dropped: ${frame-drop-count} (decoder ${decoder-frame-drop-count})  delayed ${vo-delayed-frame-count}\n\
+Audio: ${?audio-codec-name:${audio-codec-name}}  ${?audio-params/channel-count:${audio-params/channel-count} ch}  ${?audio-params/samplerate:${audio-params/samplerate} Hz}  A/V ${?avsync:${avsync}}\n\
+Cache: ${?demuxer-cache-duration:${demuxer-cache-duration} s}  ${?video-bitrate:video ${video-bitrate}}";
+
 pub struct Spec {
     pub program: PathBuf,
     /// Output and decoding options (`--vo=…`, `--hwdec=…`, …).
@@ -305,6 +316,8 @@ pub struct Mpv {
     quality_base: Mutex<Option<Vec<Value>>>,
     /// Bumped by each black bar detection: an older one gives up.
     bars_run: AtomicU64,
+    /// Bumped each time the information on the TV is switched on or off.
+    info_run: AtomicU64,
 }
 
 /// How long after a jump or track change the audio device is reopened
@@ -569,6 +582,7 @@ impl Mpv {
             view: Mutex::new(super::view::View::from_args(&spec.args)),
             quality_base: Mutex::new(None),
             bars_run: AtomicU64::new(0),
+            info_run: AtomicU64::new(0),
         });
         // Reader: replies and events.
         {
@@ -961,11 +975,35 @@ impl Mpv {
     }
 
     /// mpv's statistics on the TV, on or off.
-    pub async fn toggle_info(&self) -> Result<bool, MpvError> {
-        self.command(json!(["script-binding", "stats/display-stats-toggle"])).await?;
-        let mut v = self.view.lock().unwrap();
-        v.info = !v.info;
-        Ok(v.info)
+    ///
+    /// prmpd writes it itself (mpv's `show-text`, renewed every second)
+    /// rather than toggling mpv's statistics script, which needs Lua and
+    /// its key bindings and stayed invisible on some builds (0.7.4).
+    pub async fn toggle_info(self: &Arc<Self>) -> Result<bool, MpvError> {
+        let on = {
+            let mut v = self.view.lock().unwrap();
+            v.info = !v.info;
+            v.info
+        };
+        let run = self.info_run.fetch_add(1, Ordering::SeqCst) + 1;
+        if on {
+            self.command(json!(["show-text", INFO_TEXT, 1500])).await?;
+            let me = self.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    if me.info_run.load(Ordering::SeqCst) != run || me.has_exited() {
+                        return;
+                    }
+                    if me.command(json!(["show-text", INFO_TEXT, 1500])).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        } else {
+            let _ = self.command(json!(["show-text", "", 1])).await;
+        }
+        Ok(on)
     }
 
     /// Show the whole picture again (black bars removed before).
@@ -1510,10 +1548,10 @@ mod tests {
         // A file mpv cannot play ends with an error before starting.
         let bad = dir.path().join("bad.mkv");
         std::fs::write(&bad, b"not a video").unwrap();
-        // Depending on timing, mpv exits before or after its socket is up.
+        // Depending on timing, mpv exits before or after its socket is up
+        // (or while prmpd connects to it): any error to start is right.
         match Mpv::start(&Spec { target: Target::File(bad), start_ms: 0, ..spec }).await {
-            Err(MpvError::Exited(_)) => {}
-            Err(e) => panic!("{e}"),
+            Err(_) => {}
             Ok(mpv) => {
                 let fin = mpv.wait().await;
                 assert!(!fin.started);
@@ -1837,6 +1875,14 @@ mod tests {
         mpv.set_audio_delay(120).await.unwrap();
         assert_eq!(get(&mpv, "audio-delay").await.as_f64(), Some(0.12));
         assert_eq!(mpv.view().audio_delay_ms, 120);
+        // The information on the TV: prmpd's own text, which mpv expands.
+        // (Without the size tag: its control bytes are not UTF-8.)
+        let plain = INFO_TEXT.split_once("${osd-ass-cc/1}").map_or(INFO_TEXT, |(_, t)| t);
+        let shown = mpv.command(json!(["expand-text", plain])).await.unwrap();
+        let shown = shown.as_str().unwrap_or_default();
+        assert!(shown.contains("Video: ") && shown.contains("Dropped: 0"), "{shown}");
+        assert!(mpv.toggle_info().await.unwrap() && mpv.view().info);
+        assert!(!mpv.toggle_info().await.unwrap() && !mpv.view().info);
         mpv.quit().await;
     }
 

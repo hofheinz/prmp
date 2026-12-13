@@ -869,6 +869,7 @@
     <string name="widget_lights_choose">Choose</string>
     <string name="widget_lights_up">Move up</string>
     <string name="widget_lights_down">Move down</string>
+    <string name="widget_lights_remove">Remove</string>
     <string name="widget_lights_done">Done</string>
     <string name="widget_lights_on">%1$s, on</string>
     <string name="widget_lights_off">%1$s, off</string>

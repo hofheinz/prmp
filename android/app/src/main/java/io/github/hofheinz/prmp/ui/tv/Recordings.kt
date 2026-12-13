@@ -298,10 +298,13 @@ class RecordingsViewModel(application: Application) : AndroidViewModel(applicati
 /** The recordings on the player: play, stop, cancel, delete; and the space they take. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
+fun RecordingsScreen(onBack: () -> Unit) {
     val vm: RecordingsViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // What plays comes from the player's status, which follows a switch at
+    // once; the list's own note (as it was when loaded) only without one.
+    val statusKnown = context.app.repository.status.collectAsStateWithLifecycle().value?.status != null
     var deleting by remember { mutableStateOf<Recording?>(null) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     val size = { b: Long -> Formatter.formatShortFileSize(context, b) }
@@ -356,7 +359,7 @@ fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                     }
                     items(list.recordings, key = { it.id }) { r ->
                         val here = rememberHere({ it.isRecording(r.id) }, { it.recording == r.id })
-                        val playing = r.id == list.playing || here != null
+                        val playing = here != null || (!statusKnown && r.id == list.playing)
                         val canPlay = r.file != null && r.bytes > 0 && r.state != "scheduled"
                         ListItem(
                             leadingContent = {
@@ -386,7 +389,7 @@ fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (canPlay && r.resumeMs != null) {
-                                        IconButton(onClick = { vm.play(r, resume = false); onPlaying() }) {
+                                        IconButton(onClick = { vm.play(r, resume = false) }) {
                                             Icon(Icons.Filled.Replay, stringResource(R.string.rec_from_start))
                                         }
                                     }
@@ -400,13 +403,13 @@ fun RecordingsScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                             },
                             colors = if (playing) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
                             modifier = Modifier.clickable {
+                                // Playing starts here; Now playing stays a tap away (0.7.4).
                                 if (here is Here.Playing) {
                                     vm.repo.togglePlay()
                                 } else if (here != null) {
-                                    onPlaying()
+                                    // Starting: nothing to do yet.
                                 } else if (canPlay) {
                                     vm.play(r, resume = true)
-                                    onPlaying()
                                 } else {
                                     open = if (open == r.id) null else r.id
                                 }

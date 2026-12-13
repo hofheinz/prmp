@@ -139,11 +139,13 @@ fun LightsInfo.label(context: Context, b: WidgetButton): String? = when (b.kind)
     else -> target(b)
 }
 
-/** The text on [b]'s button: a palette's current name (stored one if the palette is gone or [info] unknown). */
-fun WidgetButton.text(context: Context, info: LightsInfo? = null): String = when (kind) {
-    WidgetButton.NEXT_SCENE -> context.getString(R.string.widget_lights_next_label, label)
-    WidgetButton.ATMOSPHERE -> info?.label(context, this) ?: label
-    else -> label
+/**
+ * The text on [b]'s button: as the player names things now (renamed rooms,
+ * lights, scenes, palettes); the stored label if it is gone or [info] unknown.
+ */
+fun WidgetButton.text(context: Context, info: LightsInfo? = null): String {
+    val now = info?.label(context, this) ?: label
+    return if (kind == WidgetButton.NEXT_SCENE) context.getString(R.string.widget_lights_next_label, now) else now
 }
 
 /**
@@ -199,10 +201,22 @@ class LightsWidget : AppWidgetProvider() {
         fun ids(context: Context): IntArray =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, LightsWidget::class.java))
 
+        /** When the widgets were last drawn with the player's states (elapsed realtime). */
+        @Volatile private var refreshed = 0L
+
         /** Draw all widgets again with fresh states (after a change in the app). */
         fun refreshAll(context: Context) {
             val ids = ids(context)
             if (ids.isNotEmpty()) scope.launch { withTimeoutOrNull(9_000) { refresh(context, ids) } }
+        }
+
+        /**
+         * The screen was unlocked (the home screen with the widget is likely
+         * next): fresh states, unless drawn in the last half minute. Only while
+         * the app's process lives; else Android's half-hourly update.
+         */
+        fun refreshIfStale(context: Context) {
+            if (android.os.SystemClock.elapsedRealtime() - refreshed > 30_000) refreshAll(context)
         }
 
         private suspend fun lights(context: Context): LightsInfo? = try {
@@ -216,6 +230,7 @@ class LightsWidget : AppWidgetProvider() {
             // Drawn at once from what is known, then with the player's states.
             ids.forEach { draw(context, it, null) }
             val info = lights(context) ?: return
+            refreshed = android.os.SystemClock.elapsedRealtime()
             ids.forEach { draw(context, it, info) }
         }
 
@@ -246,7 +261,10 @@ class LightsWidget : AppWidgetProvider() {
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
+            // Bulbs report their new state a moment later, some only after seconds.
             delay(600)
+            draw(context, widget, lights(context))
+            delay(2500)
             draw(context, widget, lights(context))
         }
 

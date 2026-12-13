@@ -35,7 +35,7 @@ upgrade.
 ## Option B: download the package
 
 Every successful build of `main` publishes the aarch64 package on the
-[latest release](https://github.com/hofheinz/prmp/releases/latest) (one per version, tagged `vX.Y.Z`).
+[latest release](https://github.com/hofheinz/prmp/releases/latest) (tagged `vX.Y.Z`; only the newest release is kept).
 It is signed with a throwaway key, so install it with `--allow-untrusted`:
 
 ```sh

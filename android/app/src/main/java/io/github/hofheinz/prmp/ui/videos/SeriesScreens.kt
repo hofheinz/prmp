@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -174,7 +175,11 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                     }
                     items(discs, key = { it.id }) { d ->
                         val t = state.titles[d.id]
-                        val names = t?.episodes?.mapNotNull { e -> state.details?.episode(e.season ?: d.season, e.episode)?.name }.orEmpty()
+                        // A title holding several episodes: its own name, else the guide's
+                        // names combined ("Pilot" for "Pilot (1)" and "Pilot (2)").
+                        val names = t?.episodes?.mapNotNull { e ->
+                            e.name ?: state.details?.episodesName(e.season ?: d.season, e.episode, e.lastEpisode)
+                        }.orEmpty()
                         ListItem(
                             headlineContent = { Text(d.disc?.let { stringResource(R.string.video_disc, it) } ?: d.title) },
                             supportingContent = {
@@ -559,11 +564,14 @@ private fun TitleEpisodeDialog(
     val season = seasonText.trim().toIntOrNull()?.takeIf { it in 0..999 } ?: discSeason
     val seasons = (guide.map { it.season } + listOfNotNull(discSeason)).distinct().sorted()
     val listed = guide.filter { it.season == season }.sortedBy { it.number }
+    // On small screens the dialog scrolls as a whole (so its buttons stay
+    // reachable) and the list of episodes takes at most a third of it.
+    val listHeight = minOf(260, androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / 3).dp
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.video_episode_number_title, label)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.video_episode_number_text))
                 Spacer(Modifier.height(8.dp))
                 if (otherSeasons && seasons.size > 1) {
@@ -579,7 +587,7 @@ private fun TitleEpisodeDialog(
                 }
                 if (listed.isNotEmpty()) {
                     Text(stringResource(R.string.video_pick_episode), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
-                    LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                    LazyColumn(Modifier.heightIn(max = listHeight)) {
                         items(listed, key = { "${it.season}/${it.number}" }) { e ->
                             val holder = holders[e.season to e.number]
                             ListItem(

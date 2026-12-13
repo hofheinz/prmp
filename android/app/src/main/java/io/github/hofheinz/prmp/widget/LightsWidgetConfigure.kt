@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,8 +113,11 @@ class LightsWidgetConfigure : ComponentActivity() {
                 else -> {
                     val l = result.getOrThrow()
                     if (!loaded) {
-                        // Labels follow renames on the player.
-                        chosen.replaceAll { b -> l.label(this@LightsWidgetConfigure, b)?.let { b.copy(label = it) } ?: b }
+                        // Labels follow renames on the player; what is gone there
+                        // (a removed light, a room set up anew) leaves the widget.
+                        val now = chosen.mapNotNull { b -> l.label(this@LightsWidgetConfigure, b)?.let { b.copy(label = it) } }
+                        chosen.clear()
+                        chosen.addAll(now)
                         loaded = true
                     }
                     val groups = l.groups.sortedWith(compareBy({ !it.room }, { it.name.lowercase() }))
@@ -155,6 +159,9 @@ class LightsWidgetConfigure : ComponentActivity() {
                                     headlineContent = { Text(b.text(this@LightsWidgetConfigure).replace('\n', ' ')) },
                                     trailingContent = {
                                         Row {
+                                            IconButton(onClick = { chosen.removeAt(i) }) {
+                                                Icon(Icons.Filled.Close, stringResource(R.string.widget_lights_remove))
+                                            }
                                             IconButton(onClick = { chosen.add(i - 1, chosen.removeAt(i)) }, enabled = i > 0) {
                                                 Icon(Icons.Filled.ArrowUpward, stringResource(R.string.widget_lights_up))
                                             }

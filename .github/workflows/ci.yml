@@ -286,3 +286,10 @@ jobs:
             --title "prmp $version" --notes-file notes.md out/*
           # The rolling "latest" pre-release of earlier builds is gone.
           gh release delete latest -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          # Only the newest release is kept, to save space: older releases and
+          # their files go (their tags stay, so every version can still be
+          # checked out and rebuilt).
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | "\(.id) \(.tag_name)"' |
+            while read -r id old; do
+              [ "$old" = "$tag" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || true
+            done

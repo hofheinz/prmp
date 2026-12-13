@@ -97,7 +97,9 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
             })
             .collect();
         out.sort_by_key(|p| p.start);
-        out.dedup_by(|b, a| b.start < a.stop && b.start == a.start);
+        // The same programme twice (also moved by a few minutes in one of
+        // two sources): only the first.
+        out.dedup_by(|b, a| b.start < a.stop && (b.start == a.start || b.title == a.title));
         out.truncate(MAX_PER_CHANNEL);
         if !out.is_empty() {
             channels.insert(id, out);

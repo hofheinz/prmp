@@ -307,10 +307,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         io.github.hofheinz.prmp.ui.online.OnlinePlaylistScreen(onBack = nav::popBackStack)
                     }
                     composable<RecordingsRoute> {
-                        io.github.hofheinz.prmp.ui.tv.RecordingsScreen(onBack = nav::popBackStack, onPlaying = {
-                            nav.goTop(NowRoute)
-                            tab = Top.NOW
-                        })
+                        io.github.hofheinz.prmp.ui.tv.RecordingsScreen(onBack = nav::popBackStack)
                     }
                     composable<TvChannelsRoute> {
                         io.github.hofheinz.prmp.ui.tv.TvChannelsScreen(onBack = nav::popBackStack)

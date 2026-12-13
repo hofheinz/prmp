@@ -2513,6 +2513,32 @@ without going online unless asked:
   changed (it names software-hd); migration replaces the old comment.
   Versions 10 and 11 changed `[mpv]` (`program = "auto"`, the profiles).
 
+### 8.13i Fixes (0.7.4)
+
+- *Guide*: several guide channels can match one channel of the player by
+  name ("SRF 1" and "SRF 1 HD"); their programmes were merged, and where
+  the feeds' times differ by a minute or two every programme showed twice.
+  Now each channel takes the guide channel with the most programmes
+  (`xmltv::one_source`); an upload drops a programme that starts inside
+  one of the same title.
+- *Information on the TV*: prmpd writes it itself, `show-text` with mpv's
+  property expansion renewed every second (format, size, hardware
+  decoding, the TV's mode, dropped frames, sound and A/V sync, cache),
+  instead of toggling mpv's statistics script (Lua and its key bindings),
+  which stayed invisible on the Pi.
+- *App*: starting a film, title, episode or recording leaves the screen
+  where it was started (Now playing is a tap away); which recording plays
+  comes from the status (the list's own note only without one), and an
+  item that is about to be replaced no longer shows as playing; the dialog
+  for a title's episode scrolls on small screens; a disc's summary in the
+  series list uses a title's own or combined name.
+- *Widget*: labels follow renames on the player; configuring it drops
+  buttons whose target is gone and has a remove button; it is redrawn
+  after a tap (again 3 s later), on unlocking the phone (while the app's
+  process lives) and on every lights event while the app is connected.
+- *Releases*: the release job deletes all older releases (and their
+  files) once the new one is published; the tags stay.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -2521,7 +2547,8 @@ without going online unless asked:
   A successful build of `main` publishes the release "prmp X.Y.Z" with
   the tag `vX.Y.Z` (a rebuild of the same version replaces both) and
   marks it as the latest, so `/releases/latest/download/<file>` always
-  gets the newest app and Alpine package.
+  gets the newest app and Alpine package. Since 0.7.4 only that release
+  is kept; older ones are deleted, their tags stay.
 - The configuration file has a format `version` (none: 1). prmpd migrates
   older files step by step in memory when it reads them (and warns), and
   `prmpd --migrate-config` rewrites the file in the current format,

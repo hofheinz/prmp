@@ -37,6 +37,18 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
                 kotlinx.coroutines.delay(2000)
             }
         }
+        // Unlocking the phone: the widget shows what changed meanwhile
+        // elsewhere (remotes, other phones), while the app is not connected.
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                    io.github.hofheinz.prmp.widget.LightsWidget.refreshIfStale(context)
+                }
+            },
+            android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

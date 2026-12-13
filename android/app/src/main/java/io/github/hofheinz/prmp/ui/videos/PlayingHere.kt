@@ -53,6 +53,8 @@ fun rememberHere(starts: (Starting) -> Boolean, plays: (VideoNow) -> Boolean): H
     val snap by LocalContext.current.app.repository.status.collectAsStateWithLifecycle()
     val s = snap?.status ?: return null
     if (s.starting?.let(starts) == true) return Here.Starting
+    // Something else is starting: what played before is on its way out.
+    if (s.starting != null) return null
     val v = s.video?.takeIf(plays) ?: return null
     // Only the item that plays follows the position.
     return Here.Playing(v, rememberPosition(snap))

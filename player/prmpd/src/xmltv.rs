@@ -305,7 +305,10 @@ impl<R: BufRead> Pull<R> {
 pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::Result<Found> {
     let mut p = Pull::new(BufReader::with_capacity(64 * 1024, input));
     let mut matched: HashMap<String, Vec<i64>> = HashMap::new();
-    let mut out: HashMap<i64, Vec<Programme>> = HashMap::new();
+    // Per channel of the player, per guide channel: several guide channels
+    // can match one channel by name ("SRF 1" and "SRF 1 HD"), each with
+    // its own, slightly different times; only one of them is taken.
+    let mut out: HashMap<i64, Vec<(String, Programme)>> = HashMap::new();
     let mut guide_channels = 0;
     let mut depth = 0;
     loop {
@@ -340,7 +343,7 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
                         Some(start) if !ids.is_empty() && start < to && stop.unwrap_or(start) >= from => {
                             if let Some(pr) = programme(&mut p, start, stop)? {
                                 for id in &ids {
-                                    out.entry(*id).or_default().push(pr.clone());
+                                    out.entry(*id).or_default().push((ch.to_string(), pr.clone()));
                                 }
                             }
                         }
@@ -354,7 +357,8 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
     // A missing stop: until the next programme starts.
     let programmes = out
         .into_iter()
-        .map(|(id, mut list)| {
+        .map(|(id, list)| {
+            let mut list = one_source(list);
             list.sort_by_key(|p| p.start);
             let starts: Vec<i64> = list.iter().map(|p| p.start).collect();
             let mut seen = HashSet::new();
@@ -373,6 +377,25 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
         })
         .collect();
     Ok(Found { programmes, guide_channels })
+}
+
+/// The programmes of one guide channel: the one with the most (the first
+/// of those in the file).
+fn one_source(list: Vec<(String, Programme)>) -> Vec<Programme> {
+    let mut order: Vec<&str> = Vec::new();
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for (ch, _) in &list {
+        if !count.contains_key(ch.as_str()) {
+            order.push(ch);
+        }
+        *count.entry(ch).or_default() += 1;
+    }
+    let best = order
+        .iter()
+        .copied()
+        .max_by_key(|c| (count[c], std::cmp::Reverse(order.iter().position(|o| o == c))))
+        .map(str::to_string);
+    list.into_iter().filter(|(ch, _)| Some(ch) == best.as_ref()).map(|(_, p)| p).collect()
 }
 
 fn programme<R: BufRead>(p: &mut Pull<R>, start: i64, stop: Option<i64>) -> anyhow::Result<Option<Programme>> {
@@ -548,6 +571,27 @@ pub(crate) mod tests {
         assert_eq!(m.find("srf1", &["SRF 1".into()]), [1, 3]);
         assert_eq!(m.find("x", &["Zweites HD".into()]), [2]);
         assert!(m.find("other", &["Elsewhere".into()]).is_empty());
+    }
+
+    #[test]
+    fn one_guide_channel_per_channel() {
+        // "SRF 1" and "SRF 1 HD" both match the player's SRF 1 by name; the
+        // HD feed has the same programmes two minutes later, and fewer.
+        let xml = r#"<tv>
+<channel id="SRF1.ch"><display-name>SRF 1</display-name></channel>
+<channel id="SRF1HD.ch"><display-name>SRF 1 HD</display-name></channel>
+<programme start="20261208180200 +0100" stop="20261208190200 +0100" channel="SRF1HD.ch"><title>A</title></programme>
+<programme start="20261208180000 +0100" stop="20261208190000 +0100" channel="SRF1.ch"><title>A</title></programme>
+<programme start="20261208190000 +0100" stop="20261208200000 +0100" channel="SRF1.ch"><title>B</title></programme>
+<programme start="20261208190200 +0100" stop="20261208200200 +0100" channel="SRF1HD.ch"><title>B</title></programme>
+<programme start="20261208200000 +0100" stop="20261208210000 +0100" channel="SRF1.ch"><title>C</title></programme>
+</tv>"#;
+        let m = Matcher::new(&[channel(1, "SRF 1", None)]);
+        let from = time("20261208170000 +0100").unwrap();
+        let r = read(xml.as_bytes(), &m, from, from + 86400).unwrap();
+        let list = &r.programmes[&1];
+        assert_eq!(list.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
+        assert_eq!(list[0].start, time("20261208180000 +0100").unwrap());
     }
 
     fn check(r: &Found) {

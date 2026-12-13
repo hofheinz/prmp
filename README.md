@@ -7,6 +7,6 @@ Status: player (`prmpd`, `prmpctl`) and Android app implemented, with playlists 
 - **Player** on Alpine Linux: build with `make apk` or download, see [deploy/INSTALL.md](deploy/INSTALL.md).
 - **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk), see [android/README.md](android/README.md).
 
-Both are built by CI on every push to `main` and published as a release named after the version (tag `vX.Y.Z`); the [latest release](https://github.com/hofheinz/prmp/releases/latest) is the newest.
+Both are built by CI on every push to `main` and published as a release named after the version (tag `vX.Y.Z`); only the newest, the [latest release](https://github.com/hofheinz/prmp/releases/latest), is kept.
 
 Licence: MIT (see [LICENSE](LICENSE)).

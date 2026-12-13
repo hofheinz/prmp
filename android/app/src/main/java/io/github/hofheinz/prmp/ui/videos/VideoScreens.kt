@@ -349,12 +349,10 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                 val body: @Composable () -> Unit = {
                     VideoBody(v, details, state.looking, onLookup = { vm.lookup() }, onFind = { finding = true }, onPlay = { resume ->
                         vm.play(resume)
-                        onPlaying()
                     }, onOpen = onPlaying, series = {
                         if (v.series) {
                             SeriesPlayButtons(v, state.titles, onOpen = onPlaying) { resume ->
                                 vm.play(resume)
-                                onPlaying()
                             }
                             Spacer(Modifier.height(16.dp))
                             v.plot?.let {
@@ -365,7 +363,6 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                                 v, state.titles, state.titlesLoading, details,
                                 onPlayTitle = { title, resume ->
                                     vm.play(resume, title)
-                                    onPlaying()
                                 },
                                 onReset = vm::resetTitle,
                                 onFirstEpisode = vm::setFirstEpisode,
@@ -387,7 +384,6 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                                 onShow = vm::showTitles,
                                 onPlayTitle = { title ->
                                     vm.play(false, title)
-                                    onPlaying()
                                 },
                                 onMain = vm::setMainTitle,
                             )
