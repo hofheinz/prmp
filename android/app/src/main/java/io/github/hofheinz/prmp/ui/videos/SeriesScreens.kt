@@ -80,7 +80,11 @@ import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import androidx.compose.foundation.lazy.rememberLazyListState
 
-/** One entry of the video grid: a film, or the discs of a series. */
+/**
+ * One entry of the video grid: a film, or the videos of one work
+ * ([Video.groupKey]): a series' discs, a film's discs, or its copies (as
+ * DVD and Blu-ray, or twice), each with its own playback state.
+ */
 sealed interface VideoEntry {
     val key: String
 
@@ -88,26 +92,52 @@ sealed interface VideoEntry {
         override val key get() = "v${video.id}"
     }
 
-    data class Series(val discs: List<Video>) : VideoEntry {
-        override val key get() = "s${discs.first().seriesKey}"
+    data class Group(val discs: List<Video>) : VideoEntry {
+        override val key get() = "s${discs.first().groupKey}"
         val first: Video get() = discs.first()
+        val series: Boolean get() = discs.any { it.series }
         val watched: Boolean get() = discs.all { it.watched }
         val seasons: List<Int> get() = discs.mapNotNull { it.season }.distinct().sorted()
+        val kinds: List<String> get() = discs.map { it.kind }.distinct()
     }
 }
 
-/** Discs of one series become one entry, where the first of them stood. */
+private fun kindOrder(kind: String) = when (kind) {
+    "bluray" -> 0
+    "dvd" -> 1
+    else -> 2
+}
+
+/** A group's videos in order: by season, Blu-ray before DVD before files, by disc, by file. */
+fun sortDiscs(discs: List<Video>): List<Video> =
+    discs.sortedWith(compareBy({ it.season ?: 0 }, { kindOrder(it.kind) }, { it.disc ?: 0 }, { it.path }))
+
+/**
+ * Videos of one work become one entry, where the first of them stood; a
+ * series' only disc too (it opens the disc), a film alone not.
+ */
 fun groupVideos(videos: List<Video>): List<VideoEntry> {
-    val bySeries = videos.filter { it.series }.groupBy { it.seriesKey }
+    val groups = videos.groupBy { it.groupKey }
     val seen = mutableSetOf<String>()
     return videos.mapNotNull { v ->
+        val g = groups.getValue(v.groupKey)
         when {
-            !v.series -> VideoEntry.Single(v)
-            seen.add(v.seriesKey) -> VideoEntry.Series(bySeries.getValue(v.seriesKey).sortedWith(compareBy({ it.season ?: 0 }, { it.disc ?: 0 })))
-            else -> null
+            !seen.add(v.groupKey) -> null
+            g.size == 1 && !v.series -> VideoEntry.Single(v)
+            else -> VideoEntry.Group(sortDiscs(g))
         }
     }
 }
+
+/**
+ * A row of a group: its disc ("Disc 2"), with its kind where the group
+ * has several or it has no disc number ("Disc 1 · Blu-ray", "DVD").
+ */
+@Composable
+private fun discRowLabel(v: Video, mixed: Boolean): String = listOfNotNull(
+    v.disc?.let { stringResource(R.string.video_disc, it) },
+    if (mixed || (v.disc == null && !v.series)) kindLabel(v.kind) ?: stringResource(R.string.video_kind_file) else null,
+).joinToString(" · ").ifEmpty { v.title }
 
 /** "Season 2 · disc 3", or what is known of it. */
 @Composable
@@ -132,11 +162,17 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
     val vm: SeriesViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val first = state.discs.firstOrNull()
+    val series = state.discs.any { it.series }
+    // Several kinds (DVD and Blu-ray): each row says which.
+    val mixed = state.discs.map { it.kind }.distinct().size > 1
+    val labels = state.discs.associate { it.id to discRowLabel(it, mixed) }
+    // Rows that would read alike (the same disc twice) show their file.
+    val alike = labels.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(first?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("videos-series") },
+            actions = { HelpAction(if (series) "videos-series" else "videos") },
         )
         when {
             state.error != null && first == null -> Column(Modifier.padding(24.dp)) {
@@ -153,7 +189,11 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(first.title, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                listOfNotNull(first.year?.toString(), pluralStringResource(R.plurals.video_discs, state.discs.size, state.discs.size)).joinToString(" · "),
+                                listOfNotNull(
+                                    first.year?.toString(),
+                                    state.discs.map { it.kind }.distinct().mapNotNull { kindLabel(it) }.joinToString(" / ").ifEmpty { null }.takeUnless { series },
+                                    if (series) pluralStringResource(R.plurals.video_discs, state.discs.size, state.discs.size) else discCount(state.discs),
+                                ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -166,7 +206,8 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                     }
                 }
                 for ((season, discs) in state.discs.groupBy { it.season }) {
-                    item(key = "season$season") {
+                    // A film's discs and copies: one list without a heading.
+                    if (series) item(key = "season$season") {
                         Text(
                             season?.let { stringResource(R.string.video_season, it) } ?: stringResource(R.string.video_episodes),
                             style = MaterialTheme.typography.titleMedium,
@@ -180,12 +221,17 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                         val names = t?.episodes?.mapNotNull { e ->
                             e.name ?: state.details?.episodesName(e.season ?: d.season, e.episode, e.lastEpisode)
                         }.orEmpty()
+                        val label = labels.getValue(d.id)
                         ListItem(
-                            headlineContent = { Text(d.disc?.let { stringResource(R.string.video_disc, it) } ?: d.title) },
+                            headlineContent = { Text(label) },
                             supportingContent = {
                                 val range = episodeRange(t)
-                                val text = listOfNotNull(range, names.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(": ")
-                                if (text.isNotEmpty()) Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                val text = listOfNotNull(
+                                    d.path.substringAfterLast('/').takeIf { label in alike },
+                                    listOfNotNull(range, names.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(": ").ifEmpty { null },
+                                    d.resumeMs?.takeUnless { d.series }?.let { stringResource(R.string.video_resume_at, formatDuration(it)) },
+                                ).joinToString("\n")
+                                if (text.isNotEmpty()) Text(text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             },
                             trailingContent = {
                                 when {

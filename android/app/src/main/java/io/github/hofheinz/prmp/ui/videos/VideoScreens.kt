@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,13 +141,13 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
                 val open = { e: VideoEntry ->
                     when (e) {
                         is VideoEntry.Single -> onVideo(e.video.id)
-                        is VideoEntry.Series -> if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.seriesKey)
+                        is VideoEntry.Group -> if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.groupKey)
                     }
                 }
                 // By year: the year; titles are ordered by a sort title not known here.
                 val label: ((Int) -> String?)? = if (sort == "year") { i -> when (val e = entries.getOrNull(i)) {
                     is VideoEntry.Single -> e.video.year?.toString()
-                    is VideoEntry.Series -> e.first.year?.toString()
+                    is VideoEntry.Group -> e.first.year?.toString()
                     null -> null
                 }  } else null
                 when (prefs.videoLayout) {
@@ -170,7 +171,7 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
                             items(entries, key = { it.key }) { e ->
                                 when (e) {
                                     is VideoEntry.Single -> VideoCard(e.video) { open(e) }
-                                    is VideoEntry.Series -> SeriesCard(e) { open(e) }
+                                    is VideoEntry.Group -> SeriesCard(e) { open(e) }
                                 }
                             }
                         }
@@ -193,22 +194,22 @@ fun videoSearchFields(v: Video): List<String?> = listOf(v.title, v.originalTitle
 private fun VideoRow(e: VideoEntry, onClick: () -> Unit) {
     val v = when (e) {
         is VideoEntry.Single -> e.video
-        is VideoEntry.Series -> e.first
+        is VideoEntry.Group -> e.first
     }
     val watched = when (e) {
         is VideoEntry.Single -> v.watched
-        is VideoEntry.Series -> e.watched
+        is VideoEntry.Group -> e.watched
     }
     val resume = when (e) {
         is VideoEntry.Single -> v.resumeMs != null
-        is VideoEntry.Series -> e.discs.any { it.resumeMs != null }
+        is VideoEntry.Group -> e.discs.any { it.resumeMs != null }
     }
     ListItem(
         headlineContent = { Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             val line = when (e) {
                 is VideoEntry.Single -> videoLine(v)
-                is VideoEntry.Series -> seriesLine(e)
+                is VideoEntry.Group -> seriesLine(e)
             }
             if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -231,9 +232,17 @@ private fun VideoRow(e: VideoEntry, onClick: () -> Unit) {
 @Composable
 private fun videoLine(v: Video): String = listOfNotNull(v.year?.toString(), kindLabel(v.kind)).joinToString(" · ")
 
-/** Below a series' title: its seasons and discs. */
+/**
+ * Below a group's title: a series' seasons and discs; a film's year,
+ * disc kinds and how many discs or files.
+ */
 @Composable
-private fun seriesLine(e: VideoEntry.Series): String {
+private fun seriesLine(e: VideoEntry.Group): String {
+    if (!e.series) return listOfNotNull(
+        e.first.year?.toString(),
+        e.kinds.mapNotNull { kindLabel(it) }.joinToString(" / ").ifEmpty { null },
+        discCount(e.discs),
+    ).joinToString(" · ")
     val seasons = e.seasons
     return listOfNotNull(
         when (seasons.size) {
@@ -241,9 +250,15 @@ private fun seriesLine(e: VideoEntry.Series): String {
             1 -> stringResource(R.string.video_season, seasons[0])
             else -> "${stringResource(R.string.video_season, seasons.first())}–${seasons.last()}"
         },
-        if (e.discs.size > 1) androidx.compose.ui.res.pluralStringResource(R.plurals.video_discs, e.discs.size, e.discs.size) else discLabel(e.first),
+        if (e.discs.size > 1) discCount(e.discs) else discLabel(e.first),
     ).joinToString(" · ")
 }
+
+/** "3 discs", or "2 videos" where some are files. */
+@Composable
+fun discCount(discs: List<Video>): String =
+    if (discs.all { it.kind != "file" }) pluralStringResource(R.plurals.video_discs, discs.size, discs.size)
+    else pluralStringResource(R.plurals.video_count, discs.size, discs.size)
 
 @Composable
 private fun VideoCard(v: Video, onClick: () -> Unit) {
@@ -273,7 +288,7 @@ private fun VideoCard(v: Video, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SeriesCard(e: VideoEntry.Series, onClick: () -> Unit) {
+private fun SeriesCard(e: VideoEntry.Group, onClick: () -> Unit) {
     val v = e.first
     Column(Modifier.clickable(onClick = onClick)) {
         Box {
@@ -301,7 +316,7 @@ private fun SeriesCard(e: VideoEntry.Series, onClick: () -> Unit) {
 }
 
 @Composable
-private fun kindLabel(kind: String): String? = when (kind) {
+fun kindLabel(kind: String): String? = when (kind) {
     "bluray" -> stringResource(R.string.video_kind_bluray)
     "dvd" -> stringResource(R.string.video_kind_dvd)
     else -> null

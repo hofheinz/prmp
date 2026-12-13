@@ -2,6 +2,8 @@ package io.github.hofheinz.prmp.ui.videos
 
 import io.github.hofheinz.prmp.api.Video
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GroupVideosTest {
@@ -16,8 +18,35 @@ class GroupVideosTest {
         )
         val g = groupVideos(vs)
         assertEquals(listOf("v1", "stt0112178", "v2", "stitle:Other show"), g.map { it.key })
-        val voyager = g[1] as VideoEntry.Series
+        val voyager = g[1] as VideoEntry.Group
+        assertTrue(voyager.series)
         assertEquals(listOf(4L, 5L), voyager.discs.map { it.id })
         assertEquals(listOf(2), voyager.seasons)
+    }
+
+    @Test
+    fun discsAndCopiesOfAFilmBecomeOneEntry() {
+        val vs = listOf(
+            // Two Blu-rays of one film, and the same film on DVD.
+            Video(1, path = "LotR/disc2.iso", kind = "bluray", title = "The Fellowship", imdb = "tt0120737", disc = 2),
+            Video(2, path = "LotR/dvd.iso", kind = "dvd", title = "The Fellowship", imdb = "tt0120737"),
+            Video(3, path = "LotR/disc1.iso", kind = "bluray", title = "The Fellowship", imdb = "tt0120737", disc = 1),
+            // The same film twice, without an IMDb ID: by title and year.
+            Video(4, path = "Heat.iso", kind = "dvd", title = "Heat", year = 1995),
+            Video(5, path = "Heat (2).iso", kind = "dvd", title = "heat", year = 1995),
+            // Same title, other year: another film.
+            Video(6, path = "Heat 1986.mkv", title = "Heat", year = 1986),
+            // No year, no ID: alone even with the same title.
+            Video(7, path = "a/Brazil.mkv", title = "Brazil"),
+            Video(8, path = "b/Brazil.mkv", title = "Brazil"),
+        )
+        val g = groupVideos(vs)
+        assertEquals(listOf("stt0120737", "sfilm:heat|1995", "v6", "v7", "v8"), g.map { it.key })
+        val lotr = g[0] as VideoEntry.Group
+        assertFalse(lotr.series)
+        // Blu-ray before DVD, by disc.
+        assertEquals(listOf(3L, 1L, 2L), lotr.discs.map { it.id })
+        assertEquals(listOf("bluray", "dvd"), lotr.kinds)
+        assertEquals(listOf(5L, 4L), (g[1] as VideoEntry.Group).discs.map { it.id })
     }
 }

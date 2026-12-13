@@ -505,6 +505,7 @@
     <string name="video_watched">Watched</string>
     <string name="video_kind_bluray">Blu-ray</string>
     <string name="video_kind_dvd">DVD</string>
+    <string name="video_kind_file">Video file</string>
     <string name="video_lookup">Look up details</string>
     <string name="video_lookup_hint">Uses the IMDb ID to fetch cast, genres and a poster from Wikidata and Wikipedia. The player makes the request and stores the result.</string>
     <string name="video_lookup_again">Look up details again</string>
@@ -744,6 +745,10 @@
     <string name="lights_music_choose">Choose bulbs</string>
     <string name="lights_music_room_lights">Lights: %1$s</string>
     <string name="lights_music_room_text">Follow the music with a room’s lights, or choose bulbs one by one.</string>
+    <plurals name="video_count">
+        <item quantity="one">%1$d video</item>
+        <item quantity="other">%1$d videos</item>
+    </plurals>
     <plurals name="video_discs">
         <item quantity="one">%1$d disc</item>
         <item quantity="other">%1$d discs</item>

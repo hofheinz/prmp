@@ -730,6 +730,7 @@ mod tests {
             disc: Some(3),
             nfo: None,
             nfo_problem: None,
+            state_key: String::new(),
         }
     }
 

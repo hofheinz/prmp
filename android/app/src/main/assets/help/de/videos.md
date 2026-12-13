@@ -12,6 +12,7 @@ Der Reiter Filme zeigt Filme und Serien. Der Player spielt DVD- und Blu-ray-Abbi
 - **Titel der Disc** zeigt alle Titel einer Disc mit ihrer Länge. Jeder Titel lässt sich abspielen, und **Haupttitel** macht einen zu dem Titel, den Abspielen startet: nützlich, wenn der Player den falschen wählt, etwa bei Blu-rays mit vielen gleich langen Täuschtiteln.
 - Ein bis zum Ende gespielter Film wird als **gesehen** markiert; du kannst das zurücksetzen.
 - Discs einer Fernsehserie werden zusammengefasst, und ihre Folgen lassen sich einzeln wählen: siehe [Serien auf Disc](videos-series).
+- Auch ein Film auf mehreren Discs (eine `<disc>`-Nummer in seiner .nfo, keine Staffel) oder in mehreren Kopien (als DVD und als Blu-ray, oder doppelt) ist ein Eintrag: die Dateien mit derselben IMDb-ID (ohne eine: mit demselben Titel und Jahr). Tippe darauf, um die Disc oder Kopie zu wählen, die laufen soll. Jede Datei merkt sich ihre eigene Position und ob sie gesehen ist; Details und Plakat gehören zum Film und gelten für alle. Der Eintrag zeigt einen Haken, sobald alle seine Dateien gesehen sind.
 
 Abbilder ohne Kopierschutz laufen immer; verschlüsselte Discs brauchen zusätzliche Bibliotheken auf dem Player (siehe Installationsanleitung). Während ein Film läuft, pausiert das [Licht zur Musik](lights-music).
 

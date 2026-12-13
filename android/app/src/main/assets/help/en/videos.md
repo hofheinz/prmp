@@ -12,6 +12,7 @@ The Films tab lists films and series. The player plays DVD and Blu-ray disc imag
 - **Disc titles** lists all titles of a disc with their lengths. Any title can be played, and **Main title** makes one the title that Play starts: useful when the player picks the wrong one, for example on Blu-rays with many decoy titles of the same length.
 - A film played to the end is marked as **watched**; you can reset this.
 - Discs of a TV series are grouped, and their episodes can be chosen one by one: see [Series on disc](videos-series).
+- A film on several discs (a `<disc>` number in its .nfo, no season), or in several copies (on DVD and on Blu-ray, or twice), is one entry too: the files with the same IMDb ID (without one: the same title and year). Tap it to choose the disc or copy to play. Each file keeps its own position and watched mark; details and poster belong to the film and are shared. The entry shows a tick once all its files are watched.
 
 Images without copy protection always play; encrypted discs need extra libraries on the player (see the installation guide). While a film plays, [lights that follow the music](lights-music) pause.
 

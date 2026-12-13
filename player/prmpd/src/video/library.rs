@@ -9,7 +9,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -439,6 +439,11 @@ pub struct Video {
     /// Why the `.nfo` gave nothing (unreadable, not XML, no IMDb ID).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nfo_problem: Option<String>,
+    /// The key of its playback state, its own even if another file has the
+    /// same metadata (see [`state_key`] and `own_state_key`); empty: not
+    /// from the library, worked out from the fields.
+    #[serde(skip)]
+    pub state_key: String,
 }
 
 impl Video {
@@ -465,6 +470,7 @@ impl Video {
             disc: None,
             nfo: None,
             nfo_problem: None,
+            state_key: String::new(),
         }
     }
 }
@@ -610,6 +616,67 @@ fn state_key(path: &str, imdb: Option<&str>, season: Option<i32>, disc: Option<i
         }
         _ => key_of(path, imdb),
     }
+}
+
+/// A state key of the video at `path`'s own: `base` (see [`state_key`])
+/// unless another video has it, else `base#2`, `base#3`, … The key it has
+/// is kept as long as it still fits. So two files with the same metadata
+/// (the same film twice, as DVD and Blu-ray, …) each keep their own
+/// position and watched mark, and the first keeps the key it always had.
+fn own_state_key(conn: &Connection, base: &str, path: &str) -> rusqlite::Result<String> {
+    let taken = |k: &str| -> rusqlite::Result<bool> {
+        conn.query_row("SELECT count(*) FROM videos WHERE skey = ?1 AND path != ?2", [k, path], |r| r.get::<_, i64>(0))
+            .map(|n| n > 0)
+    };
+    let current: Option<String> =
+        conn.query_row("SELECT skey FROM videos WHERE path = ?1", [path], |r| r.get(0)).optional()?.flatten();
+    if let Some(c) = current.filter(|c| base_state_key(c) == base) {
+        if !taken(&c)? {
+            return Ok(c);
+        }
+    }
+    let mut n = 1;
+    loop {
+        let k = if n == 1 { base.to_string() } else { format!("{base}#{n}") };
+        if !taken(&k)? {
+            return Ok(k);
+        }
+        n += 1;
+    }
+}
+
+/// `key` without the `#n` that [`own_state_key`] adds.
+fn base_state_key(key: &str) -> &str {
+    match key.rsplit_once('#') {
+        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => key,
+    }
+}
+
+/// Give each video a state key of its own where several share one (all
+/// libraries before 0.7.9: the state was the IMDb ID's, so a film's copies
+/// showed one position). The first indexed keeps the state; the others
+/// start afresh.
+fn separate_shared_state(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute("UPDATE videos SET skey = coalesce(imdb, 'path:' || path) WHERE skey IS NULL", [])?;
+    let shared: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT skey, path FROM videos
+             WHERE skey IN (SELECT skey FROM videos GROUP BY skey HAVING count(*) > 1) ORDER BY skey, id",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut first: Option<&str> = None;
+    for (key, path) in &shared {
+        if first != Some(key.as_str()) {
+            first = Some(key);
+            continue;
+        }
+        let own = own_state_key(conn, base_state_key(key), path)?;
+        conn.execute("UPDATE videos SET skey = ?2 WHERE path = ?1", [path, &own])?;
+        tracing::info!("video library: {path} has the same metadata as another video; it keeps its own playback state");
+    }
+    Ok(())
 }
 
 /// A title of a disc, with its role and playback state.
@@ -918,6 +985,17 @@ impl VideoLibrary {
             }
         }
         let mut stats = ScanStats::default();
+        // Files gone are dropped first, so that a file renamed or moved
+        // finds its state key free again.
+        let present: HashSet<&str> =
+            found.iter().filter_map(|abs| abs.strip_prefix(&self.root).ok()?.to_str()).collect();
+        let gone: Vec<String> = known.keys().filter(|p| !present.contains(p.as_str())).cloned().collect();
+        for p in &gone {
+            known.remove(p);
+            tx.execute("DELETE FROM videos WHERE path = ?1", [p])?;
+            tx.execute("DELETE FROM disc_titles WHERE path = ?1", [p])?;
+            stats.removed += 1;
+        }
         // Metadata files read: what they hold beyond the video's own fields
         // is taken in after the scan.
         let mut imports = Vec::new();
@@ -966,7 +1044,7 @@ impl VideoLibrary {
             let season = nfo.season.or(from_name.map(|s| s.0));
             let disc = nfo.disc.or(from_name.map(|s| s.1));
             let series = nfo.series || season.is_some();
-            let skey = state_key(rel, nfo.imdb.as_deref(), season, disc);
+            let skey = own_state_key(&tx, &state_key(rel, nfo.imdb.as_deref(), season, disc), rel)?;
             let ext = abs.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             let kind = if ext == "iso" { disc_kind(abs) } else { Kind::File };
             let poster =
@@ -1025,6 +1103,7 @@ impl VideoLibrary {
             tx.execute("DELETE FROM disc_titles WHERE path = ?1", [gone])?;
             stats.removed += 1;
         }
+        separate_shared_state(&tx)?;
         stats.total = tx.query_row("SELECT count(*) FROM videos", [], |r| r.get::<_, i64>(0))? as usize;
         tx.commit()?;
         drop(conn);
@@ -1040,7 +1119,7 @@ impl VideoLibrary {
         "SELECT v.id, v.path, v.kind, v.title, v.original_title, v.year, v.plot, v.imdb, v.size, v.added,
             s.resume_ms, s.resume_title, coalesce(s.watched, 0), v.local_poster,
             NULL,
-            v.series, v.season, v.disc, v.nfo, v.nfo_problem
+            v.series, v.season, v.disc, v.nfo, v.nfo_problem, coalesce(v.skey, v.imdb, 'path:' || v.path)
          FROM videos v LEFT JOIN video_state s ON s.key = coalesce(v.skey, v.imdb, 'path:' || v.path)";
 
     fn row(&self, r: &rusqlite::Row) -> rusqlite::Result<Video> {
@@ -1070,6 +1149,7 @@ impl VideoLibrary {
             disc: r.get(17)?,
             nfo: r.get(18)?,
             nfo_problem: r.get(19)?,
+            state_key: r.get(20)?,
             path,
         })
     }
@@ -1108,7 +1188,11 @@ impl VideoLibrary {
     }
 
     fn skey(v: &Video) -> String {
-        state_key(&v.path, v.imdb.as_deref(), v.season, v.disc)
+        if v.state_key.is_empty() {
+            state_key(&v.path, v.imdb.as_deref(), v.season, v.disc)
+        } else {
+            v.state_key.clone()
+        }
     }
 
     /// Remember where playback stopped; `None` marks the video as watched.
@@ -1545,8 +1629,11 @@ impl VideoLibrary {
     fn season(&self, v: &Video, own: &[super::dvd::Title]) -> anyhow::Result<Season> {
         let (runtime, guide_episodes) = self.guide_season(v);
         let guide = runtime.map(super::series::guide_range);
-        let others: Vec<(Video, Option<DiscTitles>)> = self
-            .siblings(v)?
+        // Discs of the same kind first: of a season as DVDs and as
+        // Blu-rays, the numbering follows the disc's own set.
+        let mut siblings = self.siblings(v)?;
+        siblings.sort_by_key(|o| o.kind != v.kind);
+        let others: Vec<(Video, Option<DiscTitles>)> = siblings
             .into_iter()
             .map(|o| {
                 let t = self.disc_titles(&o);
@@ -2141,6 +2228,64 @@ https://www.imdb.com/title/tt0082096/
         assert_eq!(v.imdb.as_deref(), Some("tt0078748"));
         assert_eq!(v.resume_ms, Some(60_000));
         assert!(lib.details(&v).unwrap().is_some());
+    }
+
+    #[test]
+    fn copies_keep_their_own_state() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let nfo = "<movie><title>Alien</title><uniqueid type=\"imdb\">tt0078748</uniqueid></movie>";
+        for name in ["Alien", "Alien (Director's Cut)", "Alien DVD"] {
+            std::fs::write(r.join(format!("{name}.mkv")), b"x").unwrap();
+            std::fs::write(r.join(format!("{name}.nfo")), nfo).unwrap();
+        }
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        let by_path = |p: &str| lib.list("title").unwrap().into_iter().find(|v| v.path == p).unwrap();
+        let (a, b) = (by_path("Alien.mkv"), by_path("Alien (Director's Cut).mkv"));
+        assert_eq!(a.imdb, b.imdb);
+        assert_ne!(a.state_key, b.state_key);
+        lib.set_resume(&a, Some((60_000, None))).unwrap();
+        lib.set_resume(&by_path("Alien DVD.mkv"), None).unwrap();
+        assert_eq!(by_path("Alien.mkv").resume_ms, Some(60_000));
+        assert_eq!(by_path("Alien (Director's Cut).mkv").resume_ms, None);
+        assert!(!by_path("Alien (Director's Cut).mkv").watched);
+        assert!(by_path("Alien DVD.mkv").watched);
+        // Details and the poster are the film's: shared.
+        lib.set_details(&a, &serde_json::json!({"label": "Alien"})).unwrap();
+        assert!(by_path("Alien (Director's Cut).mkv").has_details);
+
+        // Renamed: the state goes along.
+        std::fs::rename(r.join("Alien.mkv"), r.join("Alien 1979.mkv")).unwrap();
+        std::fs::rename(r.join("Alien.nfo"), r.join("Alien 1979.nfo")).unwrap();
+        lib.scan().unwrap();
+        assert_eq!(by_path("Alien 1979.mkv").resume_ms, Some(60_000));
+        assert_eq!(by_path("Alien (Director's Cut).mkv").resume_ms, None);
+        assert!(by_path("Alien DVD.mkv").watched);
+
+        // A library from before 0.7.9: all three shared the IMDb ID's state.
+        {
+            let conn = lib.conn.lock().unwrap();
+            conn.execute("UPDATE videos SET skey = 'tt0078748'", []).unwrap();
+            conn.execute("DELETE FROM video_state", []).unwrap();
+            conn.execute(
+                "INSERT INTO video_state(key, resume_ms, watched, updated) VALUES('tt0078748', 5000, 0, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        lib.scan().unwrap();
+        let all = lib.list("title").unwrap();
+        let keys: HashSet<&str> = all.iter().map(|v| v.state_key.as_str()).collect();
+        assert_eq!(keys.len(), 3);
+        // The first indexed keeps the position; the others start afresh.
+        let first = all.iter().min_by_key(|v| v.id).unwrap();
+        assert_eq!(first.state_key, "tt0078748");
+        assert_eq!(all.iter().filter(|v| v.resume_ms == Some(5000)).count(), 1);
+        assert_eq!(first.resume_ms, Some(5000));
+        assert_eq!(base_state_key("tt0078748#3"), "tt0078748");
+        assert_eq!(base_state_key("path:Film #2a.mkv"), "path:Film #2a.mkv");
     }
 
     fn test_meta(state: &Path) -> std::sync::Arc<crate::metadata::MetaStore> {

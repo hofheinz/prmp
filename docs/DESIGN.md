@@ -2691,6 +2691,50 @@ The live-TV channel list uses the same field (a number alone is a
 channel number). Searching the web (online videos, radio directory)
 stays on its own tab. An empty result says that nothing matches.
 
+### 8.13n Copies and discs of one film (0.7.9)
+
+*Symptom.* Files with the same metadata (the same IMDb ID: a film
+twice, as DVD and as Blu-ray, or on two discs without a season) shared
+one playback state: the state key was the IMDb ID (with season and disc
+only for series discs), so a position set while playing one showed on
+the others.
+
+*Rule.* Playback state belongs to a file; what describes the work
+belongs to the work.
+- State (position, resume title, watched, main title, first episode,
+  per-title state, episode numbers and names of titles) is keyed per file:
+  `videos.skey` is the old key (IMDb ID, `:sN`/`:dN` for series discs, or
+  `path:…`) for the first file that has it, and `KEY#2`, `KEY#3`, … for
+  further files with the same metadata (`own_state_key`). A file keeps
+  its key as long as it fits its metadata; files gone are dropped before
+  the scan indexes new ones, so a renamed or moved file finds its old key
+  free and keeps its state, as before.
+- Migration: each scan gives files that still share a key (every library
+  before 0.7.9 with copies) keys of their own (`separate_shared_state`);
+  the first indexed keeps the old key and its state, the others start
+  unwatched. The log names them.
+- Details and posters stay keyed by the IMDb ID (or path), shared by the
+  copies.
+- Numbering episodes across a season's discs takes discs of the same
+  kind first, so a season on DVD and on Blu-ray is numbered within each
+  set.
+
+*Library entries (app).* Videos are grouped by `Video.groupKey`: the
+IMDb ID; without one, a series' discs by title (as before) and a film's
+files by title and year (a film without a year stands alone, so files
+that merely share a name are not merged). A group of one film is a
+plain film; anything else (a series, even with one disc, or a film with
+several files) is one entry that opens the group screen (the series
+screen, generalised): series discs by season as before, a film's files
+in one list, Blu-ray before DVD before files, by disc. A row reads
+"Disc 2", with the kind where the group has several kinds or the file
+has no disc number ("Disc 1 · Blu-ray", "DVD"), and the file name where
+two rows would read alike; films show where they were stopped. Tiles
+and rows of a film group show year, kinds and "N discs" (or "N videos"
+when files are among them); a tick once all are watched. Tapping a row
+opens that file's own page (play, resume, titles). The player does not
+go on to a film's next disc on its own.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

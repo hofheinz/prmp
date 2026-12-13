@@ -268,7 +268,7 @@ data class SeriesUi(
     val error: String? = null,
 )
 
-/** All discs of one series ([Video.seriesKey]). */
+/** All videos of one library entry ([Video.groupKey]): a series' discs, a film's discs or copies. */
 class SeriesViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val repo = application.app.repository
     val key: String = handle["key"] ?: ""
@@ -284,12 +284,11 @@ class SeriesViewModel(application: Application, handle: SavedStateHandle) : Andr
         viewModelScope.launch {
             try {
                 val api = repo.api!!
-                val discs = api.videos().videos.filter { it.series && it.seriesKey == key }
-                    .sortedWith(compareBy({ it.season ?: 0 }, { it.disc ?: 0 }))
+                val discs = sortDiscs(api.videos().videos.filter { it.groupKey == key })
                 _state.update { it.copy(discs = discs, loading = false, error = null) }
                 discs.firstOrNull()?.let { d -> _state.update { it.copy(details = api.video(d.id).details) } }
                 // DVDs are read quickly; Blu-rays only if already known.
-                for (d in discs.filter { it.kind == "dvd" }) {
+                for (d in discs.filter { it.series && it.kind == "dvd" }) {
                     val t = runCatching { api.videoTitles(d.id) }.getOrNull() ?: continue
                     _state.update { it.copy(titles = it.titles + (d.id to t)) }
                 }

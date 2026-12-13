@@ -429,8 +429,17 @@ data class Video(
     /** Why the .nfo gave nothing (unreadable, not XML, no IMDb ID). */
     @SerialName("nfo_problem") val nfoProblem: String? = null,
 ) {
-    /** Discs of one series belong together. */
-    val seriesKey: String get() = imdb ?: "title:$title"
+    /**
+     * Videos with the same key are one entry of the library (0.7.9): the
+     * same IMDb ID (a series' discs, a film's discs, its copies as DVD and
+     * Blu-ray); without one, a series' discs by title, a film's by title
+     * and year (without a year it stands alone).
+     */
+    val groupKey: String get() = imdb ?: when {
+        series -> "title:$title"
+        year != null -> "film:${title.lowercase()}|$year"
+        else -> "id:$id"
+    }
 }
 
 @Serializable
