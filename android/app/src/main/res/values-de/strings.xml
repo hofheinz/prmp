@@ -950,10 +950,12 @@
     <string name="lights_diag_kind_no_confirm">der Stick hat nicht rechtzeitig bestätigt</string>
     <string name="lights_diag_kind_disconnected">Stick nicht verbunden</string>
     <!-- Folgen über Discs hinweg, Folgen anderer Staffeln, Metadaten-Dateien (0.6.11) -->
-    <string name="video_basis_item">%1$s: %2$d–%3$d</string>
+    <string name="video_seasonless_hint">Diese Disc hat keine Staffel. Lege Staffel und Folge eines Titels fest (⋮ → Folgennummer…): Die Titel danach zählen von dort weiter, die davor zurück.</string>
+    <string name="video_episode_pos">St. %1$d F. %2$d</string>
+    <string name="video_basis_item">%1$s: %2$s–%3$s</string>
     <string name="video_basis_item_none">%1$s: keine</string>
-    <string name="video_basis_item_set">%1$s: bis %2$d (festgelegt)</string>
-    <string name="video_basis_item_guessed">%1$s: %2$d–%3$d?</string>
+    <string name="video_basis_item_set">%1$s: bis %2$s (festgelegt)</string>
+    <string name="video_basis_item_guessed">%1$s: %2$s–%3$s?</string>
     <string name="video_basis_counted">Weitergezählt nach den früheren Discs: %1$s.</string>
     <string name="video_basis_guessed">Geschätzt: Eine frühere Disc fehlt in der Bibliothek oder ließ sich nicht lesen (%1$s). Tippe, um die Nummern zu korrigieren.</string>
     <string name="video_pick_episode">Wähle die Folge:</string>

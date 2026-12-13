@@ -952,10 +952,12 @@
     <string name="lights_diag_kind_no_confirm">the stick did not confirm in time</string>
     <string name="lights_diag_kind_disconnected">stick not connected</string>
     <!-- Episodes across discs, episodes of other seasons, metadata files (0.6.11) -->
-    <string name="video_basis_item">%1$s: %2$d–%3$d</string>
+    <string name="video_seasonless_hint">This disc has no season. Set the season and episode of a title (⋮ → Episode number…): the titles after it count on from there, those before it count back.</string>
+    <string name="video_episode_pos">S%1$d E%2$d</string>
+    <string name="video_basis_item">%1$s: %2$s–%3$s</string>
     <string name="video_basis_item_none">%1$s: none</string>
-    <string name="video_basis_item_set">%1$s: up to %2$d (set)</string>
-    <string name="video_basis_item_guessed">%1$s: %2$d–%3$d?</string>
+    <string name="video_basis_item_set">%1$s: up to %2$s (set)</string>
+    <string name="video_basis_item_guessed">%1$s: %2$s–%3$s?</string>
     <string name="video_basis_counted">Counted on from the earlier discs: %1$s.</string>
     <string name="video_basis_guessed">Estimated: an earlier disc is missing from the library or could not be read (%1$s). Tap to correct the numbers.</string>
     <string name="video_pick_episode">Choose the episode:</string>

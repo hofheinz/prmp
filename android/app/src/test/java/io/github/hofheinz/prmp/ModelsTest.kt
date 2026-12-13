@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp
 
 import io.github.hofheinz.prmp.api.ApiJson
+import io.github.hofheinz.prmp.api.DiscEpisodes
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -27,6 +28,19 @@ class ModelsTest {
          "server":{"name":"prmp","version":"0.1.0","api_version":1,"capabilities":["queue"]},
          "something_new":123}
     """.trimIndent()
+
+    @Test
+    fun decodesSeasonsOfTheNumberingBasis() {
+        // A disc without a season counts over a season's end (0.7.10).
+        val b = ApiJson.decodeFromString(
+            DiscEpisodes.serializer(),
+            """{"disc":2,"video":5,"episodes":2,"first":4,"last":1,"first_season":1,"last_season":2,"from":"counted"}""",
+        )
+        assertEquals(1, b.firstSeason)
+        assertEquals(2, b.lastSeason)
+        val old = ApiJson.decodeFromString(DiscEpisodes.serializer(), """{"disc":1,"first":1,"last":3}""")
+        assertNull(old.firstSeason)
+    }
 
     @Test
     fun decodesStatus() {

@@ -592,6 +592,9 @@ data class DiscEpisodes(
     val episodes: Int = 0,
     val first: Int = 0,
     val last: Int = 0,
+    /** Their seasons, on a disc without a season of its own (0.7.10). */
+    @SerialName("first_season") val firstSeason: Int? = null,
+    @SerialName("last_season") val lastSeason: Int? = null,
     /** set (numbered on that disc), counted or guessed. */
     val from: String = "counted",
 )

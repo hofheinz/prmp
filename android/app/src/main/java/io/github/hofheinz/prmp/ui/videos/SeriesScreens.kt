@@ -312,10 +312,16 @@ fun EpisodeList(
     var numberTitle by rememberSaveable { mutableStateOf<Long?>(null) }
     // The title being named.
     var nameTitle by rememberSaveable { mutableStateOf<Long?>(null) }
+    // A disc without a season is numbered by its titles (season and
+    // episode); the next titles count on from there (0.7.10).
+    val seasonless = v.season == null && perTitle
+    val startNumbering: (Boolean) -> Unit = { open ->
+        if (open && seasonless) numberTitle = t?.episodes?.firstOrNull()?.id else onNumbering(open)
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.video_episodes), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         if (t != null && t.firstEpisodeFrom == "guessed" && !t.episodesSet) {
-            TextButton(onClick = { onNumbering(true) }) { Text(stringResource(R.string.video_set_first_episode)) }
+            TextButton(onClick = { startNumbering(true) }) { Text(stringResource(R.string.video_set_first_episode)) }
         }
     }
     when {
@@ -326,10 +332,19 @@ fun EpisodeList(
         }
         t == null || !t.known -> Text(stringResource(R.string.video_titles_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
-            NumberingBasis(t, onNumbering)
+            NumberingBasis(t, startNumbering)
+            if (seasonless && t.episodes.isNotEmpty() && t.episodes.all { it.episode == null }) {
+                Text(
+                    stringResource(R.string.video_seasonless_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { startNumbering(true) }.padding(vertical = 4.dp),
+                )
+            }
             for (e in t.episodes) {
                 EpisodeRow(
                     v, e, details, here?.title(e.id), onPlayTitle, onReset,
+                    label = titleLabel(t, e.id),
                     onNumber = if (perTitle) ({ numberTitle = e.id }) else null,
                     onName = if (titleNames) ({ nameTitle = e.id }) else null,
                 )
@@ -380,7 +395,7 @@ fun EpisodeList(
             },
         )
     }
-    if (numbering && t != null) {
+    if (numbering && t != null && !seasonless) {
         FirstEpisodeDialog(v.season ?: 1, t.firstEpisode ?: 1, onDismiss = { onNumbering(false) }, onSet = {
             onNumbering(false)
             onFirstEpisode(it)
@@ -396,6 +411,8 @@ private fun EpisodeRow(
     here: Here?,
     onPlayTitle: (title: Long, resume: Boolean) -> Unit,
     onReset: (title: Long) -> Unit,
+    /** The title's own name ("Title 3"), for one without a number or name. */
+    label: String,
     onNumber: (() -> Unit)?,
     onName: (() -> Unit)?,
 ) {
@@ -419,7 +436,7 @@ private fun EpisodeRow(
                 val number = if (e.season != null && e.episode != null) stringResource(R.string.video_season_episode, e.season, e.episode) + through else e.episode?.let { "$it$through" }
                 Text(
                     listOfNotNull(number, name ?: e.episode?.takeIf { e.season == null }?.let { stringResource(R.string.video_episode_n, it) + through })
-                        .distinct().joinToString(" · "),
+                        .distinct().joinToString(" · ").ifEmpty { label },
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
@@ -535,6 +552,11 @@ private fun SeasonCountNote(t: DiscTitles) {
     )
 }
 
+/** "S2 E5", or just the number without a season. */
+@Composable
+private fun episodePos(season: Int?, episode: Int): String =
+    if (season == null) episode.toString() else stringResource(R.string.video_episode_pos, season, episode)
+
 /** How a title is named: Blu-ray playlists by number, other titles counted from 1. */
 @Composable
 fun titleLabel(playlists: Boolean, id: Long): String =
@@ -566,11 +588,14 @@ private fun NumberingBasis(t: DiscTitles, onNumbering: (Boolean) -> Unit) {
     }
     val items = t.episodeBasis.map { b ->
         val disc = stringResource(R.string.video_disc, b.disc)
+        val first = episodePos(b.firstSeason, b.first)
+        // Within one season the last needs no season again ("S1 E4–6").
+        val last = if (b.lastSeason == b.firstSeason) b.last.toString() else episodePos(b.lastSeason, b.last)
         when {
-            b.from == "set" -> stringResource(R.string.video_basis_item_set, disc, b.last)
-            b.last < b.first -> stringResource(R.string.video_basis_item_none, disc)
-            b.from == "guessed" -> stringResource(R.string.video_basis_item_guessed, disc, b.first, b.last)
-            else -> stringResource(R.string.video_basis_item, disc, b.first, b.last)
+            b.from == "set" -> stringResource(R.string.video_basis_item_set, disc, episodePos(b.lastSeason, b.last))
+            b.last < b.first && b.lastSeason == b.firstSeason -> stringResource(R.string.video_basis_item_none, disc)
+            b.from == "guessed" -> stringResource(R.string.video_basis_item_guessed, disc, first, last)
+            else -> stringResource(R.string.video_basis_item, disc, first, last)
         }
     }.joinToString(", ")
     Text(

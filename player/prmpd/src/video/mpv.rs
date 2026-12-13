@@ -1125,10 +1125,19 @@ impl Mpv {
             tracing::info!("black bars: not with hardware decoding");
             return false;
         }
-        let params = self.command(json!(["get_property", "video-params"])).await.unwrap_or(Value::Null);
-        let (w, h) = (params["w"].as_i64().unwrap_or(0), params["h"].as_i64().unwrap_or(0));
-        let dar = params["aspect"].as_f64().unwrap_or(0.0);
+        // mpv may report the size before the aspect: ask again shortly.
+        let mut params = (0, 0, 0.0);
+        for _ in 0..50 {
+            let p = self.command(json!(["get_property", "video-params"])).await.unwrap_or(Value::Null);
+            params = (p["w"].as_i64().unwrap_or(0), p["h"].as_i64().unwrap_or(0), p["aspect"].as_f64().unwrap_or(0.0));
+            if (params.0 > 0 && params.1 > 0 && params.2 > 0.0) || self.has_exited() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let (w, h, dar) = params;
         if w <= 0 || h <= 0 || dar <= 0.0 {
+            tracing::info!("black bars: picture size unknown");
             return false;
         }
         // A label of its own: an earlier run may still be removing its filter.
@@ -1664,9 +1673,11 @@ mod tests {
         match Mpv::start(&Spec { target: Target::File(bad), start_ms: 0, ..spec }).await {
             Err(_) => {}
             Ok(mpv) => {
+                // Its `end-file` (an error) may not reach prmpd before
+                // mpv exits; not having started is what counts.
                 let fin = mpv.wait().await;
                 assert!(!fin.started);
-                assert_eq!(fin.end.as_deref(), Some("error"));
+                assert!(matches!(fin.end.as_deref(), None | Some("error")), "{:?}", fin.end);
             }
         }
     }

@@ -2735,6 +2735,50 @@ when files are among them); a tick once all are watched. Tapping a row
 opens that file's own page (play, resume, titles). The player does not
 go on to a film's next disc on its own.
 
+### 8.13o Episode numbers on discs without a season (0.7.10)
+
+A series disc with a disc number but no season (the season is not
+known, the disc holds pilots, or episodes of several seasons) was
+counted like a season: one sequence over all such discs of the series,
+"Episode 23" without a season, and a title set to another season (S2E5)
+numbered only itself. Discs with a season keep their numbering (8.13d).
+
+*Runs.* On a disc without a season every title set (season and episode,
+or an episode without a season) starts a run: the episode titles after
+it count on from it up to the next title set; those before the first one
+set count back from it (as far as there are episodes before it). A title
+holding several episodes counts for each.
+
+*Season ends.* With the episode guide looked up (not one from a metadata
+file, which lists only its own episodes), counting follows the guide's
+regular episodes in order (seasons 1 and on, `EpisodeOrder`): after the
+last episode of season 1 comes S2E1, and back. An episode the guide does
+not list (a special, a number beyond the guide) counts on within its
+season; past the guide's end the last season goes on.
+
+*Counted over discs.* With nothing set on the disc, its first episode is
+the one set for the disc, else counted from the series' first episode
+(S1E1 by the guide, else 1) over the earlier discs without a season, as
+over a season's discs (a disc with numbers set restarts the count after
+its last episode; a missing disc is assumed to hold the average). This
+only if the series has no disc with a season in the library and the disc
+has a number: a disc without a season next to discs with one holds
+pilots, extras or a mix, so its titles stay unnumbered until one is set
+(the app says so and offers to set the first episode title). The basis
+(`episode_basis`) gives `first_season`/`last_season` for such discs; the
+app shows "Disc 1: S1 E1–4, Disc 2: S1 E5 – S2 E2".
+
+*Also.* The episode length that tells episodes from extras comes, for
+such a disc, from the guide's running times over all regular seasons.
+Metadata files leave out guessed numbers on such discs too (every number
+there has a season, which before meant "set").
+
+*Tests.* Black-bar detection gave up for good when mpv reported
+`video-params` with the size but not yet the aspect (seen in about one
+test run in four, and possible on the Pi too); it now asks again for up
+to 10 s. A file mpv cannot play may end without its `end-file` reaching
+prmpd; the test asks only that it did not start (as playback does).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
