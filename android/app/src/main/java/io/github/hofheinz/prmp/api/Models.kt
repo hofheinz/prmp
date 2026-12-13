@@ -1242,11 +1242,26 @@ data class OnlinePlaylists(val playlists: List<OnlinePlaylistInfo> = emptyList()
 @Serializable
 data class OnlinePlaylistDetail(val playlist: OnlinePlaylistInfo, val entries: List<OnlineItem> = emptyList())
 
-/** An atmosphere running in a room; [speed]: slow, medium or fast. */
+/**
+ * How fast an atmosphere changes: 0 (very slow) to 1 (very fast), on a
+ * logarithmic scale from a change every [SLOWEST_S] to one every
+ * [FASTEST_S] seconds per light (as the player's `Speed`).
+ */
+object AtmosphereSpeed {
+    const val SLOWEST_S = 60.0
+    const val FASTEST_S = 2.0
+    /** A change every 10 s, as the player's default. */
+    const val MEDIUM = 0.527f
+
+    /** Seconds between a light's changes at [speed]. */
+    fun period(speed: Float): Double = SLOWEST_S * Math.pow(FASTEST_S / SLOWEST_S, speed.coerceIn(0f, 1f).toDouble())
+}
+
+/** An atmosphere running in a room; [speed]: see [AtmosphereSpeed]. */
 @Serializable
 data class RoomAtmosphere(
     val palette: String,
-    val speed: String = "medium",
+    val speed: Float = AtmosphereSpeed.MEDIUM,
     val brightness: Int = 170,
     val depth: Float = 0.5f,
     val name: String? = null,
@@ -1261,7 +1276,7 @@ data class LightPalette(
     val name: String,
     /** `#rrggbb`. */
     val colors: List<String> = emptyList(),
-    val speed: String = "medium",
+    val speed: Float = AtmosphereSpeed.MEDIUM,
     val brightness: Int = 170,
     val depth: Float = 0.5f,
     /** One prmp comes with (it can be changed, deleted and restored). */

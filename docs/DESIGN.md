@@ -1885,7 +1885,8 @@ switching and remotes. Further:
 a palette ("Jungle", "Ocean", …). A runner per room (`prmp-lights`
 `atmosphere::Drift`, driven by the lights runtime's 250 ms tick) gives
 each light its own rhythm: every period T (slow 20 s, medium 10 s, fast
-5 s, each time × 0.8–1.2) the light fades over that period to another
+5 s; since 0.7.8 a continuous speed from 60 s to 2 s, see 8.13m; each
+time × 0.8–1.2) the light fades over that period to another
 colour of the palette (not its own, and where the palette allows not a
 neighbour's in the room's order) and to the other end of its breath:
 alternately the brightness (1–254, the peak) and brightness × (1 − depth),
@@ -1897,7 +1898,8 @@ and saturation at full value (the bulb's level is the brightness).
 *Zigbee budget* (see 8.13b): every change is a unicast to one light,
 never a group command (a broadcast), sent acknowledged (`Z2m::set`, not
 droppable) through the runtime's queue and token bucket; one change per
-light per period, i.e. 3–15 a minute. Unit tests check unicast only,
+light per period, i.e. 3–15 a minute (since 0.7.8 1–30, and at most 4
+a second for all atmospheres together, see 8.13m). Unit tests check unicast only,
 the rate bound over ten minutes per speed, palette use, neighbours, the
 fade lasting until the next change, and breathing; an integration test
 against the simulated stick checks that the frames are unicasts with APS
@@ -2629,6 +2631,65 @@ without going online unless asked:
 - mpv no longer hands channels, recordings and files to yt-dlp when they
   fail to open (`--ytdl=no` except for online videos), which only delayed
   the error.
+
+### 8.13m Continuous atmosphere speed, search in the lists (0.7.8)
+
+*Atmosphere speed.* The three steps (slow, medium, fast) became a
+number from 0 (very slow) to 1 (very fast), set with a slider. The
+period T of a light's change is spread evenly over the ratio from 60 s
+to 2 s: T = 60 s · (2/60)^speed, so each step of the slider makes the
+lights the same factor quicker, at the slow end as at the fast. The old
+steps lie on the scale: slow 20 s ≈ 0.32, medium 10 s ≈ 0.53, fast 5 s
+≈ 0.73. The speed is rounded to 0.001.
+
+*Reserve at the fast end.* "Very fast" must stay comfortably within what
+the bulbs and the network take, so three limits act together:
+- 2 s per light is the shortest period: half as many changes per light
+  as the music's Ambient effect sends, which the bulbs have handled for a
+  long time without locking up (each change is two ZCL frames,
+  move-to-level and move-to-colour, both acknowledged).
+- A light whose last change has not left the queue or is still being
+  sent (`z2m.busy`, the coordinator's lane for it) gets its next change
+  250 ms later instead of a second one queued behind it; the status JSON
+  counts these (`waited` per atmosphere). So a slow bulb or a congested
+  network delays the drift instead of filling the bulb's buffer.
+- All running atmospheres together send at most 4 changes a second
+  (`ATMOSPHERE_RATE`, a third of the runtime's token budget of 12
+  commands a second): a room with many lights, or several rooms, get a
+  longer period (`atmosphere::within_rate`: T ≥ lights / 4 s, e.g. 15
+  lights: at least 3.75 s), and the music's effects and remotes keep
+  their headroom.
+
+*Storage and API.* `lights.json` is format 5: palettes and running
+atmospheres store the speed as a number; the migration from format 4
+turns "slow", "medium" and "fast" into the numbers of 20, 10 and 5 s
+(and the file is rewritten). The API's `speed` (palettes, a room's
+atmosphere, `GET /lights`) is the number; the old names are still
+accepted on input, as the migration needs them anyway. `prmpctl lights
+atmosphere start … --speed 0.6` and the palette commands take the
+number; their lists show it. The log says how often each light changes
+("speed 0.527: a change every 10.0 s").
+
+*App.* The room's Atmosphere section and the palette editor have a
+slider from "Very slow" to "Very fast" with the resulting period ("every
+10 s"), sent when released; the palette list shows the period.
+
+*Search in the lists.* Every list of the library that had no search has
+a magnifier in its top bar that opens a filter field above the list
+(`ui/components/ListSearch.kt`, kept over rotation): the list shows
+what contains every typed word in one of its fields, in any order,
+ignoring case and accents (NFD without combining marks, ß as ss). Films
+search title, original title, year and file name (not the folders above
+it; a series' discs match as one entry); recordings title and channel;
+online favourites and history title and channel, online playlists their
+name; radio favourites and recent stations name, country, language and
+genres (while filtered, favourites cannot be dragged); the music
+playlists by name and the music favourites by title, artist, album and
+year. On the Playlists and Favourites tabs of Music the magnifier
+filters the list; on the others it opens the library search as before.
+The live-TV channel list uses the same field (a number alone is a
+channel number). Searching the web (online videos, radio directory)
+stays on its own tab. An empty result says that nothing matches.
 
 ### 8.14 Versions
 

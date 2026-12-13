@@ -4,7 +4,7 @@ An atmosphere lets the lights of a room drift slowly through the colours of a pa
 
 ## Starting and stopping
 - Open a [room](lights-rooms) and choose a palette under **Atmosphere**: Jungle (greens), Desert (sand and amber), Ocean (blues), Sunset, Fire or Aurora, or one of your own.
-- While it runs you can change the **speed** (slow: a change about every 20 seconds, medium: 10, fast: 5), the **brightness** and the **breathing** (how far the lights dim between their brightest moments).
+- While it runs you can change the **speed** with its slider, from very slow (each light changes about once a minute) to very fast (every 2 seconds; the slider shows how often), the **brightness** and the **breathing** (how far the lights dim between their brightest moments).
 - **Stop atmosphere** ends it; the lights stay as they are.
 - Switching the room off (in the app, with the widget or with a [remote](lights-remotes)), giving it a colour or recalling a scene also stops the atmosphere. Dimming the room, or the remote's brightness buttons, set the atmosphere's brightness.
 - A light you switch off on its own stays off; the others go on.
@@ -28,4 +28,4 @@ The Lights tab's menu leads to **Atmospheres**, the list of palettes.
 Palettes are stored on the player, so every paired device sees them.
 
 ## Gentle on the Zigbee network
-Each change goes to one light at a time, never to a whole group at once, and each light gets only a few changes a minute. Even with many lights the Zigbee network stays responsive.
+Each change goes to one light at a time, never to a whole group at once, and a light gets its next change only once the last one has reached it. At the fastest speeds the lights and the network set the pace: a light that cannot keep up simply changes less often. Even with many lights the Zigbee network stays responsive.

@@ -16,6 +16,7 @@ You can also **share** a video from the YouTube app or a browser to this app: th
 - **Favourites** keeps videos (and online playlists) you want to find again.
 - **Playlists** are your own lists of videos, stored on the player. Tap one to open it: play all, play from a video, drag the handles to change the order, or rename and delete it with the menu at the top.
 - **History** shows what was played last (most recent first). Long videos continue where you left them; the menu offers to play them from the start.
+- On these three tabs the magnifier at the top filters the list (by title and channel; playlists by name). A video tapped in a filtered list plays with the videos shown after it.
 
 While a list plays, the skip buttons on [Now playing](now-playing) go to the next or previous video, and the next one starts on its own at the end.
 

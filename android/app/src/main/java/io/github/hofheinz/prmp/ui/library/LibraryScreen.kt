@@ -63,6 +63,8 @@ import io.github.hofheinz.prmp.data.LibraryLayout
 import io.github.hofheinz.prmp.ui.components.indexLetter
 import io.github.hofheinz.prmp.ui.playlists.PlaylistsList
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
 
 /** The tab of Music that shows the queue (the last one). */
 const val QUEUE_TAB = 4
@@ -89,13 +91,20 @@ fun LibraryScreen(
     var sortMenu by rememberSaveable { mutableStateOf(false) }
     val settings = LocalContext.current.app.settings
     val prefs by settings.state.collectAsStateWithLifecycle()
+    // Playlists and favourites are filtered in place; the rest searches the library.
+    val playlistSearch = rememberListSearch()
+    val favoriteSearch = rememberListSearch()
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.nav_music)) },
             actions = {
                 HelpAction(if (tab == QUEUE_TAB) "queue" else "music")
-                IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
+                when (tab) {
+                    2 -> SearchAction(playlistSearch)
+                    3 -> SearchAction(favoriteSearch)
+                    else -> IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
+                }
                 // Artists follow the albums' layout.
                 if (tab == 0 || tab == 1) LayoutToggle(prefs.albumLayout) { l -> settings.update { it.copy(albumLayout = l) } }
                 if (tab == 0) {
@@ -133,8 +142,8 @@ fun LibraryScreen(
         when (tab) {
             0 -> AlbumGrid(albums, vm::moreAlbums, vm::retry, onAlbum, sort = sort)
             QUEUE_TAB -> QueueScreen(inMusic = true)
-            2 -> PlaylistsList(onPlaylist)
-            3 -> FavoritesList()
+            2 -> PlaylistsList(onPlaylist, playlistSearch)
+            3 -> FavoritesList(favoriteSearch)
             else -> ArtistsList(artists, vm::moreArtists, vm::retry, onArtist)
         }
     }

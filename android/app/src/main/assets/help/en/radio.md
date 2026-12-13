@@ -9,6 +9,8 @@ Your stations, stored on the player, so every paired device sees the same list i
 
 When a station becomes a favourite, the player fetches its logo once and keeps it.
 
+The magnifier at the top filters the favourites (and the recent stations) by name, country, language or genre; while filtered, the order cannot be changed by dragging.
+
 ## Search
 Type part of a station's name and press the search key. The chips narrow the search down to your country or to a genre (a chip alone also searches, without a name). Results show the name, country, format and bit rate, and the station's genres; the most listened to come first. Tap a station to play it, tap the star to keep it as a favourite.
 

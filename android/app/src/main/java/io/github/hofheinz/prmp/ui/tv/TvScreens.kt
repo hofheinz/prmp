@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -70,6 +69,10 @@ import io.github.hofheinz.prmp.api.ChannelImport
 import io.github.hofheinz.prmp.api.GuideInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matchesWords
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -210,8 +213,7 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
     val playing = snap?.status?.video?.channel?.id
     val recording = snap?.status?.server?.capabilities?.contains("recordings") == true
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf(false) }
+    val search = rememberListSearch()
     var guideFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val now = rememberNow()
     // Now/next come with the list: fetch it again now and then.
@@ -234,9 +236,7 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
             title = { Text(stringResource(R.string.tv_title)) },
             actions = {
                 HelpAction("tv")
-                IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
-                    Icon(Icons.Filled.Search, stringResource(R.string.action_search))
-                }
+                SearchAction(search)
                 if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
                 if (vm.admin) IconButton(onClick = onManage) { Icon(Icons.Filled.Edit, stringResource(R.string.tv_manage)) }
             },
@@ -254,16 +254,7 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
                 if (vm.admin) Button(onClick = onManage) { Text(stringResource(R.string.tv_import)) }
             }
             else -> {
-                if (searching) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text(stringResource(R.string.tv_search_hint)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
+                SearchField(search, stringResource(R.string.tv_search_hint))
                 val groups = visible.mapNotNull { it.group }.distinct()
                 if (groups.size > 1) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -271,10 +262,11 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
                         items(groups) { g -> FilterChip(selected = group == g, onClick = { group = if (group == g) null else g }, label = { Text(g) }) }
                     }
                 }
-                val q = query.trim()
+                // A number alone is the channel's number.
+                val words = search.words
                 val shown = visible.filter { c ->
                     (group == null || c.group == group) &&
-                        (q.isEmpty() || c.name.contains(q, ignoreCase = true) || c.number.toString() == q)
+                        (matchesWords(words, c.name) || words.singleOrNull() == c.number.toString())
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize()) {

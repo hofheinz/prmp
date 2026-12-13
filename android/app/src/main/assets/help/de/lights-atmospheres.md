@@ -4,7 +4,7 @@ Mit einer Atmosphäre wandern die Lampen eines Raums langsam durch die Farben ei
 
 ## Starten und beenden
 - Öffne einen [Raum](lights-rooms) und wähle unter **Atmosphäre** eine Palette: Dschungel (Grüntöne), Wüste (Sand und Bernstein), Ozean (Blautöne), Sonnenuntergang, Feuer oder Polarlicht, oder eine eigene.
-- Während sie läuft, kannst du das **Tempo** (langsam: etwa alle 20 Sekunden eine Änderung, mittel: 10, schnell: 5), die **Helligkeit** und das **Atmen** (wie weit die Lampen zwischen ihren hellsten Momenten dunkler werden) ändern.
+- Während sie läuft, kannst du das **Tempo** mit seinem Regler, von sehr langsam (jede Lampe wechselt etwa einmal pro Minute) bis sehr schnell (alle 2 Sekunden; der Regler zeigt, wie oft), die **Helligkeit** und das **Atmen** (wie weit die Lampen zwischen ihren hellsten Momenten dunkler werden) ändern.
 - **Atmosphäre beenden** hält sie an; die Lampen bleiben, wie sie sind.
 - Den Raum ausschalten (in der App, mit dem Widget oder mit einer [Fernbedienung](lights-remotes)), ihm eine Farbe geben oder eine Szene abrufen beendet die Atmosphäre ebenfalls. Den Raum dimmen oder die Helligkeitstasten der Fernbedienung stellen die Helligkeit der Atmosphäre ein.
 - Eine Lampe, die du einzeln ausschaltest, bleibt aus; die anderen machen weiter.
@@ -28,4 +28,4 @@ Das Menü des Licht-Tabs führt zu **Atmosphären**, der Liste der Paletten.
 Paletten werden auf dem Player gespeichert, sodass alle gekoppelten Geräte sie sehen.
 
 ## Schonend für das Zigbee-Netz
-Jede Änderung geht an eine einzelne Lampe, nie an eine ganze Gruppe auf einmal, und jede Lampe bekommt nur wenige Änderungen pro Minute. Auch mit vielen Lampen bleibt das Zigbee-Netz reaktionsschnell.
+Jede Änderung geht an eine einzelne Lampe, nie an eine ganze Gruppe auf einmal, und eine Lampe bekommt die nächste Änderung erst, wenn die letzte bei ihr angekommen ist. Beim schnellsten Tempo geben die Lampen und das Netz den Takt vor: Eine Lampe, die nicht mitkommt, wechselt einfach seltener. Auch mit vielen Lampen bleibt das Zigbee-Netz reaktionsschnell.

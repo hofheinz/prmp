@@ -97,6 +97,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import io.github.hofheinz.prmp.ui.components.ListSearch
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
 
 // ---- list of playlists ----
 
@@ -168,9 +172,9 @@ class PlaylistsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 }
 
-/** Playlists tab of the library. */
+/** Playlists tab of the library, filtered by [search]. */
 @Composable
-fun PlaylistsList(onOpen: (Long) -> Unit) {
+fun PlaylistsList(onOpen: (Long) -> Unit, search: ListSearch) {
     val vm: PlaylistsViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     var newDialog by rememberSaveable { mutableStateOf(false) }
@@ -188,10 +192,14 @@ fun PlaylistsList(onOpen: (Long) -> Unit) {
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-        val items = state.items
+        val all = state.items
+        if (!all.isNullOrEmpty()) SearchField(search, stringResource(R.string.playlists_search_hint))
+        val words = search.words
+        val items = remember(all, words) { all?.matching(words) { listOf(it.name) } }
         when {
             items == null && state.error == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            items.isNullOrEmpty() -> Text(stringResource(R.string.playlists_empty), Modifier.padding(16.dp))
+            all.isNullOrEmpty() -> Text(stringResource(R.string.playlists_empty), Modifier.padding(16.dp))
+            items.isNullOrEmpty() -> NoMatches()
             else -> Box(Modifier.fillMaxSize()) {
                 val listState = rememberLazyListState()
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {

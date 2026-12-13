@@ -85,6 +85,11 @@ import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
 import io.github.hofheinz.prmp.ui.online.isWebAddress
 import io.github.hofheinz.prmp.ui.playlists.NameDialog
 import kotlinx.coroutines.CancellationException
@@ -322,11 +327,15 @@ fun RadioScreen() {
     val playingUrl = snap?.status?.radio?.station?.url
     var tab by rememberSaveable { mutableStateOf(RadioTab.FAVORITES) }
     var addDialog by rememberSaveable { mutableStateOf(false) }
+    // Favourites and recent stations each keep their own filter; the search tab searches the directory.
+    val searches = RadioTab.entries.associateWith { rememberListSearch() }
+    val search = searches.getValue(tab)
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.radio_title)) },
             actions = {
                 HelpAction("radio")
+                if (tab != RadioTab.SEARCH) SearchAction(search)
                 IconButton(onClick = { addDialog = true }) { Icon(Icons.Filled.Add, stringResource(R.string.radio_add_station)) }
             },
         )
@@ -337,11 +346,12 @@ fun RadioScreen() {
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                if (tab != RadioTab.SEARCH) SearchField(search, stringResource(R.string.radio_filter_hint))
                 when (tab) {
-                    RadioTab.FAVORITES -> FavoritesTab(vm, state.favorites, playingUrl)
+                    RadioTab.FAVORITES -> FavoritesTab(vm, state.favorites, playingUrl, search.words)
                     RadioTab.SEARCH -> SearchTab(vm, state, playingUrl)
-                    RadioTab.RECENT -> RecentTab(vm, state, playingUrl)
+                    RadioTab.RECENT -> RecentTab(vm, state, playingUrl, search.words)
                 }
             }
         }
@@ -359,9 +369,15 @@ private fun Empty(text: Int) {
     Text(stringResource(text), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
 }
 
-/** The favourites: tap plays, the handle reorders, the menu renames or removes. */
+/** What the filter of the favourites and recent stations looks at. */
+private fun stationSearchFields(s: RadioStation): List<String?> = listOf(s.name, s.country, s.language) + s.tags
+
+/**
+ * The favourites: tap plays, the handle reorders, the menu renames or
+ * removes. While filtered by [words] there is nothing to drag.
+ */
 @Composable
-private fun FavoritesTab(vm: RadioViewModel, favorites: List<RadioStation>?, playingUrl: String?) {
+private fun FavoritesTab(vm: RadioViewModel, favorites: List<RadioStation>?, playingUrl: String?, words: List<String>) {
     // Local copy, reordered while dragging (keys: favourite ids).
     var entries by remember { mutableStateOf(emptyList<RadioStation>()) }
     var dragging by remember { mutableStateOf(false) }
@@ -384,14 +400,17 @@ private fun FavoritesTab(vm: RadioViewModel, favorites: List<RadioStation>?, pla
             if (to >= 0 && to != from) vm.move(id, to) else entries = favorites.orEmpty()
         },
     )
+    val filtered = words.isNotEmpty()
+    val shown = remember(entries, words) { entries.matching(words, ::stationSearchFields) }
     when {
         favorites == null -> Loading()
         entries.isEmpty() -> Empty(R.string.radio_favorites_empty)
+        filtered && shown.isEmpty() -> NoMatches()
         else -> Box(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
-                items(entries, key = { it.favId ?: it.url }, contentType = { "station" }) { s ->
+                items(shown, key = { it.favId ?: it.url }, contentType = { "station" }) { s ->
                     val id = s.favId ?: return@items
-                    Box(reorderableItem(reorder, id, longPress = false)) {
+                    Box(if (filtered) Modifier else reorderableItem(reorder, id, longPress = false)) {
                         StationRow(
                             s,
                             playing = s.url == playingUrl,
@@ -399,7 +418,7 @@ private fun FavoritesTab(vm: RadioViewModel, favorites: List<RadioStation>?, pla
                             onPlay = { vm.play(s) },
                             onStar = null,
                             trailing = {
-                                Icon(
+                                if (!filtered) Icon(
                                     Icons.Filled.DragHandle,
                                     stringResource(R.string.action_drag),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -519,8 +538,9 @@ private fun StationList(
 }
 
 @Composable
-private fun RecentTab(vm: RadioViewModel, state: RadioUi, playingUrl: String?) {
+private fun RecentTab(vm: RadioViewModel, state: RadioUi, playingUrl: String?, words: List<String>) {
     val recent = state.recent
+    val shown = remember(recent, words) { recent?.matching(words, ::stationSearchFields) }
     Column(Modifier.fillMaxSize()) {
         if (!recent.isNullOrEmpty()) {
             TextButton(onClick = { vm.clearRecent() }, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -531,7 +551,8 @@ private fun RecentTab(vm: RadioViewModel, state: RadioUi, playingUrl: String?) {
         when {
             recent == null -> Loading()
             recent.isEmpty() -> Empty(R.string.radio_recent_empty)
-            else -> StationList(vm, recent, playingUrl) { s, dismiss ->
+            shown.isNullOrEmpty() -> NoMatches()
+            else -> StationList(vm, shown, playingUrl) { s, dismiss ->
                 MenuItem(R.string.action_play, Icons.Filled.PlayArrow) { dismiss(); vm.play(s) }
                 MenuItem(R.string.radio_recent_remove, Icons.Filled.Delete) { dismiss(); vm.clearRecent(s.url) }
             }

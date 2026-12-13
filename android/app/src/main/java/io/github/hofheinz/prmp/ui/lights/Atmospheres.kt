@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.AtmosphereSpeed
 import io.github.hofheinz.prmp.api.LightGroup
 import io.github.hofheinz.prmp.api.LightPalette
 import io.github.hofheinz.prmp.api.LightsInfo
@@ -99,14 +102,13 @@ fun paletteName(p: LightPalette): String = paletteNameRes(p)?.let { stringResour
 @Composable
 fun LightsInfo.paletteName(id: String, fallback: String?): String = palette(id)?.let { paletteName(it) } ?: fallback ?: id
 
+/** "every 10 s": how often each light changes at [speed]. */
 @Composable
-private fun speedName(speed: String): String = stringResource(
-    when (speed) {
-        "slow" -> R.string.light_speed_slow
-        "fast" -> R.string.light_speed_fast
-        else -> R.string.light_speed_medium
-    },
-)
+private fun speedText(speed: Float): String {
+    val s = AtmosphereSpeed.period(speed)
+    val n = if (s < 9.95) String.format(LocalConfiguration.current.locales[0], "%.1f", s) else s.roundToInt().toString()
+    return stringResource(R.string.light_speed_every, n)
+}
 
 /** A palette's colours as small overlapping dots. */
 @Composable
@@ -118,12 +120,23 @@ fun PaletteDots(colors: List<String>, size: Dp = 18.dp) {
     }
 }
 
+/**
+ * The speed from very slow to very fast (as fast as the lights keep up),
+ * with how often each light changes; reported when released.
+ */
 @Composable
-private fun SpeedChips(speed: String, onSpeed: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("slow", "medium", "fast").forEach { s ->
-            FilterChip(selected = speed == s, onClick = { onSpeed(s) }, label = { Text(speedName(s)) })
-        }
+private fun SpeedSlider(speed: Float, onSet: (Float) -> Unit) {
+    var v by remember(speed) { mutableFloatStateOf(speed.coerceIn(0f, 1f)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.light_speed), style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.weight(1f))
+        Text(speedText(v), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Slider(value = v, onValueChange = { v = it }, onValueChangeFinished = { onSet((v * 1000f).roundToInt() / 1000f) }, valueRange = 0f..1f)
+    Row {
+        Text(stringResource(R.string.light_speed_very_slow), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        Text(stringResource(R.string.light_speed_very_fast), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -163,8 +176,7 @@ fun AtmosphereSection(vm: LightsModel, i: LightsInfo, g: LightGroup, onPalettes:
             }
         }
         if (a != null) {
-            Text(stringResource(R.string.light_speed), style = MaterialTheme.typography.labelMedium)
-            SpeedChips(a.speed) { s -> vm.run { startAtmosphere(g.id, a.palette, s, a.brightness, a.depth) } }
+            SpeedSlider(a.speed) { s -> vm.run { startAtmosphere(g.id, a.palette, s, a.brightness, a.depth) } }
             LabelledSlider(stringResource(R.string.light_brightness), a.brightness.toFloat(), 1f..254f) { b ->
                 vm.run { startAtmosphere(g.id, a.palette, a.speed, b.roundToInt(), a.depth) }
             }
@@ -281,7 +293,7 @@ fun AtmospheresScreen(onBack: () -> Unit) {
                                         p.builtin -> stringResource(R.string.light_palette_builtin)
                                         else -> null
                                     },
-                                    speedName(p.speed),
+                                    speedText(p.speed),
                                     rooms.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.light_palette_running_in, it.joinToString(", ")) },
                                 ).joinToString(" · "),
                             )
@@ -361,11 +373,11 @@ private fun PaletteEditor(
     base: LightPalette?,
     initialName: String,
     onDismiss: () -> Unit,
-    onSave: (name: String, colors: List<String>, speed: String, brightness: Int, depth: Float) -> Unit,
+    onSave: (name: String, colors: List<String>, speed: Float, brightness: Int, depth: Float) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     val colors = remember { mutableStateListOf<String>().apply { addAll(base?.colors ?: listOf("#2e7d32", "#00897b", "#c0ca33")) } }
-    var speed by rememberSaveable { mutableStateOf(base?.speed ?: "slow") }
+    var speed by rememberSaveable { mutableFloatStateOf(base?.speed ?: AtmosphereSpeed.MEDIUM) }
     var brightness by rememberSaveable { mutableIntStateOf(base?.brightness ?: 170) }
     var depth by rememberSaveable { mutableFloatStateOf(base?.depth ?: 0.5f) }
     // The colour being picked (an index; colors.size: a new one).
@@ -398,8 +410,7 @@ private fun PaletteEditor(
                         ) { Icon(Icons.Filled.Add, stringResource(R.string.light_palette_add_colour)) }
                     }
                 }
-                Text(stringResource(R.string.light_speed), style = MaterialTheme.typography.labelMedium)
-                SpeedChips(speed) { speed = it }
+                SpeedSlider(speed) { speed = it }
                 LabelledSlider(stringResource(R.string.light_brightness), brightness.toFloat(), 1f..254f) { brightness = it.roundToInt() }
                 LabelledSlider(stringResource(R.string.light_depth), depth, 0f..1f) { depth = it }
             }

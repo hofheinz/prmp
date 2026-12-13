@@ -15,6 +15,7 @@ The **Recordings** button at the top of the TV tab lists the planned, running an
 - Tap a recording to play it on the TV; it continues where you stopped. The arrow plays it from the start. A running recording can be watched as far as it got.
 - The stop button ends a running recording (what was recorded is kept) or cancels a planned one.
 - The bin deletes a recording and its file.
+- The magnifier at the top filters the list by title or channel.
 
 Next to each file the player keeps a small note (*file*.json) with the channel, title and times, so recordings are found again after reinstalling the player.
 

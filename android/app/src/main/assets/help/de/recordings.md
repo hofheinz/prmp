@@ -15,6 +15,7 @@ Die Taste **Aufnahmen** oben unter Fernsehen zeigt die geplanten, laufenden und 
 - Tippe auf eine Aufnahme, um sie auf dem Fernseher abzuspielen; sie geht dort weiter, wo du aufgehört hast. Der Pfeil spielt sie von Anfang an. Eine laufende Aufnahme kannst du schauen, so weit sie schon ist.
 - Die Stopptaste beendet eine laufende Aufnahme (das Aufgenommene bleibt) oder sagt eine geplante ab.
 - Der Papierkorb löscht eine Aufnahme mit ihrer Datei.
+- Die Lupe oben filtert die Liste nach Titel oder Sender.
 
 Neben jeder Datei legt der Player eine kleine Notiz ab (*Datei*.json) mit Sender, Titel und Zeiten, damit Aufnahmen nach einer Neuinstallation des Players wiedergefunden werden.
 

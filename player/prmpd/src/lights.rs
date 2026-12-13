@@ -956,7 +956,13 @@ impl LightsCtl {
         if !g.members.iter().any(|m| z.device(m).is_some_and(|d| d.is_light())) {
             return bad("the room has no lights");
         }
-        tracing::info!("lights: atmosphere {} in {} ({:?})", p.name, g.name, a.speed);
+        tracing::info!(
+            "lights: atmosphere {} in {} (speed {}: a change every {:.1} s)",
+            p.name,
+            g.name,
+            a.speed.value(),
+            a.speed.period().as_secs_f64()
+        );
         self.change_setup(|s| {
             s.meta_mut(group).atmosphere = Some(a);
             Ok(())
@@ -1215,10 +1221,9 @@ mod tests {
     fn palette_requests() {
         let base = prmp_lights::atmosphere::builtin()[0].clone();
         let r: PaletteReq =
-            serde_json::from_value(json!({"name": " Mine ", "colors": ["#FF0000", "#00ff00"], "speed": "fast"}))
-                .unwrap();
+            serde_json::from_value(json!({"name": " Mine ", "colors": ["#FF0000", "#00ff00"], "speed": 0.8})).unwrap();
         let p = r.apply(base.clone()).unwrap();
-        assert_eq!((p.name.as_str(), p.speed, p.brightness), ("Mine", Speed::Fast, base.brightness));
+        assert_eq!((p.name.as_str(), p.speed, p.brightness), ("Mine", Speed::new(0.8), base.brightness));
         assert_eq!(p.colors, ["#ff0000", "#00ff00"]);
         assert!(serde_json::from_value::<PaletteReq>(json!({"colours": []})).is_err(), "unknown field");
         let one: PaletteReq = serde_json::from_value(json!({"colors": ["#ff0000"]})).unwrap();

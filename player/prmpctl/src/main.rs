@@ -372,8 +372,11 @@ enum AtmosphereCmd {
     Start {
         room: String,
         palette: String,
-        #[arg(long, value_enum)]
-        speed: Option<SpeedArg>,
+        /// How fast the lights change: 0 (very slow: every 60 s) to 1 (very
+        /// fast: every 2 s); 0.32, 0.53 and 0.73 are a change every 20, 10
+        /// and 5 s.
+        #[arg(long, value_parser = speed_arg)]
+        speed: Option<f64>,
         /// The highest brightness, 1 to 254.
         #[arg(long)]
         brightness: Option<u8>,
@@ -388,11 +391,12 @@ enum AtmosphereCmd {
     Restore,
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
-enum SpeedArg {
-    Slow,
-    Medium,
-    Fast,
+/// An atmosphere's speed: a number from 0 to 1.
+fn speed_arg(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(x) if (0.0..=1.0).contains(&x) => Ok(x),
+        _ => Err("a number from 0 (very slow) to 1 (very fast)".into()),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
@@ -1202,11 +1206,11 @@ fn main() -> anyhow::Result<()> {
                         let colours: Vec<&str> =
                             p["colors"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect();
                         println!(
-                            "  {:<12} {:<16} {} ({}, brightness {}, depth {})",
+                            "  {:<12} {:<16} {} (speed {}, brightness {}, depth {})",
                             p["id"].as_str().unwrap_or("?"),
                             p["name"].as_str().unwrap_or("?"),
                             colours.join(" "),
-                            p["speed"].as_str().unwrap_or("?"),
+                            p["speed"],
                             p["brightness"],
                             p["depth"]
                         );
@@ -1216,10 +1220,8 @@ fn main() -> anyhow::Result<()> {
                         let at = &r["atmosphere"];
                         let what = match at["palette"].as_str() {
                             Some(p) => format!(
-                                "{p} ({}, brightness {}, depth {})",
-                                at["speed"].as_str().unwrap_or("?"),
-                                at["brightness"],
-                                at["depth"]
+                                "{p} (speed {}, brightness {}, depth {})",
+                                at["speed"], at["brightness"], at["depth"]
                             ),
                             None => "-".into(),
                         };
@@ -1238,12 +1240,7 @@ fn main() -> anyhow::Result<()> {
                     let p = find("palettes", &palette, "palette")?;
                     let mut body = serde_json::json!({"palette": p["id"]});
                     if let Some(s) = speed {
-                        body["speed"] = match s {
-                            SpeedArg::Slow => "slow",
-                            SpeedArg::Medium => "medium",
-                            SpeedArg::Fast => "fast",
-                        }
-                        .into();
+                        body["speed"] = s.into();
                     }
                     if let Some(b) = brightness {
                         body["brightness"] = b.into();

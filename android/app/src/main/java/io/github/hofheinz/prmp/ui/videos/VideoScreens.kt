@@ -72,6 +72,11 @@ import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import io.github.hofheinz.prmp.ui.components.LayoutToggle
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
 import io.github.hofheinz.prmp.data.LibraryLayout
 import io.github.hofheinz.prmp.app
 import androidx.compose.foundation.lazy.LazyColumn
@@ -88,11 +93,13 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
     var sortMenu by remember { mutableStateOf(false) }
     val settings = LocalContext.current.app.settings
     val prefs by settings.state.collectAsStateWithLifecycle()
+    val search = rememberListSearch()
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.videos_films)) },
             actions = {
                 HelpAction("videos")
+                SearchAction(search)
                 LayoutToggle(prefs.videoLayout) { l -> settings.update { it.copy(videoLayout = l) } }
                 if (state.scanning) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
                 IconButton(onClick = vm::rescan, enabled = !state.scanning) { Icon(Icons.Filled.Refresh, stringResource(R.string.action_rescan)) }
@@ -114,6 +121,9 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
             },
         )
         header()
+        if (state.videos.isNotEmpty()) SearchField(search, stringResource(R.string.videos_search_hint))
+        val words = search.words
+        val entries = remember(state.videos, words) { groupVideos(state.videos.matching(words, ::videoSearchFields)) }
         when {
             state.error != null && state.videos.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -125,8 +135,8 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
                 modifier = Modifier.padding(24.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            entries.isEmpty() -> NoMatches()
             else -> Box(Modifier.fillMaxSize()) {
-                val entries = remember(state.videos) { groupVideos(state.videos) }
                 val open = { e: VideoEntry ->
                     when (e) {
                         is VideoEntry.Single -> onVideo(e.video.id)
@@ -171,6 +181,12 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
         }
     }
 }
+
+/**
+ * What the search of the films looks at: the title, the original title,
+ * the year and the file or folder name (without the folders above it).
+ */
+fun videoSearchFields(v: Video): List<String?> = listOf(v.title, v.originalTitle, v.year?.toString(), v.path.substringAfterLast('/'))
 
 /** A film or series as a list row: small poster, title, what the tile shows below it. */
 @Composable

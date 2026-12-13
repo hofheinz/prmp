@@ -4,7 +4,7 @@ The Music tab shows the music library: everything the player found in its music 
 
 - **Albums**, **Artists**, **[Playlists](playlists)**, **Favourites** and the **[Queue](queue)** are tabs (swipe the tabs sideways if they do not all fit); the sort button changes the order of the albums.
 - Albums show as tiles with large covers or as a list with one album per row, so more fit on the screen: the tiles/list button at the top switches (the choice is kept; also in [Settings](settings) → Appearance). It applies to the Albums and Artists tabs and to an artist's albums.
-- **Search** looks through artists, albums and track titles.
+- **Search** (the magnifier) looks through artists, albums and track titles. On the Playlists and Favourites tabs it filters the list shown instead (playlists by name, favourites by title, artist and album).
 - **Favourites** are stored on the player and shared by all devices.
 - Tap a track to play it (what exactly happens is set in [Settings](settings)); long-press a track or album for more: play next, add to the queue, add to a playlist, info.
 

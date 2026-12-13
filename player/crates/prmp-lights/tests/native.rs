@@ -133,7 +133,7 @@ async fn atmosphere_on_a_simulated_light() {
     let run = Run {
         lights: vec!["Lamp".into()],
         colors: palette.rgb(),
-        period: Speed::Fast.period(),
+        period: Speed::fast().period(),
         brightness: 120,
         depth: 0.5,
     };

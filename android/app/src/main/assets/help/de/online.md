@@ -16,6 +16,7 @@ Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App **t
 - **Favoriten** behält Videos (und Online-Playlists), die du wiederfinden willst.
 - **Playlists** sind deine eigenen Listen von Videos, auf dem Player gespeichert. Tippe auf eine, um sie zu öffnen: alle abspielen, ab einem Video abspielen, die Reihenfolge mit den Griffen ziehend ändern, oder sie über das Menü oben umbenennen und löschen.
 - **Verlauf** zeigt, was zuletzt lief (das Neueste zuerst). Lange Videos laufen dort weiter, wo du aufgehört hast; das Menü bietet an, sie von vorn abzuspielen.
+- In diesen drei Reitern filtert die Lupe oben die Liste (nach Titel und Kanal; Playlists nach Name). Ein Video, auf das du in einer gefilterten Liste tippst, läuft mit den gezeigten Videos danach weiter.
 
 Während eine Liste läuft, springen die Sprungtasten auf [Wiedergabe](now-playing) zum nächsten oder vorherigen Video, und am Ende startet das nächste von selbst.
 

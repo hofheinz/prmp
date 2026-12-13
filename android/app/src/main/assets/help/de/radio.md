@@ -9,6 +9,8 @@ Deine Sender, gespeichert auf dem Player, so sieht jedes gekoppelte Gerät diese
 
 Wird ein Sender zum Favoriten, holt der Player einmal sein Logo und behält es.
 
+Die Lupe oben filtert die Favoriten (und die zuletzt gehörten Sender) nach Name, Land, Sprache oder Genre; solange gefiltert ist, lässt sich die Reihenfolge nicht durch Ziehen ändern.
+
 ## Suche
 Gib einen Teil des Sendernamens ein und drücke die Suchtaste. Die Chips grenzen die Suche auf dein Land oder ein Genre ein (ein Chip allein sucht auch, ohne Namen). Die Ergebnisse zeigen Name, Land, Format und Bitrate und die Genres des Senders; die meistgehörten kommen zuerst. Tippe auf einen Sender, um ihn zu hören, auf den Stern, um ihn als Favoriten zu behalten.
 

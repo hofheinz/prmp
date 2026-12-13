@@ -309,14 +309,14 @@ class LiveServerTest {
         info = api.startAtmosphere(living.id, "ocean")
         assertEquals("ocean", info.group(living.id)!!.atmosphere?.palette)
         assertEquals(null, info.group(living.id)!!.scene)
-        info = api.startAtmosphere(living.id, "ocean", speed = "fast", brightness = 120, depth = 0.3f)
-        assertEquals("fast", info.group(living.id)!!.atmosphere?.speed)
+        info = api.startAtmosphere(living.id, "ocean", speed = 0.8f, brightness = 120, depth = 0.3f)
+        assertEquals(0.8f, info.group(living.id)!!.atmosphere?.speed)
         assertEquals(120, info.group(living.id)!!.atmosphere?.brightness)
         awaitLights(api, "atmosphere colours") { it.device(sofa)?.state?.on == true && it.device(sofa)?.state?.brightness != 200 }
         api.controlLight(living.name, on = false)
         awaitLights(api, "atmosphere stopped") { it.group(living.id)?.atmosphere == null }
         // Palettes of one's own: created, changed, deleted (which stops atmospheres with it).
-        info = api.createPalette("Mine", listOf("#ff0000", "#00ff00"), "slow", 150, 0.5f)
+        info = api.createPalette("Mine", listOf("#ff0000", "#00ff00"), 0.3f, 150, 0.5f)
         val mine = info.palette!!
         assertEquals(listOf("#ff0000", "#00ff00"), info.palette(mine)!!.colors)
         info = api.updatePalette(mine, name = "Ours")

@@ -317,28 +317,28 @@ class ApiClient(val server: ServerConfig) {
         send("POST", "lights/groups/$group/next-scene", buildJsonObject { put("step", step) })
 
     /** Start or change a room's atmosphere; unset values come from the palette. */
-    suspend fun startAtmosphere(group: Long, palette: String, speed: String? = null, brightness: Int? = null, depth: Float? = null): LightsInfo =
+    suspend fun startAtmosphere(group: Long, palette: String, speed: Float? = null, brightness: Int? = null, depth: Float? = null): LightsInfo =
         send("POST", "lights/groups/$group/atmosphere", buildJsonObject {
             put("palette", palette)
-            speed?.let { put("speed", it) }
+            speed?.let { put("speed", it.coerceIn(0f, 1f)) }
             brightness?.let { put("brightness", it.coerceIn(1, 254)) }
             depth?.let { put("depth", it.coerceIn(0f, 1f)) }
         })
 
     suspend fun stopAtmosphere(group: Long): LightsInfo = send("DELETE", "lights/groups/$group/atmosphere")
 
-    private fun paletteBody(name: String?, colors: List<String>?, speed: String?, brightness: Int?, depth: Float?) = buildJsonObject {
+    private fun paletteBody(name: String?, colors: List<String>?, speed: Float?, brightness: Int?, depth: Float?) = buildJsonObject {
         name?.let { put("name", it) }
         colors?.let { put("colors", JsonArray(it.map(::JsonPrimitive))) }
-        speed?.let { put("speed", it) }
+        speed?.let { put("speed", it.coerceIn(0f, 1f)) }
         brightness?.let { put("brightness", it.coerceIn(1, 254)) }
         depth?.let { put("depth", it.coerceIn(0f, 1f)) }
     }
 
-    suspend fun createPalette(name: String, colors: List<String>, speed: String, brightness: Int, depth: Float): LightsInfo =
+    suspend fun createPalette(name: String, colors: List<String>, speed: Float, brightness: Int, depth: Float): LightsInfo =
         send("POST", "lights/palettes", paletteBody(name, colors, speed, brightness, depth))
 
-    suspend fun updatePalette(id: String, name: String? = null, colors: List<String>? = null, speed: String? = null, brightness: Int? = null, depth: Float? = null): LightsInfo =
+    suspend fun updatePalette(id: String, name: String? = null, colors: List<String>? = null, speed: Float? = null, brightness: Int? = null, depth: Float? = null): LightsInfo =
         send("PUT", "lights/palettes/$id", paletteBody(name, colors, speed, brightness, depth))
 
     suspend fun deletePalette(id: String): LightsInfo = send("DELETE", "lights/palettes/$id")

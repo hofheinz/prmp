@@ -2,6 +2,7 @@ package io.github.hofheinz.prmp.widget
 
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiJson
+import io.github.hofheinz.prmp.api.AtmosphereSpeed
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.ui.lights.paletteNameRes
 import kotlinx.serialization.builtins.ListSerializer
@@ -34,9 +35,9 @@ class WidgetStoreTest {
             """{"devices":[{"name":"Sofa","ieee":"0x01","kind":"light","state":{"state":"ON"}}],
                "groups":[{"id":3,"name":"Living room","members":["Sofa"],"room":true,
                           "scenes":[{"id":1,"name":"Evening"},{"id":2,"name":"Bright"}],"scene":2,
-                          "atmosphere":{"palette":"ocean","speed":"slow","brightness":150,"depth":0.6,"name":"Ocean","paused":false},
+                          "atmosphere":{"palette":"ocean","speed":0.323,"brightness":150,"depth":0.6,"name":"Ocean","paused":false},
                           "shortcuts":["ocean","fire"],"state":{"on":true}}],
-               "palettes":[{"id":"ocean","name":"Ocean","colors":["#0b3d91","#00bcd4"],"speed":"slow","builtin":true},
+               "palettes":[{"id":"ocean","name":"Ocean","colors":["#0b3d91","#00bcd4"],"speed":0.323,"builtin":true},
                            {"id":"fire","name":"Embers","colors":["#d62200","#ff5a00"],"builtin":true,"renamed":true,"changed":true},
                            {"id":"custom-1","name":"Mine","colors":["#ff0000","#00ff00"]}]}""",
         )
@@ -54,6 +55,11 @@ class WidgetStoreTest {
         assertEquals("Sofa", info.target(WidgetButton(WidgetButton.LIGHT, "0x01", "Sofa")))
         assertEquals(true, info.palettes[0].builtin)
         assertEquals(0.6f, info.group(3)!!.atmosphere!!.depth)
+        // Speed 0.323: a change every 20 s; the ends of the scale.
+        assertEquals(20.0, AtmosphereSpeed.period(info.palettes[0].speed), 0.1)
+        assertEquals(60.0, AtmosphereSpeed.period(0f), 1e-9)
+        assertEquals(2.0, AtmosphereSpeed.period(1f), 1e-9)
+        assertEquals(10.0, AtmosphereSpeed.period(AtmosphereSpeed.MEDIUM), 0.1)
         assertEquals(listOf("ocean", "fire"), info.group(3)!!.shortcuts)
         // Built-in palettes are named in the app's language until renamed.
         assertEquals(R.string.palette_ocean, paletteNameRes(info.palette("ocean")!!))

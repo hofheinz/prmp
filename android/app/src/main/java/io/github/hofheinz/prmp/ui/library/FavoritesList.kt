@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -34,13 +35,17 @@ import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.replaceAndPlay
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import io.github.hofheinz.prmp.ui.components.ListSearch
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 
-/** Favourites tab of the library: tracks, albums, artists. */
+/** Favourites tab of the library: tracks, albums, artists; filtered by [search]. */
 @Composable
-fun FavoritesList() {
+fun FavoritesList(search: ListSearch) {
     val repo = LocalContext.current.app.repository
     val nav = LocalNavigator.current
     val favs by repo.favorites.collectAsStateWithLifecycle()
@@ -50,13 +55,22 @@ fun FavoritesList() {
         Text(stringResource(R.string.favorites_empty), Modifier.padding(16.dp))
         return
     }
-    val playable = f.tracks.mapNotNull { it.track }
+    SearchField(search, stringResource(R.string.favorites_search_hint))
+    val words = search.words
+    val tracks = remember(f, words) { f.tracks.matching(words) { listOf(it.title, it.subtitle, it.track?.title, it.track?.artist, it.track?.album) } }
+    val albums = remember(f, words) { f.albums.matching(words) { listOf(it.title, it.subtitle, it.album?.title, it.album?.albumartist, it.album?.year) } }
+    val artists = remember(f, words) { f.artists.matching(words) { listOf(it.title) } }
+    if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
+        NoMatches()
+        return
+    }
+    val playable = tracks.mapNotNull { it.track }
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        if (f.tracks.isNotEmpty()) {
+        if (tracks.isNotEmpty()) {
             item { Header(R.string.favorites_tracks) }
-            itemsIndexed(f.tracks, key = { _, it -> "t:" + it.key }) { _, fav ->
+            itemsIndexed(tracks, key = { _, it -> "t:" + it.key }) { _, fav ->
                 val t = fav.track
                 if (t == null) {
                     Missing(fav) { repo.setFavorite(FavKind.TRACK, fav.key, fav.key, false) }
@@ -69,9 +83,9 @@ fun FavoritesList() {
                 }
             }
         }
-        if (f.albums.isNotEmpty()) {
+        if (albums.isNotEmpty()) {
             item { Header(R.string.favorites_albums) }
-            items(f.albums, key = { "a:" + it.key }) { fav ->
+            items(albums, key = { "a:" + it.key }) { fav ->
                 val a = fav.album
                 if (a == null) {
                     Missing(fav) { repo.setFavorite(FavKind.ALBUM, fav.key, fav.key, false) }
@@ -85,9 +99,9 @@ fun FavoritesList() {
                 }
             }
         }
-        if (f.artists.isNotEmpty()) {
+        if (artists.isNotEmpty()) {
             item { Header(R.string.favorites_artists) }
-            items(f.artists, key = { "r:" + it.key }) { fav ->
+            items(artists, key = { "r:" + it.key }) { fav ->
                 if (fav.albumCount == 0) {
                     Missing(fav) { repo.setFavorite(FavKind.ARTIST, fav.key, fav.key, false) }
                 } else {

@@ -44,6 +44,9 @@ const LATE: Duration = Duration::from_millis(60);
 /// Messages per second over the whole Zigbee network (bursts of 6).
 const RATE: f64 = 12.0;
 const BURST: f64 = 6.0;
+/// Changes a second all atmospheres together send at most: a third of
+/// [`RATE`] (each change is two frames), leaving room for the rest.
+const ATMOSPHERE_RATE: f64 = 4.0;
 /// Changes that follow the music, per light: at least this far apart; the
 /// gap grows (up to the most) while the light is still busy with the
 /// previous one, and shrinks again while it keeps up.
@@ -214,6 +217,10 @@ impl Queue {
     fn clear(&mut self) {
         self.items.clear();
     }
+    /// Whether a change for `target` is still waiting.
+    fn waiting(&self, target: &str) -> bool {
+        self.items.values().any(|m| m.target == target)
+    }
 }
 
 struct Runtime {
@@ -350,17 +357,26 @@ impl Runtime {
         }
         let driven: Vec<String> = if self.saved.is_some() || self.test.is_some() { self.targets() } else { vec![] };
         let z2m = self.z2m.clone();
+        let queue = &self.queue;
+        let mut due = Vec::new();
         for d in self.drifts.values_mut() {
-            let cmds =
-                d.tick(now, |l| driven.iter().any(|n| n == l), |l| z2m.state(l).is_some_and(|s| s["state"] == "OFF"));
-            for c in cmds {
-                self.queue.push(c);
-            }
+            due.extend(d.tick(
+                now,
+                |l| driven.iter().any(|n| n == l),
+                |l| z2m.state(l).is_some_and(|s| s["state"] == "OFF"),
+                // Still in our queue (over the network's budget) or still
+                // being sent: the light waits its turn.
+                |l| queue.waiting(l) || z2m.busy(l),
+            ));
+        }
+        for c in due {
+            self.queue.push(c);
         }
     }
 
-    fn set_atmospheres(&mut self, runs: BTreeMap<u32, atmosphere::Run>, now: Instant) {
+    fn set_atmospheres(&mut self, mut runs: BTreeMap<u32, atmosphere::Run>, now: Instant) {
         self.drifts.retain(|room, _| runs.contains_key(room));
+        atmosphere::within_rate(runs.values_mut(), ATMOSPHERE_RATE);
         for (room, run) in runs {
             match self.drifts.get_mut(&room) {
                 Some(d) if *d.run() == run => {}
@@ -398,6 +414,7 @@ impl Runtime {
             "atmospheres": self.drifts.iter().map(|(room, d)| (room.to_string(), json!({
                 "paused": d.paused(),
                 "sent": d.sent,
+                "waited": d.waited,
             }))).collect::<serde_json::Map<String, Value>>(),
         });
     }

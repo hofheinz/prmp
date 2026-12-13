@@ -98,6 +98,11 @@ import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
 import io.github.hofheinz.prmp.ui.playlists.NameDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -327,6 +332,9 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(OnlineTab.SEARCH) }
     var addressDialog by rememberSaveable { mutableStateOf<String?>(null) }
     var addTo by remember { mutableStateOf<List<OnlineItem>?>(null) }
+    // Each list keeps its own filter; the search tab searches the web.
+    val searches = OnlineTab.entries.associateWith { rememberListSearch() }
+    val search = searches.getValue(tab)
     // A link shared to the app: look it up.
     val shared by vm.repo.sharedLink.collectAsStateWithLifecycle()
     LaunchedEffect(shared) {
@@ -340,6 +348,7 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
             title = { Text(stringResource(R.string.online_title)) },
             actions = {
                 HelpAction("online")
+                if (tab != OnlineTab.SEARCH) SearchAction(search)
                 IconButton(onClick = { addressDialog = "" }) { Icon(Icons.Filled.Link, stringResource(R.string.online_play_address)) }
             },
         )
@@ -350,7 +359,11 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                if (tab != OnlineTab.SEARCH) {
+                    SearchField(search, stringResource(if (tab == OnlineTab.PLAYLISTS) R.string.playlists_search_hint else R.string.online_filter_hint))
+                }
+                val words = search.words
                 when (tab) {
                     OnlineTab.SEARCH -> SearchTab(vm, state) { addTo = listOf(it) }
                     OnlineTab.FAVORITES -> VideoList(
@@ -359,8 +372,9 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
                         empty = R.string.online_favorites_empty,
                         listName = stringResource(R.string.online_tab_favorites),
                         onAddToPlaylist = { addTo = listOf(it) },
+                        words = words,
                     )
-                    OnlineTab.PLAYLISTS -> PlaylistsTab(vm, state.playlists, onPlaylist)
+                    OnlineTab.PLAYLISTS -> PlaylistsTab(vm, state.playlists, onPlaylist, words)
                     OnlineTab.HISTORY -> Column {
                         if (!state.history.isNullOrEmpty()) {
                             TextButton(onClick = { vm.clearHistory() }, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -374,6 +388,7 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
                             empty = R.string.online_history_empty,
                             listName = stringResource(R.string.online_tab_history),
                             onAddToPlaylist = { addTo = listOf(it) },
+                            words = words,
                             menuExtra = { i, dismiss ->
                                 MenuItem(R.string.online_history_remove, Icons.Filled.Delete) { dismiss(); vm.clearHistory(i.url) }
                             },
@@ -430,23 +445,29 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
     }
 }
 
-/** A list of videos; tap plays from there on (the list plays through). */
+/**
+ * A list of videos; tap plays from there on (the list plays through: the
+ * videos shown, those that match [words] when filtered).
+ */
 @Composable
 private fun VideoList(
     vm: OnlineViewModel,
-    items: List<OnlineItem>?,
+    all: List<OnlineItem>?,
     empty: Int,
     listName: String,
     onAddToPlaylist: (OnlineItem) -> Unit,
     menuExtra: @Composable (OnlineItem, () -> Unit) -> Unit = { _, _ -> },
+    words: List<String> = emptyList(),
 ) {
+    val items = remember(all, words) { all?.matching(words) { listOf(it.title, it.channel) } }
     when {
         items == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        items.isEmpty() -> Text(
+        all.isNullOrEmpty() -> Text(
             stringResource(empty),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
         )
+        items.isEmpty() -> NoMatches()
         else -> Box(Modifier.fillMaxSize()) {
             val list = rememberLazyListState()
             LazyColumn(Modifier.fillMaxSize(), state = list) {
@@ -466,7 +487,7 @@ private fun VideoList(
 }
 
 @Composable
-private fun PlaylistsTab(vm: OnlineViewModel, playlists: List<OnlinePlaylistInfo>?, onOpen: (Long) -> Unit) {
+private fun PlaylistsTab(vm: OnlineViewModel, playlists: List<OnlinePlaylistInfo>?, onOpen: (Long) -> Unit, words: List<String>) {
     var newDialog by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Button(onClick = { newDialog = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -481,9 +502,11 @@ private fun PlaylistsTab(vm: OnlineViewModel, playlists: List<OnlinePlaylistInfo
                 modifier = Modifier.padding(16.dp),
             )
             else -> Box(Modifier.fillMaxSize()) {
+                val shown = remember(playlists, words) { playlists.matching(words) { listOf(it.name) } }
+                if (shown.isEmpty()) NoMatches()
                 val list = rememberLazyListState()
                 LazyColumn(Modifier.fillMaxSize(), state = list) {
-                    items(playlists, key = { it.id }) { p ->
+                    items(shown, key = { it.id }) { p ->
                         ListItem(
                             leadingContent = { Thumbnail(p.thumbnail) },
                             headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },

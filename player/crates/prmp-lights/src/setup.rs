@@ -36,7 +36,10 @@ pub struct Setup {
 /// Format 3 (0.6.11): atmospheres (palettes, and the one running per room).
 /// Format 4 (0.6.12): the built-in palettes are stored (and so can be
 /// changed and deleted); rooms list palettes as shortcuts.
-pub const SETUP_VERSION: u32 = 4;
+/// Format 5 (0.7.8): an atmosphere's `speed` is a number from 0 to 1
+/// ([`atmosphere::Speed`]); the names before (`slow`, `medium`, `fast`)
+/// are read as the same tempo.
+pub const SETUP_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -120,6 +123,8 @@ impl Setup {
                 m.shortcuts.clear();
             }
         }
+        // Version 5: the speed names were read as numbers already
+        // (`Speed`'s deserializer); the file is written back with them.
         self.version = SETUP_VERSION;
         true
     }
@@ -402,7 +407,7 @@ mod tests {
         assert_eq!(ids, ["jungle", "desert", "ocean", "sunset", "fire", "aurora", "custom-2"], "built-in ones first");
         assert_eq!(s.palette("ocean").unwrap().name, "Ocean");
         // Running atmospheres stay, but not one whose palette is gone.
-        assert_eq!(s.meta(3).atmosphere.unwrap().speed, atmosphere::Speed::Fast);
+        assert_eq!(s.meta(3).atmosphere.unwrap().speed, atmosphere::Speed::fast());
         assert_eq!(s.meta(4).atmosphere.unwrap().palette, "custom-2");
         assert!(s.meta(5).atmosphere.is_none());
         assert_eq!(s.next_palette, 2);
@@ -412,17 +417,48 @@ mod tests {
     }
 
     #[test]
+    fn version_4_speeds_become_numbers() {
+        let dir = std::env::temp_dir().join(format!("prmp-setup-v4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("lights.json");
+        std::fs::write(
+            &p,
+            r##"{"version":4,"groups":{
+                "3":{"room":true,"remotes":[],"scenes":[],
+                     "atmosphere":{"palette":"ocean","speed":"fast","brightness":100,"depth":0.3}}},
+               "next_scene":0,"rebind":[],
+               "palettes":[{"id":"ocean","name":"Ocean","colors":["#0b3d91","#00bcd4"],
+                            "speed":"slow","brightness":150,"depth":0.6},
+                           {"id":"custom-1","name":"Mine","colors":["#00aa00","#005500"],
+                            "speed":"medium","brightness":120,"depth":0.3}],
+               "next_palette":1}"##,
+        )
+        .unwrap();
+        let s = Setup::load(&p).unwrap();
+        assert_eq!(s.version, SETUP_VERSION);
+        let period = |sp: atmosphere::Speed| sp.period().as_secs_f64().round();
+        assert_eq!(period(s.meta(3).atmosphere.unwrap().speed), 5.0, "fast: every 5 s, as before");
+        assert_eq!(period(s.palette("ocean").unwrap().speed), 20.0);
+        assert_eq!(period(s.palette("custom-1").unwrap().speed), 10.0);
+        // Written back with numbers.
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains("\"fast\"") && !text.contains("\"slow\"") && text.contains("\"version\": 5"), "{text}");
+        assert_eq!(Setup::load(&p).unwrap(), s);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn built_in_palettes_are_changed_deleted_and_restored() {
         let mut s = Setup::new();
         s.meta_mut(3).room = true;
         let ocean = s.palette("ocean").unwrap();
-        s.update_palette(Palette { name: "Sea".into(), speed: atmosphere::Speed::Fast, ..ocean.clone() }).unwrap();
+        s.update_palette(Palette { name: "Sea".into(), speed: atmosphere::Speed::fast(), ..ocean.clone() }).unwrap();
         assert_eq!(s.palette("ocean").unwrap().name, "Sea");
         // Deleting a palette in use stops its atmosphere and drops the shortcut.
         s.set_shortcuts(3, &["fire".into(), "jungle".into(), "fire".into()]).unwrap();
         assert_eq!(s.meta(3).shortcuts, ["fire", "jungle"], "each once, in order");
         s.meta_mut(3).atmosphere =
-            Some(Atmosphere { palette: "fire".into(), speed: atmosphere::Speed::Fast, brightness: 100, depth: 0.5 });
+            Some(Atmosphere { palette: "fire".into(), speed: atmosphere::Speed::fast(), brightness: 100, depth: 0.5 });
         assert!(s.remove_palette("fire") && !s.remove_palette("fire"));
         assert!(s.meta(3).atmosphere.is_none(), "stopped with its palette");
         assert_eq!(s.meta(3).shortcuts, ["jungle"]);
@@ -456,7 +492,7 @@ mod tests {
             id: String::new(),
             name: " Forest ".into(),
             colors: vec!["#00aa00".into(), "#005500".into()],
-            speed: atmosphere::Speed::Slow,
+            speed: atmosphere::Speed::slow(),
             brightness: 120,
             depth: 0.3,
         };
@@ -468,7 +504,7 @@ mod tests {
         s.update_palette(Palette { id: id.clone(), name: "Wood".into(), ..mine.clone() }).unwrap();
         assert_eq!(s.palette(&id).unwrap().name, "Wood");
         s.meta_mut(3).atmosphere =
-            Some(Atmosphere { palette: id.clone(), speed: atmosphere::Speed::Fast, brightness: 100, depth: 0.5 });
+            Some(Atmosphere { palette: id.clone(), speed: atmosphere::Speed::fast(), brightness: 100, depth: 0.5 });
         let json = serde_json::to_string(&s).unwrap();
         let back: Setup = serde_json::from_str(&json).unwrap();
         assert_eq!(back, s);

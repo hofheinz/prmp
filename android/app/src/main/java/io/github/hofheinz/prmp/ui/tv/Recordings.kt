@@ -82,6 +82,11 @@ import io.github.hofheinz.prmp.api.RecordingList
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -308,6 +313,7 @@ fun RecordingsScreen(onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<Recording?>(null) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     val size = { b: Long -> Formatter.formatShortFileSize(context, b) }
+    val search = rememberListSearch()
     deleting?.let { r ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -321,9 +327,15 @@ fun RecordingsScreen(onBack: () -> Unit) {
         TopAppBar(
             title = { Text(stringResource(R.string.rec_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("recordings") },
+            actions = {
+                HelpAction("recordings")
+                SearchAction(search)
+            },
         )
         val list = state.list
+        SearchField(search, stringResource(R.string.rec_search_hint))
+        val words = search.words
+        val shown = remember(list.recordings, words) { list.recordings.matching(words) { listOf(it.title, it.channel) } }
         when {
             state.error != null && list.recordings.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
@@ -356,8 +368,10 @@ fun RecordingsScreen(onBack: () -> Unit) {
                                 modifier = Modifier.padding(24.dp),
                             )
                         }
+                    } else if (shown.isEmpty()) {
+                        item { NoMatches() }
                     }
-                    items(list.recordings, key = { it.id }) { r ->
+                    items(shown, key = { it.id }) { r ->
                         val here = rememberHere({ it.isRecording(r.id) }, { it.recording == r.id })
                         val playing = here != null || (!statusKnown && r.id == list.playing)
                         val canPlay = r.file != null && r.bytes > 0 && r.state != "scheduled"
