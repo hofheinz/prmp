@@ -63,6 +63,7 @@ import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.PlaylistSource
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.RepeatMode
+import io.github.hofheinz.prmp.data.Connection
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.components.NowButtonRows
@@ -96,6 +97,20 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
     }
     s?.radio?.let { r ->
         io.github.hofheinz.prmp.ui.radio.RadioNowPlaying(s, r, prefs.now.rows, onCustomize)
+        return
+    }
+
+    // Nothing known of the player yet (not connected since the app started).
+    if (s == null) {
+        val connection by repo.connection.collectAsStateWithLifecycle()
+        Box(Modifier.fillMaxSize().padding(24.dp)) {
+            Text(
+                stringResource(if (connection == Connection.CONNECTING) R.string.now_connecting else R.string.now_not_connected),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
         return
     }
 

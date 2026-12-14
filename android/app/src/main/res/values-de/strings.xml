@@ -110,6 +110,8 @@
 
     <!-- Now playing -->
     <string name="now_nothing">Es läuft nichts.\nWähle Musik, einen Film oder einen Sender.</string>
+    <string name="now_not_connected">Nicht mit dem Player verbunden.\nMusik, Filme und seine weiteren Bereiche erscheinen, sobald er erreichbar ist.</string>
+    <string name="now_connecting">Verbinde mit dem Player …</string>
     <string name="takeover_title">Der Fernseher wird verwendet</string>
     <string name="takeover_text">Der Fernseher zeigt einen anderen Eingang. Auf den Player umschalten und abspielen?</string>
     <string name="takeover_confirm">Umschalten und abspielen</string>

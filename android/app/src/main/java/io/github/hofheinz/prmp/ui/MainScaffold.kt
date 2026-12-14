@@ -199,6 +199,15 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         }
     }
 
+    // Paired with another player (nothing known of it yet): back to Now
+    // playing, as the other tabs are gone until it answers.
+    LaunchedEffect(snap == null) {
+        if (snap == null && selected != Top.NOW && selected != Top.SETTINGS) {
+            nav.goTop(NowRoute)
+            tab = Top.NOW
+        }
+    }
+
     LaunchedEffect(Unit) {
         repo.events.collect { ev ->
             when (ev) {
@@ -211,10 +220,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Radio, films, TV, online videos and lights only when the player offers them.
+            // Radio, films, TV, online videos and lights only when the player
+            // offers them; music too only once the player has answered (until
+            // then Now playing says so, and Settings can pair another one).
             val caps = snap?.status?.server?.capabilities.orEmpty()
             Top.entries.filter {
                 when (it) {
+                    Top.MUSIC -> snap != null
                     Top.RADIO -> "radio" in caps
                     Top.VIDEO -> "video" in caps
                     Top.TV -> "tv" in caps

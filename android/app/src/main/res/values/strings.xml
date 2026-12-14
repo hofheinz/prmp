@@ -112,6 +112,8 @@
 
     <!-- Now playing -->
     <string name="now_nothing">Nothing is playing.\nPick music, a film or a TV channel.</string>
+    <string name="now_not_connected">Not connected to the player.\nMusic, films and its other tabs appear once it can be reached.</string>
+    <string name="now_connecting">Connecting to the player…</string>
     <string name="takeover_title">TV is in use</string>
     <string name="takeover_text">The TV is showing another input. Switch it to the player and start playing?</string>
     <string name="takeover_confirm">Switch and play</string>

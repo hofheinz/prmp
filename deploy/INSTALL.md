@@ -317,7 +317,7 @@ picture stutters whatever the settings.
 for aarch64. It is installed next to Alpine's mpv
 (`/usr/lib/prmp-mpv/mpv`, also as `prmp-mpv`) and replaces nothing. It
 uses Alpine's libraries, so take the build for your Alpine: each release
-has `prmp-mpv-rpi-alpine3.23-aarch64.apk` and, usually,
+has `prmp-mpv-rpi-alpine3.23-aarch64.apk` and
 `prmp-mpv-rpi-alpine-edge-aarch64.apk` (built for edge as it stood then;
 if an edge upgrade later breaks it, `apk` says which library is missing:
 take the newer release's file or build it yourself):

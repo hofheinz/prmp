@@ -5,6 +5,12 @@ VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' player/Cargo.toml | head 
 PKGREL  ?= 0
 ABUILD_FLAGS ?=
 
+# Alpine edge (abuild 3.19, December 2026): the packaging step, under
+# fakeroot, may not see /tmp, so abuild-sign's mktemp failed there
+# ("mktemp: : No such file or directory") and no package was signed.
+# Temporary files go to a folder of the build tree instead.
+ABUILD_TMP = mkdir -p "$(CURDIR)/dist/tmp" && export TMPDIR="$(CURDIR)/dist/tmp"
+
 .PHONY: build test apk apk-mpv-rpi install clean
 
 build:
@@ -23,6 +29,7 @@ apk:
 		-o dist/local/prmp/prmp-$(VERSION).tar.gz $${tree:-HEAD}
 	cp deploy/alpine/APKBUILD deploy/alpine/prmpd.* deploy/alpine/prmp.* dist/local/prmp/
 	sed -i -e 's/^pkgver=.*/pkgver=$(VERSION)/' -e 's/^pkgrel=.*/pkgrel=$(PKGREL)/' dist/local/prmp/APKBUILD
+	$(ABUILD_TMP); \
 	cd dist/local/prmp && abuild $(ABUILD_FLAGS) checksum && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
 	@echo; echo "Packages:"; find dist/packages/local -name '*.apk'
 
@@ -32,6 +39,7 @@ apk-mpv-rpi:
 	rm -rf dist/local/prmp-mpv-rpi
 	mkdir -p dist/local
 	cp -r deploy/alpine/prmp-mpv-rpi dist/local/
+	$(ABUILD_TMP); \
 	cd dist/local/prmp-mpv-rpi && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r
 	@echo; echo "Packages:"; find dist/packages/local -name 'prmp-mpv-rpi-*.apk'
 

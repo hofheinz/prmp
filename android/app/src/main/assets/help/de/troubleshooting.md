@@ -1,6 +1,8 @@
 # Fehlerbehebung
 
 ## Die App erreicht den Player nicht
+Bis der Player einmal geantwortet hat, zeigt die App nur „Läuft gerade“ (dort steht, dass keine Verbindung besteht) und die Einstellungen; die anderen Bereiche erscheinen, sobald er antwortet. Reißt die Verbindung später kurz ab, bleiben sie (oben gibt es dann „Erneut versuchen“).
+
 - Ist dieses Gerät im selben Netzwerk wie der Player?
 - Ist der Player eingeschaltet und läuft prmpd?
 - prmp braucht die Berechtigung, das lokale Netzwerk zu verwenden („Geräte in der Nähe“); prüfe dies in den Android-Einstellungen der App.

@@ -1,6 +1,8 @@
 # Troubleshooting
 
 ## The app cannot reach the player
+Until the player has answered once, the app shows only Now playing (which says it is not connected) and Settings; the other tabs appear as soon as it answers. A short loss of connection later keeps them (a note at the top offers to retry).
+
 - Is this device on the same network as the player?
 - Is the player switched on, and is prmpd running?
 - prmp needs permission to use the local network (“Nearby devices”); check this in the Android settings for the app.

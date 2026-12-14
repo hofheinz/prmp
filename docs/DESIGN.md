@@ -2779,6 +2779,29 @@ test run in four, and possible on the Pi too); it now asks again for up
 to 10 s. A file mpv cannot play may end without its `end-file` reaching
 prmpd; the test asks only that it did not start (as playback does).
 
+### 8.13p Tabs before the player answers; signing on Alpine edge (0.7.11)
+
+*Tabs.* The app's tabs follow what the player offers (its
+`capabilities`). Until it has answered once (no status yet: the app
+started without reaching it, or was paired with another player), nothing
+is known of it, so only Now playing and Settings are shown: Music too
+would promise a library the app cannot show. Now playing then says
+"Connecting to the player…" or "Not connected to the player", without
+its queue button (the queue is a tab of Music); the banner above offers
+to retry. A later loss of connection keeps the last status, and with it
+the tabs, so a short dropout does not rearrange the screen. If the tabs
+go away (paired with another player) while another tab is open, the app
+goes back to Now playing.
+
+*Alpine edge.* With abuild 3.19 (December 2026) the packaging step, run
+under fakeroot, does not see `/tmp` in a container, so `abuild-sign`'s
+`mktemp` failed there ("mktemp: : No such file or directory": busybox
+names no path when the folder is missing) and no package could be signed
+(the edge build of prmp-mpv-rpi failed in 0.7.10). `make apk` and `make
+apk-mpv-rpi` set `TMPDIR` to `dist/tmp` in the build tree. The edge
+build is now required for a release: each release replaces the previous
+one, and the Pi on edge cannot use the 3.23 build.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
