@@ -423,6 +423,8 @@ data class Video(
     /** A disc of a TV series, with season and disc number from its .nfo file or name. */
     val series: Boolean = false,
     val season: Int? = null,
+    /** A disc of several seasons ("S5+6D2"): the last of them, [season] the first (0.7.12). */
+    @SerialName("last_season") val lastSeason: Int? = null,
     val disc: Int? = null,
     /** The .nfo file the player read, relative to the video folder. */
     val nfo: String? = null,
@@ -597,6 +599,8 @@ data class DiscEpisodes(
     @SerialName("last_season") val lastSeason: Int? = null,
     /** set (numbered on that disc), counted or guessed. */
     val from: String = "counted",
+    /** The disc's first and last season, where they are not this disc's (0.7.12). */
+    val seasons: List<Int>? = null,
 )
 
 /** A film or series found by title (`GET /videos/lookup/search`), for the user to pick. */
@@ -713,6 +717,8 @@ data class VideoNow(
     @SerialName("episodes_left") val episodesLeft: Int = 0,
     /** Episode number of the title being played (discs of a series). */
     val episode: Int? = null,
+    /** Its season, where it is known (0.7.12; else the disc's [season]). */
+    @SerialName("episode_season") val episodeSeason: Int? = null,
     /** The TV channel, when live TV plays. */
     val channel: Channel? = null,
     /** The online video (YouTube, …) and its list, when one plays. */

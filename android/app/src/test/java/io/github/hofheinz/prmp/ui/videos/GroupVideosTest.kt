@@ -49,4 +49,18 @@ class GroupVideosTest {
         assertEquals(listOf("bluray", "dvd"), lotr.kinds)
         assertEquals(listOf(5L, 4L), (g[1] as VideoEntry.Group).discs.map { it.id })
     }
+
+    @Test
+    fun discsOfSeveralSeasonsStandBetweenTheirSeasons() {
+        // S5D3, S5+6D1, S5+6D2, S6D1 (shuffled), all of one series.
+        val vs = listOf(
+            Video(1, path = "S6D1.iso", kind = "dvd", title = "Show", imdb = "tt1", series = true, season = 6, disc = 1),
+            Video(2, path = "S5+6D2.iso", kind = "dvd", title = "Show", imdb = "tt1", series = true, season = 5, lastSeason = 6, disc = 2),
+            Video(3, path = "S5D3.iso", kind = "dvd", title = "Show", imdb = "tt1", series = true, season = 5, disc = 3),
+            Video(4, path = "S5+6D1.iso", kind = "dvd", title = "Show", imdb = "tt1", series = true, season = 5, lastSeason = 6, disc = 1),
+        )
+        val g = groupVideos(vs).single() as VideoEntry.Group
+        assertEquals(listOf(3L, 4L, 2L, 1L), g.discs.map { it.id })
+        assertEquals(listOf(5, 6), g.seasons)
+    }
 }

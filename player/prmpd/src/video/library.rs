@@ -127,6 +127,9 @@ pub struct Nfo {
     /// A disc of a TV series: `<show>` or `<tvshow>`.
     pub series: bool,
     pub season: Option<i32>,
+    /// A disc with episodes of several seasons: the last (from a metadata
+    /// file; a file name says it as `S5+6D2`).
+    pub last_season: Option<i32>,
     pub disc: Option<i32>,
 }
 
@@ -213,11 +216,21 @@ pub fn parse_nfo(text: &str) -> Option<Nfo> {
         .or_else(|| root.descendants().filter(|n| tag(*n, "uniqueid")).filter_map(clean).find(|s| is_imdb(s)))
         .or_else(|| imdb_in_text(text));
     let number = |name: &str| field(name).and_then(|s| s.parse::<i32>().ok()).filter(|n| (0..1000).contains(n));
-    let season = number("season");
+    // A disc of several seasons (0.7.12): one <season> each, the first
+    // and last count (`<season>5</season><season>6</season>`).
+    let seasons: Vec<i32> = root
+        .children()
+        .filter(|n| tag(*n, "season"))
+        .filter_map(|n| clean(n)?.parse::<i32>().ok())
+        .filter(|n| (0..1000).contains(n))
+        .collect();
+    let season = seasons.iter().min().copied().or_else(|| number("season"));
+    let last_season = seasons.iter().max().copied().filter(|l| season.is_some_and(|s| *l > s));
     let series = SERIES_ROOTS.iter().any(|r| tag(root, r)) || (!tag(root, "movie") && season.is_some());
     Some(Nfo {
         series,
         season,
+        last_season,
         disc: number("disc"),
         title: field("title").or_else(|| field("showtitle")),
         original_title: field("originaltitle"),
@@ -343,15 +356,24 @@ fn clean_title(name: &str) -> (String, Option<i32>) {
     (title, year)
 }
 
-/// Season and disc from a name such as `Series-S2D3` or `Series s02 d03`.
-fn season_disc_from_name(path: &Path) -> Option<(i32, i32)> {
-    season_disc_in_name(path).map(|(s, d, _)| (s, d))
+/// Season and disc from a name such as `Series-S2D3` or `Series s02 d03`;
+/// a disc with episodes of several seasons: `Series-S5+6D2` (0.7.12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NameSeason {
+    season: i32,
+    /// The last season of a disc with episodes of several (`S5+6`: 6).
+    last: Option<i32>,
+    disc: i32,
+}
+
+fn season_disc_from_name(path: &Path) -> Option<NameSeason> {
+    season_disc_in_name(path).map(|(n, _)| n)
 }
 
 /// The name of a series from a file name with season and disc: what comes
 /// before them (`Star_Trek-S2D3` → "Star Trek"), else the folder's name.
 fn series_from_name(path: &Path) -> Option<String> {
-    let (_, _, at) = season_disc_in_name(path)?;
+    let (_, at) = season_disc_in_name(path)?;
     let stem = path.file_stem()?.to_str()?;
     let (name, _) = clean_title(stem[..at].trim_end_matches([' ', '-', '_', '.', ',']));
     let name = name.trim_end_matches([' ', '-', ',']).to_string();
@@ -362,8 +384,8 @@ fn series_from_name(path: &Path) -> Option<String> {
     Some(clean_title(folder).0).filter(|n| !n.is_empty())
 }
 
-/// Season, disc and where they start in the file name.
-fn season_disc_in_name(path: &Path) -> Option<(i32, i32, usize)> {
+/// Season(s), disc and where they start in the file name.
+fn season_disc_in_name(path: &Path) -> Option<(NameSeason, usize)> {
     let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
     let b = stem.as_bytes();
     for i in 0..b.len() {
@@ -375,6 +397,14 @@ fn season_disc_in_name(path: &Path) -> Option<(i32, i32, usize)> {
             (n > 0 && n <= 3).then(|| (stem[from..from + n].parse::<i32>().ok(), from + n))
         };
         let Some((Some(season), mut j)) = digits(i + 1) else { continue };
+        // `S5+6`: the seasons a disc's episodes come from, the last after `+`.
+        let mut last = None;
+        if b.get(j) == Some(&b'+') {
+            match digits(j + 1) {
+                Some((Some(l), k)) if l > season => (last, j) = (Some(l), k),
+                _ => continue,
+            }
+        }
         while j < b.len() && matches!(b[j], b' ' | b'_' | b'-' | b'.') {
             j += 1;
         }
@@ -383,7 +413,7 @@ fn season_disc_in_name(path: &Path) -> Option<(i32, i32, usize)> {
         }
         if let Some((Some(disc), k)) = digits(j + 1) {
             if !b.get(k).is_some_and(|c| c.is_ascii_alphanumeric()) {
-                return Some((season, disc, i));
+                return Some((NameSeason { season, last, disc }, i));
             }
         }
     }
@@ -431,6 +461,10 @@ pub struct Video {
     pub series: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub season: Option<i32>,
+    /// A disc with episodes of several seasons, from `season` to this one
+    /// (0.7.12).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_season: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disc: Option<i32>,
     /// The `.nfo` file read (relative to the video root).
@@ -467,6 +501,7 @@ impl Video {
             has_details: false,
             series: false,
             season: None,
+            last_season: None,
             disc: None,
             nfo: None,
             nfo_problem: None,
@@ -518,9 +553,11 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("title_episode", "season", "INTEGER"),
     // A title that holds several episodes (0.7.3): how many.
     ("title_episode", "count", "INTEGER"),
+    // A disc with episodes of several seasons (0.7.12): the last.
+    ("videos", "last_season", "INTEGER"),
 ];
 
-const NFO_READER: i64 = 4;
+const NFO_READER: i64 = 5;
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let mut reread = false;
@@ -535,7 +572,8 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     // The .nfo reader's version: a newer one reads every .nfo again
     // (1: series files; 2: any root element, nested tags, movie.nfo;
     // 3: UTF-16 and Latin-1 files, problems reported; 4: `.prmp.toml`
-    // files, series names from file names without season and disc).
+    // files, series names from file names without season and disc;
+    // 5: discs of several seasons, `S5+6D2`).
     let reader: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if reread || reader < NFO_READER {
         conn.execute_batch(&format!("UPDATE videos SET nfo_mtime = -1; PRAGMA user_version = {NFO_READER};"))?;
@@ -601,13 +639,17 @@ fn key_of(path: &str, imdb: Option<&str>) -> String {
     imdb.map(str::to_string).unwrap_or_else(|| format!("path:{path}"))
 }
 
-/// Key for the playback state: like [`key_of`], but per disc of a series.
-fn state_key(path: &str, imdb: Option<&str>, season: Option<i32>, disc: Option<i32>) -> String {
+/// Key for the playback state: like [`key_of`], but per disc of a series
+/// (`last`: the last season of a disc with episodes of several).
+fn state_key(path: &str, imdb: Option<&str>, season: Option<i32>, last: Option<i32>, disc: Option<i32>) -> String {
     match imdb {
         Some(id) if season.is_some() || disc.is_some() => {
             let mut k = id.to_string();
             if let Some(s) = season {
                 k += &format!(":s{s}");
+                if let Some(l) = last {
+                    k += &format!("+{l}");
+                }
             }
             if let Some(d) = disc {
                 k += &format!(":d{d}");
@@ -739,6 +781,10 @@ pub struct DiscEpisodes {
     /// `set`: numbered on that disc, the count starts from there;
     /// `counted`: its titles were counted; `guessed`: assumed.
     pub from: FirstEpisode,
+    /// The disc's first and last season, where they are not this disc's
+    /// (0.7.12: a disc of several seasons counted from those before it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seasons: Option<[i32; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -898,6 +944,10 @@ fn number_titles(
         .collect()
 }
 
+/// Where a count over discs starts: the first episode, whether it is
+/// exact (not guessed), and the discs it follows from.
+type Start<P> = (P, bool, Vec<DiscEpisodes>);
+
 /// What one disc contributes to the numbering of the later discs.
 #[derive(Debug, Clone, Copy)]
 struct DiscSummary {
@@ -912,12 +962,15 @@ struct DiscSummary {
 /// the library (and what it holds, if its titles are known). A disc with
 /// numbers set restarts the count after its last episode; a missing disc
 /// (or one whose titles are unknown) is assumed to hold `guess` episodes.
+/// The season's first disc starts at `start` (after a disc of several
+/// seasons ending with this one, else 1).
 fn count_over_discs(
     disc: i32,
     discs: &std::collections::BTreeMap<i32, (i64, Option<DiscSummary>)>,
     guess: i32,
+    start: Start<i32>,
 ) -> (i32, FirstEpisode, Vec<DiscEpisodes>) {
-    let (mut next, mut exact, mut basis) = (1, true, Vec::new());
+    let (mut next, mut exact, mut basis) = start;
     for d in 1..disc {
         let first = next;
         let (video, episodes, from) = match discs.get(&d) {
@@ -935,6 +988,7 @@ fn count_over_discs(
                         first_season: None,
                         last_season: None,
                         from: FirstEpisode::Set,
+                        seasons: None,
                     });
                     continue;
                 }
@@ -954,6 +1008,7 @@ fn count_over_discs(
             first_season: None,
             last_season: None,
             from,
+            seasons: None,
         });
     }
     (next, if exact { FirstEpisode::Counted } else { FirstEpisode::Guessed }, basis)
@@ -1039,17 +1094,21 @@ impl EpisodeOrder {
 /// episode set starts a run that the next titles count on (over season
 /// ends, by `order`), up to the next title set; the titles before the
 /// first one set count back from it. With none set, the episodes count on
-/// from `start`.
+/// from `start`. A number set without a season is of season `default`
+/// (on a disc of several seasons, its first; 0.7.12).
 fn number_seasonless(
     titles: &[super::dvd::Title],
     roles: &[Role],
     set: &SetEpisodes,
     start: Option<Pos>,
+    default: Option<i32>,
     order: &EpisodeOrder,
 ) -> Vec<Option<Pos>> {
     let eps: Vec<usize> = (0..titles.len()).filter(|&i| roles[i] == Role::Episode).collect();
     let set_pos = |i: usize| {
-        set.get(&titles[i].id).filter(|s| s.episode > 0).map(|s| Pos { season: s.season, episode: s.episode })
+        set.get(&titles[i].id)
+            .filter(|s| s.episode > 0)
+            .map(|s| Pos { season: s.season.or(default), episode: s.episode })
     };
     let first_set = eps.iter().position(|&i| set_pos(i).is_some());
     let mut pos = vec![None; titles.len()];
@@ -1089,6 +1148,22 @@ struct SeasonlessNumbers {
     numbers: Vec<(Option<i32>, Option<i32>)>,
 }
 
+/// Where a disc's first episode number `n` set for the whole disc stands:
+/// on a disc of several seasons in its first, else the series' `n`th.
+fn first_pos(v: &Video, n: i32, order: &EpisodeOrder) -> Pos {
+    match v.season {
+        Some(s) => Pos { season: Some(s), episode: n.max(1) },
+        None => order.nth(n),
+    }
+}
+
+/// The average of the known discs' episodes (and `own`), for a disc
+/// whose titles are unknown.
+fn guess_episodes(known: impl Iterator<Item = i32>, own: i32) -> i32 {
+    let known: Vec<i32> = known.chain([own]).filter(|c| *c > 0).collect();
+    if known.is_empty() { own } else { (known.iter().sum::<i32>() + known.len() as i32 / 2) / known.len() as i32 }
+}
+
 /// Discs of one series: the same IMDb ID, else (both without) the same title.
 fn same_series(a: &Video, b: &Video) -> bool {
     match (&a.imdb, &b.imdb) {
@@ -1103,14 +1178,16 @@ fn same_series(a: &Video, b: &Video) -> bool {
 type SeasonlessDisc = (i32, Option<Pos>);
 
 /// Where disc `disc` without a season starts, counted from the series'
-/// first episode over the earlier such discs (as [`count_over_discs`]).
+/// first episode (or `start`) over the earlier such discs (as
+/// [`count_over_discs`]).
 fn count_seasonless(
     disc: i32,
     discs: &std::collections::BTreeMap<i32, (i64, Option<SeasonlessDisc>)>,
     guess: i32,
     order: &EpisodeOrder,
+    start: Start<Pos>,
 ) -> (Pos, FirstEpisode, Vec<DiscEpisodes>) {
-    let (mut next, mut exact, mut basis) = (order.nth(1), true, Vec::new());
+    let (mut next, mut exact, mut basis) = start;
     for d in 1..disc {
         let first = next;
         let (video, episodes, from) = match discs.get(&d) {
@@ -1127,6 +1204,7 @@ fn count_seasonless(
                     first_season: last.season,
                     last_season: last.season,
                     from: FirstEpisode::Set,
+                    seasons: None,
                 });
                 continue;
             }
@@ -1150,6 +1228,7 @@ fn count_seasonless(
             first_season: first.season,
             last_season: last.season,
             from,
+            seasons: None,
         });
     }
     (next, if exact { FirstEpisode::Counted } else { FirstEpisode::Guessed }, basis)
@@ -1253,10 +1332,16 @@ impl VideoLibrary {
             // season and disc, so that its discs belong together.
             let name_title = if from_name.is_some() { series_from_name(abs).unwrap_or(name_title) } else { name_title };
             let title = nfo.title.clone().unwrap_or(name_title);
-            let season = nfo.season.or(from_name.map(|s| s.0));
-            let disc = nfo.disc.or(from_name.map(|s| s.1));
+            let season = nfo.season.or(from_name.map(|n| n.season));
+            // Several seasons: from the metadata file, else the name's
+            // (if it starts with the season the metadata gives).
+            let last_season = nfo
+                .last_season
+                .or(from_name.filter(|n| Some(n.season) == season).and_then(|n| n.last))
+                .filter(|l| season.is_some_and(|s| *l > s));
+            let disc = nfo.disc.or(from_name.map(|n| n.disc));
             let series = nfo.series || season.is_some();
-            let skey = own_state_key(&tx, &state_key(rel, nfo.imdb.as_deref(), season, disc), rel)?;
+            let skey = own_state_key(&tx, &state_key(rel, nfo.imdb.as_deref(), season, last_season, disc), rel)?;
             let ext = abs.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             let kind = if ext == "iso" { disc_kind(abs) } else { Kind::File };
             let poster =
@@ -1271,11 +1356,11 @@ impl VideoLibrary {
                 .optional()?;
             tx.execute(
                 "INSERT INTO videos(path, size, mtime, nfo_mtime, kind, title, sort_title, original_title, year, plot, imdb,
-                   local_poster, added, series, season, disc, skey, nfo, nfo_problem)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                   local_poster, added, series, season, disc, skey, nfo, nfo_problem, last_season)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
                  ON CONFLICT(path) DO UPDATE SET size=?2, mtime=?3, nfo_mtime=?4, kind=?5, title=?6, sort_title=?7,
                    original_title=?8, year=?9, plot=?10, imdb=?11, local_poster=?12, series=?14, season=?15, disc=?16,
-                   skey=?17, nfo=?18, nfo_problem=?19",
+                   skey=?17, nfo=?18, nfo_problem=?19, last_season=?20",
                 params![
                     rel,
                     size,
@@ -1295,7 +1380,8 @@ impl VideoLibrary {
                     disc,
                     skey,
                     nfo_rel,
-                    nfo_problem
+                    nfo_problem,
+                    last_season
                 ],
             )?;
             if let Some((old_state, old_details)) = old_keys {
@@ -1331,7 +1417,8 @@ impl VideoLibrary {
         "SELECT v.id, v.path, v.kind, v.title, v.original_title, v.year, v.plot, v.imdb, v.size, v.added,
             s.resume_ms, s.resume_title, coalesce(s.watched, 0), v.local_poster,
             NULL,
-            v.series, v.season, v.disc, v.nfo, v.nfo_problem, coalesce(v.skey, v.imdb, 'path:' || v.path)
+            v.series, v.season, v.disc, v.nfo, v.nfo_problem, coalesce(v.skey, v.imdb, 'path:' || v.path),
+            v.last_season
          FROM videos v LEFT JOIN video_state s ON s.key = coalesce(v.skey, v.imdb, 'path:' || v.path)";
 
     fn row(&self, r: &rusqlite::Row) -> rusqlite::Result<Video> {
@@ -1362,6 +1449,7 @@ impl VideoLibrary {
             nfo: r.get(18)?,
             nfo_problem: r.get(19)?,
             state_key: r.get(20)?,
+            last_season: r.get(21)?,
             path,
         })
     }
@@ -1401,7 +1489,7 @@ impl VideoLibrary {
 
     fn skey(v: &Video) -> String {
         if v.state_key.is_empty() {
-            state_key(&v.path, v.imdb.as_deref(), v.season, v.disc)
+            state_key(&v.path, v.imdb.as_deref(), v.season, v.last_season, v.disc)
         } else {
             v.state_key.clone()
         }
@@ -1774,10 +1862,15 @@ impl VideoLibrary {
         Ok(())
     }
 
-    /// Other discs of the same series and season.
+    /// Other discs of the same series and season (or seasons).
     fn siblings(&self, v: &Video) -> anyhow::Result<Vec<Video>> {
         let all = self.list("title")?;
-        Ok(all.into_iter().filter(|o| o.id != v.id && o.series && o.season == v.season && same_series(o, v)).collect())
+        Ok(all
+            .into_iter()
+            .filter(|o| {
+                o.id != v.id && o.series && o.season == v.season && o.last_season == v.last_season && same_series(o, v)
+            })
+            .collect())
     }
 
     /// What a disc holds for the numbering of the later discs of its
@@ -1811,19 +1904,24 @@ impl VideoLibrary {
     /// up (not from metadata files, which only list their own episodes).
     fn guide_season(&self, v: &Video) -> (Option<u32>, Option<i32>) {
         let Some(d) = self.details(v).ok().flatten() else { return (None, None) };
-        // A disc without a season: the length over the regular seasons.
+        // A disc without a season: the length over the regular seasons;
+        // of several: over those.
         let eps: Vec<&Value> = d["episodes"]
             .as_array()
             .map(|a| {
                 a.iter()
-                    .filter(|e| match v.season {
-                        Some(s) => e["season"].as_i64() == Some(s as i64),
-                        None => e["season"].as_i64().is_some_and(|s| s >= 1),
+                    .filter(|e| {
+                        let es = e["season"].as_i64();
+                        match (v.season, v.last_season) {
+                            (Some(s), Some(l)) => es.is_some_and(|e| (s as i64..=l as i64).contains(&e)),
+                            (Some(s), None) => es == Some(s as i64),
+                            (None, _) => es.is_some_and(|s| s >= 1),
+                        }
                     })
                     .collect()
             })
             .unwrap_or_default();
-        if v.season.is_none() {
+        if v.season.is_none() || v.last_season.is_some() {
             let mut runtimes: Vec<u64> =
                 eps.iter().filter_map(|e| e["runtime_min"].as_u64()).filter(|r| (5..=300).contains(r)).collect();
             runtimes.sort_unstable();
@@ -1871,18 +1969,82 @@ impl VideoLibrary {
     }
 
     /// The first episode number of a disc without numbers of its own,
-    /// counted over the earlier discs of the season (`own`: its episodes).
-    fn season_start(&self, v: &Video, own: i32, season: &Season) -> (i32, FirstEpisode, Vec<DiscEpisodes>) {
+    /// counted over the earlier discs of the season (`own`: its episodes;
+    /// `start`: where the season's first disc starts).
+    fn season_start(
+        &self,
+        v: &Video,
+        own: i32,
+        season: &Season,
+        start: Start<i32>,
+    ) -> (i32, FirstEpisode, Vec<DiscEpisodes>) {
         let disc = v.disc.unwrap_or(1).clamp(1, 999);
         // A missing disc: as many episodes as the known discs hold on average.
-        let known: Vec<i32> =
-            season.discs.values().filter_map(|(_, s)| s.map(|s| s.count)).chain([own]).filter(|c| *c > 0).collect();
-        let guess = if known.is_empty() {
-            own
-        } else {
-            (known.iter().sum::<i32>() + known.len() as i32 / 2) / known.len() as i32
+        let guess = guess_episodes(season.discs.values().filter_map(|(_, s)| s.map(|s| s.count)), own);
+        count_over_discs(disc, &season.discs, guess, start)
+    }
+
+    /// Where the discs of season `s` start (0.7.12): after the last disc
+    /// of several seasons ending with it (`S4+5D2` before `S5D1`), if the
+    /// library has one and its numbers are known; else at episode 1.
+    fn season_offset(&self, v: &Video, s: i32) -> anyhow::Result<Start<i32>> {
+        let none = (1, true, Vec::new());
+        let Some(m) = self
+            .list("title")?
+            .into_iter()
+            .filter(|o| o.series && o.last_season == Some(s) && o.season.is_some_and(|f| f < s) && same_series(o, v))
+            .max_by_key(|o| (o.season, o.disc, o.kind == v.kind))
+        else {
+            return Ok(none);
         };
-        count_over_discs(disc, &season.discs, guess)
+        let t = self.titles(&m)?;
+        let eps: Vec<&TitleInfo> = t.titles.iter().filter(|t| t.role == Role::Episode && t.episode.is_some()).collect();
+        let (Some(first), Some(last)) = (eps.first(), eps.last()) else { return Ok(none) };
+        let end = last.last_episode.or(last.episode).unwrap_or(0);
+        let next = if last.season == Some(s) { end + 1 } else { 1 };
+        let from = t.first_episode_from.unwrap_or(FirstEpisode::Guessed);
+        let basis = DiscEpisodes {
+            disc: m.disc.unwrap_or(1),
+            video: Some(m.id),
+            episodes: eps.iter().map(|t| t.last_episode.map_or(1, |l| l - t.episode.unwrap_or(l) + 1)).sum(),
+            first: first.episode.unwrap_or(1),
+            last: end,
+            first_season: first.season,
+            last_season: last.season,
+            from,
+            seasons: m.season.map(|f| [f, s]),
+        };
+        Ok((next, from != FirstEpisode::Guessed, vec![basis]))
+    }
+
+    /// Where the episodes after the discs of season `a` alone start (for a
+    /// disc of seasons `a` and on, 0.7.12): counted over them as on a disc
+    /// after their last one.
+    fn after_season(&self, v: &Video, a: i32, length: Option<EpisodeLength>) -> anyhow::Result<Start<Pos>> {
+        let pure: Vec<Video> = self
+            .list("title")?
+            .into_iter()
+            .filter(|o| o.series && o.season == Some(a) && o.last_season.is_none() && same_series(o, v))
+            .collect();
+        let start = self.season_offset(v, a)?;
+        let Some(last) = pure.iter().filter(|o| o.disc.is_some_and(|d| (1..1000).contains(&d))).max_by_key(|o| o.disc)
+        else {
+            // No disc of the season alone: it starts here (or is missing).
+            let exact = start.1 && !start.2.is_empty();
+            return Ok((Pos { season: Some(a), episode: start.0 }, exact, start.2));
+        };
+        let d = last.disc.unwrap_or(1);
+        let own = self.disc_titles(last);
+        let mut season = self.season(last, own.as_ref().map_or(&[][..], |t| t.1.as_slice()))?;
+        let length = season.length.or(length);
+        season.discs.insert(d, (last.id, own.as_ref().and_then(|t| self.disc_summary(last, t, length))));
+        let guess = guess_episodes(season.discs.values().filter_map(|(_, s)| s.map(|s| s.count)), 0);
+        let (next, from, mut basis) = count_over_discs(d + 1, &season.discs, guess, start);
+        // Seen from a disc of several seasons: the discs' season.
+        for b in basis.iter_mut().filter(|b| b.seasons.is_none()) {
+            (b.first_season, b.last_season, b.seasons) = (Some(a), Some(a), Some([a, a]));
+        }
+        Ok((Pos { season: Some(a), episode: next }, from != FirstEpisode::Guessed, basis))
     }
 
     /// Episode numbers on a series disc without a season (0.7.10): runs
@@ -1890,7 +2052,9 @@ impl VideoLibrary {
     /// number set for the disc, else counted over the series' earlier discs
     /// without a season, if it has no discs with seasons (with them, such
     /// a disc holds pilots, extras or episodes of several seasons: it is
-    /// numbered only from what is set).
+    /// numbered only from what is set). A disc of several seasons (0.7.12)
+    /// is numbered so too, counted on from the discs of its first season
+    /// and the earlier discs of the same seasons.
     fn seasonless_numbers(
         &self,
         v: &Video,
@@ -1909,14 +2073,19 @@ impl VideoLibrary {
         } else if any_set {
             (None, Some(FirstEpisode::Set), Vec::new())
         } else if let Some(n) = set_first {
-            (Some(order.nth(n)), Some(FirstEpisode::Set), Vec::new())
+            (Some(first_pos(v, n, &order)), Some(FirstEpisode::Set), Vec::new())
+        } else if let Some(a) = v.season {
+            let start = self.after_season(v, a, length)?;
+            let (p, from, basis) = self.seasonless_start(v, v.disc.unwrap_or(1), count, length, &order, start)?;
+            (Some(p), Some(from), basis)
         } else if let Some(disc) = v.disc.filter(|_| !self.series_has_seasons(v).unwrap_or(true)) {
-            let (p, from, basis) = self.seasonless_start(v, disc, count, length, &order)?;
+            let (p, from, basis) =
+                self.seasonless_start(v, disc, count, length, &order, (order.nth(1), true, Vec::new()))?;
             (Some(p), Some(from), basis)
         } else {
             (None, None, Vec::new())
         };
-        let pos = number_seasonless(raw, roles, set, start, &order);
+        let pos = number_seasonless(raw, roles, set, start, v.season, &order);
         Ok(SeasonlessNumbers {
             first: pos.iter().flatten().next().map(|p| p.episode),
             from: from.filter(|_| pos.iter().any(Option::is_some)),
@@ -1930,8 +2099,9 @@ impl VideoLibrary {
         Ok(self.list("title")?.iter().any(|o| o.series && o.season.is_some() && same_series(o, v)))
     }
 
-    /// Where disc `disc` without a season starts: counted over the earlier
-    /// discs without a season (`own`: its episodes; discs of its kind first).
+    /// Where disc `disc` without a season (or of several) starts: counted
+    /// from `start` over the earlier such discs (`own`: its episodes; discs
+    /// of its kind first).
     fn seasonless_start(
         &self,
         v: &Video,
@@ -1939,6 +2109,7 @@ impl VideoLibrary {
         own: i32,
         length: Option<EpisodeLength>,
         order: &EpisodeOrder,
+        start: Start<Pos>,
     ) -> anyhow::Result<(Pos, FirstEpisode, Vec<DiscEpisodes>)> {
         let mut siblings = self.siblings(v)?;
         siblings.sort_by_key(|o| o.kind != v.kind);
@@ -1950,14 +2121,8 @@ impl VideoLibrary {
                 }
             }
         }
-        let known: Vec<i32> =
-            discs.values().filter_map(|(_, s)| s.map(|s| s.0)).chain([own]).filter(|c| *c > 0).collect();
-        let guess = if known.is_empty() {
-            own
-        } else {
-            (known.iter().sum::<i32>() + known.len() as i32 / 2) / known.len() as i32
-        };
-        Ok(count_seasonless(disc.clamp(1, 999), &discs, guess, order))
+        let guess = guess_episodes(discs.values().filter_map(|(_, s)| s.map(|s| s.0)), own);
+        Ok(count_seasonless(disc.clamp(1, 999), &discs, guess, order, start))
     }
 
     /// What a disc without a season holds for the count of the later ones.
@@ -1974,10 +2139,10 @@ impl VideoLibrary {
         let eps: Vec<&super::dvd::Title> =
             raw.iter().zip(&roles).filter(|(_, r)| **r == Role::Episode).map(|(t, _)| t).collect();
         let count = eps.iter().map(|t| span(&set, t.id)).sum();
-        let start = self.disc_settings(o).ok()?.0.map(|n| order.nth(n));
+        let start = self.disc_settings(o).ok()?.0.map(|n| first_pos(o, n, order));
         let numbered = start.is_some() || eps.iter().any(|t| set.get(&t.id).is_some_and(|s| s.episode > 0));
         let last = numbered
-            .then(|| last_seasonless(raw, &set, &number_seasonless(raw, &roles, &set, start, order), order))
+            .then(|| last_seasonless(raw, &set, &number_seasonless(raw, &roles, &set, start, o.season, order), order))
             .flatten();
         Some((count, last))
     }
@@ -2030,7 +2195,20 @@ impl VideoLibrary {
         let set_episodes = if v.series { self.set_episodes(v)? } else { HashMap::new() };
         apply_set_episodes(&raw, &mut roles, &set_episodes);
         let count = season_count(&raw, &roles, &set_episodes);
-        let seasonless = if v.series && v.season.is_none() {
+        // Where the season starts after a disc of several seasons (0.7.12).
+        let offset_cell = std::cell::OnceCell::new();
+        let offset = || -> anyhow::Result<Start<i32>> {
+            if let Some(o) = offset_cell.get() {
+                return Ok(Clone::clone(o));
+            }
+            let o = match v.season {
+                Some(s) if v.series => self.season_offset(v, s)?,
+                _ => (1, true, Vec::new()),
+            };
+            Ok(offset_cell.get_or_init(|| o).clone())
+        };
+        // Without a season, or of several (0.7.12): runs over seasons.
+        let seasonless = if v.series && (v.season.is_none() || v.last_season.is_some()) {
             Some(self.seasonless_numbers(v, &raw, &roles, &set_episodes, set_first, episode_length)?)
         } else {
             None
@@ -2044,20 +2222,24 @@ impl VideoLibrary {
             // count up to it), else the number set for the disc.
             (Some(n), Some(FirstEpisode::Set), Vec::new())
         } else if let Some(season) = &season {
-            let (n, from, basis) = self.season_start(v, count, season);
+            let (n, from, basis) = self.season_start(v, count, season, offset()?);
             (Some(n), Some(from), basis)
         } else {
             (None, None, Vec::new())
         };
-        // Episodes of the season on the discs in the library, against the guide.
-        let season_count = season.as_ref().and_then(|s| {
-            let known: Vec<i32> = s.discs.values().filter_map(|(_, d)| d.map(|d| d.count)).collect();
-            Some(SeasonCount {
-                guide: s.guide_episodes?,
-                discs: known.len() as i32 + 1,
-                episodes: count + known.iter().sum::<i32>(),
-            })
-        });
+        // Episodes of the season on the discs in the library, against the
+        // guide (with those on a disc of several seasons before them).
+        let season_count = match season.as_ref().and_then(|s| s.guide_episodes.map(|g| (s, g))) {
+            Some((s, guide)) if seasonless.is_none() => {
+                let known: Vec<i32> = s.discs.values().filter_map(|(_, d)| d.map(|d| d.count)).collect();
+                Some(SeasonCount {
+                    guide,
+                    discs: known.len() as i32 + 1,
+                    episodes: count + known.iter().sum::<i32>() + offset()?.0 - 1,
+                })
+            }
+            _ => None,
+        };
         let numbers = match seasonless {
             Some(n) => n.numbers,
             None => number_titles(&raw, &roles, &set_episodes, first),
@@ -2153,6 +2335,7 @@ impl VideoLibrary {
             imdb: v.imdb.clone().or_else(|| d("imdb")?.as_str().filter(|i| is_imdb(i)).map(str::to_string)),
             tvmaze: d("tvmaze").and_then(Value::as_i64),
             season: v.season,
+            last_season: v.last_season,
             disc: v.disc,
             plot: v.plot.clone(),
             details: details.as_ref().and_then(super::metafile::details_table),
@@ -2172,11 +2355,11 @@ impl VideoLibrary {
             let t = self.titles(v)?;
             let guessed = t.first_episode_from == Some(FirstEpisode::Guessed);
             for ti in t.titles {
-                // On a disc without a season every number has a season:
-                // guessed ones are left out all the same.
-                let episode = ti
-                    .episode
-                    .filter(|_| ti.role == Role::Episode && (!guessed || (ti.season.is_some() && v.season.is_some())));
+                // An episode of another season is set; on a disc without a
+                // season or of several, every number has a season: guessed
+                // ones are left out all the same.
+                let other_season = ti.season.is_some() && v.season.is_some() && v.last_season.is_none();
+                let episode = ti.episode.filter(|_| ti.role == Role::Episode && (!guessed || other_season));
                 let info = episode.and_then(|n| episode_info(ti.season.or(v.season), n));
                 f.titles.push(FileTitle {
                     id: Some(ti.id),
@@ -2486,6 +2669,10 @@ https://www.imdb.com/title/tt0082096/
         assert!(parse_nfo("<tvshow><title>x</title></tvshow>").unwrap().series);
         assert!(parse_nfo("<episodedetails><title>x</title></episodedetails>").unwrap().series);
         assert!(parse_nfo("not xml").is_none());
+        // A disc of several seasons: a <season> for each (0.7.12).
+        let n = parse_nfo("<tvshow><season>6</season><season>5</season><disc>2</disc></tvshow>").unwrap();
+        assert_eq!((n.season, n.last_season, n.disc), (Some(5), Some(6), Some(2)));
+        assert_eq!(parse_nfo("<tvshow><season>5</season></tvshow>").unwrap().last_season, None);
         // Other roots, nested and differently cased tags, junk around it.
         let n = parse_nfo(
             "<?xml version=\"1.0\"?>\n<!-- by a tool -->\n<video><info><Title>Alien</Title><ids>\
@@ -2653,11 +2840,18 @@ https://www.imdb.com/title/tt0082096/
 
     #[test]
     fn names() {
-        let sd = |n: &str| season_disc_from_name(Path::new(n));
+        let sd = |n: &str| season_disc_from_name(Path::new(n)).map(|n| (n.season, n.disc));
         assert_eq!(sd("/v/StarTrekVoyager-S2D3-tt0112178.iso"), Some((2, 3)));
         assert_eq!(sd("Show s02 d01.iso"), Some((2, 1)));
         assert_eq!(sd("Show_S1_D12.iso"), Some((1, 12)));
         assert_eq!(sd("Disc S2D3x.iso"), None);
+        // Episodes of two seasons on one disc (0.7.12).
+        let mixed = |n: &str| season_disc_from_name(Path::new(n));
+        assert_eq!(mixed("Show-S5+6D2.iso"), Some(NameSeason { season: 5, last: Some(6), disc: 2 }));
+        assert_eq!(mixed("Show s05+06 d01.iso"), Some(NameSeason { season: 5, last: Some(6), disc: 1 }));
+        assert_eq!(mixed("Show-S5D3.iso"), Some(NameSeason { season: 5, last: None, disc: 3 }));
+        assert_eq!(mixed("Show-S6+5D1.iso"), None);
+        assert_eq!(series_from_name(Path::new("/v/Star_Trek-S5+6D2.iso")).as_deref(), Some("Star Trek"));
         assert_eq!(sd("Glass Doors.iso"), None);
         assert_eq!(sd("Mass Destruction (2001).iso"), None);
         assert_eq!(title_from_name(Path::new("/v/The_Big_Movie (1999).iso")), ("The Big Movie".into(), Some(1999)));
@@ -2950,7 +3144,8 @@ https://www.imdb.com/title/tt0082096/
                 last: 12,
                 first_season: None,
                 last_season: None,
-                from: Guessed
+                from: Guessed,
+                seasons: None,
             }
         );
         assert_eq!(t.episodes().iter().map(|e| e.episode).collect::<Vec<_>>(), [Some(13), Some(14), Some(15)]);
@@ -3080,6 +3275,98 @@ https://www.imdb.com/title/tt0082096/
             t.titles.iter().filter(|t| t.role == Role::Episode).map(|t| t.episode).collect::<Vec<_>>(),
             [Some(6), Some(7)]
         );
+    }
+
+    #[test]
+    fn numbering_over_several_seasons() {
+        use FirstEpisode::*;
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        // Season 5 alone on two discs, then a disc of seasons 5 and 6, then
+        // season 6 alone: named S5D1, S5D2, S5+6D1, S6D1.
+        for (name, episodes) in [("S5D1", 3), ("S5D2", 3), ("S5+6D1", 4), ("S6D1", 3)] {
+            std::fs::write(r.join(format!("Show-{name}.iso")), series_dvd(episodes)).unwrap();
+            std::fs::write(
+                r.join(format!("Show-{name}.nfo")),
+                "<tvshow><title>Show</title><uniqueid type=\"imdb\">tt0000010</uniqueid></tvshow>",
+            )
+            .unwrap();
+        }
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        lib.read_series_titles().unwrap();
+        let disc = |season: i32, last: Option<i32>| -> Video {
+            lib.list("title").unwrap().into_iter().find(|v| v.season == Some(season) && v.last_season == last).unwrap()
+        };
+        let mixed = disc(5, Some(6));
+        assert_eq!((mixed.disc, mixed.series), (Some(1), true));
+        assert_ne!(VideoLibrary::skey(&mixed), VideoLibrary::skey(&disc(5, None)));
+        let numbers = |v: &Video| -> Vec<(Option<i32>, Option<i32>)> {
+            let t = lib.titles(v).unwrap();
+            t.titles.iter().filter(|t| t.role == Role::Episode).map(|t| (t.episode, t.season)).collect()
+        };
+        let basis = |v: &Video| -> Vec<(i32, i32, i32, FirstEpisode)> {
+            let t = lib.titles(v).unwrap();
+            t.episode_basis.iter().map(|b| (b.disc, b.first, b.last, b.from)).collect()
+        };
+
+        // No guide: on from season 5's discs, within season 5; season 6
+        // then starts at 1.
+        assert_eq!(numbers(&mixed), [(Some(7), Some(5)), (Some(8), Some(5)), (Some(9), Some(5)), (Some(10), Some(5))]);
+        assert_eq!(basis(&mixed), [(1, 1, 3, Counted), (2, 4, 6, Counted)]);
+        assert_eq!(lib.titles(&mixed).unwrap().episode_basis[1].seasons, Some([5, 5]));
+        let s6 = disc(6, None);
+        assert_eq!(numbers(&s6)[0], (Some(1), None));
+
+        // With the guide (season 5: 8 episodes, season 6: 6), the disc goes
+        // over the season's end, and season 6's disc counts on after it.
+        let eps: Vec<serde_json::Value> = [(5, 8), (6, 6)]
+            .iter()
+            .flat_map(|&(s, n)| (1..=n).map(move |e| serde_json::json!({"season": s, "number": e})))
+            .collect();
+        lib.set_details(&mixed, &serde_json::json!({"label": "Show", "episodes": eps})).unwrap();
+        assert_eq!(numbers(&mixed), [(Some(7), Some(5)), (Some(8), Some(5)), (Some(1), Some(6)), (Some(2), Some(6))]);
+        let t = lib.titles(&s6).unwrap();
+        assert_eq!((t.first_episode, t.first_episode_from), (Some(3), Some(Counted)));
+        assert_eq!(basis(&s6), [(1, 7, 2, Counted)]);
+        assert_eq!(t.episode_basis[0].first_season, Some(5));
+        assert_eq!(t.episode_basis[0].last_season, Some(6));
+        assert_eq!(t.episode_basis[0].seasons, Some([5, 6]));
+        assert_eq!(t.season_count, Some(SeasonCount { guide: 6, discs: 1, episodes: 5 }));
+
+        // A number set on the mixed disc without a season is of season 5;
+        // the titles before count back, season 6 follows.
+        lib.set_title_episode(&mixed, 1, Some(6), Some(5)).unwrap();
+        assert_eq!(numbers(&mixed), [(Some(5), Some(5)), (Some(6), Some(5)), (Some(7), Some(5)), (Some(8), Some(5))]);
+        assert_eq!(lib.titles(&s6).unwrap().first_episode, Some(1));
+        lib.set_title_episode(&mixed, 2, Some(1), Some(6)).unwrap();
+        assert_eq!(numbers(&mixed)[2..], [(Some(1), Some(6)), (Some(2), Some(6))]);
+        let t = lib.titles(&s6).unwrap();
+        assert_eq!((t.first_episode, t.first_episode_from, basis(&s6)), (Some(3), Some(Counted), vec![(1, 5, 2, Set)]));
+        // A first number for the whole disc: of season 5.
+        lib.set_title_episode(&mixed, 1, None, None).unwrap();
+        lib.set_title_episode(&mixed, 2, None, None).unwrap();
+        lib.set_first_episode(&mixed, Some(8)).unwrap();
+        assert_eq!(numbers(&mixed), [(Some(8), Some(5)), (Some(1), Some(6)), (Some(2), Some(6)), (Some(3), Some(6))]);
+        assert_eq!(lib.titles(&s6).unwrap().first_episode, Some(4));
+
+        // A second disc of seasons 5 and 6 counts on from the first; season
+        // 6 alone after the last of them.
+        std::fs::write(r.join("Show-S5+6D2.iso"), series_dvd(2)).unwrap();
+        std::fs::write(
+            r.join("Show-S5+6D2.nfo"),
+            "<tvshow><title>Show</title><uniqueid type=\"imdb\">tt0000010</uniqueid></tvshow>",
+        )
+        .unwrap();
+        lib.scan().unwrap();
+        lib.read_series_titles().unwrap();
+        let d2 =
+            lib.list("title").unwrap().into_iter().find(|v| v.last_season == Some(6) && v.disc == Some(2)).unwrap();
+        assert_eq!(numbers(&d2), [(Some(4), Some(6)), (Some(5), Some(6))]);
+        assert_eq!(basis(&d2), [(1, 3, 3, Set)]);
+        assert_eq!(lib.titles(&s6).unwrap().first_episode, Some(6));
+        assert_eq!(basis(&s6), [(2, 4, 5, Counted)]);
     }
 
     #[test]

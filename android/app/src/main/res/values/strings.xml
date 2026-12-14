@@ -757,6 +757,8 @@
     </plurals>
     <string name="video_season">Season %1$d</string>
     <string name="video_disc">Disc %1$d</string>
+    <string name="video_seasons">Seasons %1$d–%2$d</string>
+    <string name="video_seasons_disc">Seasons %1$d–%2$d · disc %3$d</string>
     <string name="video_season_disc">Season %1$d · disc %2$d</string>
     <string name="video_episodes">Episodes</string>
     <string name="video_episode_n">Episode %1$d</string>

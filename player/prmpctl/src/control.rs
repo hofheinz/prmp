@@ -374,10 +374,15 @@ pub fn print_video_list(r: &Value, words: &[String]) {
         if let Some(y) = v["year"].as_i64() {
             line.push_str(&format!(" ({y})"));
         }
-        if let (Some(s), Some(d)) = (v["season"].as_i64(), v["disc"].as_i64()) {
-            line.push_str(&format!("  season {s}, disc {d}"));
-        } else if let Some(s) = v["season"].as_i64() {
-            line.push_str(&format!("  season {s}"));
+        // A disc of several seasons: "seasons 5–6".
+        let season = v["season"].as_i64().map(|s| match v["last_season"].as_i64() {
+            Some(l) => format!("seasons {s}–{l}"),
+            None => format!("season {s}"),
+        });
+        if let (Some(s), Some(d)) = (&season, v["disc"].as_i64()) {
+            line.push_str(&format!("  {s}, disc {d}"));
+        } else if let Some(s) = &season {
+            line.push_str(&format!("  {s}"));
         }
         if v["watched"].as_bool() == Some(true) {
             line.push_str("  ✓");

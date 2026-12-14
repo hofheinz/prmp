@@ -116,7 +116,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         if (v.episode != null) {
             Text(
                 listOfNotNull(
-                    if (v.season != null) stringResource(R.string.video_season_episode, v.season, v.episode) else stringResource(R.string.video_episode_n, v.episode),
+                    (v.episodeSeason ?: v.season)?.let { stringResource(R.string.video_season_episode, it, v.episode) } ?: stringResource(R.string.video_episode_n, v.episode),
                     if (v.episodesLeft > 0) stringResource(R.string.video_next_episodes, v.episodesLeft) else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.titleMedium,

@@ -350,9 +350,11 @@ pub fn fetch(
     let (details, poster) = if video.series {
         let key = series_key(video);
         let all = lib.list("").map_err(|e| LookupError::Store(e.to_string()))?;
-        let mut seasons: BTreeSet<i32> = all.iter().filter(|v| series_key(v) == key).filter_map(|v| v.season).collect();
+        // Each disc's season, or seasons (`S5+6D2`).
+        let seasons_of = |v: &Video| v.season.map(|s| s..=v.last_season.unwrap_or(s)).into_iter().flatten();
+        let mut seasons: BTreeSet<i32> = all.iter().filter(|v| series_key(v) == key).flat_map(seasons_of).collect();
         if seasons.is_empty() {
-            seasons.extend(video.season);
+            seasons.extend(seasons_of(video));
         }
         let wiki = l.lookup(imdb, lang);
         let show = l.episodes(imdb, &seasons);

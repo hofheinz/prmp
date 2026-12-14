@@ -78,8 +78,9 @@ pub struct Active {
     pub target: Target,
     /// Episodes still to play after this one (titles of the same disc).
     pub next: Vec<i64>,
-    /// Episode numbers of the disc's titles.
-    pub episodes: Arc<Vec<(i64, i32)>>,
+    /// Episode numbers of the disc's titles, and their seasons (if not
+    /// the disc's).
+    pub episodes: Arc<Vec<(i64, i32, Option<i32>)>>,
     /// Ended by us (stop, another video, music); not a natural end.
     pub stopping: Arc<std::sync::atomic::AtomicBool>,
     /// The TV channel, when live TV plays.

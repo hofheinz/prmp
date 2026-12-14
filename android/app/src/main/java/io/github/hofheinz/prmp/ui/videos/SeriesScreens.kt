@@ -97,7 +97,7 @@ sealed interface VideoEntry {
         val first: Video get() = discs.first()
         val series: Boolean get() = discs.any { it.series }
         val watched: Boolean get() = discs.all { it.watched }
-        val seasons: List<Int> get() = discs.mapNotNull { it.season }.distinct().sorted()
+        val seasons: List<Int> get() = discs.flatMap { d -> d.season?.let { it..(d.lastSeason ?: it) }?.toList().orEmpty() }.distinct().sorted()
         val kinds: List<String> get() = discs.map { it.kind }.distinct()
     }
 }
@@ -108,9 +108,13 @@ private fun kindOrder(kind: String) = when (kind) {
     else -> 2
 }
 
-/** A group's videos in order: by season, Blu-ray before DVD before files, by disc, by file. */
+/**
+ * A group's videos in order: by season (a disc of seasons 5 and 6 after
+ * those of season 5 alone, before those of season 6), Blu-ray before DVD
+ * before files, by disc, by file.
+ */
 fun sortDiscs(discs: List<Video>): List<Video> =
-    discs.sortedWith(compareBy({ it.season ?: 0 }, { kindOrder(it.kind) }, { it.disc ?: 0 }, { it.path }))
+    discs.sortedWith(compareBy({ it.season ?: 0 }, { it.lastSeason ?: it.season ?: 0 }, { kindOrder(it.kind) }, { it.disc ?: 0 }, { it.path }))
 
 /**
  * Videos of one work become one entry, where the first of them stood; a
@@ -139,18 +143,38 @@ private fun discRowLabel(v: Video, mixed: Boolean): String = listOfNotNull(
     if (mixed || (v.disc == null && !v.series)) kindLabel(v.kind) ?: stringResource(R.string.video_kind_file) else null,
 ).joinToString(" · ").ifEmpty { v.title }
 
-/** "Season 2 · disc 3", or what is known of it. */
+/** "Season 2 · disc 3" ("Seasons 5–6 · disc 1"), or what is known of it. */
 @Composable
 fun discLabel(v: Video): String? = when {
+    v.season != null && v.lastSeason != null && v.disc != null -> stringResource(R.string.video_seasons_disc, v.season, v.lastSeason, v.disc)
+    v.season != null && v.lastSeason != null -> seasonsLabel(v.season, v.lastSeason)
     v.season != null && v.disc != null -> stringResource(R.string.video_season_disc, v.season, v.disc)
     v.season != null -> stringResource(R.string.video_season, v.season)
     v.disc != null -> stringResource(R.string.video_disc, v.disc)
     else -> null
 }
 
+/** "Season 5" or "Seasons 5–6". */
+@Composable
+fun seasonsLabel(first: Int, last: Int?): String =
+    if (last == null || last == first) stringResource(R.string.video_season, first) else stringResource(R.string.video_seasons, first, last)
+
 @Composable
 private fun episodeRange(t: DiscTitles?): String? {
-    val own = t?.episodes?.filter { it.season == null && it.episode != null } ?: return null
+    val numbered = t?.episodes?.filter { it.episode != null } ?: return null
+    val own = numbered.filter { it.season == null }
+    // A disc without a season of its own, or of several: "S5 E7 – S6 E2".
+    if (own.isEmpty()) {
+        val f = numbered.firstOrNull() ?: return null
+        val l = numbered.last()
+        if (f.season == null || l.season == null) return null
+        val end = l.lastEpisode ?: l.episode!!
+        return when {
+            f.season == l.season && end == f.episode -> episodePos(f.season, f.episode!!)
+            f.season == l.season -> episodePos(f.season, f.episode!!) + "–" + end
+            else -> episodePos(f.season, f.episode!!) + " – " + episodePos(l.season, end)
+        }
+    }
     val first = own.firstOrNull()?.episode ?: return null
     val last = own.last().let { it.lastEpisode ?: it.episode!! }
     return if (last == first) stringResource(R.string.video_episode_n, first) else stringResource(R.string.video_episodes_range, first, last)
@@ -205,11 +229,12 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                         Text(it, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                for ((season, discs) in state.discs.groupBy { it.season }) {
+                for ((seasons, discs) in state.discs.groupBy { it.season to it.lastSeason }) {
+                    val (season, lastSeason) = seasons
                     // A film's discs and copies: one list without a heading.
-                    if (series) item(key = "season$season") {
+                    if (series) item(key = "season$season-$lastSeason") {
                         Text(
-                            season?.let { stringResource(R.string.video_season, it) } ?: stringResource(R.string.video_episodes),
+                            season?.let { seasonsLabel(it, lastSeason) } ?: stringResource(R.string.video_episodes),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
                         )
@@ -312,9 +337,10 @@ fun EpisodeList(
     var numberTitle by rememberSaveable { mutableStateOf<Long?>(null) }
     // The title being named.
     var nameTitle by rememberSaveable { mutableStateOf<Long?>(null) }
-    // A disc without a season is numbered by its titles (season and
-    // episode); the next titles count on from there (0.7.10).
-    val seasonless = v.season == null && perTitle
+    // A disc without a season (0.7.10), or of several (0.7.12), is
+    // numbered by its titles (season and episode); the next titles count
+    // on from there.
+    val seasonless = (v.season == null || v.lastSeason != null) && perTitle
     val startNumbering: (Boolean) -> Unit = { open ->
         if (open && seasonless) numberTitle = t?.episodes?.firstOrNull()?.id else onNumbering(open)
     }
@@ -333,7 +359,7 @@ fun EpisodeList(
         t == null || !t.known -> Text(stringResource(R.string.video_titles_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
             NumberingBasis(t, startNumbering)
-            if (seasonless && t.episodes.isNotEmpty() && t.episodes.all { it.episode == null }) {
+            if (seasonless && v.season == null && t.episodes.isNotEmpty() && t.episodes.all { it.episode == null }) {
                 Text(
                     stringResource(R.string.video_seasonless_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -587,7 +613,10 @@ private fun NumberingBasis(t: DiscTitles, onNumbering: (Boolean) -> Unit) {
         return
     }
     val items = t.episodeBasis.map { b ->
-        val disc = stringResource(R.string.video_disc, b.disc)
+        // A disc of other seasons: "Season 5 · disc 2", "Seasons 5–6 · disc 1".
+        val disc = b.seasons?.takeIf { it.size == 2 }?.let { (f, l) ->
+            if (f == l) stringResource(R.string.video_season_disc, f, b.disc) else stringResource(R.string.video_seasons_disc, f, l, b.disc)
+        } ?: stringResource(R.string.video_disc, b.disc)
         val first = episodePos(b.firstSeason, b.first)
         // Within one season the last needs no season again ("S1 E4–6").
         val last = if (b.lastSeason == b.firstSeason) b.last.toString() else episodePos(b.lastSeason, b.last)

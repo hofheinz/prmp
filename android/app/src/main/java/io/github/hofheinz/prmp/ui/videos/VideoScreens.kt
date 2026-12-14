@@ -248,7 +248,7 @@ private fun seriesLine(e: VideoEntry.Group): String {
         when (seasons.size) {
             0 -> null
             1 -> stringResource(R.string.video_season, seasons[0])
-            else -> "${stringResource(R.string.video_season, seasons.first())}–${seasons.last()}"
+            else -> seasonsLabel(seasons.first(), seasons.last())
         },
         if (e.discs.size > 1) discCount(e.discs) else discLabel(e.first),
     ).joinToString(" · ")

@@ -2802,6 +2802,43 @@ apk-mpv-rpi` set `TMPDIR` to `dist/tmp` in the build tree. The edge
 build is now required for a release: each release replaces the previous
 one, and the Pi on edge cannot use the 3.23 build.
 
+### 8.13q Discs of several seasons (0.7.12)
+
+A disc that ends one season and begins the next is named `S5+6D1`
+(`s05+06 d01` and the like too; the last season must be greater than
+the first): seasons 5 to 6, disc 1 of the discs of these seasons. Discs
+are numbered per season range, so `S5D3`, `S5+6D1`, `S5+6D2`, `S6D1` is
+the order in the series (the app sorts by first season, then last
+season). The library keeps `last_season` next to `season` (new column;
+`NFO_READER` 5 reads every disc's name again); a metadata file has the
+optional key `last_season` (no new format: older readers ignore it, as
+for any unknown key). An .nfo names the seasons with one `<season>`
+each (direct children of the root; first = lowest, last = highest);
+there is no Kodi convention for this. A single .nfo season takes the
+name's `+6` only if it names the same first season. The state key gets `+6` after the season,
+so such a disc keeps its own state.
+
+*Numbering.* Such a disc is numbered like one without a season (§8.13o):
+a title set starts a run, earlier titles count back, counting goes over
+a season's end by the guide's episode order. A number set without a
+season is one of the first season (the server stores the disc's season
+as none, as on any disc). With nothing set, it starts after the discs
+of its first season alone: the count over them as for a disc after
+their last one, then on over the earlier discs of the same range (as
+for discs without a season). The discs of season 6 alone start after
+the last disc ending with season 6 (highest first season, then disc):
+after its last episode if that is of season 6, else at 1; that is
+exact if the disc's own numbers are (set or counted). The two counts
+call each other only towards earlier seasons (a disc 5–6 asks for the
+start of season 5, which asks for a disc ending with 5), so they end.
+The note under Episodes names such discs with their seasons ("Seasons
+5–6 · disc 1: S5 E7 – S6 E2"; DiscEpisodes gains `seasons`), the
+season's count against the guide includes the episodes before the
+season's first disc, the episode guide is fetched for all seasons of
+such discs, and the status reports the playing episode's own season
+(`episode_season`) so Now playing does not show "Season 5, episode 2"
+for an episode of season 6.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

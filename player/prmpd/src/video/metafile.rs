@@ -49,6 +49,9 @@ pub struct MetaFile {
     pub imdb: Option<String>,
     pub tvmaze: Option<i64>,
     pub season: Option<i32>,
+    /// A disc with episodes of several seasons: the last of them, `season`
+    /// the first (0.7.12; a file name says it as `S5+6D2`).
+    pub last_season: Option<i32>,
     pub disc: Option<i32>,
     pub plot: Option<String>,
     /// Details looked up online (Wikidata, Wikipedia), as stored by the app.
@@ -67,7 +70,8 @@ pub struct FileTitle {
     /// `play_all` or `extra`.
     pub role: Option<String>,
     pub episode: Option<i32>,
-    /// Only for an episode of another season than the disc's.
+    /// Only for an episode of another season than the disc's (on a disc
+    /// of several seasons, or without one: for each episode).
     pub season: Option<i32>,
     /// Episodes the title holds, if more than one (0.7.3).
     pub episode_count: Option<i32>,
@@ -102,6 +106,7 @@ impl MetaFile {
             imdb: self.imdb.clone().filter(|i| super::library::is_imdb(i)),
             series: self.series(),
             season: self.season.filter(|n| (0..1000).contains(n)),
+            last_season: self.last_season.filter(|n| (1..1000).contains(n) && self.season.is_some_and(|s| s < *n)),
             disc: self.disc.filter(|n| (0..1000).contains(n)),
         }
     }
@@ -133,6 +138,7 @@ impl MetaFile {
         opt_str(&mut out, "imdb", &self.imdb);
         opt_num(&mut out, "tvmaze", self.tvmaze);
         opt_num(&mut out, "season", self.season);
+        opt_num(&mut out, "last_season", self.last_season);
         opt_num(&mut out, "disc", self.disc);
         opt_str(&mut out, "plot", &self.plot);
         if let Some(d) = self.details.as_ref().filter(|d| !d.is_empty()) {
@@ -309,6 +315,7 @@ mod tests {
             imdb: Some("tt0112178".into()),
             tvmaze: Some(1851),
             season: Some(2),
+            last_season: None,
             disc: Some(3),
             plot: Some("Pulled to the far side of the galaxy.".into()),
             details: Some(details),
@@ -357,6 +364,13 @@ mod tests {
         assert_eq!((f.format, f.series(), f.to_nfo().title.as_deref()), (2, false, Some("Alien")));
         assert!(MetaFile::parse("title = \"no format\"").is_err());
         assert!(MetaFile::parse("format = 1\ntitle = ").is_err());
+
+        // A disc of several seasons (0.7.12): the last after the first.
+        let f = MetaFile::parse("format = 1\nkind = \"series\"\nseason = 5\nlast_season = 6\ndisc = 2\n").unwrap();
+        assert_eq!((f.to_nfo().season, f.to_nfo().last_season), (Some(5), Some(6)));
+        assert!(f.render().contains("season = 5\nlast_season = 6\n"));
+        let f = MetaFile::parse("format = 1\nseason = 5\nlast_season = 5\n").unwrap();
+        assert_eq!(f.to_nfo().last_season, None);
     }
 
     #[test]

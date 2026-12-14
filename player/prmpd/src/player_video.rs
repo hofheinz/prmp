@@ -139,8 +139,9 @@ impl Player {
             }
             _ => Vec::new(),
         };
-        let episodes =
-            titles.map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?))).collect()).unwrap_or_default();
+        let episodes = titles
+            .map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?, x.season))).collect())
+            .unwrap_or_default();
         let active = Active {
             video,
             mpv,
@@ -606,13 +607,18 @@ impl Player {
         let a = self.active_video()?;
         let st = a.mpv.state();
         let v = &a.video;
+        let playing_episode = a.playing_title(&st).and_then(|t| a.episodes.iter().find(|e| e.0 == t).copied());
         Some(json!({
             "id": v.id,
             "title": v.title,
             "season": v.season,
             "disc": v.disc,
             "playing_title": a.playing_title(&st),
-            "episode": a.playing_title(&st).and_then(|t| a.episodes.iter().find(|e| e.0 == t).map(|e| e.1)),
+            "episode": playing_episode.map(|e| e.1),
+            // The episode's season (0.7.12): of another season than the
+            // disc's, or on a disc of several seasons.
+            "episode_season": playing_episode.and_then(|e| e.2).or(v.season),
+            "last_season": v.last_season,
             "episodes_left": a.next.len(),
             "year": v.year,
             "kind": v.kind,
@@ -727,6 +733,7 @@ mod tests {
             has_details: false,
             series: true,
             season: Some(2),
+            last_season: None,
             disc: Some(3),
             nfo: None,
             nfo_problem: None,
