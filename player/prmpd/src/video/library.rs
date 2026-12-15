@@ -2088,8 +2088,16 @@ impl VideoLibrary {
         let start = self.season_offset(v, a)?;
         let Some(last) = pure.iter().filter(|o| o.disc.is_some_and(|d| (1..1000).contains(&d))).max_by_key(|o| o.disc)
         else {
-            // No disc of the season alone: it starts here (or is missing).
-            let exact = start.1 && !start.2.is_empty();
+            // No disc of the season alone: it starts here, counted if a
+            // disc ends with it or one of the season before is there
+            // (else the season's first discs may be missing).
+            let before = self.list("title")?.iter().any(|o| {
+                o.series
+                    && same_series(o, v)
+                    && o.season.is_some_and(|f| f < a)
+                    && o.last_season.or(o.season) >= Some(a - 1)
+            });
+            let exact = start.1 && (!start.2.is_empty() || before);
             return Ok((Pos { season: Some(a), episode: start.0 }, exact, start.2));
         };
         let d = last.disc.unwrap_or(1);
@@ -2284,30 +2292,37 @@ impl VideoLibrary {
     }
 
     /// The last episode number of season `s` on the discs (and whether it
-    /// was counted or set): on the last disc of it with a later season, if
-    /// the season ends on such discs, else counted over its own discs.
+    /// was counted or set): the highest of its episodes on the discs of
+    /// several seasons that hold it and on its own discs. A season only on
+    /// discs of several seasons whose episodes all count as an earlier one
+    /// (nothing set: without the guide's seasons the count stays in the
+    /// first) holds none of its own: 0. `None`: no disc holds the season.
     fn season_end(&self, v: &Video, s: i32, discs: &[Video]) -> anyhow::Result<Option<(i32, bool)>> {
-        if let Some(m) = discs
-            .iter()
-            .filter(|o| o.season == Some(s) && o.last_season.is_some())
-            .max_by_key(|o| (o.last_season, o.disc))
-        {
+        let covers =
+            |o: &&Video| o.last_season.is_some() && o.season.is_some_and(|f| f <= s) && o.last_season >= Some(s);
+        let (mut end, mut exact, mut found) = (0, true, false);
+        for m in discs.iter().filter(covers) {
+            found = true;
             let t = self.numbered_titles(m)?;
-            let end = t
+            let last = t
                 .titles
                 .iter()
                 .filter(|t| t.role == Role::Episode && t.season.or(m.season) == Some(s))
                 .filter_map(|t| t.last_episode.or(t.episode))
                 .max();
-            if let Some(end) = end {
-                return Ok(Some((end, t.first_episode_from != Some(FirstEpisode::Guessed))));
+            if let Some(l) = last {
+                end = end.max(l);
+                exact &= t.first_episode_from != Some(FirstEpisode::Guessed);
             }
         }
-        if !discs.iter().any(|o| o.season == Some(s) && o.last_season.is_none()) {
-            return Ok(None);
+        if discs.iter().any(|o| o.season == Some(s) && o.last_season.is_none()) {
+            found = true;
+            let (p, ok, _) = self.after_season(v, s, None)?;
+            if p.episode - 1 > end {
+                (end, exact) = (p.episode - 1, exact && ok);
+            }
         }
-        let (p, exact, _) = self.after_season(v, s, None)?;
-        Ok(Some((p.episode - 1, exact)).filter(|(e, _)| *e > 0))
+        Ok(found.then_some((end, exact)))
     }
 
     /// The titles of a disc with their roles, episode numbers and state.
@@ -3585,6 +3600,46 @@ https://www.imdb.com/title/tt0082096/
         let eps: Vec<serde_json::Value> = (1..=3).map(|e| serde_json::json!({"season": 2, "number": e})).collect();
         lib.set_details(&disc(0, 1), &serde_json::json!({"label": "Show", "episodes": eps})).unwrap();
         assert_eq!(lib.titles(&disc(2, 1)).unwrap().series_order, None);
+    }
+
+    #[test]
+    fn series_order_over_discs_of_several_seasons() {
+        use FirstEpisode::*;
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        // Seasons 2 and 3 only on two discs of both (as some boxes have
+        // them), the guide's seasons by year.
+        for (name, episodes) in [("S0D1", 2), ("S1D1", 3), ("S2+3D1", 2), ("S2+3D2", 3), ("S4D1", 2)] {
+            std::fs::write(r.join(format!("Show-{name}.iso")), series_dvd(episodes)).unwrap();
+            std::fs::write(
+                r.join(format!("Show-{name}.nfo")),
+                "<tvshow><title>Show</title><uniqueid type=\"imdb\">tt0000012</uniqueid></tvshow>",
+            )
+            .unwrap();
+        }
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        lib.read_series_titles().unwrap();
+        let disc = |season: i32, d: i32| -> Video {
+            lib.list("title").unwrap().into_iter().find(|v| v.season == Some(season) && v.disc == Some(d)).unwrap()
+        };
+        let eps: Vec<serde_json::Value> = [(1968, 2), (1971, 4), (1972, 4), (1973, 2)]
+            .iter()
+            .flat_map(|&(s, n)| (1..=n).map(move |e| serde_json::json!({"season": s, "number": e})))
+            .collect();
+        lib.set_details(&disc(0, 1), &serde_json::json!({"label": "Show", "episodes": eps})).unwrap();
+        // The discs of seasons 2 and 3 count on after season 1 (exactly:
+        // its disc is there), all in season 2 without a season 3 set.
+        let t = lib.titles(&disc(2, 1)).unwrap();
+        assert_eq!((t.first_episode, t.first_episode_from), (Some(1), Some(Counted)));
+        let order = |d: Video| lib.titles(&d).unwrap().series_order.unwrap();
+        let o = order(disc(4, 1));
+        assert_eq!(o.seasons, [[0, 1, 2], [1, 3, 5], [2, 6, 10], [3, 11, 10], [4, 11, 12]]);
+        assert!(o.exact);
+        // Season 3 set to start on the second disc: both get their share.
+        lib.set_title_episode(&disc(2, 2), 0, Some(1), Some(3)).unwrap();
+        assert_eq!(order(disc(4, 1)).seasons, [[0, 1, 2], [1, 3, 5], [2, 6, 7], [3, 8, 10], [4, 11, 12]]);
     }
 
     #[test]

@@ -2852,7 +2852,15 @@ the lowest on. Season *s* holds as many as its last episode number on the
 discs (the last disc of several seasons starting with *s*, else counted
 over its own discs as for a disc after them, §8.13q), and starts after the
 seasons before it; a season without discs ends the layout (its size is
-unknown). `exact` is false if any of those numbers is estimated. The app
+unknown). On discs of several seasons nothing rolls over (the guide
+has no such seasons): their episodes count on in the first season until
+a title sets the next. So a season's end is the highest of its
+episodes over all discs holding it and its own discs, and a season only
+on such discs without episodes of its own takes no places (0.7.14: the
+layout stopped at Columbo's discs 6+7, the only discs of season 7).
+Such discs starting a season count exactly if a disc of the season
+before is in the library. `exact` is false if any of those numbers is
+estimated. The app
 renumbers the guide's episodes into the disc seasons by it, so names,
 summaries, the per-title picker and the metadata export work as for a
 guide with the discs' seasons; a note on the disc's page says so, with
