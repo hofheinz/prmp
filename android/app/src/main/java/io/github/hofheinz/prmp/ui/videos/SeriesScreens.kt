@@ -244,7 +244,7 @@ fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {
                         // A title holding several episodes: its own name, else the guide's
                         // names combined ("Pilot" for "Pilot (1)" and "Pilot (2)").
                         val names = t?.episodes?.mapNotNull { e ->
-                            e.name ?: state.details?.episodesName(e.season ?: d.season, e.episode, e.lastEpisode)
+                            e.name ?: state.details?.inSeriesOrder(t?.seriesOrder)?.episodesName(e.season ?: d.season, e.episode, e.lastEpisode)
                         }.orEmpty()
                         val label = labels.getValue(d.id)
                         ListItem(
@@ -376,6 +376,7 @@ fun EpisodeList(
                 )
             }
             SeasonCountNote(t)
+            GuideSeasonsNote(v, t, details)
             if (t.others.isNotEmpty()) {
                 OtherTitles(t, others, onToggle = { others = !others }, onPlayTitle = onPlayTitle, onNumber = if (perTitle) ({ numberTitle = it }) else null)
             }
@@ -576,6 +577,33 @@ private fun SeasonCountNote(t: DiscTitles) {
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier.padding(vertical = 4.dp),
     )
+}
+
+/**
+ * The episode guide numbers the seasons otherwise than the discs (TVmaze
+ * numbers some series' seasons by year): how the names are found, or why
+ * there are none (0.7.13).
+ */
+@Composable
+private fun GuideSeasonsNote(v: Video, t: DiscTitles, details: VideoDetails?) {
+    val season = v.season ?: return
+    val order = t.seriesOrder
+    val text = if (order != null) {
+        val (g0, g1) = order.guideSeasons.takeIf { it.size == 2 } ?: return
+        val seasons = if (g0 == g1) g0.toString() else "$g0–$g1"
+        val onDiscs = order.seasons.lastOrNull()?.getOrNull(2)
+        when {
+            onDiscs == null || order.seasons.none { it.firstOrNull() == season } -> stringResource(R.string.video_guide_order_gap, seasons)
+            else -> stringResource(R.string.video_guide_order, seasons, onDiscs, order.guide) +
+                (if (!order.exact) " " + stringResource(R.string.video_guide_order_estimated) else "")
+        }
+    } else {
+        val guide = details?.episodes.orEmpty().map { it.season }.distinct().sorted()
+        if (guide.isEmpty() || guide.any { it in season..(v.lastSeason ?: season) }) return
+        val seasons = if (guide.size == 1) guide[0].toString() else "${guide.first()}–${guide.last()}"
+        stringResource(R.string.video_guide_no_season, season, seasons)
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 /** "S2 E5", or just the number without a season. */

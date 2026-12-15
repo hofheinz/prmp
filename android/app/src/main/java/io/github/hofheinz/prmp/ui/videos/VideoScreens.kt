@@ -391,7 +391,7 @@ fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
                                 Spacer(Modifier.height(16.dp))
                             }
                             EpisodeList(
-                                v, state.titles, state.titlesLoading, details,
+                                v, state.titles, state.titlesLoading, details?.inSeriesOrder(state.titles?.seriesOrder),
                                 onPlayTitle = { title, resume ->
                                     vm.play(resume, title)
                                 },

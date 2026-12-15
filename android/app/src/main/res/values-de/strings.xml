@@ -1074,6 +1074,10 @@
     </plurals>
     <string name="video_other_titles_show">Weitere Titel zeigen</string>
     <string name="video_other_titles_hide">Weitere Titel ausblenden</string>
+    <string name="video_guide_order">Der Episodenführer nummeriert die Staffeln dieser Serie %1$s, nicht wie die Discs. Seine Folgen werden deinen Discs in der Reihenfolge der Ausstrahlung zugeordnet: Die Discs enthalten %2$d Folgen, der Episodenführer nennt %3$d.</string>
+    <string name="video_guide_order_estimated">Manche Folgennummern sind geschätzt, die Namen stimmen daher vielleicht nicht.</string>
+    <string name="video_guide_order_gap">Der Episodenführer nummeriert die Staffeln dieser Serie %1$s, nicht wie die Discs. Seine Folgen werden den Discs in der Reihenfolge der Ausstrahlung zugeordnet, aber nur bis zur ersten Staffel, von der keine Disc in der Bibliothek ist.</string>
+    <string name="video_guide_no_season">Der Episodenführer hat keine Staffel %1$d (seine Staffeln: %2$s), daher haben die Folgen hier keine Namen.</string>
     <string name="video_season_count_more">Die Discs dieser Staffel enthalten mehr Folgen (%1$d), als der Episodenführer kennt (%2$d). Vielleicht wurde ein Extra für eine Folge gehalten (sein Menü → Folgennummer… → Keine Folge).</string>
     <string name="now_buttons_shown">Angezeigt</string>
     <string name="now_buttons_hidden">Nicht angezeigt</string>

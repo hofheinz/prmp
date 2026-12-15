@@ -2839,6 +2839,30 @@ such discs, and the status reports the playing episode's own season
 (`episode_season`) so Now playing does not show "Season 5, episode 2"
 for an episode of season 6.
 
+### 8.13r Guides that number seasons by year (0.7.13)
+
+TVmaze numbers the seasons of some series by year (Columbo, IMDb
+tt1466074: seasons 1968, 1971, … 2003; 69 episodes, no season 0 or 1).
+The lookup kept only the guide's episodes of the discs' seasons, so such
+a series got none. Now it keeps all of them if the guide has none of the
+discs' seasons. If none of the series' disc seasons is a guide season, the
+titles carry a `series_order`: the guide's regular episodes sorted by
+(season, number), i.e. broadcast order, laid over the disc seasons from
+the lowest on. Season *s* holds as many as its last episode number on the
+discs (the last disc of several seasons starting with *s*, else counted
+over its own discs as for a disc after them, §8.13q), and starts after the
+seasons before it; a season without discs ends the layout (its size is
+unknown). `exact` is false if any of those numbers is estimated. The app
+renumbers the guide's episodes into the disc seasons by it, so names,
+summaries, the per-title picker and the metadata export work as for a
+guide with the discs' seasons; a note on the disc's page says so, with
+episodes on the discs against the guide. A guide that has some disc
+seasons is not laid out (the seasons may only be split differently); if
+it lacks the disc's season the note says which. The layout reads every
+disc of the series; it is kept per series while the database's
+`total_changes()` and the details' hash stay the same, since a series
+page asks for each disc.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

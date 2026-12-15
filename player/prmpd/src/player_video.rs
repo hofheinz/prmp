@@ -781,6 +781,7 @@ mod tests {
             episodes_set: false,
             episode_length: None,
             season_count: None,
+            series_order: None,
         }
     }
 

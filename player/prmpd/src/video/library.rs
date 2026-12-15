@@ -9,7 +9,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -518,7 +518,14 @@ pub struct VideoLibrary {
     /// Blu-ray images whose playlists could not be read (by size and
     /// modification time), so that they are not tried each time.
     unreadable: Mutex<HashMap<String, (i64, i64)>>,
+    /// Series orders by series, with the database's change count and the
+    /// details' hash they hold for (a series page asks for every disc).
+    series_orders: Mutex<HashMap<String, CachedOrder>>,
 }
+
+/// A series order with the database's change count and the details'
+/// hash it was laid out for.
+type CachedOrder = (i64, i64, Option<SeriesOrder>);
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS videos(
@@ -823,6 +830,52 @@ pub struct Titles {
     /// library (0.6.12).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub season_count: Option<SeasonCount>,
+    /// The guide's episodes laid over the discs' seasons in broadcast
+    /// order, where the guide's seasons are not the discs' (0.7.13).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_order: Option<SeriesOrder>,
+}
+
+/// Where the episode guide numbers a series' seasons otherwise than its
+/// discs (TVmaze numbers some by year: Columbo's run 1968–2003), its
+/// episodes in broadcast order are laid over the discs' seasons: a
+/// season's episodes follow those of the seasons before it, as the discs
+/// number them (0.7.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SeriesOrder {
+    /// Per season of the discs, `[season, first, last]`: the places of
+    /// its episodes in the guide's order (from 1). A season after one
+    /// without discs is not laid out.
+    pub seasons: Vec<[i32; 3]>,
+    /// The discs' numbers were counted or set (not estimated).
+    pub exact: bool,
+    /// Episodes in the guide.
+    pub guide: i32,
+    /// The guide's first and last season (as it numbers them).
+    pub guide_seasons: [i32; 2],
+}
+
+impl SeriesOrder {
+    /// The place in the guide's order (from 1) of episode `n` of `season`.
+    fn place(&self, season: i32, n: i32) -> Option<usize> {
+        let [_, first, last] = *self.seasons.iter().find(|s| s[0] == season)?;
+        let p = first + n - 1;
+        (n >= 1 && p <= last).then_some(p as usize)
+    }
+}
+
+/// The episode guide's regular episodes in broadcast order.
+fn guide_in_order(d: &Value) -> Vec<&Value> {
+    let mut eps: Vec<&Value> = d["episodes"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|e| e["season"].as_i64().is_some() && e["number"].as_i64().is_some_and(|n| n >= 1))
+                .collect()
+        })
+        .unwrap_or_default();
+    eps.sort_by_key(|e| (e["season"].as_i64(), e["number"].as_i64()));
+    eps
 }
 
 /// How many episodes the episode guide lists for the season, and how many
@@ -1253,7 +1306,13 @@ impl VideoLibrary {
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
         move_to_metadata(&conn, &state_dir.join("posters"), &meta)?;
-        Ok(VideoLibrary { root: root.into(), conn: Mutex::new(conn), meta, unreadable: Default::default() })
+        Ok(VideoLibrary {
+            root: root.into(),
+            conn: Mutex::new(conn),
+            meta,
+            unreadable: Default::default(),
+            series_orders: Default::default(),
+        })
     }
 
     pub fn root(&self) -> &Path {
@@ -1997,7 +2056,7 @@ impl VideoLibrary {
         else {
             return Ok(none);
         };
-        let t = self.titles(&m)?;
+        let t = self.numbered_titles(&m)?;
         let eps: Vec<&TitleInfo> = t.titles.iter().filter(|t| t.role == Role::Episode && t.episode.is_some()).collect();
         let (Some(first), Some(last)) = (eps.first(), eps.last()) else { return Ok(none) };
         let end = last.last_episode.or(last.episode).unwrap_or(0);
@@ -2159,8 +2218,100 @@ impl VideoLibrary {
         Ok(read)
     }
 
-    /// The titles of a disc with their roles, episode numbers and state.
+    /// The titles of a disc with their roles, episode numbers and state,
+    /// and the series order if its guide numbers seasons otherwise.
     pub fn titles(&self, v: &Video) -> anyhow::Result<Titles> {
+        let mut t = self.numbered_titles(v)?;
+        if v.series && v.season.is_some() {
+            t.series_order = self.series_order(v)?;
+        }
+        Ok(t)
+    }
+
+    /// The series order of `v`'s series (see [`SeriesOrder`]), kept while
+    /// nothing changed.
+    fn series_order(&self, v: &Video) -> anyhow::Result<Option<SeriesOrder>> {
+        let Some(d) = self.details(v)?.filter(|d| d["source"] != "file") else { return Ok(None) };
+        let fetched = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            d.to_string().hash(&mut h);
+            h.finish() as i64
+        };
+        let changes: i64 = self.conn.lock().unwrap().query_row("SELECT total_changes()", [], |r| r.get(0))?;
+        let key = Self::key(v);
+        if let Some((c, f, o)) = self.series_orders.lock().unwrap().get(&key) {
+            if (*c, *f) == (changes, fetched) {
+                return Ok(o.clone());
+            }
+        }
+        let order = self.lay_out_series(v, &d)?;
+        let mut cache = self.series_orders.lock().unwrap();
+        if cache.len() > 32 {
+            cache.clear();
+        }
+        cache.insert(key, (changes, fetched, order.clone()));
+        Ok(order)
+    }
+
+    /// Lay the guide's episodes over the seasons of the series' discs, if
+    /// none of their seasons is one of the guide's.
+    fn lay_out_series(&self, v: &Video, d: &Value) -> anyhow::Result<Option<SeriesOrder>> {
+        let eps = guide_in_order(d);
+        let guide_seasons: BTreeSet<i32> = eps.iter().filter_map(|e| e["season"].as_i64()).map(|s| s as i32).collect();
+        let discs: Vec<Video> =
+            self.list("title")?.into_iter().filter(|o| o.series && o.season.is_some() && same_series(o, v)).collect();
+        let seasons: BTreeSet<i32> =
+            discs.iter().flat_map(|o| o.season.map(|s| s..=o.last_season.unwrap_or(s)).into_iter().flatten()).collect();
+        let (Some(&g0), Some(&g1), Some(&first)) = (guide_seasons.first(), guide_seasons.last(), seasons.first())
+        else {
+            return Ok(None);
+        };
+        if !seasons.is_disjoint(&guide_seasons) {
+            return Ok(None);
+        }
+        let (mut laid, mut exact, mut next) = (Vec::new(), true, 1);
+        for s in first..=*seasons.last().unwrap() {
+            if !seasons.contains(&s) {
+                break;
+            }
+            let Some((end, ok)) = self.season_end(v, s, &discs)? else { break };
+            laid.push([s, next, next + end - 1]);
+            exact &= ok;
+            next += end;
+        }
+        Ok(Some(SeriesOrder { seasons: laid, exact, guide: eps.len() as i32, guide_seasons: [g0, g1] }))
+    }
+
+    /// The last episode number of season `s` on the discs (and whether it
+    /// was counted or set): on the last disc of it with a later season, if
+    /// the season ends on such discs, else counted over its own discs.
+    fn season_end(&self, v: &Video, s: i32, discs: &[Video]) -> anyhow::Result<Option<(i32, bool)>> {
+        if let Some(m) = discs
+            .iter()
+            .filter(|o| o.season == Some(s) && o.last_season.is_some())
+            .max_by_key(|o| (o.last_season, o.disc))
+        {
+            let t = self.numbered_titles(m)?;
+            let end = t
+                .titles
+                .iter()
+                .filter(|t| t.role == Role::Episode && t.season.or(m.season) == Some(s))
+                .filter_map(|t| t.last_episode.or(t.episode))
+                .max();
+            if let Some(end) = end {
+                return Ok(Some((end, t.first_episode_from != Some(FirstEpisode::Guessed))));
+            }
+        }
+        if !discs.iter().any(|o| o.season == Some(s) && o.last_season.is_none()) {
+            return Ok(None);
+        }
+        let (p, exact, _) = self.after_season(v, s, None)?;
+        Ok(Some((p.episode - 1, exact)).filter(|(e, _)| *e > 0))
+    }
+
+    /// The titles of a disc with their roles, episode numbers and state.
+    fn numbered_titles(&self, v: &Video) -> anyhow::Result<Titles> {
         let raw = self.disc_titles(v);
         let known = raw.is_some();
         let playlists = raw.as_ref().is_some_and(|r| r.0 == TitleSource::Playlists);
@@ -2280,6 +2431,7 @@ impl VideoLibrary {
             episodes_set: !set_episodes.is_empty(),
             episode_length,
             season_count,
+            series_order: None,
         })
     }
 
@@ -2354,6 +2506,12 @@ impl VideoLibrary {
         if v.series {
             let t = self.titles(v)?;
             let guessed = t.first_episode_from == Some(FirstEpisode::Guessed);
+            // A guide that numbers seasons otherwise: by the series order.
+            let in_order = details.as_ref().map(guide_in_order).unwrap_or_default();
+            let episode_info = |season: Option<i32>, n: i32| match &t.series_order {
+                Some(o) => in_order.get(o.place(season?, n)? - 1).copied(),
+                None => episode_info(season, n),
+            };
             for ti in t.titles {
                 // An episode of another season is set; on a disc without a
                 // season or of several, every number has a season: guessed
@@ -3367,6 +3525,66 @@ https://www.imdb.com/title/tt0082096/
         assert_eq!(basis(&d2), [(1, 3, 3, Set)]);
         assert_eq!(lib.titles(&s6).unwrap().first_episode, Some(6));
         assert_eq!(basis(&s6), [(2, 4, 5, Counted)]);
+    }
+
+    #[test]
+    fn series_order_over_seasons_by_year() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let r = root.path();
+        // Season 0 with both pilots, then seasons 1 and 2; the guide
+        // numbers its seasons by year (1968: 1, 1971: 4, 1972: 3, 1973: 2).
+        for (name, episodes) in [("S0D1", 2), ("S1D1", 3), ("S1D2", 2), ("S2D1", 3)] {
+            std::fs::write(r.join(format!("Show-{name}.iso")), series_dvd(episodes)).unwrap();
+            std::fs::write(
+                r.join(format!("Show-{name}.nfo")),
+                "<tvshow><title>Show</title><uniqueid type=\"imdb\">tt0000011</uniqueid></tvshow>",
+            )
+            .unwrap();
+        }
+        let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
+        lib.scan().unwrap();
+        lib.read_series_titles().unwrap();
+        let disc = |season: i32, d: i32| -> Video {
+            lib.list("title").unwrap().into_iter().find(|v| v.season == Some(season) && v.disc == Some(d)).unwrap()
+        };
+        assert_eq!(lib.titles(&disc(1, 1)).unwrap().series_order, None);
+        let eps: Vec<serde_json::Value> = [(1968, 1), (1971, 4), (1972, 3), (1973, 2)]
+            .iter()
+            .flat_map(|&(s, n)| {
+                (1..=n).map(move |e| serde_json::json!({"season": s, "number": e, "name": format!("{s}/{e}")}))
+            })
+            .collect();
+        lib.set_details(&disc(0, 1), &serde_json::json!({"label": "Show", "episodes": eps})).unwrap();
+        let order = lib.titles(&disc(1, 2)).unwrap().series_order.unwrap();
+        assert_eq!(
+            order,
+            SeriesOrder {
+                seasons: vec![[0, 1, 2], [1, 3, 7], [2, 8, 10]],
+                exact: true,
+                guide: 10,
+                guide_seasons: [1968, 1973]
+            }
+        );
+        // The export names the episodes by it: season 1's first is the
+        // guide's third (the first of 1971 after its pilot).
+        let f = lib.metadata_file(&disc(1, 1)).unwrap();
+        let names: Vec<_> = f.titles.iter().filter_map(|t| t.name.as_deref()).collect();
+        assert_eq!(names, ["1971/2", "1971/3", "1971/4"]);
+
+        // A number set changes the layout; a missing season ends it.
+        lib.set_title_episode(&disc(1, 2), 1, Some(7), None).unwrap();
+        let order = lib.titles(&disc(2, 1)).unwrap().series_order.unwrap();
+        assert_eq!(order.seasons, [[0, 1, 2], [1, 3, 9], [2, 10, 12]]);
+        std::fs::remove_file(r.join("Show-S1D1.iso")).unwrap();
+        std::fs::remove_file(r.join("Show-S1D2.iso")).unwrap();
+        lib.scan().unwrap();
+        assert_eq!(lib.titles(&disc(2, 1)).unwrap().series_order.unwrap().seasons, [[0, 1, 2]]);
+
+        // A guide with the discs' seasons: no series order.
+        let eps: Vec<serde_json::Value> = (1..=3).map(|e| serde_json::json!({"season": 2, "number": e})).collect();
+        lib.set_details(&disc(0, 1), &serde_json::json!({"label": "Show", "episodes": eps})).unwrap();
+        assert_eq!(lib.titles(&disc(2, 1)).unwrap().series_order, None);
     }
 
     #[test]

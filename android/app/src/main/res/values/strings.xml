@@ -1076,6 +1076,10 @@
     </plurals>
     <string name="video_other_titles_show">Show other titles</string>
     <string name="video_other_titles_hide">Hide other titles</string>
+    <string name="video_guide_order">The episode guide numbers this series\' seasons %1$s, not as the discs do. Its episodes are matched to your discs in broadcast order: the discs hold %2$d episodes, the guide lists %3$d.</string>
+    <string name="video_guide_order_estimated">Some episode numbers are estimated, so names may be off.</string>
+    <string name="video_guide_order_gap">The episode guide numbers this series\' seasons %1$s, not as the discs do. Its episodes are matched to the discs in broadcast order, but only up to the first season that has no discs in the library.</string>
+    <string name="video_guide_no_season">The episode guide has no season %1$d (its seasons: %2$s), so the episodes have no names here.</string>
     <string name="video_season_count_more">The discs of this season hold more episodes (%1$d) than the episode guide lists (%2$d). Perhaps an extra was taken for an episode (its menu → Episode number… → No episode).</string>
     <string name="now_buttons_shown">Shown</string>
     <string name="now_buttons_hidden">Not shown</string>

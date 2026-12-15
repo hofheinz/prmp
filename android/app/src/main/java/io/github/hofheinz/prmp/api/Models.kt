@@ -482,6 +482,20 @@ data class VideoDetails(
     fun episode(season: Int?, number: Int?): EpisodeInfo? =
         if (season == null || number == null) null else episodes.firstOrNull { it.season == season && it.number == number }
 
+    /**
+     * The guide with its episodes renumbered into the discs' seasons by
+     * [order] (0.7.13): where the guide numbers seasons otherwise (by
+     * year), its episodes in broadcast order laid over the discs' seasons.
+     */
+    fun inSeriesOrder(order: SeriesOrder?): VideoDetails {
+        if (order == null || order.seasons.isEmpty()) return this
+        val inOrder = episodes.filter { it.number >= 1 }.sortedWith(compareBy({ it.season }, { it.number }))
+        val laid = order.seasons.filter { it.size == 3 }.flatMap { (season, first, last) ->
+            (first..last).mapNotNull { p -> inOrder.getOrNull(p - 1)?.copy(season = season, number = p - first + 1) }
+        }
+        return copy(episodes = laid)
+    }
+
     /** The name of episodes [first] to [last] as one title holds them ("Pilot" for "Pilot (1)" and "Pilot (2)"). */
     fun episodesName(season: Int?, first: Int?, last: Int?): String? {
         if (last == null || first == null || last <= first) return episode(season, first)?.name
@@ -525,11 +539,29 @@ data class EpisodeInfo(
     @SerialName("runtime_min") val runtimeMin: Int? = null,
 )
 
+/**
+ * Where the episode guide numbers a series' seasons otherwise than its discs
+ * (by year): per season of the discs `[season, first, last]`, the places of
+ * its episodes in the guide's broadcast order (from 1).
+ */
+@Serializable
+data class SeriesOrder(
+    val seasons: List<List<Int>> = emptyList(),
+    /** The discs' numbers were counted or set, not estimated. */
+    val exact: Boolean = true,
+    /** Episodes in the guide. */
+    val guide: Int = 0,
+    /** The guide's first and last season, as it numbers them. */
+    @SerialName("guide_seasons") val guideSeasons: List<Int> = emptyList(),
+)
+
 /** The titles of a disc (`GET /videos/{id}/titles`). */
 @Serializable
 data class DiscTitles(
     /** The titles could be read (always for DVDs; Blu-rays once mpv opened them). */
     val known: Boolean = false,
+    /** The guide numbers seasons otherwise: its episodes laid over the discs' seasons (0.7.13). */
+    @SerialName("series_order") val seriesOrder: SeriesOrder? = null,
     val titles: List<TitleInfo> = emptyList(),
     @SerialName("first_episode") val firstEpisode: Int? = null,
     /** set, counted or guessed. */

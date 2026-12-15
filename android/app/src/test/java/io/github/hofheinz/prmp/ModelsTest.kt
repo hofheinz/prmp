@@ -2,6 +2,8 @@ package io.github.hofheinz.prmp
 
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.DiscEpisodes
+import io.github.hofheinz.prmp.api.DiscTitles
+import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -183,5 +185,26 @@ class ModelsTest {
         )
         assertEquals("bars", view.zoom)
         assertEquals(-40L, view.audioDelayMs)
+    }
+
+    @Test
+    fun guideBySeasonYearsIsLaidOverTheDiscSeasons() {
+        // TVmaze numbers seasons by year; the discs have season 0 (pilots), 1 and 2.
+        val json = """{"episodes": [
+            {"season": 1971, "number": 2, "name": "B"}, {"season": 1968, "number": 1, "name": "Pilot"},
+            {"season": 1971, "number": 1, "name": "A"}, {"season": 1972, "number": 1, "name": "C"}]}"""
+        val d = ApiJson.decodeFromString(VideoDetails.serializer(), json)
+        val t = ApiJson.decodeFromString(
+            DiscTitles.serializer(),
+            """{"series_order": {"seasons": [[0, 1, 2], [1, 3, 4]], "exact": true, "guide": 4, "guide_seasons": [1968, 1972]}}""",
+        )
+        val laid = d.inSeriesOrder(t.seriesOrder)
+        assertEquals("Pilot", laid.episode(0, 1)?.name)
+        assertEquals("A", laid.episode(0, 2)?.name)
+        assertEquals("B", laid.episode(1, 1)?.name)
+        assertEquals("C", laid.episode(1, 2)?.name)
+        assertNull(laid.episode(1971, 1))
+        // Without an order the guide stays as it is.
+        assertEquals("A", d.inSeriesOrder(null).episode(1971, 1)?.name)
     }
 }

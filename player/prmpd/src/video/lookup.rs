@@ -322,7 +322,11 @@ impl<'a> Lookup<'a> {
             Err(NetError::NotFound) => return Ok((id, vec![])),
             r => r?,
         };
-        let eps = episodes(&list).into_iter().filter(|e| seasons.is_empty() || seasons.contains(&e.season)).collect();
+        let eps = episodes(&list);
+        // Only the seasons in the library; all if the guide has none of
+        // them (it numbers seasons otherwise, e.g. by year; 0.7.13).
+        let ours = eps.iter().any(|e| seasons.contains(&e.season));
+        let eps = eps.into_iter().filter(|e| !ours || seasons.contains(&e.season)).collect();
         Ok((id, eps))
     }
 }
