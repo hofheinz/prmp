@@ -248,7 +248,7 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                                 }
                             }
                             items(programmes, key = { it.start }, contentType = { "programme" }) { p ->
-                                ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p)) {
+                                ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p, list)) {
                                     open = if (open == p.start) null else p.start
                                 }
                             }
@@ -287,7 +287,7 @@ fun OnAir(channel: Channel) {
         if (canRecord) {
             Box(Modifier.padding(top = 8.dp)) {
                 if (current != null) {
-                    RecordButton(channel, current, recordings.of(channel.id, current), guessed = false, now = now)
+                    RecordButton(channel, current, recordings.of(channel.id, current, list), guessed = false, now = now)
                 } else {
                     val hour = Programme(start = now, stop = now + RECORD_NOW_S, title = channel.name)
                     RecordButton(channel, hour, recordings.onAir(channel.id, now), guessed = true, now = now)

@@ -112,12 +112,26 @@ fun PlayerRepository.recordNow(c: Channel, now: Long) {
 val Recording.active: Boolean get() = state == "scheduled" || state == "recording"
 
 /**
- * The planned or running recording of [p] on channel [channelId]. The player
- * keeps the programme's end; a programme on air is recorded from the moment
- * it was asked for, so its start may be later than the programme's.
+ * The planned or running recording of [p] on channel [channelId], with the
+ * channel's programmes [guide] (those shown). The player keeps the
+ * programme's end; a programme on air is recorded from the moment it was
+ * asked for, so its start may be later than the programme's. A guide may
+ * hold an entry that starts earlier and ends with the next programme
+ * ("News; then Film"): a recording fits both, but belongs to one only (else
+ * both show it, and either cancels it; 0.7.15). Of the programmes it fits,
+ * those with its title, and of them the one that starts last.
  */
-fun List<Recording>.of(channelId: Long, p: Programme): Recording? =
-    firstOrNull { it.active && it.channelId == channelId && it.stop == p.stop && it.start >= p.start - 60 && it.start < p.stop }
+fun List<Recording>.of(channelId: Long, p: Programme, guide: List<Programme>): Recording? =
+    firstOrNull { r -> r.active && r.channelId == channelId && r.fits(p) && r.programme(guide + p)?.start == p.start }
+
+/** The programme of [guide] this recording belongs to (see [of]). */
+internal fun Recording.programme(guide: List<Programme>): Programme? {
+    val fitting = guide.filter { fits(it) }
+    return (fitting.filter { it.title == title }.ifEmpty { fitting }).maxByOrNull { it.start }
+}
+
+/** [p] ends when this recording ends, and the recording starts within it (or up to a minute before). */
+private fun Recording.fits(p: Programme): Boolean = stop == p.stop && start >= p.start - 60 && start < p.stop
 
 /** A planned or running recording on channel [channelId] that covers [now] (for channels without a guide). */
 fun List<Recording>.onAir(channelId: Long, now: Long): Recording? =

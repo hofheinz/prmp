@@ -2871,6 +2871,18 @@ disc of the series; it is kept per series while the database's
 `total_changes()` and the details' hash stay the same, since a series
 page asks for each disc.
 
+### 8.13s A recording belongs to one programme (0.7.15)
+
+The app shows a recording at the guide's programme it was made from: same
+channel, same end, and its start within the programme (a programme on air
+is recorded from the moment asked for). Some guides also hold an entry
+that starts earlier and ends with the next programme ("News; then Film"):
+the film's recording fitted both, both showed it, and cancelling the
+earlier one cancelled the film's. Now a recording belongs to one of the
+programmes it fits: those with its title, of them the one that starts
+last. The guide itself is left as it is (cutting such entries at the next
+programme would shorten a real umbrella entry).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
