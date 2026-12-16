@@ -980,7 +980,11 @@
     <string name="online_tab_playlists">Playlists</string>
     <string name="online_tab_history">Verlauf</string>
     <string name="online_search_hint">YouTube durchsuchen</string>
+    <string name="online_search_playlists_hint">YouTube-Playlists durchsuchen</string>
+    <string name="online_search_videos">Videos</string>
+    <string name="online_search_playlists">Playlists</string>
     <string name="online_search_intro">Suche nach Videos oder spiel eine Adresse ab (Link-Knopf oben). Sie laufen auf dem Fernseher, wie deine eigenen Filme.</string>
+    <string name="online_search_playlists_intro">Suche nach Playlists, die Kanäle auf YouTube veröffentlichen. Tipp eine an, um sie abzuspielen, oder behalte sie mit „Als Playlist speichern“ in ihrem Menü.</string>
     <string name="online_search_none">Nichts gefunden.</string>
     <string name="online_search_list">Suche: %1$s</string>
     <string name="online_error_hint">Wenn das öfter passiert, braucht yt-dlp auf dem Player vielleicht ein Update.</string>
@@ -998,6 +1002,12 @@
     <string name="online_look_up">Nachsehen</string>
     <string name="online_play_all">Alle abspielen</string>
     <string name="online_save_playlist">Als Playlist speichern</string>
+    <string name="online_saving_playlist">„%1$s“ wird gespeichert …</string>
+    <string name="msg_online_playlist_saved">Als Playlist „%1$s“ gespeichert</string>
+    <string name="online_playlist_update">Von der Online-Playlist aktualisieren</string>
+    <string name="online_playlist_updating">„%1$s“ wird aktualisiert …</string>
+    <string name="msg_online_playlist_updated">„%1$s“ aktualisiert</string>
+    <string name="online_playlist_from">von %1$s</string>
     <string name="online_not_enabled">Online-Videos sind auf dem Player nicht eingeschaltet.</string>
     <string name="online_on_tv">Online-Video auf dem Fernseher</string>
     <string name="online_live_on_tv">Livestream auf dem Fernseher</string>

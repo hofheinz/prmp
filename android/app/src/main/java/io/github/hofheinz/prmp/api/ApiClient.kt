@@ -560,8 +560,11 @@ class ApiClient(val server: ServerConfig) {
         })
 
     // ---- online videos ----
-    suspend fun onlineSearch(q: String, limit: Int? = null): OnlineSearch = get("online/search", "q" to q, "limit" to limit)
-    suspend fun onlineResolve(url: String): OnlineResolved = get("online/resolve", "url" to url)
+    /** Search videos, or ([kind] "playlist") online playlists. */
+    suspend fun onlineSearch(q: String, kind: String = "video", limit: Int? = null): OnlineSearch =
+        get("online/search", "q" to q, "kind" to kind, "limit" to limit)
+    suspend fun onlineResolve(url: String): OnlineResolved =
+        ApiJson.decodeFromString(OnlineResolved.serializer(), call("GET", url("online/resolve", "url" to url), slow = true))
 
     private fun JsonObjectBuilder.items(name: String, items: List<OnlineItem>) {
         put(name, ApiJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(OnlineItem.serializer()), items.map(::sendable)))
@@ -605,6 +608,15 @@ class ApiClient(val server: ServerConfig) {
     suspend fun onlinePlaylist(id: Long): OnlinePlaylistDetail = get("online/playlists/$id")
     suspend fun createOnlinePlaylist(name: String, entries: List<OnlineItem> = emptyList()): OnlinePlaylistInfo =
         send("POST", "online/playlists", buildJsonObject { put("name", name); items("entries", entries) })
+    /** Keep the online playlist at [source] as one of ours (named [name], else as it is online). */
+    suspend fun saveOnlinePlaylist(source: String, name: String? = null): OnlinePlaylistInfo =
+        ApiJson.decodeFromString(
+            OnlinePlaylistInfo.serializer(),
+            call("POST", url("online/playlists"), buildJsonObject { put("source", source); name?.let { put("name", it) } }, slow = true),
+        )
+    /** Fetch a playlist kept from an online one anew. */
+    suspend fun updateOnlinePlaylist(id: Long): OnlinePlaylistInfo =
+        ApiJson.decodeFromString(OnlinePlaylistInfo.serializer(), call("POST", url("online/playlists/$id/update"), slow = true))
     suspend fun renameOnlinePlaylist(id: Long, name: String): OnlinePlaylistInfo =
         send("PUT", "online/playlists/$id", buildJsonObject { put("name", name) })
     suspend fun deleteOnlinePlaylist(id: Long) { call("DELETE", url("online/playlists/$id")) }

@@ -7,8 +7,11 @@ Der Reiter Online-Videos. Der Player kann Videos von YouTube und vielen anderen 
 ## Suchen
 Tippe in das Suchfeld und drück die Suchtaste der Tastatur. Die Ergebnisse zeigen Bild, Titel, Kanal und Länge. Tippe auf ein Video, um es abzuspielen; die Videos darunter folgen nacheinander. Das Menü neben einem Video (oder langes Drücken) fügt es zu den Favoriten oder zu einer Playlist hinzu.
 
+## YouTube-Playlists
+Wechsle unter dem Suchfeld von **Videos** zu **Playlists**, um die Playlists zu suchen, die Kanäle auf YouTube veröffentlichen (mit dem Namen des Kanals in der Suche findest du seine Playlists). Tippe auf eine Playlist, um alle ihre Videos abzuspielen. Ihr Menü bietet **Als Playlist speichern**: Der Player holt die Videos und behält sie als eine deiner Playlists (benannt wie das Original; höchstens 500 Videos). Eine so gespeicherte Playlist zeigt „von youtube.com“ und hat im Menü oben **Von der Online-Playlist aktualisieren**: Der Player holt sie erneut, und ihre Videos, wie sie jetzt sind, ersetzen die Einträge (deine Änderungen an der Reihenfolge gehen dabei verloren; der Name bleibt).
+
 ## Eine Adresse abspielen
-Der Link-Knopf oben spielt eine Adresse (https://…) ab, zum Beispiel eine aus dem Browser kopierte. Der Player sieht sie zuerst nach und zeigt, ob es ein einzelnes Video oder eine Playlist ist: Eine Playlist kannst du ganz abspielen oder als eigene Playlist speichern.
+Der Link-Knopf oben spielt eine Adresse (https://…) ab, zum Beispiel eine aus dem Browser kopierte. Der Player sieht sie zuerst nach und zeigt, ob es ein einzelnes Video oder eine Playlist ist: Eine Playlist kannst du ganz abspielen oder als eigene Playlist speichern (wie mit **Als Playlist speichern** oben).
 
 Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App **teilen**: Der Reiter Online-Videos öffnet sich mit der Adresse.
 

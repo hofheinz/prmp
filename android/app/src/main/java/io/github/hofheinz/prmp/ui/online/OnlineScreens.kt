@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerticalAlignBottom
@@ -46,6 +47,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,6 +107,7 @@ import io.github.hofheinz.prmp.ui.components.matching
 import io.github.hofheinz.prmp.ui.components.rememberListSearch
 import io.github.hofheinz.prmp.ui.playlists.NameDialog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,6 +138,8 @@ private enum class OnlineTab(val label: Int) {
 data class OnlineUi(
     val searching: Boolean = false,
     val query: String = "",
+    /** What the search looks for: "video" or "playlist" (online playlists). */
+    val searchKind: String = "video",
     val results: List<OnlineItem>? = null,
     val searchError: String? = null,
     val favorites: List<OnlineItem>? = null,
@@ -172,13 +177,23 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun search(q: String) {
+    private var searching: Job? = null
+
+    /** Search videos, or ([kind] "playlist") online playlists. */
+    fun search(q: String, kind: String = _state.value.searchKind) {
         val query = q.trim()
-        if (query.isEmpty()) return
-        _state.update { it.copy(searching = true, query = query, searchError = null) }
-        viewModelScope.launch {
+        if (query.isEmpty()) {
+            if (kind != _state.value.searchKind) {
+                searching?.cancel()
+                _state.update { it.copy(searchKind = kind, searching = false, results = null, searchError = null) }
+            }
+            return
+        }
+        searching?.cancel()
+        _state.update { it.copy(searching = true, query = query, searchKind = kind, searchError = null) }
+        searching = viewModelScope.launch {
             try {
-                val r = repo.api!!.onlineSearch(query)
+                val r = repo.api!!.onlineSearch(query, kind)
                 _state.update { it.copy(searching = false, results = r.results) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -226,7 +241,25 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearHistory(url: String? = null) = repo.command { clearOnlineHistory(url) }
+
+    /**
+     * Keep the online playlist at [source] as one of the player's playlists
+     * (it fetches the videos; that can take a moment).
+     */
+    fun savePlaylist(source: String, title: String) {
+        val app = getApplication<Application>()
+        repo.message(app.getString(R.string.online_saving_playlist, title))
+        repo.command {
+            val p = saveOnlinePlaylist(source)
+            repo.message(app.getString(R.string.msg_online_playlist_saved, p.name))
+        }
+    }
 }
+
+/** "youtube.com" for a playlist kept from there. */
+fun sourceHost(url: String?): String? =
+    url?.substringAfter("://", "")?.substringBefore('/')?.substringBefore('?')?.substringBefore(':')
+        ?.removePrefix("www.")?.removePrefix("m.")?.takeIf { it.isNotEmpty() }
 
 /** A thumbnail from the web (16:9), or a video icon. */
 @Composable
@@ -308,7 +341,11 @@ fun VideoRow(
                         } else {
                             MenuItem(R.string.action_favorite, Icons.Filled.FavoriteBorder, go { vm.setFavorite(i, true) })
                         }
-                        if (!i.isPlaylist) MenuItem(R.string.action_add_to_playlist, Icons.AutoMirrored.Filled.PlaylistAdd, go(onAddToPlaylist))
+                        if (i.isPlaylist) {
+                            MenuItem(R.string.online_save_playlist, Icons.AutoMirrored.Filled.PlaylistAdd, go { vm.savePlaylist(i.url, i.title) })
+                        } else {
+                            MenuItem(R.string.action_add_to_playlist, Icons.AutoMirrored.Filled.PlaylistAdd, go(onAddToPlaylist))
+                        }
                         menuExtra { menu = false }
                     }
                 }
@@ -407,11 +444,12 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
 @Composable
 private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (OnlineItem) -> Unit) {
     var query by rememberSaveable { mutableStateOf(state.query) }
+    val playlists = state.searchKind == "playlist"
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(200) },
-            placeholder = { Text(stringResource(R.string.online_search_hint)) },
+            placeholder = { Text(stringResource(if (playlists) R.string.online_search_playlists_hint else R.string.online_search_hint)) },
             singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
@@ -419,8 +457,21 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { vm.search(query) }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
+        // Videos or playlists; switching searches again.
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !playlists,
+                onClick = { if (playlists) vm.search(query, "video") },
+                label = { Text(stringResource(R.string.online_search_videos)) },
+            )
+            FilterChip(
+                selected = playlists,
+                onClick = { if (!playlists) vm.search(query, "playlist") },
+                label = { Text(stringResource(R.string.online_search_playlists)) },
+            )
+        }
         when {
             state.searching -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             state.searchError != null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -429,7 +480,7 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
                 OutlinedButton(onClick = { vm.search(query) }) { Text(stringResource(R.string.action_retry)) }
             }
             state.results == null -> Text(
-                stringResource(R.string.online_search_intro),
+                stringResource(if (playlists) R.string.online_search_playlists_intro else R.string.online_search_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),
@@ -511,7 +562,7 @@ private fun PlaylistsTab(vm: OnlineViewModel, playlists: List<OnlinePlaylistInfo
                             leadingContent = { Thumbnail(p.thumbnail) },
                             headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
-                                Text(pluralStringResource(R.plurals.online_video_count, p.length, p.length) + " · " + formatDuration(p.durationMs))
+                                Text(playlistLine(p), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
                             trailingContent = {
                                 IconButton(onClick = { vm.repo.startCommand { force -> onlinePlayPlaylist(p.id, force = force) } }, enabled = p.length > 0) {
@@ -533,6 +584,14 @@ private fun PlaylistsTab(vm: OnlineViewModel, playlists: List<OnlinePlaylistInfo
         }
     }
 }
+
+/** "12 videos · 1:02:03 · from youtube.com". */
+@Composable
+private fun playlistLine(p: OnlinePlaylistInfo): String = listOfNotNull(
+    pluralStringResource(R.plurals.online_video_count, p.length, p.length),
+    formatDuration(p.durationMs),
+    sourceHost(p.source)?.let { stringResource(R.string.online_playlist_from, it) },
+).joinToString(" · ")
 
 /**
  * Play an address (pasted, or shared from another app): the player looks
@@ -603,9 +662,9 @@ private fun AddressDialog(vm: OnlineViewModel, initial: String, onDismiss: () ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (r2.item.isPlaylist) {
                             OutlinedButton(onClick = {
-                                vm.repo.command { createOnlinePlaylist(r2.item.title, r2.entries) }
+                                vm.savePlaylist(r2.item.url, r2.item.title)
                                 onDismiss()
-                            }, enabled = r2.entries.isNotEmpty()) { Text(stringResource(R.string.online_save_playlist)) }
+                            }, enabled = r2.entries.any { !it.isPlaylist }) { Text(stringResource(R.string.online_save_playlist)) }
                         } else {
                             OutlinedButton(onClick = { onAddToPlaylist(listOf(r2.item)); onDismiss() }) {
                                 Text(stringResource(R.string.action_add_to_playlist))
@@ -737,6 +796,17 @@ class OnlinePlaylistViewModel(application: Application, handle: SavedStateHandle
     fun move(from: Int, to: Int) = edit { v -> onlinePlaylistMove(id, from, to, v) }
     fun rename(name: String) = edit { _ -> renameOnlinePlaylist(id, name) }
     fun delete() = edit { _ -> deleteOnlinePlaylist(id) }
+
+    /** Fetch the online playlist it was taken from anew (its videos replace the entries). */
+    fun update() {
+        val app = getApplication<Application>()
+        val name = _state.value.detail?.playlist?.name.orEmpty()
+        repo.message(app.getString(R.string.online_playlist_updating, name))
+        repo.command {
+            val p = updateOnlinePlaylist(id)
+            repo.message(app.getString(R.string.msg_online_playlist_updated, p.name))
+        }
+    }
     fun play(index: Int, resume: Boolean = true) = repo.startCommand { force -> onlinePlayPlaylist(id, index, resume, force) }
 }
 
@@ -780,10 +850,7 @@ fun OnlinePlaylistScreen(onBack: () -> Unit) {
                 Column {
                     Text(detail?.playlist?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     detail?.playlist?.let { p ->
-                        Text(
-                            pluralStringResource(R.plurals.online_video_count, p.length, p.length) + " · " + formatDuration(p.durationMs),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        Text(playlistLine(p), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             },
@@ -797,6 +864,9 @@ fun OnlinePlaylistScreen(onBack: () -> Unit) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         fun go(f: () -> Unit) = { menu = false; f() }
+                        if (detail?.playlist?.source != null) {
+                            MenuItem(R.string.online_playlist_update, Icons.Filled.Refresh, go { vm.update() })
+                        }
                         MenuItem(R.string.action_rename, Icons.Filled.Edit, go { renameDialog = true })
                         MenuItem(R.string.action_delete, Icons.Filled.Delete, go { deleteDialog = true })
                     }

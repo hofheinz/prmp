@@ -69,6 +69,35 @@ class OnlineTest {
         )
         assertEquals(5L, p.playlist.version)
         assertEquals("One", p.entries[0].title)
+        assertNull(p.playlist.source)
+    }
+
+    /** A playlist search, and a playlist kept from an online one (0.7.16). */
+    @Test
+    fun decodesPlaylistSearchAndSource() {
+        val s = ApiJson.decodeFromString(
+            OnlineSearch.serializer(),
+            """{"query":"blender","kind":"playlist","results":[
+                {"url":"https://www.youtube.com/playlist?list=PLa","title":"Tutorials","id":"PLa","channel":"Blender","kind":"playlist"}]}""",
+        )
+        assertEquals("playlist", s.kind)
+        assertTrue(s.results.single().isPlaylist)
+        val p = ApiJson.decodeFromString(
+            OnlinePlaylistDetail.serializer(),
+            """{"playlist":{"id":4,"name":"Tutorials","length":0,"duration_ms":0,"created":1,"modified":1,"version":1,
+                "source":"https://www.youtube.com/playlist?list=PLa"},"entries":[]}""",
+        )
+        assertEquals("https://www.youtube.com/playlist?list=PLa", p.playlist.source)
+    }
+
+    @Test
+    fun sourceHosts() {
+        assertEquals("youtube.com", sourceHost("https://www.youtube.com/playlist?list=PLa"))
+        assertEquals("youtube.com", sourceHost("https://m.youtube.com/playlist?list=PLa"))
+        assertEquals("vimeo.com", sourceHost("https://vimeo.com:443/showcase/1"))
+        assertEquals("example.org", sourceHost("http://example.org?x=1"))
+        assertNull(sourceHost(null))
+        assertNull(sourceHost("no address"))
     }
 
     @Test

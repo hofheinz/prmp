@@ -473,7 +473,7 @@ enum OnOff {
 
 #[derive(Subcommand)]
 enum OnlineCmd {
-    /// Search (YouTube) and list the results.
+    /// Search (YouTube) and list the results: videos, or playlists.
     Search {
         /// What to look for.
         #[arg(required = true, num_args = 1..)]
@@ -481,6 +481,23 @@ enum OnlineCmd {
         /// Number of results (1–50; default: [online_video] search_results).
         #[arg(long)]
         limit: Option<u32>,
+        /// Search playlists (as channels publish them) instead of videos.
+        #[arg(long)]
+        playlists: bool,
+    },
+    /// Keep an online playlist (its address) as one of the player's
+    /// playlists; `update` fetches it anew later.
+    Save {
+        /// The playlist's address (http or https).
+        url: String,
+        /// The name (default: the online playlist's title).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Fetch a playlist kept with `save` anew from its online playlist.
+    Update {
+        /// The playlist (see `prmpctl online playlists`).
+        id: i64,
     },
     /// Play a video (or all videos of an online playlist) on the TV, or
     /// one of the player's online playlists (--playlist).
@@ -1598,10 +1615,11 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         },
-        Cmd::Online(OnlineCmd::Search { query, limit }) => {
+        Cmd::Online(OnlineCmd::Search { query, limit, playlists }) => {
             let q = percent_encode(&query.join(" "));
             let limit = limit.map(|n| format!("&limit={n}")).unwrap_or_default();
-            let r = request(&args.socket, "GET", &format!("/admin/api/online/search?q={q}{limit}"))?;
+            let kind = if playlists { "playlist" } else { "video" };
+            let r = request(&args.socket, "GET", &format!("/admin/api/online/search?q={q}{limit}&kind={kind}"))?;
             let list = r["results"].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
                 println!("Nothing found.");
@@ -1632,6 +1650,20 @@ fn main() -> anyhow::Result<()> {
                 _ => println!("Playing \"{}\".", v["title"].as_str().unwrap_or("?")),
             }
         }
+        Cmd::Online(OnlineCmd::Save { url, name }) => {
+            let body = serde_json::json!({"source": url, "name": name});
+            let p = request_with(&args.socket, "POST", "/admin/api/online/playlists", body.to_string().as_bytes())?;
+            println!(
+                "Saved as playlist {} \"{}\" ({} videos).",
+                p["id"],
+                p["name"].as_str().unwrap_or("?"),
+                p["length"]
+            );
+        }
+        Cmd::Online(OnlineCmd::Update { id }) => {
+            let p = request_with(&args.socket, "POST", &format!("/admin/api/online/playlists/{id}/update"), b"")?;
+            println!("Updated \"{}\" ({} videos).", p["name"].as_str().unwrap_or("?"), p["length"]);
+        }
         Cmd::Online(OnlineCmd::Favorites) => {
             let r = request(&args.socket, "GET", "/admin/api/online/favorites")?;
             let list = r["favorites"].as_array().cloned().unwrap_or_default();
@@ -1647,7 +1679,8 @@ fn main() -> anyhow::Result<()> {
                 println!("No playlists.");
             }
             for p in list {
-                println!("{:>4}  {:>4} videos  {}", p["id"], p["length"], p["name"].as_str().unwrap_or("?"));
+                let source = p["source"].as_str().map(|s| format!("  <{s}>")).unwrap_or_default();
+                println!("{:>4}  {:>4} videos  {}{source}", p["id"], p["length"], p["name"].as_str().unwrap_or("?"));
             }
         }
         Cmd::Online(OnlineCmd::Playlists { id: Some(id) }) => {

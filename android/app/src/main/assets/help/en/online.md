@@ -7,8 +7,11 @@ The Online videos tab. The player can play videos from YouTube and many other si
 ## Searching
 Type in the search field and press the search key on the keyboard. The results show the picture, title, channel and length. Tap a video to play it; the videos below it follow one after another. The menu next to a video (or a long press) adds it to the favourites or to a playlist.
 
+## YouTube playlists
+Below the search field, switch from **Videos** to **Playlists** to search the playlists that channels publish on YouTube (put the channel's name in the search to find its playlists). Tap a playlist to play all its videos. Its menu offers **Save as playlist**: the player fetches the videos and keeps them as one of your playlists (named like the original; at most 500 videos). A playlist saved this way shows "from youtube.com" and has **Update from online playlist** in its menu at the top: the player fetches it again, and its videos as they are now replace the entries (your changes to the order are lost then; the name stays).
+
 ## Playing an address
-The link button at the top plays an address (https://…), for example one copied from a browser. The player looks it up first and shows whether it is a single video or a playlist: a playlist can be played as a whole or saved as one of your playlists.
+The link button at the top plays an address (https://…), for example one copied from a browser. The player looks it up first and shows whether it is a single video or a playlist: a playlist can be played as a whole or saved as one of your playlists (as with **Save as playlist** above).
 
 You can also **share** a video from the YouTube app or a browser to this app: the Online videos tab opens with the address.
 

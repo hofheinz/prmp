@@ -232,6 +232,7 @@ pub fn online_routes() -> Router<AppState> {
         .route("/online/playlists/{id}/entries", post(online_playlist_add))
         .route("/online/playlists/{id}/entries/{index}", delete(online_playlist_remove))
         .route("/online/playlists/{id}/move", post(online_playlist_move))
+        .route("/online/playlists/{id}/update", post(online_playlist_update))
         .route("/online/history", get(online_history).delete(online_history_clear))
 }
 
@@ -2230,15 +2231,18 @@ fn online_changed(app: &AppState, what: &str, playlist: Option<i64>) {
 struct OnlineSearchQ {
     q: String,
     limit: Option<u32>,
+    /// `video` (default) or `playlist`.
+    #[serde(default)]
+    kind: crate::online::Kind,
 }
 
-/// Search (YouTube, through yt-dlp).
+/// Search videos or playlists (YouTube, through yt-dlp).
 async fn online_search(State(app): State<AppState>, Query(q): Query<OnlineSearchQ>) -> ApiResult {
     let o = online(&app)?;
     let n = q.limit.unwrap_or(o.cfg.search_results).clamp(1, 50);
-    let results = o.ytdlp.search(&q.q, n).await?;
+    let results = o.ytdlp.search(&q.q, n, q.kind).await?;
     let results = blocking(move || Ok(o.store.with_resume(results))).await?;
-    Ok(Json(json!({"query": q.q.trim(), "results": results})))
+    Ok(Json(json!({"query": q.q.trim(), "kind": q.kind, "results": results})))
 }
 
 #[derive(Deserialize)]
@@ -2354,16 +2358,49 @@ async fn online_playlists(State(app): State<AppState>) -> ApiResult {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OnlinePlaylistReq {
-    name: String,
+    /// Needed unless `source` is given (then its title by default).
+    #[serde(default)]
+    name: Option<String>,
     #[serde(default)]
     entries: Vec<crate::online::Item>,
+    /// An online playlist's address: its videos are fetched (instead of
+    /// `entries`), and the playlist can be updated from there later.
+    #[serde(default)]
+    source: Option<String>,
 }
 
+/// A new playlist: empty, of the entries given, or a copy of an online
+/// playlist (`source`).
 async fn online_playlist_create(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: OnlinePlaylistReq = body_req(&b)?;
     let o = online(&app)?;
-    let p = blocking(move || Ok(o.store.create_playlist(&r.name, r.entries)?)).await?;
+    let (name, entries, source) = match r.source {
+        Some(url) => {
+            if !r.entries.is_empty() {
+                return Err(ApiError::bad("give entries or a source, not both"));
+            }
+            let url = url.trim().to_string();
+            let (item, videos) = o.ytdlp.playlist(&url).await?;
+            (r.name.filter(|n| !n.trim().is_empty()).unwrap_or(item.title), videos, Some(url))
+        }
+        None => (r.name.ok_or_else(|| ApiError::bad("a name is needed"))?, r.entries, None),
+    };
+    let p = blocking(move || Ok(o.store.create_playlist(&name, entries, source.as_deref())?)).await?;
     online_changed(&app, "playlists", Some(p.id));
+    Ok(Json(json!(p)))
+}
+
+/// Fetch a playlist taken from an online one anew: its entries become the
+/// online playlist's videos as they are now (the name stays).
+async fn online_playlist_update(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let o = online(&app)?;
+    let store = o.clone();
+    let source = blocking(move || Ok(store.store.source(id)?))
+        .await?
+        .ok_or_else(|| ApiError::bad("this playlist was not taken from an online playlist"))?;
+    let (_, videos) = o.ytdlp.playlist(&source).await?;
+    let p = blocking(move || Ok(o.store.replace_entries(id, videos)?)).await?;
+    online_changed(&app, "playlists", Some(id));
     Ok(Json(json!(p)))
 }
 

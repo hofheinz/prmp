@@ -142,15 +142,34 @@ fn base_args(cache_dir: &Path) -> Vec<String> {
     ]
 }
 
-/// Arguments for a search for `query` (`ytsearchN:`), at most `n` results.
-pub fn search_args(cache_dir: &Path, query: &str, n: u32) -> Result<Vec<String>, OnlineError> {
+/// YouTube's search filter "type: playlist" (`sp=EgIQAw==`).
+const PLAYLIST_FILTER: &str = "EgIQAw%3D%3D";
+
+/// Arguments for a search for `query`, at most `n` results: videos
+/// (`ytsearchN:`), or playlists (YouTube's results page with its playlist
+/// filter, which yt-dlp reads as a list of them).
+pub fn search_args(cache_dir: &Path, query: &str, n: u32, kind: Kind) -> Result<Vec<String>, OnlineError> {
     let q = query.trim();
     if q.is_empty() || q.chars().count() > MAX_QUERY || q.chars().any(char::is_control) {
         return Err(OnlineError::Bad(format!("a search of 1 to {MAX_QUERY} characters")));
     }
+    let n = n.clamp(1, 50);
     let mut a = base_args(cache_dir);
-    a.push("--".into());
-    a.push(format!("ytsearch{}:{q}", n.clamp(1, 50)));
+    match kind {
+        Kind::Video => {
+            a.push("--".into());
+            a.push(format!("ytsearch{n}:{q}"));
+        }
+        Kind::Playlist => {
+            a.push("--playlist-items".into());
+            a.push(format!("1:{n}"));
+            a.push("--".into());
+            a.push(format!(
+                "https://www.youtube.com/results?search_query={}&sp={PLAYLIST_FILTER}",
+                crate::net::encode(q)
+            ));
+        }
+    }
     Ok(a)
 }
 
@@ -331,15 +350,34 @@ impl YtDlp {
         }
     }
 
-    pub async fn search(&self, query: &str, n: u32) -> Result<Vec<Item>, OnlineError> {
-        let v = self.run(search_args(&self.cache_dir, query, n)?, SEARCH_TIMEOUT).await?;
-        Ok(parse_entries(&v))
+    /// Videos or (`Kind::Playlist`) playlists found for `query`.
+    pub async fn search(&self, query: &str, n: u32, kind: Kind) -> Result<Vec<Item>, OnlineError> {
+        let v = self.run(search_args(&self.cache_dir, query, n, kind)?, SEARCH_TIMEOUT).await?;
+        Ok(parse_entries(&v).into_iter().filter(|i| i.kind == kind).collect())
     }
 
     pub async fn resolve(&self, url: &str) -> Result<Resolved, OnlineError> {
         let v = self.run(resolve_args(&self.cache_dir, url)?, RESOLVE_TIMEOUT).await?;
         parse_resolved(&v, url).ok_or_else(|| OnlineError::Failed("yt-dlp found nothing to play there".into()))
     }
+
+    /// The online playlist at `url` and its videos, to keep as one of ours.
+    pub async fn playlist(&self, url: &str) -> Result<(Item, Vec<Item>), OnlineError> {
+        playlist_videos(self.resolve(url).await?)
+    }
+}
+
+/// An online playlist and its videos (playlists in it, as a channel's
+/// list of playlists has, are left out).
+pub fn playlist_videos(r: Resolved) -> Result<(Item, Vec<Item>), OnlineError> {
+    if r.item.kind != Kind::Playlist {
+        return Err(OnlineError::Bad("that address is a single video, not a playlist".into()));
+    }
+    let videos: Vec<Item> = r.entries.into_iter().filter(|e| e.kind == Kind::Video).collect();
+    if videos.is_empty() {
+        return Err(OnlineError::Failed("the playlist has no videos".into()));
+    }
+    Ok((r.item, videos))
 }
 
 // ---- the store ----
@@ -378,6 +416,8 @@ const MIGRATIONS: &[&str] = &[
         updated INTEGER NOT NULL
     );
     "#,
+    // v2: the online playlist one of ours was taken from (its address).
+    "ALTER TABLE playlists ADD COLUMN source TEXT;",
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -401,6 +441,10 @@ pub struct PlaylistInfo {
     pub created: i64,
     pub modified: i64,
     pub version: i64,
+    /// The online playlist it was taken from (its address), if any: it
+    /// can be updated from there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -515,11 +559,11 @@ impl OnlineStore {
 
     fn info(conn: &Connection, id: i64) -> rusqlite::Result<Option<PlaylistInfo>> {
         let head = conn
-            .query_row("SELECT name, created, modified, version FROM playlists WHERE id = ?1", [id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            .query_row("SELECT name, created, modified, version, source FROM playlists WHERE id = ?1", [id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, Option<String>>(4)?))
             })
             .optional()?;
-        let Some((name, created, modified, version)) = head else { return Ok(None) };
+        let Some((name, created, modified, version, source)) = head else { return Ok(None) };
         let entries = Self::entries_of(conn, id)?;
         Ok(Some(PlaylistInfo {
             id,
@@ -530,6 +574,7 @@ impl OnlineStore {
             created,
             modified,
             version,
+            source,
         }))
     }
 
@@ -551,13 +596,25 @@ impl OnlineStore {
         Ok(Some((info, entries)))
     }
 
-    pub fn create_playlist(&self, name: &str, entries: Vec<Item>) -> Result<PlaylistInfo, EditError> {
+    /// A new playlist; `source`: the online playlist its entries come from.
+    pub fn create_playlist(
+        &self,
+        name: &str,
+        entries: Vec<Item>,
+        source: Option<&str>,
+    ) -> Result<PlaylistInfo, EditError> {
         let name = clean_name(name)?;
+        if source.is_some_and(|s| !valid_url(s)) {
+            return Err(EditError::Bad("the source must be an http(s) address".into()));
+        }
         let entries: Vec<Item> = entries.into_iter().filter_map(Item::clean).take(MAX_ENTRIES).collect();
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let t = now();
-        tx.execute("INSERT INTO playlists(name, created, modified) VALUES(?1, ?2, ?2)", params![name, t])?;
+        tx.execute(
+            "INSERT INTO playlists(name, created, modified, source) VALUES(?1, ?2, ?2, ?3)",
+            params![name, t, source],
+        )?;
         let id = tx.last_insert_rowid();
         Self::write_entries(&tx, id, &entries)?;
         tx.commit()?;
@@ -627,6 +684,23 @@ impl OnlineStore {
         self.edit(id, expected, |_, entries| {
             let at = index.unwrap_or(entries.len()).min(entries.len());
             entries.splice(at..at, items);
+            Ok(())
+        })
+    }
+
+    /// The online playlist one of ours was taken from (`Ok(None)`: none).
+    pub fn source(&self, id: i64) -> Result<Option<String>, EditError> {
+        self.conn()
+            .query_row("SELECT source FROM playlists WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .ok_or(EditError::NotFound)
+    }
+
+    /// All entries anew (a playlist updated from its source).
+    pub fn replace_entries(&self, id: i64, items: Vec<Item>) -> Result<PlaylistInfo, EditError> {
+        let items: Vec<Item> = items.into_iter().filter_map(Item::clean).take(MAX_ENTRIES).collect();
+        self.edit(id, None, |_, entries| {
+            *entries = items;
             Ok(())
         })
     }
@@ -842,15 +916,26 @@ mod tests {
     #[test]
     fn arguments() {
         let dir = Path::new("/var/cache/prmp/yt-dlp");
-        let a = search_args(dir, "  --exec rm  ", 99).unwrap();
+        let a = search_args(dir, "  --exec rm  ", 99, Kind::Video).unwrap();
         // The query is one argument after "--": never an option.
         assert_eq!(&a[a.len() - 2..], ["--", "ytsearch50:--exec rm"]);
         assert!(a.contains(&"--flat-playlist".to_string()) && a.contains(&"-J".to_string()));
         assert_eq!(a[a.iter().position(|x| x == "--cache-dir").unwrap() + 1], "/var/cache/prmp/yt-dlp");
-        assert!(search_args(dir, " ", 5).is_err());
-        assert!(search_args(dir, "a\u{7}b", 5).is_err());
-        assert!(search_args(dir, &"x".repeat(MAX_QUERY + 1), 5).is_err());
-        assert_eq!(search_args(dir, "cats", 0).unwrap().last().unwrap(), "ytsearch1:cats");
+        assert!(search_args(dir, " ", 5, Kind::Video).is_err());
+        assert!(search_args(dir, "a\u{7}b", 5, Kind::Video).is_err());
+        assert!(search_args(dir, &"x".repeat(MAX_QUERY + 1), 5, Kind::Playlist).is_err());
+        assert_eq!(search_args(dir, "cats", 0, Kind::Video).unwrap().last().unwrap(), "ytsearch1:cats");
+        // Playlists: YouTube's results page, filtered, the query encoded.
+        let p = search_args(dir, " --exec rm & Söhne ", 99, Kind::Playlist).unwrap();
+        assert_eq!(
+            &p[p.len() - 4..],
+            [
+                "--playlist-items",
+                "1:50",
+                "--",
+                "https://www.youtube.com/results?search_query=--exec%20rm%20%26%20S%C3%B6hne&sp=EgIQAw%3D%3D"
+            ]
+        );
         let r = resolve_args(dir, "https://www.youtube.com/playlist?list=PL1").unwrap();
         assert_eq!(&r[r.len() - 4..], ["--playlist-items", "1:500", "--", "https://www.youtube.com/playlist?list=PL1"]);
         assert!(resolve_args(dir, "--exec=x").is_err());
@@ -915,6 +1000,38 @@ mod tests {
         // A channel's tab in a search: a playlist entry.
         let tab = json!({"_type": "url", "ie_key": "YoutubeTab", "url": "https://www.youtube.com/@Blender", "title": "Blender"});
         assert_eq!(parse_item(&tab).unwrap().kind, Kind::Playlist);
+        // Kept as one of ours: the videos only.
+        let (item, videos) = playlist_videos(r).unwrap();
+        assert_eq!((item.title.as_str(), videos.len()), ("Open movies", 2));
+        let mut mixed = parse_resolved(&list, url).unwrap();
+        mixed.entries.push(parse_item(&tab).unwrap());
+        assert_eq!(playlist_videos(mixed).unwrap().1.len(), 2);
+        let lists_only = Resolved { entries: vec![parse_item(&tab).unwrap()], ..parse_resolved(&list, url).unwrap() };
+        assert!(matches!(playlist_videos(lists_only), Err(OnlineError::Failed(_))));
+        assert!(matches!(
+            playlist_videos(parse_resolved(&video, "https://youtu.be/x").unwrap()),
+            Err(OnlineError::Bad(_))
+        ));
+    }
+
+    #[test]
+    fn playlist_search_results() {
+        // yt-dlp's answer for a results page with the playlist filter (flat).
+        let v = json!({
+            "_type": "playlist", "id": "blender", "title": "blender",
+            "entries": [
+                {"_type": "url", "ie_key": "YoutubeTab", "id": "PLa", "url": "https://www.youtube.com/playlist?list=PLa",
+                 "title": "Blender tutorials", "channel": "Blender", "channel_id": "UCx",
+                 "thumbnails": [{"url": "https://i.ytimg.com/vi/a1/hqdefault.jpg", "width": 480}]},
+                {"_type": "url", "ie_key": "Youtube", "id": "v1", "url": "https://www.youtube.com/watch?v=v1", "title": "A video"}
+            ]
+        });
+        let r = parse_entries(&v);
+        assert_eq!(r[0].kind, Kind::Playlist);
+        assert_eq!(r[0].url, "https://www.youtube.com/playlist?list=PLa");
+        assert_eq!(r[0].channel.as_deref(), Some("Blender"));
+        assert_eq!(r[0].thumbnail.as_deref(), Some("https://i.ytimg.com/vi/a1/hqdefault.jpg"));
+        assert_eq!(r[1].kind, Kind::Video);
     }
 
     #[test]
@@ -937,14 +1054,14 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
         let y = YtDlp::new(&prog.display().to_string(), dir.path().to_path_buf());
-        let r = y.search("it's $(rm -rf /)", 2).await.unwrap();
+        let r = y.search("it's $(rm -rf /)", 2, Kind::Video).await.unwrap();
         assert_eq!(r[0].title, "ytsearch2:it's $(rm -rf /)");
         match y.resolve("https://e.org/nothing").await {
             Err(OnlineError::Failed(m)) => assert_eq!(m, "Unsupported URL"),
             other => panic!("{other:?}"),
         }
         let missing = YtDlp::new("/nonexistent/yt-dlp", dir.path().to_path_buf());
-        assert!(matches!(missing.search("x", 1).await, Err(OnlineError::Spawn(_))));
+        assert!(matches!(missing.search("x", 1, Kind::Video).await, Err(OnlineError::Spawn(_))));
     }
 
     fn item(n: u32) -> Item {
@@ -977,9 +1094,11 @@ mod tests {
         assert_eq!((j["title"].as_str(), j["fav_id"].is_i64()), (Some("Video 2"), true));
 
         // Playlists.
-        let p = s.create_playlist("  Evening ", vec![item(1), item(2)]).unwrap();
+        let p = s.create_playlist("  Evening ", vec![item(1), item(2)], None).unwrap();
         assert_eq!((p.name.as_str(), p.length, p.duration_ms, p.version), ("Evening", 2, 3000, 1));
-        assert!(s.create_playlist(" ", vec![]).is_err());
+        assert!(s.create_playlist(" ", vec![], None).is_err());
+        assert!(p.source.is_none() && json!(p).get("source").is_none());
+        assert!(s.source(p.id).unwrap().is_none());
         let p = s.add_entries(p.id, vec![item(3)], Some(0), Some(1)).unwrap();
         assert_eq!((p.length, p.version), (3, 2));
         assert!(matches!(s.add_entries(p.id, vec![item(4)], None, Some(1)), Err(EditError::Conflict(2))));
@@ -1016,6 +1135,17 @@ mod tests {
         assert_eq!(s.clear_history(Some(&item(3).url)).unwrap(), 1);
         assert_eq!(s.clear_history(None).unwrap(), HISTORY_LEN - 1);
 
+        // Taken from an online playlist: its address is kept, the entries can be replaced.
+        let yt = "https://www.youtube.com/playlist?list=PLa";
+        let q = s.create_playlist("Tutorials", vec![item(1)], Some(yt)).unwrap();
+        assert_eq!(q.source.as_deref(), Some(yt));
+        assert_eq!(s.source(q.id).unwrap().as_deref(), Some(yt));
+        assert!(matches!(s.source(999), Err(EditError::NotFound)));
+        let q = s.replace_entries(q.id, vec![item(5), item(6), Item::default()]).unwrap();
+        assert_eq!((q.name.as_str(), q.length, q.version, q.source.as_deref()), ("Tutorials", 2, 2, Some(yt)));
+        assert!(s.create_playlist("x", vec![], Some("file:///etc/passwd")).is_err());
+        assert!(s.delete_playlist(q.id).unwrap());
+
         // Deleting a playlist takes its entries along; the schema survives reopening.
         assert!(s.delete_playlist(p.id).unwrap());
         drop(s);
@@ -1024,6 +1154,23 @@ mod tests {
         let n: i64 = s.conn().query_row("SELECT COUNT(*) FROM playlist_entries", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0);
         assert_eq!(s.favorites().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn migrates_v1() {
+        // An online.db of 0.7.15 and before: playlists without a source.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("online.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(&format!("{} PRAGMA user_version = 1;", MIGRATIONS[0])).unwrap();
+            c.execute("INSERT INTO playlists(name, created, modified) VALUES('Old', 1, 1)", []).unwrap();
+        }
+        let s = OnlineStore::open(&path).unwrap();
+        let v: i64 = s.conn().pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(v, MIGRATIONS.len() as i64);
+        let p = &s.playlists().unwrap()[0];
+        assert_eq!((p.name.as_str(), p.source.as_deref()), ("Old", None));
     }
 
     #[test]

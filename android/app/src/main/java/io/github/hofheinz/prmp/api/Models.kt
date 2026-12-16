@@ -1264,7 +1264,7 @@ data class OnlineNow(
 )
 
 @Serializable
-data class OnlineSearch(val query: String = "", val results: List<OnlineItem> = emptyList())
+data class OnlineSearch(val query: String = "", val kind: String = "video", val results: List<OnlineItem> = emptyList())
 
 /** What an address is: a video ([entries] empty) or a playlist with its videos. */
 @Serializable
@@ -1284,6 +1284,8 @@ data class OnlinePlaylistInfo(
     @SerialName("duration_ms") val durationMs: Long = 0,
     val thumbnail: String? = null,
     val version: Long = 0,
+    /** The online playlist it was taken from (its address): it can be updated from there. */
+    val source: String? = null,
 )
 
 @Serializable

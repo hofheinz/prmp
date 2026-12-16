@@ -982,7 +982,11 @@
     <string name="online_tab_playlists">Playlists</string>
     <string name="online_tab_history">History</string>
     <string name="online_search_hint">Search YouTube</string>
+    <string name="online_search_playlists_hint">Search YouTube playlists</string>
+    <string name="online_search_videos">Videos</string>
+    <string name="online_search_playlists">Playlists</string>
     <string name="online_search_intro">Search for videos, or play an address (link button above). They play on the TV, like your own films.</string>
+    <string name="online_search_playlists_intro">Search for playlists that channels publish on YouTube. Tap one to play it, or keep it with “Save as playlist” in its menu.</string>
     <string name="online_search_none">Nothing found.</string>
     <string name="online_search_list">Search: %1$s</string>
     <string name="online_error_hint">If this keeps happening, yt-dlp on the player may need an update.</string>
@@ -1000,6 +1004,12 @@
     <string name="online_look_up">Look up</string>
     <string name="online_play_all">Play all</string>
     <string name="online_save_playlist">Save as playlist</string>
+    <string name="online_saving_playlist">Saving “%1$s”…</string>
+    <string name="msg_online_playlist_saved">Saved as playlist “%1$s”</string>
+    <string name="online_playlist_update">Update from online playlist</string>
+    <string name="online_playlist_updating">Updating “%1$s”…</string>
+    <string name="msg_online_playlist_updated">“%1$s” updated</string>
+    <string name="online_playlist_from">from %1$s</string>
     <string name="online_not_enabled">Online videos are not enabled on the player.</string>
     <string name="online_on_tv">Online video on the TV</string>
     <string name="online_live_on_tv">Live stream on the TV</string>

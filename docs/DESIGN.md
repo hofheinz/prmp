@@ -2269,17 +2269,18 @@ feature that makes the player itself go online, so it is strictly opt-in.
   field needs no schema change. Changes are announced as `{"type":
   "online", "what": "favorites"|"playlists"|"history"}`.
 - *API* (any paired device, like music playlists): `GET
-  /online/search?q=&limit=` → `{query, results: [item]}`; `GET
+  /online/search?q=&limit=&kind=video|playlist` → `{query, kind, results:
+  [item]}`; `GET
   /online/resolve?url=` → `{item, entries, start}`; `POST /online/play`;
   `GET/POST /online/favorites` (`POST` an item; answers it with `fav_id`),
   `DELETE /online/favorites/{fav_id}`; `GET/POST /online/playlists`
-  (`{name, entries}`), `GET/PUT/DELETE /online/playlists/{id}`, `POST
-  …/entries {entries, index}`, `DELETE …/entries/{index}`, `POST …/move
-  {from, to}`; `GET /online/history`, `DELETE /online/history[?url=]`.
+  (`{name, entries}` or `{source, name?}`, §8.13t), `GET/PUT/DELETE
+  /online/playlists/{id}`, `POST …/entries {entries, index}`, `DELETE
+  …/entries/{index}`, `POST …/move {from, to}`, `POST …/update`; `GET /online/history`, `DELETE /online/history[?url=]`.
   An item is `{url, title, id, channel, duration_ms, thumbnail, kind:
   video|playlist, live, resume_ms}`. Capability `online_video`. The same
   routes are on the admin socket for `prmpctl online
-  search|play|favorites|playlists|history`.
+  search|play|save|update|favorites|playlists|history`.
 - *Sandbox*: with the feature on, `tcp_ports` join Landlock's
   `connect_tcp` list (mpv's and yt-dlp's connections; DNS is UDP), and
   `/lib` is readable (as for videos) besides `/usr` (Python). yt-dlp and
@@ -2882,6 +2883,40 @@ earlier one cancelled the film's. Now a recording belongs to one of the
 programmes it fits: those with its title, of them the one that starts
 last. The guide itself is left as it is (cutting such entries at the next
 programme would shorten a real umbrella entry).
+
+### 8.13t YouTube playlists (0.7.16)
+
+The online search found only videos (`ytsearchN:` is YouTube's search
+with its "videos only" filter), so the playlists channels publish could
+only be reached by pasting their address. Now:
+
+- *Search*: `GET /online/search?q=&kind=playlist` (default `video`) runs
+  yt-dlp on YouTube's results page with the playlist filter,
+  `https://www.youtube.com/results?search_query=<q>&sp=EgIQAw%3D%3D`
+  (`--flat-playlist -J --playlist-items 1:<n>`; the query
+  percent-encoded, still one argument after `--`). Entries are
+  `kind: playlist` items (address `…/playlist?list=…`, title, channel,
+  thumbnail; YouTube gives no video count there); anything else on the
+  page is dropped. The answer carries `kind`.
+- *Keeping one*: `POST /online/playlists` takes `{source, name?}` besides
+  `{name, entries}`: prmpd resolves the address (as `/online/resolve`)
+  and creates a playlist of its videos (at most 500; playlists inside it,
+  as a channel's list of playlists has, are left out; none left is an
+  `online_error`), named as online unless a name is given. The playlist
+  remembers `source` (online.db schema 2 adds the column; older files are
+  migrated on opening, their playlists without one) and `GET` shows it.
+- *Updating*: `POST /online/playlists/{id}/update` fetches the source
+  again and replaces the entries with its videos as they are now (name
+  kept, version raised, so an app editing the old list gets a conflict).
+  Local reordering is lost then; it is an explicit action, not automatic.
+- *App*: the search tab has the chips Videos / Playlists; a playlist's
+  menu (search, favourites) has "Save as playlist", as does the address
+  dialog (it now saves through `source` too, so such playlists can be
+  updated). Saved playlists show "from youtube.com"; their screen's menu
+  has "Update from online playlist". Both take a moment (the app waits up
+  to 150 s, as for other downloads by the player) and report when done.
+- *prmpctl*: `online search --playlists`, `online save <url> [--name]`,
+  `online update <id>`; `online playlists` shows the source.
 
 ### 8.14 Versions
 
