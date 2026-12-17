@@ -590,6 +590,7 @@
     <string name="remote_action_mute">Mute</string>
     <string name="remote_action_channel_up">Next channel or station</string>
     <string name="remote_action_channel_down">Previous channel or station</string>
+    <string name="remote_action_guide">TV guide on the TV</string>
     <string name="remote_action_picture">Picture off/on</string>
     <string name="remote_action_subtitles">Next subtitles</string>
     <string name="remote_action_audio_track">Next audio track</string>

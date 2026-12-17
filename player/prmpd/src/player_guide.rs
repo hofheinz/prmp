@@ -1,0 +1,251 @@
+//! The programme guide on the TV screen (see [`crate::screen_guide`]):
+//! opened with the remote's OK key while a channel plays (or its guide
+//! key, or a key assigned to it), drawn by prmpd into the mpv showing the
+//! channel. While it is open the arrow, OK and Back keys are the guide's;
+//! any other key closes it and does what it always does. It closes by
+//! itself after [`IDLE`].
+
+use super::*;
+use crate::screen_guide::{Key, Lang, Outcome, Row, Screen};
+use crate::video::mpv::Mpv;
+
+/// The id of mpv's on-screen overlay the guide is drawn into.
+const OVERLAY: u64 = 47;
+
+/// The guide closes this long after the last key.
+pub const IDLE: Duration = Duration::from_secs(30);
+
+/// The guide on the screen: what it shows, and the mpv it is drawn into.
+pub struct Open {
+    screen: Screen,
+    mpv: Arc<Mpv>,
+    /// Counts keys, for closing after [`IDLE`].
+    seq: u64,
+}
+
+/// What the guide does with a remote key (by CEC code), if anything.
+pub fn guide_key(code: u8) -> Option<GuideKey> {
+    Some(match code {
+        key::UP => GuideKey::Key(Key::Up),
+        key::DOWN => GuideKey::Key(Key::Down),
+        key::CHANNEL_UP => GuideKey::Key(Key::PageUp),
+        key::CHANNEL_DOWN => GuideKey::Key(Key::PageDown),
+        key::LEFT => GuideKey::Key(Key::Left),
+        key::RIGHT => GuideKey::Key(Key::Right),
+        key::SELECT => GuideKey::Key(Key::Ok),
+        key::EXIT | key::AN_RETURN => GuideKey::Key(Key::Back),
+        key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST => GuideKey::Toggle,
+        _ => return None,
+    })
+}
+
+/// A key while the guide is open: one of its own, or the one that opened it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideKey {
+    Key(Key),
+    Toggle,
+}
+
+impl Player {
+    /// The words of the guide: German if the preferred languages say so.
+    fn guide_lang(&self) -> Lang {
+        Lang::from_languages(&self.cfg.mpv.audio_languages, &self.cfg.mpv.subtitle_languages)
+    }
+
+    /// The visible channels with what runs on them.
+    fn guide_rows(&self) -> Result<Vec<Row>, PlayerError> {
+        let ch = self.channels()?;
+        let at = crate::tv_guide::now();
+        let guide = ch.guide.get();
+        let list = ch.list().map_err(|e| PlayerError::Video(e.to_string()))?;
+        Ok(list
+            .into_iter()
+            .filter(|c| !c.hidden)
+            .map(|c| Row::new(c.id, c.number, &c.name, guide.upcoming(c.id, at, 3), at))
+            .collect())
+    }
+
+    /// The channel playing and its mpv, if live TV is on the screen.
+    fn guide_target(&self) -> Option<(i64, Arc<Mpv>)> {
+        let a = self.active_video()?;
+        let id = a.channel.as_ref()?.id;
+        (!a.mpv.has_exited()).then_some((id, a.mpv))
+    }
+
+    /// Whether the guide is open on the channel playing. A guide whose
+    /// channel ended (stopped, another video) is forgotten here.
+    pub fn screen_guide_open(&self) -> bool {
+        let mut g = self.screen_guide.lock().unwrap();
+        let live = match (g.as_ref(), self.guide_target()) {
+            (Some(o), Some((_, mpv))) => Arc::ptr_eq(&o.mpv, &mpv),
+            _ => false,
+        };
+        if !live && g.take().is_some() {
+            self.guide_menu(false);
+        }
+        live
+    }
+
+    /// Tell the TV (CEC) that a menu is shown, so it passes the keys on.
+    fn guide_menu(&self, on: bool) {
+        if let Some(cec) = self.power.cec() {
+            if let Err(e) = cec.set_menu(on) {
+                tracing::debug!("CEC menu status: {e}");
+            }
+        }
+    }
+
+    /// Draw the guide as it is now (after refreshing its contents).
+    async fn guide_draw(self: &Arc<Self>) {
+        let rows = self.guide_rows().unwrap_or_default();
+        let playing = self.guide_target().map(|t| t.0);
+        let lang = self.guide_lang();
+        let drawn = {
+            let mut g = self.screen_guide.lock().unwrap();
+            g.as_mut().map(|o| {
+                o.screen.refresh(rows, playing);
+                (o.mpv.clone(), o.screen.render(crate::tv_guide::now(), lang, &crate::screen_guide::local_hm), o.seq)
+            })
+        };
+        let Some((mpv, ass, seq)) = drawn else { return };
+        let r = mpv
+            .command(json!({
+                "name": "osd-overlay",
+                "id": OVERLAY,
+                "format": "ass-events",
+                "data": ass,
+                "res_x": crate::screen_guide::WIDTH,
+                "res_y": crate::screen_guide::HEIGHT,
+                "z": 10,
+            }))
+            .await;
+        if let Err(e) = r {
+            tracing::warn!("TV guide on the screen: mpv: {e}");
+        }
+        // Closes by itself unless another key comes.
+        let p = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(IDLE).await;
+            let idle = p.screen_guide.lock().unwrap().as_ref().is_some_and(|o| o.seq == seq);
+            if idle {
+                p.screen_guide_close().await;
+            }
+        });
+    }
+
+    /// Open the guide over the channel playing; with none, start the
+    /// channel watched last first.
+    pub async fn screen_guide_show(self: &Arc<Self>) -> Result<(), PlayerError> {
+        self.channels()?;
+        if self.screen_guide_open() {
+            return Ok(());
+        }
+        if self.guide_target().is_none() {
+            self.tv_play(tv_ctl::Pick::Last, true).await?;
+        }
+        let (playing, mpv) = self.guide_target().ok_or_else(|| PlayerError::Video("no channel plays".into()))?;
+        let rows = self.guide_rows()?;
+        if rows.is_empty() {
+            return Err(PlayerError::BadRequest("no channels".into()));
+        }
+        {
+            let mut g = self.screen_guide.lock().unwrap();
+            let seq = g.as_ref().map(|o| o.seq + 1).unwrap_or(1);
+            *g = Some(Open { screen: Screen::new(rows, Some(playing)), mpv, seq });
+        }
+        tracing::info!("TV guide on the screen");
+        self.guide_menu(true);
+        self.guide_draw().await;
+        Ok(())
+    }
+
+    /// Close the guide (if open).
+    pub async fn screen_guide_close(&self) {
+        let Some(o) = self.screen_guide.lock().unwrap().take() else { return };
+        let _ = o.mpv.command(json!({"name": "osd-overlay", "id": OVERLAY, "format": "none", "data": ""})).await;
+        self.guide_menu(false);
+    }
+
+    /// The channel in `mpv` ended: the guide drawn into it is gone too.
+    pub(super) fn screen_guide_forget(&self, mpv: &Arc<Mpv>) {
+        let mut g = self.screen_guide.lock().unwrap();
+        if g.as_ref().is_some_and(|o| Arc::ptr_eq(&o.mpv, mpv)) {
+            g.take();
+            self.guide_menu(false);
+        }
+    }
+
+    /// A key for the open guide. Returns whether it is still open.
+    pub async fn screen_guide_key(self: &Arc<Self>, k: Key) -> Result<bool, PlayerError> {
+        if !self.screen_guide_open() {
+            return Ok(false);
+        }
+        let outcome = {
+            let mut g = self.screen_guide.lock().unwrap();
+            let Some(o) = g.as_mut() else { return Ok(false) };
+            o.seq += 1;
+            o.screen.key(k)
+        };
+        match outcome {
+            Outcome::Redraw => {
+                self.guide_draw().await;
+                Ok(true)
+            }
+            Outcome::Close => {
+                self.screen_guide_close().await;
+                Ok(false)
+            }
+            Outcome::Switch(id) => {
+                self.screen_guide_close().await;
+                self.tv_play(tv_ctl::Pick::Id(id), true).await?;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Open the guide, or close it if open (the guide key).
+    pub async fn screen_guide_toggle(self: &Arc<Self>) -> Result<(), PlayerError> {
+        if self.screen_guide_open() {
+            self.screen_guide_close().await;
+            Ok(())
+        } else {
+            self.screen_guide_show().await
+        }
+    }
+
+    /// A remote key while the guide may be open: true if the guide took it.
+    /// Keys it does not use close it (and then do what they always do).
+    pub(super) async fn screen_guide_remote(self: &Arc<Self>, code: u8) -> bool {
+        if !self.screen_guide_open() {
+            return false;
+        }
+        let r = match guide_key(code) {
+            Some(GuideKey::Key(k)) => self.screen_guide_key(k).await.map(|_| ()),
+            Some(GuideKey::Toggle) => self.screen_guide_toggle().await,
+            None => {
+                tracing::info!("remote key {code:#04x}: closes the TV guide");
+                self.screen_guide_close().await;
+                return false;
+            }
+        };
+        if let Err(e) = r {
+            tracing::info!("TV guide, key {code:#04x}: {e}");
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_keys_in_the_guide() {
+        assert_eq!(guide_key(key::UP), Some(GuideKey::Key(Key::Up)));
+        assert_eq!(guide_key(key::CHANNEL_DOWN), Some(GuideKey::Key(Key::PageDown)));
+        assert_eq!(guide_key(key::AN_RETURN), Some(GuideKey::Key(Key::Back)));
+        assert_eq!(guide_key(key::ELECTRONIC_PROGRAM_GUIDE), Some(GuideKey::Toggle));
+        assert_eq!(guide_key(key::NUMBER_0 + 5), None, "numbers switch channels as always");
+        assert_eq!(guide_key(key::PLAY), None);
+    }
+}

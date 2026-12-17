@@ -28,8 +28,18 @@ Mit der Fernbedienung des Fernsehers (HDMI-CEC, siehe [Einstellungen](settings))
 - **CH+** und **CH−**, oder die Pfeile **nach oben** und **nach unten**, während das Fernsehen läuft, schalten um; **CH+/CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender (während das [Radio](radio) läuft, wechseln sie stattdessen den Radiosender).
 - Die **Zifferntasten** wählen einen Sender über seine Nummer (nach der letzten Ziffer kurz warten).
 - **Wiedergabe**, **Pause** und **Stopp** funktionieren wie bei Filmen.
+- **OK** zeigt das Programm auf dem Fernseher (siehe unten); **Info** zeigt Sender und Sendung noch einmal.
 
 Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter; die Pfeile funktionieren meist.
+
+## Das Programm auf dem Fernseher
+Während ein Sender läuft, zeigt **OK** auf der Fernbedienung die Sender mit dem, was darauf läuft, auf dem Fernseher, wie bei einem Receiver:
+- **Hoch** und **Runter** wählen einen Sender, **CH+** und **CH−** eine Seite weiter; **links** und **rechts** zeigen, was jetzt oder danach läuft.
+- Unter der Liste stehen Zeit und Beschreibung der gewählten Sendung und was danach kommt.
+- **OK** schaltet auf den gewählten Sender; **Zurück** (oder **Exit**) schließt das Programm, ebenso jede andere Taste, und nach einer halben Minute schließt es sich von selbst.
+- Die Programm-Taste der Fernbedienung öffnet es auch, wo der Fernseher sie weitergibt (bei Samsung die Senderlisten-Taste), und startet auch das Fernsehen, wenn nichts läuft. Unter [Einstellungen](settings) → Filme & TV → **Tasten der TV-Fernbedienung** kann auch eine Taste *Programm auf dem Fernseher* bekommen.
+
+Seine wenigen Wörter sind deutsch, wenn die bevorzugte Tonsprache in der Konfiguration des Players (**[mpv] audio_languages**) Deutsch ist. Ohne Programm (siehe unten) zeigt es nur die Sender.
 
 ## Programm
 Der Player holt das Programm selbst, von einer Adresse, die unter [Einstellungen](settings) → Online → **TV-Programm** festgelegt ist (von einem Administrator-Gerät; andere Geräte sehen die Einstellung und das letzte Ergebnis). **Programm jetzt aktualisieren** holt es sofort; ist **Automatisch aktualisieren** eingeschaltet, holt der Player es wieder, sobald es älter als der gewählte Abstand ist (alle 12 Stunden, wenn du nichts änderst). Sonst lädt der Player von sich aus nichts herunter. Die vorgeschlagene Adresse umfasst Schweizer Sender; jede XMLTV-Adresse (.xml oder .xml.gz) funktioniert, für deutsche Sender zum Beispiel eine von epgshare01 (https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz). Auf dem Player zeigt und ändert **prmpctl live-tv guide** dasselbe.

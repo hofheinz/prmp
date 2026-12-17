@@ -48,11 +48,15 @@ pub mod key {
     pub const DOWN: u8 = 0x02;
     pub const LEFT: u8 = 0x03;
     pub const RIGHT: u8 = 0x04;
+    pub const ROOT_MENU: u8 = 0x09;
+    pub const CONTENTS_MENU: u8 = 0x0b;
+    /// Exit; many remotes' Back key.
     pub const EXIT: u8 = 0x0d;
     pub const NUMBER_0: u8 = 0x20;
     pub const NUMBER_9: u8 = 0x29;
     pub const CHANNEL_UP: u8 = 0x30;
     pub const CHANNEL_DOWN: u8 = 0x31;
+    pub const DISPLAY_INFORMATION: u8 = 0x35;
     pub const POWER: u8 = 0x40;
     pub const VOLUME_UP: u8 = 0x41;
     pub const VOLUME_DOWN: u8 = 0x42;
@@ -64,11 +68,16 @@ pub mod key {
     pub const FAST_FORWARD: u8 = 0x49;
     pub const FORWARD: u8 = 0x4b;
     pub const BACKWARD: u8 = 0x4c;
+    pub const ELECTRONIC_PROGRAM_GUIDE: u8 = 0x53;
     pub const PLAY_FUNCTION: u8 = 0x60;
     pub const PAUSE_PLAY_FUNCTION: u8 = 0x61;
     pub const STOP_FUNCTION: u8 = 0x64;
     pub const POWER_OFF_FUNCTION: u8 = 0x6c;
     pub const POWER_ON_FUNCTION: u8 = 0x6d;
+    /// Samsung's (Anynet+) Return key, as libcec names it.
+    pub const AN_RETURN: u8 = 0x91;
+    /// Samsung's (Anynet+) channel list key.
+    pub const AN_CHANNELS_LIST: u8 = 0x96;
 }
 
 pub const LA_TV: u8 = 0;
@@ -179,6 +188,9 @@ pub struct BusState {
     pub last_route: Option<u16>,
     pub tv_power: Option<PowerStatus>,
     pub audio_system_present: Option<bool>,
+    /// We show a menu (prmpd's guide on the TV): told the TV with
+    /// `<Menu Status>`, so that it passes the remote's keys on.
+    pub menu_active: bool,
 }
 
 /// Whether the physical address `route` is `to` or a device in front of
@@ -292,7 +304,8 @@ impl BusState {
                 replies.push(reply(op::REPORT_POWER_STATUS, &[0]));
             }
             op::MENU_REQUEST if !m.is_broadcast() => {
-                replies.push(reply(op::MENU_STATUS, &[1])); // deactivated: we have no menu
+                // 0: activated (a menu on screen), 1: deactivated.
+                replies.push(reply(op::MENU_STATUS, &[u8::from(!self.menu_active)]));
             }
             op::USER_CONTROL_PRESSED => {
                 if let Some(&k) = m.operands.first() {
@@ -419,5 +432,11 @@ mod tests {
         assert!(r.is_empty(), "never abort an abort");
         let (_, e) = s.handle(&Message::new(0, 4, op::USER_CONTROL_PRESSED, &[key::PAUSE]));
         assert_eq!(e, vec![BusEvent::Key(key::PAUSE)]);
+        // The menu status follows prmpd's guide on the TV.
+        let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[2]));
+        assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[1])]);
+        s.menu_active = true;
+        let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[2]));
+        assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[0])]);
     }
 }

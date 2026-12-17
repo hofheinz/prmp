@@ -34,6 +34,7 @@ pub const ACTIONS: &[&str] = &[
     "mute",
     "channel_up",
     "channel_down",
+    "guide",
     "picture",
     "subtitles",
     "audio_track",
@@ -135,6 +136,7 @@ impl Player {
                     Ok(())
                 }
             }
+            "guide" => self.screen_guide_toggle().await,
             "picture" => {
                 let off = self.videos.as_ref().is_some_and(|v| v.picture_off.load(std::sync::atomic::Ordering::SeqCst));
                 self.video_picture(off).await

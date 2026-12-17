@@ -28,8 +28,18 @@ With the TV remote (HDMI-CEC, see [Settings](settings)):
 - **CH+** and **CH−**, or the **up** and **down** arrows while TV is on, switch channels; **CH+/CH−** also start TV with the channel watched last (while the [radio](radio) plays, they change the station instead).
 - The **number keys** choose a channel by its number (wait a moment after the last digit).
 - **Play**, **pause** and **stop** work as for videos.
+- **OK** shows the programme guide on the TV (see below); **Info** shows the channel and its programme again.
 
 Not every TV passes the channel and number keys on to the player; the arrows usually work.
+
+## The guide on the TV
+While a channel plays, **OK** on the TV remote shows the channels on the TV with what runs on them, as a receiver does:
+- **Up** and **down** choose a channel, **CH+** and **CH−** a page further; **left** and **right** show what runs now or next.
+- Below the list are the chosen programme's time and description, and what follows.
+- **OK** switches to the chosen channel; **Back** (or **Exit**) closes the guide, as does any other key, and it closes by itself after half a minute.
+- The remote's guide key opens it too, where the TV passes it on (on Samsung TVs the channel list key), and also starts TV if nothing plays. In [Settings](settings) → Films & TV → **TV remote keys** a key can be given to *TV guide on the TV* as well.
+
+Its few words are German if the preferred audio language in the player's configuration (**[mpv] audio_languages**) is German. Without a programme guide (below) it shows the channels only.
 
 ## Programme guide
 The player fetches the programme guide itself, from an address set under [Settings](settings) → Online → **TV guide** (by an administrator device; other devices see the setting and the last result). **Update the guide now** fetches it at once; with **Update automatically** switched on, the player fetches it again whenever it is older than the chosen interval (every 12 hours unless you change it). Otherwise the player downloads nothing by itself. The suggested address covers Swiss channels; any XMLTV address (.xml or .xml.gz) works, for German channels for example one of epgshare01's (https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz). On the player, **prmpctl live-tv guide** shows the same and changes it.

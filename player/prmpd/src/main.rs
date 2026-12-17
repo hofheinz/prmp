@@ -21,6 +21,7 @@ mod radio;
 mod recordings;
 mod sandbox;
 mod scan;
+mod screen_guide;
 mod state;
 mod tls;
 mod tv;

@@ -588,6 +588,7 @@
     <string name="remote_action_mute">Stumm</string>
     <string name="remote_action_channel_up">Nächster Sender</string>
     <string name="remote_action_channel_down">Vorheriger Sender</string>
+    <string name="remote_action_guide">Programm auf dem Fernseher</string>
     <string name="remote_action_picture">Bild aus/an</string>
     <string name="remote_action_subtitles">Nächste Untertitel</string>
     <string name="remote_action_audio_track">Nächste Tonspur</string>

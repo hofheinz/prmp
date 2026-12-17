@@ -3028,6 +3028,49 @@ remote. Now:
   Not verified: whether mpv's DRM output survives every TV's HDMI
   hotplug while paused; a reopened channel does not depend on it.
 
+### 8.13v The programme guide on the TV (0.7.18)
+
+A first, text-only guide on the TV screen, driven by the TV remote over
+CEC, as a set-top box's channel list. Built on a branch (`screen-guide`)
+so that it can be dropped without touching `main`.
+
+- *Drawing*: prmpd draws into the mpv that shows the channel, with mpv's
+  `osd-overlay` command (format `ass-events`, a 1920×1080 canvas that
+  mpv scales, overlay id 47): a dark panel with a header (title, now or
+  next, place in the list, the clock), eight channels around the
+  highlighted one (number, name, start, title, and a progress bar for
+  what runs now or "in N min" for what comes next; the channel playing
+  marked), the highlighted channel's programme (times, title, episode,
+  subtitle and description in two lines, what comes before or after)
+  and a line of key hints. Texts are cut to fit and clipped to their
+  column; `{`, `}` and `\` from guide data cannot become ASS codes.
+  `screen_guide.rs` holds the list, the keys and the drawing (pure, unit
+  tested); `player_guide.rs` connects them to the player. Its few words
+  are German if `[mpv] audio_languages` (else `subtitle_languages`)
+  starts with German, else English. Times are local (`localtime_r`).
+- *Keys*: while a channel plays, OK opens it (unless OK is assigned to
+  an action); the guide key (CEC 0x53) and Samsung's channel list key
+  (0x96) open it too and start the channel watched last if nothing
+  plays; the action `guide` can be assigned to a key. While open, the
+  guide takes up/down (one channel, around), CH+/CH− (a page), left/right
+  (now/next), OK (switch to the channel, or close on the one playing) and
+  Back (Exit 0x0d, Samsung's Return 0x91); the guide key closes it. Any
+  other key closes it and then does what it always does (the number keys
+  switch channels). It closes by itself 30 s after the last key, and
+  when the channel's mpv ends. Info (0x35) shows the channel banner again.
+- *CEC menu status*: while the guide is open prmpd tells the TV
+  `<Menu Status> activated` (and answers `<Menu Request>` so), and
+  `deactivated` when it closes; TVs pass the navigation keys on to a
+  device that shows a menu.
+- *API*: `POST /tv/screen-guide {"key": open|close|toggle|up|down|
+  page_up|page_down|left|right|ok|back}` answers `{"open"}` (capability
+  `tv_screen_guide`); `prmpctl live-tv screen KEY`. The app offers the
+  action "TV guide on the TV" for the remote keys.
+- *Not yet*: a guide over a black screen (nothing playing: TV starts
+  first), more than now and next (a grid by time, other days), recording
+  from it, the radio's stations. A real TV's keys were not tried; the
+  drawing was checked with mpv on a virtual 1920×1080 screen.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

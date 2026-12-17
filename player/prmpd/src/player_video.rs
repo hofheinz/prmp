@@ -343,6 +343,7 @@ impl Player {
     }
 
     fn video_finished(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
+        self.screen_guide_forget(&a.mpv);
         self.video_record(videos, a, fin);
         if fin.started {
         } else if !a.stopping.load(Ordering::SeqCst) {

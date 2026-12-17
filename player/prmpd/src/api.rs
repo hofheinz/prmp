@@ -271,6 +271,7 @@ pub fn control_routes() -> Router<AppState> {
         .route("/player/seek", post(seek))
         .route("/volume/{cmd}", post(volume))
         .route("/tv/play", post(tv_play))
+        .route("/tv/screen-guide", post(tv_screen_guide))
         .route("/tv/guide", get(tv_guide_get))
         .route("/recordings", get(rec_list).post(rec_add))
         .route("/recordings/{id}", delete(rec_delete))
@@ -389,6 +390,7 @@ pub fn router(app: AppState) -> Router {
         .route("/tv/guide/source", get(guide_source_get).put(guide_source_put_api))
         .route("/tv/guide/update", post(guide_update_api))
         .route("/tv/play", post(tv_play))
+        .route("/tv/screen-guide", post(tv_screen_guide))
         .route("/recordings", get(rec_list).post(rec_add))
         .route("/recordings/{id}", delete(rec_delete))
         .route("/recordings/{id}/stop", post(rec_stop))
@@ -565,6 +567,8 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("tv_guide_source".into());
         // One list from several playlists and single channels, edited (0.7.17).
         v["capabilities"].as_array_mut().unwrap().push("tv_edit".into());
+        // The guide on the TV screen, driven by the remote (0.7.18).
+        v["capabilities"].as_array_mut().unwrap().push("tv_screen_guide".into());
     }
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
@@ -2214,6 +2218,35 @@ async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     };
     app.player.tv_play(pick, r.force).await?;
     Ok(Json(app.player.status()))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ScreenGuideReq {
+    /// open, close, toggle (also without a body), or a key: up, down,
+    /// page_up, page_down, left, right, ok, back.
+    key: String,
+}
+
+/// The guide on the TV screen, as from the remote: open it, close it or
+/// press one of its keys. Answers whether it is open now.
+async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: ScreenGuideReq = body(&b)?;
+    channels(&app)?;
+    let p = &app.player;
+    match r.key.as_str() {
+        "open" => p.screen_guide_show().await?,
+        "close" => p.screen_guide_close().await,
+        "toggle" | "" => p.screen_guide_toggle().await?,
+        k => {
+            let key = crate::screen_guide::Key::parse(k).ok_or_else(|| {
+                ApiError::bad("key must be open, close, toggle, up, down, page_up, page_down, left, right, ok or back")
+            })?;
+            // With the guide closed this does nothing, as the remote's key.
+            p.screen_guide_key(key).await?;
+        }
+    }
+    Ok(Json(json!({"open": p.screen_guide_open()})))
 }
 
 // ---- recordings ----

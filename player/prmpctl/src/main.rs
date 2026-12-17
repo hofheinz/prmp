@@ -492,6 +492,29 @@ enum TvCmd {
         #[command(subcommand)]
         cmd: Option<GuideCmd>,
     },
+    /// The guide on the TV screen, as from the remote: open (starts the
+    /// channel watched last if none plays), close, toggle, or a key: up,
+    /// down, page-up, page-down, left (now), right (next), ok (watch the
+    /// channel chosen), back.
+    Screen {
+        #[arg(value_enum, default_value = "toggle")]
+        key: ScreenKey,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ScreenKey {
+    Open,
+    Close,
+    Toggle,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Left,
+    Right,
+    Ok,
+    Back,
 }
 
 #[derive(Subcommand)]
@@ -1686,6 +1709,14 @@ fn main() -> anyhow::Result<()> {
                 body.to_string().as_bytes(),
             )?;
             println!("{} {}.", if hide { "Hid" } else { "Showing" }, c["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::LiveTv(TvCmd::Screen { key }) => {
+            let name =
+                clap::ValueEnum::to_possible_value(&key).map(|v| v.get_name().replace('-', "_")).unwrap_or_default();
+            let body = serde_json::json!({"key": name});
+            let r = request_with(&args.socket, "POST", "/admin/api/tv/screen-guide", body.to_string().as_bytes())?;
+            let open = r["open"].as_bool().unwrap_or(false);
+            println!("{}", if open { "The guide is on the TV." } else { "The guide is closed." });
         }
         Cmd::LiveTv(TvCmd::List) => {
             let r = request(&args.socket, "GET", "/admin/api/tv/channels")?;

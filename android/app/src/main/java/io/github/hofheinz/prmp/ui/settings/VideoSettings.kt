@@ -51,7 +51,8 @@ fun VideoSettings() {
     }
     if ("video_mode" in st.server?.capabilities.orEmpty()) VideoModeSetting(st.videoMode)
     if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
-    if ("remote_keys" in st.server?.capabilities.orEmpty()) RemoteKeysSetting(st.remoteKeys)
+    val caps = st.server?.capabilities.orEmpty()
+    if ("remote_keys" in caps) RemoteKeysSetting(st.remoteKeys, guide = "tv_screen_guide" in caps)
 }
 
 private val BLACK_BARS = listOf("never", "dvd", "always")
@@ -86,7 +87,7 @@ internal val REMOTE_KEYS = listOf("up", "down", "left", "right", "select", "volu
 internal val REMOTE_ACTIONS = listOf(
     "default", "none", "play_pause", "stop", "next", "previous", "seek_back", "seek_forward",
     "seek_back_minute", "seek_forward_minute",
-    "volume_up", "volume_down", "mute", "channel_up", "channel_down", "picture", "subtitles", "audio_track",
+    "volume_up", "volume_down", "mute", "channel_up", "channel_down", "guide", "picture", "subtitles", "audio_track",
     "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat",
 )
 
@@ -116,6 +117,7 @@ internal fun remoteActionLabel(a: String) = when (a) {
     "mute" -> R.string.remote_action_mute
     "channel_up" -> R.string.remote_action_channel_up
     "channel_down" -> R.string.remote_action_channel_down
+    "guide" -> R.string.remote_action_guide
     "picture" -> R.string.remote_action_picture
     "subtitles" -> R.string.remote_action_subtitles
     "audio_track" -> R.string.remote_action_audio_track
@@ -130,9 +132,12 @@ internal fun remoteActionLabel(a: String) = when (a) {
     else -> R.string.remote_action_default
 }
 
-/** The TV remote's arrow, center and volume keys, each assigned to an action (or what it always did). */
+/**
+ * The TV remote's arrow, center and volume keys, each assigned to an action (or what it always did);
+ * the guide on the TV only with a player that has it ([guide]).
+ */
 @Composable
-private fun RemoteKeysSetting(assigned: Map<String, String>) {
+private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean) {
     val repo = LocalContext.current.app.repository
     var open by rememberSaveable { mutableStateOf(false) }
     var key by rememberSaveable { mutableStateOf<String?>(null) }
@@ -169,7 +174,8 @@ private fun RemoteKeysSetting(assigned: Map<String, String>) {
         )
     }
     key?.let { k ->
-        Choice(R.string.settings_remote_key_action, REMOTE_ACTIONS, assigned[k] ?: "default", { stringResource(remoteActionLabel(it)) }, { key = null }) { a ->
+        val actions = if (guide) REMOTE_ACTIONS else REMOTE_ACTIONS - "guide"
+        Choice(R.string.settings_remote_key_action, actions, assigned[k] ?: "default", { stringResource(remoteActionLabel(it)) }, { key = null }) { a ->
             repo.command { setOptions(remoteKeys = mapOf(k to a)) }
         }
     }

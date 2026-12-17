@@ -241,6 +241,14 @@ impl Cec {
         self.transmit(&Message::new(me, dest, op::USER_CONTROL_RELEASED, &[]))
     }
 
+    /// Tell the TV whether we show a menu (`<Menu Status>`); while one is
+    /// shown, TVs pass the remote's navigation keys on.
+    pub fn set_menu(&self, active: bool) -> Result<()> {
+        let (me, _) = self.me()?;
+        self.inner.state.lock().unwrap().menu_active = active;
+        self.transmit(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!active)]))
+    }
+
     pub fn volume_up(&self, dest: u8) -> Result<()> {
         self.press_key(dest, key::VOLUME_UP)
     }

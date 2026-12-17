@@ -25,7 +25,7 @@ const NO_SIGNAL: Duration = Duration::from_secs(10);
 pub const NUMBER_PAUSE: Duration = Duration::from_millis(1500);
 
 impl Player {
-    fn channels(&self) -> Result<&Arc<crate::tv::Channels>, PlayerError> {
+    pub(super) fn channels(&self) -> Result<&Arc<crate::tv::Channels>, PlayerError> {
         self.videos
             .as_ref()
             .and_then(|v| v.channels.as_ref())
@@ -147,10 +147,7 @@ impl Player {
                     while !mpv.state().started && changes.changed().await.is_ok() {}
                 })
                 .await;
-                let at = crate::tv_guide::now();
-                let now = ch.guide.get().upcoming(c.id, at, 1).into_iter().find(|p| p.start <= at);
-                let text = osd_text(&c, now.as_ref(), at);
-                let _ = mpv.command(json!(["show-text", text, 5000])).await;
+                tv_banner(&ch, &mpv, &c).await;
             });
         }
         tokio::spawn(self.clone().video_watch(videos, active, 0, true));
@@ -219,6 +216,15 @@ impl Player {
         Ok(())
     }
 
+    /// The channel playing and what runs on it, on the TV again (the
+    /// remote's info key).
+    pub(super) async fn tv_banner_again(&self) -> bool {
+        let Some(a) = self.active_video() else { return false };
+        let (Some(c), Ok(ch)) = (a.channel.as_ref(), self.channels()) else { return false };
+        tv_banner(ch, &a.mpv, c).await;
+        true
+    }
+
     /// A digit from the remote: collect the number, switch after a pause.
     pub(super) fn tv_digit(self: &Arc<Self>, d: u8) {
         let seq = {
@@ -242,6 +248,14 @@ impl Player {
             }
         });
     }
+}
+
+/// Show the channel and its programme on the TV for a few seconds.
+async fn tv_banner(ch: &crate::tv::Channels, mpv: &crate::video::mpv::Mpv, c: &Channel) {
+    let at = crate::tv_guide::now();
+    let now = ch.guide.get().upcoming(c.id, at, 1).into_iter().find(|p| p.start <= at);
+    let text = osd_text(c, now.as_ref(), at);
+    let _ = mpv.command(json!(["show-text", text, 5000])).await;
 }
 
 /// The on-screen note when a channel starts: "12  SRF 1" and, from the

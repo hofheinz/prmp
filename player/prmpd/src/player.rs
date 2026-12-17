@@ -315,6 +315,8 @@ pub struct Player {
     radio: Option<Arc<crate::radio::Radio>>,
     /// The station playing, paused or failed.
     radio_now: Mutex<Option<Arc<radio_ctl::RadioSession>>>,
+    /// The programme guide on the TV screen, when open.
+    screen_guide: Mutex<Option<guide_ctl::Open>>,
 }
 
 /// While a video, channel or recording is being started (waking the TV,
@@ -341,6 +343,8 @@ impl Drop for Starting<'_> {
     }
 }
 
+#[path = "player_guide.rs"]
+pub mod guide_ctl;
 #[path = "player_online.rs"]
 pub mod online_ctl;
 #[path = "player_radio.rs"]
@@ -527,6 +531,7 @@ impl Player {
             starting: Mutex::new(None),
             radio,
             radio_now: Mutex::new(None),
+            screen_guide: Mutex::new(None),
         });
         (p, erx)
     }
@@ -1404,6 +1409,13 @@ impl Player {
             BusEvent::Key(_) => self.tv.lock().unwrap().last_key = Some(Instant::now()),
             _ => {}
         }
+        // The guide on the TV takes its keys while open.
+        if let BusEvent::Key(k) = ev {
+            if self.cfg.cec.remote_keys && self.screen_guide_remote(k).await {
+                return;
+            }
+        }
+        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
         match ev {
             BusEvent::TvPower(PowerStatus::Standby) | BusEvent::Standby { from: LA_TV } => {
                 self.power.tv_went_off();
@@ -1430,6 +1442,17 @@ impl Player {
             }
             BusEvent::Key(k) if self.cfg.cec.remote_keys => {
                 let r = match k {
+                    // Live TV: OK, the guide key or the channel list key
+                    // (Samsung) show the guide on the TV; the guide key
+                    // also starts TV.
+                    key::SELECT if tv_on => self.screen_guide_show().await,
+                    key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
+                        self.screen_guide_show().await
+                    }
+                    key::DISPLAY_INFORMATION if tv_on => {
+                        self.tv_banner_again().await;
+                        Ok(())
+                    }
                     key::PLAY | key::PLAY_FUNCTION => self.play(None, true).await,
                     key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
                     key::STOP | key::STOP_FUNCTION => {
@@ -1451,7 +1474,6 @@ impl Player {
                     // Live TV: channel keys, and up/down (not every TV
                     // passes the channel keys on); they also switch TV on.
                     key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
-                        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
                         let step = if k == key::CHANNEL_UP { 1 } else { -1 };
                         self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
                     }
