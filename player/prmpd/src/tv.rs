@@ -1,9 +1,11 @@
-//! Live TV (IPTV): a channel list imported from an M3U playlist (as
-//! providers publish them), played by mpv like a video. Channels are
-//! numbered in list order, hidden ones skipped, as on a TV.
+//! Live TV (IPTV): one channel list, put together from M3U playlists (a
+//! provider's, a FRITZ!Box Cable's, the broadcasters' own streams) and
+//! single channels, and edited in the apps (0.7.17: added to, reordered,
+//! renamed, removed); played by mpv like a video. Channels are numbered in
+//! list order, hidden ones skipped, as on a TV.
 
-use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -126,11 +128,83 @@ pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 pub struct ImportStats {
+    /// Channels in the playlist.
     pub channels: usize,
-    /// Of these, known before (kept their id and hidden flag).
+    /// Of these, known before: kept their id, place (when added) and hidden flag.
     pub kept: usize,
+    /// New in the list.
+    pub added: usize,
     pub removed: usize,
+    /// Entries of the playlist that are no stream we play (or over the limit).
     pub skipped: usize,
+}
+
+/// What an import does with the list.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportMode {
+    /// The playlist becomes the list (channels known by their URL keep
+    /// their id and hidden flag; the others go).
+    #[default]
+    Replace,
+    /// The playlist's channels not in the list yet are added at its end;
+    /// the others stay as they are.
+    Add,
+}
+
+/// A change to one channel; unset fields stay. An empty logo, group or
+/// guide id removes it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Edit {
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub logo: Option<String>,
+    pub group: Option<String>,
+    pub epg_id: Option<String>,
+    pub hidden: Option<bool>,
+}
+
+/// A request the list cannot take (shown to the user as it is).
+#[derive(Debug, thiserror::Error)]
+pub enum ListError {
+    #[error("{0}")]
+    Bad(String),
+    #[error("no such channel")]
+    NotFound,
+    #[error(transparent)]
+    Db(#[from] rusqlite::Error),
+}
+
+fn bad<T>(msg: impl Into<String>) -> Result<T, ListError> {
+    Err(ListError::Bad(msg.into()))
+}
+
+/// A channel given by hand (name and stream address, the rest optional).
+pub fn entry(
+    name: &str,
+    url: &str,
+    logo: Option<&str>,
+    group: Option<&str>,
+    epg_id: Option<&str>,
+) -> Result<Entry, ListError> {
+    let Some(name) = clean(name, 200) else { return bad("a channel needs a name") };
+    let url = url.trim();
+    if !allowed_url(url) {
+        return bad("not a stream address (udp://, rtp://, rtsp://, http:// or https://)");
+    }
+    let logo = match logo.map(str::trim).filter(|l| !l.is_empty()) {
+        Some(l) if (l.starts_with("https://") || l.starts_with("http://")) && allowed_url(l) => Some(l.to_string()),
+        Some(_) => return bad("a logo is an http(s) address"),
+        None => None,
+    };
+    Ok(Entry {
+        name,
+        url: url.to_string(),
+        logo,
+        group: group.and_then(|g| clean(g, 200)),
+        epg_id: epg_id.and_then(|e| clean(e, 200)),
+    })
 }
 
 const SCHEMA: &str = "
@@ -145,6 +219,26 @@ CREATE TABLE IF NOT EXISTS channels (
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
+
+/// Give the channels positions 0, 1, … in this order.
+fn renumber(tx: &Transaction, order: &[i64]) -> rusqlite::Result<()> {
+    let mut q = tx.prepare("UPDATE channels SET position = ?2 WHERE id = ?1")?;
+    for (pos, id) in order.iter().enumerate() {
+        q.execute(params![id, pos as i64])?;
+    }
+    Ok(())
+}
+
+fn order(tx: &Transaction) -> rusqlite::Result<Vec<(i64, String)>> {
+    let mut q = tx.prepare("SELECT id, url FROM channels ORDER BY position, id")?;
+    q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+}
+
+/// Note that names or guide ids changed (the guide is matched again).
+fn touch(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('changed', ?1)", [crate::tv_guide::now().to_string()])?;
+    Ok(())
+}
 
 pub struct Channels {
     conn: Mutex<Connection>,
@@ -222,22 +316,22 @@ impl Channels {
         Ok(visible.into_iter().nth(i as usize))
     }
 
-    /// Replace the list with a playlist's channels. Channels with the same
-    /// URL as before keep their id (and so their hidden flag).
-    pub fn import(&self, entries: &[Entry], skipped: usize) -> anyhow::Result<ImportStats> {
+    /// Take a playlist's channels: as the list, or added to it (`mode`).
+    pub fn import(&self, entries: &[Entry], skipped: usize, mode: ImportMode) -> anyhow::Result<ImportStats> {
+        if mode == ImportMode::Add {
+            return self.add_all(entries, skipped);
+        }
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let old: Vec<(i64, String)> = {
-            let mut q = tx.prepare("SELECT id, url FROM channels")?;
-            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
-        };
+        let old = order(&tx)?;
         let mut stats = ImportStats { channels: entries.len(), skipped, ..Default::default() };
         let mut keep: Vec<i64> = Vec::new();
         for (pos, e) in entries.iter().enumerate() {
             match old.iter().find(|(id, u)| *u == e.url && !keep.contains(id)) {
                 Some((id, _)) => {
                     tx.execute(
-                        "UPDATE channels SET position = ?2, name = ?3, logo = ?4, grp = ?5, epg_id = ?6 WHERE id = ?1",
+                        // A guide ID paired by hand stays when the playlist has none.
+                        "UPDATE channels SET position = ?2, name = ?3, logo = ?4, grp = ?5, epg_id = COALESCE(?6, epg_id) WHERE id = ?1",
                         params![id, pos as i64, e.name, e.logo, e.group, e.epg_id],
                     )?;
                     keep.push(*id);
@@ -249,6 +343,7 @@ impl Channels {
                         params![pos as i64, e.name, e.url, e.logo, e.group, e.epg_id],
                     )?;
                     keep.push(tx.last_insert_rowid());
+                    stats.added += 1;
                 }
             }
         }
@@ -258,14 +353,134 @@ impl Channels {
                 stats.removed += 1;
             }
         }
+        touch(&tx)?;
         tx.commit()?;
         Ok(stats)
+    }
+
+    /// Add a playlist's channels that are not in the list yet (by URL) at
+    /// its end, up to [`MAX_CHANNELS`] in all.
+    fn add_all(&self, entries: &[Entry], skipped: usize) -> anyhow::Result<ImportStats> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut urls: Vec<String> = order(&tx)?.into_iter().map(|(_, u)| u).collect();
+        let mut stats = ImportStats { channels: entries.len(), skipped, ..Default::default() };
+        for e in entries {
+            if urls.contains(&e.url) {
+                stats.kept += 1;
+            } else if urls.len() >= MAX_CHANNELS {
+                stats.skipped += 1;
+            } else {
+                tx.execute(
+                    "INSERT INTO channels(position, name, url, logo, grp, epg_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![urls.len() as i64, e.name, e.url, e.logo, e.group, e.epg_id],
+                )?;
+                urls.push(e.url.clone());
+                stats.added += 1;
+            }
+        }
+        let ids: Vec<i64> = order(&tx)?.into_iter().map(|(id, _)| id).collect();
+        renumber(&tx, &ids)?;
+        touch(&tx)?;
+        tx.commit()?;
+        Ok(stats)
+    }
+
+    /// Add one channel, at list place `at` (from 0; none: at the end).
+    pub fn add(&self, e: &Entry, at: Option<usize>) -> Result<i64, ListError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let old = order(&tx)?;
+        if let Some(n) = old.iter().position(|(_, u)| *u == e.url) {
+            return bad(format!("this stream is in the list already (place {})", n + 1));
+        }
+        if old.len() >= MAX_CHANNELS {
+            return bad(format!("the list has {MAX_CHANNELS} channels, the most it can have"));
+        }
+        tx.execute(
+            "INSERT INTO channels(position, name, url, logo, grp, epg_id) VALUES(0, ?1, ?2, ?3, ?4, ?5)",
+            params![e.name, e.url, e.logo, e.group, e.epg_id],
+        )?;
+        let id = tx.last_insert_rowid();
+        let mut ids: Vec<i64> = old.into_iter().map(|(id, _)| id).collect();
+        ids.insert(at.unwrap_or(ids.len()).min(ids.len()), id);
+        renumber(&tx, &ids)?;
+        touch(&tx)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Change one channel.
+    pub fn edit(&self, id: i64, e: Edit) -> Result<(), ListError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let old = order(&tx)?;
+        let Some((_, url)) = old.iter().find(|(i, _)| *i == id) else { return Err(ListError::NotFound) };
+        let cur: (String, Option<String>, Option<String>, Option<String>) =
+            tx.query_row("SELECT name, logo, grp, epg_id FROM channels WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
+        let new_url = e.url.as_deref().map(str::trim).unwrap_or(url);
+        if new_url != url && old.iter().any(|(i, u)| *i != id && u == new_url) {
+            return bad("this stream is in the list already");
+        }
+        let checked = entry(
+            e.name.as_deref().unwrap_or(&cur.0),
+            new_url,
+            e.logo.as_deref().or(cur.1.as_deref()),
+            e.group.as_deref().or(cur.2.as_deref()),
+            e.epg_id.as_deref().or(cur.3.as_deref()),
+        )?;
+        tx.execute(
+            "UPDATE channels SET name = ?2, url = ?3, logo = ?4, grp = ?5, epg_id = ?6 WHERE id = ?1",
+            params![id, checked.name, checked.url, checked.logo, checked.group, checked.epg_id],
+        )?;
+        if let Some(h) = e.hidden {
+            tx.execute("UPDATE channels SET hidden = ?2 WHERE id = ?1", params![id, h as i64])?;
+        }
+        if checked.name != cur.0 || checked.epg_id != cur.3 {
+            touch(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Returns false if there is no such channel.
     pub fn set_hidden(&self, id: i64, hidden: bool) -> anyhow::Result<bool> {
         let conn = self.conn.lock().unwrap();
         Ok(conn.execute("UPDATE channels SET hidden = ?2 WHERE id = ?1", params![id, hidden as i64])? > 0)
+    }
+
+    /// Take a channel out of the list; returns false if there is none.
+    pub fn remove(&self, id: i64) -> anyhow::Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM channels WHERE id = ?1", [id])? > 0)
+    }
+
+    /// Move a channel to list place `to` (from 0, counted without it; past
+    /// the end: last), as the radio favourites.
+    pub fn move_to(&self, id: i64, to: usize) -> Result<(), ListError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut ids: Vec<i64> = order(&tx)?.into_iter().map(|(id, _)| id).collect();
+        let Some(from) = ids.iter().position(|i| *i == id) else { return Err(ListError::NotFound) };
+        ids.remove(from);
+        ids.insert(to.min(ids.len()), id);
+        renumber(&tx, &ids)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// When channel names or guide ids last changed (unix seconds; 0: not
+    /// since 0.7.17).
+    pub fn changed(&self) -> i64 {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row("SELECT value FROM kv WHERE key = 'changed'", [], |r| r.get::<_, String>(0))
+            .optional()
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     }
 
     /// The channel watched last.
@@ -323,8 +538,8 @@ http://192.168.1.5:8001/1:0:19:1
         let dir = tempfile::tempdir().unwrap();
         let ch = Channels::open(dir.path(), &dir.path().join("tv")).unwrap();
         let (e, skipped) = parse_m3u(PLAYLIST);
-        let s = ch.import(&e, skipped).unwrap();
-        assert_eq!(s, ImportStats { channels: 3, kept: 0, removed: 0, skipped: 1 });
+        let s = ch.import(&e, skipped, ImportMode::Replace).unwrap();
+        assert_eq!(s, ImportStats { channels: 3, kept: 0, added: 3, removed: 0, skipped: 1 });
         let l = ch.list().unwrap();
         assert_eq!(l.iter().map(|c| c.number).collect::<Vec<_>>(), [1, 2, 3]);
         // Hide the second: numbers close up, stepping skips it.
@@ -345,7 +560,7 @@ http://192.168.1.5:8001/1:0:19:1
             group: None,
             epg_id: None,
         });
-        let s = ch.import(&e2, 0).unwrap();
+        let s = ch.import(&e2, 0, ImportMode::Replace).unwrap();
         assert_eq!((s.kept, s.removed), (2, 1));
         let l2 = ch.list().unwrap();
         assert_eq!(l2[0].id, l[1].id);
@@ -353,5 +568,108 @@ http://192.168.1.5:8001/1:0:19:1
         assert_eq!(l2.iter().map(|c| c.number).collect::<Vec<_>>(), [0, 1, 2]);
         ch.set_last(l2[1].id);
         assert_eq!(ch.last(), Some(l2[1].id));
+    }
+
+    #[test]
+    fn shipped_public_channels() {
+        // deploy/channels/de-public.m3u: every entry a channel, https only,
+        // each with a guide id and a group.
+        let (e, skipped) = parse_m3u(include_str!("../../../deploy/channels/de-public.m3u"));
+        assert_eq!((e.len(), skipped), (27, 0));
+        assert!(e.iter().all(|c| c.url.starts_with("https://") && c.epg_id.is_some() && c.group.is_some()), "{e:?}");
+        assert_eq!((e[0].name.as_str(), e[1].name.as_str()), ("Das Erste", "ZDF"));
+        let mut urls: Vec<&str> = e.iter().map(|c| c.url.as_str()).collect();
+        urls.sort();
+        urls.dedup();
+        assert_eq!(urls.len(), 27);
+    }
+
+    /// A FRITZ!Box Cable's playlist as it sends it (tvhd.m3u).
+    const FRITZBOX: &str = "#EXTM3U
+#EXTINF:0,Das Erste HD
+#EXTVLCOPT:network-caching=1000
+rtsp://192.168.178.1:554/?avm=1&freq=330&bw=8&msys=dvbc&mtype=256qam&sr=6900&specinv=1&pids=0,16,17,18,20,5100,5101,5102
+#EXTINF:0,ZDF HD
+#EXTVLCOPT:network-caching=1000
+rtsp://192.168.178.1:554/?avm=1&freq=450&bw=8&msys=dvbc&mtype=256qam&sr=6900&specinv=1&pids=0,16,17,18,20,6100,6110,6120
+";
+
+    #[test]
+    fn one_list_from_several_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let ch = Channels::open(dir.path(), &dir.path().join("tv")).unwrap();
+        assert_eq!(ch.changed(), 0);
+        let (e, skipped) = parse_m3u(PLAYLIST);
+        ch.import(&e, skipped, ImportMode::Replace).unwrap();
+        let names = |ch: &Channels| ch.list().unwrap().into_iter().map(|c| c.name).collect::<Vec<_>>();
+        // The FRITZ!Box's channels added: at the end, the others stay.
+        let (f, skipped) = parse_m3u(FRITZBOX);
+        assert_eq!((f.len(), skipped), (2, 0));
+        assert!(f[0].url.starts_with("rtsp://192.168.178.1:554/?avm=1&freq=330"), "{}", f[0].url);
+        let s = ch.import(&f, 0, ImportMode::Add).unwrap();
+        assert_eq!((s.added, s.kept, s.removed), (2, 0, 0));
+        assert_eq!(names(&ch), ["SRF 1 HD", "Fallback Name", "News 24", "Das Erste HD", "ZDF HD"]);
+        assert!(ch.changed() > 0);
+        // Again: nothing twice.
+        let s = ch.import(&f, 0, ImportMode::Add).unwrap();
+        assert_eq!((s.added, s.kept), (0, 2));
+        assert_eq!(ch.list().unwrap().len(), 5);
+        // One by hand, at place 2; the same stream again is refused.
+        let one = entry(
+            " 3sat ",
+            "https://zdf-hls-18.akamaized.net/hls/live/2016501/dach/high/master.m3u8",
+            None,
+            Some("ZDF"),
+            Some("3sat.de"),
+        )
+        .unwrap();
+        let id = ch.add(&one, Some(1)).unwrap();
+        assert_eq!(names(&ch)[..3], ["SRF 1 HD", "3sat", "Fallback Name"]);
+        assert!(matches!(ch.add(&one, None), Err(ListError::Bad(_))));
+        assert!(entry("x", "file:///etc/passwd", None, None, None).is_err());
+        assert!(entry("", "udp://@239.0.0.1:1234", None, None, None).is_err());
+        assert!(entry("x", "udp://@239.0.0.1:1234", Some("javascript:x"), None, None).is_err());
+        // Moved to the end, then to the top.
+        ch.move_to(id, 99).unwrap();
+        assert_eq!(names(&ch).last().unwrap(), "3sat");
+        ch.move_to(id, 0).unwrap();
+        assert_eq!(ch.list().unwrap()[0].id, id);
+        assert_eq!(ch.by_number(1).unwrap().unwrap().id, id);
+        assert!(matches!(ch.move_to(12345, 0), Err(ListError::NotFound)));
+        // Renamed, given a guide id, a group removed, hidden.
+        ch.edit(
+            id,
+            Edit {
+                name: Some("3sat HD".into()),
+                epg_id: Some("3sat.de@HD".into()),
+                group: Some("".into()),
+                hidden: Some(true),
+                ..Edit::default()
+            },
+        )
+        .unwrap();
+        let c = ch.get(id).unwrap().unwrap();
+        assert_eq!(
+            (c.name.as_str(), c.epg_id.as_deref(), c.group.as_deref(), c.hidden, c.number),
+            ("3sat HD", Some("3sat.de@HD"), None, true, 0)
+        );
+        assert_eq!(c.url, one.url, "unchanged");
+        let taken = ch.list().unwrap()[1].url.clone();
+        assert!(matches!(ch.edit(id, Edit { url: Some(taken), ..Edit::default() }), Err(ListError::Bad(_))));
+        assert!(matches!(ch.edit(id, Edit { name: Some(" ".into()), ..Edit::default() }), Err(ListError::Bad(_))));
+        assert!(matches!(ch.edit(777, Edit::default()), Err(ListError::NotFound)));
+        // Removed.
+        assert!(ch.remove(id).unwrap());
+        assert!(!ch.remove(id).unwrap());
+        assert_eq!(names(&ch), ["SRF 1 HD", "Fallback Name", "News 24", "Das Erste HD", "ZDF HD"]);
+        // Replaced by the FRITZ!Box's list alone: its channels keep their ids,
+        // and a guide ID paired by hand (the playlist has none).
+        let before: Vec<i64> = ch.list().unwrap()[3..].iter().map(|c| c.id).collect();
+        ch.edit(before[1], Edit { epg_id: Some("ZDF.de".into()), ..Edit::default() }).unwrap();
+        let s = ch.import(&f, 0, ImportMode::Replace).unwrap();
+        assert_eq!((s.kept, s.added, s.removed), (2, 0, 3));
+        let list = ch.list().unwrap();
+        assert_eq!(list.iter().map(|c| c.id).collect::<Vec<_>>(), before);
+        assert_eq!(list[1].epg_id.as_deref(), Some("ZDF.de"));
     }
 }

@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 12;
+pub const CONFIG_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -166,6 +166,9 @@ pub struct LiveTvConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LightsConfig {
+    /// Zigbee lights (since config version 13; before, set by naming a
+    /// stick or a broker).
+    pub enabled: bool,
     /// The Zigbee stick (deCONZ firmware: ConBee II/III) that prmpd drives
     /// itself: "auto" finds it under /dev/serial/by-id, or a device path;
     /// empty: none.
@@ -188,6 +191,7 @@ pub struct LightsConfig {
 impl Default for LightsConfig {
     fn default() -> Self {
         LightsConfig {
+            enabled: false,
             zigbee_device: String::new(),
             zigbee_channel: 15,
             zigbee_log_frames: false,
@@ -201,23 +205,22 @@ impl Default for LightsConfig {
 }
 
 impl LightsConfig {
-    pub fn enabled(&self) -> bool {
-        self.builtin() || self.mqtt()
-    }
-
     /// prmpd's own coordinator.
     pub fn builtin(&self) -> bool {
-        !self.zigbee_device.trim().is_empty()
+        self.enabled && !self.zigbee_device.trim().is_empty()
     }
 
     /// Zigbee2MQTT over MQTT.
     pub fn mqtt(&self) -> bool {
-        !self.mqtt_host.trim().is_empty()
+        self.enabled && !self.mqtt_host.trim().is_empty()
     }
 
     /// The stick's device: the configured path, or for "auto" the one
     /// found (resolved, so the sandbox can allow it).
     pub fn zigbee_path(&self) -> Option<PathBuf> {
+        if !self.builtin() {
+            return None;
+        }
         match self.zigbee_device.trim() {
             "" => None,
             "auto" => prmp_zigbee::serial::find(),
@@ -229,8 +232,10 @@ impl LightsConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct VideoConfig {
-    /// Root folder of the video library (disc images and video files);
-    /// empty: no videos.
+    /// The video library (since config version 13; before, set by giving
+    /// a path).
+    pub enabled: bool,
+    /// Root folder of the video library (disc images and video files).
     pub path: PathBuf,
     /// Rescan at start-up.
     pub scan_on_start: bool,
@@ -238,13 +243,7 @@ pub struct VideoConfig {
 
 impl Default for VideoConfig {
     fn default() -> Self {
-        VideoConfig { path: PathBuf::new(), scan_on_start: true }
-    }
-}
-
-impl VideoConfig {
-    pub fn enabled(&self) -> bool {
-        !self.path.as_os_str().is_empty()
+        VideoConfig { enabled: false, path: PathBuf::new(), scan_on_start: true }
     }
 }
 
@@ -307,6 +306,9 @@ impl Default for MpvConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MusicConfig {
+    /// The music library (since config version 13; before, always on).
+    /// Off: no Music tab, nothing scanned, and no path needed.
+    pub enabled: bool,
     /// Root folder of the music library.
     pub path: PathBuf,
     /// Rescan at start-up.
@@ -445,7 +447,7 @@ pub struct SecurityConfig {
 
 impl Default for MusicConfig {
     fn default() -> Self {
-        MusicConfig { path: "/srv/music".into(), scan_on_start: true }
+        MusicConfig { enabled: true, path: "/srv/music".into(), scan_on_start: true }
     }
 }
 
@@ -606,7 +608,12 @@ fn file_version(t: &toml::Table) -> anyhow::Result<u32> {
 /// Bring a parsed file of version `from` up to [`CONFIG_VERSION`], one
 /// version at a time. Settings that were renamed or moved are carried over.
 fn migrate_table(t: &mut toml::Table, from: u32) {
-    for v in from..CONFIG_VERSION {
+    migrate_table_to(t, from, CONFIG_VERSION)
+}
+
+/// [`migrate_table`] up to version `to` (the tests check one step at a time).
+fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
+    for v in from..to {
         match v {
             // 1 → 2: the [tv] section is new; nothing renamed.
             1 => {}
@@ -668,6 +675,21 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
             // 11 → 12: profile "software-hd" split off "software" (0.7.3);
             // only the comment that lists the profiles changes.
             10 | 11 => {}
+            // 12 → 13: [music], [video] and [lights] are switched on and
+            // off by `enabled`, like the other parts; before, music was
+            // always on, videos by a path, lights by a stick or a broker.
+            12 => {
+                for (sec, on) in [("video", v13_video_on(t)), ("lights", v13_lights_on(t))] {
+                    let s = t.entry(sec).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                    if let Some(s) = s.as_table_mut() {
+                        s.entry("enabled").or_insert(toml::Value::Boolean(on));
+                    }
+                }
+                let m = t.entry("music").or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                if let Some(m) = m.as_table_mut() {
+                    m.entry("enabled").or_insert(toml::Value::Boolean(true));
+                }
+            }
             // 4 → 5: sections named after what they configure.
             4 => {
                 for (old, new) in V5_SECTIONS {
@@ -704,13 +726,18 @@ fn migrate_table(t: &mut toml::Table, from: u32) {
             _ => unreachable!("no migration from version {v}"),
         }
     }
-    t.insert("version".into(), toml::Value::Integer(CONFIG_VERSION as i64));
+    t.insert("version".into(), toml::Value::Integer(to as i64));
 }
 
 /// The same changes on the file's text, keeping its comments and layout.
 fn migrate_text(text: &str, from: u32) -> String {
+    migrate_text_to(text, from, CONFIG_VERSION)
+}
+
+/// [`migrate_text`] up to version `to`.
+fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
     let mut out = text.to_string();
-    for v in from..CONFIG_VERSION {
+    for v in from..to {
         match v {
             1 => {
                 if !out.lines().any(|l| l.trim_start().starts_with("[tv]")) {
@@ -760,10 +787,69 @@ fn migrate_text(text: &str, from: u32) -> String {
             9 => out = auto_mpv(&out),
             10 => out = add_to_section(&out, "mpv", &mpv_profiles_comment()),
             11 => out = out.replace(MPV_PROFILES_COMMENT_11, &mpv_profiles_comment()),
+            12 => {
+                let t: toml::Table = toml::from_str(&out).unwrap_or_default();
+                let (video, lights) = (v13_video_on(&t), v13_lights_on(&t));
+                out = add_enabled(&out, "music", true, V13_MUSIC_COMMENT);
+                out = add_enabled(&out, "video", video, V13_VIDEO_COMMENT);
+                out = add_enabled(&out, "lights", lights, V13_LIGHTS_COMMENT);
+            }
             _ => unreachable!("no migration from version {v}"),
         }
     }
-    set_version_line(&out, CONFIG_VERSION)
+    set_version_line(&out, to)
+}
+
+/// 12 → 13: whether a file of version 12 had videos (a path) …
+fn v13_video_on(t: &toml::Table) -> bool {
+    t.get("video").and_then(|v| v.get("path")).and_then(|p| p.as_str()).is_some_and(|p| !p.trim().is_empty())
+}
+
+/// … and lights (a stick or a broker), as `enabled` says from 13 on.
+fn v13_lights_on(t: &toml::Table) -> bool {
+    let l = t.get("lights");
+    let set = |k: &str| l.and_then(|l| l.get(k)).and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty());
+    set("zigbee_device") || set("mqtt_host")
+}
+
+const V13_MUSIC_COMMENT: &str = "# The music library. false: no Music tab, and no path needed.";
+const V13_VIDEO_COMMENT: &str = "# The video library (Films tab); needs a path.";
+const V13_LIGHTS_COMMENT: &str = "# Zigbee lights (Lights tab); needs zigbee_device or mqtt_host.";
+
+/// 12 → 13: `enabled = <on>` as the first setting of section `name` (the
+/// section is added at the end if the file has none); kept if there.
+fn add_enabled(text: &str, name: &str, on: bool, comment: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let header = lines.iter().position(|l| header_name(l).as_deref() == Some(name));
+    let block = format!("{comment}\nenabled = {on}");
+    let out: Vec<String> = match header {
+        Some(h) => {
+            let end =
+                lines[h + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| h + 1 + i);
+            if lines[h + 1..end].iter().any(|l| line_key(l).is_some_and(|(_, k, c)| k == "enabled" && !c)) {
+                return text.to_string();
+            }
+            // Right under the header: what the section is, then its settings.
+            let mut o: Vec<String> = lines[..=h].iter().map(|l| l.to_string()).collect();
+            o.extend(block.lines().map(String::from));
+            o.extend(lines[h + 1..].iter().map(|l| l.to_string()));
+            o
+        }
+        None => {
+            let mut o: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            if o.last().is_some_and(|l| !l.trim().is_empty()) {
+                o.push(String::new());
+            }
+            o.push(format!("[{name}]"));
+            o.extend(block.lines().map(String::from));
+            o
+        }
+    };
+    let mut s = out.join("\n");
+    if text.ends_with('\n') || header.is_none() {
+        s.push('\n');
+    }
+    s
 }
 
 /// 9 → 10: `program = "/usr/bin/mpv"` in [mpv] becomes "auto".
@@ -1253,6 +1339,18 @@ impl Config {
             "mpv.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
         );
         anyhow::ensure!(
+            !self.music.enabled || !self.music.path.as_os_str().is_empty(),
+            "music: enabled = true needs a path"
+        );
+        anyhow::ensure!(
+            !self.video.enabled || !self.video.path.as_os_str().is_empty(),
+            "video: enabled = true needs a path"
+        );
+        anyhow::ensure!(
+            !self.lights.enabled || self.lights.builtin() || self.lights.mqtt(),
+            "lights: enabled = true needs zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT)"
+        );
+        anyhow::ensure!(
             !(self.lights.builtin() && self.lights.mqtt()),
             "lights: set either zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT), not both"
         );
@@ -1368,7 +1466,7 @@ mod tests {
     fn migration_9_to_10_makes_the_system_mpv_auto() {
         let old =
             "version = 9\n[mpv]\n# mine\nprogram = \"/usr/bin/mpv\"\nargs = []\n[video]\nprogram = \"/usr/bin/mpv\"\n";
-        let new = migrate_text(old, 9);
+        let new = migrate_text_to(old, 9, 12);
         let new = new.replace(&mpv_profiles_comment(), "");
         assert_eq!(
             new,
@@ -1377,13 +1475,13 @@ mod tests {
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
-        migrate_table(&mut t, 9);
+        migrate_table_to(&mut t, 9, 12);
         assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
         // Another mpv stays.
         let other = "version = 9\n[mpv]\nprogram = \"/opt/mpv\"\n";
         assert_eq!(Config::parse(other).unwrap().0.mpv.program, PathBuf::from("/opt/mpv"));
         assert_eq!(
-            migrate_text(other, 9),
+            migrate_text_to(other, 9, 12),
             format!("version = 12\n[mpv]\nprogram = \"/opt/mpv\"\n{}", mpv_profiles_comment())
         );
         // Not set: the default, "auto".
@@ -1394,7 +1492,7 @@ mod tests {
     fn migration_10_to_11_documents_the_profiles() {
         let old =
             "version = 10\n[mpv]\nprogram = \"auto\"\nargs = [\"--deinterlace=auto\"]\n\n# The picture.\n[display]\n";
-        let new = migrate_text(old, 10);
+        let new = migrate_text_to(old, 10, 12);
         let block = mpv_profiles_comment();
         assert_eq!(
             new,
@@ -1402,13 +1500,13 @@ mod tests {
                 "version = 12\n[mpv]\nprogram = \"auto\"\nargs = [\"--deinterlace=auto\"]\n{block}\n# The picture.\n[display]\n"
             )
         );
-        assert_eq!(migrate_text(&new, 12), new);
+        assert_eq!(migrate_text_to(&new, 12, 12), new);
         assert!(block.contains("# hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]\n"), "{block}");
         // Without [mpv]: nothing to add to.
-        assert_eq!(migrate_text("version = 10\n", 10), "version = 12\n");
+        assert_eq!(migrate_text_to("version = 10\n", 10, 12), "version = 12\n");
         // Profiles set: read.
         let cfg =
-            Config::parse("version = 12\n[mpv]\n[mpv.profiles]\nhdr = [\"--tone-mapping=mobius\"]\nsoftware = []\n")
+            Config::parse("version = 13\n[mpv]\n[mpv.profiles]\nhdr = [\"--tone-mapping=mobius\"]\nsoftware = []\n")
                 .unwrap()
                 .0;
         assert_eq!(cfg.mpv.profiles["hdr"], ["--tone-mapping=mobius"]);
@@ -1420,12 +1518,63 @@ mod tests {
     #[test]
     fn migration_11_to_12_updates_the_profiles_comment() {
         let old = format!("version = 11\n[mpv]\nargs = []\n{MPV_PROFILES_COMMENT_11}\n[display]\n");
-        let new = migrate_text(&old, 11);
+        let new = migrate_text_to(&old, 11, 12);
         assert_eq!(new, format!("version = 12\n[mpv]\nargs = []\n{}\n[display]\n", mpv_profiles_comment()));
         assert!(new.contains("# software-hd = ["));
         // Edited by hand: left alone.
         let edited = old.replace("# hdr = [", "hdr = [");
-        assert_eq!(migrate_text(&edited, 11), edited.replace("version = 11", "version = 12"));
+        assert_eq!(migrate_text_to(&edited, 11, 12), edited.replace("version = 11", "version = 12"));
+    }
+
+    #[test]
+    fn migration_12_to_13_adds_the_switches() {
+        // Videos and lights were on by having a path / a device.
+        let old = "version = 12\n\n[music]\n# mine\npath = \"/m\"\n\n[video]\npath = \"/v\"\n\n[lights]\nzigbee_device = \"auto\"\n";
+        let new = migrate_text(old, 12);
+        assert_eq!(
+            new,
+            format!(
+                "version = 13\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n"
+            )
+        );
+        let mut t: toml::Table = toml::from_str(old).unwrap();
+        migrate_table(&mut t, 12);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        let (cfg, v) = Config::parse(&new).unwrap();
+        assert_eq!(v, CONFIG_VERSION);
+        assert!(cfg.music.enabled && cfg.video.enabled && cfg.lights.enabled && cfg.lights.builtin());
+        cfg.validate().unwrap();
+        assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
+        // Empty path, no Zigbee, sections missing: off, sections added at the end.
+        let old = "version = 12\n[video]\npath = \"\"\n";
+        let new = migrate_text(old, 12);
+        assert_eq!(
+            new,
+            format!(
+                "version = 13\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n"
+            )
+        );
+        let mut t: toml::Table = toml::from_str(old).unwrap();
+        migrate_table(&mut t, 12);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        let cfg = Config::parse(&new).unwrap().0;
+        assert!(cfg.music.enabled && !cfg.video.enabled && !cfg.lights.enabled);
+        // A switch written by hand before the update is kept.
+        let own = "version = 12\n[music]\nenabled = false\n";
+        let new = migrate_text(own, 12);
+        assert!(
+            new.starts_with("version = 13\n[music]\nenabled = false\n\n[video]\n") && !new.contains(V13_MUSIC_COMMENT),
+            "{new}"
+        );
+        assert!(!Config::parse(&new).unwrap().0.music.enabled);
+        // Only radio and TV: no paths needed.
+        let cfg: Config = toml::from_str("[music]\nenabled = false\npath = \"\"\n[live_tv]\nenabled = true\n").unwrap();
+        cfg.validate().unwrap();
+        // A part switched on needs its settings.
+        for bad in ["[music]\npath = \"\"", "[video]\nenabled = true", "[lights]\nenabled = true"] {
+            let cfg: Config = toml::from_str(bad).unwrap();
+            assert!(cfg.validate().is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1492,7 +1641,7 @@ mod tests {
         let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
         assert!(
             new.starts_with(&format!(
-                "version = 12\n[video]\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n{}\n[live_tv]\nenabled = true\n\n[metadata]\n",
+                "version = 13\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n{}\n[live_tv]\nenabled = true\n\n[metadata]\n",
                 mpv_profiles_comment()
             )),
             "{new}"
@@ -1503,7 +1652,11 @@ mod tests {
     fn migration_3_to_4_adds_zigbee() {
         let old = "version = 3\n\n[lights]\nmqtt_host = \"127.0.0.1\"\n";
         let new = migrate_text(old, 3);
-        assert!(new.contains("[lights]\n# prmpd's own Zigbee") && new.contains("zigbee_device = \"\"\n"), "{new}");
+        assert!(
+            new.contains(&format!("[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\n# prmpd's own Zigbee")),
+            "{new}"
+        );
+        assert!(new.contains("zigbee_device = \"\"\n"), "{new}");
         let (cfg, v) = Config::parse(&new).unwrap();
         assert_eq!(
             (v, cfg.lights.mqtt(), cfg.lights.builtin(), cfg.lights.zigbee_channel),
@@ -1511,10 +1664,11 @@ mod tests {
         );
         cfg.validate().unwrap();
         let new = migrate_text("version = 3\n[state]\ndir = \"/x\"\n", 3);
-        assert!(new.contains("[lights]\n# prmpd's own Zigbee coordinator (no Zigbee2MQTT or MQTT broker needed):\n# the USB stick with deCONZ firmware (ConBee II or III). \"auto\" finds it;\n# or a path such as \"/dev/ttyUSB0\"; \"\" = none. Use either this or mqtt_host.\nzigbee_device = \"\"\n# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).\nzigbee_channel = 15\n"), "{new}");
+        assert!(new.contains("[lights]\n# Zigbee lights (Lights tab); needs zigbee_device or mqtt_host.\nenabled = false\n# prmpd's own Zigbee coordinator (no Zigbee2MQTT or MQTT broker needed):\n# the USB stick with deCONZ firmware (ConBee II or III). \"auto\" finds it;\n# or a path such as \"/dev/ttyUSB0\"; \"\" = none. Use either this or mqtt_host.\nzigbee_device = \"\"\n# Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).\nzigbee_channel = 15\n"), "{new}");
         assert!(new.contains("\n[metadata]\n") && new.contains("\n[recordings]\n"), "{new}");
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
-        let both: Config = toml::from_str("[lights]\nzigbee_device = \"auto\"\nmqtt_host = \"x\"").unwrap();
+        let both: Config =
+            toml::from_str("[lights]\nenabled = true\nzigbee_device = \"auto\"\nmqtt_host = \"x\"").unwrap();
         assert!(both.validate().is_err());
     }
 
@@ -1525,7 +1679,7 @@ mod tests {
         assert_eq!(from, 7);
         assert!(cfg.downloads.enabled && cfg.online_video.enabled);
         let new = migrate_text(old, 7);
-        assert!(new.starts_with("# mine\nversion = 12\n\n[online_video]\nenabled = true\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 13\n\n[online_video]\nenabled = true\n"), "{new}");
         assert!(new.contains("\n[downloads]\n# Downloads the player makes itself"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(
@@ -1550,7 +1704,7 @@ mod tests {
         assert_eq!(from, 8);
         assert!(cfg.radio.enabled && !cfg.downloads.enabled);
         let new = migrate_text(old, 8);
-        assert!(new.starts_with("# mine\nversion = 12\n\n[downloads]\nenabled = false\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 13\n\n[downloads]\nenabled = false\n"), "{new}");
         assert!(new.contains("\n[radio]\n# Internet radio") && new.contains("\ndirectory = \"auto\"\n"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(v, CONFIG_VERSION);
@@ -1593,7 +1747,7 @@ mod tests {
         assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
         assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
         let new = migrate_text(old, 6);
-        assert!(new.starts_with("# mine\nversion = 12\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(new.starts_with("# mine\nversion = 13\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
         assert!(
             new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
             "{new}"

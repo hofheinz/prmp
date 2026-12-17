@@ -521,14 +521,37 @@ class ApiClient(val server: ServerConfig) {
 
     // ---- live TV ----
     suspend fun channels(): ChannelList = get("tv/channels")
-    suspend fun importChannels(m3u: String): ChannelImport =
+    /** Take a playlist's channels: added to the list ([add]: those not in it yet), or as the list. */
+    suspend fun importChannels(m3u: String, add: Boolean): ChannelImport =
         ApiJson.decodeFromString(
             ChannelImport.serializer(),
-            call("POST", url("tv/channels/import"), raw = m3u.toRequestBody(M3U_TYPE)),
+            call("POST", url("tv/channels/import", "mode" to if (add) "add" else "replace"), raw = m3u.toRequestBody(M3U_TYPE)),
         )
     suspend fun setChannelHidden(id: Long, hidden: Boolean) {
         call("PUT", url("tv/channels/$id"), buildJsonObject { put("hidden", hidden) })
     }
+    /** Add one channel at list place [index] (none: at the end). */
+    suspend fun addChannel(e: ChannelEdit, index: Int? = null): Channel =
+        send<ChannelAdded>("POST", "tv/channels", buildJsonObject {
+            put("name", e.name); put("url", e.url)
+            e.group.takeIf { it.isNotBlank() }?.let { put("group", it) }
+            e.epgId.takeIf { it.isNotBlank() }?.let { put("epg_id", it) }
+            e.logo.takeIf { it.isNotBlank() }?.let { put("logo", it) }
+            index?.let { put("index", it) }
+        }).channel
+    /** Change a channel (empty group, guide id or logo: removed). */
+    suspend fun editChannel(id: Long, e: ChannelEdit) {
+        call("PUT", url("tv/channels/$id"), buildJsonObject {
+            put("name", e.name); put("url", e.url); put("group", e.group); put("epg_id", e.epgId); put("logo", e.logo)
+        })
+    }
+    suspend fun removeChannel(id: Long) { call("DELETE", url("tv/channels/$id")) }
+    /** Move a channel to [to] (its index in the list without it). */
+    suspend fun moveChannel(id: Long, to: Int) {
+        call("POST", url("tv/channels/$id/move"), buildJsonObject { put("to", to) })
+    }
+    /** The guide's channels, to pair a channel with one by hand. */
+    suspend fun guideChannels(): GuideChannels = get("tv/guide/channels")
 
     /** Programmes of channel [id] between [from] and [to] (unix seconds; default: 3 h ago to 8 days ahead). */
     suspend fun guide(id: Long, from: Long? = null, to: Long? = null): ChannelGuide =

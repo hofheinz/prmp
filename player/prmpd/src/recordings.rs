@@ -831,7 +831,7 @@ mod tests {
         };
         let url = format!("udp://@127.0.0.1:{port}");
         let (e, skipped) = crate::tv::parse_m3u(&format!("#EXTM3U\n#EXTINF:-1,Test\n{url}\n"));
-        channels.import(&e, skipped).unwrap();
+        channels.import(&e, skipped, crate::tv::ImportMode::Replace).unwrap();
         let ch = channels.list().unwrap()[0].clone();
         let cfg =
             RecordingsConfig { path: Some(dir.path().join("rec")), keep_free_gb: 0, max_gb: 0, ..Default::default() };

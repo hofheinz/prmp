@@ -1,0 +1,72 @@
+#EXTM3U
+# German public broadcasters' own live streams (HLS over https), as listed
+# by the community-maintained iptv-org list (github.com/iptv-org/iptv,
+# streams/de.m3u) in December 2026; only the broadcasters' own addresses.
+# Most are for viewers in Germany only (others get an error or a slate):
+# Das Erste also has .../hls/int/master.m3u8 for abroad.
+#
+# For prmp: add them to the channel list (they keep the channels already
+# there) in the app (Live TV -> pencil -> address of this file, "Add to
+# the list"), or on the player:
+#   doas prmpctl live-tv import --add /usr/share/doc/prmp/channels/de-public.m3u
+# They need port 443 in [live_tv] tcp_ports. Remove the regional channels
+# you do not watch (app or `prmpctl live-tv remove NAME`). Addresses change
+# now and then; a channel that stops working gets its new one with
+# `prmpctl live-tv edit NAME --url URL` or in the app.
+#
+# tvg-id: the channel's name in guides; prmp pairs guide channels by this
+# id or, failing that, by name ("Das Erste HD" is "Das Erste").
+#EXTINF:-1 tvg-id="DasErste.de" group-title="Hauptprogramme",Das Erste
+https://daserste-live.ard-mcdn.de/daserste/live/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="ZDF.de" group-title="Hauptprogramme",ZDF
+https://zdf-hls-15.akamaized.net/hls/live/2016498/de/high/master.m3u8
+#EXTINF:-1 tvg-id="3sat.de" group-title="Hauptprogramme",3sat
+https://zdf-hls-18.akamaized.net/hls/live/2016501/dach/high/master.m3u8
+#EXTINF:-1 tvg-id="arte.de" group-title="Hauptprogramme",arte
+https://artesimulcast.akamaized.net/hls/live/2030993/artelive_de/index.m3u8
+#EXTINF:-1 tvg-id="phoenix.de" group-title="Hauptprogramme",phoenix
+https://zdf-hls-19.akamaized.net/hls/live/2016502/de/high/master.m3u8
+#EXTINF:-1 tvg-id="KiKA.de" group-title="Hauptprogramme",KiKA
+https://kikageohls.akamaized.net/hls/live/2022693/livetvkika_de/master.m3u8
+#EXTINF:-1 tvg-id="ZDFneo.de" group-title="Hauptprogramme",ZDFneo
+https://zdf-hls-16.akamaized.net/hls/live/2016499/de/high/master.m3u8
+#EXTINF:-1 tvg-id="ZDFinfo.de" group-title="Hauptprogramme",ZDFinfo
+https://zdf-hls-17.akamaized.net/hls/live/2016500/de/high/master.m3u8
+#EXTINF:-1 tvg-id="tagesschau24.de" group-title="Hauptprogramme",tagesschau24
+https://tagesschau.akamaized.net/hls/live/2020115/tagesschau/tagesschau_1/master.m3u8
+#EXTINF:-1 tvg-id="ARDalpha.de" group-title="Hauptprogramme",ARD alpha
+https://mcdn.br.de/br/fs/ard_alpha/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="BRFernsehen.de" group-title="Dritte Programme",BR Fernsehen Süd
+https://mcdn.br.de/br/fs/bfs_sued/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="BRFernsehenNord.de" group-title="Dritte Programme",BR Fernsehen Nord
+https://mcdn.br.de/br/fs/bfs_nord/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="hrfernsehen.de" group-title="Dritte Programme",hr-fernsehen
+https://hrhls.akamaized.net/hls/live/2024525/hrhls/index.m3u8
+#EXTINF:-1 tvg-id="MDRSachsen.de" group-title="Dritte Programme",MDR Sachsen
+https://mdrtvsnhls.akamaized.net/hls/live/2016928/mdrtvsn/index.m3u8
+#EXTINF:-1 tvg-id="MDRSachsenAnhalt.de" group-title="Dritte Programme",MDR Sachsen-Anhalt
+https://mdrtvsahls.akamaized.net/hls/live/2016879/mdrtvsa/index.m3u8
+#EXTINF:-1 tvg-id="MDRThuringen.de" group-title="Dritte Programme",MDR Thüringen
+https://mdrtvthhls.akamaized.net/hls/live/2016880/mdrtvth/index.m3u8
+#EXTINF:-1 tvg-id="NDRHamburg.de" group-title="Dritte Programme",NDR Hamburg
+https://mcdn.ndr.de/ndr/hls/ndr_fs/ndr_hh/master.m3u8
+#EXTINF:-1 tvg-id="NDRMecklenburgVorpommern.de" group-title="Dritte Programme",NDR Mecklenburg-Vorpommern
+https://mcdn.ndr.de/ndr/hls/ndr_fs/ndr_mv/master.m3u8
+#EXTINF:-1 tvg-id="NDRNiedersachsen.de" group-title="Dritte Programme",NDR Niedersachsen
+https://mcdn.ndr.de/ndr/hls/ndr_fs/ndr_nds/master.m3u8
+#EXTINF:-1 tvg-id="NDRSchleswigHolstein.de" group-title="Dritte Programme",NDR Schleswig-Holstein
+https://mcdn.ndr.de/ndr/hls/ndr_fs/ndr_sh/master.m3u8
+#EXTINF:-1 tvg-id="RadioBremenTV.de" group-title="Dritte Programme",Radio Bremen TV
+https://rbhlslive.akamaized.net/hls/live/2020435/rbfs/master.m3u8
+#EXTINF:-1 tvg-id="rbbBerlin.de" group-title="Dritte Programme",rbb Berlin
+https://rbb-hls-berlin.akamaized.net/hls/live/2017824/rbb_berlin/index.m3u8
+#EXTINF:-1 tvg-id="rbbBrandenburg.de" group-title="Dritte Programme",rbb Brandenburg
+https://rbb-hls-brandenburg.akamaized.net/hls/live/2017825/rbb_brandenburg/master.m3u8
+#EXTINF:-1 tvg-id="SRFernsehen.de" group-title="Dritte Programme",SR Fernsehen
+https://srfs.akamaized.net/hls/live/689649/srfsgeo/index.m3u8
+#EXTINF:-1 tvg-id="SWRBadenWurttemberg.de" group-title="Dritte Programme",SWR Baden-Württemberg
+https://swrbwd-hls.akamaized.net/hls/live/2018672/swrbwd/master.m3u8
+#EXTINF:-1 tvg-id="SWRRheinlandPfalz.de" group-title="Dritte Programme",SWR Rheinland-Pfalz
+https://swrrpd-hls.akamaized.net/hls/live/2018676/swrrpd/master.m3u8
+#EXTINF:-1 tvg-id="WDR.de" group-title="Dritte Programme",WDR
+https://wdr-live.ard-mcdn.de/wdr/live/hls/de/master.m3u8

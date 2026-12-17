@@ -282,13 +282,44 @@ pub fn control_routes() -> Router<AppState> {
 
 pub fn tv_admin_routes() -> Router<AppState> {
     Router::new()
-        .route("/tv/channels", get(tv_channels))
+        .merge(tv_list_routes())
+        .route("/tv/guide/source", get(guide_source_get).put(guide_source_put))
+        .route("/tv/guide/update", post(guide_update))
+}
+
+/// The channel list, and editing it (admin devices and prmpctl only).
+pub fn tv_list_routes() -> Router<AppState> {
+    Router::new()
+        .route("/tv/channels", get(tv_channels).post(tv_channel_add))
         .route(
             "/tv/channels/import",
             post(tv_import).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
         )
-        .route("/tv/guide/source", get(guide_source_get).put(guide_source_put))
-        .route("/tv/guide/update", post(guide_update))
+        .route("/tv/channels/{id}", put(tv_channel_put).delete(tv_channel_delete))
+        .route("/tv/channels/{id}/move", post(tv_channel_move))
+        .route("/tv/guide/channels", get(tv_guide_channels))
+}
+
+/// Marks requests over the local admin socket (prmpctl on the player),
+/// which may do what an admin device may.
+#[derive(Clone, Copy)]
+pub struct AdminSocket;
+
+/// An admin device, or prmpctl on the player: may change the channel list.
+pub struct ListAdmin;
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ListAdmin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, ApiError> {
+        if parts.extensions.get::<AdminSocket>().is_some()
+            || parts.extensions.get::<Device>().is_some_and(|d| d.role == Role::Admin)
+        {
+            Ok(ListAdmin)
+        } else {
+            Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may change the channel list"))
+        }
+    }
 }
 
 pub fn router(app: AppState) -> Router {
@@ -347,12 +378,7 @@ pub fn router(app: AppState) -> Router {
         )
         .route("/video/select", post(video_select))
         .route("/video/modes", get(video_modes))
-        .route("/tv/channels", get(tv_channels))
-        .route(
-            "/tv/channels/import",
-            post(tv_import_api).layer(axum::extract::DefaultBodyLimit::max(crate::tv::MAX_PLAYLIST_BYTES)),
-        )
-        .route("/tv/channels/{id}", put(tv_channel_put))
+        .merge(tv_list_routes())
         .route(
             "/tv/guide",
             get(tv_guide_get)
@@ -496,8 +522,27 @@ async fn device_delete(
 
 fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["queue", "library", "covers", "cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "mbid_lookup", "lyrics", "catalog", "upmix_custom", "speaker_test",
-                            "playlists", "favorites", "software_volume", "formats", "artist_images"]});
+           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "upmix_custom", "speaker_test",
+                            "software_volume"]});
+    // The music library and what goes with it (`[music] enabled`, 0.7.17):
+    // without "library" the apps show no Music tab.
+    if app.player.music_enabled() {
+        let caps = v["capabilities"].as_array_mut().unwrap();
+        for c in [
+            "queue",
+            "library",
+            "covers",
+            "mbid_lookup",
+            "lyrics",
+            "catalog",
+            "playlists",
+            "favorites",
+            "formats",
+            "artist_images",
+        ] {
+            caps.push(c.into());
+        }
+    }
     if app.player.videos().is_some_and(|v| v.has_library) {
         v["capabilities"].as_array_mut().unwrap().push("video".into());
         v["capabilities"].as_array_mut().unwrap().push("title_episodes".into());
@@ -518,6 +563,8 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("tv".into());
         // The player fetches the guide from an address set by an admin (0.6.14).
         v["capabilities"].as_array_mut().unwrap().push("tv_guide_source".into());
+        // One list from several playlists and single channels, edited (0.7.17).
+        v["capabilities"].as_array_mut().unwrap().push("tv_edit".into());
     }
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
@@ -2027,15 +2074,25 @@ async fn guide_update(State(app): State<AppState>) -> ApiResult {
     }
 }
 
-async fn tv_import_api(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
-    if dev.role != Role::Admin {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may import channels"));
+impl From<crate::tv::ListError> for ApiError {
+    fn from(e: crate::tv::ListError) -> Self {
+        match e {
+            crate::tv::ListError::Bad(m) => ApiError::bad(m),
+            crate::tv::ListError::NotFound => ApiError::not_found(),
+            e @ crate::tv::ListError::Db(_) => internal(e),
+        }
     }
-    tv_import(State(app), b).await
 }
 
-/// Replace the channel list with an M3U playlist's channels.
-async fn tv_import(State(app): State<AppState>, b: Bytes) -> ApiResult {
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct ImportQuery {
+    mode: crate::tv::ImportMode,
+}
+
+/// Take an M3U playlist's channels: as the list (`mode=replace`, the
+/// default) or added to its end (`mode=add`: those not in it yet).
+async fn tv_import(State(app): State<AppState>, _: ListAdmin, Query(q): Query<ImportQuery>, b: Bytes) -> ApiResult {
     let ch = channels(&app)?;
     let text = String::from_utf8_lossy(&b).into_owned();
     let stats = blocking(move || {
@@ -2043,40 +2100,94 @@ async fn tv_import(State(app): State<AppState>, b: Bytes) -> ApiResult {
         if entries.is_empty() {
             return Err(ApiError::bad("no channels found (an M3U playlist with udp, rtp, rtsp or http(s) streams)"));
         }
-        ch.import(&entries, skipped).map_err(internal)
+        ch.import(&entries, skipped, q.mode).map_err(internal)
     })
     .await?;
-    tracing::info!("TV: {} channels imported", stats.channels);
+    tracing::info!("TV: {} channels imported ({:?}), {} new", stats.channels, q.mode, stats.added);
     app.player.emit(json!({"type": "tv"}));
     Ok(Json(json!(stats)))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ChannelReq {
-    hidden: bool,
+struct ChannelAdd {
+    name: String,
+    url: String,
+    #[serde(default)]
+    logo: Option<String>,
+    #[serde(default)]
+    group: Option<String>,
+    #[serde(default)]
+    epg_id: Option<String>,
+    /// List place (from 0); none: at the end.
+    #[serde(default)]
+    index: Option<usize>,
 }
 
-async fn tv_channel_put(
-    State(app): State<AppState>,
-    Extension(dev): Extension<Device>,
-    Path(id): Path<i64>,
-    b: Bytes,
-) -> ApiResult {
-    if dev.role != Role::Admin {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "only admin devices may change the channel list",
-        ));
-    }
-    let r: ChannelReq = body_req(&b)?;
+/// Add one channel (a stream address given by hand).
+async fn tv_channel_add(State(app): State<AppState>, _: ListAdmin, b: Bytes) -> ApiResult {
+    let r: ChannelAdd = body_req(&b)?;
     let ch = channels(&app)?;
-    if !blocking(move || ch.set_hidden(id, r.hidden).map_err(internal)).await? {
+    let c = blocking(move || {
+        let e = crate::tv::entry(&r.name, &r.url, r.logo.as_deref(), r.group.as_deref(), r.epg_id.as_deref())?;
+        let id = ch.add(&e, r.index)?;
+        ch.get(id).map_err(internal)
+    })
+    .await?;
+    app.player.emit(json!({"type": "tv"}));
+    Ok(Json(json!({"channel": c})))
+}
+
+/// Change a channel: name, stream address, logo, group, guide id, hidden.
+async fn tv_channel_put(State(app): State<AppState>, _: ListAdmin, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let r: crate::tv::Edit = body_req(&b)?;
+    let ch = channels(&app)?;
+    blocking(move || Ok(ch.edit(id, r)?)).await?;
+    app.player.emit(json!({"type": "tv"}));
+    ok()
+}
+
+async fn tv_channel_delete(State(app): State<AppState>, _: ListAdmin, Path(id): Path<i64>) -> ApiResult {
+    let ch = channels(&app)?;
+    if !blocking(move || ch.remove(id).map_err(internal)).await? {
         return Err(ApiError::not_found());
     }
     app.player.emit(json!({"type": "tv"}));
     ok()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChannelMove {
+    /// The new list place (from 0, counted without the channel).
+    to: usize,
+}
+
+async fn tv_channel_move(State(app): State<AppState>, _: ListAdmin, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let r: ChannelMove = body_req(&b)?;
+    let ch = channels(&app)?;
+    blocking(move || Ok(ch.move_to(id, r.to)?)).await?;
+    app.player.emit(json!({"type": "tv"}));
+    ok()
+}
+
+/// The channels the guide describes (as read at its last update), each
+/// with the player's channels it is paired with now: by their guide id,
+/// else by name. To choose a guide channel for a channel.
+async fn tv_guide_channels(State(app): State<AppState>, _: ListAdmin) -> ApiResult {
+    let ch = channels(&app)?;
+    let list = {
+        let ch = ch.clone();
+        blocking(move || ch.list().map_err(internal)).await?
+    };
+    let guide = ch.guide.get();
+    let m = crate::xmltv::Matcher::new(&list);
+    let out: Vec<Value> = guide
+        .guide_channels
+        .iter()
+        .map(|g| json!({"id": g.id, "names": g.names, "paired": m.find(&g.id, &g.names)}))
+        .collect();
+    Ok(Json(json!({"channels": out, "fetched": guide.fetched, "source": guide.source})))
 }
 
 #[derive(Deserialize, Default)]
@@ -3089,6 +3200,9 @@ async fn lights_shortcuts_put(State(app): State<AppState>, Path(id): Path<u32>, 
 }
 
 async fn lib_rescan(State(app): State<AppState>) -> ApiResult {
+    if !app.player.music_enabled() {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no_music", "the music library is off ([music] enabled)"));
+    }
     if app.scan.start(app.player.clone()) {
         ok()
     } else {

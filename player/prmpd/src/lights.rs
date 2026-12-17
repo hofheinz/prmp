@@ -98,7 +98,7 @@ impl LightsCtl {
         state_dir: &std::path::Path,
         cache_dir: &std::path::Path,
     ) -> anyhow::Result<Option<Arc<Self>>> {
-        if !cfg.enabled() {
+        if !(cfg.builtin() || cfg.mqtt()) {
             return Ok(None);
         }
         let stored: Stored = db.get(KEY).unwrap_or_default();

@@ -74,6 +74,11 @@ impl Player {
         self.cfg.cec.enabled && self.cfg.cec.remote_keys
     }
 
+    /// The music library is on (`[music] enabled`).
+    pub fn music_enabled(&self) -> bool {
+        self.cfg.music.enabled
+    }
+
     /// The action assigned to remote key `code`, if any.
     pub(super) fn remote_action(&self, code: u8) -> Option<String> {
         let name = key_name(code)?;

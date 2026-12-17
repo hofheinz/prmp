@@ -49,6 +49,7 @@ pub fn router(s: AdminState) -> Router {
                 .merge(crate::api::radio_routes())
                 .merge(crate::api::lights_atmosphere_routes())
                 .merge(crate::api::artist_image_routes())
+                .layer(axum::Extension(crate::api::AdminSocket))
                 .with_state(s.app.clone()),
         )
         .with_state(s)
@@ -142,7 +143,11 @@ async fn rescan(State(s): State<AdminState>, Query(q): Query<RescanQuery>) -> R 
     };
     let mut started = Vec::new();
     let mut busy = Vec::new();
-    if music {
+    if music && !s.app.player.music_enabled() {
+        if what == "music" {
+            return Err((StatusCode::NOT_FOUND, "the music library is off ([music] enabled)".into()));
+        }
+    } else if music {
         if s.app.scan.start(s.app.player.clone()) {
             started.push("music");
         } else {
@@ -162,6 +167,9 @@ async fn rescan(State(s): State<AdminState>, Query(q): Query<RescanQuery>) -> R 
             }
             None => {}
         }
+    }
+    if started.is_empty() && busy.is_empty() {
+        return Err((StatusCode::NOT_FOUND, "no library configured ([music] enabled, [video] path)".into()));
     }
     if started.is_empty() {
         return Err((StatusCode::CONFLICT, format!("already scanning: {}", busy.join(", "))));

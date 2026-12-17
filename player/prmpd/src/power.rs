@@ -86,6 +86,18 @@ impl Power {
         }
     }
 
+    /// The TV is known to be off: it said it went to standby (or reported
+    /// standby) and has not said otherwise since, or it dropped hotplug
+    /// (no CEC address). A video or the radio paused then is not on the
+    /// screen, so the TV must be woken before anything plays (0.7.17).
+    pub fn tv_off(&self) -> bool {
+        let Some(cec) = &self.cec else { return false };
+        if !cec.has_address() {
+            return true;
+        }
+        matches!(cec.state().tv_power, Some(PowerStatus::Standby | PowerStatus::ToStandby))
+    }
+
     /// Make sure the TV is on and shows the Pi. Blocks for up to ~25 s when
     /// the TV has to be woken. Call from a blocking context.
     pub fn prepare_blocking(&self, force: bool) -> Result<(), PowerError> {

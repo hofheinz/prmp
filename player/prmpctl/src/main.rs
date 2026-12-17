@@ -416,11 +416,60 @@ enum RescanArg {
 #[derive(Subcommand)]
 enum TvCmd {
     /// Replace the channel list with an M3U playlist's channels (channels
-    /// already known keep their settings).
-    Import { file: PathBuf },
-    /// List the channels.
+    /// already known keep their settings), or with --add add those not in
+    /// it yet at its end (e.g. a FRITZ!Box Cable's tvhd.m3u to the
+    /// broadcasters' own streams).
+    Import {
+        file: PathBuf,
+        /// Add to the list instead of replacing it.
+        #[arg(long)]
+        add: bool,
+    },
+    /// List the channels: place in the list, channel number ("-": hidden),
+    /// name, stream address.
     #[command(visible_alias = "channels")]
     List,
+    /// Add one channel by its stream address (udp://, rtp://, rtsp://,
+    /// http:// or https://).
+    Add {
+        name: String,
+        url: String,
+        /// Its place in the list, from 1 (default: at the end).
+        #[arg(long)]
+        at: Option<usize>,
+        #[arg(long)]
+        group: Option<String>,
+        /// The channel's id in the programme guide (else it is paired by name).
+        #[arg(long)]
+        guide_id: Option<String>,
+        /// The address of its logo (http or https).
+        #[arg(long)]
+        logo: Option<String>,
+    },
+    /// Change a channel (its number, name or part of the name): give what
+    /// changes; "" removes a group, guide id or logo.
+    Edit {
+        channel: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long)]
+        guide_id: Option<String>,
+        #[arg(long)]
+        logo: Option<String>,
+    },
+    /// Move a channel to another place in the list (from 1).
+    Move { channel: String, place: usize },
+    /// Take a channel out of the list.
+    #[command(visible_alias = "rm")]
+    Remove { channel: String },
+    /// Hide a channel (skipped when switching, no number).
+    Hide { channel: String },
+    /// Show a hidden channel again.
+    Show { channel: String },
     /// Watch a channel: its number, its name, or a part of the name.
     #[command(alias = "watch")]
     Play {
@@ -463,6 +512,11 @@ enum GuideCmd {
     },
     /// Fetch the guide now and wait for the result.
     Update,
+    /// The guide's channels (as read at its last update), with the
+    /// player's channels each is paired with; only those whose id or name
+    /// contains WORDS, if given. Pair one by hand with
+    /// `prmpctl live-tv edit CHANNEL --guide-id ID`.
+    Channels { words: Vec<String> },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -640,6 +694,12 @@ impl RoleArg {
             RoleArg::Control => "control",
         }
     }
+}
+
+/// The channel meant by `spec` (number, name or part of it).
+fn tv_channel(socket: &PathBuf, spec: &str) -> anyhow::Result<Value> {
+    let r = request(socket, "GET", "/admin/api/tv/channels")?;
+    control::pick_channel(r["channels"].as_array().map(Vec::as_slice).unwrap_or_default(), spec)
 }
 
 /// Minimal HTTP/1.1 request over the Unix socket.
@@ -1552,13 +1612,80 @@ fn main() -> anyhow::Result<()> {
                 None => bail!("this player does not assign remote keys"),
             }
         }
-        Cmd::LiveTv(TvCmd::Import { file }) => {
+        Cmd::LiveTv(TvCmd::Import { file, add }) => {
             let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
-            let r = request_with(&args.socket, "POST", "/admin/api/tv/channels/import", &data)?;
-            println!(
-                "Imported {} channels ({} known before, {} removed, {} entries skipped).",
-                r["channels"], r["kept"], r["removed"], r["skipped"]
+            let mode = if add { "add" } else { "replace" };
+            let r = request_with(&args.socket, "POST", &format!("/admin/api/tv/channels/import?mode={mode}"), &data)?;
+            if add {
+                println!(
+                    "{} channels in the playlist: {} added, {} in the list already, {} entries skipped.",
+                    r["channels"], r["added"], r["kept"], r["skipped"]
+                );
+            } else {
+                println!(
+                    "Imported {} channels ({} known before, {} removed, {} entries skipped).",
+                    r["channels"], r["kept"], r["removed"], r["skipped"]
+                );
+            }
+        }
+        Cmd::LiveTv(TvCmd::Add { name, url, at, group, guide_id, logo }) => {
+            let mut body =
+                serde_json::json!({"name": name, "url": url, "group": group, "epg_id": guide_id, "logo": logo});
+            if let Some(at) = at {
+                body["index"] = at.saturating_sub(1).into();
+            }
+            let r = request_with(&args.socket, "POST", "/admin/api/tv/channels", body.to_string().as_bytes())?;
+            println!("Added {} as channel {}.", r["channel"]["name"].as_str().unwrap_or("?"), r["channel"]["number"]);
+        }
+        Cmd::LiveTv(TvCmd::Edit { channel, name, url, group, guide_id, logo }) => {
+            let c = tv_channel(&args.socket, &channel)?;
+            let mut body = serde_json::json!({});
+            for (k, v) in [("name", name), ("url", url), ("group", group), ("epg_id", guide_id), ("logo", logo)] {
+                if let Some(v) = v {
+                    body[k] = v.into();
+                }
+            }
+            anyhow::ensure!(
+                body.as_object().is_some_and(|o| !o.is_empty()),
+                "nothing to change (see prmpctl help live-tv edit)"
             );
+            request_with(
+                &args.socket,
+                "PUT",
+                &format!("/admin/api/tv/channels/{}", c["id"]),
+                body.to_string().as_bytes(),
+            )?;
+            println!("Changed {}.", c["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::LiveTv(TvCmd::Move { channel, place }) => {
+            anyhow::ensure!(place >= 1, "places start at 1");
+            let c = tv_channel(&args.socket, &channel)?;
+            let body = serde_json::json!({"to": place - 1});
+            request_with(
+                &args.socket,
+                "POST",
+                &format!("/admin/api/tv/channels/{}/move", c["id"]),
+                body.to_string().as_bytes(),
+            )?;
+            println!("Moved {} to place {place}.", c["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::LiveTv(TvCmd::Remove { channel }) => {
+            let c = tv_channel(&args.socket, &channel)?;
+            request(&args.socket, "DELETE", &format!("/admin/api/tv/channels/{}", c["id"]))?;
+            println!("Removed {}.", c["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::LiveTv(cmd @ (TvCmd::Hide { .. } | TvCmd::Show { .. })) => {
+            let (TvCmd::Hide { channel } | TvCmd::Show { channel }) = &cmd else { unreachable!() };
+            let hide = matches!(cmd, TvCmd::Hide { .. });
+            let c = tv_channel(&args.socket, channel)?;
+            let body = serde_json::json!({"hidden": hide});
+            request_with(
+                &args.socket,
+                "PUT",
+                &format!("/admin/api/tv/channels/{}", c["id"]),
+                body.to_string().as_bytes(),
+            )?;
+            println!("{} {}.", if hide { "Hid" } else { "Showing" }, c["name"].as_str().unwrap_or("?"));
         }
         Cmd::LiveTv(TvCmd::List) => {
             let r = request(&args.socket, "GET", "/admin/api/tv/channels")?;
@@ -1566,14 +1693,16 @@ fn main() -> anyhow::Result<()> {
             if list.is_empty() {
                 println!("No channels; import a playlist with: prmpctl live-tv import FILE");
             }
-            for c in list {
+            for (place, c) in list.iter().enumerate() {
                 let number = match c["number"].as_u64() {
                     Some(0) | None => "  -".to_string(),
                     Some(n) => format!("{n:>3}"),
                 };
                 let hidden = if c["hidden"].as_bool() == Some(true) { "  (hidden)" } else { "" };
+                let guide = c["epg_id"].as_str().map(|g| format!("  [guide: {g}]")).unwrap_or_default();
                 println!(
-                    "{number}  {}{hidden}  {}",
+                    "{:>3}. {number}  {}{hidden}{guide}  {}",
+                    place + 1,
                     c["name"].as_str().unwrap_or("?"),
                     c["url"].as_str().unwrap_or("")
                 );
@@ -1594,6 +1723,36 @@ fn main() -> anyhow::Result<()> {
                 }
                 let r = request_with(&args.socket, "PUT", "/admin/api/tv/guide/source", body.to_string().as_bytes())?;
                 print_guide(&r);
+            }
+            GuideCmd::Channels { words } => {
+                let r = request(&args.socket, "GET", "/admin/api/tv/guide/channels")?;
+                let chans = request(&args.socket, "GET", "/admin/api/tv/channels")?;
+                let chans = chans["channels"].as_array().cloned().unwrap_or_default();
+                let list = r["channels"].as_array().cloned().unwrap_or_default();
+                if list.is_empty() {
+                    println!("No guide channels known yet (prmpctl live-tv guide update).");
+                }
+                let low = words.join(" ").to_lowercase();
+                for g in list {
+                    let id = g["id"].as_str().unwrap_or("");
+                    let names: Vec<&str> =
+                        g["names"].as_array().into_iter().flatten().filter_map(|n| n.as_str()).collect();
+                    if !low.is_empty()
+                        && !id.to_lowercase().contains(&low)
+                        && !names.iter().any(|n| n.to_lowercase().contains(&low))
+                    {
+                        continue;
+                    }
+                    let paired: Vec<&str> = g["paired"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|p| chans.iter().find(|c| c["id"] == *p))
+                        .filter_map(|c| c["name"].as_str())
+                        .collect();
+                    let paired = if paired.is_empty() { String::new() } else { format!("  → {}", paired.join(", ")) };
+                    println!("{id}  {}{paired}", names.join(" / "));
+                }
             }
             GuideCmd::Update => {
                 request(&args.socket, "POST", "/admin/api/tv/guide/update")?;

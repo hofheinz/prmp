@@ -45,5 +45,6 @@ package() {
 	install -Dm755 "$srcdir"/prmpd.initd "$pkgdir"/etc/init.d/prmpd
 	install -Dm644 "$srcdir"/prmpd.confd "$pkgdir"/etc/conf.d/prmpd
 	install -Dm644 ../deploy/INSTALL.md ../docs/DESIGN.md -t "$pkgdir"/usr/share/doc/$pkgname/
+	install -Dm644 ../deploy/channels/*.m3u -t "$pkgdir"/usr/share/doc/$pkgname/channels/
 	install -Dm644 ../LICENSE "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
 }

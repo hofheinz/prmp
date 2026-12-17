@@ -61,15 +61,19 @@ impl Player {
     /// Like [`Player::tv_play`], with `op` held.
     pub(super) async fn tv_play_locked(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
         let channel = self.pick(pick)?;
-        let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
-        // The same channel again: nothing to do.
+        // The same channel again: nothing to do (continues it if paused;
+        // after the TV was off, from live: see `video_resume`).
         if let Some(a) = self.active_video() {
             if a.channel.as_ref().is_some_and(|c| c.id == channel.id) && !a.mpv.has_exited() {
-                // Continues it if paused.
-                self.video_resume(&a, force).await?;
-                return Ok(());
+                return self.video_resume(&a, force).await;
             }
         }
+        self.tv_open_locked(channel, force).await
+    }
+
+    /// Start `channel` (anew, if it already plays), with `op` held.
+    pub(super) async fn tv_open_locked(self: &Arc<Self>, channel: Channel, force: bool) -> Result<(), PlayerError> {
+        let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
         let starting = self.starting("channel", json!(channel.id), &channel.name);
         if !self.on_screen() {
             starting.phase("tv");

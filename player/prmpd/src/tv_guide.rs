@@ -52,6 +52,18 @@ pub struct Guide {
     #[serde(default)]
     pub source: Option<String>,
     pub channels: HashMap<i64, Vec<Programme>>,
+    /// The channels the guide describes (0.7.17; from a fetched guide),
+    /// to pair the player's channels with by hand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guide_channels: Vec<GuideChannel>,
+}
+
+/// A channel of the guide: its id and display names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuideChannel {
+    pub id: String,
+    #[serde(default)]
+    pub names: Vec<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -105,7 +117,7 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
             channels.insert(id, out);
         }
     }
-    Ok(Guide { fetched: at, source: clip(up.source, 500), channels })
+    Ok(Guide { fetched: at, source: clip(up.source, 500), channels, guide_channels: Vec::new() })
 }
 
 pub struct GuideStore {

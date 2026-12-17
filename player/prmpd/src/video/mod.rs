@@ -154,7 +154,7 @@ impl Videos {
             recorder,
             online,
             lib: Arc::new(lib),
-            has_library: cfg.video.enabled(),
+            has_library: cfg.video.enabled,
             channels,
             mpv: cfg.mpv.clone(),
             audio_device: cfg.audio.device.clone(),

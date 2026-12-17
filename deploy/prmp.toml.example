@@ -1,11 +1,18 @@
 # prmp configuration (/etc/prmp/prmp.toml, or ~/.config/prmp/prmp.toml
 # when a user starts prmpd). All settings are optional;
 # the values shown are the defaults.
+#
+# Each part of prmp has its own switch, `enabled` in its section: [music],
+# [radio], [video], [live_tv], [online_video] and [lights]. The app shows a
+# tab only for the parts that are on; a part that is off needs none of its
+# other settings (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 12
+version = 13
 
 [music]
+# The music library. false: no Music tab, and no path needed.
+enabled = true
 # Root folder of the music library (mounted read-only is fine): albums,
 # audiobooks (.m4b, .aax, CUE sheets).
 path = "/srv/music"
@@ -25,20 +32,29 @@ tcp_ports = [80, 443, 8000, 8080, 8443, 8888, 9000]
 directory = "auto"
 
 [video]
+# The video library (Films tab); needs a path.
+enabled = false
 # Folder with disc images (.iso, Blu-ray or DVD) and video files.
-# Empty: no video library. ABC.nfo next to ABC.iso (Kodi format: <movie>
-# with <title>, <plot>, <year>, <uniqueid type="imdb">) gives the details;
-# ABC-poster.jpg or ABC.jpg the poster.
+# ABC.nfo next to ABC.iso (Kodi format: <movie> with <title>, <plot>,
+# <year>, <uniqueid type="imdb">) gives the details; ABC-poster.jpg or
+# ABC.jpg the poster.
 path = ""
 scan_on_start = true
 
 [live_tv]
-# Live TV (IPTV). Channels come from an M3U playlist (e.g. your
-# provider's), imported with `prmpctl live-tv import FILE` or from the app.
+# Live TV: one channel list, put together from M3U playlists and single
+# channels, and edited in the app (Live TV -> pencil) or with
+# `prmpctl live-tv` (import [--add], add, edit, move, remove). Sources:
+# - a FRITZ!Box Cable (6591, 6660, 6690) streams the unencrypted cable
+#   channels (e.g. Vodafone's: Das Erste HD, ZDF HD, the regional
+#   programmes) over RTSP; its playlists: http://192.168.178.1/dvb/m3u/
+#   tvhd.m3u (HD), tvsd.m3u (SD) and radio.m3u. Needs port 554 below.
+# - the German public broadcasters' own streams (https, port 443):
+#   /usr/share/doc/prmp/channels/de-public.m3u
+# - a provider's multicast channels (udp://, rtp://): no port needed.
 enabled = false
 # TCP ports mpv may connect to for http://, https:// or rtsp:// channels
-# (the sandbox blocks all others). Multicast channels (udp://, rtp://)
-# need none.
+# (the sandbox blocks all others). For both of the above: [443, 554].
 tcp_ports = []
 
 [online_video]
@@ -133,6 +149,8 @@ pause_on_source_change = true
 remote_keys = true
 
 [lights]
+# Zigbee lights (Lights tab); needs zigbee_device or mqtt_host.
+enabled = false
 # Zigbee bulbs that follow the music; devices, rooms and the effect are
 # managed in the app (Lights tab). prmpd's own Zigbee coordinator (no
 # Zigbee2MQTT or MQTT broker needed): the USB stick with deCONZ firmware

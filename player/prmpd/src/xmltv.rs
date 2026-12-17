@@ -4,7 +4,7 @@
 //! stream, never held whole.
 
 use crate::tv::Channel;
-use crate::tv_guide::Programme;
+use crate::tv_guide::{GuideChannel, Programme};
 use quick_xml::events::Event;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
@@ -147,7 +147,12 @@ pub struct Found {
     pub programmes: HashMap<i64, Vec<Programme>>,
     /// Channels the guide describes.
     pub guide_channels: usize,
+    /// The first [`MAX_LISTED`] of them, with up to three names each.
+    pub listed: Vec<GuideChannel>,
 }
+
+/// Guide channels kept in the list of them.
+pub const MAX_LISTED: usize = 10_000;
 
 /// A start tag (an empty element is a start tag followed by its end).
 struct Start {
@@ -310,6 +315,7 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
     // its own, slightly different times; only one of them is taken.
     let mut out: HashMap<i64, Vec<(String, Programme)>> = HashMap::new();
     let mut guide_channels = 0;
+    let mut listed = Vec::new();
     let mut depth = 0;
     loop {
         match p.next()? {
@@ -330,6 +336,15 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
                     }
                     if !id.is_empty() {
                         guide_channels += 1;
+                        if listed.len() < MAX_LISTED {
+                            let names = names
+                                .iter()
+                                .filter_map(|n| clip(n))
+                                .map(|n| n.chars().take(200).collect())
+                                .take(3)
+                                .collect();
+                            listed.push(GuideChannel { id: id.chars().take(200).collect(), names });
+                        }
                         let ids = matcher.find(&id, &names);
                         matched.insert(id, ids);
                     }
@@ -376,7 +391,7 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
             (id, list)
         })
         .collect();
-    Ok(Found { programmes, guide_channels })
+    Ok(Found { programmes, guide_channels, listed })
 }
 
 /// The programmes of one guide channel: the one with the most (the first

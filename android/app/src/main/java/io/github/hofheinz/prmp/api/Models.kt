@@ -986,7 +986,37 @@ data class ChannelList(
 )
 
 @Serializable
-data class ChannelImport(val channels: Int = 0, val kept: Int = 0, val removed: Int = 0, val skipped: Int = 0)
+data class ChannelImport(
+    val channels: Int = 0,
+    val kept: Int = 0,
+    /** New in the list (players before 0.7.17: not sent). */
+    val added: Int = 0,
+    val removed: Int = 0,
+    val skipped: Int = 0,
+)
+
+@Serializable
+data class ChannelAdded(val channel: Channel)
+
+/** A channel as edited in the app (empty: none). */
+data class ChannelEdit(
+    val name: String = "",
+    val url: String = "",
+    val group: String = "",
+    val epgId: String = "",
+    val logo: String = "",
+) {
+    companion object {
+        fun of(c: Channel) = ChannelEdit(c.name, c.url, c.group.orEmpty(), c.epgId.orEmpty(), c.logo.orEmpty())
+    }
+}
+
+/** A channel of the programme guide, with the player's channels it is paired with now. */
+@Serializable
+data class GuideChannel(val id: String, val names: List<String> = emptyList(), val paired: List<Long> = emptyList())
+
+@Serializable
+data class GuideChannels(val channels: List<GuideChannel> = emptyList(), val fetched: Long = 0)
 
 /** Lights: music settings, Zigbee devices and groups (`GET /lights`). */
 @Serializable

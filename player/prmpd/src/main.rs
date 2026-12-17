@@ -124,7 +124,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         Arc::new(display::Display::new(cfg.display.black_screen && !args.no_display, cfg.display.connector.clone()));
 
     // Videos.
-    let videos = if cfg.video.enabled() || cfg.live_tv.enabled || cfg.online_video.enabled {
+    let videos = if cfg.video.enabled || cfg.live_tv.enabled || cfg.online_video.enabled {
         match video::Videos::new(&cfg, meta.clone()) {
             Ok(v) => Some(Arc::new(v)),
             Err(e) => {
@@ -155,7 +155,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
 
     // Devices this user cannot open (a missing group) show in the log.
     devices::check(&devices::wanted(
-        cfg.video.enabled() || cfg.live_tv.enabled || cfg.online_video.enabled,
+        cfg.video.enabled || cfg.live_tv.enabled || cfg.online_video.enabled,
         (cfg.cec.enabled && !args.no_cec).then_some(cfg.cec.device.as_path()),
         zigbee.as_deref(),
     ));
@@ -339,19 +339,22 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         if let Some(dir) = player.videos().and_then(|v| v.recorder.as_ref().map(|r| r.dir().to_path_buf())) {
             rw.push(dir);
         }
-        let mut ro = vec![cfg.music.path.clone(), "/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
-        if cfg.video.enabled() {
+        let mut ro: Vec<std::path::PathBuf> = vec!["/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
+        if cfg.music.enabled {
+            ro.push(cfg.music.path.clone());
+        }
+        if cfg.video.enabled {
             ro.push(cfg.video.path.clone());
         }
         // Hardware video decoding (the Pi 5's HEVC decoder through V4L2,
         // frames in DMA buffers); udev's database names the devices.
-        if cfg.video.enabled() || cfg.live_tv.enabled || player.online().is_some() {
+        if cfg.video.enabled || cfg.live_tv.enabled || player.online().is_some() {
             rw.extend(hw_decoder_devices());
             rw.push("/dev/dma_heap".into());
             ro.push("/run/udev".into());
         }
         // Shared libraries for mpv (and Python for yt-dlp, under /usr).
-        if cfg.video.enabled() || cfg.online_video.enabled || radio.is_some() {
+        if cfg.video.enabled || cfg.online_video.enabled || radio.is_some() {
             ro.push("/lib".into());
         }
         // The MQTT broker for Zigbee2MQTT is the only outgoing connection.
@@ -379,7 +382,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
         }
     }
 
-    if cfg.music.scan_on_start {
+    if cfg.music.enabled && cfg.music.scan_on_start {
         scan.start(player.clone());
     }
     if let Some(v) = &videos {
@@ -397,7 +400,7 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
             .flatten()
             .map(|p| watch::real(&p))
             .collect();
-    {
+    if cfg.music.enabled {
         let (scan, p) = (scan.clone(), player.clone());
         let root = watch::real(&cfg.music.path);
         watchers.extend(watch::spawn("music", root, ignore.clone(), move || scan.start(p.clone())).await);

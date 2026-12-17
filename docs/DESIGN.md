@@ -1553,7 +1553,10 @@ turns it on; it works without a video library.
   from `#EXTINF` (`tvg-logo`, `group-title`, `tvg-name`) or `#EXTGRP`. The
   list lives in `state_dir/tv.db`; importing again keeps the id and the
   hidden flag of channels with the same URL. Channels are numbered in list
-  order, hidden ones skipped.
+  order, hidden ones skipped. Since 0.7.17 it is one list from any number
+  of sources (importing can add instead of replace), edited channel by
+  channel, and importing again also keeps a guide ID set by hand when the
+  playlist has none (§8.13u).
 - *Watching*: `POST /tv/play` starts mpv with the stream; next/previous
   (app, remote) step through the visible channels, wrapping around; seeking
   is refused. Switching restarts mpv on the new stream (about a second)
@@ -2918,6 +2921,113 @@ only be reached by pasting their address. Now:
 - *prmpctl*: `online search --playlists`, `online save <url> [--name]`,
   `online update <id>`; `online playlists` shows the source.
 
+### 8.13u Parts switched on one by one, one channel list, the TV woken again (0.7.17)
+
+*Each part can be switched off.* A player for radio and TV alone needed a
+music path all the same, and the app showed a Music tab with nothing in
+it. Config version 13 gives `[music]`, `[video]` and `[lights]` an
+`enabled` switch, as `[radio]`, `[live_tv]` and `[online_video]` had:
+
+- `[music] enabled` (default true; a path is required only then): when
+  false prmpd opens no library watcher, does not scan on start, keeps
+  the music path out of the sandbox, drops music from a restored queue,
+  and leaves the capabilities `queue`, `library`, `covers`,
+  `mbid_lookup`, `lyrics`, `catalog`, `playlists`, `favorites`, `formats`
+  and `artist_images` out of `/server/info`; `POST /library/rescan`
+  answers 404 `no_music`, `prmpctl rescan music` says the library is off.
+- `[video] enabled` (default false) and `[lights] enabled` (default
+  false) replace "a path is set" and "zigbee_device or mqtt_host is set";
+  enabled without them is a configuration error.
+- The migration 12→13 sets each switch from what the old file did
+  (`video.enabled` if a path was set, `lights.enabled` if Zigbee or MQTT
+  was), `music.enabled = true`, and writes them with a comment right
+  under the section header (adding the section if it was missing).
+  `migrate_text_to`/`migrate_table_to` take the target version, so the
+  tests of older steps still check their own output.
+- The app shows the Music tab only with the `library` capability (and
+  the queue beside Now playing only with `queue`); a player without
+  music opens on Now playing. The other tabs already followed the
+  capabilities.
+
+*One channel list from several sources (§8.7).* A FRITZ!Box Cable
+(6591/6660/6690) passes the DVB-C channels it receives without encryption
+on as RTSP (`rtsp://192.168.178.1:554/?avm=1&freq=…&msys=dvbc&…&pids=…`)
+and lists them in `http://192.168.178.1/dvb/m3u/tvhd.m3u`, `tvsd.m3u`
+and `radio.m3u`; the frequencies differ by region, so prmp ships no
+FRITZ!Box list but points to these (INSTALL.md, the example
+configuration). The public broadcasters' own HLS streams (Das Erste, ZDF,
+3sat, arte, phoenix, KiKA, ZDFneo, ZDFinfo, tagesschau24, ARD alpha and
+the 17 regional programmes; addresses from the iptv-org list, all on the
+broadcasters' CDNs) ship as `deploy/channels/de-public.m3u`, installed
+to `/usr/share/doc/prmp/channels/`, each with a `tvg-id` for the usual
+XMLTV guides and a group (Hauptprogramme, Dritte Programme). The list
+itself:
+
+- `POST /tv/channels/import?mode=add|replace` (default replace, as
+  before): `add` appends the channels whose URL is not in the list yet
+  and leaves the others alone; the answer counts `added` besides
+  `channels`, `kept`, `removed`, `skipped`.
+- `POST /tv/channels` `{name, url, group?, epg_id?, logo?, index?}` adds
+  one (at `index`, default the end); `PUT /tv/channels/{id}` changes
+  `name`, `url`, `group`, `epg_id`, `logo` (`""` clears) or `hidden`;
+  `POST /tv/channels/{id}/move` `{to}` moves one (index counted without
+  it, clamped); `DELETE /tv/channels/{id}` removes it. A URL already in
+  the list is refused with its place, the same checks as the import
+  apply (scheme, logo http(s), at most `MAX_CHANNELS`). All on the admin
+  socket and for admin devices (`ListAdmin` extractor), event `tv`,
+  capability `tv_edit`.
+- Imports, added channels and changed names or guide IDs are stamped
+  (`kv` 'changed'). With
+  automatic guide updates on, the scheduler fetches the guide again
+  two minutes after such a change (once; not while the guide is newer
+  than the change), so new channels get their programmes without
+  waiting for the interval.
+- The guide keeps the list of its own channels (`guide_channels`: id and
+  up to three names, at most 10 000) in `guide.json`;
+  `GET /tv/guide/channels` serves it with the channels each is paired
+  with now (the same `Matcher` as the update). Names that do not match
+  (a FRITZ!Box calls BR Fernsehen Süd "BR Süd HD") are paired by hand by
+  setting the channel's guide ID to one of these.
+- App: the Channels screen imports with the choice "Add to the list" /
+  "Replace the list", adds a channel by address, and lists the channels
+  with the switch, a drag handle (the reorder helper of the radio
+  favourites) and a menu (Edit, Move to top, Remove); the edit dialog
+  picks the guide ID from a searchable list of the guide's channels.
+  Without `tv_edit` (an older player) it is the list of switches as
+  before.
+- prmpctl: `live-tv import FILE [--add]`, `add NAME URL [--at N --group
+  --guide-id --logo]`, `edit CHANNEL [--name --url --group --guide-id
+  --logo]`, `move CHANNEL PLACE`, `remove`, `hide`, `show`, and
+  `live-tv guide channels [WORDS]`; `list` shows places, guide IDs and
+  hidden channels.
+
+Guide sources besides TV7 (Swiss): any XMLTV address works, for German
+channels for example the free epgshare01 files (no guarantee they keep
+updating), or a guide built at home with iptv-org/epg or WebGrab+Plus
+from the broadcasters' sites. The DVB EIT that the FRITZ!Box stream
+carries (PID 18, now/next for the multiplex tuned, schedules sometimes)
+would be a guide without the internet; not done, since it covers only
+the channels of the multiplex being watched, and only while one is.
+
+*The TV switched off with its own remote did not come back from the
+app.* What happened: a film or channel playing when the TV goes to
+standby is paused (`on_tv_standby`), but still counted as on screen, so
+starting something else skipped waking the TV (the picture was "already
+there"); and prmp-cec believed the TV off until it reported its power
+status, which some TVs do not do on their own when switched on by their
+remote. Now:
+
+- `Player::on_screen()` is false while the CEC bus says the TV is in
+  standby (`Power::tv_off()`), so playing anything wakes it first
+  (`prepare_blocking`, as from a black screen).
+- A live channel resumed after standby starts again from live (mpv
+  reopened) instead of unpausing a stream that went stale.
+- The TV sending Routing Change, Set Stream Path or Request Active
+  Source means it is on: prmp-cec marks it so and emits
+  `TvPower(On)`, so the state follows a TV switched on by its remote.
+  Not verified: whether mpv's DRM output survives every TV's HDMI
+  hotplug while paused; a reopened channel does not depend on it.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -2938,7 +3048,8 @@ only be reached by pasting their address. Now:
   version 5 named the sections after what they configure (0.4.0, see
   below); version 6 added `[metadata]` and `[recordings]` (0.6.0); version 7
   added `[online_video]` (0.6.11); version 8 added `[downloads]`; version
-  9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h).
+  9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h); 13 added
+  `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

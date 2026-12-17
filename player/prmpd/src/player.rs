@@ -445,7 +445,8 @@ impl Player {
         radio: Option<Arc<crate::radio::Radio>>,
     ) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<EngineEvent>) {
         let mut st: PState = db.get("player").unwrap_or_default();
-        st.items.retain(|i| lib.track(i.track_id).is_ok());
+        // With the music library off nothing of it may start (a play key, a saved queue).
+        st.items.retain(|i| cfg.music.enabled && lib.track(i.track_id).is_ok());
         st.shuffled.retain(|id| st.items.iter().any(|i| i.id == *id));
         if st.current.is_some_and(|c| st.track_of(c).is_none()) {
             st.current = None;
@@ -588,9 +589,13 @@ impl Player {
         Ok(())
     }
 
-    /// Whether a video or the radio plays (or is paused): the TV shows the player.
+    /// Whether a video or the radio plays (or is paused) and the TV is not
+    /// known to be off: the TV shows the player. Until 0.7.16 a video
+    /// paused because the TV was switched off with its remote still
+    /// counted, so choosing another channel (or video) in the app did not
+    /// wake the TV.
     pub(super) fn on_screen(&self) -> bool {
-        self.active_video().is_some() || self.radio_session().is_some()
+        (self.active_video().is_some() || self.radio_session().is_some()) && !self.power.tv_off()
     }
 
     fn emit_queue(&self) {

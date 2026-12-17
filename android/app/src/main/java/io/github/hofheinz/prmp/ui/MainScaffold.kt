@@ -199,10 +199,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         }
     }
 
-    // Paired with another player (nothing known of it yet): back to Now
-    // playing, as the other tabs are gone until it answers.
-    LaunchedEffect(snap == null) {
-        if (snap == null && selected != Top.NOW && selected != Top.SETTINGS) {
+    // Paired with another player (nothing known of it yet), or the music
+    // library switched off: back to Now playing, as the tab is gone.
+    val noMusic = snap?.status?.server?.capabilities?.let { "library" !in it } == true
+    LaunchedEffect(snap == null, noMusic) {
+        if ((snap == null && selected != Top.NOW && selected != Top.SETTINGS) || (noMusic && selected == Top.MUSIC)) {
             nav.goTop(NowRoute)
             tab = Top.NOW
         }
@@ -220,13 +221,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Radio, films, TV, online videos and lights only when the player
-            // offers them; music too only once the player has answered (until
-            // then Now playing says so, and Settings can pair another one).
+            // Every part only when the player offers it (each can be switched
+            // off in its config); nothing but Now playing and Settings until the
+            // player has answered (Now playing says so, Settings can pair another).
             val caps = snap?.status?.server?.capabilities.orEmpty()
             Top.entries.filter {
                 when (it) {
-                    Top.MUSIC -> snap != null
+                    Top.MUSIC -> "library" in caps
                     Top.RADIO -> "radio" in caps
                     Top.VIDEO -> "video" in caps
                     Top.TV -> "tv" in caps
@@ -275,7 +276,8 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 // Tablets in landscape: the queue stays visible beside the other
                 // screens (not twice, beside the Queue tab of Music).
                 val queueTabShown = entry?.destination?.hasRoute(MusicRoute::class) == true && musicTab == QUEUE_TAB
-                val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && !queueTabShown
+                val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && !queueTabShown &&
+                    "queue" in snap?.status?.server?.capabilities.orEmpty()
                 Row(Modifier.fillMaxSize()) {
                 // Changing screens and going back as set in Settings → Appearance.
                 val animations = LocalAnimations.current

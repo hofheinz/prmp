@@ -49,8 +49,13 @@ restart prmpd.
 
 ## After installing
 
-1. Set `music.path` in `/etc/prmp/prmp.toml`. The `prmp` user needs read
-   access to the music folder.
+1. Choose the parts you want in `/etc/prmp/prmp.toml`: each has a switch
+   `enabled` in its section, `[music]`, `[radio]`, `[video]`, `[live_tv]`,
+   `[online_video]` and `[lights]`, and the app shows a tab only for the
+   parts that are on. Music and radio are on, the others off by default. For
+   the music library set `music.path`; the `prmp` user needs read access to
+   the music folder. A player only for radio and TV sets
+   `music.enabled = false` and needs no path at all.
 2. Start the service:
 
    ```sh
@@ -71,8 +76,9 @@ restart prmpd.
    in `Artist_Album/file.opus`); `prmpctl playlist` lists them and
    `prmpctl playlist export ID [FILE]` writes one as M3U8. The app can do the same.
 
-5. Videos (optional): install mpv (`doas apk add mpv`), set `video.path` to
-   the folder with the disc images (`.iso`) and video files, and restart.
+5. Videos (optional): install mpv (`doas apk add mpv`), set
+   `video.enabled = true` and `video.path` to the folder with the disc
+   images (`.iso`) and video files, and restart.
    The package brings a font (`font-dejavu`): without one mpv shows no text
    on the TV (position, messages, statistics, text subtitles), and prmpd
    warns in its log.
@@ -97,7 +103,8 @@ restart prmpd.
    ConBee III USB stick, driven by prmpd itself (nothing else to install).
    - Plug the stick into a USB 2 port, ideally on a short extension cable
      away from the Pi (USB 3 ports disturb 2.4 GHz radio).
-   - Set `lights.zigbee_device = "auto"` in `prmp.toml` (or a path such as
+   - Set `lights.enabled = true` and `lights.zigbee_device = "auto"` in
+     `prmp.toml` (or a path such as
      `/dev/serial/by-id/usb-dresden_elektronik_ConBee_III_...`) and restart
      prmpd. The `prmp` user is in the `dialout` group (the package sets
      this up). The app then shows a Lights tab.
@@ -130,23 +137,97 @@ restart prmpd.
      test (a click and a flash every second; move the slider until they
      coincide), or `prmpctl lights test sync` on the player.
 
-8. Live TV (optional): channels your provider sends over the home network
-   (IPTV), played by mpv (install it as for videos). Set
-   `live_tv.enabled = true` and restart prmpd. Import the provider's channel
-   list (an M3U playlist): in the app (TV → pencil: enter
-   the playlist's address, which the phone downloads, or pick a file), or
-   with `doas prmpctl live-tv import channels.m3u`; `prmpctl live-tv list` lists
-   them. Multicast channels (`udp://@…`, `rtp://@…`) need a router that
-   forwards multicast (IGMP) to the Pi's network; channels over
-   http/https/rtsp need their port in `live_tv.tcp_ports`. Switch channels in the
-   app or with CH+/CH−, the arrows and the number keys of the TV remote.
-   For a programme guide, set its address in the app (Settings → Online →
-   TV guide, on an admin device) and tap "Update now", or switch on
-   "Update automatically"; or on the player: `doas prmpctl live-tv guide
-   set URL --auto on` and `doas prmpctl live-tv guide update`. The player
-   fetches the guide (XMLTV, usually https, so `downloads.enabled` must be
-   true and the port in `downloads.tcp_ports`) only then, never by itself
-   otherwise, and keeps the coming week for its channels.
+8. Live TV (optional), played by mpv (install it as for videos). Set
+   `live_tv.enabled = true` and restart prmpd. The player keeps one
+   channel list, numbered in its order, which can mix channels of every
+   kind: import M3U playlists into it (in the app: Live TV → pencil, enter
+   the playlist's address, which the phone downloads, or pick a file;
+   choose "Add to the list" or "Replace the list"), add single channels by
+   their stream address, and edit, move, hide or remove them there. On
+   the player: `doas prmpctl live-tv import [--add] FILE`,
+   `prmpctl live-tv list`, `live-tv add NAME URL [--at N]`,
+   `live-tv edit CHANNEL --name … --url … --guide-id …`,
+   `live-tv move CHANNEL PLACE`, `live-tv hide|show|remove CHANNEL`.
+   Channels over http/https/rtsp need their port in `live_tv.tcp_ports`;
+   multicast channels (`udp://@…`, `rtp://@…`) need a router that forwards
+   multicast (IGMP) to the Pi's network. Switch channels in the app or
+   with CH+/CH−, the arrows and the number keys of the TV remote.
+
+   **Cable TV through a FRITZ!Box Cable** (6591, 6660 or 6690, e.g. on
+   Vodafone's cable network): the box tunes the unencrypted DVB-C
+   channels and streams them over RTSP (the picture arrives as RTP over
+   UDP; no firewall on the Pi must block it). Its cable TV (DVB-C)
+   function must be on and have searched for channels (in the box's
+   settings; AVM's help for your model says where). Add port 554 to
+   `live_tv.tcp_ports` and import the box's own playlists with "Add to
+   the list":
+
+   - `http://192.168.178.1/dvb/m3u/tvhd.m3u`: the HD channels,
+   - `http://192.168.178.1/dvb/m3u/tvsd.m3u`: the SD channels,
+   - `http://192.168.178.1/dvb/m3u/radio.m3u`: radio (play it as TV).
+
+   The box writes them for the channels it found in your area, so the
+   frequencies differ from place to place. On Vodafone's network the HD
+   list holds the public channels unencrypted (Das Erste HD, ZDF HD, 3sat
+   HD, arte HD, PHOENIX HD, KiKA HD, zdf_neo HD, ZDFinfo HD, tagesschau24
+   HD, ARD-alpha HD, ONE HD, the regional programmes such as WDR HD Köln,
+   BR Süd HD, NDR FS NDS HD, hr-fernsehen HD, SWR BW HD, MDR Sachsen HD,
+   rbb Berlin HD, SR Fernsehen HD, Radio Bremen TV HD); the private
+   channels are encrypted in HD, some come unencrypted in SD (RTL, SAT.1,
+   ProSieben, VOX, kabel eins, RTLZWEI, …). An entry looks like this:
+
+   ```
+   #EXTINF:0,Das Erste HD
+   #EXTVLCOPT:network-caching=1000
+   rtsp://192.168.178.1:554/?avm=1&freq=330&bw=8&msys=dvbc&mtype=256qam&sr=6900&specinv=1&pids=0,16,17,18,20,5100,5101,5102,5103,5106
+   ```
+
+   The box has a few tuners (one per frequency in use), so only so many
+   channels on different frequencies play or record at the same time. If
+   the provider moves channels, import the lists again (channels at an
+   address no longer sent stop working: remove them, or replace the list).
+
+   **The German public broadcasters' own streams** (https, port 443;
+   most only for viewers in Germany): the package brings them as a
+   playlist, `/usr/share/doc/prmp/channels/de-public.m3u` (in the app:
+   `https://raw.githubusercontent.com/hofheinz/prmp/main/deploy/channels/de-public.m3u`):
+   Das Erste, ZDF, 3sat, arte, phoenix, KiKA, ZDFneo, ZDFinfo,
+   tagesschau24, ARD alpha and the regional programmes (BR Süd and Nord,
+   hr, MDR Sachsen, Sachsen-Anhalt and Thüringen, NDR Hamburg,
+   Mecklenburg-Vorpommern, Niedersachsen and Schleswig-Holstein, Radio
+   Bremen, rbb Berlin and Brandenburg, SR, SWR Baden-Württemberg and
+   Rheinland-Pfalz, WDR). `doas prmpctl live-tv import --add
+   /usr/share/doc/prmp/channels/de-public.m3u` adds them; remove the ones
+   you do not watch. The addresses come from the broadcasters (as listed
+   by [iptv-org](https://github.com/iptv-org/iptv)) and change now and
+   then; give a channel its new one with `prmpctl live-tv edit NAME --url
+   URL` or in the app.
+
+   **Programme guide**: set the address of an XMLTV guide in the app
+   (Settings → Online → TV guide, on an admin device) and tap "Update
+   now", or switch on "Update automatically"; or on the player: `doas
+   prmpctl live-tv guide set URL --auto on` and `doas prmpctl live-tv
+   guide update`. The player fetches the guide (usually https, so
+   `downloads.enabled` must be true and the port in
+   `downloads.tcp_ports`) only then, never by itself otherwise, and keeps
+   the coming week for its channels. It pairs the guide's channels with
+   the list each time: by the channel's guide ID (`tvg-id` in a playlist),
+   else by name, ignoring case, spaces and an "HD" ("Das Erste HD" is "Das
+   Erste"), so new channels get their programmes at the next update; with
+   automatic updates on, the player reads the guide again a few minutes
+   after channels were added or renamed. A channel whose name differs
+   from the guide's (the FRITZ!Box's "BR Süd HD" for "BR Fernsehen Süd")
+   is paired by hand: edit it in the app and choose its guide channel
+   (the list of them is known after the first update), or `prmpctl
+   live-tv guide channels WORDS` and `prmpctl live-tv edit CHANNEL
+   --guide-id ID`. Free XMLTV guides for German channels are published
+   e.g. by [epgshare01](https://epgshare01.online)
+   (`https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz`, about
+   four days ahead); such free sources come and go, so check that the
+   one you choose is still updated. A guide you make yourself (e.g. with
+   the grabbers of [iptv-org/epg](https://github.com/iptv-org/epg) or
+   WebGrab+Plus, on any computer that serves the file over http) works
+   the same way.
 
 9. Recordings (optional): set `recordings.path` to a folder on a disk
    with room (a USB 3 SSD is ideal) that the `prmp` user can write, and

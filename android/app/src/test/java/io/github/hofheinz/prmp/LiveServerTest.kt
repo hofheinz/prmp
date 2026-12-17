@@ -3,6 +3,7 @@ package io.github.hofheinz.prmp
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.PlayState
@@ -569,7 +570,7 @@ class LiveServerTest {
             #EXTINF:-1,Not a stream
             file:///etc/passwd
         """.trimIndent()
-        val r = api.importChannels(m3u)
+        val r = api.importChannels(m3u, add = false)
         assertEquals(listOf(2, 1), listOf(r.channels, r.skipped))
         var list = api.channels().channels
         assertEquals(listOf("Pattern One", "Pattern Two"), list.map { it.name })
@@ -605,12 +606,34 @@ class LiveServerTest {
         api.setChannelHidden(list[0].id, false)
 
         // Importing again keeps known channels.
-        assertEquals(2, api.importChannels(m3u).kept)
+        assertEquals(2, api.importChannels(m3u, add = false).kept)
+        if (api.status().server?.capabilities?.contains("tv_edit") == true) channelList(api)
         api.stop()
         poll(api, "music mode") { it.mode == "music" }
         // The last channel is remembered.
         assertEquals(list[1].id, api.channels().last)
         if (api.status().server?.capabilities?.contains("recordings") == true) recordings(api, list[0])
+    }
+
+    /** One channel list from several sources, edited: added to, moved, renamed, cut down again. */
+    private suspend fun channelList(api: ApiClient) {
+        val base = "http://127.0.0.1:17880/Test_Pattern.mkv"
+        val more = "#EXTM3U\n#EXTINF:-1,Pattern Three\n$base?three\n#EXTINF:-1,Pattern One again\n$base\n"
+        val added = api.importChannels(more, add = true)
+        assertEquals(listOf(2, 1, 1, 0), listOf(added.channels, added.added, added.kept, added.removed))
+        val four = api.addChannel(ChannelEdit("Pattern Four", "$base?four", group = "Test"), index = 0)
+        assertEquals(1, four.number)
+        assertEquals("bad_request", (runCatching { api.addChannel(ChannelEdit("Again", four.url)) }.exceptionOrNull() as ApiException).code)
+        api.moveChannel(four.id, 99)
+        api.editChannel(four.id, ChannelEdit.of(four).copy(name = "Pattern 4", epgId = "test.four"))
+        var list = api.channels().channels
+        assertEquals(listOf("Pattern One", "Pattern Two", "Pattern Three", "Pattern 4"), list.map { it.name })
+        assertEquals(listOf(null, null, null, "test.four"), list.map { it.epgId?.takeIf { e -> e == "test.four" } })
+        api.removeChannel(four.id)
+        api.removeChannel(list[2].id)
+        assertEquals(404, (runCatching { api.removeChannel(four.id) }.exceptionOrNull() as ApiException).status)
+        list = api.channels().channels
+        assertEquals(listOf("Pattern One", "Pattern Two"), list.map { it.name })
     }
 
     /**
@@ -788,6 +811,13 @@ class LiveServerTest {
         assertEquals(listOf("Guide now", "Guide next"), l.channels[0].upcoming.map { it.title })
         assertEquals(listOf("Pattern two all day"), l.channels[1].upcoming.map { it.title })
         assertEquals("S1 E2", api.guide(l.channels[0].id).programmes.first().episode)
+        if (api.status().server?.capabilities?.contains("tv_edit") == true) {
+            // The guide's channels, each with the channels paired with it now.
+            val gc = api.guideChannels().channels
+            assertEquals(listOf("test.one", "p2", "nobody"), gc.map { it.id })
+            assertEquals(listOf(listOf(l.channels[0].id), listOf(l.channels[1].id), emptyList()), gc.map { it.paired })
+            assertEquals(listOf("Pattern Two HD"), gc[1].names)
+        }
 
         // A failed update keeps the guide.
         val missing = "http://127.0.0.1:17880/epg/missing.xml"

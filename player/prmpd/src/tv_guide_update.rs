@@ -34,6 +34,9 @@ const CHECK: Duration = Duration::from_secs(600);
 const RETRY_S: i64 = 1800;
 /// Format of the stored file.
 const FILE_VERSION: u32 = 1;
+/// The channel list unchanged for this long before the guide is read again
+/// for it.
+const RELIST_S: i64 = 120;
 const MAX_URL: usize = 2048;
 
 /// The guide's address and schedule, as set by an admin device.
@@ -155,6 +158,19 @@ pub fn due(src: &Source, last: Option<&Attempt>, fetched: i64, fetched_from: Opt
     next_due(src, last, fetched, fetched_from, now).is_some_and(|t| t <= now)
 }
 
+/// After channels were added, renamed or given another guide id (at
+/// `changed`), the guide is read again for them (0.7.17): with automatic
+/// updates on, once the list has been left alone for [`RELIST_S`], and
+/// only if no attempt was made since the change.
+pub fn relist_due(src: &Source, last: Option<&Attempt>, fetched: i64, changed: i64, now: i64) -> bool {
+    src.auto
+        && src.url.is_some()
+        && fetched > 0
+        && changed > fetched
+        && now >= changed + RELIST_S
+        && last.is_none_or(|a| a.at < changed)
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Saved {
     #[serde(default)]
@@ -244,7 +260,12 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
 
 /// Fetch and read the guide at `url`: the programmes of `channels` for
 /// the coming days, and how many channels the guide has.
-pub fn fetch(net: &Net, url: &str, channels: &[crate::tv::Channel], at: i64) -> anyhow::Result<(Upload, usize)> {
+pub fn fetch(
+    net: &Net,
+    url: &str,
+    channels: &[crate::tv::Channel],
+    at: i64,
+) -> anyhow::Result<(Upload, usize, Vec<crate::tv_guide::GuideChannel>)> {
     anyhow::ensure!(!channels.is_empty(), "no channels");
     let body = net.open(url).map_err(|e| match e {
         NetError::NotFound => anyhow::anyhow!("not found (HTTP 404)"),
@@ -256,14 +277,15 @@ pub fn fetch(net: &Net, url: &str, channels: &[crate::tv::Channel], at: i64) -> 
     anyhow::ensure!(found.guide_channels > 0 || !found.programmes.is_empty(), "not an XMLTV guide");
     anyhow::ensure!(!found.programmes.is_empty(), "no programmes for the player's channels in the guide");
     let channels = found.programmes.into_iter().map(|(id, l)| (id.to_string(), l)).collect();
-    Ok((Upload { source: Some(url.to_string()), channels }, found.guide_channels))
+    Ok((Upload { source: Some(url.to_string()), channels }, found.guide_channels, found.listed))
 }
 
 fn update_blocking(ch: &Channels, net: &Net, url: &str, at: i64) -> anyhow::Result<(Stats, usize)> {
     let channels = ch.list()?;
-    let (up, guide_channels) = fetch(net, url, &channels, at)?;
+    let (up, guide_channels, listed) = fetch(net, url, &channels, at)?;
     let known: Vec<i64> = channels.iter().map(|c| c.id).collect();
-    let g = crate::tv_guide::clean(up, &known, at)?;
+    let mut g = crate::tv_guide::clean(up, &known, at)?;
+    g.guide_channels = listed;
     anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
     Ok((ch.guide.put(g)?, guide_channels))
 }
@@ -362,7 +384,15 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit) {
         wait = CHECK;
         let (src, last) = ch.source.get();
         let g = ch.guide.get();
-        if !due(&src, last.as_ref(), g.fetched, g.source.as_deref(), now()) {
+        let c = ch.clone();
+        let changed = tokio::task::spawn_blocking(move || c.changed()).await.unwrap_or(0);
+        if !due(&src, last.as_ref(), g.fetched, g.source.as_deref(), now())
+            && !relist_due(&src, last.as_ref(), g.fetched, changed, now())
+        {
+            // Changed lately: look again once it is quiet.
+            if changed + RELIST_S > now() {
+                wait = Duration::from_secs((changed + RELIST_S - now()).clamp(1, CHECK.as_secs() as i64) as u64);
+            }
             continue;
         }
         let c = ch.clone();
@@ -428,6 +458,15 @@ mod tests {
         assert_eq!(next_due(&s, Some(&failed(now, u, 30)), 0, None, now), Some(now + 12 * 3600));
         // A failure with another address does not hold a new one back.
         assert!(due(&s, Some(&failed(now - 60, "https://other.example/", 3)), 0, None, now));
+        // Channels changed after the guide was fetched: read again, once
+        // the list has been quiet for a while, and once.
+        let fetched = now - 3600;
+        assert!(relist_due(&s, Some(&ok), fetched, now - 300, now));
+        assert!(!relist_due(&s, Some(&ok), fetched, now - 60, now), "still being edited");
+        assert!(!relist_due(&s, Some(&ok), fetched, fetched - 1, now), "not changed since");
+        assert!(!relist_due(&s, Some(&failed(now - 100, u, 1)), fetched, now - 300, now), "tried since");
+        assert!(!relist_due(&src(Some(u), false, 12), None, fetched, now - 300, now), "automatic updates off");
+        assert!(!relist_due(&s, None, 0, now - 300, now), "no guide yet: the schedule fetches one anyway");
     }
 
     #[test]
@@ -532,8 +571,9 @@ mod tests {
         let url = serve(vec![Some(gz.finish().unwrap()), None, Some(b"<html>no</html>".to_vec())]);
         let net = Net::new(&DownloadsConfig::default());
         let chans = [crate::xmltv::tests::channel(7, "One HD", Some("one.ch"))];
-        let (up, n) = fetch(&net, &url, &chans, at).unwrap();
+        let (up, n, listed) = fetch(&net, &url, &chans, at).unwrap();
         assert_eq!(n, 1);
+        assert_eq!(listed, [crate::tv_guide::GuideChannel { id: "one.ch".into(), names: vec!["One".into()] }]);
         assert_eq!(up.channels["7"].iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Now", "Next"]);
         assert_eq!(up.source.as_deref(), Some(url.as_str()));
         assert!(fetch(&net, &url, &chans, at).unwrap_err().to_string().contains("not found"));
@@ -548,7 +588,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ch = Arc::new(Channels::open(dir.path(), dir.path()).unwrap());
         let (entries, _) = crate::tv::parse_m3u("#EXTINF:-1 tvg-id=\"one.ch\",One\nhttp://example.org/one\n");
-        ch.import(&entries, 0).unwrap();
+        ch.import(&entries, 0, crate::tv::ImportMode::Replace).unwrap();
         let id = ch.list().unwrap()[0].id;
         let events = Arc::new(Mutex::new(Vec::new()));
         let ev = events.clone();
@@ -573,6 +613,7 @@ mod tests {
         let g = ch.guide.get();
         assert_eq!(g.source.as_deref(), Some(url.as_str()));
         assert_eq!(g.upcoming(id, at, 5).len(), 2);
+        assert_eq!(g.guide_channels.len(), 1, "kept to pair channels by hand");
         let st = status(&ch, true);
         assert_eq!((st["running"].clone(), st["last"]["ok"].clone()), (json!(false), json!(true)));
         assert!(st["next"].as_i64().unwrap() >= at + 12 * 3600);

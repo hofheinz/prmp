@@ -423,9 +423,14 @@ impl Player {
 
     /// Continue a paused video: the TV is asked (and woken, or taken over
     /// with `force`) only if it is paused, not on every press of Play.
-    pub(super) async fn video_resume(&self, a: &Active, force: bool) -> Result<(), PlayerError> {
+    /// A live channel paused while the TV was off starts again from live
+    /// (not from what mpv kept of the stream minutes ago).
+    pub(super) async fn video_resume(self: &Arc<Self>, a: &Active, force: bool) -> Result<(), PlayerError> {
         if !a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))? {
             return Ok(());
+        }
+        if let Some(c) = a.channel.clone().filter(|_| self.power.tv_off()) {
+            return self.tv_open_locked(c, force).await;
         }
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))

@@ -214,6 +214,16 @@ impl BusState {
         let Some(opcode) = m.opcode else { return (replies, events) };
         let me = self.log_addr.unwrap_or(LA_BROADCAST);
         let reply = |op: u8, operands: &[u8]| Message::new(me, m.initiator, op, operands);
+        // A TV that switches inputs (or asks for the active source) is on,
+        // whatever it said before (it may have been switched on by its own
+        // remote without telling).
+        if m.initiator == LA_TV
+            && matches!(opcode, op::ROUTING_CHANGE | op::SET_STREAM_PATH | op::REQUEST_ACTIVE_SOURCE)
+            && self.tv_power != Some(PowerStatus::On)
+        {
+            self.tv_power = Some(PowerStatus::On);
+            events.push(BusEvent::TvPower(PowerStatus::On));
+        }
         match opcode {
             op::ACTIVE_SOURCE => {
                 if let Some(pa) = m.phys_addr() {
@@ -356,11 +366,18 @@ mod tests {
         let mut s = state();
         let (r, e) = s.handle(&Message::new(0, 15, op::SET_STREAM_PATH, &[0x40, 0x00]));
         assert_eq!(r, vec![Message::new(4, 15, op::ACTIVE_SOURCE, &[0x40, 0x00])]);
-        assert_eq!(e, vec![BusEvent::StreamPathToUs]);
+        assert_eq!(e, vec![BusEvent::TvPower(PowerStatus::On), BusEvent::StreamPathToUs]);
         let (_, e) = s.handle(&Message::new(0, 15, op::STANDBY, &[]));
         assert_eq!(e, vec![BusEvent::TvPower(PowerStatus::Standby), BusEvent::Standby { from: 0 }]);
         assert_eq!(s.tv_power, Some(PowerStatus::Standby));
         assert!(!s.we_are_active());
+        // Switched on with its own remote, the TV selects the player's input:
+        // it is on again.
+        let (_, e) = s.handle(&Message::new(0, 15, op::SET_STREAM_PATH, &[0x40, 0x00]));
+        assert_eq!(e, vec![BusEvent::TvPower(PowerStatus::On), BusEvent::StreamPathToUs]);
+        assert_eq!(s.tv_power, Some(PowerStatus::On));
+        let (_, e) = s.handle(&Message::new(0, 15, op::ROUTING_CHANGE, &[0x40, 0x00, 0x10, 0x00]));
+        assert_eq!(e, vec![BusEvent::ActiveSource { phys_addr: 0x1000, ours: false }], "already known to be on");
     }
 
     #[test]

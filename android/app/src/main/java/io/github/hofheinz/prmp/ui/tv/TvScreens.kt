@@ -2,8 +2,6 @@ package io.github.hofheinz.prmp.ui.tv
 
 import android.app.Application
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,16 +16,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -37,9 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -52,10 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -65,7 +53,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.SubcomposeAsyncImage
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
+import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.ChannelImport
+import io.github.hofheinz.prmp.api.GuideChannels
 import io.github.hofheinz.prmp.api.GuideInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.help.HelpAction
@@ -91,9 +81,10 @@ data class TvUi(
     val guide: GuideInfo = GuideInfo(),
     val loading: Boolean = true,
     val error: String? = null,
-    /** Import running, and its result. */
+    /** Import running, and its result (added to the list or replacing it). */
     val importing: Boolean = false,
     val imported: ChannelImport? = null,
+    val importedAdd: Boolean = false,
     val importError: String? = null,
 )
 
@@ -144,7 +135,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Download the playlist on this device (the player is offline) and send it to the player. */
-    fun importFromUrl(url: String) = import {
+    fun importFromUrl(url: String, add: Boolean) = import(add) {
         withContext(Dispatchers.IO) {
             val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
             http.newCall(Request.Builder().url(url.trim()).build()).execute().use { r ->
@@ -158,7 +149,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importFromFile(uri: Uri) = import {
+    fun importFromFile(uri: Uri, add: Boolean) = import(add) {
         withContext(Dispatchers.IO) {
             val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use(::readLimited)
                 ?: throw IOException("cannot read the file")
@@ -167,18 +158,48 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun import(read: suspend () -> String) {
+    private fun import(add: Boolean, read: suspend () -> String) {
         _state.update { it.copy(importing = true, imported = null, importError = null) }
         viewModelScope.launch {
             try {
-                val r = repo.api!!.importChannels(read())
-                _state.update { it.copy(importing = false, imported = r) }
+                val r = repo.api!!.importChannels(read(), add)
+                _state.update { it.copy(importing = false, imported = r, importedAdd = add) }
                 load(quiet = true)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(importing = false, importError = e.message ?: e.toString()) }
             }
         }
+    }
+
+    /** Add a channel ([id] null) or change one; [onDone] once the player took it. */
+    fun saveChannel(id: Long?, e: ChannelEdit, onDone: () -> Unit) {
+        viewModelScope.launch {
+            if (repo.exec { if (id == null) addChannel(e) else editChannel(id, e) }) {
+                onDone()
+                load(quiet = true)
+            }
+        }
+    }
+
+    fun removeChannel(c: Channel) = edit { removeChannel(c.id) }
+
+    /** Move [c] to list place [to] (counted without it). */
+    fun moveChannel(c: Channel, to: Int) = edit { moveChannel(c.id, to) }
+
+    private fun edit(block: suspend io.github.hofheinz.prmp.api.ApiClient.() -> Any?) {
+        viewModelScope.launch {
+            repo.exec(block)
+            load(quiet = true)
+        }
+    }
+
+    /** The guide's channels (null: not to be had). */
+    suspend fun guideChannels(): GuideChannels? = try {
+        repo.api?.guideChannels()
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        null
     }
 }
 
@@ -301,74 +322,6 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
                                 modifier = Modifier.clickable { vm.play(c) },
                             )
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Import the channel list and choose the channels shown (admin devices). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TvChannelsScreen(onBack: () -> Unit) {
-    val vm: TvViewModel = viewModel()
-    val state by vm.state.collectAsStateWithLifecycle()
-    var url by rememberSaveable { mutableStateOf("") }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importFromFile) }
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.tv_manage)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("tv") },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Text(stringResource(R.string.tv_import), style = MaterialTheme.typography.titleMedium) }
-                item { Text(stringResource(R.string.tv_import_text), style = MaterialTheme.typography.bodySmall) }
-                item {
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text(stringResource(R.string.tv_import_url)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = { vm.importFromUrl(url) },
-                            enabled = !state.importing && (url.startsWith("https://") || url.startsWith("http://")),
-                        ) { Text(stringResource(R.string.tv_import_download)) }
-                        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !state.importing) {
-                            Text(stringResource(R.string.tv_import_file))
-                        }
-                        if (state.importing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                }
-                state.imported?.let { r ->
-                    item {
-                        Card(Modifier.fillMaxWidth()) {
-                            Text(
-                                stringResource(R.string.tv_imported, r.channels, r.kept, r.removed, r.skipped),
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-                }
-                state.importError?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error) } }
-                if (state.channels.isNotEmpty()) {
-                    item { Text(stringResource(R.string.tv_shown), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                    item { Text(stringResource(R.string.tv_shown_text), style = MaterialTheme.typography.bodySmall) }
-                    items(state.channels, key = { it.id }) { c ->
-                        ListItem(
-                            leadingContent = { ChannelLogo(c, 32) },
-                            headlineContent = { Text(c.name) },
-                            supportingContent = { Text(listOfNotNull(if (c.number > 0) "${c.number}" else null, c.group).joinToString(" · ")) },
-                            trailingContent = { Switch(checked = !c.hidden, onCheckedChange = { vm.setHidden(c, !it) }) },
-                        )
                     }
                 }
             }
