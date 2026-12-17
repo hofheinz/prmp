@@ -13,6 +13,9 @@ Bis der Player einmal geantwortet hat, zeigt die App nur „Läuft gerade“ (do
 - Prüfe die Lautstärke an Soundbar und Fernseher, nicht nur in der App.
 - Nach dem Umschalten auf [5.1-Surround](surround) braucht die Soundbar manchmal einige Sekunden.
 
+## Der Fernseher schaltet sich nicht ein, oder die Lautstärketasten tun nichts
+Der Player schaltet den Fernseher über HDMI-CEC ein und auf seinen Eingang, und schickt die Lautstärke an Fernseher oder Soundbar. Dazu muss es in den Einstellungen des Fernsehers eingeschaltet sein: Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips), VIERA Link (Panasonic). Ohne spielt der Player trotzdem: Schalte den Fernseher selbst ein und auf den Eingang des Players, und regle die Lautstärke mit der Fernbedienung des Fernsehers (oder lass die Lautstärketasten des Handys die eigene Lautstärke des Players ändern, unter [Einstellungen](settings) → Bedienung). Lautstärkebefehle gehen zuerst an den Fernseher; nimmt er sie nicht, an die Soundbar.
+
 ## Ein Titel oder Album fehlt
 Prüfe, ob die Dateien im Musikordner liegen und ein unterstütztes Format haben ([Musik](music)), und tippe dann in den [Einstellungen](settings) auf **Neu einlesen**.
 

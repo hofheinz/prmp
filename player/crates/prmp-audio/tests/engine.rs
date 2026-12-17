@@ -178,6 +178,32 @@ fn speaker_test_bursts_one_channel_at_a_time() {
 }
 
 #[test]
+fn stereo_when_the_device_takes_two_channels() {
+    // 5.1 chosen, a TV without a 5.1 soundbar on the output (its ELD: 2).
+    let factory = MemoryFactory { max_channels: Some(2), ..Default::default() };
+    let data = factory.sink.data.clone();
+    let engine = Engine::new(Arc::new(factory), Arc::new(Queue(Mutex::new(Vec::new()))), Arc::new(|_| {}));
+    engine.set_layout(prmp_audio::Layout::Surround51);
+    assert_eq!(engine.layout_in_use(), prmp_audio::Layout::Stereo);
+    engine.speaker_test(vec![0, 3]);
+    let t0 = std::time::Instant::now();
+    while engine.is_active() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "test did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let per = prmp_audio::engine::TEST_BURST + prmp_audio::engine::TEST_GAP;
+    assert_eq!(data.lock().unwrap().len(), per * 2, "front left only, in stereo frames (no centre)");
+    // A device that takes 6 (or says nothing) gets 5.1.
+    let engine = Engine::new(
+        Arc::new(MemoryFactory { max_channels: Some(6), ..Default::default() }),
+        Arc::new(Queue(Mutex::new(Vec::new()))),
+        Arc::new(|_| {}),
+    );
+    engine.set_layout(prmp_audio::Layout::Surround51);
+    assert_eq!(engine.layout_in_use(), prmp_audio::Layout::Surround51);
+}
+
+#[test]
 fn generated_signal_on_the_front_pair_with_tap() {
     let factory = MemoryFactory::default();
     let data = factory.sink.data.clone();

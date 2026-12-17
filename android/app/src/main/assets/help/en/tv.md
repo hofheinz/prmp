@@ -27,10 +27,15 @@ Tap a channel to show it on the TV. The [Now playing](now-playing) screen then s
 With the TV remote (HDMI-CEC, see [Settings](settings)):
 - **CH+** and **CH−**, or the **up** and **down** arrows while TV is on, switch channels; **CH+/CH−** also start TV with the channel watched last (while the [radio](radio) plays, they change the station instead).
 - The **number keys** choose a channel by its number (wait a moment after the last digit).
-- **Play**, **pause** and **stop** work as for videos.
+- **Play**, **pause** and **stop** work as for videos (pausing live TV: see below).
 - **OK** shows the programme guide on the TV (see below); **Info** shows the channel and its programme again.
 
 Not every TV passes the channel and number keys on to the player; the arrows usually work.
+
+## Pausing live TV
+**Pause** holds the programme: the player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live (the TV says so, e.g. "3 min behind live").
+- The player keeps several minutes: how many depends on the channel and on the player's memory (about 10 minutes of an HD channel on a Pi with 4 GB, more of a web stream). Paused longer, **Play** starts the channel live, and the TV shows "Live (paused too long)". The same happens when the TV was switched off meanwhile.
+- To go back to live at any time, choose the channel again: in the list, by its number, or with **OK** in the guide on the TV.
 
 ## The guide on the TV
 While a channel plays, **OK** on the TV remote shows the channels on the TV with what runs on them, as a receiver does:

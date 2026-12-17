@@ -219,6 +219,12 @@ impl BusState {
         self.active_source.or(self.last_route).filter(|pa| !ours.is_some_and(|o| leads_to(*pa, o)))
     }
 
+    /// Whether the path `pa` ends at the player or at a device it is
+    /// plugged into.
+    fn leads_to_us(&self, pa: u16) -> bool {
+        self.phys_addr.is_some_and(|o| leads_to(pa, o))
+    }
+
     /// Process a received message: returns replies to send and events.
     pub fn handle(&mut self, m: &Message) -> (Vec<Message>, Vec<BusEvent>) {
         let mut replies = Vec::new();
@@ -247,12 +253,26 @@ impl BusState {
                     }
                 }
             }
+            // The TV switched inputs: the new route is the active path. A
+            // route to a device the player is plugged into (`1.0.0.0` for
+            // `1.1.0.0`) leads to the player (0.7.19; before, it counted as
+            // another source, and playback paused when the TV switched to the
+            // receiver the player is on).
             op::ROUTING_CHANGE => {
                 if m.operands.len() >= 4 {
                     let pa = u16::from_be_bytes([m.operands[2], m.operands[3]]);
-                    // The TV switched inputs: the new route is the active path.
                     self.active_source = Some(pa);
-                    events.push(BusEvent::ActiveSource { phys_addr: pa, ours: Some(pa) == self.phys_addr });
+                    events.push(BusEvent::ActiveSource { phys_addr: pa, ours: self.leads_to_us(pa) });
+                }
+            }
+            // A receiver or soundbar with inputs says which one it shows:
+            // the player's, then the player is shown (0.7.19). Others are
+            // left alone, as before: a soundbar may announce its input
+            // when it wakes with the TV, without the TV showing it.
+            op::ROUTING_INFORMATION => {
+                if let Some(pa) = m.phys_addr().filter(|&pa| self.leads_to_us(pa)) {
+                    self.active_source = Some(pa);
+                    events.push(BusEvent::ActiveSource { phys_addr: pa, ours: true });
                 }
             }
             op::SET_STREAM_PATH => {
@@ -263,7 +283,7 @@ impl BusState {
                         events.push(BusEvent::StreamPathToUs);
                     } else {
                         self.active_source = Some(pa);
-                        events.push(BusEvent::ActiveSource { phys_addr: pa, ours: false });
+                        events.push(BusEvent::ActiveSource { phys_addr: pa, ours: self.leads_to_us(pa) });
                     }
                 }
             }
@@ -318,7 +338,6 @@ impl BusState {
             | op::REPORT_PHYSICAL_ADDR
             | op::DEVICE_VENDOR_ID
             | op::SET_OSD_NAME
-            | op::ROUTING_INFORMATION
             | op::REPORT_AUDIO_STATUS
             | op::SET_SYSTEM_AUDIO_MODE
             | op::CEC_VERSION
@@ -391,6 +410,33 @@ mod tests {
         assert_eq!(s.tv_power, Some(PowerStatus::On));
         let (_, e) = s.handle(&Message::new(0, 15, op::ROUTING_CHANGE, &[0x40, 0x00, 0x10, 0x00]));
         assert_eq!(e, vec![BusEvent::ActiveSource { phys_addr: 0x1000, ours: false }], "already known to be on");
+    }
+
+    #[test]
+    fn player_behind_a_receiver() {
+        let mut s = BusState { phys_addr: Some(0x1100), log_addr: Some(4), ..Default::default() };
+        // The TV switches to the receiver's input: towards the player.
+        let (_, e) = s.handle(&Message::new(0, 15, op::ROUTING_CHANGE, &[0x20, 0x00, 0x10, 0x00]));
+        assert_eq!(
+            e,
+            vec![BusEvent::TvPower(PowerStatus::On), BusEvent::ActiveSource { phys_addr: 0x1000, ours: true }]
+        );
+        // The receiver says which of its inputs: the player's.
+        let (_, e) = s.handle(&Message::new(5, 15, op::ROUTING_INFORMATION, &[0x11, 0x00]));
+        assert_eq!(e, vec![BusEvent::ActiveSource { phys_addr: 0x1100, ours: true }]);
+        assert!(s.we_are_active());
+        // Another of its inputs: left alone (a soundbar may say so when it
+        // wakes with the TV); another input of the TV: someone else.
+        let (_, e) = s.handle(&Message::new(5, 15, op::ROUTING_INFORMATION, &[0x12, 0x00]));
+        assert!(e.is_empty());
+        assert!(s.we_are_active());
+        let (_, e) = s.handle(&Message::new(0, 15, op::SET_STREAM_PATH, &[0x20, 0x00]));
+        assert_eq!(e, vec![BusEvent::ActiveSource { phys_addr: 0x2000, ours: false }]);
+        let (_, e) = s.handle(&Message::new(0, 15, op::SET_STREAM_PATH, &[0x10, 0x00]));
+        assert_eq!(e, vec![BusEvent::ActiveSource { phys_addr: 0x1000, ours: true }]);
+        // The TV's own tuner (0.0.0.0) is never the player.
+        let (_, e) = s.handle(&Message::new(0, 15, op::ROUTING_CHANGE, &[0x10, 0x00, 0x00, 0x00]));
+        assert_eq!(e, vec![BusEvent::ActiveSource { phys_addr: 0x0000, ours: false }]);
     }
 
     #[test]

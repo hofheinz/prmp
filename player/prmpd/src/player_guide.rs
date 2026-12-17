@@ -48,7 +48,7 @@ pub enum GuideKey {
 
 impl Player {
     /// The words of the guide: German if the preferred languages say so.
-    fn guide_lang(&self) -> Lang {
+    pub(super) fn guide_lang(&self) -> Lang {
         Lang::from_languages(&self.cfg.mpv.audio_languages, &self.cfg.mpv.subtitle_languages)
     }
 

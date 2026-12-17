@@ -104,8 +104,20 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg))
 }
 
-async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
+async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
     tracing::info!("prmpd {} starting", env!("CARGO_PKG_VERSION"));
+    // The TV on the Pi's second HDMI port: sound and CEC follow the picture.
+    if !args.no_display {
+        if let Ok(out) = prmp_display::output(cfg.display.connector.as_deref()) {
+            let d = config::Config::default();
+            devices::follow_hdmi_port(
+                &out.connector,
+                &mut cfg.audio.device,
+                &mut cfg.cec.device,
+                (&d.audio.device, &d.cec.device),
+            );
+        }
+    }
     std::fs::create_dir_all(&cfg.state.dir)?;
     std::fs::create_dir_all(&cfg.state.cache_dir)?;
     let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
@@ -263,6 +275,12 @@ async fn run(args: Args, cfg: config::Config) -> anyhow::Result<()> {
 
     // Network.
     let filter = Arc::new(netfilter::NetFilter::new(&cfg.network.interface, &cfg.network.extra_allowed));
+    if cfg.network.interface != "*" && netfilter::interface_networks(&cfg.network.interface).is_empty() {
+        tracing::warn!(
+            "[network] interface {:?} has no address (yet): apps cannot connect through it; on Wi-Fi only, set it to \"wlan0\" (or \"*\")",
+            cfg.network.interface
+        );
+    }
     let auth = Arc::new(auth::Auth::new(db.clone()));
     let scan = Arc::new(ScanControl::default());
     // Recordings: start planned ones when due; tell the apps of changes.

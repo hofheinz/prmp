@@ -164,6 +164,20 @@ impl Engine {
         *self.layout.lock().unwrap() = layout;
     }
 
+    /// The layout a session starts with: the one set, or stereo if the
+    /// device on the output takes fewer channels (a TV without a 5.1
+    /// soundbar announces 2 in its ELD), which it would refuse to open.
+    pub fn layout_in_use(&self) -> Layout {
+        let layout = *self.layout.lock().unwrap();
+        match self.factory.max_channels() {
+            Some(n) if n < layout.channels() => {
+                tracing::info!("the output device takes {n} channels: stereo instead of {layout:?}");
+                Layout::Stereo
+            }
+            _ => layout,
+        }
+    }
+
     /// Start playing `spec` at `start_ms`, replacing any current session.
     pub fn play(&self, spec: TrackSpec, start_ms: u64) {
         let provider = self.provider.clone();
@@ -197,7 +211,7 @@ impl Engine {
         let finished = Arc::new(AtomicBool::new(false));
         let pos = Arc::new(Mutex::new(Pos { item: None, ms: start_ms }));
         let (tx, rx) = sync_channel::<Msg>(CHANNEL_DEPTH);
-        let layout = *self.layout.lock().unwrap();
+        let layout = self.layout_in_use();
         let dec = {
             let stop = stop.clone();
             let chain = Chain::with_upmix(layout, self.upmix.clone());
@@ -226,7 +240,7 @@ impl Engine {
     /// LFE) on each channel of `channels` in turn, in the current layout.
     /// Replaces any session; ends by itself. No track events are sent.
     pub fn speaker_test(&self, channels: Vec<usize>) {
-        let layout = *self.layout.lock().unwrap();
+        let layout = self.layout_in_use();
         let n = layout.channels();
         self.generated("prmp-testtone", n, None, move |tx, stop| test_signal_thread(channels, n, layout, tx, stop));
     }
@@ -236,7 +250,7 @@ impl Engine {
     /// `render(first, out)` fills `out` with the frames from `first` on.
     /// `tap` sees what is played, like the playback tap.
     pub fn signal(&self, total_frames: u64, mut render: RenderFn, tap: Option<TapFn>) {
-        let n = self.layout.lock().unwrap().channels();
+        let n = self.layout_in_use().channels();
         self.generated("prmp-signal", n, tap, move |tx, stop| {
             let mut done = 0u64;
             let mut mono = vec![0f32; CHUNK_FRAMES];

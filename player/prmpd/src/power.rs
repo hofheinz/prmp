@@ -18,9 +18,14 @@ pub enum PowerError {
     TvInUse,
     #[error("HDMI-CEC is not available")]
     Unavailable,
+    #[error("neither the TV nor a soundbar takes volume commands over CEC (is CEC on in the TV's settings?)")]
+    NoVolume,
     #[error("CEC: {0}")]
     Cec(#[from] prmp_cec::Error),
 }
+
+/// Waking a TV that does not report its power: this long before playing.
+const SILENT_WAKE: Duration = Duration::from_secs(6);
 
 #[derive(Debug, Clone, Copy)]
 pub enum VolumeCmd {
@@ -37,6 +42,13 @@ struct PowerState {
     idle_since: Option<Instant>,
     /// The idle switch-off has happened for this idle period.
     idle_done: bool,
+    /// The TV acknowledges but has not answered `<Give Device Power
+    /// Status>` while being woken (0.7.19): waking waits a short while
+    /// instead of up to 20 s for an answer that does not come.
+    tv_silent: bool,
+    /// Where volume commands went last time it worked (0.7.19): the
+    /// configured target, or the other one when that did not acknowledge.
+    volume_to: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,7 +78,13 @@ impl Power {
         Power {
             cec,
             cfg,
-            state: Mutex::new(PowerState { owned_tv: false, idle_since: Some(Instant::now()), idle_done: false }),
+            state: Mutex::new(PowerState {
+                owned_tv: false,
+                idle_since: Some(Instant::now()),
+                idle_done: false,
+                tv_silent: false,
+                volume_to: None,
+            }),
             display,
             idle_off_minutes,
         }
@@ -99,11 +117,18 @@ impl Power {
     }
 
     /// Make sure the TV is on and shows the Pi. Blocks for up to ~25 s when
-    /// the TV has to be woken. Call from a blocking context.
+    /// the TV has to be woken. Call from a blocking context. Fails only
+    /// when the TV shows another source (and not `force`): a TV that does
+    /// not take part in CEC (switched off in its settings: Anynet+,
+    /// SimpLink, Bravia Sync, …) or a CEC error leaves the TV as it is,
+    /// and playback goes on (0.7.19; before, it was refused).
     pub fn prepare_blocking(&self, force: bool) -> Result<(), PowerError> {
         let Some(cec) = &self.cec else { return Ok(()) };
         let tv = match cec.tv_power() {
-            Ok(s) => s,
+            Ok(s) => {
+                self.state.lock().unwrap().tv_silent = false;
+                s
+            }
             Err(prmp_cec::Error::NotConnected) => {
                 // No address: usually a TV in standby that dropped hotplug.
                 tracing::info!("waking the TV (no CEC address yet: TV in standby?)");
@@ -127,7 +152,7 @@ impl Power {
                 return Ok(());
             }
             Err(e) => {
-                tracing::warn!("TV power status unknown ({e}); trying to wake it");
+                tracing::info!("TV power status unknown ({e}); waking it");
                 PowerStatus::Unknown
             }
         };
@@ -150,26 +175,46 @@ impl Power {
                         Some(pa) => tracing::info!("taking the TV over from {}", prmp_cec::pa_string(pa)),
                         None => tracing::info!("the TV is on and shows no other known source: claiming it"),
                     }
-                    cec.set_active_source()?;
-                    std::thread::sleep(Duration::from_millis(1500));
+                    match cec.set_active_source() {
+                        Ok(()) => std::thread::sleep(Duration::from_millis(1500)),
+                        Err(e) => tracing::warn!("CEC: cannot switch the TV to the player ({e}); playing anyway"),
+                    }
                 }
             }
             return Ok(());
         }
         tracing::info!("waking the TV");
-        cec.wake_tv()?;
+        if let Err(e) = cec.wake_tv() {
+            // Nobody acknowledges at the TV's address: CEC is off on the
+            // TV (or there is none). Whatever it shows stays.
+            tracing::warn!("CEC: cannot wake the TV ({e}: CEC off on the TV?); playing without power control");
+            return Ok(());
+        }
         self.state.lock().unwrap().owned_tv = true;
-        let deadline = Instant::now() + Duration::from_secs(20);
+        // A TV that did not answer the last time: a short wait only.
+        let silent = self.state.lock().unwrap().tv_silent;
+        let deadline = Instant::now() + if silent { SILENT_WAKE } else { Duration::from_secs(20) };
+        let mut answered = false;
         loop {
             std::thread::sleep(Duration::from_millis(500));
-            match cec.tv_power() {
+            let r = cec.tv_power();
+            answered |= r.is_ok();
+            match r {
                 Ok(PowerStatus::On) => break,
                 _ if Instant::now() > deadline => {
-                    tracing::warn!("TV did not report \"on\" within 20 s; continuing");
+                    if !answered {
+                        tracing::info!("the TV does not report its power: waiting less next time");
+                        self.state.lock().unwrap().tv_silent = true;
+                    } else {
+                        tracing::warn!("TV did not report \"on\" within 20 s; continuing");
+                    }
                     break;
                 }
                 _ => {}
             }
+        }
+        if answered {
+            self.state.lock().unwrap().tv_silent = false;
         }
         // Re-assert: some TVs only switch inputs once fully on.
         let _ = cec.set_active_source();
@@ -229,17 +274,41 @@ impl Power {
         self.state.lock().unwrap().owned_tv = false;
     }
 
+    /// Volume up/down/mute by CEC: to the configured target (the TV, or the
+    /// soundbar); if nothing acknowledges there, to the other one (a TV
+    /// with a soundbar that takes them itself, or a TV without a soundbar
+    /// while the target is the soundbar), which is then kept (0.7.19).
     pub fn volume_blocking(&self, cmd: VolumeCmd) -> Result<(), PowerError> {
         let cec = self.cec.as_ref().ok_or(PowerError::Unavailable)?;
-        let dest = match self.cfg.volume_target {
+        let configured = match self.cfg.volume_target {
             VolumeTarget::Tv => LA_TV,
             VolumeTarget::AudioSystem => LA_AUDIO_SYSTEM,
         };
-        match cmd {
-            VolumeCmd::Up => cec.volume_up(dest)?,
-            VolumeCmd::Down => cec.volume_down(dest)?,
-            VolumeCmd::Mute => cec.mute(dest)?,
+        let first = self.state.lock().unwrap().volume_to.unwrap_or(configured);
+        let other = if first == LA_TV { LA_AUDIO_SYSTEM } else { LA_TV };
+        for dest in [first, other] {
+            let r = match cmd {
+                VolumeCmd::Up => cec.volume_up(dest),
+                VolumeCmd::Down => cec.volume_down(dest),
+                VolumeCmd::Mute => cec.mute(dest),
+            };
+            match r {
+                Ok(()) => {
+                    let mut st = self.state.lock().unwrap();
+                    if st.volume_to.unwrap_or(configured) != dest {
+                        tracing::info!("CEC volume: no answer from {}; sending to {}", la_name(first), la_name(dest));
+                    }
+                    st.volume_to = Some(dest);
+                    return Ok(());
+                }
+                Err(prmp_cec::Error::Nack) => continue,
+                Err(e) => return Err(e.into()),
+            }
         }
-        Ok(())
+        Err(PowerError::NoVolume)
     }
+}
+
+fn la_name(la: u8) -> &'static str {
+    if la == LA_TV { "the TV" } else { "the soundbar" }
 }

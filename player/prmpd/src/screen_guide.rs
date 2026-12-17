@@ -102,6 +102,24 @@ impl Lang {
         }
     }
 
+    /// The channel banner's "min left" ("Tagesschau  (14 min left)").
+    pub fn min_left(self) -> &'static str {
+        self.words().left
+    }
+
+    /// "3 min behind live" (0.7.19): Play continued a paused channel.
+    pub fn behind(self, secs: f64) -> String {
+        let s = secs.max(0.0) as u64;
+        let n = if s < 60 { format!("{s} s") } else { format!("{} min", s / 60) };
+        format!("{n} {}", self.words().behind)
+    }
+
+    /// Under the banner when Play started a channel again from live: it
+    /// was paused longer than the player keeps (0.7.19).
+    pub fn live_again(self) -> &'static str {
+        self.words().live_again
+    }
+
     fn words(self) -> &'static Words {
         match self {
             Lang::En => &EN,
@@ -120,6 +138,8 @@ struct Words {
     nothing: &'static str,
     no_guide: &'static str,
     hint: &'static str,
+    behind: &'static str,
+    live_again: &'static str,
 }
 
 const EN: Words = Words {
@@ -132,6 +152,8 @@ const EN: Words = Words {
     nothing: "no information",
     no_guide: "No programme information for this channel",
     hint: "▲▼ choose    ◀ ▶ now / next    OK watch    Back close",
+    behind: "behind live",
+    live_again: "Live (paused too long)",
 };
 
 const DE: Words = Words {
@@ -144,6 +166,8 @@ const DE: Words = Words {
     nothing: "keine Angaben",
     no_guide: "Keine Programmangaben für diesen Sender",
     hint: "▲▼ wählen    ◀ ▶ jetzt / danach    OK ansehen    Zurück schließen",
+    behind: "zeitversetzt",
+    live_again: "Live (zu lange angehalten)",
 };
 
 /// The guide on the screen: the channels, the one highlighted and which
@@ -188,10 +212,9 @@ impl Screen {
             Key::PageDown => self.at = if self.at == n - 1 { 0 } else { (self.at + ROWS).min(n - 1) },
             Key::Left => self.column = Column::Now,
             Key::Right => self.column = Column::Next,
-            Key::Ok => {
-                let id = self.rows[self.at].id;
-                return if Some(id) == self.playing { Outcome::Close } else { Outcome::Switch(id) };
-            }
+            // The channel playing too: the player decides (nothing to do
+            // if it plays live; paused or behind live, live again).
+            Key::Ok => return Outcome::Switch(self.rows[self.at].id),
             Key::Back => return Outcome::Close,
         }
         Outcome::Redraw
@@ -520,7 +543,7 @@ mod tests {
         assert_eq!(s.column, Column::Now);
         assert_eq!(s.key(Key::Ok), Outcome::Switch(200));
         s.at = 2;
-        assert_eq!(s.key(Key::Ok), Outcome::Close, "the channel playing: just close");
+        assert_eq!(s.key(Key::Ok), Outcome::Switch(30), "the channel playing: the player decides");
         assert_eq!(s.key(Key::Back), Outcome::Close);
         let mut empty = Screen::new(vec![], None);
         assert_eq!(empty.key(Key::Down), Outcome::Redraw);
@@ -588,6 +611,15 @@ mod tests {
         let ass = s.render(at, Lang::En, &hm);
         assert!(ass.contains("Next: no information"), "{ass}");
         assert!(ass.contains("Now  20:29  heute"));
+    }
+
+    #[test]
+    fn time_shift_words() {
+        assert_eq!(Lang::En.behind(45.7), "45 s behind live");
+        assert_eq!(Lang::En.behind(185.0), "3 min behind live");
+        assert_eq!(Lang::De.behind(185.0), "3 min zeitversetzt");
+        assert_eq!(Lang::De.min_left(), "min übrig");
+        assert_eq!(Lang::En.live_again(), "Live (paused too long)");
     }
 
     #[test]

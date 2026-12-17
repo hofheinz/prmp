@@ -42,6 +42,44 @@ pub fn wanted(video: bool, cec: Option<&Path>, zigbee: Option<&Path>) -> Vec<(Pa
     v
 }
 
+/// The sound card and CEC adapter of the HDMI port the TV is on
+/// (0.7.19). The defaults are the Pi's first port (`vc4hdmi0`,
+/// `/dev/cec0`), the picture goes to whichever port is connected: with
+/// the TV on the second (`HDMI-A-2`), the sound and CEC follow it, unless
+/// set to something else in the configuration. The adapter is the one on
+/// the same HDMI controller as the card (sysfs), else `/dev/cecN`.
+pub fn follow_hdmi_port(connector: &str, audio: &mut String, cec: &mut PathBuf, defaults: (&str, &Path)) {
+    let Some(i) = port_index(connector).filter(|&i| i > 0) else { return };
+    let card = format!("vc4hdmi{i}");
+    if audio == defaults.0 && Path::new("/proc/asound").join(&card).exists() {
+        *audio = format!("hdmi:CARD={card},DEV=0");
+        tracing::info!("the TV is on {connector}: sound to {audio}");
+    }
+    if cec == defaults.1 {
+        let by_card = cec_of_card(&card);
+        let dev = by_card.unwrap_or_else(|| PathBuf::from(format!("/dev/cec{i}")));
+        if dev.exists() {
+            tracing::info!("the TV is on {connector}: CEC on {}", dev.display());
+            *cec = dev;
+        }
+    }
+}
+
+/// `HDMI-A-2` → 1 (the Pi's ports, from 0).
+fn port_index(connector: &str) -> Option<u32> {
+    connector.strip_prefix("HDMI-A-")?.parse::<u32>().ok()?.checked_sub(1)
+}
+
+/// The CEC adapter on the same device (HDMI controller) as sound card `card`.
+fn cec_of_card(card: &str) -> Option<PathBuf> {
+    let n = std::fs::read_link(Path::new("/proc/asound").join(card)).ok()?;
+    let dev = std::fs::canonicalize(Path::new("/sys/class/sound").join(n).join("device")).ok()?;
+    std::fs::read_dir("/sys/class/cec").ok()?.flatten().find_map(|e| {
+        let same = std::fs::canonicalize(e.path().join("device")).ok()? == dev;
+        same.then(|| Path::new("/dev").join(e.file_name()))
+    })
+}
+
 fn list(dir: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> =
         std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect()).unwrap_or_default();
@@ -94,5 +132,20 @@ mod tests {
     #[test]
     fn groups_by_id() {
         assert_eq!(group_name(0).as_deref(), Some("root"));
+    }
+
+    #[test]
+    fn hdmi_ports() {
+        assert_eq!(super::port_index("HDMI-A-1"), Some(0));
+        assert_eq!(super::port_index("HDMI-A-2"), Some(1));
+        assert_eq!(super::port_index("DSI-1"), None);
+        // The first port, or no such card: nothing changes.
+        let (mut audio, mut cec) = ("hdmi:CARD=vc4hdmi0,DEV=0".to_string(), PathBuf::from("/dev/cec0"));
+        let defaults = ("hdmi:CARD=vc4hdmi0,DEV=0", Path::new("/dev/cec0"));
+        super::follow_hdmi_port("HDMI-A-1", &mut audio, &mut cec, defaults);
+        assert_eq!((audio.as_str(), cec.as_path()), defaults);
+        let (mut audio, mut cec) = ("hw:CARD=Device".to_string(), PathBuf::from("/dev/cec7"));
+        super::follow_hdmi_port("HDMI-A-2", &mut audio, &mut cec, defaults);
+        assert_eq!((audio.as_str(), cec.as_path()), ("hw:CARD=Device", Path::new("/dev/cec7")), "set by hand: kept");
     }
 }

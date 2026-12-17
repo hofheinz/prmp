@@ -415,6 +415,20 @@ const OBSERVED: &[&str] = &[
     "vo-delayed-frame-count",
 ];
 
+/// See [`Mpv::live_ahead`]: from mpv's `demuxer-cache-state` and
+/// `demuxer-max-bytes`. Full: within 1/16 of the limit (mpv stops a
+/// little past it).
+fn live_ahead_of(state: &Value, max: Option<u64>) -> Option<f64> {
+    if state.get("eof").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let fw = state.get("fw-bytes").and_then(Value::as_u64).unwrap_or(0);
+    if max.is_some_and(|m| m > 0 && fw >= m - m / 16) {
+        return None;
+    }
+    Some(state.get("cache-duration").and_then(Value::as_f64).unwrap_or(0.0).max(0.0))
+}
+
 /// Drop counters change with every late frame: a status event only every
 /// this many (and at the first).
 const DROPS_PER_EVENT: u64 = 50;
@@ -930,6 +944,19 @@ impl Mpv {
         self.audio_reloads.load(Ordering::SeqCst)
     }
 
+    /// A live channel (0.7.19): how many seconds of it mpv holds ahead of
+    /// the picture, which is how far behind live Play continues. `None`
+    /// once mpv stopped reading it, its memory for it full (`--demuxer-max-bytes`)
+    /// or the stream ended: the source has given it up by then (an RTSP
+    /// server ends the session a minute after the last read, a UDP buffer
+    /// overflows, HLS segments expire), so only live can follow. Unknown
+    /// (an older mpv): 0, as if kept.
+    pub async fn live_ahead(&self) -> Option<f64> {
+        let Ok(state) = self.command(json!(["get_property", "demuxer-cache-state"])).await else { return Some(0.0) };
+        let max = self.command(json!(["get_property", "demuxer-max-bytes"])).await.ok().and_then(|v| v.as_u64());
+        live_ahead_of(&state, max)
+    }
+
     /// mpv's `pause`, asked now: the reported one may not yet show a
     /// command that was just sent.
     pub async fn paused_now(&self) -> Result<bool, MpvError> {
@@ -1442,6 +1469,22 @@ mod tests {
         );
         st.error = Some("loading failed".into());
         assert_eq!(st.failure().as_deref(), Some("loading failed"));
+    }
+
+    #[test]
+    fn live_ahead() {
+        let mib = 1 << 20;
+        let st = |fw: u64, eof: bool| json!({"fw-bytes": fw, "eof": eof, "idle": false, "cache-duration": 95.5});
+        // Paused 95 s, memory for 4 MiB: still reading, continues 95 s behind.
+        assert_eq!(live_ahead_of(&st(2 * mib, false), Some(4 * mib)), Some(95.5));
+        // Full (mpv stops a little past the limit, or just short of it).
+        assert_eq!(live_ahead_of(&st(4 * mib + 640, false), Some(4 * mib)), None);
+        assert_eq!(live_ahead_of(&st(4 * mib - 4096, false), Some(4 * mib)), None);
+        // The stream ended (a UDP buffer overflowed).
+        assert_eq!(live_ahead_of(&st(mib, true), Some(4 * mib)), None);
+        // No limit known, or fields missing: kept.
+        assert_eq!(live_ahead_of(&st(4 * mib, false), None), Some(95.5));
+        assert_eq!(live_ahead_of(&json!({}), Some(4 * mib)), Some(0.0));
     }
 
     #[test]

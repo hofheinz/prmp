@@ -538,6 +538,23 @@ reports; they have not been measured on prmp's own Pi.
   the Pi has no CEC address. Since 0.6.6 prmpd then wakes it as
   "unregistered" (`waking the TV (no CEC address yet …)`) and takes the
   address once the TV is on. Before, it played without switching it on.
+- *Another TV or soundbar, or a TV without one* (0.7.19): turn on CEC in
+  the TV's settings (Anynet+ on Samsung, Bravia Sync on Sony, SimpLink on
+  LG, EasyLink on Philips, Viera Link on Panasonic; often off by
+  default). Without it the log warns `CEC: cannot wake the TV (…: CEC
+  off on the TV?)` and prmpd plays without switching the TV on; the
+  volume buttons need it too (`neither the TV nor a soundbar takes
+  volume commands over CEC`). The volume goes to the TV first and to a
+  soundbar (audio system) if the TV does not take it (`CEC volume: no
+  answer from the TV; sending to the soundbar`).
+  A TV without a 5.1 soundbar takes stereo only: prmpd then plays music
+  in stereo (`the output device takes 2 channels: stereo instead of
+  …`), and a TV that does
+  not announce its formats gets only AC-3 passed through. On the Pi's
+  second HDMI port set `display.connector = "HDMI-A-2"`; with the audio
+  and CEC devices at their defaults, prmpd takes `vc4hdmi1` and that
+  port's CEC device itself. Behind a receiver (Pi → receiver → TV) the
+  TV switching to the receiver counts as showing the player.
 - *Running as a user, videos load for ever and the TV stays off*: look
   for warnings about `/dev/dri/…`, `/dev/snd/…` or `/dev/cec0` at the
   start of the log and for `mpv:` lines; see "Own user" above. Make sure

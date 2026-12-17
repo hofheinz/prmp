@@ -3,6 +3,7 @@
 //! previous, CH+/CH−, the arrow keys and the number keys switch channels.
 
 use super::*;
+use crate::screen_guide::Lang;
 use crate::tv::Channel;
 use crate::video::{Active, Video};
 
@@ -23,6 +24,11 @@ const NO_SIGNAL: Duration = Duration::from_secs(10);
 
 /// Digits typed on the remote switch after this pause.
 pub const NUMBER_PAUSE: Duration = Duration::from_millis(1500);
+
+/// Continued this many seconds or more behind live (after a pause), a
+/// channel says so on the TV, and choosing it again starts it from live.
+/// Less is about the delay of a web stream (HLS) anyway.
+pub const BEHIND_LIVE: f64 = 30.0;
 
 impl Player {
     pub(super) fn channels(&self) -> Result<&Arc<crate::tv::Channels>, PlayerError> {
@@ -61,18 +67,29 @@ impl Player {
     /// Like [`Player::tv_play`], with `op` held.
     pub(super) async fn tv_play_locked(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
         let channel = self.pick(pick)?;
-        // The same channel again: nothing to do (continues it if paused;
-        // after the TV was off, from live: see `video_resume`).
+        // The channel playing, chosen again: live (0.7.19). Nothing to do
+        // if it plays live already; paused, or continued behind live (Play
+        // after Pause), it starts again from live.
         if let Some(a) = self.active_video() {
             if a.channel.as_ref().is_some_and(|c| c.id == channel.id) && !a.mpv.has_exited() {
-                return self.video_resume(&a, force).await;
+                let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
+                if !paused && a.mpv.live_ahead().await.is_some_and(|s| s < BEHIND_LIVE) {
+                    return Ok(());
+                }
+                tracing::info!("TV: \"{}\" chosen again: from live", channel.name);
             }
         }
-        self.tv_open_locked(channel, force).await
+        self.tv_open_locked(channel, force, None).await
     }
 
-    /// Start `channel` (anew, if it already plays), with `op` held.
-    pub(super) async fn tv_open_locked(self: &Arc<Self>, channel: Channel, force: bool) -> Result<(), PlayerError> {
+    /// Start `channel` (anew, if it already plays), with `op` held. `note`:
+    /// a last line for the banner (why it started again).
+    pub(super) async fn tv_open_locked(
+        self: &Arc<Self>,
+        channel: Channel,
+        force: bool,
+        note: Option<&'static str>,
+    ) -> Result<(), PlayerError> {
         let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
         let starting = self.starting("channel", json!(channel.id), &channel.name);
         if !self.on_screen() {
@@ -140,14 +157,14 @@ impl Player {
         }
         // On the TV: the channel and what runs on it, once the picture is up.
         if let Some(ch) = videos.channels.clone() {
-            let (mpv, c) = (active.mpv.clone(), active.channel.clone().unwrap());
+            let (mpv, c, lang) = (active.mpv.clone(), active.channel.clone().unwrap(), self.guide_lang());
             tokio::spawn(async move {
                 let mut changes = mpv.changes();
                 let _ = tokio::time::timeout(Duration::from_secs(10), async {
                     while !mpv.state().started && changes.changed().await.is_ok() {}
                 })
                 .await;
-                tv_banner(&ch, &mpv, &c).await;
+                tv_banner(&ch, &mpv, &c, lang, note).await;
             });
         }
         tokio::spawn(self.clone().video_watch(videos, active, 0, true));
@@ -221,7 +238,7 @@ impl Player {
     pub(super) async fn tv_banner_again(&self) -> bool {
         let Some(a) = self.active_video() else { return false };
         let (Some(c), Ok(ch)) = (a.channel.as_ref(), self.channels()) else { return false };
-        tv_banner(ch, &a.mpv, c).await;
+        tv_banner(ch, &a.mpv, c, self.guide_lang(), None).await;
         true
     }
 
@@ -251,21 +268,31 @@ impl Player {
 }
 
 /// Show the channel and its programme on the TV for a few seconds.
-async fn tv_banner(ch: &crate::tv::Channels, mpv: &crate::video::mpv::Mpv, c: &Channel) {
+/// `note`: a last line (why the channel started again).
+async fn tv_banner(
+    ch: &crate::tv::Channels,
+    mpv: &crate::video::mpv::Mpv,
+    c: &Channel,
+    lang: Lang,
+    note: Option<&str>,
+) {
     let at = crate::tv_guide::now();
     let now = ch.guide.get().upcoming(c.id, at, 1).into_iter().find(|p| p.start <= at);
-    let text = osd_text(c, now.as_ref(), at);
+    let mut text = osd_text(c, now.as_ref(), at, lang);
+    if let Some(n) = note {
+        text = format!("{text}\n{n}");
+    }
     let _ = mpv.command(json!(["show-text", text, 5000])).await;
 }
 
 /// The on-screen note when a channel starts: "12  SRF 1" and, from the
-/// guide, "Tagesschau  (14 min left)".
-fn osd_text(c: &crate::tv::Channel, now: Option<&crate::tv_guide::Programme>, at: i64) -> String {
+/// guide, "Tagesschau  (14 min left)" (in the guide's language).
+fn osd_text(c: &crate::tv::Channel, now: Option<&crate::tv_guide::Programme>, at: i64, lang: Lang) -> String {
     let head = if c.number > 0 { format!("{}  {}", c.number, c.name) } else { c.name.clone() };
     match now {
         Some(p) => {
             let left = ((p.stop - at).max(0) + 59) / 60;
-            format!("{head}\n{}  ({left} min left)", p.title)
+            format!("{head}\n{}  ({left} {})", p.title, lang.min_left())
         }
         None => head,
     }

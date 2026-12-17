@@ -362,6 +362,9 @@ struct TvWatch {
     on_since: Option<Instant>,
     last_key: Option<Instant>,
     last_rewake: Option<Instant>,
+    /// Counts the TV's own standby reports (another device's `<Standby>`
+    /// waits to see whether the TV's follows).
+    standbys: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1424,11 +1427,45 @@ impl Player {
                     let seen = *w;
                     w.on_since = None;
                     w.last_key = None;
+                    w.standbys += 1;
                     seen
                 };
                 if playing {
                     self.on_tv_standby(tv).await;
                 }
+            }
+            // Another device's <Standby> (0.7.19): a soundbar's or another
+            // remote's "all off". If the TV does not report its own within
+            // a moment and does not say it is on, it went dark without
+            // saying so (some TVs do): pause (or stop) what plays, as for
+            // the TV's standby, but never wake it again.
+            BusEvent::Standby { from } if playing => {
+                let seen = self.tv.lock().unwrap().standbys;
+                let p = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    if p.tv.lock().unwrap().standbys != seen {
+                        return; // the TV's own came: handled there
+                    }
+                    let power = p.power.clone();
+                    let on = tokio::task::spawn_blocking(move || power.cec().map(|c| c.tv_power()))
+                        .await
+                        .ok()
+                        .flatten()
+                        .is_some_and(|r| r.is_ok_and(|s| s.is_on()));
+                    if on {
+                        tracing::info!("CEC: standby from device {from}, but the TV is on: playing on");
+                        return;
+                    }
+                    let mode = p.state.lock().unwrap().tv_standby.unwrap_or(p.cfg.cec.on_tv_standby);
+                    tracing::info!("CEC: standby from device {from}, the TV is off or silent: {mode:?}");
+                    p.power.tv_went_off();
+                    match mode {
+                        crate::config::OnTvStandby::Stop => p.stop().await,
+                        _ => p.pause().await,
+                    }
+                    p.emit(json!({"type": "notice", "code": "tv_standby", "action": if mode == crate::config::OnTvStandby::Stop { "stopped" } else { "paused" }}));
+                });
             }
             BusEvent::ActiveSource { ours: false, .. } if playing && self.cfg.cec.pause_on_source_change => {
                 tracing::info!("TV switched to another source: pausing");
@@ -1517,7 +1554,7 @@ mod tests {
         let now = Instant::now() + Duration::from_secs(10 * 3600);
         let min = Duration::from_secs(200 * 60);
         let ago = |m: u64| Some(now - Duration::from_secs(m * 60));
-        let tv = TvWatch { on_since: ago(240), last_key: None, last_rewake: None };
+        let tv = TvWatch { on_since: ago(240), ..Default::default() };
         assert_eq!(standby_reaction(OnTvStandby::Pause, tv, now, min), Reaction::Pause);
         assert_eq!(standby_reaction(OnTvStandby::Stop, tv, now, min), Reaction::Stop);
         assert_eq!(standby_reaction(OnTvStandby::Rewake, tv, now, min), Reaction::Rewake);

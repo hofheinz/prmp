@@ -27,10 +27,15 @@ Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Seite [Wiedergab
 Mit der Fernbedienung des Fernsehers (HDMI-CEC, siehe [Einstellungen](settings)):
 - **CH+** und **CH−**, oder die Pfeile **nach oben** und **nach unten**, während das Fernsehen läuft, schalten um; **CH+/CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender (während das [Radio](radio) läuft, wechseln sie stattdessen den Radiosender).
 - Die **Zifferntasten** wählen einen Sender über seine Nummer (nach der letzten Ziffer kurz warten).
-- **Wiedergabe**, **Pause** und **Stopp** funktionieren wie bei Filmen.
+- **Wiedergabe**, **Pause** und **Stopp** funktionieren wie bei Filmen (Live-TV anhalten: siehe unten).
 - **OK** zeigt das Programm auf dem Fernseher (siehe unten); **Info** zeigt Sender und Sendung noch einmal.
 
 Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter; die Pfeile funktionieren meist.
+
+## Live-TV anhalten
+**Pause** hält die Sendung an: Der Player behält, was inzwischen gesendet wird, in seinem Speicher, und **Wiedergabe** macht dort weiter, wo du angehalten hast, nun um so viel zeitversetzt (der Fernseher zeigt es, z. B. „3 min zeitversetzt“).
+- Der Player behält einige Minuten: wie viele, hängt vom Sender und vom Speicher des Players ab (etwa 10 Minuten eines HD-Senders auf einem Pi mit 4 GB, mehr bei einem Web-Stream). Hältst du länger an, startet **Wiedergabe** den Sender live, und der Fernseher zeigt „Live (zu lange angehalten)“. Ebenso, wenn der Fernseher inzwischen aus war.
+- Zurück zu live kommst du jederzeit, indem du den Sender noch einmal wählst: in der Liste, über seine Nummer oder mit **OK** im Programm auf dem Fernseher.
 
 ## Das Programm auf dem Fernseher
 Während ein Sender läuft, zeigt **OK** auf der Fernbedienung die Sender mit dem, was darauf läuft, auf dem Fernseher, wie bei einem Receiver:

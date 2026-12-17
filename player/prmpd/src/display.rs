@@ -18,6 +18,8 @@ struct Screen {
     black: Option<prmp_display::BlackScreen>,
     /// The picture is switched off (idle).
     blanked: bool,
+    /// Given to mpv ([`Display::release`]) and not taken back since.
+    released: bool,
 }
 
 pub struct Display {
@@ -59,6 +61,7 @@ impl Display {
         if generation.is_some_and(|g| g != self.generation.load(Ordering::SeqCst)) {
             return Ok(());
         }
+        s.released = false;
         if s.black.is_none() {
             s.black = Some(prmp_display::BlackScreen::new(self.connector.as_deref())?);
             s.blanked = false;
@@ -137,6 +140,7 @@ impl Display {
         self.generation.fetch_add(1, Ordering::SeqCst);
         drop(s.black.take());
         s.blanked = false;
+        s.released = true;
     }
 
     /// Show black in display mode `name` (one of the TV's, as
@@ -161,15 +165,31 @@ impl Display {
 
     /// Re-set the mode after the TV came back (HDMI hot-plug); not while
     /// the picture is switched off.
+    /// No black screen yet (the TV was off, without hotplug, when prmpd
+    /// started, or did not come back after a video): shown now, unless
+    /// the display is mpv's (0.7.19; before, the console showed until the
+    /// next video ended).
     pub fn refresh(&self) {
         let mut s = self.screen.lock().unwrap();
         if s.blanked {
             return;
         }
-        if let Some(d) = s.black.as_mut() {
-            if let Err(e) = d.refresh() {
-                tracing::debug!("display refresh: {e}");
+        let released = s.released;
+        match s.black.as_mut() {
+            Some(d) => {
+                if let Err(e) = d.refresh() {
+                    tracing::debug!("display refresh: {e}");
+                }
             }
+            None if self.enabled && !released => match prmp_display::BlackScreen::new(self.connector.as_deref()) {
+                Ok(b) => {
+                    s.black = Some(b);
+                    self.worked.store(true, Ordering::SeqCst);
+                    tracing::info!("black screen shown (the TV is there now)");
+                }
+                Err(e) => tracing::debug!("black screen: {e}"),
+            },
+            None => {}
         }
     }
 

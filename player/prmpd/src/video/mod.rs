@@ -207,8 +207,20 @@ impl Videos {
         if !matches!(target, Target::Online(..)) && !has(&args, "--ytdl") {
             args.push("--ytdl=no".into());
         }
+        // Live TV (0.7.19): mpv reads on while paused, into memory, so that
+        // Play continues where it paused, and the source keeps sending (an
+        // RTSP server, such as a FRITZ!Box, ends the session about a minute
+        // after the last read; mpv's cache is off for RTSP by default).
+        if matches!(target, Target::Stream(..)) {
+            if !has(&args, "--cache=") {
+                args.push("--cache=yes".into());
+            }
+            if !has(&args, "--demuxer-max-bytes") {
+                args.push(format!("--demuxer-max-bytes={}MiB", live_buffer_mib(mem_total_kib())));
+            }
+        }
         let sink = if has(&args, "--audio-spdif") { None } else { prmp_audio::hdmi::hdmi_sink(&self.audio_device) };
-        let passthrough = passthrough_for(&self.mpv.audio_passthrough, sink.as_ref());
+        let passthrough = passthrough_for(&self.mpv.audio_passthrough, &self.audio_device, sink.as_ref());
         if !passthrough.is_empty() {
             args.push(format!("--audio-spdif={passthrough}"));
         }
@@ -643,13 +655,37 @@ pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>, r
     }
 }
 
+/// The machine's memory in KiB (`MemTotal` of /proc/meminfo).
+fn mem_total_kib() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
+    line.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Memory for a paused live channel (0.7.19), in MiB: a quarter of the
+/// machine's, from 64 MiB to 2 GiB; 256 MiB if unknown. A Pi with 4 GB
+/// keeps about 10 minutes of an HD channel at 13 Mbit/s, 30 or more of
+/// a 720p web stream; mpv takes it only while paused.
+pub fn live_buffer_mib(mem_total_kib: Option<u64>) -> u64 {
+    mem_total_kib.map_or(256, |k| (k / 1024 / 4).clamp(64, 2048))
+}
+
 /// The formats of `configured` (mpv `--audio-spdif`) that the device on
 /// the HDMI output decodes. Sent there undecoded, any other plays as
 /// silence (e.g. DTS on most TVs and many soundbars); mpv decodes those
-/// itself. Without an ELD (not HDMI, nothing connected), all configured.
-pub fn passthrough_for(configured: &str, sink: Option<&prmp_audio::hdmi::HdmiSink>) -> String {
+/// itself. Without an ELD (the TV just woken, or not saying): AC-3 only,
+/// which every HDMI TV and soundbar decodes (0.7.19; before, all
+/// configured). `device` neither HDMI nor S/PDIF (a USB DAC, analogue
+/// out): none, it would play the bitstream as noise.
+pub fn passthrough_for(configured: &str, device: &str, sink: Option<&prmp_audio::hdmi::HdmiSink>) -> String {
     let all: Vec<&str> = configured.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
-    let Some(sink) = sink else { return all.join(",") };
+    let d = device.to_ascii_lowercase();
+    if !d.is_empty() && !["hdmi", "iec958", "spdif", "default"].iter().any(|k| d.contains(k)) {
+        return String::new();
+    }
+    let Some(sink) = sink else {
+        return all.iter().filter(|c| c.eq_ignore_ascii_case("ac3")).copied().collect::<Vec<_>>().join(",");
+    };
     let (keep, drop): (Vec<&str>, Vec<&str>) = all.iter().partition(|c| sink.decodes(c));
     if !drop.is_empty() {
         tracing::info!(
@@ -668,12 +704,28 @@ mod tests {
     fn passthrough_follows_the_hdmi_device() {
         use prmp_audio::hdmi::HdmiSink;
         let tv = HdmiSink { name: "TV".into(), formats: vec![(1, 2), (2, 6), (10, 8)] };
-        assert_eq!(super::passthrough_for("ac3,eac3,dts", Some(&tv)), "ac3,eac3");
-        assert_eq!(super::passthrough_for("ac3, eac3, dts", None), "ac3,eac3,dts");
-        assert_eq!(super::passthrough_for("dts", Some(&tv)), "");
-        assert_eq!(super::passthrough_for("", Some(&tv)), "");
+        let hdmi = "hdmi:CARD=vc4hdmi0,DEV=0";
+        assert_eq!(super::passthrough_for("ac3,eac3,dts", hdmi, Some(&tv)), "ac3,eac3");
+        // No ELD: AC-3 only (every HDMI device decodes it).
+        assert_eq!(super::passthrough_for("ac3, eac3, dts", hdmi, None), "ac3");
+        assert_eq!(super::passthrough_for("eac3,dts", hdmi, None), "");
+        // Not HDMI: nothing undecoded.
+        assert_eq!(super::passthrough_for("ac3,eac3", "hw:CARD=Device,DEV=0", None), "");
+        assert_eq!(super::passthrough_for("ac3", "iec958:CARD=Device", None), "ac3");
+        assert_eq!(super::passthrough_for("dts", hdmi, Some(&tv)), "");
+        assert_eq!(super::passthrough_for("", hdmi, Some(&tv)), "");
         let avr = HdmiSink { name: "AVR".into(), formats: vec![(1, 8), (2, 6), (7, 6), (11, 8), (12, 8)] };
-        assert_eq!(super::passthrough_for("ac3,eac3,dts,dts-hd,truehd", Some(&avr)), "ac3,dts,dts-hd,truehd");
+        assert_eq!(super::passthrough_for("ac3,eac3,dts,dts-hd,truehd", hdmi, Some(&avr)), "ac3,dts,dts-hd,truehd");
+    }
+
+    #[test]
+    fn live_buffer_follows_the_memory() {
+        assert_eq!(super::live_buffer_mib(Some(2 * 1024 * 1024)), 512);
+        assert_eq!(super::live_buffer_mib(Some(4_000_000)), 976);
+        assert_eq!(super::live_buffer_mib(Some(16 * 1024 * 1024)), 2048);
+        assert_eq!(super::live_buffer_mib(Some(100_000)), 64);
+        assert_eq!(super::live_buffer_mib(None), 256);
+        assert!(super::mem_total_kib().is_some_and(|k| k > 0));
     }
 
     use super::*;
@@ -695,7 +747,12 @@ mod tests {
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--vid")));
         v.picture_off.store(true, Ordering::SeqCst);
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--vid=no".to_string()));
-        assert!(v.spec(Target::Stream("udp://@239.0.0.1:5000".into()), 0, None).args.contains(&"--vid=no".to_string()));
+        let live = v.spec(Target::Stream("udp://@239.0.0.1:5000".into()), 0, None).args;
+        assert!(live.contains(&"--vid=no".to_string()));
+        // Live TV reads on while paused (0.7.19); files keep mpv's default.
+        assert!(live.contains(&"--cache=yes".to_string()), "{live:?}");
+        assert!(live.iter().any(|a| a.starts_with("--demuxer-max-bytes=")), "{live:?}");
+        assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--cache=")));
         // No subtitles drawn on the black window.
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--sub-visibility=no".to_string()));
     }

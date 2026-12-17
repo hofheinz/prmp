@@ -13,6 +13,9 @@ Until the player has answered once, the app shows only Now playing (which says i
 - Check the volume on the soundbar and the TV, not only in the app.
 - After switching [5.1 surround](surround), the soundbar sometimes needs a few seconds.
 
+## The TV does not switch on, or the volume buttons do nothing
+The player switches the TV on and to its input, and sends the volume to the TV or the soundbar, over HDMI-CEC. It must be on in the TV's settings: Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips), VIERA Link (Panasonic). Without it the player plays all the same: switch the TV on and to the player's input yourself, and use the TV's remote for the volume (or let the phone's volume keys change the player's own volume, in [Settings](settings) → Behaviour). Volume commands go to the TV first; if it does not take them, to the soundbar.
+
 ## A track or album is missing
 Check that the files are in the music folder and in a supported format ([Music](music)), then **Rescan** in [Settings](settings).
 

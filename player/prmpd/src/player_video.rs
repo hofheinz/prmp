@@ -424,20 +424,37 @@ impl Player {
 
     /// Continue a paused video: the TV is asked (and woken, or taken over
     /// with `force`) only if it is paused, not on every press of Play.
-    /// A live channel paused while the TV was off starts again from live
-    /// (not from what mpv kept of the stream minutes ago).
+    /// A live channel continues where it paused, from what mpv kept of it
+    /// meanwhile (0.7.19), and says on the TV how far behind live; it
+    /// starts again from live if mpv could not keep all of it (paused
+    /// longer than its memory holds) or the TV was off meanwhile.
     pub(super) async fn video_resume(self: &Arc<Self>, a: &Active, force: bool) -> Result<(), PlayerError> {
         if !a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))? {
             return Ok(());
         }
-        if let Some(c) = a.channel.clone().filter(|_| self.power.tv_off()) {
-            return self.tv_open_locked(c, force).await;
+        let mut behind = None;
+        if let Some(c) = a.channel.clone() {
+            if self.power.tv_off() {
+                return self.tv_open_locked(c, force, None).await;
+            }
+            match a.mpv.live_ahead().await {
+                Some(s) => behind = Some(s),
+                None => {
+                    tracing::info!("TV: \"{}\" paused longer than mpv keeps it: from live", c.name);
+                    return self.tv_open_locked(c, force, Some(self.guide_lang().live_again())).await;
+                }
+            }
         }
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
-        self.video_pause(a, false).await
+        self.video_pause(a, false).await?;
+        if let Some(s) = behind.filter(|s| *s >= tv_ctl::BEHIND_LIVE) {
+            tracing::debug!("TV: continues {s:.0} s behind live");
+            let _ = a.mpv.command(json!(["show-text", self.guide_lang().behind(s), 3000])).await;
+        }
+        Ok(())
     }
 
     pub(super) async fn video_seek(&self, a: &Active, position_ms: u64) -> Result<(), PlayerError> {

@@ -396,8 +396,8 @@ State machine per device (TV = logical address 0, audio system = 5):
   the CEC device open and sends the release immediately.
 - The soundbar did **not** answer `<Give Audio Status>`, and the TV rejected it
   (Feature Abort). So there is no absolute volume level: the app offers
-  up/down/mute only. The player still asks once per session and shows a level
-  if a future firmware answers.
+  up/down/mute only. (The CEC library can ask, `audio_status`, but the
+  player does not: no device here answered.)
 - Watch other devices' `<Active Source>`, `<Standby>` and `<Routing Change>`
   messages and pause when the user switches away.
 
@@ -3070,6 +3070,90 @@ so that it can be dropped without touching `main`.
   first), more than now and next (a grid by time, other days), recording
   from it, the radio's stations. A real TV's keys were not tried; the
   drawing was checked with mpv on a virtual 1920×1080 screen.
+
+### 8.13w Other TVs and soundbars; pausing live TV (0.7.19)
+
+prmp was built and tried on one setup (Samsung TV, Q800B soundbar on
+eARC, the Pi on the TV's first HDMI port). 0.7.19 went through what
+relied on it, for another TV and soundbar or a TV without one.
+
+- *CEC off on the TV* (it is often off by default, and named Anynet+,
+  Bravia Sync, SimpLink, EasyLink, Viera Link, …): a message to the TV is
+  not acknowledged. prmpd then plays without switching the TV on or to
+  the player (a warning in the log) instead of failing, as before.
+- *A TV that does not answer power queries* (some never send `<Report
+  Power Status>`): prmpd waited 20 s for "on" at every start. It now
+  marks such a TV as silent after the first unanswered wake and waits
+  6 s from then on; any answer clears the mark.
+- *Volume*: the configured target (TV, 0, by default) is tried first;
+  when it does not acknowledge, the other one (audio system, 5) is tried,
+  and the one that worked is kept (logged). With neither, the API says
+  that CEC on the TV is probably off. On the Samsung setup the TV
+  answers as before.
+- *Audio layout*: a TV without a soundbar (or with a stereo one) has an
+  ELD with 2 PCM channels. A 5.1 layout (`[audio] layout`, upmix) then
+  played the front pair only or nothing; the engine now plays stereo when
+  the HDMI device takes fewer channels than the layout (logged; the
+  sink factory reports the ELD's channel count). The Q800B's ELD has 6
+  channels, so 5.1 stays.
+- *Passthrough without an ELD*: if the device announces nothing (an old
+  TV, a missing ELD) only AC-3 is passed through, which any ARC receiver
+  decodes, instead of every configured format; an audio device that is
+  not HDMI or S/PDIF (a USB DAC, analog) gets no passthrough at all.
+- *Second HDMI port*: with `[display] connector` set to `HDMI-A-2` (or
+  found there) and the audio device and CEC device left at their defaults,
+  prmpd uses `vc4hdmi1` and the CEC adapter of that port (found via
+  sysfs; else `/dev/cec1`).
+- *A receiver between the Pi and the TV*: the Pi's physical address is
+  then below the receiver's (e.g. 1.1.0.0 behind 1.0.0.0). `<Routing
+  Change>`, `<Routing Information>` and `<Set Stream Path>` to a path on
+  the way to the player now count as "the TV shows the player", so such
+  a setup does not pause. A route elsewhere (the user's soundbar's own
+  inputs) is ignored as before.
+- *`<Standby>` from another device*: some TVs do not send their own
+  standby to all; a soundbar or receiver does. Since 0.7.19 such a
+  standby, if the TV's own does not follow within 3 s, makes prmpd ask
+  the TV's power status; if it is off, playback pauses (or stops, with
+  `stop` as the standby action) as for the TV's own standby.
+- *No black screen*: if the TV was off when prmpd started (no mode), the
+  black screen is now created when the display comes up (hotplug),
+  unless mpv has the display.
+- *Wi-Fi*: a `[network] interface` without an address (e.g. `eth0` on a
+  Pi on Wi-Fi) is warned about at start.
+- Not changed: the key mapping (Samsung's codes are in addition to the
+  standard ones), `<Menu Status>` (sent only while the guide is open),
+  `power_on_delay_ms` and `rewake_min_on_minutes` (kept; tuned on the
+  Samsung TV), volume kind `auto` (CEC whenever a CEC device opens).
+
+**Pausing live TV.** Pausing a channel left it to mpv's cache, which
+behaves differently per source (tried with mpv against local HLS, UDP and
+a SAT>IP-like RTSP server):
+
+| source | cache by default | after a long pause, Play … |
+|---|---|---|
+| HLS | yes | plays the cached part, then jumps to live with a glitch |
+| UDP / HTTP-TS | yes | plays the cached part, then the stream ends (mpv exits) |
+| RTSP (SAT>IP, FRITZ!Box) | no | a few seconds, then frozen: the server ended the session (no keepalives while paused) |
+
+0.7.19 makes this one rule, the same for every source:
+
+- Channels are played with `--cache=yes` (mpv keeps reading while
+  paused, so RTSP keepalives continue) and a buffer of a quarter of the
+  memory, 64 MiB–2 GiB (`--demuxer-max-bytes`): on a 4 GB Pi about 10
+  minutes of an HD channel at 13 Mbit/s, on an 8 GB Pi about 20; more of
+  an SD or web stream. mpv fills it only while paused. Both can be
+  overridden in `[mpv] args`.
+- Play after a pause continues where it was paused (time-shifted). When
+  30 s or more behind, the TV shows "N min behind live" for 3 s.
+- If the buffer filled up while paused (`demuxer-cache-state`: forward
+  bytes at the limit, or the stream ended), Play starts the channel live
+  again, and the banner says "Live (paused too long)". Also when the TV
+  was switched off in the meantime.
+- Choosing the channel that plays again (list, number key, guide, app)
+  goes to live if it is paused or 30 s or more behind; otherwise it does
+  nothing, as before.
+- Not done: seeking back in live TV (beyond what the buffer holds) and
+  a time-shift indicator in the app; recording covers the long case.
 
 ### 8.14 Versions
 

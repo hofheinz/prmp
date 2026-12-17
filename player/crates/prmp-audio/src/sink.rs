@@ -17,6 +17,12 @@ pub trait Sink: Send {
 /// Opens sinks; one sink per playback session.
 pub trait SinkFactory: Send + Sync {
     fn open(&self, channels: usize) -> Result<Box<dyn Sink>>;
+
+    /// The most channels the device behind the output takes, if it says
+    /// (an HDMI TV or soundbar in its ELD); `None`: unknown.
+    fn max_channels(&self) -> Option<usize> {
+        None
+    }
 }
 
 #[cfg(feature = "alsa")]
@@ -50,6 +56,10 @@ mod alsa_sink {
     impl SinkFactory for AlsaFactory {
         fn open(&self, channels: usize) -> Result<Box<dyn Sink>> {
             Ok(Box::new(AlsaSink::open(&self.device, channels)?))
+        }
+
+        fn max_channels(&self) -> Option<usize> {
+            crate::hdmi::hdmi_sink(&self.device).map(|s| s.pcm_channels() as usize)
         }
     }
 
@@ -166,6 +176,8 @@ pub struct MemoryFactory {
     pub sink: MemorySink,
     /// Simulated playback speed: sleep this long per 1000 frames written.
     pub pace: Option<std::time::Duration>,
+    /// What the simulated device announces (see [`SinkFactory::max_channels`]).
+    pub max_channels: Option<usize>,
 }
 
 struct PacedSink(MemorySink, Option<std::time::Duration>, usize);
@@ -187,6 +199,10 @@ impl Sink for PacedSink {
 impl SinkFactory for MemoryFactory {
     fn open(&self, channels: usize) -> Result<Box<dyn Sink>> {
         Ok(Box::new(PacedSink(self.sink.clone(), self.pace, channels)))
+    }
+
+    fn max_channels(&self) -> Option<usize> {
+        self.max_channels
     }
 }
 
