@@ -329,6 +329,7 @@
     <string name="settings_tv_standby">Wenn der Fernseher während eines Films oder Musik ausgeht</string>
     <string name="settings_tv_on">Wenn der Fernseher wieder angeht</string>
     <string name="tv_on_live_tv">Fernsehen auf dem letzten Sender</string>
+    <string name="tv_on_blank">Ein leerer Bildschirm (ein pausierter Film stoppt)</string>
     <string name="tv_on_resume">Was lief (Fernsehen und Radio neu, ein Film pausiert)</string>
     <string name="tv_standby_pause">Pausieren</string>
     <string name="tv_standby_stop">Stoppen</string>

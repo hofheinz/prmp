@@ -423,6 +423,9 @@ pub enum TvOn {
     /// What was on: live TV or radio start again fresh; a film or music
     /// waits, paused, where it was.
     Resume,
+    /// A blank screen: nothing starts, and a paused film or music stops
+    /// (keeping its position).
+    Blank,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -955,8 +958,9 @@ pub const HDR_MODE_COMMENT: &str = "\
 pub const TV_ON_COMMENT: &str = "\
 # When the TV comes back on after it went off while something was on (live
 # TV and radio stop when the TV goes off): \"live_tv\" (live TV on the last
-# channel, whatever was on; a film keeps its position) or \"resume\" (what was
-# on: live TV or radio fresh, never paused; a film or music waits, paused).
+# channel, whatever was on; a film keeps its position), \"resume\" (what was
+# on: live TV or radio fresh, never paused; a film or music waits, paused) or
+# \"blank\" (a blank screen; a paused film or music stops, keeping its place).
 # tv_on = \"live_tv\"
 # A TV that comes on without saying which input it shows: wait this long (ms)
 # for another device to take the TV before starting; 0 = at once, even if the

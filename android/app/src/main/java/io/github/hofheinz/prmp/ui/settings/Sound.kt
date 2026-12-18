@@ -18,7 +18,7 @@ import io.github.hofheinz.prmp.app
 
 private val REPLAYGAIN = listOf("auto", "album", "track", "off")
 private val TV_STANDBY = listOf("pause", "stop", "rewake")
-private val TV_ON = listOf("live_tv", "resume")
+private val TV_ON = listOf("live_tv", "resume", "blank")
 
 private fun replaygainLabel(r: String) = when (r) {
     "album" -> R.string.replaygain_album
@@ -35,6 +35,7 @@ private fun tvStandbyLabel(t: String) = when (t) {
 
 private fun tvOnLabel(t: String) = when (t) {
     "resume" -> R.string.tv_on_resume
+    "blank" -> R.string.tv_on_blank
     else -> R.string.tv_on_live_tv
 }
 

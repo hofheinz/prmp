@@ -534,7 +534,9 @@ Switching the TV off stops live TV and radio (nothing is received in the
 meantime); a film, a recording or music pauses (`[cec] on_tv_standby`).
 Switching it on again starts live TV on the last channel, whatever was on
 (a film keeps its position). With `tv_on = "resume"` live TV or radio
-start again afresh and a film or music waits, paused. The app's setting
+start again afresh and a film or music waits, paused; with
+`tv_on = "blank"` (0.7.26) nothing starts and a paused film stops, keeping
+its place. The app's setting
 (Settings, Behaviour) overrides the file.
 
 If the TV comes on showing another device (it says so on the CEC bus),

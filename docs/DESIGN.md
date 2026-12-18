@@ -3271,7 +3271,9 @@ set (module `player_tvpower.rs`):
   stored in the player's state): `"live_tv"` (default) starts live TV on
   the last channel whatever was on (radio too; a film keeps its paused
   position); `"resume"` starts live TV or radio afresh, and leaves a film
-  or music paused. Without live TV, radio stays radio. Nothing was on: nothing
+  or music paused; `"blank"` (0.7.26) starts nothing and stops what still
+  waits (a paused film keeps its position), so the TV shows a blank
+  screen. Without live TV, radio stays radio. Nothing was on: nothing
   starts. Nothing ever comes back as a paused live stream. Something the
   user started meanwhile is left alone.
 - **Whose TV**: a TV that comes on usually says which input it shows in

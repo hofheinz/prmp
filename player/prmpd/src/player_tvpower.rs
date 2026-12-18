@@ -37,12 +37,15 @@ pub enum Comeback {
     Radio,
     /// What was on waits, paused.
     Nothing,
+    /// A blank screen: what still waits (a paused film) stops.
+    Blank,
 }
 
 /// What starts again, given what was on, `tv_on` and whether live TV is
 /// enabled (without it, radio stays radio and the rest waits).
 pub fn comeback(was: WasOn, mode: TvOn, live_tv: bool) -> Comeback {
     match (mode, was) {
+        (TvOn::Blank, _) => Comeback::Blank,
         (TvOn::LiveTv, WasOn::Radio) if !live_tv => Comeback::Radio,
         (TvOn::LiveTv, _) if live_tv => Comeback::LiveTv,
         (_, WasOn::Live) if live_tv => Comeback::LiveTv,
@@ -222,6 +225,12 @@ impl Player {
             Comeback::LiveTv => self.tv_play(Pick::Last, true).await,
             Comeback::Radio => self.radio_play(RadioPick::Last, true).await,
             Comeback::Nothing => Ok(()),
+            Comeback::Blank => {
+                if self.what_is_on().is_some() {
+                    self.stop().await;
+                }
+                Ok(())
+            }
         };
         if let Err(e) = result {
             tracing::warn!("TV on: starting {what:?} failed: {e}");
@@ -249,5 +258,9 @@ mod tests {
         assert_eq!(comeback(Radio, TvOn::LiveTv, false), C::Radio);
         assert_eq!(comeback(Stored, TvOn::LiveTv, false), C::Nothing);
         assert_eq!(comeback(Live, TvOn::Resume, false), C::Nothing);
+        // "blank": never anything.
+        for was in [Live, Radio, Stored] {
+            assert_eq!(comeback(was, TvOn::Blank, true), C::Blank, "{was:?}");
+        }
     }
 }
