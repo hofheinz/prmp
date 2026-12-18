@@ -17,7 +17,7 @@ Your pages (bookmarks) are stored on the player, so every paired device sees the
 
 For each page you choose:
 - **Full screen**: what happens when you start watching. **Automatic** presses the site's own full-screen button (found by its name), or else shows the video (or the frame it plays in) full screen. **Video** always shows the video itself full screen, without the site's controls. **Key** presses a key (some sites go full screen with **f**). **Button** clicks the element with the CSS selector you give, for sites where automatic detection finds nothing. **Off** leaves the page as it is.
-- **Hand the stream to mpv**: the browser only finds the stream (HLS or DASH) of the chosen video and passes it to mpv, which plays it like a TV channel: more smoothly, and with the video settings for films (display mode, HDR, surround). Use this only where the site permits it. The page closes once mpv plays.
+- **Hand the stream to mpv**: the browser only finds the stream (HLS or DASH) of the chosen video and passes it to mpv, which plays it like a TV channel: more smoothly, and with the video settings for films (display mode, HDR, surround). Use this only where the site permits it. The page closes once mpv plays. With the video mode **Automatic**, the TV switches to the stream's own resolution and frame rate (read from the stream's list of qualities, the best one, as mpv plays it): a 1080p stream at 60 frames per second plays in 1080p at 60 Hz, which the TV scales up instead of the player.
 - **Start by itself**: the player takes over as soon as any video plays, without **Watch on the TV**. This suits pages that show only the video you want, with no previews.
 
 ## The touchpad

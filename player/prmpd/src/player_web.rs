@@ -314,7 +314,20 @@ impl Player {
         self.web_end().await;
         self.display_back().await;
         let target = Target::Stream(stream.url.clone());
-        let mut plan = videos.plan(&target).await;
+        // What the stream shows, from its manifest: the display mode and
+        // picture settings as for a film (rather than the TV's own mode,
+        // where the Pi would scale every frame up).
+        let source = {
+            let st = stream.clone();
+            let read = tokio::task::spawn_blocking(move || crate::web::stream_source(&st));
+            tokio::time::timeout(crate::web::MANIFEST_TIMEOUT + Duration::from_secs(1), read)
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+                .flatten()
+        };
+        let mut plan = videos.plan_for(&target, source).await;
+        plan.once = true;
         plan.hdr_args.extend(crate::web::mpv_header_args(&stream));
         self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {

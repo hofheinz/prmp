@@ -3488,6 +3488,34 @@ pointer there (as with a phone used as a laptop's touchpad):
   scrolling (the speed it ended with, slowing by e^-3t) until slow or the
   pad is touched.
 
+### 8.13zh A web stream's own display mode (0.8.4)
+
+A stream handed from a web page to mpv played in the TV's preferred mode
+(3840x2160@60 on the S90C): its address carries a new token each time,
+so no picture was remembered for it, and the Automatic video mode stayed
+as it was. The Pi 5 then decodes H.264 in software *and* scales every
+frame to 4K, and drops frames.
+
+Before the hand-over, prmpd now reads the stream's manifest with the
+page's headers (cookies, referrer, user agent; at most 4 s, 2 MB):
+
+- **HLS master playlist**: the `#EXT-X-STREAM-INF` variants, attributes
+  `BANDWIDTH`, `RESOLUTION`, `FRAME-RATE`, `CODECS` (quoted, with commas)
+  and `VIDEO-RANGE` (PQ, HLG: HDR).
+- **DASH**: the video `Representation`s, with `width`, `height`,
+  `frameRate` ("50", "30000/1001"), `bandwidth`, `codecs`, inherited from
+  their `AdaptationSet`.
+
+The variant with the highest bandwidth is the one mpv plays
+(`--hls-bitrate=max`); its size, frame rate, codec (RFC 6381 → mpv's
+names: avc1 → h264, hvc1/hev1 → hevc, av01 → av1, vp09 → vp9) and range
+become the plan's `picture::Source` (`Videos::plan_for`). The display
+mode (`choose_mode`) and the picture profiles then follow as for a film:
+1920x1080 at 60 fps plays at 1920x1080@60, the TV scales it up. A media
+playlist (no variants) or an unreadable manifest leaves the mode as it
+is. The plan is marked `once`: the tokenized address is not remembered
+in `streams.json`.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

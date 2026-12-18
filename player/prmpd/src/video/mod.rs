@@ -351,7 +351,7 @@ impl Videos {
         volume: Option<(f64, bool)>,
     ) -> Result<Arc<Mpv>, mpv::MpvError> {
         let url = match &target {
-            Target::Stream(u) | Target::Online(u) => Some(u.clone()),
+            Target::Stream(u) | Target::Online(u) if !plan.once => Some(u.clone()),
             _ => None,
         };
         let switched = plan.switched;
@@ -422,10 +422,19 @@ impl Videos {
 
     /// The display mode and profiles for `target`.
     pub async fn plan(&self, target: &Target) -> picture::Plan {
+        self.plan_for(target, None).await
+    }
+
+    /// As [`Videos::plan`], with what the picture is when it is known
+    /// otherwise (a web page's stream, from its manifest).
+    pub async fn plan_for(&self, target: &Target, known: Option<picture::Source>) -> picture::Plan {
         let user = self.mpv.args.clone();
         let has = |p: &str| user.iter().any(|a| a.starts_with(p));
         let setting = self.video_mode.lock().unwrap().clone();
-        let source = self.source(target).await;
+        let source = match known {
+            Some(s) => Some(s),
+            None => self.source(target).await,
+        };
         let mut plan =
             picture::Plan { configured: self.mpv.profiles.clone(), user: user.clone(), ..Default::default() };
         plan.picture.setting = setting.clone();

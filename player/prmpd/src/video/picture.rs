@@ -338,6 +338,9 @@ pub struct Plan {
     pub passthrough: bool,
     /// Options after all others (the passthrough's).
     pub hdr_args: Vec<String>,
+    /// Do not remember what the stream showed: its address is a new one
+    /// each time (a web page's stream, with its token).
+    pub once: bool,
 }
 
 impl Plan {

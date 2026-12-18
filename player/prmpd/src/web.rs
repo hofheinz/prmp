@@ -1700,6 +1700,219 @@ pub fn mpv_header_args(s: &Stream) -> Vec<String> {
     args
 }
 
+/// What a stream's picture is, from its manifest, before mpv opens it:
+/// so the display mode and the picture settings fit it as for a film. The
+/// manifest is fetched with the page's headers (its cookies); blocking,
+/// at most [`MANIFEST_TIMEOUT`]. None: not known (mpv then plays in the
+/// display mode as it is).
+pub fn stream_source(s: &Stream) -> Option<crate::video::picture::Source> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(MANIFEST_TIMEOUT))
+        .http_status_as_error(true)
+        .build()
+        .new_agent();
+    let mut req = agent.get(&s.url);
+    for (k, v) in &s.headers {
+        let lower = k.to_ascii_lowercase();
+        if k.starts_with(':') || SKIPPED_HEADERS.contains(&lower.as_str()) || v.contains(['\r', '\n']) {
+            continue;
+        }
+        req = req.header(k.as_str(), v.as_str());
+    }
+    let text = match req.call() {
+        Ok(r) => r.into_body().with_config().limit(MANIFEST_MAX).read_to_string(),
+        Err(e) => Err(e),
+    };
+    match text {
+        Ok(t) => {
+            let source = manifest_source(&t);
+            match &source {
+                Some(src) => tracing::info!("web: the stream shows {}", src.describe()),
+                None => tracing::info!("web: the stream's manifest does not say what it shows"),
+            }
+            source
+        }
+        Err(e) => {
+            tracing::info!("web: the stream's manifest could not be read: {e}");
+            None
+        }
+    }
+}
+
+/// How long the manifest may take (the hand-over waits for it).
+pub const MANIFEST_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// Largest manifest read.
+const MANIFEST_MAX: u64 = 2_000_000;
+
+/// The picture an HLS master playlist or a DASH manifest describes: of
+/// the variant mpv plays (the highest bandwidth, as `--hls-bitrate=max`;
+/// for DASH the same), its size, frame rate, codec and range (PQ, HLG:
+/// HDR). None for a media playlist (no variants) or without a size.
+pub fn manifest_source(text: &str) -> Option<crate::video::picture::Source> {
+    let variants = if text.trim_start().starts_with("#EXTM3U") { hls_variants(text) } else { dash_variants(text) };
+    let best = variants
+        .into_iter()
+        .filter(|v| v.width > 0 && v.height > 0)
+        .max_by_key(|v| (v.bandwidth, v.width as u64 * v.height as u64))?;
+    let codec = best.codecs.split(',').map(str::trim).find_map(video_codec);
+    let hdr = match best.range.as_deref() {
+        Some("PQ" | "HLG") => Some(true),
+        Some("SDR") => Some(false),
+        // H.264 streams are SDR in practice; others are not known yet.
+        _ if codec == Some("h264") => Some(false),
+        _ => None,
+    };
+    Some(crate::video::picture::Source {
+        width: best.width,
+        height: best.height,
+        fps: best.fps,
+        interlaced: false,
+        codec: codec.map(str::to_string),
+        hdr,
+    })
+}
+
+/// One variant of a stream, as its manifest lists it.
+#[derive(Debug, Default)]
+struct Variant {
+    bandwidth: u64,
+    width: u32,
+    height: u32,
+    fps: Option<f64>,
+    codecs: String,
+    range: Option<String>,
+}
+
+/// mpv's name of the video codec in an RFC 6381 codec string ("avc1.640028"
+/// → "h264"); None for audio codecs.
+fn video_codec(c: &str) -> Option<&'static str> {
+    let tag = c.split('.').next().unwrap_or(c).to_ascii_lowercase();
+    Some(match tag.as_str() {
+        "avc1" | "avc3" => "h264",
+        "hvc1" | "hev1" | "dvh1" | "dvhe" => "hevc",
+        "av01" => "av1",
+        "vp09" | "vp9" => "vp9",
+        "vp8" => "vp8",
+        "mp4v" => "mpeg4",
+        _ => return None,
+    })
+}
+
+/// A frame rate: "50", "29.970", "30000/1001".
+fn frame_rate(v: &str) -> Option<f64> {
+    let f = match v.split_once('/') {
+        Some((a, b)) => a.trim().parse::<f64>().ok()? / b.trim().parse::<f64>().ok().filter(|d| *d > 0.0)?,
+        None => v.trim().parse().ok()?,
+    };
+    (f > 0.0 && f.is_finite()).then_some(f)
+}
+
+/// The variants of an HLS master playlist (`#EXT-X-STREAM-INF`).
+fn hls_variants(text: &str) -> Vec<Variant> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some(attrs) = line.trim().strip_prefix("#EXT-X-STREAM-INF:") else { continue };
+        let mut v = Variant::default();
+        for (k, val) in hls_attributes(attrs) {
+            match k.as_str() {
+                "BANDWIDTH" => v.bandwidth = val.parse().unwrap_or(0),
+                "RESOLUTION" => {
+                    if let Some((w, h)) = val.split_once(['x', 'X']) {
+                        v.width = w.trim().parse().unwrap_or(0);
+                        v.height = h.trim().parse().unwrap_or(0);
+                    }
+                }
+                "FRAME-RATE" => v.fps = frame_rate(&val),
+                "CODECS" => v.codecs = val,
+                "VIDEO-RANGE" => v.range = Some(val.to_ascii_uppercase()),
+                _ => {}
+            }
+        }
+        out.push(v);
+    }
+    out
+}
+
+/// `KEY=value,KEY="quoted, value"` → pairs (quotes removed).
+fn hls_attributes(s: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        let Some((key, after)) = rest.split_once('=') else { break };
+        let (val, next) = if let Some(q) = after.strip_prefix('"') {
+            match q.split_once('"') {
+                Some((v, n)) => (v, n.strip_prefix(',').unwrap_or(n)),
+                None => (q, ""),
+            }
+        } else {
+            match after.split_once(',') {
+                Some((v, n)) => (v, n),
+                None => (after, ""),
+            }
+        };
+        out.push((key.trim().to_ascii_uppercase(), val.trim().to_string()));
+        rest = next;
+    }
+    out
+}
+
+/// The video representations of a DASH manifest (attributes of an
+/// `AdaptationSet` apply to its representations unless they give their own).
+fn dash_variants(text: &str) -> Vec<Variant> {
+    let mut out = Vec::new();
+    let mut set: Vec<(String, String)> = Vec::new();
+    let mut at = 0;
+    while let Some(i) = text[at..].find('<') {
+        let start = at + i + 1;
+        let Some(end) = text[start..].find('>').map(|e| start + e) else { break };
+        let tag = &text[start..end];
+        at = end + 1;
+        let name: String = tag.chars().take_while(|c| !c.is_whitespace() && *c != '/').collect();
+        let local = name.rsplit(':').next().unwrap_or(&name);
+        match local {
+            "AdaptationSet" => set = xml_attributes(tag),
+            "Representation" => {
+                let own = xml_attributes(tag);
+                let get = |k: &str| {
+                    own.iter().chain(set.iter()).find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str())
+                };
+                let video = get("mimeType").is_some_and(|m| m.starts_with("video"))
+                    || get("contentType") == Some("video")
+                    || get("width").is_some();
+                if !video {
+                    continue;
+                }
+                out.push(Variant {
+                    bandwidth: get("bandwidth").and_then(|b| b.parse().ok()).unwrap_or(0),
+                    width: get("width").and_then(|w| w.parse().ok()).unwrap_or(0),
+                    height: get("height").and_then(|h| h.parse().ok()).unwrap_or(0),
+                    fps: get("frameRate").and_then(frame_rate),
+                    codecs: get("codecs").unwrap_or_default().to_string(),
+                    range: None,
+                });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `name="value"` pairs of an XML tag.
+fn xml_attributes(tag: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = tag;
+    while let Some(eq) = rest.find('=') {
+        let name = rest[..eq].split_whitespace().last().unwrap_or("").to_string();
+        let after = rest[eq + 1..].trim_start();
+        let Some(quote) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else { break };
+        let Some(close) = after[1..].find(quote) else { break };
+        out.push((name, after[1..1 + close].to_string()));
+        rest = &after[close + 2..];
+    }
+    out
+}
+
 /// A key's DevTools description: key, code, Windows key code and the text
 /// it types.
 pub fn key_info(name: &str) -> Option<(String, String, i64, String)> {
@@ -1760,6 +1973,38 @@ mod tests {
         for s in ["auto", "off", "video", "key:f", "click:#fs"] {
             assert_eq!(Fullscreen::parse(s).unwrap().as_string(), s);
         }
+    }
+
+    #[test]
+    fn hls_master_picture() {
+        let m = "#EXTM3U\n#EXT-X-VERSION:6\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,FRAME-RATE=50.000,CODECS=\"avc1.64001f,mp4a.40.2\"\nlow.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=6500000,AVERAGE-BANDWIDTH=6000000,CODECS=\"mp4a.40.2,avc1.640028\",RESOLUTION=1920x1080,FRAME-RATE=59.940\nhigh.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n";
+        let s = manifest_source(m).unwrap();
+        assert_eq!(
+            (s.width, s.height, s.fps, s.codec.as_deref(), s.hdr),
+            (1920, 1080, Some(59.94), Some("h264"), Some(false))
+        );
+        // HDR from the range; a media playlist says nothing.
+        let hdr = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=20000000,RESOLUTION=3840x2160,CODECS=\"hvc1.2.4.L153.B0\",VIDEO-RANGE=PQ\nuhd.m3u8\n";
+        let s = manifest_source(hdr).unwrap();
+        assert_eq!((s.height, s.fps, s.codec.as_deref(), s.hdr), (2160, None, Some("hevc"), Some(true)));
+        assert!(manifest_source("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg1.ts\n").is_none());
+    }
+
+    #[test]
+    fn dash_manifest_picture() {
+        let m = r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>
+            <AdaptationSet mimeType="video/mp4" frameRate="25" codecs="avc1.4d401f">
+              <Representation id="v1" bandwidth="1500000" width="1024" height="576"/>
+              <Representation id="v2" bandwidth="5000000" width="1920" height="1080" frameRate="50"/>
+            </AdaptationSet>
+            <AdaptationSet mimeType="audio/mp4"><Representation id="a" bandwidth="9000000" codecs="mp4a.40.2"/></AdaptationSet>
+            </Period></MPD>"#;
+        let s = manifest_source(m).unwrap();
+        assert_eq!((s.width, s.height, s.fps, s.codec.as_deref()), (1920, 1080, Some(50.0), Some("h264")));
+        assert_eq!(frame_rate("30000/1001").map(|f| (f * 1000.0).round()), Some(29970.0));
     }
 
     #[test]
