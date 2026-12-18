@@ -123,6 +123,10 @@ enum Cmd {
     /// stations, manage the favourites ([radio] enabled = true).
     #[command(subcommand)]
     Radio(RadioCmd),
+    /// Web pages on the TV: bookmarks, open, full screen ([web] enabled =
+    /// true).
+    #[command(subcommand)]
+    Web(WebCmd),
     /// Pictures of artists: download them from Wikimedia Commons (by the
     /// MusicBrainz ID) into the metadata folder. Needs [downloads] enabled.
     #[command(subcommand)]
@@ -601,6 +605,40 @@ enum OnlineCmd {
     Playlists { id: Option<i64> },
     /// List the videos played lately.
     History,
+}
+
+#[derive(Subcommand)]
+enum WebCmd {
+    /// List the bookmarks.
+    List,
+    /// Open a bookmark (its number) or an address on the TV. Without one:
+    /// the page opened last.
+    Open {
+        page: Option<String>,
+        /// Take the TV over even if it shows another input.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Add a bookmark.
+    Add {
+        name: String,
+        url: String,
+        /// How the page goes full screen: auto, video, off, key:KEY (e.g.
+        /// key:f) or click:CSS-SELECTOR.
+        #[arg(long, default_value = "auto")]
+        fullscreen: String,
+        /// Hand the page's stream to mpv instead of playing it in the
+        /// browser (only where the site allows it).
+        #[arg(long)]
+        mpv: bool,
+    },
+    /// Remove a bookmark (its number).
+    Remove { number: u64 },
+    /// Full screen on (or off) for the open page.
+    Fullscreen {
+        #[arg(default_value = "on", value_parser = ["on", "off"])]
+        on: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1920,6 +1958,54 @@ fn main() -> anyhow::Result<()> {
             }
             let st = request_with(&args.socket, "POST", "/admin/api/radio/play", body.to_string().as_bytes())?;
             println!("Playing \"{}\".", st["radio"]["station"]["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::Web(WebCmd::List) => {
+            let r = request(&args.socket, "GET", "/admin/api/web/bookmarks")?;
+            let list = r["bookmarks"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("No bookmarks.");
+            }
+            for b in &list {
+                let mut extra = String::new();
+                if b["play"] == "mpv" {
+                    extra.push_str("  [mpv]");
+                }
+                if b["fullscreen"] != "auto" {
+                    extra.push_str(&format!("  [full screen: {}]", b["fullscreen"].as_str().unwrap_or("?")));
+                }
+                println!(
+                    "{:>3}  {}  {}{extra}",
+                    b["id"],
+                    b["name"].as_str().unwrap_or("?"),
+                    b["url"].as_str().unwrap_or("?")
+                );
+            }
+        }
+        Cmd::Web(WebCmd::Open { page, force }) => {
+            let mut body = serde_json::json!({"force": force});
+            match page.as_deref().map(str::trim) {
+                None => {}
+                Some(p) => match p.parse::<u64>() {
+                    Ok(n) => body["bookmark"] = n.into(),
+                    Err(_) => body["url"] = p.into(),
+                },
+            }
+            let st = request_with(&args.socket, "POST", "/admin/api/web/play", body.to_string().as_bytes())?;
+            let w = &st["web"];
+            println!("Opened \"{}\".", w["name"].as_str().or(w["url"].as_str()).unwrap_or("?"));
+        }
+        Cmd::Web(WebCmd::Add { name, url, fullscreen, mpv }) => {
+            let body = serde_json::json!({"name": name, "url": url, "fullscreen": fullscreen,
+                                          "play": if mpv { "mpv" } else { "browser" }});
+            let b = request_with(&args.socket, "POST", "/admin/api/web/bookmarks", body.to_string().as_bytes())?;
+            println!("Added as number {}.", b["id"]);
+        }
+        Cmd::Web(WebCmd::Remove { number }) => {
+            request(&args.socket, "DELETE", &format!("/admin/api/web/bookmarks/{number}"))?;
+        }
+        Cmd::Web(WebCmd::Fullscreen { on }) => {
+            let body = serde_json::json!({"on": on == "on"});
+            request_with(&args.socket, "POST", "/admin/api/web/fullscreen", body.to_string().as_bytes())?;
         }
         Cmd::Radio(RadioCmd::Stop) => {
             request(&args.socket, "POST", "/admin/api/radio/stop")?;

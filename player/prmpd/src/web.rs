@@ -1,0 +1,1656 @@
+//! Web pages on the TV (§8.15): bookmarks, and a browser (Chromium) shown
+//! full screen by a kiosk compositor (cage), which prmpd controls through
+//! the DevTools protocol over a pipe (`--remote-debugging-pipe`: no port,
+//! nothing else can connect).
+//!
+//! The browser runs inside prmpd's sandbox (see `main.rs`), with its own
+//! profile in `state_dir/web`, so a site's login is kept. prmpd finds the
+//! page's main video (in any frame) to pause it, set its volume and show it
+//! full screen; the app shows the page and sends taps and text to it, to
+//! log in or choose a match.
+
+use crate::config::{Config, WebConfig};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{broadcast, oneshot};
+
+/// Longest URL and name accepted.
+pub const MAX_URL: usize = 2048;
+pub const MAX_NAME: usize = 100;
+pub const MAX_BOOKMARKS: usize = 200;
+/// A DevTools command not answered within this is given up.
+const CALL_TIMEOUT: Duration = Duration::from_secs(15);
+/// The browser's first page, waited for after its start.
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the browser may take to close before it is killed.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Largest DevTools message read (a screenshot is the largest).
+const MAX_MESSAGE: usize = 64 << 20;
+
+#[derive(Debug, thiserror::Error)]
+pub enum WebError {
+    #[error("the browser could not be started: {0}")]
+    Spawn(String),
+    #[error("the browser has ended")]
+    Closed,
+    #[error("the browser did not answer")]
+    Timeout,
+    #[error("{0}")]
+    Protocol(String),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("bookmarks: {0}")]
+    Store(String),
+}
+
+// ---- bookmarks ----
+
+/// How a page's video is shown full screen (sites often show a stream in
+/// full only then).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fullscreen {
+    /// The player's own full-screen button, else the video itself.
+    Auto,
+    /// Never by itself.
+    Off,
+    /// The video element itself (the site's player controls are gone).
+    Video,
+    /// Press this key in the page (e.g. "f").
+    Key(String),
+    /// Click the element this CSS selector finds.
+    Click(String),
+}
+
+impl Fullscreen {
+    pub fn parse(s: &str) -> Result<Self, WebError> {
+        let s = s.trim();
+        Ok(match s {
+            "" | "auto" => Fullscreen::Auto,
+            "off" | "none" => Fullscreen::Off,
+            "video" => Fullscreen::Video,
+            _ => {
+                if let Some(k) = s.strip_prefix("key:").map(str::trim).filter(|k| !k.is_empty() && k.len() <= 20) {
+                    Fullscreen::Key(k.to_string())
+                } else if let Some(c) = s.strip_prefix("click:").map(str::trim).filter(|c| !c.is_empty()) {
+                    Fullscreen::Click(c.chars().take(300).collect())
+                } else {
+                    return Err(WebError::Invalid(format!(
+                        "full screen: \"auto\", \"off\", \"video\", \"key:KEY\" or \"click:SELECTOR\", not \"{s}\""
+                    )));
+                }
+            }
+        })
+    }
+
+    pub fn as_string(&self) -> String {
+        match self {
+            Fullscreen::Auto => "auto".into(),
+            Fullscreen::Off => "off".into(),
+            Fullscreen::Video => "video".into(),
+            Fullscreen::Key(k) => format!("key:{k}"),
+            Fullscreen::Click(c) => format!("click:{c}"),
+        }
+    }
+}
+
+/// Where a page's stream plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayIn {
+    /// In the page, as the site plays it.
+    #[default]
+    Browser,
+    /// The page finds the stream (HLS or DASH, without DRM), mpv plays it:
+    /// only where the provider allows that.
+    Mpv,
+}
+
+/// A page to open on the TV.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bookmark {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    /// See [`Fullscreen`] (`auto`, `off`, `video`, `key:K`, `click:SEL`).
+    #[serde(default = "auto")]
+    pub fullscreen: String,
+    #[serde(default)]
+    pub play: PlayIn,
+}
+
+fn auto() -> String {
+    "auto".into()
+}
+
+/// An http(s) URL the browser may open.
+pub fn valid_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+        && !host.is_empty()
+        && url.len() <= MAX_URL
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// What the app sends to add or change a bookmark.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BookmarkEdit {
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub fullscreen: Option<String>,
+    pub play: Option<PlayIn>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Data {
+    version: u32,
+    next_id: i64,
+    bookmarks: Vec<Bookmark>,
+    /// The bookmark opened last.
+    #[serde(default)]
+    last: Option<i64>,
+}
+
+/// The bookmarks (`state_dir/web.json`), shared by all apps.
+pub struct Store {
+    path: PathBuf,
+    data: Mutex<Data>,
+}
+
+impl Store {
+    pub fn open(path: PathBuf) -> Result<Store, WebError> {
+        let data = match std::fs::read_to_string(&path) {
+            Ok(t) => serde_json::from_str(&t).map_err(|e| WebError::Store(format!("{}: {e}", path.display())))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Data { version: 1, next_id: 1, ..Data::default() },
+            Err(e) => return Err(WebError::Store(format!("{}: {e}", path.display()))),
+        };
+        Ok(Store { path, data: Mutex::new(data) })
+    }
+
+    fn save(&self, d: &Data) -> Result<(), WebError> {
+        let tmp = self.path.with_extension("json.tmp");
+        let text = serde_json::to_string_pretty(d).map_err(|e| WebError::Store(e.to_string()))?;
+        std::fs::write(&tmp, text)
+            .and_then(|_| std::fs::rename(&tmp, &self.path))
+            .map_err(|e| WebError::Store(format!("{}: {e}", self.path.display())))
+    }
+
+    pub fn list(&self) -> Vec<Bookmark> {
+        self.data.lock().unwrap().bookmarks.clone()
+    }
+
+    pub fn get(&self, id: i64) -> Option<Bookmark> {
+        self.data.lock().unwrap().bookmarks.iter().find(|b| b.id == id).cloned()
+    }
+
+    pub fn last(&self) -> Option<Bookmark> {
+        let d = self.data.lock().unwrap();
+        d.last.and_then(|id| d.bookmarks.iter().find(|b| b.id == id).cloned())
+    }
+
+    pub fn set_last(&self, id: i64) {
+        let mut d = self.data.lock().unwrap();
+        if d.last != Some(id) {
+            d.last = Some(id);
+            if let Err(e) = self.save(&d) {
+                tracing::warn!("web: {e}");
+            }
+        }
+    }
+
+    /// Check and tidy an edit applied to `b`.
+    fn apply(b: &mut Bookmark, e: BookmarkEdit) -> Result<(), WebError> {
+        if let Some(url) = e.url {
+            let url = url.trim().to_string();
+            if !valid_url(&url) {
+                return Err(WebError::Invalid("an http(s) address is needed".into()));
+            }
+            b.url = url;
+        }
+        if let Some(name) = e.name {
+            b.name = name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>().trim().to_string();
+        }
+        if b.name.is_empty() {
+            b.name = b.url.split("://").nth(1).unwrap_or(&b.url).split('/').next().unwrap_or("").to_string();
+        }
+        if let Some(f) = e.fullscreen {
+            b.fullscreen = Fullscreen::parse(&f)?.as_string();
+        }
+        if let Some(p) = e.play {
+            b.play = p;
+        }
+        Ok(())
+    }
+
+    pub fn add(&self, e: BookmarkEdit) -> Result<Bookmark, WebError> {
+        if e.url.is_none() {
+            return Err(WebError::Invalid("an http(s) address is needed".into()));
+        }
+        let mut d = self.data.lock().unwrap();
+        if d.bookmarks.len() >= MAX_BOOKMARKS {
+            return Err(WebError::Invalid(format!("at most {MAX_BOOKMARKS} bookmarks")));
+        }
+        let mut b = Bookmark {
+            id: d.next_id.max(1),
+            name: String::new(),
+            url: String::new(),
+            fullscreen: auto(),
+            play: PlayIn::Browser,
+        };
+        Self::apply(&mut b, e)?;
+        d.next_id = b.id + 1;
+        d.bookmarks.push(b.clone());
+        self.save(&d)?;
+        Ok(b)
+    }
+
+    pub fn update(&self, id: i64, e: BookmarkEdit) -> Result<Option<Bookmark>, WebError> {
+        let mut d = self.data.lock().unwrap();
+        let Some(b) = d.bookmarks.iter_mut().find(|b| b.id == id) else { return Ok(None) };
+        let mut changed = b.clone();
+        Self::apply(&mut changed, e)?;
+        *b = changed.clone();
+        self.save(&d)?;
+        Ok(Some(changed))
+    }
+
+    pub fn delete(&self, id: i64) -> Result<bool, WebError> {
+        let mut d = self.data.lock().unwrap();
+        let n = d.bookmarks.len();
+        d.bookmarks.retain(|b| b.id != id);
+        if d.bookmarks.len() == n {
+            return Ok(false);
+        }
+        if d.last == Some(id) {
+            d.last = None;
+        }
+        self.save(&d)?;
+        Ok(true)
+    }
+
+    /// Move bookmark `id` to position `to` (from 0).
+    pub fn move_to(&self, id: i64, to: usize) -> Result<bool, WebError> {
+        let mut d = self.data.lock().unwrap();
+        let Some(from) = d.bookmarks.iter().position(|b| b.id == id) else { return Ok(false) };
+        let b = d.bookmarks.remove(from);
+        let to = to.min(d.bookmarks.len());
+        d.bookmarks.insert(to, b);
+        self.save(&d)?;
+        Ok(true)
+    }
+}
+
+/// Web pages: the bookmarks and how the browser is started.
+pub struct Web {
+    pub store: Store,
+    pub cfg: WebConfig,
+    /// `state_dir/web`: the browser's profile and runtime directory.
+    dir: PathBuf,
+    cache: PathBuf,
+    audio_device: String,
+    connector: Option<String>,
+}
+
+impl Web {
+    pub fn open(cfg: &Config) -> Result<Web, WebError> {
+        let dir = cfg.state.dir.join("web");
+        let cache = cfg.state.cache_dir.join("web");
+        for d in [&dir, &cache] {
+            std::fs::create_dir_all(d).map_err(|e| WebError::Store(format!("{}: {e}", d.display())))?;
+        }
+        Ok(Web {
+            store: Store::open(cfg.state.dir.join("web.json"))?,
+            cfg: cfg.web.clone(),
+            dir,
+            cache,
+            audio_device: cfg.audio.device.clone(),
+            connector: cfg.display.connector.clone(),
+        })
+    }
+
+    /// The mode for `wlr-randr`: "1920x1080@50" → "1920x1080@50Hz".
+    fn randr_mode(&self) -> Option<String> {
+        let m = self.cfg.mode.trim();
+        if m.is_empty() || self.cfg.randr.trim().is_empty() {
+            return None;
+        }
+        Some(if m.ends_with("Hz") || !m.contains('@') { m.to_string() } else { format!("{m}Hz") })
+    }
+
+    /// The browser's command line (after the compositor's `--`).
+    fn browser_args(&self, url: &str) -> Vec<String> {
+        let has = |p: &str| self.cfg.args.iter().any(|a| a.starts_with(p));
+        let mut a = vec![
+            self.cfg.browser.clone(),
+            "--remote-debugging-pipe".into(),
+            format!("--user-data-dir={}", self.dir.join("profile").display()),
+            "--ozone-platform=wayland".into(),
+            "--kiosk".into(),
+            "--no-first-run".into(),
+            "--no-default-browser-check".into(),
+            "--noerrdialogs".into(),
+            "--hide-crash-restore-bubble".into(),
+            "--password-store=basic".into(),
+            "--autoplay-policy=no-user-gesture-required".into(),
+            "--disable-features=Translate,MediaRouter".into(),
+            // No updates, syncing or reports in the background.
+            "--disable-background-networking".into(),
+            "--disable-component-update".into(),
+            "--disable-sync".into(),
+            "--disable-domain-reliability".into(),
+        ];
+        // The sound goes where the music's goes (ALSA; without a sound
+        // server, Chromium plays to ALSA directly).
+        if !self.audio_device.is_empty() && !has("--alsa-output-device") {
+            a.push(format!("--alsa-output-device={}", self.audio_device));
+        }
+        a.extend(self.cfg.args.iter().cloned());
+        a.push("--".into());
+        a.push(url.to_string());
+        a
+    }
+
+    /// Start the compositor with the browser on `url`. The display must be
+    /// free (prmpd's black screen released).
+    pub async fn launch(&self, url: &str) -> Result<Browser, WebError> {
+        let output = match &self.connector {
+            Some(c) => c.clone(),
+            None => tokio::task::spawn_blocking(|| prmp_display::output(None).map(|o| o.connector))
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+                .unwrap_or_else(|| "HDMI-A-1".into()),
+        };
+        let run = self.dir.join("run");
+        std::fs::create_dir_all(&run).map_err(|e| WebError::Spawn(format!("{}: {e}", run.display())))?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700));
+        }
+        // fd 3: the browser reads commands; fd 4: it writes answers.
+        let (to_browser_r, to_browser_w) = pipe()?;
+        let (from_browser_r, from_browser_w) = pipe()?;
+        let log = std::fs::File::create(self.dir.join("browser.log")).map_err(|e| WebError::Spawn(e.to_string()))?;
+        // The display mode is set inside the compositor, then the browser
+        // replaces the shell; arguments are passed, never interpolated.
+        const SCRIPT: &str = r#"out="$1"; mode="$2"; randr="$3"; shift 3
+if [ -n "$mode" ]; then "$randr" --output "$out" --mode "$mode" || echo "prmp: could not set the mode $mode on $out" >&2; fi
+exec "$@""#;
+        let mut cmd = tokio::process::Command::new(&self.cfg.compositor);
+        cmd.arg("--")
+            .args(["sh", "-c", SCRIPT, "sh", &output])
+            .arg(self.randr_mode().unwrap_or_default())
+            .arg(&self.cfg.randr)
+            .args(self.browser_args("about:blank"))
+            .env("XDG_RUNTIME_DIR", &run)
+            .env("HOME", &self.dir)
+            .env("XDG_CONFIG_HOME", self.dir.join("config"))
+            .env("XDG_CACHE_HOME", &self.cache)
+            .env("WLR_LIBINPUT_NO_DEVICES", "1")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
+            .stdin(std::process::Stdio::null())
+            .stdout(log.try_clone().map_err(|e| WebError::Spawn(e.to_string()))?)
+            .stderr(log)
+            .kill_on_drop(true)
+            .process_group(0);
+        let (r, w) = (to_browser_r.as_raw_fd(), from_browser_w.as_raw_fd());
+        // SAFETY: only async-signal-safe calls between fork and exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                // dup2 leaves the copies open across exec (no CLOEXEC).
+                if libc::dup2(r, 3) < 0 || libc::dup2(w, 4) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = cmd.spawn().map_err(|e| WebError::Spawn(format!("{}: {e}", self.cfg.compositor)))?;
+        drop((to_browser_r, from_browser_w));
+        let cdp = Cdp::start(from_browser_r, to_browser_w)?;
+        let browser = Browser {
+            child: tokio::sync::Mutex::new(child),
+            cdp,
+            pages: Mutex::new(Vec::new()),
+            frames: Mutex::new(Vec::new()),
+            requests: Mutex::new(HashMap::new()),
+            stream: Mutex::new(None),
+            exited: AtomicBool::new(false),
+        };
+        // The page opens once prmpd watches it (a stream it loads at once
+        // is seen too).
+        let opened = async {
+            browser.attach_first().await?;
+            browser.navigate(url).await
+        };
+        match tokio::time::timeout(START_TIMEOUT, opened).await {
+            Ok(Ok(())) => Ok(browser),
+            Ok(Err(e)) => {
+                browser.close().await;
+                Err(e)
+            }
+            Err(_) => {
+                browser.close().await;
+                Err(WebError::Spawn("no page within 30 s (see state_dir/web/browser.log)".into()))
+            }
+        }
+    }
+}
+
+fn pipe() -> Result<(OwnedFd, OwnedFd), WebError> {
+    nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(|e| WebError::Spawn(format!("pipe: {e}")))
+}
+
+// ---- the DevTools protocol over the pipe ----
+
+/// An event from the browser: method, parameters, and the session (page
+/// or frame) it comes from.
+#[derive(Debug, Clone)]
+pub struct Event {
+    pub method: String,
+    pub params: Value,
+    pub session: Option<String>,
+}
+
+type Reply = Result<Value, String>;
+
+/// Messages are JSON, each ended by a NUL byte.
+pub struct Cdp {
+    writer: tokio::sync::Mutex<tokio::net::unix::pipe::Sender>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
+    next: AtomicU64,
+    events: broadcast::Sender<Event>,
+    closed: AtomicBool,
+}
+
+impl Cdp {
+    pub fn start(read: OwnedFd, write: OwnedFd) -> Result<Arc<Cdp>, WebError> {
+        let io = |e: std::io::Error| WebError::Spawn(format!("pipe: {e}"));
+        let reader = tokio::net::unix::pipe::Receiver::from_owned_fd(read).map_err(io)?;
+        let writer = tokio::net::unix::pipe::Sender::from_owned_fd(write).map_err(io)?;
+        let cdp = Arc::new(Cdp {
+            writer: tokio::sync::Mutex::new(writer),
+            pending: Mutex::default(),
+            next: AtomicU64::new(1),
+            events: broadcast::channel(1024).0,
+            closed: AtomicBool::new(false),
+        });
+        tokio::spawn(cdp.clone().read_loop(reader));
+        Ok(cdp)
+    }
+
+    async fn read_loop(self: Arc<Self>, mut reader: tokio::net::unix::pipe::Receiver) {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut chunk = vec![0u8; 64 * 1024];
+        'read: loop {
+            match reader.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+            while let Some(end) = buf.iter().position(|&b| b == 0) {
+                let msg: Vec<u8> = buf.drain(..=end).collect();
+                self.dispatch(&msg[..msg.len() - 1]);
+            }
+            if buf.len() > MAX_MESSAGE {
+                tracing::warn!("web: a message from the browser is too large");
+                break 'read;
+            }
+        }
+        self.closed.store(true, Ordering::SeqCst);
+        // Everyone waiting learns that the browser is gone.
+        self.pending.lock().unwrap().clear();
+        let _ = self.events.send(Event { method: "prmp.closed".into(), params: Value::Null, session: None });
+    }
+
+    fn dispatch(&self, msg: &[u8]) {
+        let Ok(v) = serde_json::from_slice::<Value>(msg) else { return };
+        if let Some(id) = v.get("id").and_then(Value::as_u64) {
+            if let Some(tx) = self.pending.lock().unwrap().remove(&id) {
+                let r = match v.get("error") {
+                    Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string()),
+                    None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                };
+                let _ = tx.send(r);
+            }
+        } else if let Some(m) = v.get("method").and_then(Value::as_str) {
+            let _ = self.events.send(Event {
+                method: m.to_string(),
+                params: v.get("params").cloned().unwrap_or(Value::Null),
+                session: v.get("sessionId").and_then(Value::as_str).map(String::from),
+            });
+        }
+    }
+
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    pub fn closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Send a command (to a page's or frame's `session`, or the browser)
+    /// and wait for its answer.
+    pub async fn call(&self, method: &str, params: Value, session: Option<&str>) -> Result<Value, WebError> {
+        if self.closed() {
+            return Err(WebError::Closed);
+        }
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut msg = json!({"id": id, "method": method, "params": params});
+        if let Some(s) = session {
+            msg["sessionId"] = json!(s);
+        }
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().unwrap().insert(id, tx);
+        let mut bytes = serde_json::to_vec(&msg).map_err(|e| WebError::Protocol(e.to_string()))?;
+        bytes.push(0);
+        {
+            let mut w = self.writer.lock().await;
+            if w.write_all(&bytes).await.is_err() {
+                self.pending.lock().unwrap().remove(&id);
+                return Err(WebError::Closed);
+            }
+        }
+        match tokio::time::timeout(CALL_TIMEOUT, rx).await {
+            Ok(Ok(Ok(v))) => Ok(v),
+            Ok(Ok(Err(e))) => Err(WebError::Protocol(format!("{method}: {e}"))),
+            Ok(Err(_)) => Err(WebError::Closed),
+            Err(_) => {
+                self.pending.lock().unwrap().remove(&id);
+                Err(WebError::Timeout)
+            }
+        }
+    }
+}
+
+// ---- the browser ----
+
+/// A stream the page loaded (HLS or DASH): its address and the headers
+/// to fetch it with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stream {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+/// An address that names a stream manifest (HLS or DASH).
+pub fn is_manifest(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    (url.starts_with("http://") || url.starts_with("https://")) && (path.ends_with(".m3u8") || path.ends_with(".mpd"))
+}
+
+/// What the page shows, as [`PAGE_JS`]'s `state` reports it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct PageState {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    /// A video (or audio) is there.
+    #[serde(default)]
+    pub media: bool,
+    #[serde(default)]
+    pub playing: bool,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub fullscreen: bool,
+    /// The main video's size on the page (CSS pixels²).
+    #[serde(default)]
+    pub area: f64,
+}
+
+/// The page script: one function called with a command and an argument.
+/// Runs in an isolated world of each frame, so it reaches videos in
+/// frames of other origins too, without the page seeing it.
+pub const PAGE_JS: &str = r#"(function (cmd, arg) {
+  const media = Array.from(document.querySelectorAll('video, audio'));
+  const area = (m) => { const r = m.getBoundingClientRect(); return r.width * r.height; };
+  const shown = media.filter((m) => m.tagName !== 'VIDEO' || (m.videoWidth > 0 && area(m) > 0));
+  shown.sort((a, b) => (b.tagName === 'VIDEO' ? area(b) : 0) - (a.tagName === 'VIDEO' ? area(a) : 0));
+  const main = shown[0] || media[0] || null;
+  const fs = () => !!document.fullscreenElement;
+  switch (cmd) {
+    case 'state':
+      return { title: document.title || '', url: location.href, media: !!main,
+               playing: !!main && !main.paused && main.readyState > 2,
+               paused: !!main && main.paused, fullscreen: fs(),
+               area: main && main.tagName === 'VIDEO' ? area(main) : 0 };
+    case 'toggle':
+      if (!main) return false;
+      if (main.paused) { main.play().catch(() => {}); } else { main.pause(); }
+      return true;
+    case 'play': if (main) main.play().catch(() => {}); return !!main;
+    case 'pause': if (main) main.pause(); return !!main;
+    case 'volume':
+      for (const m of media) { m.volume = arg.volume; m.muted = arg.muted; }
+      return media.length;
+    case 'fullscreen': {
+      if (fs()) return 'already';
+      if (arg.mode === 'click') {
+        const e = document.querySelector(arg.selector);
+        if (!e) return 'none';
+        e.click();
+        return 'clicked';
+      }
+      if (!main || main.tagName !== 'VIDEO') return 'none';
+      if (arg.mode === 'auto') {
+        // The player's own button: near the video, named so.
+        const re = /full.?screen|vollbild|plein.?[ée]cran|pantalla.?completa/i;
+        let box = main;
+        for (let i = 0; i < 6 && box.parentElement; i++) {
+          box = box.parentElement;
+          for (const b of box.querySelectorAll('button, [role=button], [class*=fullscreen i], [class*=full-screen i]')) {
+            const name = [b.getAttribute('aria-label'), b.getAttribute('title'), b.className && b.className.baseVal === undefined ? b.className : '', b.getAttribute('data-title')].join(' ');
+            if (re.test(name) && !/exit|leave|verlassen|beenden/i.test(name)) { b.click(); return 'button'; }
+          }
+        }
+      }
+      main.requestFullscreen().catch(() => {});
+      return 'video';
+    }
+    case 'exit_fullscreen':
+      if (fs()) document.exitFullscreen().catch(() => {});
+      return true;
+    case 'size':
+      return { w: window.innerWidth, h: window.innerHeight };
+    case 'rect': {
+      // The middle of an element (or the main video), in this frame.
+      const e = arg && arg.selector ? document.querySelector(arg.selector) : main;
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+    case 'frame_fullscreen': {
+      // The largest frame, from its parent (a player in a frame that
+      // cannot be reached otherwise).
+      if (fs()) return 'already';
+      const frames = Array.from(document.querySelectorAll('iframe')).filter((f) => area(f) > 0);
+      frames.sort((a, b) => area(b) - area(a));
+      if (!frames.length) return 'none';
+      frames[0].requestFullscreen().catch(() => {});
+      return 'frame';
+    }
+  }
+  return null;
+})"#;
+
+/// One frame of a page: the session it is reached through (the page's or
+/// that of a frame in another process) and its id.
+#[derive(Debug, Clone, PartialEq)]
+struct FrameRef {
+    session: String,
+    frame: String,
+}
+
+pub struct Browser {
+    child: tokio::sync::Mutex<tokio::process::Child>,
+    pub cdp: Arc<Cdp>,
+    /// Page sessions (target id, session id), the newest (shown) last.
+    pages: Mutex<Vec<(String, String)>>,
+    /// Sessions of frames in their own processes: (session, its parent).
+    frames: Mutex<Vec<(String, String)>>,
+    /// Requests seen, for their cookies: request id → (url, headers).
+    requests: Mutex<HashMap<String, (String, Headers)>>,
+    /// The first stream manifest the page loaded.
+    stream: Mutex<Option<Stream>>,
+    exited: AtomicBool,
+}
+
+impl Browser {
+    /// Wait for the first page, attach to it, and follow new pages and
+    /// frames from then on.
+    async fn attach_first(&self) -> Result<(), WebError> {
+        let mut events = self.cdp.events();
+        self.cdp.call("Target.setDiscoverTargets", json!({"discover": true}), None).await?;
+        loop {
+            let targets = self.cdp.call("Target.getTargets", json!({}), None).await?;
+            let page = targets["targetInfos"]
+                .as_array()
+                .and_then(|t| t.iter().find(|t| t["type"] == "page"))
+                .and_then(|t| t["targetId"].as_str())
+                .map(String::from);
+            if let Some(id) = page {
+                self.attach_page(&id).await?;
+                return Ok(());
+            }
+            // Wait for one to appear.
+            loop {
+                match events.recv().await {
+                    Ok(e) if e.method == "Target.targetCreated" => break,
+                    Ok(e) if e.method == "prmp.closed" => return Err(WebError::Closed),
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => return Err(WebError::Closed),
+                }
+            }
+        }
+    }
+
+    async fn attach_page(&self, target: &str) -> Result<(), WebError> {
+        let r = self.cdp.call("Target.attachToTarget", json!({"targetId": target, "flatten": true}), None).await?;
+        let session = r["sessionId"].as_str().ok_or_else(|| WebError::Protocol("no session".into()))?.to_string();
+        self.prepare_session(&session).await;
+        self.pages.lock().unwrap().push((target.to_string(), session));
+        Ok(())
+    }
+
+    /// Frames in other processes attach by themselves; requests are seen
+    /// (for a stream to hand over).
+    async fn prepare_session(&self, session: &str) {
+        let s = Some(session);
+        let _ = self
+            .cdp
+            .call(
+                "Target.setAutoAttach",
+                json!({"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}),
+                s,
+            )
+            .await;
+        let _ = self.cdp.call("Network.enable", json!({}), s).await;
+        let _ = self.cdp.call("Page.enable", json!({}), s).await;
+    }
+
+    /// Follow the browser's events: new pages and frames, streams loaded.
+    /// Runs until the browser ends.
+    pub async fn follow(self: Arc<Self>) {
+        let mut events = self.cdp.events();
+        loop {
+            let e = match events.recv().await {
+                Ok(e) => e,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            };
+            match e.method.as_str() {
+                "prmp.closed" => break,
+                // A new page (a window the site opens): it is shown, so it
+                // is the page from now on.
+                "Target.targetCreated" if e.params["targetInfo"]["type"] == "page" => {
+                    let id = e.params["targetInfo"]["targetId"].as_str().unwrap_or("").to_string();
+                    let known = self.pages.lock().unwrap().iter().any(|(t, _)| *t == id);
+                    if !known && !id.is_empty() {
+                        if let Err(e) = self.attach_page(&id).await {
+                            tracing::debug!("web: new page: {e}");
+                        }
+                    }
+                }
+                "Target.targetDestroyed" => {
+                    let id = e.params["targetId"].as_str().unwrap_or("");
+                    self.pages.lock().unwrap().retain(|(t, _)| t != id);
+                }
+                "Target.attachedToTarget" if e.params["targetInfo"]["type"] == "iframe" => {
+                    if let (Some(s), Some(parent)) = (e.params["sessionId"].as_str(), e.session.clone()) {
+                        self.frames.lock().unwrap().push((s.to_string(), parent));
+                        let me = self.clone();
+                        let s = s.to_string();
+                        tokio::spawn(async move { me.prepare_session(&s).await });
+                    }
+                }
+                "Target.detachedFromTarget" => {
+                    if let Some(s) = e.params["sessionId"].as_str() {
+                        self.frames.lock().unwrap().retain(|(f, _)| f != s);
+                    }
+                }
+                "Network.requestWillBeSent" => {
+                    let url = e.params["request"]["url"].as_str().unwrap_or("");
+                    if is_manifest(url) {
+                        let id = e.params["requestId"].as_str().unwrap_or("").to_string();
+                        let headers = header_list(&e.params["request"]["headers"]);
+                        self.requests.lock().unwrap().insert(id, (url.to_string(), headers));
+                    }
+                }
+                // The headers as sent, cookies included.
+                "Network.requestWillBeSentExtraInfo" => {
+                    let id = e.params["requestId"].as_str().unwrap_or("");
+                    let extra = header_list(&e.params["headers"]);
+                    if let Some((_, headers)) = self.requests.lock().unwrap().get_mut(id) {
+                        merge_headers(headers, extra);
+                    }
+                }
+                "Network.responseReceived" => {
+                    let id = e.params["requestId"].as_str().unwrap_or("");
+                    let ok = e.params["response"]["status"].as_u64().is_some_and(|s| (200..300).contains(&s));
+                    let found = self.requests.lock().unwrap().get(id).cloned();
+                    if let (true, Some((url, headers))) = (ok, found) {
+                        let mut s = self.stream.lock().unwrap();
+                        if s.is_none() {
+                            tracing::info!("web: the page loads the stream {}", url.split('?').next().unwrap_or(""));
+                            *s = Some(Stream { url, headers });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The stream the page loaded, if any.
+    pub fn stream(&self) -> Option<Stream> {
+        self.stream.lock().unwrap().clone()
+    }
+
+    fn page(&self) -> Option<String> {
+        self.pages.lock().unwrap().last().map(|(_, s)| s.clone())
+    }
+
+    /// The page's frames, each in the session that reaches it: the page's
+    /// own (with frames of the same process) and those of frames in their
+    /// own processes.
+    async fn all_frames(&self) -> Vec<FrameRef> {
+        let Some(page) = self.page() else { return Vec::new() };
+        let mut sessions = vec![page.clone()];
+        {
+            // Frame sessions under this page (and under those).
+            let frames = self.frames.lock().unwrap();
+            let mut i = 0;
+            while i < sessions.len() {
+                let parent = sessions[i].clone();
+                sessions.extend(frames.iter().filter(|(_, p)| *p == parent).map(|(s, _)| s.clone()));
+                i += 1;
+            }
+        }
+        let mut out = Vec::new();
+        for s in sessions {
+            let Ok(tree) = self.cdp.call("Page.getFrameTree", json!({}), Some(&s)).await else { continue };
+            let mut stack = vec![&tree["frameTree"]];
+            while let Some(node) = stack.pop() {
+                if let Some(id) = node["frame"]["id"].as_str() {
+                    out.push(FrameRef { session: s.clone(), frame: id.to_string() });
+                }
+                if let Some(children) = node["childFrames"].as_array() {
+                    stack.extend(children.iter());
+                }
+            }
+        }
+        // Frames of other processes also appear (empty) in their parent's
+        // tree: keep each frame once, from its own session (listed later).
+        let mut seen = std::collections::HashSet::new();
+        let mut unique: Vec<FrameRef> = out.into_iter().rev().filter(|f| seen.insert(f.frame.clone())).collect();
+        unique.reverse();
+        unique
+    }
+
+    /// Run [`PAGE_JS`] with `cmd` in one frame (in prmp's own world).
+    async fn eval_in(&self, f: &FrameRef, cmd: &str, arg: &Value) -> Result<Value, WebError> {
+        let world = self
+            .cdp
+            .call(
+                "Page.createIsolatedWorld",
+                json!({"frameId": f.frame, "worldName": "prmp", "grantUniveralAccess": true}),
+                Some(&f.session),
+            )
+            .await?;
+        let ctx = world["executionContextId"].as_i64().ok_or_else(|| WebError::Protocol("no context".into()))?;
+        let expr = format!("({PAGE_JS})({}, {})", json!(cmd), arg);
+        let r = self
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression": expr, "contextId": ctx, "returnByValue": true, "awaitPromise": true, "userGesture": true}),
+                Some(&f.session),
+            )
+            .await?;
+        if let Some(ex) = r.get("exceptionDetails") {
+            return Err(WebError::Protocol(ex["text"].as_str().unwrap_or("script error").to_string()));
+        }
+        Ok(r["result"]["value"].clone())
+    }
+
+    /// The frame with the page's main video (the largest one shown,
+    /// playing first), and its state.
+    async fn main_frame(&self) -> Option<(FrameRef, PageState)> {
+        let mut best: Option<(FrameRef, PageState)> = None;
+        for f in self.all_frames().await {
+            let Ok(v) = self.eval_in(&f, "state", &Value::Null).await else { continue };
+            let Ok(st) = serde_json::from_value::<PageState>(v) else { continue };
+            if !st.media {
+                continue;
+            }
+            let better = match &best {
+                None => true,
+                Some((_, b)) => (st.playing, st.area) > (b.playing, b.area),
+            };
+            if better {
+                best = Some((f, st));
+            }
+        }
+        best
+    }
+
+    /// The page's title and address, and its main video's state (playing,
+    /// paused, full screen: of the whole page).
+    pub async fn state(&self) -> Option<PageState> {
+        let frames = self.all_frames().await;
+        let top = frames.first()?;
+        let page: PageState = serde_json::from_value(self.eval_in(top, "state", &Value::Null).await.ok()?).ok()?;
+        let main = self.main_frame().await.map(|(_, s)| s).unwrap_or_default();
+        Some(PageState { title: page.title, url: page.url, fullscreen: page.fullscreen || main.fullscreen, ..main })
+    }
+
+    /// Play or pause the main video (`cmd`: toggle, play, pause).
+    pub async fn media(&self, cmd: &str) -> Result<bool, WebError> {
+        let Some((f, _)) = self.main_frame().await else { return Ok(false) };
+        Ok(self.eval_in(&f, cmd, &Value::Null).await?.as_bool().unwrap_or(false))
+    }
+
+    /// The volume of every video and audio of the page (0–1).
+    pub async fn volume(&self, volume: f64, muted: bool) {
+        let arg = json!({"volume": volume.clamp(0.0, 1.0), "muted": muted});
+        for f in self.all_frames().await {
+            let _ = self.eval_in(&f, "volume", &arg).await;
+        }
+    }
+
+    /// Show the main video full screen, as `how` says. What was done:
+    /// "button", "video", "frame", "key", "clicked", "already" or "none".
+    pub async fn fullscreen(&self, how: &Fullscreen) -> Result<String, WebError> {
+        let main = self.main_frame().await;
+        let frames = self.all_frames().await;
+        let Some(top) = frames.first().cloned() else { return Err(WebError::Closed) };
+        let r = match how {
+            Fullscreen::Off => "none".to_string(),
+            Fullscreen::Key(k) => {
+                self.key(k).await?;
+                "key".to_string()
+            }
+            Fullscreen::Click(sel) => {
+                let mut done = "none".to_string();
+                for f in &frames {
+                    if !self.activate(f, Some(sel)).await {
+                        continue;
+                    }
+                    let v = self.eval_in(f, "fullscreen", &json!({"mode": "click", "selector": sel})).await?;
+                    if v != "none" {
+                        done = v.as_str().unwrap_or("clicked").to_string();
+                        break;
+                    }
+                }
+                done
+            }
+            Fullscreen::Auto | Fullscreen::Video => {
+                let mode = if *how == Fullscreen::Auto { "auto" } else { "video" };
+                match &main {
+                    Some((f, _)) => {
+                        self.activate(f, None).await;
+                        let v = self.eval_in(f, "fullscreen", &json!({"mode": mode})).await?;
+                        let v = v.as_str().unwrap_or("none").to_string();
+                        // A video in a frame that may not go full screen
+                        // itself: its frame does, from the page.
+                        if f.frame != top.frame && v == "video" {
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            if !self.is_fullscreen(&top).await {
+                                return Ok(self
+                                    .eval_in(&top, "frame_fullscreen", &Value::Null)
+                                    .await?
+                                    .as_str()
+                                    .unwrap_or("none")
+                                    .to_string());
+                            }
+                        }
+                        v
+                    }
+                    None => self
+                        .eval_in(&top, "frame_fullscreen", &Value::Null)
+                        .await?
+                        .as_str()
+                        .unwrap_or("none")
+                        .to_string(),
+                }
+            }
+        };
+        Ok(r)
+    }
+
+    /// Give frame `f` a user activation, as full screen needs one: a real
+    /// (middle button) click on its main video, or on `selector`. Middle,
+    /// as players take a left click to pause and a right one opens a menu.
+    /// False if there is nothing there to click.
+    async fn activate(&self, f: &FrameRef, selector: Option<&str>) -> bool {
+        let Ok(at) = self.eval_in(f, "rect", &json!({"selector": selector})).await else { return false };
+        let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else { return false };
+        let Some(page) = self.page() else { return false };
+        let (dx, dy) = self.frame_offset(f).await;
+        for t in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            let mut p = json!({"type": t, "x": x + dx, "y": y + dy});
+            if t != "mouseMoved" {
+                p["button"] = json!("middle");
+                p["clickCount"] = json!(1);
+            }
+            if self.cdp.call("Input.dispatchMouseEvent", p, Some(&page)).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Where frame `f`'s viewport starts on the page (CSS pixels).
+    async fn frame_offset(&self, f: &FrameRef) -> (f64, f64) {
+        let mut off = (0.0, 0.0);
+        let mut cur = f.clone();
+        for _ in 0..8 {
+            // The root frame of a session: its owner is in the parent
+            // session (a frame of another process), or it is the page.
+            let root = self
+                .cdp
+                .call("Page.getFrameTree", json!({}), Some(&cur.session))
+                .await
+                .ok()
+                .and_then(|t| t["frameTree"]["frame"]["id"].as_str().map(str::to_string));
+            let owner_session = if root.as_deref() == Some(cur.frame.as_str()) {
+                let parent =
+                    self.frames.lock().unwrap().iter().find(|(s, _)| *s == cur.session).map(|(_, p)| p.clone());
+                match parent {
+                    Some(p) => p,
+                    None => return off,
+                }
+            } else {
+                cur.session.clone()
+            };
+            let Ok(owner) =
+                self.cdp.call("DOM.getFrameOwner", json!({"frameId": cur.frame}), Some(&owner_session)).await
+            else {
+                return off;
+            };
+            let Ok(model) = self
+                .cdp
+                .call("DOM.getBoxModel", json!({"backendNodeId": owner["backendNodeId"]}), Some(&owner_session))
+                .await
+            else {
+                return off;
+            };
+            let q = &model["model"]["content"];
+            off.0 += q[0].as_f64().unwrap_or(0.0);
+            off.1 += q[1].as_f64().unwrap_or(0.0);
+            if owner_session == cur.session {
+                // Box models are of the session's root viewport.
+                let r = root.unwrap_or_default();
+                if r == cur.frame {
+                    return off;
+                }
+                cur = FrameRef { session: cur.session.clone(), frame: r };
+            } else {
+                let tree = self.cdp.call("Page.getFrameTree", json!({}), Some(&owner_session)).await;
+                let Some(r) = tree.ok().and_then(|t| t["frameTree"]["frame"]["id"].as_str().map(str::to_string)) else {
+                    return off;
+                };
+                cur = FrameRef { session: owner_session, frame: r };
+            }
+        }
+        off
+    }
+
+    async fn is_fullscreen(&self, top: &FrameRef) -> bool {
+        self.eval_in(top, "state", &Value::Null).await.is_ok_and(|v| v["fullscreen"] == true)
+    }
+
+    pub async fn exit_fullscreen(&self) {
+        for f in self.all_frames().await {
+            let _ = self.eval_in(&f, "exit_fullscreen", &Value::Null).await;
+        }
+    }
+
+    /// The visible page as JPEG, scaled to `width` pixels across at most.
+    pub async fn screenshot(&self, width: u32) -> Result<Vec<u8>, WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        let (w, h) = self.size().await?;
+        let scale = if w > 0.0 { (width as f64 / w).min(1.0) } else { 1.0 };
+        let r = self
+            .cdp
+            .call(
+                "Page.captureScreenshot",
+                json!({"format": "jpeg", "quality": 70,
+                       "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}),
+                Some(&page),
+            )
+            .await?;
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode(r["data"].as_str().unwrap_or(""))
+            .map_err(|e| WebError::Protocol(e.to_string()))
+    }
+
+    /// The page's size in CSS pixels.
+    async fn size(&self) -> Result<(f64, f64), WebError> {
+        let frames = self.all_frames().await;
+        let top = frames.first().ok_or(WebError::Closed)?;
+        let v = self.eval_in(top, "size", &Value::Null).await?;
+        Ok((v["w"].as_f64().unwrap_or(1920.0), v["h"].as_f64().unwrap_or(1080.0)))
+    }
+
+    /// A tap at (`x`, `y`), each from 0 to 1 across the page.
+    pub async fn tap(&self, x: f64, y: f64) -> Result<(), WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        let (w, h) = self.size().await?;
+        let (x, y) = (x.clamp(0.0, 1.0) * w, y.clamp(0.0, 1.0) * h);
+        for t in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            let mut p = json!({"type": t, "x": x, "y": y});
+            if t != "mouseMoved" {
+                p["button"] = json!("left");
+                p["clickCount"] = json!(1);
+            }
+            self.cdp.call("Input.dispatchMouseEvent", p, Some(&page)).await?;
+        }
+        Ok(())
+    }
+
+    /// Scroll the page by `dy` pixels (down is positive) at its middle.
+    pub async fn scroll(&self, dy: f64) -> Result<(), WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        let (w, h) = self.size().await?;
+        self.cdp
+            .call(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseWheel", "x": w / 2.0, "y": h / 2.0, "deltaX": 0, "deltaY": dy}),
+                Some(&page),
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// Type `text` where the focus is.
+    pub async fn text(&self, text: &str) -> Result<(), WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        self.cdp.call("Input.insertText", json!({"text": text}), Some(&page)).await.map(|_| ())
+    }
+
+    /// Press a key: a name as in [`key_info`] ("Enter", "ArrowUp", …) or a
+    /// single character.
+    pub async fn key(&self, name: &str) -> Result<(), WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        let (key, code, vk, text) =
+            key_info(name).ok_or_else(|| WebError::Invalid(format!("unknown key \"{name}\"")))?;
+        let mut down = json!({"type": if text.is_empty() { "rawKeyDown" } else { "keyDown" }, "key": key, "code": code, "windowsVirtualKeyCode": vk});
+        if !text.is_empty() {
+            down["text"] = json!(text);
+        }
+        self.cdp.call("Input.dispatchKeyEvent", down, Some(&page)).await?;
+        self.cdp
+            .call(
+                "Input.dispatchKeyEvent",
+                json!({"type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": vk}),
+                Some(&page),
+            )
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn navigate(&self, url: &str) -> Result<(), WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        *self.stream.lock().unwrap() = None;
+        self.cdp.call("Page.navigate", json!({"url": url}), Some(&page)).await.map(|_| ())
+    }
+
+    /// Back in the page's history; a page the site opened is closed.
+    pub async fn back(&self) -> Result<(), WebError> {
+        let (pages, page) = {
+            let p = self.pages.lock().unwrap();
+            (p.len(), p.last().cloned())
+        };
+        let Some((target, session)) = page else { return Err(WebError::Closed) };
+        let h = self.cdp.call("Page.getNavigationHistory", json!({}), Some(&session)).await?;
+        let i = h["currentIndex"].as_i64().unwrap_or(0);
+        if i > 0 {
+            if let Some(id) = h["entries"][(i - 1) as usize]["id"].as_i64() {
+                self.cdp.call("Page.navigateToHistoryEntry", json!({"entryId": id}), Some(&session)).await?;
+            }
+        } else if pages > 1 {
+            self.cdp.call("Target.closeTarget", json!({"targetId": target}), None).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn reload(&self) -> Result<(), WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        self.cdp.call("Page.reload", json!({}), Some(&page)).await.map(|_| ())
+    }
+
+    /// The browser (or the compositor) has ended.
+    pub async fn wait(&self) {
+        let mut c = self.child.lock().await;
+        let _ = c.wait().await;
+        self.exited.store(true, Ordering::SeqCst);
+    }
+
+    pub fn has_exited(&self) -> bool {
+        self.exited.load(Ordering::SeqCst) || self.cdp.closed()
+    }
+
+    /// Close the browser (it keeps the profile) and the compositor.
+    pub async fn close(&self) {
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.cdp.call("Browser.close", json!({}), None)).await;
+        let mut c = self.child.lock().await;
+        if tokio::time::timeout(CLOSE_TIMEOUT, c.wait()).await.is_err() {
+            if let Some(pid) = c.id() {
+                // The compositor's process group: it and the browser.
+                // SAFETY: a plain system call.
+                unsafe {
+                    libc::killpg(pid as i32, libc::SIGTERM);
+                }
+            }
+            if tokio::time::timeout(Duration::from_secs(2), c.wait()).await.is_err() {
+                let _ = c.kill().await;
+            }
+        }
+        self.exited.store(true, Ordering::SeqCst);
+    }
+}
+
+/// HTTP headers, name and value, in order.
+type Headers = Vec<(String, String)>;
+
+fn header_list(v: &Value) -> Headers {
+    v.as_object()
+        .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+/// `extra` replaces headers of the same name (case ignored).
+fn merge_headers(headers: &mut Vec<(String, String)>, extra: Vec<(String, String)>) {
+    for (k, v) in extra {
+        headers.retain(|(h, _)| !h.eq_ignore_ascii_case(&k));
+        headers.push((k, v));
+    }
+}
+
+/// Headers mpv sends itself or that do not apply to it.
+const SKIPPED_HEADERS: &[&str] = &[
+    "host",
+    "connection",
+    "content-length",
+    "accept-encoding",
+    "range",
+    "origin",
+    "sec-fetch-dest",
+    "sec-fetch-mode",
+    "sec-fetch-site",
+    "sec-ch-ua",
+    "sec-ch-ua-mobile",
+    "sec-ch-ua-platform",
+    "if-none-match",
+    "if-modified-since",
+];
+
+/// mpv options to fetch `s` as the page did (its cookies, referrer and
+/// browser name).
+pub fn mpv_header_args(s: &Stream) -> Vec<String> {
+    let mut args = Vec::new();
+    for (k, v) in &s.headers {
+        let lower = k.to_ascii_lowercase();
+        if k.starts_with(':') || SKIPPED_HEADERS.contains(&lower.as_str()) || v.contains(['\r', '\n']) {
+            continue;
+        }
+        match lower.as_str() {
+            "user-agent" => args.push(format!("--user-agent={v}")),
+            "referer" => args.push(format!("--referrer={v}")),
+            _ => args.push(format!("--http-header-fields-append={k}: {v}")),
+        }
+    }
+    args
+}
+
+/// A key's DevTools description: key, code, Windows key code and the text
+/// it types.
+pub fn key_info(name: &str) -> Option<(String, String, i64, String)> {
+    let k =
+        |key: &str, code: &str, vk: i64, text: &str| Some((key.to_string(), code.to_string(), vk, text.to_string()));
+    match name {
+        "Enter" => k("Enter", "Enter", 13, "\r"),
+        "Backspace" => k("Backspace", "Backspace", 8, ""),
+        "Tab" => k("Tab", "Tab", 9, ""),
+        "Escape" => k("Escape", "Escape", 27, ""),
+        "Space" | " " => k(" ", "Space", 32, " "),
+        "ArrowUp" => k("ArrowUp", "ArrowUp", 38, ""),
+        "ArrowDown" => k("ArrowDown", "ArrowDown", 40, ""),
+        "ArrowLeft" => k("ArrowLeft", "ArrowLeft", 37, ""),
+        "ArrowRight" => k("ArrowRight", "ArrowRight", 39, ""),
+        "PageUp" => k("PageUp", "PageUp", 33, ""),
+        "PageDown" => k("PageDown", "PageDown", 34, ""),
+        "Home" => k("Home", "Home", 36, ""),
+        "End" => k("End", "End", 35, ""),
+        _ => {
+            let mut chars = name.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() || c.is_control() {
+                return None;
+            }
+            let (code, vk) = if c.is_ascii_alphabetic() {
+                (format!("Key{}", c.to_ascii_uppercase()), c.to_ascii_uppercase() as i64)
+            } else if c.is_ascii_digit() {
+                (format!("Digit{c}"), c as i64)
+            } else {
+                (String::new(), 0)
+            };
+            Some((c.to_string(), code, vk, c.to_string()))
+        }
+    }
+}
+
+/// The page's address, for logs: without query and fragment (they may
+/// carry tokens).
+pub fn short_url(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fullscreen_modes() {
+        assert_eq!(Fullscreen::parse("").unwrap(), Fullscreen::Auto);
+        assert_eq!(Fullscreen::parse("key:f").unwrap(), Fullscreen::Key("f".into()));
+        assert_eq!(
+            Fullscreen::parse("click: .vjs-fullscreen-control").unwrap(),
+            Fullscreen::Click(".vjs-fullscreen-control".into())
+        );
+        assert!(Fullscreen::parse("key:").is_err());
+        assert!(Fullscreen::parse("maybe").is_err());
+        for s in ["auto", "off", "video", "key:f", "click:#fs"] {
+            assert_eq!(Fullscreen::parse(s).unwrap().as_string(), s);
+        }
+    }
+
+    #[test]
+    fn manifests_and_headers() {
+        assert!(is_manifest("https://cdn.example.com/live/master.m3u8?token=x"));
+        assert!(is_manifest("https://cdn.example.com/a/manifest.mpd"));
+        assert!(!is_manifest("https://cdn.example.com/a/seg1.ts"));
+        assert!(!is_manifest("file:///x.m3u8"));
+        let s = Stream {
+            url: "https://cdn.example.com/x.m3u8".into(),
+            headers: vec![
+                ("User-Agent".into(), "Mozilla/5.0 (X11, Linux)".into()),
+                ("Referer".into(), "https://www.example.com/".into()),
+                ("Cookie".into(), "a=1; b=2".into()),
+                ("Accept-Encoding".into(), "gzip".into()),
+                (":authority".into(), "cdn.example.com".into()),
+            ],
+        };
+        assert_eq!(
+            mpv_header_args(&s),
+            [
+                "--user-agent=Mozilla/5.0 (X11, Linux)",
+                "--referrer=https://www.example.com/",
+                "--http-header-fields-append=Cookie: a=1; b=2"
+            ]
+        );
+        let mut h = vec![("cookie".to_string(), "old".to_string())];
+        merge_headers(&mut h, vec![("Cookie".into(), "new".into())]);
+        assert_eq!(h, [("Cookie".to_string(), "new".to_string())]);
+    }
+
+    #[test]
+    fn keys() {
+        assert_eq!(key_info("Enter").unwrap().3, "\r");
+        assert_eq!(key_info("f").unwrap(), ("f".into(), "KeyF".into(), 70, "f".into()));
+        assert_eq!(key_info("5").unwrap().1, "Digit5");
+        assert!(key_info("Hyper").is_none());
+    }
+
+    #[test]
+    fn bookmarks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("web.json");
+        let s = Store::open(path.clone()).unwrap();
+        let edit = |url: &str| BookmarkEdit { url: Some(url.into()), ..Default::default() };
+        assert!(s.add(edit("ftp://x")).is_err());
+        let a = s.add(edit("https://www.leagues.football/")).unwrap();
+        assert_eq!((a.id, a.name.as_str(), a.fullscreen.as_str()), (1, "www.leagues.football", "auto"));
+        let b = s
+            .add(BookmarkEdit {
+                name: Some(" Sport ".into()),
+                fullscreen: Some("key:f".into()),
+                ..edit("https://s.example/")
+            })
+            .unwrap();
+        assert_eq!((b.id, b.name.as_str()), (2, "Sport"));
+        assert!(s.update(1, BookmarkEdit { fullscreen: Some("nope".into()), ..Default::default() }).is_err());
+        s.update(1, BookmarkEdit { name: Some("LEAGUES".into()), play: Some(PlayIn::Mpv), ..Default::default() })
+            .unwrap();
+        s.set_last(2);
+        assert!(s.move_to(2, 0).unwrap());
+        let s = Store::open(path).unwrap();
+        assert_eq!(s.list().iter().map(|b| b.id).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!((s.get(1).unwrap().name.as_str(), s.get(1).unwrap().play), ("LEAGUES", PlayIn::Mpv));
+        assert_eq!(s.last().unwrap().id, 2);
+        assert!(s.delete(2).unwrap() && !s.delete(2).unwrap());
+        assert!(s.last().is_none());
+    }
+
+    /// A tiny web server for the live test: a page with a video and a
+    /// full-screen button, the same in a frame of another origin, and a
+    /// stream manifest.
+    async fn serve(dir: PathBuf) -> u16 {
+        let l = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut c, _)) = l.accept().await else { break };
+                let dir = dir.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let n = c.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    let player = r#"<div id="player" style="width:640px;height:360px;background:#000">
+                        <video id="v" src="/v.webm" muted autoplay loop style="width:640px;height:360px"></video>
+                        <button aria-label="Vollbild" onclick="document.getElementById('player').requestFullscreen()">FS</button></div>"#;
+                    let (ctype, body): (&str, Vec<u8>) = match path.split('?').next().unwrap() {
+                        "/" => ("text/html", format!(r#"<html><head><title>Match</title></head><body>
+                            <input id="q" autofocus style="width:300px">{player}
+                            <script>fetch('/live/master.m3u8?token=abc', {{credentials: 'include'}})</script></body></html>"#).into_bytes()),
+                        "/framed" => ("text/html", format!(r#"<html><head><title>Framed</title></head><body>
+                            <iframe src="http://127.0.0.2:{port}/frame" width="700" height="420" allow="fullscreen" allowfullscreen></iframe></body></html>"#).into_bytes()),
+                        "/frame" => ("text/html", format!("<html><body>{player}</body></html>").into_bytes()),
+                        "/v.webm" => ("video/webm", std::fs::read(dir.join("v.webm")).unwrap()),
+                        "/live/master.m3u8" => ("application/vnd.apple.mpegurl", b"#EXTM3U\n".to_vec()),
+                        _ => ("text/plain", b"not found".to_vec()),
+                    };
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nSet-Cookie: s=1\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = c.write_all(head.as_bytes()).await;
+                    let _ = c.write_all(&body).await;
+                });
+            }
+        });
+        port
+    }
+
+    async fn until<F: std::future::Future<Output = bool>>(mut f: impl FnMut() -> F) -> bool {
+        for _ in 0..40 {
+            if f().await {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        false
+    }
+
+    /// With a real Chromium: PRMP_TEST_CHROMIUM=path PRMP_TEST_WEBDIR=dir
+    /// (holding v.webm and `fakecage`, which drops "--" and runs the rest)
+    /// cargo test -- --ignored web_live
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn web_live() {
+        let (Ok(chromium), Ok(dir)) = (std::env::var("PRMP_TEST_CHROMIUM"), std::env::var("PRMP_TEST_WEBDIR")) else {
+            panic!("set PRMP_TEST_CHROMIUM and PRMP_TEST_WEBDIR");
+        };
+        let dir = PathBuf::from(dir);
+        let real_cage = std::env::var("PRMP_TEST_CAGE").is_ok();
+        let port = serve(dir.clone()).await;
+        let state = tempfile::tempdir().unwrap();
+        let web = Web {
+            store: Store::open(state.path().join("web.json")).unwrap(),
+            cfg: WebConfig {
+                enabled: true,
+                browser: chromium,
+                // PRMP_TEST_CAGE=1: the real cage (e.g. with WLR_BACKENDS=headless).
+                compositor: if real_cage { "cage".into() } else { dir.join("fakecage").display().to_string() },
+                randr: if real_cage { "wlr-randr".into() } else { String::new() },
+                mode: if real_cage { "1280x720".into() } else { String::new() },
+                args: if real_cage {
+                    vec!["--no-sandbox".into()]
+                } else {
+                    vec![
+                        "--headless=new".into(),
+                        "--ozone-platform=headless".into(),
+                        "--no-sandbox".into(),
+                        "--window-size=1280,720".into(),
+                    ]
+                },
+                tcp_ports: vec![],
+            },
+            dir: state.path().join("web"),
+            cache: state.path().join("cache"),
+            audio_device: String::new(),
+            connector: Some("HDMI-A-1".into()),
+        };
+        let b = Arc::new(web.launch(&format!("http://127.0.0.1:{port}/")).await.expect("launch"));
+        tokio::spawn(b.clone().follow());
+        // The page, its video, and the stream it loads.
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.playing) }
+            })
+            .await,
+            "video plays"
+        );
+        let st = b.state().await.unwrap();
+        assert_eq!((st.title.as_str(), st.media, st.fullscreen), ("Match", true, false));
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.stream().is_some() }
+            })
+            .await,
+            "stream seen"
+        );
+        let stream = b.stream().unwrap();
+        assert!(stream.url.ends_with("/live/master.m3u8?token=abc"), "{}", stream.url);
+        // Full screen with no input before it (no user activation yet).
+        assert_eq!(b.fullscreen(&Fullscreen::Auto).await.unwrap(), "button");
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let st = b.state().await.unwrap();
+        assert!(st.fullscreen && !st.paused, "{st:?}");
+        b.exit_fullscreen().await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(b.state().await.map(|s| s.fullscreen), Some(false));
+        // Typing into the focused field, a key, a tap.
+        b.tap(0.05, 0.02).await.unwrap();
+        b.text("Bayern").await.unwrap();
+        b.key("!").await.unwrap();
+        let typed = b.eval_in(&b.all_frames().await[0], "state", &Value::Null).await.unwrap();
+        assert!(typed["title"] == "Match");
+        let f = b.all_frames().await[0].clone();
+        let world = b
+            .cdp
+            .call("Page.createIsolatedWorld", json!({"frameId": f.frame, "worldName": "prmp"}), Some(&f.session))
+            .await
+            .unwrap();
+        let v = b.cdp.call("Runtime.evaluate", json!({"expression": "document.getElementById('q').value", "contextId": world["executionContextId"], "returnByValue": true}), Some(&f.session)).await.unwrap();
+        assert_eq!(v["result"]["value"], "Bayern!");
+        // Pause and play.
+        assert!(b.media("pause").await.unwrap());
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.paused) }
+            })
+            .await,
+            "paused"
+        );
+        assert!(b.media("toggle").await.unwrap());
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.playing) }
+            })
+            .await,
+            "playing again"
+        );
+        // Full screen through the player's own button.
+        assert_eq!(b.fullscreen(&Fullscreen::Auto).await.unwrap(), "button");
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.fullscreen) }
+            })
+            .await,
+            "full screen"
+        );
+        b.exit_fullscreen().await;
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| !s.fullscreen) }
+            })
+            .await,
+            "left full screen"
+        );
+        let jpeg = b.screenshot(640).await.unwrap();
+        assert!(jpeg.starts_with(&[0xff, 0xd8]), "a JPEG");
+        // A player in a frame of another origin.
+        b.navigate(&format!("http://127.0.0.1:{port}/framed")).await.unwrap();
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.title == "Framed" && s.playing) }
+            })
+            .await,
+            "framed video plays"
+        );
+        assert!(b.media("pause").await.unwrap());
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.paused) }
+            })
+            .await,
+            "framed paused"
+        );
+        b.media("play").await.unwrap();
+        let done = b.fullscreen(&Fullscreen::Auto).await.unwrap();
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.fullscreen) }
+            })
+            .await,
+            "framed full screen ({done})"
+        );
+        b.back().await.unwrap();
+        assert!(
+            until(|| {
+                let b = b.clone();
+                async move { b.state().await.is_some_and(|s| s.title == "Match") }
+            })
+            .await,
+            "back"
+        );
+        b.close().await;
+        assert!(b.has_exited());
+        if real_cage {
+            eprintln!(
+                "{}",
+                std::fs::read_to_string(state.path().join("web/browser.log"))
+                    .unwrap_or_default()
+                    .lines()
+                    .filter(|l| l.contains("prmp") || l.contains("rror"))
+                    .take(20)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+        }
+    }
+}

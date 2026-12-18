@@ -111,6 +111,10 @@ fun MiniPlayer(
         RadioBar(r, onOpen, onToggle, onNext)
         return
     }
+    s.web?.let { w ->
+        io.github.hofheinz.prmp.ui.web.WebBar(w, onOpen, onToggle)
+        return
+    }
     val track = s.current?.track ?: return
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Column {

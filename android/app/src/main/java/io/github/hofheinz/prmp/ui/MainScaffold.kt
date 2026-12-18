@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -117,6 +118,7 @@ import kotlin.reflect.KClass
 @Serializable object RecordingsRoute
 @Serializable object OnlineRoute
 @Serializable object RadioRoute
+@Serializable object WebRoute
 @Serializable data class OnlinePlaylistRoute(val id: Long)
 
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
@@ -126,6 +128,7 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
     VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video),
     TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv),
     ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online),
+    WEB(WebRoute, WebRoute::class, Icons.Filled.Language, R.string.nav_web),
     LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
@@ -232,6 +235,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     Top.VIDEO -> "video" in caps
                     Top.TV -> "tv" in caps
                     Top.ONLINE -> "online_video" in caps
+                    Top.WEB -> "web" in caps
                     Top.LIGHTS -> "lights" in caps
                     else -> true
                 }
@@ -302,6 +306,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         )
                     }
                     composable<RadioRoute> { io.github.hofheinz.prmp.ui.radio.RadioScreen() }
+                    composable<WebRoute> { io.github.hofheinz.prmp.ui.web.WebScreen() }
                     composable<VideoTabRoute> {
                         io.github.hofheinz.prmp.ui.videos.VideosScreen(
                             onVideo = { nav.navigate(VideoRoute(it)) },

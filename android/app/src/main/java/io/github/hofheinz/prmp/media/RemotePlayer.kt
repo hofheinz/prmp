@@ -169,6 +169,29 @@ class RemotePlayer(
                 .setPlaybackState(if (waiting) STATE_BUFFERING else STATE_READY)
                 .build()
         }
+        val web = s?.web
+        if (web != null && api != null) {
+            // A web page: one item, its name and title.
+            windowIds = emptyList()
+            val meta = MediaMetadata.Builder()
+                .setTitle(web.name.ifBlank { web.url })
+                .setArtist(web.title.takeIf { it.isNotBlank() && it != web.name })
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .build()
+            val item = MediaItemData.Builder("web")
+                .setMediaItem(MediaItem.Builder().setMediaId("web").setMediaMetadata(meta).build())
+                .setIsDynamic(true)
+                .build()
+            return builder
+                .setAvailableCommands(if (keys != null) radioVolumeCommands else radioCommands)
+                .setPlaylist(listOf(item))
+                .setCurrentMediaItemIndex(0)
+                .setContentPositionMs(0)
+                .setPlayWhenReady(web.playing, PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                .setPlaybackState(STATE_READY)
+                .build()
+        }
         val current = s?.current
         if (s == null || current == null || api == null) {
             windowIds = emptyList()

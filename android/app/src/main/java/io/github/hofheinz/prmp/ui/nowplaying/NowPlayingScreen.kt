@@ -99,6 +99,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         io.github.hofheinz.prmp.ui.radio.RadioNowPlaying(s, r, prefs.now.rows, onCustomize)
         return
     }
+    s?.web?.let { w ->
+        io.github.hofheinz.prmp.ui.web.WebNowPlaying(s, w, prefs.now.rows, onCustomize)
+        return
+    }
 
     // Nothing known of the player yet (not connected since the app started).
     if (s == null) {

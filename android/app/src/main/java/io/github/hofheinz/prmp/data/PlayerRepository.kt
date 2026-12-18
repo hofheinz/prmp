@@ -136,6 +136,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _onlineChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
     val onlineChanged: SharedFlow<String?> = _onlineChanged.asSharedFlow()
 
+    /** The web bookmarks changed. */
+    private val _webChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val webChanged: SharedFlow<Unit> = _webChanged.asSharedFlow()
+
     /** Radio favourites or the recent stations changed (`what`: "favorites" or "recent"; null: possibly both). */
     private val _radioChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
     val radioChanged: SharedFlow<String?> = _radioChanged.asSharedFlow()
@@ -281,6 +285,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _recordingsChanged.tryEmit(Unit)
         _onlineChanged.tryEmit(null)
         _radioChanged.tryEmit(null)
+        _webChanged.tryEmit(Unit)
         _lyricsChanged.tryEmit(null)
         _devicesChanged.tryEmit(Unit)
         refreshFavorites()
@@ -368,6 +373,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "recordings" -> _recordingsChanged.tryEmit(Unit)
             "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
             "radio" -> _radioChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
+            "web" -> _webChanged.tryEmit(Unit)
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
             "error" -> {
@@ -375,6 +381,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 val channel = obj["channel"]?.jsonPrimitive?.content
                 if (obj["code"]?.jsonPrimitive?.content == "tv_no_signal" && channel != null) {
                     _events.tryEmit(UiEvent.Message(ctxString(R.string.tv_no_signal).format(channel)))
+                } else if (obj["code"]?.jsonPrimitive?.content == "web_ended") {
+                    _events.tryEmit(UiEvent.Message(ctxString(R.string.web_ended)))
                 } else {
                     _events.tryEmit(UiEvent.Message(msg))
                 }
@@ -580,7 +588,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
      */
     fun togglePlay() {
         val s = _status.value?.status
-        val playing = s?.video?.running ?: s?.radio?.running ?: (s?.state == PlayState.PLAYING)
+        val playing = s?.video?.running ?: s?.radio?.running ?: s?.web?.playing ?: (s?.state == PlayState.PLAYING)
         scope.launch {
             _playBusy.value = true
             try {

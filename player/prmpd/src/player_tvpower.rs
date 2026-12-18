@@ -13,6 +13,7 @@
 
 use super::radio_ctl::RadioPick;
 use super::tv_ctl::Pick;
+use super::web_ctl::WebPick;
 use super::{Player, Reaction, Status, TvWatch, standby_reaction};
 use crate::config::{OnTvStandby, TvOn};
 use serde_json::json;
@@ -28,6 +29,8 @@ pub enum WasOn {
     Radio,
     /// A film, a recording or music.
     Stored,
+    /// A web page (or its stream in mpv, §8.15).
+    Web,
 }
 
 /// What to start when the TV is on again.
@@ -35,6 +38,8 @@ pub enum WasOn {
 pub enum Comeback {
     LiveTv,
     Radio,
+    /// The web page opened last, afresh.
+    Web,
     /// What was on waits, paused.
     Nothing,
     /// A blank screen: what still waits (a paused film) stops.
@@ -47,9 +52,11 @@ pub fn comeback(was: WasOn, mode: TvOn, live_tv: bool) -> Comeback {
     match (mode, was) {
         (TvOn::Blank, _) => Comeback::Blank,
         (TvOn::LiveTv, WasOn::Radio) if !live_tv => Comeback::Radio,
+        (TvOn::LiveTv, WasOn::Web) if !live_tv => Comeback::Web,
         (TvOn::LiveTv, _) if live_tv => Comeback::LiveTv,
         (_, WasOn::Live) if live_tv => Comeback::LiveTv,
         (TvOn::Resume, WasOn::Radio) => Comeback::Radio,
+        (TvOn::Resume, WasOn::Web) => Comeback::Web,
         _ => Comeback::Nothing,
     }
 }
@@ -86,8 +93,17 @@ impl Player {
     /// What is on now (a paused film counts; paused music does not: the
     /// screen shows nothing of it).
     pub(super) fn what_is_on(&self) -> Option<WasOn> {
+        if self.web_session().is_some() {
+            return Some(WasOn::Web);
+        }
         if let Some(a) = self.active_video().filter(|a| !a.mpv.has_exited()) {
-            return Some(if a.channel.is_some() { WasOn::Live } else { WasOn::Stored });
+            return Some(if a.web.is_some() {
+                WasOn::Web
+            } else if a.channel.is_some() {
+                WasOn::Live
+            } else {
+                WasOn::Stored
+            });
         }
         if self.radio_session().is_some() {
             return Some(WasOn::Radio);
@@ -98,6 +114,7 @@ impl Player {
     /// Something plays now (not paused): started by someone meanwhile.
     fn something_plays(&self) -> bool {
         self.radio_active()
+            || self.web_session().is_some()
             || self.state.lock().unwrap().status == Status::Playing
             || self.active_video().is_some_and(|a| a.mpv.state().started && !a.mpv.state().paused)
     }
@@ -176,7 +193,7 @@ impl Player {
                 tokio::time::sleep(Duration::from_secs(delay)).await;
                 let taken = match was {
                     WasOn::Stored => p.state.lock().unwrap().status != Status::Paused,
-                    WasOn::Live | WasOn::Radio => p.something_plays(),
+                    WasOn::Live | WasOn::Radio | WasOn::Web => p.something_plays(),
                 };
                 if taken {
                     return; // someone else took over
@@ -184,6 +201,7 @@ impl Player {
                 let result = match was {
                     WasOn::Live => p.tv_play(Pick::Last, true).await,
                     WasOn::Radio => p.radio_play(RadioPick::Last, true).await,
+                    WasOn::Web => p.web_play(WebPick::Last, true).await,
                     WasOn::Stored => p.play(None, true).await,
                 };
                 match result {
@@ -250,6 +268,7 @@ impl Player {
         let result = match what {
             Comeback::LiveTv => self.tv_play(Pick::Last, true).await,
             Comeback::Radio => self.radio_play(RadioPick::Last, true).await,
+            Comeback::Web => self.web_play(WebPick::Last, true).await,
             Comeback::Nothing => Ok(()),
             Comeback::Blank => {
                 if self.what_is_on().is_some() {
@@ -284,8 +303,12 @@ mod tests {
         assert_eq!(comeback(Radio, TvOn::LiveTv, false), C::Radio);
         assert_eq!(comeback(Stored, TvOn::LiveTv, false), C::Nothing);
         assert_eq!(comeback(Live, TvOn::Resume, false), C::Nothing);
+        // A web page: like the radio.
+        assert_eq!(comeback(Web, TvOn::LiveTv, true), C::LiveTv);
+        assert_eq!(comeback(Web, TvOn::LiveTv, false), C::Web);
+        assert_eq!(comeback(Web, TvOn::Resume, true), C::Web);
         // "blank": never anything.
-        for was in [Live, Radio, Stored] {
+        for was in [Live, Radio, Stored, Web] {
             assert_eq!(comeback(was, TvOn::Blank, true), C::Blank, "{was:?}");
         }
     }

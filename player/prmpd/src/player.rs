@@ -321,6 +321,9 @@ pub struct Player {
     radio_now: Mutex<Option<Arc<radio_ctl::RadioSession>>>,
     /// The programme guide on the TV screen, when open.
     screen_guide: Mutex<Option<guide_ctl::Open>>,
+    /// Web pages (when `[web] enabled`), and the one open on the TV.
+    web: Option<Arc<crate::web::Web>>,
+    web_now: Mutex<Option<Arc<web_ctl::WebSession>>>,
 }
 
 /// While a video, channel or recording is being started (waking the TV,
@@ -361,6 +364,8 @@ pub mod tv_ctl;
 mod tvpower_ctl;
 #[path = "player_video.rs"]
 mod video_ctl;
+#[path = "player_web.rs"]
+pub mod web_ctl;
 
 /// What we saw of the TV, to tell an automatic standby from the user's.
 #[derive(Debug, Default, Clone, Copy)]
@@ -543,6 +548,14 @@ impl Player {
             radio,
             radio_now: Mutex::new(None),
             screen_guide: Mutex::new(None),
+            web: cfg.web.enabled.then(|| crate::web::Web::open(cfg)).and_then(|r| match r {
+                Ok(w) => Some(Arc::new(w)),
+                Err(e) => {
+                    tracing::warn!("web pages are off: {e}");
+                    None
+                }
+            }),
+            web_now: Mutex::new(None),
         });
         (p, erx)
     }
@@ -611,7 +624,8 @@ impl Player {
     /// counted, so choosing another channel (or video) in the app did not
     /// wake the TV.
     pub(super) fn on_screen(&self) -> bool {
-        (self.active_video().is_some() || self.radio_session().is_some()) && !self.power.tv_off()
+        (self.active_video().is_some() || self.radio_session().is_some() || self.web_session().is_some())
+            && !self.power.tv_off()
     }
 
     fn emit_queue(&self) {
@@ -626,6 +640,7 @@ impl Player {
     pub fn status(&self) -> Value {
         let video = self.video_status();
         let radio = if video.is_none() { self.radio_status() } else { None };
+        let web = self.web_status();
         let st = self.state.lock().unwrap().clone();
         let (current, position_ms) = match (st.status, self.engine.position()) {
             (Status::Playing, Some((item, ms))) => (Some(item), ms),
@@ -666,10 +681,11 @@ impl Player {
             "queue_length": st.items.len(),
             "power": self.power.status(),
             "volume": volume,
-            "mode": if video.is_some() { "video" } else if radio.is_some() { "radio" } else { "music" },
+            "mode": if web.is_some() { "web" } else if video.is_some() { "video" } else if radio.is_some() { "radio" } else { "music" },
             "video": video,
             "starting": self.starting.lock().unwrap().clone(),
             "radio": radio,
+            "web": web,
         })
     }
 
@@ -711,6 +727,7 @@ impl Player {
             self.engine.set_volume(volume_gain(level, muted));
         }
         self.video_apply_volume().await;
+        self.web_apply_volume().await;
         self.save();
         self.emit_status();
         Ok(())
@@ -772,6 +789,13 @@ impl Player {
     pub async fn play(self: &Arc<Self>, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         let on_screen = self.on_screen();
+        if let Some(s) = self.web_session() {
+            if item.is_none() {
+                self.web_media(&s, "play").await;
+                return Ok(());
+            }
+            self.web_stop_locked().await;
+        }
         if let Some(a) = self.active_video() {
             if item.is_none() {
                 return self.video_resume(&a, force).await;
@@ -819,6 +843,7 @@ impl Player {
         if self.video_active() {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
+        self.web_yield().await;
         self.radio_yield().await;
         let surround = layout_of(&self.state.lock().unwrap().layout) == Layout::Surround51;
         // HDMI (CEA-861) order: FL FR LFE FC RL RR.
@@ -870,6 +895,7 @@ impl Player {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
         l.test_ready().map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+        self.web_yield().await;
         self.radio_yield().await;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
@@ -895,6 +921,10 @@ impl Player {
 
     pub async fn pause(&self) {
         let _op = self.op.lock().await;
+        if let Some(s) = self.web_session() {
+            self.web_media(&s, "pause").await;
+            return;
+        }
         if let Some(a) = self.active_video() {
             let _ = self.video_pause(&a, true).await;
             return;
@@ -911,6 +941,11 @@ impl Player {
     }
 
     pub async fn toggle(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
+        if let Some(s) = self.web_session() {
+            let _op = self.op.lock().await;
+            self.web_media(&s, "toggle").await;
+            return Ok(());
+        }
         if self.radio_session().is_some() && self.active_video().is_none() {
             if self.radio_active() {
                 self.pause().await;
@@ -935,6 +970,10 @@ impl Player {
 
     pub async fn stop(&self) {
         let _op = self.op.lock().await;
+        if self.web_session().is_some() {
+            self.web_stop_locked().await;
+            return;
+        }
         if self.video_active() {
             self.video_stop_locked().await;
             return;
@@ -1391,10 +1430,16 @@ impl Player {
             BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false).await,
             _ => {}
         }
-        // The guide on the TV takes its keys while open.
+        // The guide on the TV takes its keys while open; a web page takes
+        // them while shown.
         if let BusEvent::Key(k) = ev {
             if self.cfg.cec.remote_keys && self.screen_guide_remote(k).await {
                 return;
+            }
+            if let Some(s) = self.web_session().filter(|_| self.cfg.cec.remote_keys) {
+                if self.web_remote(&s, k).await {
+                    return;
+                }
             }
         }
         let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());

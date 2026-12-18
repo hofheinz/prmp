@@ -238,13 +238,15 @@ data class PlayerStatus(
     val power: PowerInfo = PowerInfo(),
     /** Absent on older players: CEC volume if [PowerInfo.cec]. */
     val volume: VolumeInfo? = null,
-    /** "music", "video" while mpv plays [video], or "radio" while [radio] plays. */
+    /** "music", "video" while mpv plays [video], "radio" while [radio] plays, or "web" while a [web] page is open. */
     val mode: String = "music",
     val video: VideoNow? = null,
     /** A video, channel or recording being started (absent on older players). */
     val starting: Starting? = null,
     /** The internet radio station playing (or paused, reconnecting, failed). */
     val radio: RadioNow? = null,
+    /** The web page open on the TV (capability `web`). */
+    val web: WebNow? = null,
     val server: ServerInfo? = null,
     val library: LibraryScan? = null,
 ) {
@@ -1424,3 +1426,36 @@ data class RadioRecent(val recent: List<RadioStation> = emptyList())
 
 @Serializable
 data class RadioSearch(val query: String = "", val stations: List<RadioStation> = emptyList())
+
+/** `status.web`: the page open on the TV. */
+@Serializable
+data class WebNow(
+    /** The bookmark it was opened from (null: an address). */
+    val bookmark: Long? = null,
+    val name: String = "",
+    /** The address opened. */
+    val url: String = "",
+    /** The page shown now: its title and address. */
+    val title: String = "",
+    val page: String = "",
+    /** A video (or audio) is on the page. */
+    val media: Boolean = false,
+    val playing: Boolean = false,
+    val paused: Boolean = false,
+    val fullscreen: Boolean = false,
+)
+
+/** A web page kept on the player. */
+@Serializable
+data class WebBookmark(
+    val id: Long = 0,
+    val name: String = "",
+    val url: String = "",
+    /** auto, video, off, key:KEY or click:CSS-SELECTOR. */
+    val fullscreen: String = "auto",
+    /** browser, or mpv: the page's stream is handed to mpv. */
+    val play: String = "browser",
+)
+
+@Serializable
+data class WebBookmarks(val bookmarks: List<WebBookmark> = emptyList())

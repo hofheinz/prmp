@@ -155,6 +155,31 @@ class ModelsTest {
         assertNull(found.stations.single().favId)
     }
 
+    /** prmpd's web status (player_web.rs `web_status()`) and its bookmarks. */
+    @Test
+    fun decodesWeb() {
+        val s = ApiJson.decodeFromString(
+            PlayerStatus.serializer(),
+            """
+            {"type":"status","state":"stopped","mode":"web","video":null,"radio":null,
+             "web":{"bookmark":1,"fullscreen":true,"media":true,"name":"Football","page":"https://www.example.org/live/1",
+               "paused":false,"playing":true,"title":"Match","url":"https://www.example.org/"}}
+            """.trimIndent(),
+        )
+        assertEquals("web", s.mode)
+        val w = s.web!!
+        assertEquals(1L, w.bookmark)
+        assertTrue(w.playing && w.media && w.fullscreen)
+        assertEquals("Match", w.title)
+        assertNull(ApiJson.decodeFromString(PlayerStatus.serializer(), statusJson).web)
+        val list = ApiJson.decodeFromString(
+            io.github.hofheinz.prmp.api.WebBookmarks.serializer(),
+            """{"bookmarks":[{"fullscreen":"key:f","id":2,"name":"Test","play":"mpv","url":"https://example.org/"}]}""",
+        ).bookmarks
+        assertEquals("key:f", list.single().fullscreen)
+        assertEquals("mpv", list.single().play)
+    }
+
     @Test
     fun episodesHeldByOneTitle() {
         assertEquals("Pilot", combinedEpisodeName(listOf("Pilot (1)", "Pilot (2)")))

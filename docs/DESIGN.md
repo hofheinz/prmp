@@ -3307,6 +3307,71 @@ from the middle of the file from the disk itself (`O_DIRECT`, or after
 disk spins up while the black screen is still shown (`video/wake.rs`).
 A wake-up of a second or more is logged.
 
+### 8.13zd Web pages (0.8.0)
+
+Some sites stream live themselves, in their own player, behind a sign-in
+(e.g. football matches by subscription), with no stream address of their
+own to give mpv. prmpd therefore shows such pages on the TV in a browser
+(modules `web.rs`, the browser, and `player_web.rs`, the session):
+
+- **Browser**: Chromium in kiosk mode in `cage`, a Wayland compositor for
+  one full-screen program, started on the display prmpd released (like
+  mpv's hand-over). A small shell script inside cage first sets the display
+  mode with `wlr-randr` (`[web] mode`, default 1920x1080@50: a Pi draws a
+  page at 4K too slowly), then runs the browser. The profile (sign-ins,
+  cookies) lives in `state_dir/web`; output goes to `web/browser.log`.
+  Sound goes to `[audio] device` (`--alsa-output-device`).
+- **Control** over the DevTools protocol on a pipe (`--remote-debugging-
+  pipe`: fd 3 in, fd 4 out, NUL-separated JSON) rather than a TCP port, so
+  the sandbox needs no extra port and nothing else on the machine can
+  drive the browser. prmpd attaches to the page (and, with auto-attach, to
+  frames of other origins in their own processes) and runs one script
+  (`PAGE_JS`) in an isolated world of each frame: it finds the main video
+  (the largest shown), plays, pauses, sets its volume, reports the state.
+  The page itself does not see that script.
+- **Full screen**: once the video plays (up to three tries, 4 s apart;
+  stops trying if the user leaves full screen), per bookmark: `auto`
+  clicks the player's own full-screen button (a button near the video
+  named "full screen"/"Vollbild"/…), or else full-screens the video or the
+  frame it plays in from the page; `video` full-screens the video itself;
+  `key:K` presses a key; `click:SELECTOR` clicks an element; `off`.
+  Full screen needs a user activation: a script's `click()` is not one, so
+  prmpd first sends a real (trusted) input, a middle-button click on the
+  video (`Input.dispatchMouseEvent`, at the video's place on the page
+  through any frames: players take a left click to pause), then runs the
+  script within the activation's time.
+- **Hand-over to mpv** (bookmark `play = "mpv"`): the browser only loads
+  the page; prmpd watches its network requests for an HLS or DASH
+  manifest (`.m3u8`, `.mpd`), takes the request's headers (cookies,
+  referrer, user agent), closes the browser and plays the stream in mpv
+  like a channel (`--http-header-fields-append` etc.). For providers who
+  allow it; it gives mpv's picture and sound settings. A video playing
+  that way remembers its bookmark (`Active.web`), so TV on/off treats it
+  as the page.
+- **The app** shows the page as JPEG screenshots (`GET /web/screen`,
+  every ~0.7 s while open) and sends taps (as fractions of the page),
+  text, keys, scrolling, back/reload and addresses (`POST /web/input`):
+  signing in and choosing a match happen on the phone. The TV remote
+  (CEC) navigates: arrows, OK (Enter), CH± (page up/down), digits,
+  Back/Exit (leave full screen, else go back), play/pause/stop.
+- **Bookmarks** in `state_dir/web.json` (name, url, fullscreen, play),
+  with `/web/bookmarks` like the radio favourites; `/web/play` opens a
+  bookmark or an address (neither: the last one). Status `web` and mode
+  `"web"`; capability `web`; the event `{"type":"web","what":"bookmarks"}`.
+- **Like a video**: opening a page ends a video, another page or the
+  radio and pauses music; anything else starting closes the page. TV off
+  (or another input) closes it; TV on brings it back with `tv_on =
+  "resume"`, or with `"live_tv"` when there is no live TV. The browser
+  exiting by itself is reported (`web_ended`).
+- **Sandbox**: Landlock gives the browser what it needs (`/tmp`,
+  `/dev/shm`, `/dev/input`, the seat socket, fonts) and TCP connections to
+  `[web] tcp_ports` (default 80 and 443) only. DRM-protected streams
+  (Widevine) do not play.
+
+Config version 17 adds `[web]` (`enabled` false, `browser`, `compositor`,
+`randr`, `mode`, `args`, `tcp_ports`). `prmpctl web list|open|add|remove|
+fullscreen` manage it from the shell.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -3330,7 +3395,7 @@ A wake-up of a second or more is logged.
   9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h); 13 added
   `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u); 14 added
   `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za); 16 `[cec] tv_on`,
-  `tv_on_wait_ms` (§8.13zb).
+  `tv_on_wait_ms` (§8.13zb); 17 `[web]` (§8.13zd).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

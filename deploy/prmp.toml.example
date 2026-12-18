@@ -8,7 +8,7 @@
 # other settings (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 16
+version = 17
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -250,3 +250,20 @@ enabled = true
 # TCP ports the player may connect to for them (the sandbox blocks all
 # others; add the port of a TV guide address that uses another one).
 tcp_ports = [443, 80]
+
+[web]
+# Web pages on the TV (sites with live streams of their own, e.g. football):
+# Chromium full screen in cage (apk add chromium cage wlr-randr seatd; the
+# prmp user in the seat group, seatd running). DRM-protected streams do not
+# play.
+enabled = false
+browser = "chromium"
+compositor = "cage"
+# Sets the display mode inside cage; "" leaves the TV's preferred mode.
+randr = "wlr-randr"
+# The display mode for web pages: a Pi draws 4K too slowly.
+mode = "1920x1080@50"
+# More browser options, e.g. ["--alsa-output-device=default"].
+args = []
+# TCP ports the browser may connect to (the sandbox blocks all others).
+tcp_ports = [80, 443]

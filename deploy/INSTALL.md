@@ -554,6 +554,53 @@ for it:
 tv_on_wait_ms = 3000
 ```
 
+### Web pages on the TV (0.8.0)
+
+Sites that stream live themselves (e.g. football by subscription) can be
+shown full screen on the TV: prmpd runs Chromium in the kiosk compositor
+cage and controls it; the app's Web tab keeps the pages and shows the page
+on the phone for signing in. Streams with copy protection (DRM) do not
+play.
+
+```sh
+apk add chromium cage wlr-randr seatd
+rc-update add seatd && rc-service seatd start
+addgroup prmp seat      # the package does this if the group exists
+```
+
+Then switch it on and restart prmpd:
+
+```toml
+[web]
+enabled = true
+# mode = "1920x1080@50"   # the display mode for pages (4K is too slow on a Pi)
+```
+
+Try it first by hand, as the prmp user or yourself, on the console (with
+prmpd stopped): `cage -- chromium --kiosk https://example.org` should show
+the page full screen. Pages keep their sign-ins in
+`/var/lib/prmp/web/profile`; the browser's messages go to
+`/var/lib/prmp/web/browser.log`.
+
+- **No picture, `browser.log` says the seat could not be opened**: seatd
+  is not running, or the prmp user is not in the `seat` group (log in
+  again / restart prmpd after `addgroup`).
+- **Chromium ends at once with a sandbox error**: prmpd's own sandbox
+  forbids new privileges, so Chromium's setuid sandbox cannot start; its
+  namespace sandbox needs unprivileged user namespaces. If the kernel has
+  them off, add `args = ["--no-sandbox"]` (prmpd's sandbox still confines
+  the browser).
+- **Choppy**: lower `mode` (e.g. `"1280x720@50"`); `mode = ""` keeps the
+  TV's own mode.
+- **A site on another port**: add it to `tcp_ports` (default 80 and 443).
+- **Full screen does not work on a site**: set the page's full screen in
+  the app to *Video*, a *Key* (often `f`) or a *Button* with the CSS
+  selector of the site's full-screen button.
+- **Handing the stream to mpv** (per page in the app) needs mpv
+  (`[video]` enabled); use it only where the provider allows it.
+
+Shell: `prmpctl web list`, `prmpctl web open 1`, `prmpctl web add NAME URL`.
+
 ### Videos from a USB hard disk
 
 A hard disk that is heard on each new read (common for external disks)

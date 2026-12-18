@@ -280,6 +280,18 @@ pub fn now_line(st: &Value) -> String {
         let what = v["channel"]["name"].as_str().or(v["title"].as_str()).unwrap_or("?");
         return format!("{} ({}).", what, v["state"].as_str().unwrap_or("?"));
     }
+    let w = &st["web"];
+    if w.is_object() {
+        let what = w["name"].as_str().filter(|n| !n.is_empty()).or(w["url"].as_str()).unwrap_or("?");
+        let state = if w["playing"] == true {
+            "playing"
+        } else if w["paused"] == true {
+            "paused"
+        } else {
+            "open"
+        };
+        return format!("Web page {what} ({state}).");
+    }
     let r = &st["radio"];
     if r.is_object() {
         return format!(
@@ -598,6 +610,7 @@ mod tests {
             now_line(&json!({"video": {"title": "x", "channel": {"name": "SRF 1"}, "state": "playing"}})),
             "SRF 1 (playing)."
         );
+        assert_eq!(now_line(&json!({"web": {"name": "Football", "playing": true}})), "Web page Football (playing).");
         assert_eq!(now_line(&json!({"radio": {"station": {"name": "R"}, "state": "playing"}})), "Radio R (playing).");
     }
 }

@@ -164,6 +164,11 @@ impl Player {
                 self.emit(json!({"type": "videos"}));
             }
         }
+        // A web page ends.
+        if self.web_end().await {
+            self.display.acquire();
+            self.after_video();
+        }
         // Another station: end it (without stopping the engine, which the
         // new one takes over).
         self.radio_end(false).await;

@@ -47,6 +47,7 @@ pub fn router(s: AdminState) -> Router {
                 .merge(crate::api::video_admin_routes())
                 .merge(crate::api::online_routes())
                 .merge(crate::api::radio_routes())
+                .merge(crate::api::web_routes())
                 .merge(crate::api::lights_atmosphere_routes())
                 .merge(crate::api::artist_image_routes())
                 .layer(axum::Extension(crate::api::AdminSocket))

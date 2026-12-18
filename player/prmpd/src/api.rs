@@ -249,6 +249,18 @@ pub fn radio_routes() -> Router<AppState> {
         .route("/radio/stop", post(radio_stop))
 }
 
+/// Web pages on the TV (§8.15).
+pub fn web_routes() -> Router<AppState> {
+    Router::new()
+        .route("/web/bookmarks", get(web_bookmarks).post(web_bookmark_add))
+        .route("/web/bookmarks/{id}", put(web_bookmark_put).delete(web_bookmark_delete))
+        .route("/web/bookmarks/{id}/move", post(web_bookmark_move))
+        .route("/web/play", post(web_play))
+        .route("/web/screen", get(web_screen))
+        .route("/web/input", post(web_input))
+        .route("/web/fullscreen", post(web_fullscreen))
+}
+
 /// Atmospheres (also on the admin socket, for prmpctl).
 pub fn lights_atmosphere_routes() -> Router<AppState> {
     Router::new()
@@ -417,6 +429,7 @@ pub fn router(app: AppState) -> Router {
         .merge(playlist_routes())
         .merge(online_routes())
         .merge(radio_routes())
+        .merge(web_routes())
         .route("/devices", get(devices))
         .route("/devices/me", get(device_me))
         .route("/devices/{id}", put(device_put).delete(device_delete))
@@ -583,6 +596,10 @@ fn server_info(app: &AppState) -> Value {
     // Internet radio, played by the music engine (0.6.17).
     if app.player.radio().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("radio".into());
+    }
+    // Web pages on the TV (0.8.0).
+    if app.player.web().is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("web".into());
     }
     // Picture off, sound on, while a video plays (`POST /video/select {picture}`).
     if app.player.videos().is_some() {
@@ -2636,6 +2653,178 @@ async fn online_history_clear(State(app): State<AppState>, Query(q): Query<Onlin
     let n = blocking(move || o.store.clear_history(q.url.as_deref()).map_err(internal)).await?;
     online_changed(&app, "history", None);
     Ok(Json(json!({"removed": n})))
+}
+
+// ---- web pages ----
+
+fn web(app: &AppState) -> Result<Arc<crate::web::Web>, ApiError> {
+    app.player
+        .web()
+        .cloned()
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "web_off", "web pages are not enabled ([web])"))
+}
+
+impl From<crate::web::WebError> for ApiError {
+    fn from(e: crate::web::WebError) -> Self {
+        use crate::web::WebError as E;
+        match e {
+            E::Invalid(m) => Self::bad(m),
+            E::Store(m) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
+            e => Self::new(StatusCode::SERVICE_UNAVAILABLE, "web_error", e.to_string()),
+        }
+    }
+}
+
+fn web_changed(app: &AppState) {
+    app.player.emit(json!({"type": "web", "what": "bookmarks"}));
+}
+
+async fn web_bookmarks(State(app): State<AppState>) -> ApiResult {
+    let w = web(&app)?;
+    Ok(Json(json!({"bookmarks": w.store.list()})))
+}
+
+async fn web_bookmark_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let edit: crate::web::BookmarkEdit = body_req(&b)?;
+    let w = web(&app)?;
+    let added = blocking(move || Ok(w.store.add(edit)?)).await?;
+    web_changed(&app);
+    Ok(Json(json!(added)))
+}
+
+async fn web_bookmark_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let edit: crate::web::BookmarkEdit = body_req(&b)?;
+    let w = web(&app)?;
+    let changed = blocking(move || w.store.update(id, edit)?.ok_or_else(ApiError::not_found)).await?;
+    web_changed(&app);
+    Ok(Json(json!(changed)))
+}
+
+async fn web_bookmark_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let w = web(&app)?;
+    if !blocking(move || Ok(w.store.delete(id)?)).await? {
+        return Err(ApiError::not_found());
+    }
+    web_changed(&app);
+    ok()
+}
+
+#[derive(Deserialize)]
+struct WebMoveReq {
+    to: usize,
+}
+
+async fn web_bookmark_move(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+    let r: WebMoveReq = body_req(&b)?;
+    let w = web(&app)?;
+    if !blocking(move || Ok(w.store.move_to(id, r.to)?)).await? {
+        return Err(ApiError::not_found());
+    }
+    web_changed(&app);
+    ok()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct WebPlayReq {
+    /// A bookmark's id …
+    bookmark: Option<i64>,
+    /// … or an address (neither: the bookmark opened last).
+    url: Option<String>,
+    #[serde(default)]
+    force: bool,
+}
+
+async fn web_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    use crate::player::web_ctl::WebPick;
+    let r: WebPlayReq = body(&b)?;
+    web(&app)?;
+    let pick = match (r.bookmark, r.url) {
+        (Some(id), None) => WebPick::Bookmark(id),
+        (None, Some(url)) => WebPick::Url(url),
+        (None, None) => WebPick::Last,
+        _ => return Err(ApiError::bad("give bookmark or url")),
+    };
+    app.player.web_play(pick, r.force).await?;
+    Ok(Json(app.player.status()))
+}
+
+#[derive(Deserialize)]
+struct WebScreenQ {
+    #[serde(default)]
+    width: Option<u32>,
+}
+
+/// The page on the TV as an image (JPEG), for the app's view of it.
+async fn web_screen(State(app): State<AppState>, Query(q): Query<WebScreenQ>) -> Result<Response, ApiError> {
+    web(&app)?;
+    let data = app.player.web_screen(q.width.unwrap_or(960)).await?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], data).into_response())
+}
+
+/// One input to the page: exactly one field.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct WebInputReq {
+    /// A tap at x, y (each from 0 to 1 across the page).
+    tap: Option<[f64; 2]>,
+    text: Option<String>,
+    /// "Enter", "Backspace", "Tab", "Escape", "ArrowUp", … or a character.
+    key: Option<String>,
+    /// Scroll by this many pixels (down is positive).
+    scroll: Option<f64>,
+    navigate: Option<String>,
+    #[serde(default)]
+    back: bool,
+    #[serde(default)]
+    reload: bool,
+}
+
+async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    use crate::player::web_ctl::WebInput;
+    let r: WebInputReq = body_req(&b)?;
+    web(&app)?;
+    let mut inputs = Vec::new();
+    if let Some([x, y]) = r.tap {
+        inputs.push(WebInput::Tap { x, y });
+    }
+    if let Some(t) = r.text {
+        if t.chars().count() > 2000 {
+            return Err(ApiError::bad("text too long"));
+        }
+        inputs.push(WebInput::Text(t));
+    }
+    if let Some(k) = r.key {
+        inputs.push(WebInput::Key(k));
+    }
+    if let Some(d) = r.scroll {
+        inputs.push(WebInput::Scroll(d.clamp(-5000.0, 5000.0)));
+    }
+    if let Some(u) = r.navigate {
+        inputs.push(WebInput::Navigate(u));
+    }
+    if r.back {
+        inputs.push(WebInput::Back);
+    }
+    if r.reload {
+        inputs.push(WebInput::Reload);
+    }
+    let [input] = <[WebInput; 1]>::try_from(inputs)
+        .map_err(|_| ApiError::bad("give one of tap, text, key, scroll, navigate, back or reload"))?;
+    app.player.web_input(input).await?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct WebFullscreenReq {
+    on: bool,
+}
+
+async fn web_fullscreen(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: WebFullscreenReq = body_req(&b)?;
+    web(&app)?;
+    let done = app.player.web_fullscreen(r.on).await?;
+    Ok(Json(json!({"done": done})))
 }
 
 // ---- internet radio ----

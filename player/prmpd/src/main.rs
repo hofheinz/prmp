@@ -29,6 +29,7 @@ mod tv_guide;
 mod tv_guide_update;
 mod video;
 mod watch;
+mod web;
 mod xmltv;
 
 pub use scan::ScanControl;
@@ -396,6 +397,18 @@ async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
         if cfg.downloads.enabled {
             connect_tcp.extend(&cfg.downloads.tcp_ports);
         }
+        // Web pages (§8.15): the browser and its compositor run inside the
+        // same sandbox. They need shared memory, temporary files, random
+        // numbers, the input devices and the web's ports.
+        if player.web().is_some() {
+            for p in ["/tmp", "/dev/shm", "/dev/urandom", "/dev/random", "/dev/input", "/dev/tty"] {
+                rw.push(p.into());
+            }
+            for p in ["/lib", "/run/udev", "/run/seatd.sock", "/var/lib/fontconfig"] {
+                ro.push(p.into());
+            }
+            connect_tcp.extend(&cfg.web.tcp_ports);
+        }
         if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
             tracing::warn!("sandbox setup failed: {e}");
         }
@@ -458,6 +471,7 @@ async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
     player.save_position();
     player.video_shutdown().await;
     player.radio_shutdown().await;
+    player.web_shutdown().await;
     let _ = std::fs::remove_file(sock);
     display.release();
     Ok(())

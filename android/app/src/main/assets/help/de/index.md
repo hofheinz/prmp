@@ -19,6 +19,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
 - [Fernsehen](tv): Fernsehsender deines Anbieters
 - [Online-Videos](online): YouTube und andere Seiten, mit Suche, Favoriten und Playlists
+- [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
 - [Aufnahmen](recordings): Sendungen aufnehmen
 
 ## Licht

@@ -656,6 +656,41 @@ class ApiClient(val server: ServerConfig) {
     /** Forget one video of the history, or all of it. */
     suspend fun clearOnlineHistory(url: String? = null) { call("DELETE", url("online/history", "url" to url)) }
 
+    // ---- web pages ----
+    suspend fun webBookmarks(): List<WebBookmark> = get<WebBookmarks>("web/bookmarks").bookmarks
+
+    private fun bookmarkJson(b: WebBookmark) = buildJsonObject {
+        put("name", b.name); put("url", b.url); put("fullscreen", b.fullscreen); put("play", b.play)
+    }
+
+    suspend fun addWebBookmark(b: WebBookmark): WebBookmark = send("POST", "web/bookmarks", bookmarkJson(b))
+    suspend fun changeWebBookmark(b: WebBookmark): WebBookmark = send("PUT", "web/bookmarks/${b.id}", bookmarkJson(b))
+    suspend fun removeWebBookmark(id: Long) { call("DELETE", url("web/bookmarks/$id")) }
+    suspend fun moveWebBookmark(id: Long, to: Int) { call("POST", url("web/bookmarks/$id/move"), buildJsonObject { put("to", to) }) }
+
+    /** Open a bookmark, or an address (neither: the page opened last). */
+    suspend fun webOpen(bookmark: Long? = null, address: String? = null, force: Boolean = false): PlayerStatus =
+        send("POST", "web/play", buildJsonObject { bookmark?.let { put("bookmark", it) }; address?.let { put("url", it) }; put("force", force) })
+
+    /** The page on the TV as a JPEG image, [width] pixels across at most. */
+    suspend fun webScreen(width: Int): ByteArray = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(url("web/screen", "width" to width)).build()).execute().use { r ->
+            if (!r.isSuccessful) r.bodyOrThrow()
+            r.body.bytes()
+        }
+    }
+
+    /** One input to the page: tap, text, key, scroll, navigate, back or reload. */
+    suspend fun webInput(input: JsonObject) { call("POST", url("web/input"), input) }
+    suspend fun webTap(x: Float, y: Float) = webInput(buildJsonObject { put("tap", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y)))) })
+    suspend fun webText(text: String) = webInput(buildJsonObject { put("text", text) })
+    suspend fun webKey(key: String) = webInput(buildJsonObject { put("key", key) })
+    suspend fun webScroll(dy: Float) = webInput(buildJsonObject { put("scroll", dy) })
+    suspend fun webNavigate(address: String) = webInput(buildJsonObject { put("navigate", address) })
+    suspend fun webBack() = webInput(buildJsonObject { put("back", true) })
+    suspend fun webReload() = webInput(buildJsonObject { put("reload", true) })
+    suspend fun webFullscreen(on: Boolean) { call("POST", url("web/fullscreen"), buildJsonObject { put("on", on) }) }
+
     // ---- internet radio ----
     /** Search the station directory (radio-browser.info, through the player). */
     suspend fun radioSearch(q: String, country: String? = null, tag: String? = null, limit: Int? = null): RadioSearch =

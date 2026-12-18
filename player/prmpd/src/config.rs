@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 16;
+pub const CONFIG_VERSION: u32 = 17;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -34,6 +34,7 @@ pub struct Config {
     pub online_video: OnlineVideoConfig,
     pub downloads: DownloadsConfig,
     pub radio: RadioConfig,
+    pub web: WebConfig,
 }
 
 /// Internet radio (since config version 9): stations from the
@@ -54,6 +55,43 @@ pub struct RadioConfig {
 impl Default for RadioConfig {
     fn default() -> Self {
         RadioConfig { enabled: true, tcp_ports: vec![80, 443, 8000, 8080, 8443, 8888, 9000], directory: "auto".into() }
+    }
+}
+
+/// Web pages on the TV (since config version 17, §8.15): a browser
+/// (Chromium) full screen in a kiosk compositor (cage), controlled by
+/// prmpd; for sites with live streams of their own, such as sports.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct WebConfig {
+    pub enabled: bool,
+    /// The browser (Chromium or a browser built on it).
+    pub browser: String,
+    /// The Wayland compositor that shows it full screen.
+    pub compositor: String,
+    /// Sets the display mode inside the compositor ("" = none).
+    pub randr: String,
+    /// The display mode for web pages, e.g. "1920x1080@50" ("" = the
+    /// TV's preferred mode, often 4K, which a Pi draws too slowly).
+    pub mode: String,
+    /// More browser options.
+    pub args: Vec<String>,
+    /// TCP ports the browser may connect to (the sandbox blocks all
+    /// others).
+    pub tcp_ports: Vec<u16>,
+}
+
+impl Default for WebConfig {
+    fn default() -> Self {
+        WebConfig {
+            enabled: false,
+            browser: "chromium".into(),
+            compositor: "cage".into(),
+            randr: "wlr-randr".into(),
+            mode: "1920x1080@50".into(),
+            args: Vec::new(),
+            tcp_ports: vec![80, 443],
+        }
     }
 }
 
@@ -628,6 +666,25 @@ tcp_ports = [80, 443, 8000, 8080, 8443, 8888, 9000]
 directory = "auto"
 "#;
 
+pub const WEB_SECTION: &str = r#"
+[web]
+# Web pages on the TV (sites with live streams of their own, e.g. football):
+# Chromium full screen in cage (apk add chromium cage wlr-randr seatd; the
+# prmp user in the seat group, seatd running). DRM-protected streams do not
+# play.
+enabled = false
+browser = "chromium"
+compositor = "cage"
+# Sets the display mode inside cage; "" leaves the TV's preferred mode.
+randr = "wlr-randr"
+# The display mode for web pages: a Pi draws 4K too slowly.
+mode = "1920x1080@50"
+# More browser options, e.g. ["--alsa-output-device=default"].
+args = []
+# TCP ports the browser may connect to (the sandbox blocks all others).
+tcp_ports = [80, 443]
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -727,6 +784,16 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 14 → 15: [mpv] hdr_mode is new (optional); nothing renamed.
             // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
             10 | 11 | 13 | 14 | 15 => {}
+            // 16 → 17: [web] is new (the text gets it with comments).
+            16 => {
+                if !t.contains_key("web") {
+                    if let Ok(mut s) = toml::from_str::<toml::Table>(WEB_SECTION) {
+                        if let Some(v) = s.remove("web") {
+                            t.insert("web".into(), v);
+                        }
+                    }
+                }
+            }
             // 12 → 13: [music], [video] and [lights] are switched on and
             // off by `enabled`, like the other parts; before, music was
             // always on, videos by a path, lights by a stick or a broker.
@@ -842,6 +909,14 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             13 => out = add_to_section(&out, "mpv", FILE_ARGS_COMMENT),
             14 => out = add_to_section(&out, "mpv", HDR_MODE_COMMENT),
             15 => out = add_to_section(&out, "cec", TV_ON_COMMENT),
+            16 => {
+                if !out.lines().any(|l| l.trim_start().starts_with("[web]")) {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(WEB_SECTION);
+                }
+            }
             12 => {
                 let t: toml::Table = toml::from_str(&out).unwrap_or_default();
                 let (video, lights) = (v13_video_on(&t), v13_lights_on(&t));
@@ -1616,9 +1691,22 @@ mod tests {
     }
 
     #[test]
+    fn migration_16_to_17_adds_web() {
+        let old = "version = 16\n[cec]\nenabled = true\n";
+        let new = migrate_text(old, 16);
+        assert_eq!(new, format!("version = 17\n[cec]\nenabled = true\n{WEB_SECTION}"));
+        let cfg = Config::parse(&new).unwrap().0;
+        assert!(!cfg.web.enabled);
+        assert_eq!((cfg.web.mode.as_str(), cfg.web.tcp_ports.clone()), ("1920x1080@50", vec![80, 443]));
+        assert_eq!(migrate_text_to(&new, 16, 17), new);
+        assert!(!Config::parse(old).unwrap().0.web.enabled);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains("[web]"));
+    }
+
+    #[test]
     fn migration_15_to_16_documents_tv_on() {
         let old = "version = 15\n[cec]\nenabled = true\n\n[lights]\n";
-        let new = migrate_text(old, 15);
+        let new = migrate_text_to(old, 15, 16);
         assert_eq!(new, format!("version = 16\n[cec]\nenabled = true\n{TV_ON_COMMENT}\n[lights]\n"));
         let cfg = Config::parse(old).unwrap().0;
         assert_eq!((cfg.cec.tv_on, cfg.cec.tv_on_wait_ms), (TvOn::LiveTv, 0));
@@ -1674,7 +1762,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -1691,7 +1779,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();

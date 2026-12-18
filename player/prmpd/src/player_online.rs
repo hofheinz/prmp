@@ -93,6 +93,7 @@ impl Player {
             self.display_back().await;
         }
         // The radio ends (sound and picture come from mpv now).
+        self.web_yield().await;
         self.radio_yield().await;
         if self.state.lock().unwrap().status == Status::Playing {
             self.halt(Status::Paused);
@@ -127,6 +128,7 @@ impl Player {
             recording: None,
             playlists: Arc::default(),
             online: Some(now),
+            web: None,
         };
         active.label_mpv(self.guide_lang());
         *videos.active.lock().unwrap() = Some(active.clone());

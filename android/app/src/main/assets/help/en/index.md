@@ -19,6 +19,7 @@ prmp plays music, internet radio, films and TV on the player and controls Zigbee
 - [Series on disc](videos-series): episodes, numbering, episode guides
 - [TV](tv): live TV channels from your provider
 - [Online videos](online): YouTube and other sites, with search, favourites and playlists
+- [Web pages](web): sites that stream themselves (e.g. football), full screen on the TV
 - [Recordings](recordings): recording TV programmes
 
 ## Lights
