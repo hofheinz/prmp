@@ -17,7 +17,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{broadcast, oneshot};
 
@@ -112,6 +112,19 @@ pub enum PlayIn {
     Mpv,
 }
 
+/// When prmpd takes a page over (full screen, or the stream to mpv).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Once the user says so (the app's "Watch on the TV", or ▶ on the
+    /// remote): first sign in and choose, while promotional videos and
+    /// previews play as they like.
+    #[default]
+    Confirm,
+    /// As soon as a video plays (pages that show nothing else).
+    Auto,
+}
+
 /// A page to open on the TV.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bookmark {
@@ -123,6 +136,8 @@ pub struct Bookmark {
     pub fullscreen: String,
     #[serde(default)]
     pub play: PlayIn,
+    #[serde(default)]
+    pub start: Start,
 }
 
 fn auto() -> String {
@@ -147,7 +162,11 @@ pub struct BookmarkEdit {
     pub url: Option<String>,
     pub fullscreen: Option<String>,
     pub play: Option<PlayIn>,
+    pub start: Option<Start>,
 }
+
+/// The format of `web.json`: 1 (0.8.0), 2 with `start` (0.8.1).
+const STORE_VERSION: u32 = 2;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Data {
@@ -167,12 +186,26 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: PathBuf) -> Result<Store, WebError> {
-        let data = match std::fs::read_to_string(&path) {
+        let mut data: Data = match std::fs::read_to_string(&path) {
             Ok(t) => serde_json::from_str(&t).map_err(|e| WebError::Store(format!("{}: {e}", path.display())))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Data { version: 1, next_id: 1, ..Data::default() },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Data { version: STORE_VERSION, next_id: 1, ..Data::default() }
+            }
             Err(e) => return Err(WebError::Store(format!("{}: {e}", path.display()))),
         };
-        Ok(Store { path, data: Mutex::new(data) })
+        let store = Store { path, data: Mutex::new(Data::default()) };
+        if data.version < STORE_VERSION {
+            // 1 → 2: bookmarks get `start`; all wait for the user (0.8.0
+            // took over at the first video, promotional ones included).
+            for b in &mut data.bookmarks {
+                b.start = Start::Confirm;
+            }
+            tracing::info!("web: bookmarks migrated from version {} to {STORE_VERSION}", data.version);
+            data.version = STORE_VERSION;
+            store.save(&data)?;
+        }
+        *store.data.lock().unwrap() = data;
+        Ok(store)
     }
 
     fn save(&self, d: &Data) -> Result<(), WebError> {
@@ -227,6 +260,9 @@ impl Store {
         if let Some(p) = e.play {
             b.play = p;
         }
+        if let Some(st) = e.start {
+            b.start = st;
+        }
         Ok(())
     }
 
@@ -244,6 +280,7 @@ impl Store {
             url: String::new(),
             fullscreen: auto(),
             play: PlayIn::Browser,
+            start: Start::Confirm,
         };
         Self::apply(&mut b, e)?;
         d.next_id = b.id + 1;
@@ -422,7 +459,7 @@ exec "$@""#;
             pages: Mutex::new(Vec::new()),
             frames: Mutex::new(Vec::new()),
             requests: Mutex::new(HashMap::new()),
-            stream: Mutex::new(None),
+            streams: Mutex::new(Vec::new()),
             exited: AtomicBool::new(false),
         };
         // The page opens once prmpd watches it (a stream it loads at once
@@ -581,6 +618,35 @@ pub struct Stream {
     pub headers: Vec<(String, String)>,
 }
 
+/// A stream manifest a page loaded: when first, and in which frame.
+#[derive(Debug, Clone)]
+pub struct Seen {
+    pub at: Instant,
+    pub frame: String,
+    pub stream: Stream,
+}
+
+/// Streams kept per browser (a page with previews loads many).
+const MAX_STREAMS: usize = 50;
+/// Manifests loaded within this time of each other start one video (a
+/// master playlist and its variants).
+const STREAM_BURST: Duration = Duration::from_secs(3);
+
+/// The stream of the video started last: among those loaded in `frame`
+/// (if any were; else among all), the group loaded last, and in it the
+/// first (the master playlist, which the variants follow). Promotional
+/// videos that played before the chosen one are older.
+pub fn pick_stream<'a>(seen: &'a [Seen], frame: Option<&str>) -> Option<&'a Stream> {
+    let in_frame: Vec<&Seen> = seen.iter().filter(|s| Some(s.frame.as_str()) == frame).collect();
+    let mut list = if in_frame.is_empty() { seen.iter().collect() } else { in_frame };
+    list.sort_by_key(|s| s.at);
+    let mut i = list.len().checked_sub(1)?;
+    while i > 0 && list[i].at.duration_since(list[i - 1].at) <= STREAM_BURST {
+        i -= 1;
+    }
+    Some(&list[i].stream)
+}
+
 /// An address that names a stream manifest (HLS or DASH).
 pub fn is_manifest(url: &str) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
@@ -606,24 +672,49 @@ pub struct PageState {
     /// The main video's size on the page (CSS pixels²).
     #[serde(default)]
     pub area: f64,
+    /// When the main video started or was touched last (ms since 1970; 0:
+    /// never): the one the user chose, over previews.
+    #[serde(default)]
+    pub recent: f64,
 }
 
 /// The page script: one function called with a command and an argument.
 /// Runs in an isolated world of each frame, so it reaches videos in
 /// frames of other origins too, without the page seeing it.
 pub const PAGE_JS: &str = r#"(function (cmd, arg) {
+  // Once per document: when each video last started, and the last touch
+  // (tap, click), to tell the video the user chose from previews.
+  if (!window.__prmp) {
+    window.__prmp = { touch: null, at: 0 };
+    document.addEventListener('playing', (e) => { if (e.target) e.target.__prmpStarted = Date.now(); }, true);
+    document.addEventListener('pointerdown', (e) => { window.__prmp.touch = e.target; window.__prmp.at = Date.now(); }, true);
+  }
   const media = Array.from(document.querySelectorAll('video, audio'));
   const area = (m) => { const r = m.getBoundingClientRect(); return r.width * r.height; };
-  const shown = media.filter((m) => m.tagName !== 'VIDEO' || (m.videoWidth > 0 && area(m) > 0));
-  shown.sort((a, b) => (b.tagName === 'VIDEO' ? area(b) : 0) - (a.tagName === 'VIDEO' ? area(a) : 0));
-  const main = shown[0] || media[0] || null;
+  // Started, or touched in its player (the video or a few levels around
+  // it), last: when (0: never).
+  const recent = (m) => {
+    let t = m.__prmpStarted || 0;
+    const p = window.__prmp;
+    let box = m;
+    for (let i = 0; p.touch && i < 5 && box; i++, box = box.parentElement) {
+      if (box.contains(p.touch)) { t = Math.max(t, p.at); break; }
+    }
+    return t;
+  };
+  const visible = (m) => m.tagName !== 'VIDEO' || (m.videoWidth > 0 && area(m) > 0);
+  const size = (m) => m.tagName === 'VIDEO' ? area(m) : 0;
+  // The main video: the one started or touched last, else the largest shown.
+  const ranked = media.map((m) => [recent(m), visible(m) ? 1 : 0, size(m), m]);
+  ranked.sort((a, b) => (b[0] - a[0]) || (b[1] - a[1]) || (b[2] - a[2]));
+  const main = ranked.length ? ranked[0][3] : null;
   const fs = () => !!document.fullscreenElement;
   switch (cmd) {
     case 'state':
       return { title: document.title || '', url: location.href, media: !!main,
                playing: !!main && !main.paused && main.readyState > 2,
                paused: !!main && main.paused, fullscreen: fs(),
-               area: main && main.tagName === 'VIDEO' ? area(main) : 0 };
+               area: main && main.tagName === 'VIDEO' ? area(main) : 0, recent: main ? recent(main) : 0 };
     case 'toggle':
       if (!main) return false;
       if (main.paused) { main.play().catch(() => {}); } else { main.pause(); }
@@ -660,6 +751,17 @@ pub const PAGE_JS: &str = r#"(function (cmd, arg) {
     case 'exit_fullscreen':
       if (fs()) document.exitFullscreen().catch(() => {});
       return true;
+    case 'field': {
+      // The text field the focus is in (in this frame, if it has the focus).
+      if (!document.hasFocus()) return null;
+      const e = document.activeElement;
+      if (!e) return null;
+      if (e.isContentEditable || e.tagName === 'TEXTAREA') return 'text';
+      if (e.tagName !== 'INPUT') return null;
+      const t = (e.type || 'text').toLowerCase();
+      if (t === 'password') return 'password';
+      return ['text', 'email', 'search', 'tel', 'url', 'number'].includes(t) ? 'text' : null;
+    }
     case 'size':
       return { w: window.innerWidth, h: window.innerHeight };
     case 'rect': {
@@ -699,10 +801,10 @@ pub struct Browser {
     pages: Mutex<Vec<(String, String)>>,
     /// Sessions of frames in their own processes: (session, its parent).
     frames: Mutex<Vec<(String, String)>>,
-    /// Requests seen, for their cookies: request id → (url, headers).
-    requests: Mutex<HashMap<String, (String, Headers)>>,
-    /// The first stream manifest the page loaded.
-    stream: Mutex<Option<Stream>>,
+    /// Requests seen, for their cookies: request id → (url, frame, headers).
+    requests: Mutex<HashMap<String, (String, String, Headers)>>,
+    /// The stream manifests the pages loaded, oldest first (each once).
+    streams: Mutex<Vec<Seen>>,
     exited: AtomicBool,
 }
 
@@ -803,27 +905,33 @@ impl Browser {
                     let url = e.params["request"]["url"].as_str().unwrap_or("");
                     if is_manifest(url) {
                         let id = e.params["requestId"].as_str().unwrap_or("").to_string();
+                        let frame = e.params["frameId"].as_str().unwrap_or("").to_string();
                         let headers = header_list(&e.params["request"]["headers"]);
-                        self.requests.lock().unwrap().insert(id, (url.to_string(), headers));
+                        self.requests.lock().unwrap().insert(id, (url.to_string(), frame, headers));
                     }
                 }
                 // The headers as sent, cookies included.
                 "Network.requestWillBeSentExtraInfo" => {
                     let id = e.params["requestId"].as_str().unwrap_or("");
                     let extra = header_list(&e.params["headers"]);
-                    if let Some((_, headers)) = self.requests.lock().unwrap().get_mut(id) {
+                    if let Some((_, _, headers)) = self.requests.lock().unwrap().get_mut(id) {
                         merge_headers(headers, extra);
                     }
                 }
                 "Network.responseReceived" => {
                     let id = e.params["requestId"].as_str().unwrap_or("");
                     let ok = e.params["response"]["status"].as_u64().is_some_and(|s| (200..300).contains(&s));
-                    let found = self.requests.lock().unwrap().get(id).cloned();
-                    if let (true, Some((url, headers))) = (ok, found) {
-                        let mut s = self.stream.lock().unwrap();
-                        if s.is_none() {
-                            tracing::info!("web: the page loads the stream {}", url.split('?').next().unwrap_or(""));
-                            *s = Some(Stream { url, headers });
+                    let found = self.requests.lock().unwrap().remove(id);
+                    if let (true, Some((url, frame, headers))) = (ok, found) {
+                        let mut s = self.streams.lock().unwrap();
+                        // A live playlist is fetched again and again: the
+                        // first time counts.
+                        if !s.iter().any(|x| x.stream.url == url) {
+                            tracing::info!("web: the page loads the stream {}", short_url(&url));
+                            s.push(Seen { at: Instant::now(), frame, stream: Stream { url, headers } });
+                            if s.len() > MAX_STREAMS {
+                                s.remove(0);
+                            }
                         }
                     }
                 }
@@ -832,9 +940,27 @@ impl Browser {
         }
     }
 
-    /// The stream the page loaded, if any.
-    pub fn stream(&self) -> Option<Stream> {
-        self.stream.lock().unwrap().clone()
+    /// The stream of the video that plays now, if the page loaded one:
+    /// the one that started last in the main video's frame (see
+    /// [`pick_stream`]).
+    pub async fn stream(&self) -> Option<Stream> {
+        let frame = self.main_frame().await.map(|(f, _)| f.frame);
+        pick_stream(&self.streams.lock().unwrap(), frame.as_deref()).cloned()
+    }
+
+    /// Whether the page loaded any stream.
+    pub fn has_stream(&self) -> bool {
+        !self.streams.lock().unwrap().is_empty()
+    }
+
+    /// The text field the page's focus is in: "password", "text", or None.
+    pub async fn field(&self) -> Option<String> {
+        for f in self.all_frames().await {
+            if let Ok(Value::String(kind)) = self.eval_in(&f, "field", &Value::Null).await {
+                return Some(kind);
+            }
+        }
+        None
     }
 
     fn page(&self) -> Option<String> {
@@ -904,8 +1030,8 @@ impl Browser {
         Ok(r["result"]["value"].clone())
     }
 
-    /// The frame with the page's main video (the largest one shown,
-    /// playing first), and its state.
+    /// The frame with the page's main video (the one started or touched
+    /// last, then playing, then the largest), and its state.
     async fn main_frame(&self) -> Option<(FrameRef, PageState)> {
         let mut best: Option<(FrameRef, PageState)> = None;
         for f in self.all_frames().await {
@@ -916,7 +1042,7 @@ impl Browser {
             }
             let better = match &best {
                 None => true,
-                Some((_, b)) => (st.playing, st.area) > (b.playing, b.area),
+                Some((_, b)) => (st.recent, st.playing, st.area) > (b.recent, b.playing, b.area),
             };
             if better {
                 best = Some((f, st));
@@ -1184,7 +1310,6 @@ impl Browser {
 
     pub async fn navigate(&self, url: &str) -> Result<(), WebError> {
         let page = self.page().ok_or(WebError::Closed)?;
-        *self.stream.lock().unwrap() = None;
         self.cdp.call("Page.navigate", json!({"url": url}), Some(&page)).await.map(|_| ())
     }
 
@@ -1356,6 +1481,55 @@ mod tests {
         for s in ["auto", "off", "video", "key:f", "click:#fs"] {
             assert_eq!(Fullscreen::parse(s).unwrap().as_string(), s);
         }
+    }
+
+    #[test]
+    fn streams_started_last() {
+        let t0 = Instant::now();
+        let seen = |secs: u64, frame: &str, url: &str| Seen {
+            at: t0 + Duration::from_secs(secs),
+            frame: frame.into(),
+            stream: Stream { url: url.into(), headers: Vec::new() },
+        };
+        let url = |s: Option<&Stream>| s.map(|s| s.url.clone());
+        assert_eq!(url(pick_stream(&[], None)), None);
+        // A preview (master, variant) in the page, later the chosen match
+        // (master, variant) in the player's frame.
+        let list = [
+            seen(0, "top", "https://cdn/promo/master.m3u8"),
+            seen(1, "top", "https://cdn/promo/720.m3u8"),
+            seen(30, "player", "https://cdn/match/master.m3u8"),
+            seen(31, "player", "https://cdn/match/1080.m3u8"),
+        ];
+        assert_eq!(url(pick_stream(&list, Some("player"))).unwrap(), "https://cdn/match/master.m3u8");
+        // The frame unknown (or none of its own): the one started last.
+        assert_eq!(url(pick_stream(&list, None)).unwrap(), "https://cdn/match/master.m3u8");
+        assert_eq!(url(pick_stream(&list, Some("other"))).unwrap(), "https://cdn/match/master.m3u8");
+        // The main video is the preview's (still in the page): its own.
+        assert_eq!(url(pick_stream(&list, Some("top"))).unwrap(), "https://cdn/promo/master.m3u8");
+        // Another preview after the match started, in the page: the
+        // match's frame still decides.
+        let mut more = list.to_vec();
+        more.push(seen(60, "top", "https://cdn/promo2/master.m3u8"));
+        assert_eq!(url(pick_stream(&more, Some("player"))).unwrap(), "https://cdn/match/master.m3u8");
+    }
+
+    #[test]
+    fn bookmarks_version_1_migrates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("web.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"next_id":2,"bookmarks":[{"id":1,"name":"F","url":"https://f.example/","fullscreen":"auto","play":"browser"}],"last":1}"#,
+        )
+        .unwrap();
+        let s = Store::open(path.clone()).unwrap();
+        assert_eq!(s.get(1).unwrap().start, Start::Confirm);
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved["version"], STORE_VERSION);
+        assert_eq!(saved["bookmarks"][0]["start"], "confirm");
+        let b = s.update(1, BookmarkEdit { start: Some(Start::Auto), ..Default::default() }).unwrap().unwrap();
+        assert_eq!(b.start, Start::Auto);
     }
 
     #[test]
@@ -1531,12 +1705,12 @@ mod tests {
         assert!(
             until(|| {
                 let b = b.clone();
-                async move { b.stream().is_some() }
+                async move { b.has_stream() }
             })
             .await,
             "stream seen"
         );
-        let stream = b.stream().unwrap();
+        let stream = b.stream().await.unwrap();
         assert!(stream.url.ends_with("/live/master.m3u8?token=abc"), "{}", stream.url);
         // Full screen with no input before it (no user activation yet).
         assert_eq!(b.fullscreen(&Fullscreen::Auto).await.unwrap(), "button");
@@ -1548,6 +1722,8 @@ mod tests {
         assert_eq!(b.state().await.map(|s| s.fullscreen), Some(false));
         // Typing into the focused field, a key, a tap.
         b.tap(0.05, 0.02).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(b.field().await.as_deref(), Some("text"));
         b.text("Bayern").await.unwrap();
         b.key("!").await.unwrap();
         let typed = b.eval_in(&b.all_frames().await[0], "state", &Value::Null).await.unwrap();

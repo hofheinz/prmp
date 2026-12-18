@@ -599,7 +599,13 @@ the page full screen. Pages keep their sign-ins in
 - **Handing the stream to mpv** (per page in the app) needs mpv
   (`[video]` enabled); use it only where the provider allows it.
 
-Shell: `prmpctl web list`, `prmpctl web open 1`, `prmpctl web add NAME URL`.
+A page opens for browsing: sign in and choose the video on the phone
+(*Page on this device*), then *Watch on the TV* (or ▶ on the TV remote).
+Previews that play by themselves are left alone. For a page without
+previews, *Start by itself* takes over as soon as a video plays.
+
+Shell: `prmpctl web list`, `prmpctl web open 1`, `prmpctl web add NAME URL`
+(`--auto` to start by itself), `prmpctl web watch`.
 
 ### Videos from a USB hard disk
 

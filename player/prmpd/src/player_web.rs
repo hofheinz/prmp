@@ -1,12 +1,15 @@
-//! Web pages in the player (§8.15): the browser takes the display and the
+//! Web pages in the player (§8.13zd): the browser takes the display and the
 //! sound like a video does (music pauses, a video or the radio ends), and
-//! ends when something else plays. While it runs, prmpd watches the page:
-//! it shows the main video full screen once it plays, sets its volume,
-//! and, for a bookmark that says so, hands the page's stream to mpv.
+//! ends when something else plays. A page opens for browsing: the user
+//! signs in and chooses (on the phone, from the page's picture), while
+//! previews play as they like. Once the user says "watch" (or at once, for
+//! a bookmark with `start = auto`), prmpd takes over: it shows the main
+//! video full screen, or, for a bookmark that says so, hands the page's
+//! stream to mpv.
 
 use super::*;
 use crate::video::{Active, Target, Video};
-use crate::web::{Bookmark, Browser, Fullscreen, PageState, PlayIn, Web};
+use crate::web::{Bookmark, Browser, Fullscreen, PageState, PlayIn, Start, Web};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// How often the page is looked at.
@@ -47,11 +50,26 @@ pub struct WebSession {
     pub url: String,
     pub browser: Arc<Browser>,
     watch: Mutex<Watch>,
+    /// prmpd has taken the page over (full screen, or the stream to mpv);
+    /// until then the user browses.
+    watching: AtomicBool,
     stop: AtomicBool,
     id: u64,
 }
 
 impl WebSession {
+    fn handoff(&self) -> bool {
+        self.bookmark.as_ref().is_some_and(|b| b.play == PlayIn::Mpv)
+    }
+
+    /// Back to browsing (only where the user takes over: an `auto` page
+    /// keeps being watched).
+    fn browse(&self) {
+        if self.bookmark.as_ref().is_none_or(|b| b.start == Start::Confirm) {
+            self.watching.store(false, Ordering::SeqCst);
+        }
+    }
+
     fn fullscreen_mode(&self) -> Fullscreen {
         self.bookmark.as_ref().and_then(|b| Fullscreen::parse(&b.fullscreen).ok()).unwrap_or(Fullscreen::Auto)
     }
@@ -167,18 +185,20 @@ impl Player {
         }
         tracing::info!("web: \"{name}\" ({})", crate::web::short_url(&url));
         static NEXT: AtomicU64 = AtomicU64::new(1);
+        let auto = bookmark.as_ref().is_some_and(|b| b.start == Start::Auto);
         let session = Arc::new(WebSession {
             bookmark,
             url,
             browser: browser.clone(),
             watch: Mutex::default(),
+            watching: AtomicBool::new(auto),
             stop: AtomicBool::new(false),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         });
         *self.web_now.lock().unwrap() = Some(session.clone());
         self.power.playback_started();
         tokio::spawn(browser.clone().follow());
-        tokio::spawn(self.clone().web_watch(session.clone(), handoff));
+        tokio::spawn(self.clone().web_watch(session.clone()));
         // The browser ends by itself (it crashed, or the page closed it).
         {
             let (p, s) = (self.clone(), session.clone());
@@ -205,40 +225,50 @@ impl Player {
     }
 
     /// Watch the page while the session lasts: its state for the status,
-    /// full screen for a playing video, the volume, and a stream for mpv.
-    async fn web_watch(self: Arc<Self>, s: Arc<WebSession>, handoff: bool) {
-        let started = Instant::now();
-        let mut last_status: Option<PageState> = None;
+    /// the volume, and once taken over, full screen for a playing video or
+    /// (`start = auto` pages handed to mpv) the stream for mpv.
+    async fn web_watch(self: Arc<Self>, s: Arc<WebSession>) {
+        let handoff = s.handoff();
+        let mut waiting_since: Option<Instant> = None;
+        let mut last_status: Option<(PageState, bool)> = None;
         while !s.stop.load(Ordering::SeqCst) && !s.browser.has_exited() {
             tokio::time::sleep(WATCH_EVERY).await;
             if s.stop.load(Ordering::SeqCst) {
                 break;
             }
-            if handoff {
-                if let Some(stream) = s.browser.stream() {
-                    let p = self.clone();
-                    let s = s.clone();
-                    tokio::spawn(async move { p.web_to_mpv(s, stream).await });
-                    return;
+            let watching = s.watching.load(Ordering::SeqCst);
+            if handoff && watching {
+                if s.browser.has_stream() {
+                    if let Some(stream) = s.browser.stream().await {
+                        let p = self.clone();
+                        let s = s.clone();
+                        tokio::spawn(async move { p.web_to_mpv(s, stream).await });
+                        return;
+                    }
                 }
-                if started.elapsed() > STREAM_WAIT && !s.watch.lock().unwrap().volume_set {
-                    tracing::info!("web: no stream found on the page yet; choose it in the app");
-                    s.watch.lock().unwrap().volume_set = true;
+                let since = *waiting_since.get_or_insert_with(Instant::now);
+                if since.elapsed() > STREAM_WAIT {
+                    tracing::info!("web: no stream found on the page; choose the video in the app and watch it");
+                    s.browse();
+                    waiting_since = None;
                 }
             }
             let Some(page) = s.browser.state().await else { continue };
             let (try_fullscreen, set_volume) = {
                 let mut w = s.watch.lock().unwrap();
                 if w.fullscreen_url != page.url {
-                    *w = Watch { fullscreen_url: page.url.clone(), ..Watch::default() };
+                    *w = Watch { fullscreen_url: page.url.clone(), page: w.page.clone(), ..Watch::default() };
                 }
-                // Full screen once the video plays; left by the user: done.
+                // Full screen once the video plays; left (by the user, or
+                // the page): done, back to browsing.
                 if w.page.fullscreen && !page.fullscreen && w.fullscreen_tries > 0 {
                     w.fullscreen_off = true;
+                    s.browse();
                 }
                 w.page = page.clone();
                 let due = w.fullscreen_at.is_none_or(|t| t.elapsed() >= FULLSCREEN_AGAIN);
                 let try_fs = !handoff
+                    && s.watching.load(Ordering::SeqCst)
                     && page.playing
                     && !page.fullscreen
                     && !w.fullscreen_off
@@ -264,8 +294,9 @@ impl Player {
                     }
                 }
             }
-            if last_status.as_ref() != Some(&page) {
-                last_status = Some(page);
+            let now = (page, s.watching.load(Ordering::SeqCst));
+            if last_status.as_ref() != Some(&now) {
+                last_status = Some(now);
                 self.emit_status();
             }
         }
@@ -319,6 +350,7 @@ impl Player {
                     url: s.url.clone(),
                     fullscreen: "auto".into(),
                     play: PlayIn::Mpv,
+                    start: Start::Confirm,
                 })
             }),
         };
@@ -388,6 +420,49 @@ impl Player {
         s.browser.volume(volume_gain(level, false) as f64, muted).await;
     }
 
+    /// Take the page over: the user has chosen the video. It plays and
+    /// goes full screen, or its stream goes to mpv (the stream of the video
+    /// started last, not those of earlier previews).
+    pub async fn web_take_over(self: &Arc<Self>) -> Result<(), PlayerError> {
+        let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
+        if s.handoff() {
+            let stream =
+                s.browser.stream().await.ok_or_else(|| {
+                    PlayerError::BadRequest("no stream on the page yet: start the video first".into())
+                })?;
+            s.watching.store(true, Ordering::SeqCst);
+            self.clone().web_to_mpv(s, stream).await;
+            return Ok(());
+        }
+        match s.browser.media("play").await {
+            Ok(true) => {}
+            Ok(false) => return Err(PlayerError::BadRequest("no video on the page yet".into())),
+            Err(e) => return Err(PlayerError::BadRequest(e.to_string())),
+        }
+        s.watching.store(true, Ordering::SeqCst);
+        self.power.playback_started();
+        let how = s.fullscreen_mode();
+        {
+            // Counts as the first try: more follow while it is not full
+            // screen yet (the video may take a moment to start).
+            let mut w = s.watch.lock().unwrap();
+            w.fullscreen_off = false;
+            w.fullscreen_tries = 1;
+            w.fullscreen_at = Some(Instant::now());
+        }
+        if how != Fullscreen::Off {
+            match s.browser.fullscreen(&how).await {
+                Ok(done) => tracing::info!("web: watching, full screen ({done})"),
+                Err(e) => tracing::debug!("web: full screen: {e}"),
+            }
+        }
+        if let Some(page) = s.browser.state().await {
+            s.watch.lock().unwrap().page = page;
+        }
+        self.emit_status();
+        Ok(())
+    }
+
     /// Show the page's video full screen (`on`) or leave full screen.
     pub async fn web_fullscreen(&self, on: bool) -> Result<String, PlayerError> {
         let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
@@ -400,7 +475,9 @@ impl Player {
             s.browser.fullscreen(&how).await.map_err(|e| PlayerError::BadRequest(e.to_string()))
         } else {
             s.watch.lock().unwrap().fullscreen_off = true;
+            s.browse();
             s.browser.exit_fullscreen().await;
+            self.emit_status();
             Ok("off".into())
         }
     }
@@ -434,6 +511,12 @@ impl Player {
                     tracing::debug!("web: back: {e}");
                 }
             }
+            // ▶ while browsing: watch the chosen video.
+            key::PLAY | key::PLAY_FUNCTION if !s.watching.load(Ordering::SeqCst) => {
+                if let Err(e) = self.web_take_over().await {
+                    tracing::info!("web: watch: {e}");
+                }
+            }
             key::PLAY | key::PLAY_FUNCTION => self.web_media(s, "play").await,
             key::PAUSE | key::PAUSE_PLAY_FUNCTION => self.web_media(s, "toggle").await,
             key::STOP | key::STOP_FUNCTION => self.stop().await,
@@ -456,6 +539,8 @@ impl Player {
             "playing": page.playing,
             "paused": page.paused,
             "fullscreen": page.fullscreen,
+            "watching": s.watching.load(Ordering::SeqCst),
+            "handoff": s.handoff(),
         }))
     }
 
@@ -466,9 +551,12 @@ impl Player {
     }
 
     /// Input from the app's view of the page.
-    pub async fn web_input(&self, input: WebInput) -> Result<(), PlayerError> {
+    /// Answers with the text field the focus is in afterwards ("text",
+    /// "password"), so the app can open its keyboard for it.
+    pub async fn web_input(&self, input: WebInput) -> Result<Option<String>, PlayerError> {
         let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
         let b = &s.browser;
+        let focus = matches!(input, WebInput::Tap { .. } | WebInput::Key(_) | WebInput::Text(_));
         let r = match input {
             WebInput::Tap { x, y } => b.tap(x, y).await,
             WebInput::Text(t) => b.text(&t).await,
@@ -483,7 +571,13 @@ impl Player {
             WebInput::Back => b.back().await,
             WebInput::Reload => b.reload().await,
         };
-        r.map_err(|e| PlayerError::BadRequest(e.to_string()))
+        r.map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+        if !focus {
+            return Ok(None);
+        }
+        // The page moves the focus in its click handler.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        Ok(b.field().await)
     }
 }
 

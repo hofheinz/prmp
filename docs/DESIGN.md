@@ -3370,7 +3370,50 @@ own to give mpv. prmpd therefore shows such pages on the TV in a browser
 
 Config version 17 adds `[web]` (`enabled` false, `browser`, `compositor`,
 `randr`, `mode`, `args`, `tcp_ports`). `prmpctl web list|open|add|remove|
-fullscreen` manage it from the shell.
+fullscreen|watch` manage it from the shell.
+
+### 8.13ze Choose, then watch (0.8.1)
+
+With 0.8.0 a page took over as soon as any video played. Many sites play
+previews or promotions in the background, so prmpd went full screen (or
+handed a stream to mpv) with the wrong video. Since 0.8.1 a page opens in
+**browse** mode and the user says when to watch:
+
+- **Browsing**: no full screen, no hand-over, whatever plays. The app
+  opens *Page on this device* when a page opens; the user signs in and
+  chooses there (taps, scrolling, typing). `POST /web/input` answers
+  `{"field": "text"|"password"|null}` after a tap, a key or text: the kind
+  of input field now focused (in any frame, only if the page has focus),
+  so the app opens the keyboard by itself (hidden text for passwords).
+- **Watching**: `POST /web/watch` (app: *Watch on the TV*; TV remote: ▶
+  while browsing; `prmpctl web watch`) takes over. With `play = "mpv"` it
+  hands the chosen video's stream to mpv (error "no stream on the page
+  yet" if none); otherwise it plays the chosen video (error "no video on
+  the page yet"), goes full screen as set and starts playback as usual.
+  Leaving full screen, or no stream turning up after a hand-over, returns
+  to browsing. Status `web` has `watching` and `handoff`.
+- **The chosen video**: `PAGE_JS` notes, per document, when each video
+  started playing (`playing`, captured) and the last pointer press with
+  its target. A video's *recent* time is the later of its start and a
+  press on it or up to four of its ancestors (a play button over the
+  video). The main video is ranked by (recent, shown, area), across frames
+  by (recent, playing, area). So the video the user started or tapped
+  last wins over a preview that started by itself earlier; with none
+  touched, the largest playing one.
+- **The chosen stream**: every manifest request is kept with its frame
+  and the time first seen (`responseReceived`, up to 50). The hand-over
+  takes the streams of the chosen video's frame (else all), the last
+  burst of them (requests less than 3 s apart) and of that burst the first
+  one: a player loads its master playlist first, then the variants. A
+  promo's stream that started earlier, or in another frame, is not taken.
+- **Bookmark `start`**: `confirm` (default) as above; `auto` keeps the
+  0.8.0 behaviour (take over as soon as a video plays) for pages without
+  previews. `web.json` got `"version": 2`; a version 1 file is migrated
+  (every bookmark `confirm`) and saved. `prmpctl web add --auto`.
+
+Why not the whole site on the phone: sign-ins and cookies would then live
+in two browsers, and providers limit devices and parallel streams; the
+mirror of the TV's own browser keeps one session and needs no new parts.
 
 ### 8.14 Versions
 

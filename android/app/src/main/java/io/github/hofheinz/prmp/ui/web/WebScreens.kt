@@ -50,11 +50,13 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,14 +79,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -173,6 +180,15 @@ fun WebScreen() {
     var editing by remember { mutableStateOf<WebBookmark?>(null) }
     var address by rememberSaveable { mutableStateOf(false) }
     var remote by rememberSaveable { mutableStateOf(false) }
+    // A page that waits for the user to choose: its picture opens here as
+    // soon as it is on the TV.
+    var showWhenOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(open, showWhenOpen) {
+        if (showWhenOpen && open != null && !open.watching) {
+            showWhenOpen = false
+            remote = true
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.web_title)) },
@@ -188,17 +204,38 @@ fun WebScreen() {
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                Bookmarks(vm, state.bookmarks, open?.bookmark, onEdit = { editing = it })
+                Bookmarks(
+                    vm,
+                    state.bookmarks,
+                    open?.bookmark,
+                    onOpen = { b ->
+                        showWhenOpen = b.start != "auto"
+                        vm.open(b)
+                    },
+                    onEdit = { editing = it },
+                )
             }
         }
     }
     editing?.let { b -> BookmarkDialog(b, onDismiss = { editing = null }) { editing = null; vm.save(it) } }
-    if (address) AddressDialog(R.string.web_open_address, onDismiss = { address = false }) { address = false; vm.openAddress(it) }
+    if (address) {
+        AddressDialog(R.string.web_open_address, onDismiss = { address = false }) {
+            address = false
+            showWhenOpen = true
+            vm.openAddress(it)
+        }
+    }
     if (remote) WebRemote { remote = false }
 }
 
 @Composable
-private fun Bookmarks(vm: WebViewModel, bookmarks: List<WebBookmark>?, openId: Long?, onEdit: (WebBookmark) -> Unit) {
+private fun Bookmarks(
+    vm: WebViewModel,
+    bookmarks: List<WebBookmark>?,
+    openId: Long?,
+    onOpen: (WebBookmark) -> Unit,
+    onEdit: (WebBookmark) -> Unit,
+) {
     // Local copy, reordered while dragging.
     var entries by remember { mutableStateOf(emptyList<WebBookmark>()) }
     var dragging by remember { mutableStateOf(false) }
@@ -235,7 +272,7 @@ private fun Bookmarks(vm: WebViewModel, bookmarks: List<WebBookmark>?, openId: L
                         BookmarkRow(
                             b,
                             open = b.id == openId,
-                            onOpen = { vm.open(b) },
+                            onOpen = { onOpen(b) },
                             handle = {
                                 Icon(
                                     Icons.Filled.DragHandle,
@@ -245,7 +282,7 @@ private fun Bookmarks(vm: WebViewModel, bookmarks: List<WebBookmark>?, openId: L
                                 )
                             },
                         ) { dismiss ->
-                            MenuItem(R.string.web_open, Icons.Filled.OpenInBrowser) { dismiss(); vm.open(b) }
+                            MenuItem(R.string.web_open, Icons.Filled.OpenInBrowser) { dismiss(); onOpen(b) }
                             MenuItem(R.string.action_edit, Icons.Filled.Edit) { dismiss(); onEdit(b) }
                             if (entries.firstOrNull() != b) {
                                 MenuItem(R.string.action_move_to_top, Icons.Filled.VerticalAlignTop) { dismiss(); vm.move(b.id, 0) }
@@ -330,6 +367,7 @@ private fun BookmarkDialog(initial: WebBookmark, onDismiss: () -> Unit, onSave: 
     var mode by rememberSaveable { mutableStateOf(m0) }
     var arg by rememberSaveable { mutableStateOf(arg0) }
     var mpv by rememberSaveable { mutableStateOf(initial.play == "mpv") }
+    var auto by rememberSaveable { mutableStateOf(initial.start == "auto") }
     val needsArg = mode == FsMode.KEY || mode == FsMode.CLICK
     val ok = isWebAddress(url) && name.isNotBlank() && (!needsArg || arg.isNotBlank())
     AlertDialog(
@@ -352,6 +390,15 @@ private fun BookmarkDialog(initial: WebBookmark, onDismiss: () -> Unit, onSave: 
                     isError = url.isNotEmpty() && !isWebAddress(url),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.web_start_auto), Modifier.weight(1f))
+                    Switch(checked = auto, onCheckedChange = { auto = it })
+                }
+                Text(
+                    stringResource(if (auto) R.string.web_start_auto_hint else R.string.web_start_confirm_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(stringResource(R.string.web_fullscreen_mode), style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -396,7 +443,15 @@ private fun BookmarkDialog(initial: WebBookmark, onDismiss: () -> Unit, onSave: 
             TextButton(
                 onClick = {
                     val fs = if (needsArg) mode.prefix + arg.trim() else mode.prefix
-                    onSave(initial.copy(name = name.trim(), url = url, fullscreen = fs, play = if (mpv) "mpv" else "browser"))
+                    onSave(
+                        initial.copy(
+                            name = name.trim(),
+                            url = url,
+                            fullscreen = fs,
+                            play = if (mpv) "mpv" else "browser",
+                            start = if (auto) "auto" else "confirm",
+                        ),
+                    )
                 },
                 enabled = ok,
             ) { Text(stringResource(R.string.action_save)) }
@@ -432,8 +487,10 @@ private fun AddressDialog(title: Int, initial: String = "https://", onDismiss: (
 
 /**
  * The page on the TV, on this device: its picture (refreshed about every
- * 0.7 s), taps and swipes on it go to the page, the keyboard types into it,
- * the buttons send keys. For signing in, choosing a match, and so on.
+ * 0.7 s), taps and swipes on it go to the page, the keyboard types into it
+ * (it opens by itself when a tap lands in a text field), the buttons send
+ * keys. For signing in and choosing a match; "Watch on the TV" then hands
+ * the chosen video to the TV (full screen, or to mpv).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -447,6 +504,10 @@ fun WebRemote(onClose: () -> Unit) {
     val refresh = remember { Channel<Unit>(Channel.CONFLATED) }
     var text by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf(false) }
+    // The kind of text field the page's focus is in ("text", "password").
+    var field by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     // Nothing open any more: nothing to show.
     LaunchedEffect(web == null) { if (web == null && snap != null) onClose() }
     fun send(block: suspend ApiClient.() -> Unit) {
@@ -455,6 +516,26 @@ fun WebRemote(onClose: () -> Unit) {
             delay(250)
             refresh.trySend(Unit)
         }
+    }
+    // A tap: where it lands in a text field, the keyboard opens for it.
+    fun tap(x: Float, y: Float) {
+        scope.launch {
+            var f: String? = null
+            if (repo.exec { f = webTap(x, y); null }) {
+                field = f
+                if (f != null) {
+                    focus.requestFocus()
+                    keyboard?.show()
+                }
+            }
+            delay(250)
+            refresh.trySend(Unit)
+        }
+    }
+    fun type() {
+        val t = text
+        text = ""
+        send { webText(t) }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -467,6 +548,12 @@ fun WebRemote(onClose: () -> Unit) {
                     actions = {
                         HelpAction("web")
                         IconButton(onClick = { address = true }) { Icon(Icons.Filled.Link, stringResource(R.string.web_open_address)) }
+                        if (web != null && !web.watching) {
+                            FilledTonalButton(onClick = { scope.launch { if (repo.exec { webWatch() }) onClose() } }) {
+                                Icon(Icons.Filled.Tv, null)
+                                Text(stringResource(R.string.web_watch_short), Modifier.padding(start = 8.dp))
+                            }
+                        }
                     },
                 )
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -501,7 +588,7 @@ fun WebRemote(onClose: () -> Unit) {
                                         detectTapGestures { o ->
                                             val x = o.x / size.width.coerceAtLeast(1)
                                             val y = o.y / size.height.coerceAtLeast(1)
-                                            send { webTap(x, y) }
+                                            tap(x, y)
                                         }
                                     }
                                     .pointerInput(Unit) {
@@ -522,19 +609,25 @@ fun WebRemote(onClose: () -> Unit) {
                     }
                 }
                 // Typing: sent to wherever the page's focus is (tap a field first).
+                val password = field == "password"
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it.take(2000) },
-                    placeholder = { Text(stringResource(R.string.web_type_hint)) },
+                    placeholder = { Text(stringResource(if (password) R.string.web_type_password_hint else R.string.web_type_hint)) },
                     singleLine = true,
+                    visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                     trailingIcon = {
-                        IconButton(onClick = { val t = text; text = ""; send { webText(t) } }, enabled = text.isNotEmpty()) {
+                        IconButton(onClick = ::type, enabled = text.isNotEmpty()) {
                             Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.web_type_send))
                         }
                     },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (text.isNotEmpty()) { val t = text; text = ""; send { webText(t) } } }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
+                        imeAction = ImeAction.Send,
+                        autoCorrectEnabled = !password,
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { if (text.isNotEmpty()) type() }),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).focusRequester(focus),
                 )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),

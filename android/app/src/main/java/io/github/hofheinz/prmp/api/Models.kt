@@ -1443,6 +1443,10 @@ data class WebNow(
     val playing: Boolean = false,
     val paused: Boolean = false,
     val fullscreen: Boolean = false,
+    /** The player has taken the page over (full screen, or its stream to mpv); until then the user chooses. */
+    val watching: Boolean = false,
+    /** The page's stream goes to mpv once watched. */
+    val handoff: Boolean = false,
 )
 
 /** A web page kept on the player. */
@@ -1455,6 +1459,8 @@ data class WebBookmark(
     val fullscreen: String = "auto",
     /** browser, or mpv: the page's stream is handed to mpv. */
     val play: String = "browser",
+    /** confirm: the player takes over once the user says so ("Watch on the TV"); auto: as soon as a video plays. */
+    val start: String = "confirm",
 )
 
 @Serializable

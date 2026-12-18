@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ import io.github.hofheinz.prmp.ui.nowplaying.CustomizeButton
 @Composable
 fun webStateText(w: WebNow): String = stringResource(
     when {
+        !w.watching -> R.string.web_state_choosing
         !w.media -> R.string.web_state_page
         w.playing -> R.string.web_state_playing
         w.paused -> R.string.web_state_paused
@@ -64,9 +67,10 @@ fun webStateText(w: WebNow): String = stringResource(
 )
 
 /**
- * Now playing while a web page is open on the TV: its name and title,
- * play/pause of its video, full screen, the page on this device (to sign
- * in, choose a match …), stop and the volume.
+ * Now playing while a web page is open on the TV: its name and title, the
+ * page on this device (to sign in, choose a match …), "Watch on the TV"
+ * until the player has taken the page over, then full screen; play/pause
+ * of its video, stop and the volume.
  */
 @Composable
 fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>, onCustomize: () -> Unit) {
@@ -111,17 +115,39 @@ fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>, onCus
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalButton(onClick = { remote = true }) {
-                Icon(Icons.Filled.TouchApp, null)
-                Text(stringResource(R.string.web_remote), Modifier.padding(start = 8.dp))
+        if (!w.watching) {
+            // First choose (sign in, pick the match) on this device, then
+            // hand the chosen video to the TV.
+            Text(
+                stringResource(if (w.handoff) R.string.web_choose_hint_mpv else R.string.web_choose_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 480.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton(onClick = { remote = true }) {
+                    Icon(Icons.Filled.TouchApp, null)
+                    Text(stringResource(R.string.web_remote), Modifier.padding(start = 8.dp))
+                }
+                Button(onClick = { repo.command { webWatch() } }) {
+                    Icon(Icons.Filled.Tv, null)
+                    Text(stringResource(R.string.web_watch), Modifier.padding(start = 8.dp))
+                }
             }
-            OutlinedButton(onClick = { repo.command { webFullscreen(!w.fullscreen) } }) {
-                Icon(if (w.fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, null)
-                Text(
-                    stringResource(if (w.fullscreen) R.string.web_fullscreen_off else R.string.web_fullscreen_on),
-                    Modifier.padding(start = 8.dp),
-                )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton(onClick = { remote = true }) {
+                    Icon(Icons.Filled.TouchApp, null)
+                    Text(stringResource(R.string.web_remote), Modifier.padding(start = 8.dp))
+                }
+                OutlinedButton(onClick = { repo.command { webFullscreen(!w.fullscreen) } }) {
+                    Icon(if (w.fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, null)
+                    Text(
+                        stringResource(if (w.fullscreen) R.string.web_fullscreen_off else R.string.web_fullscreen_on),
+                        Modifier.padding(start = 8.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(16.dp))

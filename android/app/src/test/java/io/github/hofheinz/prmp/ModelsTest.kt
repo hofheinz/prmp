@@ -163,7 +163,8 @@ class ModelsTest {
             """
             {"type":"status","state":"stopped","mode":"web","video":null,"radio":null,
              "web":{"bookmark":1,"fullscreen":true,"media":true,"name":"Football","page":"https://www.example.org/live/1",
-               "paused":false,"playing":true,"title":"Match","url":"https://www.example.org/"}}
+               "paused":false,"playing":true,"title":"Match","url":"https://www.example.org/",
+               "watching":true,"handoff":false}}
             """.trimIndent(),
         )
         assertEquals("web", s.mode)
@@ -171,6 +172,7 @@ class ModelsTest {
         assertEquals(1L, w.bookmark)
         assertTrue(w.playing && w.media && w.fullscreen)
         assertEquals("Match", w.title)
+        assertTrue(w.watching && !w.handoff)
         assertNull(ApiJson.decodeFromString(PlayerStatus.serializer(), statusJson).web)
         val list = ApiJson.decodeFromString(
             io.github.hofheinz.prmp.api.WebBookmarks.serializer(),
@@ -178,6 +180,12 @@ class ModelsTest {
         ).bookmarks
         assertEquals("key:f", list.single().fullscreen)
         assertEquals("mpv", list.single().play)
+        assertEquals("confirm", list.single().start)
+        val auto = ApiJson.decodeFromString(
+            io.github.hofheinz.prmp.api.WebBookmarks.serializer(),
+            """{"bookmarks":[{"fullscreen":"auto","id":3,"name":"A","play":"page","start":"auto","url":"https://a.org/"}]}""",
+        ).bookmarks.single()
+        assertEquals("auto", auto.start)
     }
 
     @Test

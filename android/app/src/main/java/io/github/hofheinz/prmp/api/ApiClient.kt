@@ -660,7 +660,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun webBookmarks(): List<WebBookmark> = get<WebBookmarks>("web/bookmarks").bookmarks
 
     private fun bookmarkJson(b: WebBookmark) = buildJsonObject {
-        put("name", b.name); put("url", b.url); put("fullscreen", b.fullscreen); put("play", b.play)
+        put("name", b.name); put("url", b.url); put("fullscreen", b.fullscreen); put("play", b.play); put("start", b.start)
     }
 
     suspend fun addWebBookmark(b: WebBookmark): WebBookmark = send("POST", "web/bookmarks", bookmarkJson(b))
@@ -680,8 +680,17 @@ class ApiClient(val server: ServerConfig) {
         }
     }
 
-    /** One input to the page: tap, text, key, scroll, navigate, back or reload. */
-    suspend fun webInput(input: JsonObject) { call("POST", url("web/input"), input) }
+    /**
+     * One input to the page: tap, text, key, scroll, navigate, back or reload.
+     * Answers with the kind of text field the focus is in then ("text",
+     * "password") or null, so the keyboard can open for it.
+     */
+    suspend fun webInput(input: JsonObject): String? =
+        (ApiJson.parseToJsonElement(call("POST", url("web/input"), input)) as? JsonObject)
+            ?.get("field")?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content
+
+    /** Watch the video chosen on the page: the player takes it over (full screen, or its stream to mpv). */
+    suspend fun webWatch(): PlayerStatus = send("POST", "web/watch")
     suspend fun webTap(x: Float, y: Float) = webInput(buildJsonObject { put("tap", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y)))) })
     suspend fun webText(text: String) = webInput(buildJsonObject { put("text", text) })
     suspend fun webKey(key: String) = webInput(buildJsonObject { put("key", key) })

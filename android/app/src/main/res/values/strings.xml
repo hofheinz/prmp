@@ -1186,7 +1186,7 @@
     <string name="web_open_address">Open an address</string>
     <string name="web_add">Add a page</string>
     <string name="web_edit">Change the page</string>
-    <string name="web_empty">No pages yet. Add one with + (e.g. the site of your football streams); it opens full screen on the TV.</string>
+    <string name="web_empty">No pages yet. Add one with + (for example, the site of your football streams).</string>
     <string name="web_open">Open</string>
     <string name="web_delete_title">Remove “%1$s”?</string>
     <string name="web_play_mpv_short">stream in mpv</string>
@@ -1200,16 +1200,16 @@
     <string name="web_fs_off">Off</string>
     <string name="web_fs_key_label">Key (e.g. f)</string>
     <string name="web_fs_click_label">CSS selector of the button</string>
-    <string name="web_fs_auto_hint">Once the video plays, the player presses the site\'s own full-screen button, or shows the video full screen.</string>
-    <string name="web_fs_video_hint">Once the video plays, it is shown full screen (without the site\'s player controls).</string>
-    <string name="web_fs_key_hint">Once the video plays, the player presses this key, as some sites go full screen with a key such as f.</string>
-    <string name="web_fs_click_hint">Once the video plays, the player clicks the element with this CSS selector (for sites where the automatic way finds no button).</string>
+    <string name="web_fs_auto_hint">When you start watching, the player presses the site\'s own full-screen button, or shows the video full screen.</string>
+    <string name="web_fs_video_hint">When you start watching, the video is shown full screen (without the site\'s player controls).</string>
+    <string name="web_fs_key_hint">When you start watching, the player presses this key; some sites go full screen with a key such as f.</string>
+    <string name="web_fs_click_hint">When you start watching, the player clicks the element with this CSS selector (for sites where automatic detection finds no button).</string>
     <string name="web_fs_off_hint">The page stays as it is.</string>
     <string name="web_play_mpv">Hand the stream to mpv</string>
-    <string name="web_play_mpv_hint">The browser only finds the page\'s stream and mpv plays it (smoother, with the video settings of films). Only where the site allows it; DRM-protected streams do not work either way.</string>
+    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video; mpv plays it (more smoothly, with the video settings for films). Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
     <string name="web_picture">The page on the TV</string>
     <string name="web_picture_failed">The picture of the page could not be fetched.</string>
-    <string name="web_type_hint">Type into the page (tap a field first)</string>
+    <string name="web_type_hint">Text for the page (tap a field first)</string>
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
     <string name="web_reload">Reload</string>
@@ -1227,4 +1227,13 @@
     <string name="web_state_playing">Playing</string>
     <string name="web_state_paused">Paused</string>
     <string name="web_state_loading">Loading</string>
+    <string name="web_start_auto">Start by itself</string>
+    <string name="web_start_auto_hint">As soon as a video plays on the page, the player takes over. Suitable only for pages without preview videos.</string>
+    <string name="web_start_confirm_hint">You sign in and choose the video on this device. The player takes over only when you tap Watch on the TV (or press ▶ on the TV remote).</string>
+    <string name="web_watch">Watch on the TV</string>
+    <string name="web_watch_short">Watch</string>
+    <string name="web_type_password_hint">Password</string>
+    <string name="web_state_choosing">Choosing a video</string>
+    <string name="web_choose_hint">Sign in and choose the video under Page on this device, then tap Watch on the TV. Until then, videos on the page (such as previews) are left alone.</string>
+    <string name="web_choose_hint_mpv">Sign in and start the video under Page on this device, then tap Watch on the TV: the player hands its stream to mpv.</string>
 </resources>

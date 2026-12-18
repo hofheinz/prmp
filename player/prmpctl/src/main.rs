@@ -631,7 +631,14 @@ enum WebCmd {
         /// browser (only where the site allows it).
         #[arg(long)]
         mpv: bool,
+        /// Take the page over as soon as a video plays, instead of waiting
+        /// for `prmpctl web watch` (or the app) after choosing.
+        #[arg(long)]
+        auto: bool,
     },
+    /// Watch the video chosen on the open page: full screen, or its stream
+    /// to mpv.
+    Watch,
     /// Remove a bookmark (its number).
     Remove { number: u64 },
     /// Full screen on (or off) for the open page.
@@ -1970,6 +1977,9 @@ fn main() -> anyhow::Result<()> {
                 if b["play"] == "mpv" {
                     extra.push_str("  [mpv]");
                 }
+                if b["start"] == "auto" {
+                    extra.push_str("  [starts by itself]");
+                }
                 if b["fullscreen"] != "auto" {
                     extra.push_str(&format!("  [full screen: {}]", b["fullscreen"].as_str().unwrap_or("?")));
                 }
@@ -1994,11 +2004,15 @@ fn main() -> anyhow::Result<()> {
             let w = &st["web"];
             println!("Opened \"{}\".", w["name"].as_str().or(w["url"].as_str()).unwrap_or("?"));
         }
-        Cmd::Web(WebCmd::Add { name, url, fullscreen, mpv }) => {
+        Cmd::Web(WebCmd::Add { name, url, fullscreen, mpv, auto }) => {
             let body = serde_json::json!({"name": name, "url": url, "fullscreen": fullscreen,
-                                          "play": if mpv { "mpv" } else { "browser" }});
+                                          "play": if mpv { "mpv" } else { "browser" },
+                                          "start": if auto { "auto" } else { "confirm" }});
             let b = request_with(&args.socket, "POST", "/admin/api/web/bookmarks", body.to_string().as_bytes())?;
             println!("Added as number {}.", b["id"]);
+        }
+        Cmd::Web(WebCmd::Watch) => {
+            request(&args.socket, "POST", "/admin/api/web/watch")?;
         }
         Cmd::Web(WebCmd::Remove { number }) => {
             request(&args.socket, "DELETE", &format!("/admin/api/web/bookmarks/{number}"))?;

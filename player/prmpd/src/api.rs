@@ -259,6 +259,7 @@ pub fn web_routes() -> Router<AppState> {
         .route("/web/screen", get(web_screen))
         .route("/web/input", post(web_input))
         .route("/web/fullscreen", post(web_fullscreen))
+        .route("/web/watch", post(web_watch))
 }
 
 /// Atmospheres (also on the admin socket, for prmpctl).
@@ -2811,8 +2812,16 @@ async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
     }
     let [input] = <[WebInput; 1]>::try_from(inputs)
         .map_err(|_| ApiError::bad("give one of tap, text, key, scroll, navigate, back or reload"))?;
-    app.player.web_input(input).await?;
-    ok()
+    let field = app.player.web_input(input).await?;
+    Ok(Json(json!({"field": field})))
+}
+
+/// Watch the video chosen on the page: prmpd takes the page over (full
+/// screen, or its stream to mpv).
+async fn web_watch(State(app): State<AppState>) -> ApiResult {
+    web(&app)?;
+    app.player.web_take_over().await?;
+    Ok(Json(app.player.status()))
 }
 
 #[derive(Deserialize)]
