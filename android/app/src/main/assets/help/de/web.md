@@ -24,13 +24,13 @@ Für jede Seite legst du fest:
 Die Seite erscheint nur auf dem Fernseher, mit einem Mauszeiger. **Touchpad** (unter „Läuft gerade“ oder über die Maus-Schaltfläche oben im Tab) macht dieses Gerät zum Touchpad dafür:
 - **Ein Finger** bewegt den Zeiger; schnelle Bewegungen tragen ihn weiter. Der Zeiger verschwindet nach einigen Sekunden und erscheint wieder, sobald du das Touchpad berührst.
 - **Antippen** klickt an der Stelle des Zeigers (etwa auf eine Anmelde-Schaltfläche, ein Spiel oder ein Feld). Landet der Klick in einem Textfeld, öffnet sich die Tastatur; bei einem Passwortfeld wird der Text verborgen.
-- **Zwei Finger** blättern den Teil der Seite unter dem Zeiger, nach oben und unten oder seitwärts (etwa eine Reihe von Spielen).
+- **Zwei Finger** blättern den Teil der Seite unter dem Zeiger, nach oben und unten oder seitwärts (etwa eine Reihe von Spielen). Nach einem schnellen Wischen läuft die Seite weiter und wird langsamer; eine Berührung des Touchpads hält sie an.
 - **Langes Drücken**, bis das Gerät vibriert, und dann Bewegen hält die Maustaste gedrückt, etwa um einen Regler oder eine Zeitleiste zu ziehen.
 - **Text** gibst du im Feld unter dem Touchpad ein. Er wird in das Feld übertragen, das du auf der Seite angeklickt hast; **Eingabe** sendet das Formular ab.
 - Die Schaltflächen darunter: zurück, neu laden, Eingabe, Zeichen löschen, die Pfeiltasten, Tab, Esc sowie Vollbild ein und aus.
 - Oben: **Ansehen** (bis der Player übernommen hat) und die Link-Schaltfläche, die eine andere Adresse im selben Browser öffnet.
 
-Anmeldungen und Cookies bleiben im Browser des Players gespeichert; in der Regel ist die Anmeldung daher nur einmal nötig.
+Anmeldungen und Cookies bleiben im Browser des Players gespeichert; in der Regel ist die Anmeldung daher nur einmal nötig. Der Browser bietet weder das Übersetzen von Seiten noch das Speichern von Passwörtern und Adressen an, und Seiten können keine Benachrichtigungen anfordern: Solche Rückfragen erschienen außerhalb der Seite, wo der Zeiger sie nicht erreicht.
 
 ## Während eine Seite geöffnet ist
 [Läuft gerade](now-playing) zeigt den Namen der Seite und ihren Zustand. Während der Auswahl stehen **Auf dem Fernseher ansehen** und das **Touchpad** zur Verfügung. Hat der Player übernommen, gibt es das **Touchpad** und:

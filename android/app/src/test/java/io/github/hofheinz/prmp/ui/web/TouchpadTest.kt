@@ -1,9 +1,7 @@
 package io.github.hofheinz.prmp.ui.web
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TouchpadTest {
@@ -19,10 +17,15 @@ class TouchpadTest {
         pad.scroll(0f, 10f)
         // The moves before the click as one, the click, the move after it,
         // the scrolling as one.
-        assertFalse(pad.take()!!.click)
-        assertTrue(pad.take()!!.click)
-        assertFalse(pad.take()!!.click)
-        assertFalse(pad.take()!!.click)
+        assertEquals(
+            listOf(
+                PadStep(false, """{"move":[0.02,0.04]}"""),
+                PadStep(true, """{"click":true}"""),
+                PadStep(false, """{"move":[0.1,0.0]}"""),
+                PadStep(false, """{"scroll":[0.0,20.0]}"""),
+            ),
+            List(4) { pad.take()!! },
+        )
         assertNull(pad.take())
     }
 
@@ -33,7 +36,10 @@ class TouchpadTest {
         pad.move(0.1f, 0f)
         pad.button(PadButton.UP)
         // Only the release answers with the field it lands in.
-        assertEquals(listOf(false, false, true), List(3) { pad.take()!!.click })
+        assertEquals(
+            listOf(PadStep(false, """{"button":true}"""), PadStep(false, """{"move":[0.1,0.0]}"""), PadStep(true, """{"button":false}""")),
+            List(3) { pad.take()!! },
+        )
         assertNull(pad.take())
     }
 

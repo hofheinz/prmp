@@ -3449,6 +3449,45 @@ pointer there (as with a phone used as a laptop's touchpad):
   add up into the next, so the pointer keeps up on a slow network, and a
   click is never overtaken by a later move.
 
+### 8.13zg Smooth touchpad, quiet browser (0.8.3)
+
+- **The browser's own prompts** ("translate this page?", "save password?",
+  "restore pages?", a site asking for notifications) are drawn by the
+  browser outside the page: input sent over the DevTools protocol goes to
+  the page, so neither the pointer nor a key (Escape) reaches them. prmpd
+  writes the profile's settings before each start (`quiet_profile`,
+  merged into `profile/Default/Preferences`, the rest kept):
+  `translate.enabled`, `credentials_enable_service`,
+  `credentials_enable_autosignin`, `profile.password_manager_enabled`,
+  `autofill.profile_enabled`, `autofill.credit_card_enabled` false;
+  `profile.exit_type` "Normal", `profile.exited_cleanly` true (prmpd ends
+  the browser by force); notifications and location blocked (2). A real
+  pointer (a virtual input device for cage) would reach them, but needs
+  `/dev/uinput` for prmpd; not done.
+- **A stream for the touchpad**: `GET /web/pad` (WebSocket, same role as
+  `/web/input`). The app sends each input as it happens (the JSON of a
+  `/web/input` body, on a socket without Nagle's algorithm) and never
+  waits; prmpd gives them to the page in order, merging the moves (and the
+  scrolling) that piled up while the page was busy. Clicks, releases, keys
+  and text are answered with `{"field": …}` 150 ms later, without holding
+  up the moves after them; bad or refused inputs with `{"error": …}`
+  (moves and scrolling quietly). `POST /web/input` stays for single inputs
+  (keys, text, addresses from the app).
+- **Pointer**: prmpd keeps its world in the top frame (re-made when the
+  document changes) and calls the function `PAGE_JS` leaves there
+  (`window.__prmp.run`) instead of sending the whole script; the mouse
+  event and the drawing go out together. On the TV the pointer glides to
+  each new place (a 70 ms CSS transition of its transform, on the
+  compositor), so steps between updates do not show.
+- **Scrolling**: the page applies each wheel event at once (measured:
+  one 120 px event every 120 ms moves in 120 px jumps; 15 px every 16 ms
+  moves 15 px each frame). prmpd therefore gives scrolling out over frames:
+  every 16 ms a wheel event with 35 % of what is left (the rest when 4 px
+  or less), so even input comes out at its pace and a late burst is
+  spread over about 0.1 s. A two-finger flick on the phone goes on
+  scrolling (the speed it ended with, slowing by e^-3t) until slow or the
+  pad is touched.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -257,6 +257,7 @@ pub fn web_routes() -> Router<AppState> {
         .route("/web/bookmarks/{id}/move", post(web_bookmark_move))
         .route("/web/play", post(web_play))
         .route("/web/input", post(web_input))
+        .route("/web/pad", get(web_pad))
         .route("/web/fullscreen", post(web_fullscreen))
         .route("/web/watch", post(web_watch))
 }
@@ -2774,9 +2775,15 @@ struct WebInputReq {
 }
 
 async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
-    use crate::player::web_ctl::WebInput;
     let r: WebInputReq = body_req(&b)?;
     web(&app)?;
+    let field = app.player.web_input(web_input_of(r)?).await?;
+    Ok(Json(json!({"field": field})))
+}
+
+/// The one input a request gives.
+fn web_input_of(r: WebInputReq) -> Result<crate::player::web_ctl::WebInput, ApiError> {
+    use crate::player::web_ctl::WebInput;
     let mut inputs = Vec::new();
     if let Some([dx, dy]) = r.move_by {
         if !(dx.is_finite() && dy.is_finite()) {
@@ -2816,8 +2823,91 @@ async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
     }
     let [input] = <[WebInput; 1]>::try_from(inputs)
         .map_err(|_| ApiError::bad("give one of move, click, button, text, key, scroll, navigate, back or reload"))?;
-    let field = app.player.web_input(input).await?;
-    Ok(Json(json!({"field": field})))
+    Ok(input)
+}
+
+/// The touchpad as a stream: the app sends inputs as they come (each a
+/// JSON text like a body of `POST /web/input`) without waiting for
+/// answers; prmpd gives them to the page in order, moves (and scrolling)
+/// that piled up meanwhile as one. A click, a release, a key or text is
+/// answered with `{"field": …}`, a bad or refused input with
+/// `{"error": …}` (moves and scrolling quietly).
+async fn web_pad(State(app): State<AppState>, ws: WebSocketUpgrade) -> Result<Response, ApiError> {
+    web(&app)?;
+    Ok(ws.max_message_size(16 * 1024).on_upgrade(move |socket| web_pad_loop(app, socket)))
+}
+
+async fn web_pad_loop(app: AppState, socket: WebSocket) {
+    use crate::player::web_ctl::{FOCUS_SETTLE, WebInput};
+    use futures_util::{SinkExt, StreamExt};
+    let (mut to_app, mut from_app) = socket.split();
+    let (inputs, mut queued) = tokio::sync::mpsc::unbounded_channel::<WebInput>();
+    let (answers, mut answer) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let reader = {
+        let answers = answers.clone();
+        tokio::spawn(async move {
+            while let Some(Ok(m)) = from_app.next().await {
+                match m {
+                    WsMessage::Text(t) => {
+                        let r = serde_json::from_str::<WebInputReq>(&t)
+                            .map_err(|e| ApiError::bad(format!("invalid input: {e}")))
+                            .and_then(web_input_of);
+                        match r {
+                            Ok(i) => {
+                                if inputs.send(i).is_err() {
+                                    break;
+                                }
+                            }
+                            Err(e) => {
+                                let _ = answers.send(json!({"error": e.2}));
+                            }
+                        }
+                    }
+                    WsMessage::Close(_) => break,
+                    _ => {}
+                }
+            }
+        })
+    };
+    let writer = tokio::spawn(async move {
+        while let Some(v) = answer.recv().await {
+            if to_app.send(WsMessage::Text(v.to_string().into())).await.is_err() {
+                break;
+            }
+        }
+    });
+    while let Some(first) = queued.recv().await {
+        let mut batch = vec![first];
+        while let Ok(next) = queued.try_recv() {
+            let merged = batch.last_mut().is_some_and(|last| last.merge(&next));
+            if !merged {
+                batch.push(next);
+            }
+        }
+        for input in batch {
+            let quiet = matches!(input, WebInput::Move { .. } | WebInput::Scroll { .. });
+            let focus = input.may_focus();
+            match app.player.web_send(input).await {
+                Ok(()) if focus => {
+                    // The field after the page's handlers ran; the next
+                    // moves need not wait for it.
+                    let (app, answers) = (app.clone(), answers.clone());
+                    tokio::spawn(async move {
+                        tokio::time::sleep(FOCUS_SETTLE).await;
+                        let _ = answers.send(json!({"field": app.player.web_field().await}));
+                    });
+                }
+                Ok(()) => {}
+                Err(e) if !quiet => {
+                    let _ = answers.send(json!({"error": e.to_string()}));
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    drop(answers);
+    reader.abort();
+    let _ = writer.await;
 }
 
 /// Watch the video chosen on the page: prmpd takes the page over (full

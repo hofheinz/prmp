@@ -74,13 +74,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -101,6 +104,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiClient
+import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.WebBookmark
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.MenuItem
@@ -111,12 +115,17 @@ import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.online.isWebAddress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 data class WebUi(val bookmarks: List<WebBookmark>? = null, val error: String? = null)
 
@@ -505,28 +514,49 @@ fun WebRemote(onClose: () -> Unit) {
     val pad = remember { PadSender() }
     // Nothing open any more: nothing to show.
     LaunchedEffect(web == null) { if (web == null && snap != null) onClose() }
-    // Sends what the touchpad collected, one request at a time: moves made
-    // meanwhile add up, so the pointer keeps up on a slow network too.
+    // The touchpad's stream to the page: what it collects goes at once (no
+    // waiting for answers; the player merges moves that pile up), the text
+    // field a click lands in comes back. Connects again after a loss.
     LaunchedEffect(pad) {
-        for (u in pad.wake) {
-            while (true) {
-                val api = repo.api ?: break
-                val step = pad.take() ?: break
-                try {
-                    val f = step.run(api)
-                    if (step.click) {
-                        field = f
-                        if (f != null) {
-                            focus.requestFocus()
-                            keyboard?.show()
-                        }
+        val answers = Channel<String>(Channel.UNLIMITED)
+        val socket = java.util.concurrent.atomic.AtomicReference<WebSocket?>(null)
+        val listener = object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                answers.trySend(text)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                socket.compareAndSet(webSocket, null)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                socket.compareAndSet(webSocket, null)
+            }
+        }
+        launch {
+            for (text in answers) {
+                val obj = runCatching { ApiJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: continue
+                obj["error"]?.let { (it as? JsonPrimitive)?.content?.let(repo::report) }
+                if ("field" in obj) {
+                    val f = (obj["field"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    field = f
+                    if (f != null) {
+                        focus.requestFocus()
+                        keyboard?.show()
                     }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    // A lost move is not worth a message; a lost click is.
-                    if (step.click) repo.exec { throw e }
                 }
             }
+        }
+        try {
+            for (u in pad.wake) {
+                while (true) {
+                    val step = pad.take() ?: break
+                    val ws = socket.get() ?: repo.api?.webPad(listener)?.also { socket.set(it) } ?: break
+                    if (!ws.send(step.json)) socket.compareAndSet(ws, null)
+                }
+            }
+        } finally {
+            socket.get()?.close(1000, null)
         }
     }
     fun send(block: suspend ApiClient.() -> Unit) {
@@ -654,24 +684,24 @@ internal class PadSender {
         wake.trySend(Unit)
     }
 
-    /** The next request, or null when all is sent. */
+    /** The next input (JSON for web/pad), or null when all is sent. */
     fun take(): PadStep? = when (val i = items.removeFirstOrNull()) {
         null -> null
-        is Move -> PadStep(false) { it.webMove(i.x, i.y) }
-        is Scroll -> PadStep(false) { it.webScroll(i.x, i.y) }
+        is Move -> PadStep(false, """{"move":[${i.x},${i.y}]}""")
+        is Scroll -> PadStep(false, """{"scroll":[${i.x},${i.y}]}""")
         is Press -> when (i.button) {
-            PadButton.CLICK -> PadStep(true) { it.webClick() }
-            PadButton.DOWN -> PadStep(false) { it.webButton(true) }
-            PadButton.UP -> PadStep(true) { it.webButton(false) }
+            PadButton.CLICK -> PadStep(true, """{"click":true}""")
+            PadButton.DOWN -> PadStep(false, """{"button":true}""")
+            PadButton.UP -> PadStep(true, """{"button":false}""")
         }
     }
 }
 
 /**
- * One request of the touchpad; [click]: one that may land in a text field,
- * and answers with its kind (or null).
+ * One input of the touchpad, as JSON; [click]: one that may land in a text
+ * field (the player answers with its kind).
  */
-internal class PadStep(val click: Boolean, val run: suspend (ApiClient) -> String?)
+internal data class PadStep(val click: Boolean, val json: String)
 
 internal enum class PadButton { CLICK, DOWN, UP }
 
@@ -696,16 +726,45 @@ internal fun padGain(dp: Float, ms: Long, padDp: Float): Float {
     return PAD_SLOW / padDp.coerceAtLeast(100f) * (1f + (PAD_FAST - 1f) * fast)
 }
 
+/** The slowest flick (dp per second) that scrolls on. */
+private const val FLICK_MIN = 300f
+
+/** How fast scrolling after a flick slows down (per second). */
+private const val FLICK_FRICTION = 3f
+
+/**
+ * Scroll on from ([vx], [vy]) page pixels per second, slowing down
+ * frame by frame, until slow (or cancelled by a touch).
+ */
+private suspend fun flingScroll(pad: PadSender, vx: Float, vy: Float) {
+    var x = vx
+    var y = vy
+    var last = withFrameNanos { it }
+    while (kotlin.math.hypot(x, y) > 40f) {
+        val now = withFrameNanos { it }
+        val dt = (now - last) / 1e9f
+        last = now
+        pad.scroll(x * dt, y * dt)
+        val slow = kotlin.math.exp(-FLICK_FRICTION * dt)
+        x *= slow
+        y *= slow
+    }
+}
+
 @Composable
 private fun Touchpad(pad: PadSender, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current.density
+    val scope = rememberCoroutineScope()
+    // Scrolling that goes on after a flick, until the pad is touched again.
+    val fling = remember { arrayOfNulls<Job>(1) }
     Surface(
         modifier = modifier.pointerInput(pad) {
             val slop = viewConfiguration.touchSlop
             val longPress = viewConfiguration.longPressTimeoutMillis
             awaitEachGesture {
                 val first = awaitFirstDown(requireUnconsumed = false)
+                fling[0]?.cancel()
                 pad.show()
                 val holdAt = first.uptimeMillis + longPress
                 var now = first.uptimeMillis
@@ -714,6 +773,10 @@ private fun Touchpad(pad: PadSender, modifier: Modifier) {
                 var held = false
                 var fingers = 1
                 var travel = 0f
+                // Where two fingers have taken the page so far, for the speed
+                // of a flick.
+                val flick = VelocityTracker()
+                var swept = Offset.Zero
                 while (true) {
                     // One finger resting long enough: hold the button.
                     val waiting = !moved && !held && fingers == 1
@@ -739,6 +802,8 @@ private fun Touchpad(pad: PadSender, modifier: Modifier) {
                         travel += kotlin.math.hypot(dx, dy) * density
                         if (travel > slop) moved = true
                         if (moved) pad.scroll(-dx * PAD_SCROLL, -dy * PAD_SCROLL)
+                        swept += Offset(dx, dy)
+                        flick.addPosition(now, swept)
                     } else if (fingers == 1 || held) {
                         val c = down.first()
                         val d = c.positionChange()
@@ -757,6 +822,13 @@ private fun Touchpad(pad: PadSender, modifier: Modifier) {
                 when {
                     held -> pad.button(PadButton.UP)
                     !moved && fingers == 1 -> pad.button(PadButton.CLICK)
+                    moved && fingers >= 2 -> {
+                        // A flick: the page scrolls on, slowing down.
+                        val v = flick.calculateVelocity()  // dp per second
+                        if (kotlin.math.hypot(v.x, v.y) > FLICK_MIN) {
+                            fling[0] = scope.launch { flingScroll(pad, -v.x * PAD_SCROLL, -v.y * PAD_SCROLL) }
+                        }
+                    }
                 }
             }
         },

@@ -66,6 +66,16 @@ class ApiClient(val server: ServerConfig) {
 
     fun eventsRequest(): Request = Request.Builder().url(url("events")).build()
 
+    /**
+     * The touchpad's stream to the page (web/pad): inputs as JSON texts as
+     * they come, answers ({"field": …}, {"error": …}) back. On sockets that
+     * send each small message at once.
+     */
+    fun webPad(listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
+        padHttp.newWebSocket(Request.Builder().url(url("web/pad")).build(), listener)
+
+    private val padHttp: OkHttpClient by lazy { http.newBuilder().socketFactory(NoDelaySockets).build() }
+
     private suspend fun call(
         method: String,
         url: HttpUrl,
@@ -673,8 +683,8 @@ class ApiClient(val server: ServerConfig) {
         send("POST", "web/play", buildJsonObject { bookmark?.let { put("bookmark", it) }; address?.let { put("url", it) }; put("force", force) })
 
     /**
-     * One input to the page: move (the pointer), click, button, text, key,
-     * scroll, navigate, back or reload. Answers clicks, keys and text with
+     * One input to the page: text, key, navigate, back or reload (the
+     * touchpad's go through [webPad]); move, click, button and scroll too. Answers clicks, keys and text with
      * the kind of text field the focus is in then ("text", "password") or
      * null, so the keyboard can open for it.
      */
@@ -684,16 +694,8 @@ class ApiClient(val server: ServerConfig) {
 
     /** Watch the video chosen on the page: the player takes it over (full screen, or its stream to mpv). */
     suspend fun webWatch(): PlayerStatus = send("POST", "web/watch")
-    /** Move the pointer on the TV by ([dx], [dy]), in widths of the page. */
-    suspend fun webMove(dx: Float, dy: Float) = webInput(buildJsonObject { put("move", pair(dx, dy)) })
-    suspend fun webClick() = webInput(buildJsonObject { put("click", true) })
-    /** Press ([down]) or release the left button where the pointer is (a drag). */
-    suspend fun webButton(down: Boolean) = webInput(buildJsonObject { put("button", down) })
     suspend fun webText(text: String) = webInput(buildJsonObject { put("text", text) })
     suspend fun webKey(key: String) = webInput(buildJsonObject { put("key", key) })
-    /** Scroll by ([dx], [dy]) pixels of the page where the pointer is. */
-    suspend fun webScroll(dx: Float, dy: Float) = webInput(buildJsonObject { put("scroll", pair(dx, dy)) })
-    private fun pair(a: Float, b: Float) = kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(a), JsonPrimitive(b)))
     suspend fun webNavigate(address: String) = webInput(buildJsonObject { put("navigate", address) })
     suspend fun webBack() = webInput(buildJsonObject { put("back", true) })
     suspend fun webReload() = webInput(buildJsonObject { put("reload", true) })
@@ -802,4 +804,20 @@ internal fun Response.bodyOrThrow(): String {
     if (isSuccessful) return text
     val err = runCatching { ApiJson.decodeFromString(ApiErrorBody.serializer(), text) }.getOrNull()
     throw ApiException(code, err?.error ?: "http_$code", err?.message?.takeIf { it.isNotEmpty() } ?: message)
+}
+
+/**
+ * Sockets without Nagle's algorithm: a small message (a pointer move) is
+ * sent at once instead of waiting for the answer to the one before.
+ */
+private object NoDelaySockets : javax.net.SocketFactory() {
+    private val plain = javax.net.SocketFactory.getDefault()
+    private fun java.net.Socket.fast() = apply { tcpNoDelay = true }
+    override fun createSocket(): java.net.Socket = plain.createSocket().fast()
+    override fun createSocket(host: String, port: Int): java.net.Socket = plain.createSocket(host, port).fast()
+    override fun createSocket(host: String, port: Int, local: java.net.InetAddress, localPort: Int): java.net.Socket =
+        plain.createSocket(host, port, local, localPort).fast()
+    override fun createSocket(host: java.net.InetAddress, port: Int): java.net.Socket = plain.createSocket(host, port).fast()
+    override fun createSocket(host: java.net.InetAddress, port: Int, local: java.net.InetAddress, localPort: Int): java.net.Socket =
+        plain.createSocket(host, port, local, localPort).fast()
 }

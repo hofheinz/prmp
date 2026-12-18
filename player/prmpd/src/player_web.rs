@@ -545,20 +545,34 @@ impl Player {
         }))
     }
 
-    /// Input from the app's touchpad.
+    /// Input from the app (touchpad, keys, text).
     /// Answers clicks, keys and text with the text field the focus is in
     /// afterwards ("text", "password"), so the app can open its keyboard.
     pub async fn web_input(&self, input: WebInput) -> Result<Option<String>, PlayerError> {
+        let focus = input.may_focus();
+        self.web_send(input).await?;
+        if !focus {
+            return Ok(None);
+        }
+        // The page moves the focus in its click handler.
+        tokio::time::sleep(FOCUS_SETTLE).await;
+        Ok(self.web_field().await)
+    }
+
+    /// Send one input to the page.
+    pub async fn web_send(&self, input: WebInput) -> Result<(), PlayerError> {
         let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
         let b = &s.browser;
-        let focus = matches!(input, WebInput::Click | WebInput::Button(false) | WebInput::Key(_) | WebInput::Text(_));
         let r = match input {
             WebInput::Move { dx, dy } => b.pointer_move(dx, dy).await,
             WebInput::Click => b.click().await,
             WebInput::Button(down) => b.pointer_button(down).await,
             WebInput::Text(t) => b.text(&t).await,
             WebInput::Key(k) => b.key(&k).await,
-            WebInput::Scroll { dx, dy } => b.scroll(dx, dy).await,
+            WebInput::Scroll { dx, dy } => {
+                b.scroll(dx, dy);
+                Ok(())
+            }
             WebInput::Navigate(url) => {
                 if !crate::web::valid_url(&url) {
                     return Err(PlayerError::BadRequest("an http(s) address is needed".into()));
@@ -568,13 +582,36 @@ impl Player {
             WebInput::Back => b.back().await,
             WebInput::Reload => b.reload().await,
         };
-        r.map_err(|e| PlayerError::BadRequest(e.to_string()))?;
-        if !focus {
-            return Ok(None);
+        r.map_err(|e| PlayerError::BadRequest(e.to_string()))
+    }
+
+    /// The kind of text field the page's focus is in ("text", "password").
+    pub async fn web_field(&self) -> Option<String> {
+        self.web_session()?.browser.field().await
+    }
+}
+
+/// How long a page takes to move its focus after a click (its handlers).
+pub const FOCUS_SETTLE: Duration = Duration::from_millis(150);
+
+impl WebInput {
+    /// Whether it may move the page's focus into a text field (or out).
+    pub fn may_focus(&self) -> bool {
+        matches!(self, WebInput::Click | WebInput::Button(false) | WebInput::Key(_) | WebInput::Text(_))
+    }
+
+    /// The same input with `next` added, when both are moves or both
+    /// scrolling (inputs that pile up are sent as one).
+    pub fn merge(&mut self, next: &WebInput) -> bool {
+        match (self, next) {
+            (WebInput::Move { dx, dy }, WebInput::Move { dx: x, dy: y })
+            | (WebInput::Scroll { dx, dy }, WebInput::Scroll { dx: x, dy: y }) => {
+                *dx += x;
+                *dy += y;
+                true
+            }
+            _ => false,
         }
-        // The page moves the focus in its click handler.
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        Ok(b.field().await)
     }
 }
 

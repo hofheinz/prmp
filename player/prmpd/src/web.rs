@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -406,6 +406,9 @@ impl Web {
                 .and_then(|r| r.ok())
                 .unwrap_or_else(|| "HDMI-A-1".into()),
         };
+        if let Err(e) = quiet_profile(&self.dir.join("profile")) {
+            tracing::warn!("web: could not set the browser's settings: {e}");
+        }
         let run = self.dir.join("run");
         std::fs::create_dir_all(&run).map_err(|e| WebError::Spawn(format!("{}: {e}", run.display())))?;
         {
@@ -461,6 +464,8 @@ exec "$@""#;
             requests: Mutex::new(HashMap::new()),
             streams: Mutex::new(Vec::new()),
             pointer: Mutex::new(Pointer::default()),
+            top_world: Mutex::new(None),
+            scrolling: Mutex::new(ScrollQueue::default()),
             exited: AtomicBool::new(false),
         };
         // The page opens once prmpd watches it (a stream it loads at once
@@ -682,13 +687,67 @@ pub struct PageState {
 /// The page script: one function called with a command and an argument.
 /// Runs in an isolated world of each frame, so it reaches videos in
 /// frames of other origins too, without the page seeing it.
-pub const PAGE_JS: &str = r#"(function (cmd, arg) {
+pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
   // Once per document: when each video last started, and the last touch
-  // (tap, click), to tell the video the user chose from previews.
+  // (tap, click), to tell the video the user chose from previews; the
+  // script itself, for the pointer's frequent calls (see `draw_pointer`).
   if (!window.__prmp) {
-    window.__prmp = { touch: null, at: 0 };
+    window.__prmp = { touch: null, at: 0, run: prmp };
     document.addEventListener('playing', (e) => { if (e.target) e.target.__prmpStarted = Date.now(); }, true);
     document.addEventListener('pointerdown', (e) => { window.__prmp.touch = e.target; window.__prmp.at = Date.now(); }, true);
+  }
+  if (cmd === 'cursor') {
+    // The mouse pointer the app moves, drawn above the page (in the top
+    // layer, so above full screen too) and hidden after a few seconds
+    // without moving, like a mouse's. It takes no clicks.
+    const p = window.__prmp;
+    let c = p.cursor;
+    if (arg && arg.hide) {
+      if (c) c.style.setProperty('visibility', 'hidden', 'important');
+      return null;
+    }
+    if (!c || !c.isConnected) {
+      c = document.createElement('prmp-pointer');
+      c.style.cssText = 'all: initial !important; position: fixed !important; left: 0 !important; '
+        + 'top: 0 !important; right: auto !important; bottom: auto !important; margin: 0 !important; '
+        + 'padding: 0 !important; border: 0 !important; background: transparent !important; '
+        + 'width: 48px !important; height: 48px !important; overflow: visible !important; '
+        + 'pointer-events: none !important; z-index: 2147483647 !important; display: block !important; '
+        // Glide to each new place (updates come in steps): on the
+        // compositor, so smooth while the page is busy.
+        + 'will-change: transform !important; transition: transform 70ms linear !important;';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '48');
+      svg.setAttribute('height', '48');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M3 2 L3 19 L7.5 14.8 L10.5 21.5 L13.6 20.1 L10.7 13.6 L17 13.4 Z');
+      path.setAttribute('fill', 'white');
+      path.setAttribute('stroke', 'black');
+      path.setAttribute('stroke-width', '1.4');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(path);
+      try { c.attachShadow({ mode: 'closed' }).appendChild(svg); } catch (e) { c.appendChild(svg); }
+      if (c.showPopover) c.setAttribute('popover', 'manual');
+      document.documentElement.appendChild(c);
+      p.cursor = c;
+      p.cursorFs = undefined;
+    }
+    // Into the top layer, again after the page went full screen (later
+    // ones lie above earlier ones).
+    if (c.showPopover) {
+      try {
+        const open = c.matches(':popover-open');
+        if (open && p.cursorFs !== document.fullscreenElement) c.hidePopover();
+        if (!open || p.cursorFs !== document.fullscreenElement) c.showPopover();
+        p.cursorFs = document.fullscreenElement;
+      } catch (e) {}
+    }
+    c.style.setProperty('transform', 'translate(' + (arg.x - 6) + 'px, ' + (arg.y - 4) + 'px)', 'important');
+    c.style.setProperty('visibility', 'visible', 'important');
+    clearTimeout(p.cursorHide);
+    p.cursorHide = setTimeout(() => c.style.setProperty('visibility', 'hidden', 'important'), 5000);
+    return { w: window.innerWidth, h: window.innerHeight };
   }
   const media = Array.from(document.querySelectorAll('video, audio'));
   const area = (m) => { const r = m.getBoundingClientRect(); return r.width * r.height; };
@@ -763,56 +822,6 @@ pub const PAGE_JS: &str = r#"(function (cmd, arg) {
       if (t === 'password') return 'password';
       return ['text', 'email', 'search', 'tel', 'url', 'number'].includes(t) ? 'text' : null;
     }
-    case 'cursor': {
-      // The mouse pointer the app moves, drawn above the page (in the top
-      // layer, so above full screen too) and hidden after a few seconds
-      // without moving, like a mouse's. It takes no clicks.
-      const p = window.__prmp;
-      let c = p.cursor;
-      if (arg && arg.hide) {
-        if (c) c.style.setProperty('visibility', 'hidden', 'important');
-        return null;
-      }
-      if (!c || !c.isConnected) {
-        c = document.createElement('prmp-pointer');
-        c.style.cssText = 'all: initial !important; position: fixed !important; left: 0 !important; '
-          + 'top: 0 !important; right: auto !important; bottom: auto !important; margin: 0 !important; '
-          + 'padding: 0 !important; border: 0 !important; background: transparent !important; '
-          + 'width: 48px !important; height: 48px !important; overflow: visible !important; '
-          + 'pointer-events: none !important; z-index: 2147483647 !important; display: block !important;';
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('width', '48');
-        svg.setAttribute('height', '48');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'M3 2 L3 19 L7.5 14.8 L10.5 21.5 L13.6 20.1 L10.7 13.6 L17 13.4 Z');
-        path.setAttribute('fill', 'white');
-        path.setAttribute('stroke', 'black');
-        path.setAttribute('stroke-width', '1.4');
-        path.setAttribute('stroke-linejoin', 'round');
-        svg.appendChild(path);
-        try { c.attachShadow({ mode: 'closed' }).appendChild(svg); } catch (e) { c.appendChild(svg); }
-        if (c.showPopover) c.setAttribute('popover', 'manual');
-        document.documentElement.appendChild(c);
-        p.cursor = c;
-        p.cursorFs = undefined;
-      }
-      // Into the top layer, again after the page went full screen (later
-      // ones lie above earlier ones).
-      if (c.showPopover) {
-        try {
-          const open = c.matches(':popover-open');
-          if (open && p.cursorFs !== document.fullscreenElement) c.hidePopover();
-          if (!open || p.cursorFs !== document.fullscreenElement) c.showPopover();
-          p.cursorFs = document.fullscreenElement;
-        } catch (e) {}
-      }
-      c.style.setProperty('transform', 'translate(' + (arg.x - 6) + 'px, ' + (arg.y - 4) + 'px)', 'important');
-      c.style.setProperty('visibility', 'visible', 'important');
-      clearTimeout(p.cursorHide);
-      p.cursorHide = setTimeout(() => c.style.setProperty('visibility', 'hidden', 'important'), 5000);
-      return { w: window.innerWidth, h: window.innerHeight };
-    }
     case 'rect': {
       // The middle of an element (or the main video), in this frame.
       const e = arg && arg.selector ? document.querySelector(arg.selector) : main;
@@ -835,6 +844,50 @@ pub const PAGE_JS: &str = r#"(function (cmd, arg) {
   return null;
 })"#;
 
+/// Set the browser's own settings that keep its prompts away: they are
+/// the browser's, outside the page, and neither the touchpad nor keys sent
+/// to the page reach them. No offer to translate the page, to save a
+/// password, an address or a card; no "restore pages?" after a crash
+/// (prmpd ends the browser by force); sites may not ask to show
+/// notifications or to know the location. Other settings are kept.
+fn quiet_profile(profile: &Path) -> std::io::Result<()> {
+    let dir = profile.join("Default");
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Preferences");
+    let mut prefs: Value = std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    for (path, v) in [
+        ("translate.enabled", json!(false)),
+        ("credentials_enable_service", json!(false)),
+        ("credentials_enable_autosignin", json!(false)),
+        ("profile.password_manager_enabled", json!(false)),
+        ("autofill.profile_enabled", json!(false)),
+        ("autofill.credit_card_enabled", json!(false)),
+        ("profile.exit_type", json!("Normal")),
+        ("profile.exited_cleanly", json!(true)),
+        ("profile.default_content_setting_values.notifications", json!(2)),
+        ("profile.default_content_setting_values.geolocation", json!(2)),
+    ] {
+        let mut at = &mut prefs;
+        let mut keys = path.split('.').peekable();
+        while let Some(k) = keys.next() {
+            if !at.is_object() {
+                *at = json!({});
+            }
+            let map = at.as_object_mut().expect("an object");
+            if keys.peek().is_none() {
+                map.insert(k.to_string(), v.clone());
+                break;
+            }
+            at = map.entry(k).or_insert_with(|| json!({}));
+        }
+    }
+    std::fs::write(&file, serde_json::to_vec(&prefs).map_err(std::io::Error::other)?)
+}
+
 /// One frame of a page: the session it is reached through (the page's or
 /// that of a frame in another process) and its id.
 #[derive(Debug, Clone, PartialEq)]
@@ -856,7 +909,30 @@ pub struct Browser {
     streams: Mutex<Vec<Seen>>,
     /// The mouse pointer the app moves.
     pointer: Mutex<Pointer>,
+    /// prmp's world in the top frame, for drawing the pointer: (page
+    /// session, context id).
+    top_world: Mutex<Option<(String, i64)>>,
+    /// Scrolling still to be given out.
+    scrolling: Mutex<ScrollQueue>,
     exited: AtomicBool,
+}
+
+/// Scrolling not given out yet, in pixels, and whether frames give it out.
+#[derive(Debug, Default)]
+struct ScrollQueue {
+    dx: f64,
+    dy: f64,
+    running: bool,
+}
+
+/// One frame of smooth scrolling.
+const SCROLL_FRAME: Duration = Duration::from_millis(16);
+
+/// What a frame scrolls of `left` pixels: a third, or the rest when only
+/// a little is left. Even input comes out at its own pace; a burst (a
+/// late network packet) is spread over about 0.1 s.
+fn scroll_step(left: f64) -> f64 {
+    if left.abs() <= 4.0 { left } else { left * 0.35 }
 }
 
 /// The mouse pointer on the page and the page's size, in CSS pixels (no
@@ -1298,7 +1374,7 @@ impl Browser {
     /// (so the same on any screen), and show it there. The pointer stays
     /// on the page; a move of (0, 0) only shows it.
     pub async fn pointer_move(&self, dx: f64, dy: f64) -> Result<(), WebError> {
-        let top = self.top_frame().await?;
+        let page = self.page().ok_or(WebError::Closed)?;
         let (x, y, down) = {
             let mut p = self.pointer.lock().unwrap();
             if p.w <= 0.0 {
@@ -1310,15 +1386,18 @@ impl Browser {
             p.y = (p.y + dy * p.w).clamp(0.0, (p.h - 1.0).max(0.0));
             (p.x, p.y, p.down)
         };
-        // The move first (a menu opening under the pointer), then the
-        // pointer drawn there.
+        // The move (a menu opens under the pointer) and the pointer drawn
+        // there, at the same time.
         let mut ev = json!({"type": "mouseMoved", "x": x, "y": y});
         if down {
             ev["button"] = json!("left");
             ev["buttons"] = json!(1);
         }
-        self.cdp.call("Input.dispatchMouseEvent", ev, Some(&top.session)).await?;
-        let v = self.eval_in(&top, "cursor", &json!({"x": x, "y": y})).await?;
+        let at = json!({"x": x, "y": y});
+        let (moved, drawn) =
+            tokio::join!(self.cdp.call("Input.dispatchMouseEvent", ev, Some(&page)), self.draw_pointer(&at));
+        moved?;
+        let v = drawn?;
         if let (Some(w), Some(h)) = (v["w"].as_f64(), v["h"].as_f64()) {
             let mut p = self.pointer.lock().unwrap();
             if (w, h) != (p.w, p.h) && w > 0.0 && h > 0.0 {
@@ -1329,6 +1408,68 @@ impl Browser {
             }
         }
         Ok(())
+    }
+
+    /// Draw (or hide) the pointer: [`PAGE_JS`]'s `cursor` in the top frame,
+    /// through the function the script keeps there (not the whole script
+    /// each time) and in a world kept while it lasts. Answers the page's size.
+    async fn draw_pointer(&self, arg: &Value) -> Result<Value, WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        for _ in 0..2 {
+            let cached = self.top_world.lock().unwrap().clone().filter(|(s, _)| *s == page);
+            let ctx = match cached {
+                Some((_, ctx)) => ctx,
+                None => {
+                    let top = self.top_frame().await?;
+                    let world = self
+                        .cdp
+                        .call(
+                            "Page.createIsolatedWorld",
+                            json!({"frameId": top.frame, "worldName": "prmp", "grantUniveralAccess": true}),
+                            Some(&page),
+                        )
+                        .await?;
+                    let ctx =
+                        world["executionContextId"].as_i64().ok_or_else(|| WebError::Protocol("no context".into()))?;
+                    *self.top_world.lock().unwrap() = Some((page.clone(), ctx));
+                    ctx
+                }
+            };
+            let quick = format!("window.__prmp && window.__prmp.run ? window.__prmp.run('cursor', {arg}) : 'load'");
+            let mut r = self
+                .cdp
+                .call(
+                    "Runtime.evaluate",
+                    json!({"expression": quick, "contextId": ctx, "returnByValue": true}),
+                    Some(&page),
+                )
+                .await;
+            if r.as_ref().is_ok_and(|v| v["result"]["value"] == "load") {
+                // A new document has no function yet: the whole script, once.
+                let expr = format!("({PAGE_JS})('cursor', {arg})");
+                r = self
+                    .cdp
+                    .call(
+                        "Runtime.evaluate",
+                        json!({"expression": expr, "contextId": ctx, "returnByValue": true}),
+                        Some(&page),
+                    )
+                    .await;
+            }
+            match r {
+                Ok(v) if v.get("exceptionDetails").is_none() => return Ok(v["result"]["value"].clone()),
+                Ok(v) => {
+                    return Err(WebError::Protocol(
+                        v["exceptionDetails"]["text"].as_str().unwrap_or("script error").into(),
+                    ));
+                }
+                // The world went with its document (the page moved on):
+                // a new one, once.
+                Err(WebError::Protocol(_)) => *self.top_world.lock().unwrap() = None,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(WebError::Protocol("no world for the pointer".into()))
     }
 
     /// Press (`down`) or release the left button where the pointer is: a
@@ -1358,28 +1499,65 @@ impl Browser {
     }
 
     /// Scroll by (`dx`, `dy`) pixels (right and down are positive) where
-    /// the pointer is: the list or frame under it scrolls.
-    pub async fn scroll(&self, dx: f64, dy: f64) -> Result<(), WebError> {
-        let top = self.top_frame().await?;
-        let (x, y) = {
-            let p = self.pointer.lock().unwrap();
-            if p.w > 0.0 { (p.x, p.y) } else { (960.0, 540.0) }
+    /// the pointer is: the list or frame under it scrolls. Given out over
+    /// the next frames (a wheel event per frame, a part of what is left
+    /// each), as the page applies each event at once: large steps would
+    /// jump, uneven ones stutter.
+    pub fn scroll(self: &Arc<Self>, dx: f64, dy: f64) {
+        let start = {
+            let mut q = self.scrolling.lock().unwrap();
+            q.dx += dx;
+            q.dy += dy;
+            !std::mem::replace(&mut q.running, true)
         };
-        self.cdp
-            .call(
-                "Input.dispatchMouseEvent",
-                json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy}),
-                Some(&top.session),
-            )
-            .await
-            .map(|_| ())
+        if start {
+            let b = self.clone();
+            tokio::spawn(async move { b.scroll_frames().await });
+        }
+    }
+
+    async fn scroll_frames(&self) {
+        let mut frame = tokio::time::interval(SCROLL_FRAME);
+        frame.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            frame.tick().await;
+            let step = {
+                let mut q = self.scrolling.lock().unwrap();
+                let (sx, sy) = (scroll_step(q.dx), scroll_step(q.dy));
+                if (sx, sy) == (0.0, 0.0) {
+                    *q = ScrollQueue::default();
+                    return;
+                }
+                q.dx -= sx;
+                q.dy -= sy;
+                (sx, sy)
+            };
+            let (x, y) = {
+                let p = self.pointer.lock().unwrap();
+                if p.w > 0.0 { (p.x, p.y) } else { (960.0, 540.0) }
+            };
+            let sent = match self.page() {
+                Some(page) => self
+                    .cdp
+                    .call(
+                        "Input.dispatchMouseEvent",
+                        json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": step.0, "deltaY": step.1}),
+                        Some(&page),
+                    )
+                    .await
+                    .is_ok(),
+                None => false,
+            };
+            if !sent {
+                *self.scrolling.lock().unwrap() = ScrollQueue::default();
+                return;
+            }
+        }
     }
 
     /// Hide the pointer (the page is being watched).
     pub async fn hide_pointer(&self) {
-        if let Ok(top) = self.top_frame().await {
-            let _ = self.eval_in(&top, "cursor", &json!({"hide": true})).await;
-        }
+        let _ = self.draw_pointer(&json!({"hide": true})).await;
     }
 
     /// Type `text` where the focus is.
@@ -1585,6 +1763,41 @@ mod tests {
     }
 
     #[test]
+    fn profile_settings_keep_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = dir.path().join("Default/Preferences");
+        std::fs::create_dir_all(prefs.parent().unwrap()).unwrap();
+        std::fs::write(&prefs, r#"{"translate":{"enabled":true,"x":1},"profile":{"name":"P","exit_type":"Crashed"}}"#)
+            .unwrap();
+        quiet_profile(dir.path()).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&prefs).unwrap()).unwrap();
+        assert_eq!(v["translate"], json!({"enabled": false, "x": 1}));
+        assert_eq!(v["profile"]["name"], "P");
+        assert_eq!(v["profile"]["exit_type"], "Normal");
+        assert_eq!(v["credentials_enable_service"], false);
+        assert_eq!(v["profile"]["default_content_setting_values"]["notifications"], 2);
+        // A broken file starts over.
+        std::fs::write(&prefs, "{oops").unwrap();
+        quiet_profile(dir.path()).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&prefs).unwrap()).unwrap();
+        assert_eq!(v["autofill"]["profile_enabled"], false);
+    }
+
+    #[test]
+    fn scrolling_given_out_in_steps() {
+        let mut left = 300.0;
+        let mut steps = 0;
+        while left != 0.0 {
+            let s = scroll_step(left);
+            assert!(s.abs() <= left.abs());
+            left -= s;
+            steps += 1;
+        }
+        assert!((5..=15).contains(&steps), "{steps}");
+        assert_eq!(scroll_step(-3.0), -3.0);
+    }
+
+    #[test]
     fn streams_started_last() {
         let t0 = Instant::now();
         let seen = |secs: u64, frame: &str, url: &str| Seen {
@@ -1721,6 +1934,7 @@ mod tests {
                     let (ctype, body): (&str, Vec<u8>) = match path.split('?').next().unwrap() {
                         "/" => ("text/html", format!(r#"<html><head><title>Match</title></head><body>
                             <input id="q" autofocus style="width:300px">{player}
+                            <div style="height:4000px"></div>
                             <script>fetch('/live/master.m3u8?token=abc', {{credentials: 'include'}})</script></body></html>"#).into_bytes()),
                         "/framed" => ("text/html", format!(r#"<html><head><title>Framed</title></head><body>
                             <iframe src="http://127.0.0.2:{port}/frame" width="700" height="420" allow="fullscreen" allowfullscreen></iframe></body></html>"#).into_bytes()),
@@ -1847,6 +2061,22 @@ mod tests {
         assert_eq!(v["result"]["value"], "Bayern!");
         let v = b.cdp.call("Runtime.evaluate", json!({"expression": "(() => { const c = document.querySelector('prmp-pointer'); return [c.matches(':popover-open'), c.style.transform, c.style.visibility]; })()", "contextId": world["executionContextId"], "returnByValue": true}), Some(&f.session)).await.unwrap();
         assert_eq!(v["result"]["value"], json!([true, "translate(34px, 10px)", "visible"]));
+        // Scrolling, given out over frames: all of it arrives.
+        b.scroll(0.0, 300.0);
+        b.scroll(0.0, 200.0);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let v = b
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression": "scrollY", "contextId": world["executionContextId"], "returnByValue": true}),
+                Some(&f.session),
+            )
+            .await
+            .unwrap();
+        assert_eq!(v["result"]["value"], 500);
+        b.scroll(0.0, -500.0);
+        tokio::time::sleep(Duration::from_millis(600)).await;
         // Pause and play.
         assert!(b.media("pause").await.unwrap());
         assert!(
@@ -1895,6 +2125,8 @@ mod tests {
             .await,
             "framed video plays"
         );
+        // The pointer on the new document (its world is a new one).
+        b.pointer_move(0.01, 0.0).await.unwrap();
         assert!(b.media("pause").await.unwrap());
         assert!(
             until(|| {
