@@ -154,6 +154,9 @@ on_tv_standby = "pause"
 # without a remote key press counts as the automatic one (the S90C default is
 # 4 h); earlier ones are taken as the user switching off, and pause.
 rewake_min_on_minutes = 200
+# The TV switching to another input or one of its own apps counts as the TV
+# going off (live TV and radio stop, a film pauses), and showing the Pi again
+# as it coming back on (tv_on below). false: playback goes on unseen.
 pause_on_source_change = true
 # Accept play/pause/stop/skip from the TV remote while the Pi's input is shown.
 remote_keys = true

@@ -57,8 +57,19 @@ pub fn comeback(was: WasOn, mode: TvOn, live_tv: bool) -> Comeback {
 /// A TV that comes on without naming its input: at least this long for
 /// the messages that do (they come right after "on").
 const GRACE: Duration = Duration::from_millis(300);
-/// Standby reports this close together are one "off".
+/// Standby reports this close together, without "on" between, are one
+/// "off".
 const REPEAT: Duration = Duration::from_secs(30);
+
+/// Why the TV no longer shows us.
+#[derive(Debug, Clone, Copy)]
+pub enum Away {
+    /// It went to standby. `Some`: what we saw of it, for `rewake`; `None`
+    /// (it went dark after another device's standby): never woken again.
+    Standby(Option<TvWatch>),
+    /// It shows another input or one of its own apps (0.7.27).
+    Input,
+}
 
 /// What was on when the TV went off, until the TV is on again.
 #[derive(Debug, Default)]
@@ -91,21 +102,31 @@ impl Player {
             || self.active_video().is_some_and(|a| a.mpv.state().started && !a.mpv.state().paused)
     }
 
-    /// The TV went off. `tv`: what we saw of it, for `rewake`; `None` (it
-    /// went dark after another device's standby): never woken again.
-    pub(super) async fn on_tv_off(self: &Arc<Self>, tv: Option<TvWatch>) {
+    /// The TV went off or shows something else: the same for what plays,
+    /// and the same comeback when it shows us again.
+    pub(super) async fn on_tv_off(self: &Arc<Self>, away: Away) {
         let was = self.what_is_on();
+        let plays = self.something_plays();
         {
             let mut b = self.tv_back.lock().unwrap();
+            b.armed += 1;
             let now = Instant::now();
-            if b.was.is_some() && b.off_at.is_some_and(|t| now.saturating_duration_since(t) < REPEAT) {
+            if matches!(away, Away::Standby(_)) && b.off_at.is_some_and(|t| now.saturating_duration_since(t) < REPEAT) {
                 return; // the same "off" again
             }
-            b.off_at = Some(now);
+            if b.was.is_some() && !plays {
+                return; // away already (another input, then off): keep what was on
+            }
+            if matches!(away, Away::Standby(_)) {
+                b.off_at = Some(now);
+            }
             b.was = was;
-            b.armed += 1;
         }
         let Some(was) = was else { return };
+        let (code, tv) = match away {
+            Away::Standby(tv) => ("tv_standby", tv),
+            Away::Input => ("tv_input", None),
+        };
         let mode = self.state.lock().unwrap().tv_standby.unwrap_or(self.cfg.cec.on_tv_standby);
         let reaction = match tv {
             Some(tv) => {
@@ -117,7 +138,8 @@ impl Player {
         };
         let live = was != WasOn::Stored;
         tracing::info!(
-            "TV went off ({was:?} on): {}",
+            "TV {} ({was:?} on): {}",
+            if code == "tv_input" { "shows another input" } else { "went off" },
             if live { "stopping".to_string() } else { format!("{reaction:?}") }
         );
         let action = if live {
@@ -138,7 +160,7 @@ impl Player {
                 }
             }
         };
-        self.emit(json!({"type": "notice", "code": "tv_standby", "action": action}));
+        self.emit(json!({"type": "notice", "code": code, "action": action}));
         if reaction != Reaction::Rewake {
             return;
         }
@@ -179,6 +201,7 @@ impl Player {
     pub(super) fn on_tv_on(self: &Arc<Self>) {
         let armed = {
             let mut b = self.tv_back.lock().unwrap();
+            b.off_at = None;
             if b.was.is_none() {
                 return;
             }
@@ -199,6 +222,9 @@ impl Player {
     pub(super) async fn on_tv_input(self: &Arc<Self>, ours: bool) {
         {
             let mut b = self.tv_back.lock().unwrap();
+            if ours {
+                b.off_at = None;
+            }
             if b.was.is_none() {
                 return;
             }

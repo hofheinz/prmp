@@ -1374,9 +1374,6 @@ impl Player {
     /// React to CEC bus events.
     pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
         let video = self.active_video();
-        let playing = self.state.lock().unwrap().status == Status::Playing
-            || self.radio_active()
-            || video.as_ref().is_some_and(|a| a.mpv.state().started && !a.mpv.state().paused);
         // The radio plays (or is paused): channel and number keys choose stations.
         let radio = video.is_none() && self.radio_session().is_some();
         match &ev {
@@ -1412,7 +1409,7 @@ impl Player {
                     w.standbys += 1;
                     seen
                 };
-                self.on_tv_off(Some(tv)).await;
+                self.on_tv_off(tvpower_ctl::Away::Standby(Some(tv))).await;
             }
             // Another device's <Standby> (0.7.19): a soundbar's or another
             // remote's "all off". If the TV does not report its own within
@@ -1439,12 +1436,16 @@ impl Player {
                     }
                     tracing::info!("CEC: standby from device {from}, the TV is off or silent");
                     p.power.tv_went_off();
-                    p.on_tv_off(None).await;
+                    p.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
                 });
             }
-            BusEvent::ActiveSource { ours: false, .. } if playing && self.cfg.cec.pause_on_source_change => {
-                tracing::info!("TV switched to another source: pausing");
-                self.pause().await;
+            // Another input or one of the TV's own apps (0.7.27): as if
+            // the TV went off; it comes back as `tv_on` says when the TV
+            // shows us again.
+            BusEvent::ActiveSource { ours: false, .. }
+                if self.cfg.cec.pause_on_source_change && self.what_is_on().is_some() =>
+            {
+                self.on_tv_off(tvpower_ctl::Away::Input).await;
             }
             BusEvent::Key(k) if self.cfg.cec.remote_keys && self.remote_action(k).is_some() => {
                 let action = self.remote_action(k).unwrap_or_default();

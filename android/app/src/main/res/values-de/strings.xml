@@ -334,6 +334,8 @@
     <string name="tv_standby_pause">Pausieren</string>
     <string name="tv_standby_stop">Stoppen</string>
     <string name="tv_standby_rewake">Nach automatischem Standby wieder einschalten</string>
+    <string name="notice_tv_input_paused">Der Fernseher zeigt etwas anderes: pausiert</string>
+    <string name="notice_tv_input_stopped">Der Fernseher zeigt etwas anderes: gestoppt</string>
     <string name="notice_tv_standby_paused">Der Fernseher ging aus: pausiert</string>
     <string name="notice_tv_standby_stopped">Der Fernseher ging aus: gestoppt</string>
     <string name="notice_tv_standby_rewaking">Der Fernseher ging in den automatischen Standby: wird wieder eingeschaltet</string>

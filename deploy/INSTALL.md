@@ -537,7 +537,11 @@ Switching it on again starts live TV on the last channel, whatever was on
 start again afresh and a film or music waits, paused; with
 `tv_on = "blank"` (0.7.26) nothing starts and a paused film stops, keeping
 its place. The app's setting
-(Settings, Behaviour) overrides the file.
+(Settings, Behaviour) overrides the file. The TV switching to another
+input or one of its own apps counts the same (0.7.27; `pause_on_source_change
+= true`, the default): live TV stops, a film pauses, and when the TV shows
+the Pi again, `tv_on` decides what starts. (A TV that switches to its apps
+without telling the other devices is not noticed.)
 
 If the TV comes on showing another device (it says so on the CEC bus),
 nothing starts until it selects the Pi. Some TVs do not say which input

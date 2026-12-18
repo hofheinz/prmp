@@ -336,6 +336,8 @@
     <string name="tv_standby_pause">Pause</string>
     <string name="tv_standby_stop">Stop</string>
     <string name="tv_standby_rewake">Wake it again after automatic standby</string>
+    <string name="notice_tv_input_paused">The TV shows something else: paused</string>
+    <string name="notice_tv_input_stopped">The TV shows something else: stopped</string>
     <string name="notice_tv_standby_paused">The TV switched off: paused</string>
     <string name="notice_tv_standby_stopped">The TV switched off: stopped</string>
     <string name="notice_tv_standby_rewaking">The TV went to automatic standby: waking it again</string>

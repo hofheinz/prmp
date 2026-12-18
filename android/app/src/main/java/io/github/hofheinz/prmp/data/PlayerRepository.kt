@@ -388,6 +388,13 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                     else -> return
                 }
                 _events.tryEmit(UiEvent.Message(ctxString(id)))
+            } else if (obj["code"]?.jsonPrimitive?.content == "tv_input") {
+                val id = when (obj["action"]?.jsonPrimitive?.content) {
+                    "paused" -> R.string.notice_tv_input_paused
+                    "stopped" -> R.string.notice_tv_input_stopped
+                    else -> return
+                }
+                _events.tryEmit(UiEvent.Message(ctxString(id)))
             }
         }
     }

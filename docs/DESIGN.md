@@ -3284,6 +3284,15 @@ set (module `player_tvpower.rs`):
   follow), unless another device becomes active source meanwhile; a larger
   value avoids taking the TV from a device that is slower to claim it.
 
+- **Another input** (0.7.27): the TV switching to another input or one of
+  its own apps (`<Active Source>`, `<Routing Change>` or `<Set Stream
+  Path>` elsewhere, e.g. to `0.0.0.0`) counts as "off" (with `[cec]
+  pause_on_source_change`, default true; it never re-wakes), and the TV
+  showing our input again as "on": the same `tv_on` comeback. Until then
+  the TV's own switch only paused what played. A TV that switches to its
+  own apps without saying so on the bus is not noticed. Already away (another
+  input, then standby): what was on is kept.
+
 Config version 16 documents both keys (comments only).
 
 ### 8.14 Versions
