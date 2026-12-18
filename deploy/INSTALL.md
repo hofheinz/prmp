@@ -504,6 +504,29 @@ More that can help, especially for 4K HDR:
 These options were chosen from the hardware's documentation and others'
 reports; they have not been measured on prmp's own Pi.
 
+### HDR films on an HDR TV (0.7.23)
+
+By default mpv converts HDR films (UHD Blu-ray) to SDR (the `hdr`
+profile). With prmp-mpv-rpi 0.40.0-r1 or later the TV can show them as
+HDR instead:
+
+```toml
+[mpv]
+hdr_mode = "passthrough"
+```
+
+For an HDR film prmpd then lets the decoded frames go straight to a
+display plane, unconverted and without the GPU, and mpv tells the TV the
+picture is HDR (HDR10 metadata, BT.2020; a patch of prmp's to mpv,
+`--drm-video-colorspace`). The GPU only draws the on-screen display, on
+a plane above. prmpd does this only if the TV announces HDR10 in its EDID
+and the mpv in use has the option; otherwise the film is converted as
+before, and the log says why. Other videos are not affected. The log
+shows `profiles hevc+hdr-passthrough`.
+
+`--vo=gpu-next` with `--target-colorspace-hint=yes`, mpv's own way, does
+not work on the Pi 5: 10-bit video then shows as a pink picture.
+
 ### Videos from a USB hard disk
 
 A hard disk that is heard on each new read (common for external disks)

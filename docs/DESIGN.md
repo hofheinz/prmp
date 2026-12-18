@@ -3219,6 +3219,38 @@ display is on (`osd`). The words follow the guide's language.
   picture quality, audio delay, black bars): a small card, its width
   fitted to the text.
 
+### 8.13za HDR to the TV (0.7.23)
+
+Until 0.7.22 mpv always converted HDR films to SDR (tone mapping, profile
+`hdr`): `--vo=gpu` cannot tell the TV the signal is HDR. mpv can only with
+`--vo=gpu-next --target-colorspace-hint=yes`, and on the Pi 5 gpu-next
+shows any 10-bit video as a pink picture (hardware, copied or software
+decoding alike; 8-bit DVDs and Blu-rays work).
+
+The way that works: the decoded frames (SAND, 10 bit) go unconverted to a
+DRM plane of their own (`--gpu-hwdec-interop=drmprime-overlay`, the video
+on the primary plane, the GPU's OSD on the overlay plane above), as Kodi
+does on the Pi. mpv 0.40 tells the TV nothing on that path, so
+prmp-mpv-rpi carries a patch (`mpv-drm-video-colorspace.patch`):
+
+- `--drm-video-colorspace=yes`: the connector's `HDR_OUTPUT_METADATA` and
+  `Colorspace` follow the video's own parameters (`vo->params`) instead of
+  the renderer's output, which is unset when the GPU renders no video.
+  mpv's existing code then checks the TV's EDID and commits the change
+  with a mode set when it changes.
+- The video plane gets the video's matrix and range (`COLOR_ENCODING`,
+  `COLOR_RANGE`), e.g. BT.2020 for UHD, instead of the driver's BT.709.
+
+prmpd (`[mpv] hdr_mode = "passthrough"`, config version 15; default
+`"convert"`) uses this path for a film it knows to be HDR before mpv
+starts (Blu-ray: the playlist's stream attributes; files: the probe now
+waits for the first decoded frame), if the TV announces PQ in its EDID
+(HDR static metadata block; prmp-display reads it from sysfs) and the mpv
+in use lists the option (`--list-options`, asked once). The options
+(`picture::PASSTHROUGH_ARGS`) come after all others; the OSD is drawn
+for a PQ/BT.2020 target, so that its white is SDR white, not the TV's
+peak. The `hdr` profile is then not used.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -3241,7 +3273,7 @@ display is on (`osd`). The words follow the guide's language.
   added `[online_video]` (0.6.11); version 8 added `[downloads]`; version
   9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h); 13 added
   `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u); 14 added
-  `[mpv] file_args` (§8.13y).
+  `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

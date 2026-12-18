@@ -11,6 +11,9 @@ use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 
+pub mod edid;
+pub use edid::Hdr;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("I/O error: {0}")]
@@ -100,6 +103,8 @@ pub struct Output {
     pub connector: String,
     /// In the kernel's order (mpv's mode numbers).
     pub modes: Vec<Mode>,
+    /// The HDR signals the TV announces (its EDID).
+    pub hdr: Hdr,
 }
 
 fn cards() -> Result<Vec<PathBuf>> {
@@ -127,7 +132,13 @@ pub fn output(preferred: Option<&str>) -> Result<Output> {
                 && info.state() == connector::State::Connected
                 && !info.modes().is_empty()
             {
-                return Ok(Output { card: path, connector: name, modes: info.modes().iter().map(Mode::of).collect() });
+                let hdr = edid::read(&path, &name).map(|e| edid::hdr(&e)).unwrap_or_default();
+                return Ok(Output {
+                    card: path,
+                    connector: name,
+                    modes: info.modes().iter().map(Mode::of).collect(),
+                    hdr,
+                });
             }
         }
     }

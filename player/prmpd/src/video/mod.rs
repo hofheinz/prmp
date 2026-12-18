@@ -69,6 +69,8 @@ pub struct Videos {
     sources: Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, picture::Source)>>,
     /// Pictures of streams, as they were the last time.
     streams: Arc<picture::StreamFormats>,
+    /// mpv has prmp's `--drm-video-colorspace` (HDR passthrough).
+    video_colorspace: std::sync::OnceLock<bool>,
 }
 
 /// The video mpv is playing.
@@ -188,6 +190,7 @@ impl Videos {
             connector: cfg.display.connector.clone(),
             sources: Default::default(),
             streams: Arc::new(picture::StreamFormats::open(cache_dir.join("streams.json"))),
+            video_colorspace: Default::default(),
             cache_dir,
         })
     }
@@ -423,9 +426,10 @@ impl Videos {
         let mut plan =
             picture::Plan { configured: self.mpv.profiles.clone(), user: user.clone(), ..Default::default() };
         plan.picture.setting = setting.clone();
+        let output = self.output().await;
         // The display mode, unless `[mpv] args` set one.
         if !has("--drm-mode") {
-            if let Some(out) = self.output().await {
+            if let Some(out) = &output {
                 let mode = if setting == picture::AUTO {
                     source.as_ref().and_then(|s| picture::choose_mode(&out.modes, s))
                 } else {
@@ -445,6 +449,19 @@ impl Videos {
                 }
             }
         }
+        // HDR to the TV unconverted (0.7.23), where all of it allows.
+        if source.as_ref().is_some_and(|s| s.hdr == Some(true))
+            && self.mpv.hdr_mode == crate::config::HdrMode::Passthrough
+        {
+            let tv = output.as_ref().map(|o| o.hdr).unwrap_or_default();
+            match picture::passthrough(tv, self.has_video_colorspace().await) {
+                Ok(()) => {
+                    plan.passthrough = true;
+                    plan.hdr_args = picture::PASSTHROUGH_ARGS.iter().map(|a| a.to_string()).collect();
+                }
+                Err(why) => tracing::warn!("HDR film converted to SDR: {why} ({})", self.mpv.program.display()),
+            }
+        }
         // The profiles the kind of video calls for, as far as known now.
         if let Some(s) = &source {
             let rpi = self.mpv.program.as_path() == std::path::Path::new(crate::config::RPI_MPV);
@@ -453,11 +470,14 @@ impl Videos {
                 hardware: s.codec.as_deref().map(|c| c == "hevc" && rpi),
                 hdr: s.hdr,
                 height: Some(s.height),
-                hdr_output: picture::hdr_output(&user),
+                hdr_output: picture::hdr_output(&user) || plan.passthrough,
             };
             let profiles = picture::profiles_for(&facts);
             plan.profile_args = picture::profile_args(&profiles, &self.mpv.profiles, &user);
             plan.picture.profiles = profiles.iter().map(|p| p.to_string()).collect();
+            if plan.passthrough {
+                plan.picture.profiles.push(picture::PASSTHROUGH.into());
+            }
         }
         if let Some(s) = &source {
             tracing::info!(
@@ -469,6 +489,23 @@ impl Videos {
         }
         plan.picture.source = source;
         plan
+    }
+
+    /// Whether the mpv in use has prmp's `--drm-video-colorspace`; asked once.
+    async fn has_video_colorspace(&self) -> bool {
+        if let Some(v) = self.video_colorspace.get() {
+            return *v;
+        }
+        let program = self.mpv.program.clone();
+        let has = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(program)
+                .args(["--no-config", "--list-options"])
+                .output()
+                .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--drm-video-colorspace"))
+        })
+        .await
+        .unwrap_or(false);
+        *self.video_colorspace.get_or_init(|| has)
     }
 
     /// The HDMI output (as the black screen uses it) and its modes.
@@ -520,7 +557,16 @@ impl Videos {
         // its tracks is video); `started` alone may come before it.
         let known = |s: &mpv::State| s.video_track.is_some() || s.end.is_some() || (s.started && !s.tracks.is_empty());
         mpv.wait_for(std::time::Duration::from_secs(10), known).await;
-        let found = mpv.state().video_track;
+        let mut found = mpv.state().video_track;
+        // HDR: known once the first frame is decoded (mpv decodes it while
+        // paused); the track list does not say.
+        if found.is_some() {
+            let decoded = |s: &mpv::State| s.decoder.gamma.is_some() || s.end.is_some();
+            mpv.wait_for(std::time::Duration::from_secs(5), decoded).await;
+            if let Some(f) = found.as_mut() {
+                f.hdr = mpv.state().decoder.hdr();
+            }
+        }
         mpv.quit().await;
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), mpv.wait()).await;
         if let Some(s) = &found {

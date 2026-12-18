@@ -104,7 +104,7 @@ jobs:
         id: cache
         with:
           path: dist/mpv-rpi
-          key: prmp-mpv-rpi-alpine${{ matrix.alpine }}-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/APKBUILD') }}-${{ steps.key.outputs.stamp }}
+          key: prmp-mpv-rpi-alpine${{ matrix.alpine }}-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/*') }}-${{ steps.key.outputs.stamp }}
       - name: Build the Alpine package
         if: steps.cache.outputs.cache-hit != 'true'
         run: |

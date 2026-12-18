@@ -9,13 +9,17 @@
 # its FFmpeg live in /usr/lib/prmp-mpv; prmpd uses them when they are
 # installed ([mpv] program = "auto"). Built by CI (job alpine-mpv-rpi) or
 # by hand: cd deploy/alpine/prmp-mpv-rpi && abuild -r
+#
+# mpv carries one patch of prmp's: --drm-video-colorspace, which tells the
+# TV the video's colour space (HDR) when the video bypasses the GPU
+# (--gpu-hwdec-interop=drmprime-overlay); see the patch's header.
 pkgname=prmp-mpv-rpi
 pkgver=0.40.0
 _ffver=7.1.6
 _rpipatch=ffmpeg-7.1.6-rpi_31.patch
 # RPi-Distro/ffmpeg, branch pios/trixie (Debian 7.1.6-0+deb13u1+rpt1).
 _rpicommit=5acff286bae43cb76e471973fb6ff444d728cb9c
-pkgrel=0
+pkgrel=1
 pkgdesc="mpv with Raspberry Pi hardware video decoding (HEVC) for prmp"
 url="https://github.com/hofheinz/prmp"
 arch="aarch64"
@@ -47,6 +51,7 @@ options="!check"
 source="https://ffmpeg.org/releases/ffmpeg-$_ffver.tar.xz
 	$_rpipatch::https://raw.githubusercontent.com/RPi-Distro/ffmpeg/$_rpicommit/debian/patches/$_rpipatch
 	https://github.com/mpv-player/mpv/archive/v$pkgver/mpv-v$pkgver.tar.gz
+	mpv-drm-video-colorspace.patch
 	"
 builddir="$srcdir/mpv-$pkgver"
 _ffsrc="$srcdir/ffmpeg-$_ffver"
@@ -57,6 +62,7 @@ prepare() {
 	cd "$_ffsrc"
 	patch -p1 -i "$srcdir/$_rpipatch"
 	cd "$builddir"
+	patch -p1 -i "$srcdir/mpv-drm-video-colorspace.patch"
 	echo "$pkgver" > VERSION
 }
 
@@ -143,6 +149,7 @@ build() {
 	meson compile -C output
 	# The binary must carry the Raspberry Pi HEVC decoder.
 	grep -aq hevc_v4l2request output/mpv
+	grep -aq drm-video-colorspace output/mpv
 }
 
 package() {
@@ -157,4 +164,5 @@ sha512sums="
 7f4a8e515fb73c3cba6958d665bbdcb38e9c3a807b936c8bd696b1ade9300afb579f43ea9b207de1ad94861e45d4ed4ccfc84e8d9d6b08b8780f581cebc454db  ffmpeg-7.1.6.tar.xz
 70160f03693b9b134c3e49c138400588cfe5ff33a4f648f5cc614a1393c0b6fd91529259503dccd905e4a10dbfc8f185834ff71a68ea9b9faf1e4b7c79ff94a8  ffmpeg-7.1.6-rpi_31.patch
 24ccbff7fa34f85c033dc9ed94a364c6226e1081a47086365fc98e332af2004517dede371a005f1d51c2a3306b7dc915df9de4188cea140b1fd988058bbd6e8c  mpv-v0.40.0.tar.gz
+bb7d088d45302e4acfc333e000a716805156aa31a9f478c266145d03ff3b1c71fd2165edc1fabe82ad20ef2add1245afdc8b3762b503df75b1f90777d3129ced  mpv-drm-video-colorspace.patch
 "

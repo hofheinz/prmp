@@ -672,7 +672,13 @@ impl Mpv {
         if let Some((v, mute)) = spec.volume {
             cmd.arg(format!("--volume={v:.1}")).arg(format!("--mute={}", if mute { "yes" } else { "no" }));
         }
-        cmd.args(&spec.args).args(spec.target.args());
+        cmd.args(&spec.args);
+        // HDR passthrough: after `[mpv] args`, whose decoding and output
+        // options it replaces for this film.
+        if let Some(p) = &spec.picture {
+            cmd.args(&p.hdr_args);
+        }
+        cmd.args(spec.target.args());
         cmd.envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.spawn().map_err(MpvError::Spawn)?;

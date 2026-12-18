@@ -8,7 +8,7 @@
 # other settings (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 14
+version = 15
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -116,6 +116,11 @@ subtitle_languages = ""
 # and recordings (not live TV, radio or online videos); after the args above.
 # E.g. fewer, larger reads from a disk that is heard when it reads:
 # file_args = ["--cache=yes", "--demuxer-max-bytes=1GiB", "--demuxer-hysteresis-secs=30", "--demuxer-max-back-bytes=128MiB"]
+# HDR films (UHD Blu-ray): "convert" (mpv converts them to SDR) or
+# "passthrough" (the Raspberry Pi's video plane shows them unconverted and
+# the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1 or later and a TV
+# that announces HDR, else they are converted).
+# hdr_mode = "convert"
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # "hevc" (hardware decoding on the Pi 5), "software" (other codecs),
 # "software-hd" (in addition for HD and larger), "hdr" (HDR on an SDR TV).

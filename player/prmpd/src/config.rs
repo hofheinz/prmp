@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 14;
+pub const CONFIG_VERSION: u32 = 15;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -261,6 +261,9 @@ pub struct MpvConfig {
     /// images, and recordings (not live TV, radio or online videos); after
     /// `args` (since config version 14).
     pub file_args: Vec<String>,
+    /// HDR films: converted to SDR by mpv, or passed to the TV as HDR
+    /// (since config version 15).
+    pub hdr_mode: HdrMode,
     /// Audio formats passed through to the soundbar undecoded
     /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
     /// Of these, only the formats the HDMI device announces (its ELD).
@@ -273,6 +276,20 @@ pub struct MpvConfig {
     /// prmpd's own (see `video::picture::PROFILES`); `args` apply to every
     /// video and win over them.
     pub profiles: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// What happens to HDR films (PQ or HLG).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HdrMode {
+    /// mpv converts them to SDR (tone mapping, the `hdr` profile).
+    #[default]
+    Convert,
+    /// The decoded picture goes to the TV unconverted, which is told it is
+    /// HDR: prmp's mpv for the Raspberry Pi (prmp-mpv-rpi 0.40.0-r1 or
+    /// later, `--drm-video-colorspace`) and a TV that announces HDR; else
+    /// as `convert`.
+    Passthrough,
 }
 
 /// mpv built against the Raspberry Pi's FFmpeg (hardware HEVC decoding on
@@ -300,6 +317,7 @@ impl Default for MpvConfig {
             program: "auto".into(),
             args: vec!["--vo=gpu".into(), "--gpu-context=drm".into(), "--hwdec=auto-safe".into()],
             file_args: Vec::new(),
+            hdr_mode: HdrMode::Convert,
             audio_passthrough: "ac3,eac3,dts".into(),
             audio_languages: String::new(),
             subtitle_languages: String::new(),
@@ -680,7 +698,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 11 → 12: profile "software-hd" split off "software" (0.7.3);
             // only the comment that lists the profiles changes.
             // 13 → 14: [mpv] file_args is new (optional); nothing renamed.
-            10 | 11 | 13 => {}
+            // 14 → 15: [mpv] hdr_mode is new (optional); nothing renamed.
+            10 | 11 | 13 | 14 => {}
             // 12 → 13: [music], [video] and [lights] are switched on and
             // off by `enabled`, like the other parts; before, music was
             // always on, videos by a path, lights by a stick or a broker.
@@ -794,6 +813,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             10 => out = add_to_section(&out, "mpv", &mpv_profiles_comment()),
             11 => out = out.replace(MPV_PROFILES_COMMENT_11, &mpv_profiles_comment()),
             13 => out = add_to_section(&out, "mpv", FILE_ARGS_COMMENT),
+            14 => out = add_to_section(&out, "mpv", HDR_MODE_COMMENT),
             12 => {
                 let t: toml::Table = toml::from_str(&out).unwrap_or_default();
                 let (video, lights) = (v13_video_on(&t), v13_lights_on(&t));
@@ -893,6 +913,16 @@ pub const FILE_ARGS_COMMENT: &str = "\
 # and recordings (not live TV, radio or online videos); after the args above.
 # E.g. fewer, larger reads from a disk that is heard when it reads:
 # file_args = [\"--cache=yes\", \"--demuxer-max-bytes=1GiB\", \"--demuxer-hysteresis-secs=30\", \"--demuxer-max-back-bytes=128MiB\"]
+";
+
+/// 14 → 15: `[mpv] hdr_mode`, documented (commented out) after the
+/// section's last setting.
+pub const HDR_MODE_COMMENT: &str = "\
+# HDR films (UHD Blu-ray): \"convert\" (mpv converts them to SDR) or
+# \"passthrough\" (the Raspberry Pi's video plane shows them unconverted and
+# the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1 or later and a TV
+# that announces HDR, else they are converted).
+# hdr_mode = \"convert\"
 ";
 
 const MPV_PROFILES_COMMENT_11: &str = "\
@@ -1543,9 +1573,22 @@ mod tests {
     }
 
     #[test]
+    fn migration_14_to_15_documents_hdr_mode() {
+        let old = "version = 14\n[mpv]\nargs = [\"--vo=gpu\"]\n\n[display]\n";
+        let new = migrate_text(old, 14);
+        assert_eq!(new, format!("version = 15\n[mpv]\nargs = [\"--vo=gpu\"]\n{HDR_MODE_COMMENT}\n[display]\n"));
+        assert_eq!(Config::parse(old).unwrap().0.mpv.hdr_mode, HdrMode::Convert);
+        let set = new.replace("# hdr_mode = \"convert\"", "hdr_mode = \"passthrough\"");
+        assert_eq!(Config::parse(&set).unwrap().0.mpv.hdr_mode, HdrMode::Passthrough);
+        assert!(Config::parse(&set.replace("passthrough", "tv")).is_err(), "unknown values are refused");
+        assert_eq!(migrate_text_to(&new, 14, 15), new);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(HDR_MODE_COMMENT.lines().next().unwrap()));
+    }
+
+    #[test]
     fn migration_13_to_14_documents_file_args() {
         let old = "version = 13\n[mpv]\nargs = [\"--vo=gpu\"]\n# a note\n\n[display]\n";
-        let new = migrate_text(old, 13);
+        let new = migrate_text_to(old, 13, 14);
         assert_eq!(
             new,
             format!("version = 14\n[mpv]\nargs = [\"--vo=gpu\"]\n{FILE_ARGS_COMMENT}# a note\n\n[display]\n")

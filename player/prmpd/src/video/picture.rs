@@ -193,6 +193,37 @@ pub const PROFILES: &[(&str, &[&str])] = &[
     ("hdr", &["--tone-mapping=clip", "--hdr-compute-peak=no"]),
 ];
 
+/// The name shown with the profiles when an HDR film goes to the TV
+/// unconverted.
+pub const PASSTHROUGH: &str = "hdr-passthrough";
+
+/// mpv's options for that (`[mpv] hdr_mode = "passthrough"`), after all
+/// others: the decoded frames go to a plane of their own as they are (no
+/// conversion by the GPU, which draws only the on-screen display, on the
+/// plane above, converted to PQ so that its white is not the TV's peak),
+/// and the TV is told the video's colour space (prmp's mpv patch).
+pub const PASSTHROUGH_ARGS: &[&str] = &[
+    "--hwdec=drm",
+    "--gpu-hwdec-interop=drmprime-overlay",
+    "--drm-draw-plane=overlay",
+    "--drm-drmprime-video-plane=primary",
+    "--drm-video-colorspace=yes",
+    "--target-trc=pq",
+    "--target-prim=bt.2020",
+];
+
+/// Whether an HDR film can go to the TV unconverted: the TV announces
+/// HDR10 and mpv has prmp's patch; else why not.
+pub fn passthrough(tv: prmp_display::Hdr, mpv_has_option: bool) -> Result<(), &'static str> {
+    if !tv.pq {
+        return Err("the TV announces no HDR10 (EDID)");
+    }
+    if !mpv_has_option {
+        return Err("this mpv lacks --drm-video-colorspace (prmp-mpv-rpi 0.40.0-r1 or later)");
+    }
+    Ok(())
+}
+
 /// What the profiles are chosen from.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
@@ -300,6 +331,10 @@ pub struct Plan {
     pub user: Vec<String>,
     /// The display mode was changed on the black screen just before.
     pub switched: bool,
+    /// An HDR film goes to the TV unconverted ([`PASSTHROUGH_ARGS`]).
+    pub passthrough: bool,
+    /// Options after all others (the passthrough's).
+    pub hdr_args: Vec<String>,
 }
 
 impl Plan {
@@ -316,7 +351,7 @@ impl Plan {
             hardware: d.hwdec.as_ref().map(|_| !d.software()),
             hdr: d.hdr(),
             height: d.height.map(|h| h as u32),
-            hdr_output: hdr_output(&self.user),
+            hdr_output: hdr_output(&self.user) || self.passthrough,
         };
         let new: Vec<&'static str> =
             profiles_for(&facts).into_iter().filter(|p| !self.picture.profiles.iter().any(|q| q == p)).collect();
@@ -363,6 +398,24 @@ mod tests {
 
     fn pick(s: &Source) -> String {
         choose_mode(&tv(), s).unwrap().name()
+    }
+
+    #[test]
+    fn hdr_passthrough() {
+        let hdr10 = prmp_display::Hdr { pq: true, hlg: false };
+        assert_eq!(passthrough(hdr10, true), Ok(()));
+        assert!(passthrough(hdr10, false).unwrap_err().contains("drm-video-colorspace"));
+        assert!(passthrough(prmp_display::Hdr { pq: false, hlg: true }, true).is_err());
+        assert!(passthrough(Default::default(), true).unwrap_err().contains("EDID"));
+        // Passed through: no tone mapping, also not once mpv reports HDR.
+        let plan = Plan { passthrough: true, ..Default::default() };
+        let d = super::super::mpv::Decoder { gamma: Some("pq".into()), ..Default::default() };
+        assert!(!plan.more_profiles(&d).0.contains(&"hdr"));
+        let plan = Plan::default();
+        assert_eq!(plan.more_profiles(&d).0, ["hdr"]);
+        // The passthrough's options replace decoding and output options.
+        let names: Vec<_> = PASSTHROUGH_ARGS.iter().filter_map(|a| option_name(a)).collect();
+        assert!(names.contains(&"hwdec") && names.contains(&"drm-video-colorspace"));
     }
 
     #[test]

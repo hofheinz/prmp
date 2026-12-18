@@ -1,0 +1,122 @@
+Signal HDR to the TV when the video bypasses the GPU (prmp).
+
+With --gpu-hwdec-interop=drmprime-overlay, the decoded frames are put on
+a DRM plane as they are: nothing converts their colours, so the display
+must be told the video's own colour space. --drm-video-colorspace=yes
+makes the HDR metadata and Colorspace of the connector follow the video
+instead of the renderer's output (which, without rendered video, is
+unset). The overlay plane also gets the video's matrix and range
+(COLOR_ENCODING, COLOR_RANGE), e.g. BT.2020 for UHD discs, instead of the
+driver's default BT.709.
+
+diff --git a/video/out/drm_common.c b/video/out/drm_common.c
+index ffc5ebf..2dd3cf3 100644
+--- a/video/out/drm_common.c
++++ b/video/out/drm_common.c
+@@ -104,6 +104,7 @@ const struct m_sub_options drm_conf = {
+         {"drm-draw-surface-size", OPT_SIZE_BOX(draw_surface_size)},
+         {"drm-vrr-enabled", OPT_CHOICE(vrr_enabled,
+             {"no", 0}, {"yes", 1}, {"auto", -1})},
++        {"drm-video-colorspace", OPT_BOOL(video_colorspace)},
+         {0},
+     },
+     .defaults = &(const struct drm_opts) {
+@@ -1359,6 +1360,14 @@ bool vo_drm_set_hdr_metadata(struct vo *vo, bool force_sdr)
+ {
+     struct vo_drm_state *drm = vo->drm;
+     struct mp_image_params target_params = vo_get_target_params(vo);
++    // The video reaches the display unconverted (a hwdec overlay puts it on
++    // its own plane): the display is told the video's own colour space.
++    if (drm->opts->video_colorspace) {
++        mp_mutex_lock(&vo->params_mutex);
++        if (vo->params)
++            target_params = *vo->params;
++        mp_mutex_unlock(&vo->params_mutex);
++    }
+     if (!force_sdr && (pl_color_space_equal(&target_params.color, &drm->target_params.color) ||
+         !target_params.w || !target_params.h))
+         return false;
+diff --git a/video/out/drm_common.h b/video/out/drm_common.h
+index ad984e9..cbe1fc6 100644
+--- a/video/out/drm_common.h
++++ b/video/out/drm_common.h
+@@ -108,6 +108,7 @@ struct drm_opts {
+     int drm_format;
+     struct m_geometry draw_surface_size;
+     int vrr_enabled;
++    bool video_colorspace;
+ };
+ 
+ struct vt_switcher {
+diff --git a/video/out/hwdec/hwdec_drmprime_overlay.c b/video/out/hwdec/hwdec_drmprime_overlay.c
+index 61514f8..2e5ecb9 100644
+--- a/video/out/hwdec/hwdec_drmprime_overlay.c
++++ b/video/out/hwdec/hwdec_drmprime_overlay.c
+@@ -20,6 +20,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <strings.h>
+ #include <math.h>
+ #include <stdbool.h>
+ 
+@@ -112,6 +113,51 @@ static void scale_dst_rect(struct ra_hwdec *hw, int source_w, int source_h, stru
+     dst->y1 += offset_y;
+ }
+ 
++// Set an enum property by the name of its value, if the object has it.
++static void set_enum_property(drmModeAtomicReq *request, struct drm_object *object,
++                              const char *name, const char *value)
++{
++    for (int i = 0; i < object->props->count_props; i++) {
++        drmModePropertyRes *info = object->props_info[i];
++        if (strcasecmp(name, info->name) != 0 || !(info->flags & DRM_MODE_PROP_ENUM))
++            continue;
++        for (int j = 0; j < info->count_enums; j++) {
++            if (strcmp(info->enums[j].name, value) == 0) {
++                drmModeAtomicAddProperty(request, object->id, info->prop_id,
++                                         info->enums[j].value);
++                return;
++            }
++        }
++    }
++}
++
++// The plane converts the video to RGB itself: tell it the video's matrix
++// and range (default: BT.709, limited), e.g. BT.2020 for UHD.
++static void set_plane_color(drmModeAtomicReq *request, struct drm_object *plane,
++                            const struct mp_image_params *params)
++{
++    const char *encoding = "ITU-R BT.709 YCbCr";
++    switch (params->repr.sys) {
++    case PL_COLOR_SYSTEM_BT_601:
++        encoding = "ITU-R BT.601 YCbCr";
++        break;
++    case PL_COLOR_SYSTEM_BT_2020_NC:
++    case PL_COLOR_SYSTEM_BT_2020_C:
++        encoding = "ITU-R BT.2020 YCbCr";
++        break;
++    case PL_COLOR_SYSTEM_UNKNOWN:
++        if (params->h && params->h < 720)
++            encoding = "ITU-R BT.601 YCbCr";
++        break;
++    default:
++        break;
++    }
++    set_enum_property(request, plane, "COLOR_ENCODING", encoding);
++    set_enum_property(request, plane, "COLOR_RANGE",
++                      params->repr.levels == PL_COLOR_LEVELS_FULL ?
++                      "YCbCr full range" : "YCbCr limited range");
++}
++
+ static void disable_video_plane(struct ra_hwdec *hw)
+ {
+     struct priv *p = hw->priv;
+@@ -204,6 +250,7 @@ static int overlay_frame(struct ra_hwdec *hw, struct mp_image *hw_image,
+                 drm_object_set_property(request, p->ctx->drmprime_video_plane, "CRTC_W",  dstw);
+                 drm_object_set_property(request, p->ctx->drmprime_video_plane, "CRTC_H",  dsth);
+                 drm_object_set_property(request, p->ctx->drmprime_video_plane, "ZPOS",    0);
++                set_plane_color(request, p->ctx->drmprime_video_plane, &hw_image->params);
+             } else {
+                 ret = drmModeSetPlane(p->ctx->fd, p->ctx->drmprime_video_plane->id, p->ctx->crtc->id, next_frame.fb.fb_id, 0,
+                                       MP_ALIGN_DOWN(p->dst.x0, 2), MP_ALIGN_DOWN(p->dst.y0, 2), dstw, dsth,
