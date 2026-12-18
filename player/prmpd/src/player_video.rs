@@ -26,7 +26,19 @@ impl Player {
     /// black screen first and the TV given time to follow (its HDMI link,
     /// and with it the audio it announces, drop for a moment), so that mpv
     /// starts in a settled mode (0.7.3).
-    pub(super) async fn hand_over(&self, videos: &crate::video::Videos, plan: &mut crate::video::picture::Plan) {
+    ///
+    /// A file's disk is woken first (0.7.28): mpv takes the display only
+    /// once it has read the file, and a hard disk spinning up would leave
+    /// the console on the TV meanwhile; the black screen stays instead.
+    pub(super) async fn hand_over(
+        &self,
+        videos: &crate::video::Videos,
+        target: &crate::video::Target,
+        plan: &mut crate::video::picture::Plan,
+    ) {
+        if let Some(path) = target.local_path().map(|p| p.to_path_buf()) {
+            let _ = tokio::task::spawn_blocking(move || crate::video::wake::wake(&path)).await;
+        }
         if let Some(mode) = plan.picture.mode.clone() {
             let had_sink = videos.has_sink().await;
             let d = self.display.clone();
@@ -111,7 +123,7 @@ impl Player {
         }
         let mut target = videos.target(&video, title);
         let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &mut plan).await;
+        self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }

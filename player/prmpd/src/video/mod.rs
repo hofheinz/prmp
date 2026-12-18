@@ -11,6 +11,7 @@ pub mod mpv;
 pub mod picture;
 pub mod series;
 pub mod view;
+pub mod wake;
 
 pub use library::{Kind, Video, VideoLibrary};
 pub use mpv::{Mpv, Target};

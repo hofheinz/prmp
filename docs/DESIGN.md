@@ -3295,6 +3295,18 @@ set (module `player_tvpower.rs`):
 
 Config version 16 documents both keys (comments only).
 
+### 8.13zc A sleeping disk before a film (0.7.28)
+
+mpv takes the display only once it has opened the file and found its
+video; from prmpd's release of the black screen until then the kernel
+shows its console. Usually that is a moment, but a USB hard disk that has
+spun down answers only after 10–15 s. Before handing over the display for
+a local file or disc image (or folder), prmpd now reads one 64 KiB block
+from the middle of the file from the disk itself (`O_DIRECT`, or after
+`POSIX_FADV_DONTNEED` where the file system has no direct I/O), so the
+disk spins up while the black screen is still shown (`video/wake.rs`).
+A wake-up of a second or more is logged.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

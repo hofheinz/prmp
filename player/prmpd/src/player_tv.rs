@@ -110,7 +110,7 @@ impl Player {
         starting.phase("opening");
         let target = crate::video::Target::Stream(channel.url.clone());
         let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &mut plan).await;
+        self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }
@@ -199,7 +199,7 @@ impl Player {
         starting.phase("opening");
         let target = crate::video::Target::File(path.clone());
         let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &mut plan).await;
+        self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
         }

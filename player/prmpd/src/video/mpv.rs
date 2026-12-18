@@ -33,6 +33,14 @@ pub enum Target {
 }
 
 impl Target {
+    /// The file or disc image on this machine, if it is one.
+    pub fn local_path(&self) -> Option<&std::path::Path> {
+        match self {
+            Target::File(p) | Target::Bluray(p, _) | Target::BlurayPlaylist(p, _) | Target::Dvd(p, _) => Some(p),
+            Target::Stream(_) | Target::Online(_) => None,
+        }
+    }
+
     /// mpv arguments: the device option and the URL.
     fn args(&self) -> Vec<String> {
         let t = |n: &Option<i64>| n.map(|n| n.to_string()).unwrap_or_default();
