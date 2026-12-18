@@ -3182,6 +3182,18 @@ a SAT>IP-like RTSP server):
   for either; the half-hourly update remains), and the app's event
   connection is open only while the app is in use.
 
+### 8.13y Options for videos from files (0.7.21)
+
+`[mpv] file_args` (config version 14) are mpv options only for videos
+read from files: the library's films, DVD and Blu-ray images, and
+recordings; not live TV, radio or online videos. They follow `args`.
+Written for an external HDD that clicks on each new read: there, a large
+cache read in bursts (`--cache=yes`, `--demuxer-max-bytes=1GiB`,
+`--demuxer-hysteresis-secs=30`, `--demuxer-max-back-bytes=128MiB`)
+means fewer reads. Set in `args`, the same options also replaced live
+TV's own buffer (§8.13w), which prmpd sizes only when `args` set none.
+The migration 13 → 14 adds the commented example to `[mpv]`.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -3203,7 +3215,8 @@ a SAT>IP-like RTSP server):
   below); version 6 added `[metadata]` and `[recordings]` (0.6.0); version 7
   added `[online_video]` (0.6.11); version 8 added `[downloads]`; version
   9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h); 13 added
-  `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u).
+  `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u); 14 added
+  `[mpv] file_args` (§8.13y).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

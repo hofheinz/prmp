@@ -8,7 +8,7 @@
 # other settings (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 13
+version = 14
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -112,6 +112,10 @@ audio_passthrough = "ac3,eac3,dts"
 # or with `prmpctl video subtitles`.
 audio_languages = ""
 subtitle_languages = ""
+# Options only for videos from files: the library's films and disc images,
+# and recordings (not live TV, radio or online videos); after the args above.
+# E.g. fewer, larger reads from a disk that is heard when it reads:
+# file_args = ["--cache=yes", "--demuxer-max-bytes=1GiB", "--demuxer-hysteresis-secs=30", "--demuxer-max-back-bytes=128MiB"]
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # "hevc" (hardware decoding on the Pi 5), "software" (other codecs),
 # "software-hd" (in addition for HD and larger), "hdr" (HDR on an SDR TV).

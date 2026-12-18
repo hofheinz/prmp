@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 13;
+pub const CONFIG_VERSION: u32 = 14;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -257,6 +257,10 @@ pub struct MpvConfig {
     /// Output and decoding options for mpv (default: full-screen on the
     /// DRM output without a desktop, hardware decoding where safe).
     pub args: Vec<String>,
+    /// Options only for videos from files: the library's files and disc
+    /// images, and recordings (not live TV, radio or online videos); after
+    /// `args` (since config version 14).
+    pub file_args: Vec<String>,
     /// Audio formats passed through to the soundbar undecoded
     /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
     /// Of these, only the formats the HDMI device announces (its ELD).
@@ -295,6 +299,7 @@ impl Default for MpvConfig {
         MpvConfig {
             program: "auto".into(),
             args: vec!["--vo=gpu".into(), "--gpu-context=drm".into(), "--hwdec=auto-safe".into()],
+            file_args: Vec::new(),
             audio_passthrough: "ac3,eac3,dts".into(),
             audio_languages: String::new(),
             subtitle_languages: String::new(),
@@ -674,7 +679,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 10 → 11: [mpv.profiles] is new (optional); nothing renamed.
             // 11 → 12: profile "software-hd" split off "software" (0.7.3);
             // only the comment that lists the profiles changes.
-            10 | 11 => {}
+            // 13 → 14: [mpv] file_args is new (optional); nothing renamed.
+            10 | 11 | 13 => {}
             // 12 → 13: [music], [video] and [lights] are switched on and
             // off by `enabled`, like the other parts; before, music was
             // always on, videos by a path, lights by a stick or a broker.
@@ -787,6 +793,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             9 => out = auto_mpv(&out),
             10 => out = add_to_section(&out, "mpv", &mpv_profiles_comment()),
             11 => out = out.replace(MPV_PROFILES_COMMENT_11, &mpv_profiles_comment()),
+            13 => out = add_to_section(&out, "mpv", FILE_ARGS_COMMENT),
             12 => {
                 let t: toml::Table = toml::from_str(&out).unwrap_or_default();
                 let (video, lights) = (v13_video_on(&t), v13_lights_on(&t));
@@ -879,6 +886,15 @@ const MPV_AUTO_COMMENT: &str = "# \"auto\": prmp's mpv for the Raspberry Pi 5 (a
 /// 10 → 11: the profiles, documented (commented out) in [mpv].
 /// The comment on the profiles as version 11 wrote it (replaced as a
 /// whole when unchanged).
+/// 13 → 14: `[mpv] file_args`, documented (commented out) after the
+/// section's last setting.
+pub const FILE_ARGS_COMMENT: &str = "\
+# Options only for videos from files: the library's films and disc images,
+# and recordings (not live TV, radio or online videos); after the args above.
+# E.g. fewer, larger reads from a disk that is heard when it reads:
+# file_args = [\"--cache=yes\", \"--demuxer-max-bytes=1GiB\", \"--demuxer-hysteresis-secs=30\", \"--demuxer-max-back-bytes=128MiB\"]
+";
+
 const MPV_PROFILES_COMMENT_11: &str = "\
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # \"hevc\" (hardware decoding on the Pi 5), \"software\" (other codecs), \"hdr\"
@@ -1527,6 +1543,28 @@ mod tests {
     }
 
     #[test]
+    fn migration_13_to_14_documents_file_args() {
+        let old = "version = 13\n[mpv]\nargs = [\"--vo=gpu\"]\n# a note\n\n[display]\n";
+        let new = migrate_text(old, 13);
+        assert_eq!(
+            new,
+            format!("version = 14\n[mpv]\nargs = [\"--vo=gpu\"]\n{FILE_ARGS_COMMENT}# a note\n\n[display]\n")
+        );
+        // Read as before (none), and once set, as set.
+        let (cfg, from) = Config::parse(old).unwrap();
+        assert_eq!(from, 13);
+        assert!(cfg.mpv.file_args.is_empty());
+        let set = new.replace("# file_args = [", "file_args = [");
+        let cfg = Config::parse(&set).unwrap().0;
+        assert_eq!(cfg.mpv.file_args[0], "--cache=yes");
+        assert_eq!(cfg.mpv.file_args.len(), 4);
+        // Twice: added once.
+        assert_eq!(migrate_text_to(&new, 13, 14), new);
+        // The example shows it.
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(FILE_ARGS_COMMENT.lines().next().unwrap()));
+    }
+
+    #[test]
     fn migration_12_to_13_adds_the_switches() {
         // Videos and lights were on by having a path / a device.
         let old = "version = 12\n\n[music]\n# mine\npath = \"/m\"\n\n[video]\npath = \"/v\"\n\n[lights]\nzigbee_device = \"auto\"\n";
@@ -1534,7 +1572,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = 13\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -1551,7 +1589,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = 13\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -1563,7 +1601,8 @@ mod tests {
         let own = "version = 12\n[music]\nenabled = false\n";
         let new = migrate_text(own, 12);
         assert!(
-            new.starts_with("version = 13\n[music]\nenabled = false\n\n[video]\n") && !new.contains(V13_MUSIC_COMMENT),
+            new.starts_with(&format!("version = {CONFIG_VERSION}\n[music]\nenabled = false\n\n[video]\n"))
+                && !new.contains(V13_MUSIC_COMMENT),
             "{new}"
         );
         assert!(!Config::parse(&new).unwrap().0.music.enabled);
@@ -1638,7 +1677,8 @@ mod tests {
         assert!(new.contains("with the [mpv] settings") && new.contains("`prmpctl live-tv import FILE`"), "{new}");
         assert_eq!(migrate_text(&new, CONFIG_VERSION), new);
         // A minimal file.
-        let new = migrate_text("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4);
+        let new =
+            migrate_text_to("version = 4\n[video]\npath = \"/v\"\nmpv = \"/opt/mpv\"\n[tv]\nenabled = true\n", 4, 13);
         assert!(
             new.starts_with(&format!(
                 "version = 13\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[mpv]\n# mpv, which plays videos and live TV.\nprogram = \"/opt/mpv\"\n{}\n[live_tv]\nenabled = true\n\n[metadata]\n",
@@ -1679,7 +1719,10 @@ mod tests {
         assert_eq!(from, 7);
         assert!(cfg.downloads.enabled && cfg.online_video.enabled);
         let new = migrate_text(old, 7);
-        assert!(new.starts_with("# mine\nversion = 13\n\n[online_video]\nenabled = true\n"), "{new}");
+        assert!(
+            new.starts_with(&format!("# mine\nversion = {CONFIG_VERSION}\n\n[online_video]\nenabled = true\n")),
+            "{new}"
+        );
         assert!(new.contains("\n[downloads]\n# Downloads the player makes itself"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(
@@ -1704,7 +1747,10 @@ mod tests {
         assert_eq!(from, 8);
         assert!(cfg.radio.enabled && !cfg.downloads.enabled);
         let new = migrate_text(old, 8);
-        assert!(new.starts_with("# mine\nversion = 13\n\n[downloads]\nenabled = false\n"), "{new}");
+        assert!(
+            new.starts_with(&format!("# mine\nversion = {CONFIG_VERSION}\n\n[downloads]\nenabled = false\n")),
+            "{new}"
+        );
         assert!(new.contains("\n[radio]\n# Internet radio") && new.contains("\ndirectory = \"auto\"\n"), "{new}");
         let (cfg2, v) = Config::parse(&new).unwrap();
         assert_eq!(v, CONFIG_VERSION);
@@ -1747,7 +1793,12 @@ mod tests {
         assert!(!cfg.online_video.enabled && cfg.live_tv.enabled);
         assert_eq!(cfg.online_video.tcp_ports, vec![443, 80]);
         let new = migrate_text(old, 6);
-        assert!(new.starts_with("# mine\nversion = 13\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"), "{new}");
+        assert!(
+            new.starts_with(&format!(
+                "# mine\nversion = {CONFIG_VERSION}\n\n[live_tv]\nenabled = true\ntcp_ports = [8080]\n"
+            )),
+            "{new}"
+        );
         assert!(
             new.contains("\n[online_video]\n# Online videos") && new.contains("\nenabled = false\n# The yt-dlp"),
             "{new}"

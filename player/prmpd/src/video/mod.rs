@@ -192,6 +192,11 @@ impl Videos {
     pub fn spec(&self, target: Target, start_ms: u64, volume: Option<(f64, bool)>) -> mpv::Spec {
         let dvd = matches!(target, Target::Dvd(..));
         let mut args = self.mpv.args.clone();
+        // Videos from files: `file_args` too (0.7.21), e.g. a larger cache
+        // for a disk that is heard reading.
+        if matches!(target, Target::File(..) | Target::Dvd(..) | Target::Bluray(..) | Target::BlurayPlaylist(..)) {
+            args.extend(self.mpv.file_args.iter().cloned());
+        }
         let has = |a: &[String], p: &str| a.iter().any(|x| x.starts_with(p));
         if !has(&args, "--ao") && !has(&args, "--audio-device") && !self.audio_device.is_empty() {
             args.push(format!("--audio-device=alsa/{}", self.audio_device));
@@ -755,6 +760,40 @@ mod tests {
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--cache=")));
         // No subtitles drawn on the black window.
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--sub-visibility=no".to_string()));
+    }
+
+    #[test]
+    fn file_args_only_for_files() {
+        let d = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.state.dir = d.path().join("state");
+        cfg.state.cache_dir = d.path().join("cache");
+        cfg.video.path = d.path().join("videos");
+        for p in [&cfg.state.dir, &cfg.state.cache_dir, &cfg.video.path] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        cfg.mpv.file_args = vec!["--cache=yes".into(), "--demuxer-max-bytes=1GiB".into()];
+        let meta = Arc::new(crate::metadata::MetaStore::open(&d.path().join("metadata")).unwrap());
+        let v = Videos::new(&cfg, meta).unwrap();
+        let iso = cfg.video.path.join("a.iso");
+        for t in [
+            Target::File(cfg.video.path.join("a.mkv")),
+            Target::Dvd(iso.clone(), None),
+            Target::Bluray(iso.clone(), Some(1)),
+            Target::BlurayPlaylist(iso, 800),
+        ] {
+            let args = v.spec(t, 0, None).args;
+            assert!(args.contains(&"--demuxer-max-bytes=1GiB".to_string()), "{args:?}");
+        }
+        // Live TV keeps its own buffer; online videos get none of them.
+        let live = v.spec(Target::Stream("udp://@239.0.0.1:5000".into()), 0, None).args;
+        assert!(!live.contains(&"--demuxer-max-bytes=1GiB".to_string()), "{live:?}");
+        assert!(live.iter().any(|a| a.starts_with("--demuxer-max-bytes=") && a.ends_with("MiB")), "{live:?}");
+        let online = v.spec(Target::Online("https://example.org/v".into()), 0, None).args;
+        assert!(
+            !online.iter().any(|a| a.starts_with("--cache=") || a.starts_with("--demuxer-max-bytes")),
+            "{online:?}"
+        );
     }
 
     #[test]

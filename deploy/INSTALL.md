@@ -504,6 +504,24 @@ More that can help, especially for 4K HDR:
 These options were chosen from the hardware's documentation and others'
 reports; they have not been measured on prmp's own Pi.
 
+### Videos from a USB hard disk
+
+A hard disk that is heard on each new read (common for external disks)
+reads less often with a large cache read in bursts. Put such options in
+`[mpv] file_args` (0.7.21), not in `args`: they then apply only to videos
+from files (films, disc images, recordings), and live TV keeps the buffer
+prmpd sizes for pausing it.
+
+```toml
+[mpv]
+file_args = ["--cache=yes", "--demuxer-max-bytes=1GiB", "--demuxer-hysteresis-secs=30", "--demuxer-max-back-bytes=128MiB"]
+```
+
+With 1 GiB a Blu-ray is read about every 3 minutes (on a Pi with 4 GB,
+rather 512–768 MiB). Raising the disk's read-ahead
+(`blockdev --setra 8192 /dev/sda`, again after each boot) makes each
+read larger.
+
 ## Troubleshooting
 
 - *"Landlock not available: running without sandbox"*: prmpd works
