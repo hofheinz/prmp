@@ -8,7 +8,7 @@
 # other settings (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 15
+version = 16
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -147,7 +147,8 @@ osd_name = "prmp"
 volume_target = "tv"
 # Wait after the TV is on before starting audio (eARC link start-up).
 power_on_delay_ms = 3000
-# When the TV goes to standby during playback: "pause", "stop" or "rewake".
+# When the TV goes to standby while a film, a recording or music plays:
+# "pause", "stop" or "rewake". Live TV and radio always stop.
 on_tv_standby = "pause"
 # With "rewake", only a standby after this many minutes of the TV being on
 # without a remote key press counts as the automatic one (the S90C default is
@@ -156,6 +157,15 @@ rewake_min_on_minutes = 200
 pause_on_source_change = true
 # Accept play/pause/stop/skip from the TV remote while the Pi's input is shown.
 remote_keys = true
+# When the TV comes back on after it went off while something was on (live
+# TV and radio stop when the TV goes off): "live_tv" (live TV on the last
+# channel, whatever was on; a film keeps its position) or "resume" (what was
+# on: live TV or radio fresh, never paused; a film or music waits, paused).
+# tv_on = "live_tv"
+# A TV that comes on without saying which input it shows: wait this long (ms)
+# for another device to take the TV before starting; 0 = at once, even if the
+# TV then shows another input.
+# tv_on_wait_ms = 0
 
 [lights]
 # Zigbee lights (Lights tab); needs zigbee_device or mqtt_host.

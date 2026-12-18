@@ -34,7 +34,7 @@ Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter; d
 
 ## Live-TV anhalten
 **Pause** hält die Sendung an: Der Player behält, was inzwischen gesendet wird, in seinem Speicher, und **Wiedergabe** macht dort weiter, wo du angehalten hast, nun um so viel zeitversetzt (der Fernseher zeigt es, z. B. „3 min zeitversetzt“).
-- Der Player behält einige Minuten: wie viele, hängt vom Sender und vom Speicher des Players ab (etwa 10 Minuten eines HD-Senders auf einem Pi mit 4 GB, mehr bei einem Web-Stream). Hältst du länger an, startet **Wiedergabe** den Sender live, und der Fernseher zeigt „Live (zu lange angehalten)“. Ebenso, wenn der Fernseher inzwischen aus war.
+- Der Player behält einige Minuten: wie viele, hängt vom Sender und vom Speicher des Players ab (etwa 10 Minuten eines HD-Senders auf einem Pi mit 4 GB, mehr bei einem Web-Stream). Hältst du länger an, startet **Wiedergabe** den Sender live, und der Fernseher zeigt „Live (zu lange angehalten)“. Schaltest du den Fernseher aus, stoppt das Fernsehen; schaltest du ihn wieder ein, startet der letzte Sender live (siehe Einstellungen, Bedienung).
 - Zurück zu live kommst du jederzeit, indem du den Sender noch einmal wählst: in der Liste, über seine Nummer oder mit **OK** im Programm auf dem Fernseher.
 
 ## Das Programm auf dem Fernseher

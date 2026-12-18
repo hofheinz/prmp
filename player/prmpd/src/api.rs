@@ -524,7 +524,7 @@ async fn device_delete(
 
 fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "upmix_custom", "speaker_test",
+           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "upmix_custom", "speaker_test",
                             "software_volume"]});
     // The music library and what goes with it (`[music] enabled`, 0.7.17):
     // without "library" the apps show no Music tab.
@@ -718,6 +718,7 @@ struct OptionsReq {
     /// Individual upmix values (field → value); makes the upmix "custom".
     upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     tv_standby: Option<crate::config::OnTvStandby>,
+    tv_on: Option<crate::config::TvOn>,
     /// Subtitles at the start of a video: off, forced or on.
     subtitles: Option<crate::video::SubtitleMode>,
     /// Display mode for videos: "auto" or one of `GET /video/modes`.
@@ -739,6 +740,7 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             upmix: r.upmix,
             upmix_params: r.upmix_params,
             tv_standby: r.tv_standby,
+            tv_on: r.tv_on,
             subtitles: r.subtitles,
             video_mode: r.video_mode,
             black_bars: r.black_bars,

@@ -328,7 +328,10 @@
     <string name="replaygain_album">Album gain</string>
     <string name="replaygain_track">Track gain</string>
     <string name="replaygain_off">Off</string>
-    <string name="settings_tv_standby">When the TV switches off during playback</string>
+    <string name="settings_tv_standby">When the TV switches off during a film or music</string>
+    <string name="settings_tv_on">When the TV comes back on</string>
+    <string name="tv_on_live_tv">Live TV on the last channel</string>
+    <string name="tv_on_resume">What was on (live TV and radio afresh, a film paused)</string>
     <string name="tv_standby_pause">Pause</string>
     <string name="tv_standby_stop">Stop</string>
     <string name="tv_standby_rewake">Wake it again after automatic standby</string>

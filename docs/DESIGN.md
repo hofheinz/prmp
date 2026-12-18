@@ -3253,6 +3253,37 @@ name gpu-next); the OSD is drawn
 for a PQ/BT.2020 target, so that its white is SDR white, not the TV's
 peak. The `hdr` profile is then not used.
 
+### 8.13zb The TV switched off and on (0.7.25)
+
+Until 0.7.24 switching the TV off paused whatever played, live TV and
+radio included, and switching it on brought back a paused stream (or, with
+a long enough cache, minutes-old live TV). Now it behaves like an old TV
+set (module `player_tvpower.rs`):
+
+- **Off** (the TV's standby, or another device's when the TV then stays
+  silent): live TV and radio stop, playing or paused; nothing is received
+  or cached. A film, a recording or music pauses (`on_tv_standby`: or
+  stops, or the TV is woken again after its automatic standby; a live
+  stream woken again starts afresh). prmpd remembers what was on (a
+  paused film counts, paused music does not). The TV's standby comes as
+  a report and a broadcast: reports within 30 s are one "off".
+- **On**, however long it was off, by `[cec] tv_on` (or the app's setting,
+  stored in the player's state): `"live_tv"` (default) starts live TV on
+  the last channel whatever was on (radio too; a film keeps its paused
+  position); `"resume"` starts live TV or radio afresh, and leaves a film
+  or music paused. Without live TV, radio stays radio. Nothing was on: nothing
+  starts. Nothing ever comes back as a paused live stream. Something the
+  user started meanwhile is left alone.
+- **Whose TV**: a TV that comes on usually says which input it shows in
+  the same messages (`<Routing Change>`, `<Set Stream Path>` to us,
+  `<Active Source>`). Our input: start at once. Another one: wait; if the
+  TV later selects ours, start then. A TV that says nothing: start after
+  `[cec] tv_on_wait_ms` (default 0, at least 300 ms for messages that
+  follow), unless another device becomes active source meanwhile; a larger
+  value avoids taking the TV from a device that is slower to claim it.
+
+Config version 16 documents both keys (comments only).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -3275,7 +3306,8 @@ peak. The `hdr` profile is then not used.
   added `[online_video]` (0.6.11); version 8 added `[downloads]`; version
   9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h); 13 added
   `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u); 14 added
-  `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za).
+  `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za); 16 `[cec] tv_on`,
+  `tv_on_wait_ms` (§8.13zb).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

@@ -221,6 +221,8 @@ data class PlayerStatus(
     /** The upmix settings in effect (field → value). */
     @SerialName("upmix_params") val upmixParams: Map<String, Float> = emptyMap(),
     @SerialName("tv_standby") val tvStandby: String = "pause",
+    /** What starts when the TV comes back on: live_tv or resume (capability `tv_on`). */
+    @SerialName("tv_on") val tvOn: String = "live_tv",
     /** Subtitles at the start of a video: off, forced or on (capability `subtitle_default`). */
     val subtitles: String = "forced",
     /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00 (capability `video_mode`). */

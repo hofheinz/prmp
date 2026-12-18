@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 15;
+pub const CONFIG_VERSION: u32 = 16;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -410,6 +410,21 @@ pub enum OnTvStandby {
     Rewake,
 }
 
+/// What starts when the TV comes back on after it went off while something
+/// was on. Live TV and radio stop when the TV goes off; nothing comes back
+/// paused from live.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TvOn {
+    /// Live TV on the last channel, whatever was on; a film keeps its
+    /// position.
+    #[default]
+    LiveTv,
+    /// What was on: live TV or radio start again fresh; a film or music
+    /// waits, paused, where it was.
+    Resume,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct CecConfig {
@@ -428,6 +443,12 @@ pub struct CecConfig {
     pub rewake_min_on_minutes: u64,
     /// Pause when the TV switches to another input during playback.
     pub pause_on_source_change: bool,
+    /// When the TV comes back on (since config version 16).
+    pub tv_on: TvOn,
+    /// A TV that comes on without saying which input it shows: wait this
+    /// long for another device to take it before starting (0: at once,
+    /// even if the TV then shows another input).
+    pub tv_on_wait_ms: u64,
     /// Accept play/pause/stop/skip keys from the TV remote.
     pub remote_keys: bool,
 }
@@ -511,6 +532,8 @@ impl Default for CecConfig {
             rewake_min_on_minutes: 200,
             pause_on_source_change: true,
             remote_keys: true,
+            tv_on: TvOn::LiveTv,
+            tv_on_wait_ms: 0,
         }
     }
 }
@@ -699,7 +722,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // only the comment that lists the profiles changes.
             // 13 → 14: [mpv] file_args is new (optional); nothing renamed.
             // 14 → 15: [mpv] hdr_mode is new (optional); nothing renamed.
-            10 | 11 | 13 | 14 => {}
+            // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
+            10 | 11 | 13 | 14 | 15 => {}
             // 12 → 13: [music], [video] and [lights] are switched on and
             // off by `enabled`, like the other parts; before, music was
             // always on, videos by a path, lights by a stick or a broker.
@@ -814,6 +838,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             11 => out = out.replace(MPV_PROFILES_COMMENT_11, &mpv_profiles_comment()),
             13 => out = add_to_section(&out, "mpv", FILE_ARGS_COMMENT),
             14 => out = add_to_section(&out, "mpv", HDR_MODE_COMMENT),
+            15 => out = add_to_section(&out, "cec", TV_ON_COMMENT),
             12 => {
                 let t: toml::Table = toml::from_str(&out).unwrap_or_default();
                 let (video, lights) = (v13_video_on(&t), v13_lights_on(&t));
@@ -923,6 +948,20 @@ pub const HDR_MODE_COMMENT: &str = "\
 # the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1 or later and a TV
 # that announces HDR, else they are converted).
 # hdr_mode = \"convert\"
+";
+
+/// 15 → 16: `[cec] tv_on` and `tv_on_wait_ms`, documented (commented out)
+/// after the section's last setting.
+pub const TV_ON_COMMENT: &str = "\
+# When the TV comes back on after it went off while something was on (live
+# TV and radio stop when the TV goes off): \"live_tv\" (live TV on the last
+# channel, whatever was on; a film keeps its position) or \"resume\" (what was
+# on: live TV or radio fresh, never paused; a film or music waits, paused).
+# tv_on = \"live_tv\"
+# A TV that comes on without saying which input it shows: wait this long (ms)
+# for another device to take the TV before starting; 0 = at once, even if the
+# TV then shows another input.
+# tv_on_wait_ms = 0
 ";
 
 const MPV_PROFILES_COMMENT_11: &str = "\
@@ -1573,9 +1612,25 @@ mod tests {
     }
 
     #[test]
+    fn migration_15_to_16_documents_tv_on() {
+        let old = "version = 15\n[cec]\nenabled = true\n\n[lights]\n";
+        let new = migrate_text(old, 15);
+        assert_eq!(new, format!("version = 16\n[cec]\nenabled = true\n{TV_ON_COMMENT}\n[lights]\n"));
+        let cfg = Config::parse(old).unwrap().0;
+        assert_eq!((cfg.cec.tv_on, cfg.cec.tv_on_wait_ms), (TvOn::LiveTv, 0));
+        let set = new
+            .replace("# tv_on = \"live_tv\"", "tv_on = \"resume\"")
+            .replace("# tv_on_wait_ms = 0", "tv_on_wait_ms = 3000");
+        let cfg = Config::parse(&set).unwrap().0;
+        assert_eq!((cfg.cec.tv_on, cfg.cec.tv_on_wait_ms), (TvOn::Resume, 3000));
+        assert_eq!(migrate_text_to(&new, 15, 16), new);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(TV_ON_COMMENT.lines().next().unwrap()));
+    }
+
+    #[test]
     fn migration_14_to_15_documents_hdr_mode() {
         let old = "version = 14\n[mpv]\nargs = [\"--vo=gpu\"]\n\n[display]\n";
-        let new = migrate_text(old, 14);
+        let new = migrate_text_to(old, 14, 15);
         assert_eq!(new, format!("version = 15\n[mpv]\nargs = [\"--vo=gpu\"]\n{HDR_MODE_COMMENT}\n[display]\n"));
         assert_eq!(Config::parse(old).unwrap().0.mpv.hdr_mode, HdrMode::Convert);
         let set = new.replace("# hdr_mode = \"convert\"", "hdr_mode = \"passthrough\"");

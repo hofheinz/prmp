@@ -34,7 +34,7 @@ Not every TV passes the channel and number keys on to the player; the arrows usu
 
 ## Pausing live TV
 **Pause** holds the programme: the player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live (the TV says so, e.g. "3 min behind live").
-- The player keeps several minutes: how many depends on the channel and on the player's memory (about 10 minutes of an HD channel on a Pi with 4 GB, more of a web stream). Paused longer, **Play** starts the channel live, and the TV shows "Live (paused too long)". The same happens when the TV was switched off meanwhile.
+- The player keeps several minutes: how many depends on the channel and on the player's memory (about 10 minutes of an HD channel on a Pi with 4 GB, more of a web stream). Paused longer, **Play** starts the channel live, and the TV shows "Live (paused too long)". Switching the TV off stops live TV; switching it on again starts the last channel live (see Settings, Behaviour).
 - To go back to live at any time, choose the channel again: in the list, by its number, or with **OK** in the guide on the TV.
 
 ## The guide on the TV

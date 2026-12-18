@@ -115,6 +115,7 @@ class ApiClient(val server: ServerConfig) {
         layout: String? = null,
         upmix: String? = null,
         tvStandby: String? = null,
+        tvOn: String? = null,
         upmixParams: Map<String, Float>? = null,
         subtitles: String? = null,
         videoMode: String? = null,
@@ -130,6 +131,7 @@ class ApiClient(val server: ServerConfig) {
             layout?.let { put("layout", it) }
             upmix?.let { put("upmix", it) }
             tvStandby?.let { put("tv_standby", it) }
+            tvOn?.let { put("tv_on", it) }
             subtitles?.let { put("subtitles", it) }
             videoMode?.let { put("video_mode", it) }
             blackBars?.let { put("black_bars", it) }

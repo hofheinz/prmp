@@ -5,7 +5,7 @@
 //! held only briefly. The engine's decoder thread calls the provider, which
 //! takes only `state`, so commands may stop the engine while holding `op`.
 
-use crate::config::{Config, OnTvStandby};
+use crate::config::{Config, OnTvStandby, TvOn};
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
 use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec, UpmixParams};
@@ -67,6 +67,9 @@ pub struct PState {
     /// Reaction to the TV going to standby during playback.
     #[serde(default)]
     pub tv_standby: Option<OnTvStandby>,
+    /// What starts when the TV comes back on (`[cec] tv_on` unless set).
+    #[serde(default)]
+    pub tv_on: Option<TvOn>,
     /// Software volume 0–100 (default 50) and mute.
     #[serde(default)]
     pub volume: Option<u8>,
@@ -299,6 +302,7 @@ pub struct Player {
     pub db: Arc<StateDb>,
     cfg: Config,
     tv: Mutex<TvWatch>,
+    tv_back: Mutex<tvpower_ctl::TvBack>,
     volume_kind: VolumeKind,
     display: Arc<crate::display::Display>,
     videos: Option<Arc<crate::video::Videos>>,
@@ -353,6 +357,8 @@ pub mod radio_ctl;
 pub mod remote_ctl;
 #[path = "player_tv.rs"]
 pub mod tv_ctl;
+#[path = "player_tvpower.rs"]
+mod tvpower_ctl;
 #[path = "player_video.rs"]
 mod video_ctl;
 
@@ -412,6 +418,7 @@ pub struct Options {
     /// Individual upmix values (field → value); makes the upmix "custom".
     pub upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     pub tv_standby: Option<OnTvStandby>,
+    pub tv_on: Option<TvOn>,
     pub subtitles: Option<crate::video::SubtitleMode>,
     pub video_mode: Option<String>,
     pub black_bars: Option<crate::video::view::BlackBars>,
@@ -524,6 +531,7 @@ impl Player {
             db,
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
+            tv_back: Mutex::new(Default::default()),
             volume_kind,
             display,
             videos,
@@ -646,6 +654,7 @@ impl Player {
             "upmix": st.upmix,
             "upmix_params": upmix_json(&st.upmix_params()),
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
+            "tv_on": st.tv_on.unwrap_or(self.cfg.cec.tv_on),
             "subtitles": st.subtitles.unwrap_or_default(),
             "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
             "black_bars": st.black_bars.unwrap_or_default(),
@@ -1046,6 +1055,7 @@ impl Player {
             upmix,
             upmix_params,
             tv_standby,
+            tv_on,
             subtitles,
             video_mode,
             black_bars,
@@ -1124,6 +1134,9 @@ impl Player {
             if tv_standby.is_some() {
                 st.tv_standby = tv_standby;
             }
+            if tv_on.is_some() {
+                st.tv_on = tv_on;
+            }
             if let Some(m) = subtitles {
                 st.subtitles = Some(m);
                 if let Some(v) = &self.videos {
@@ -1168,44 +1181,6 @@ impl Player {
         self.emit_queue();
         self.emit_status();
         Ok(())
-    }
-
-    async fn on_tv_standby(self: &Arc<Self>, tv: TvWatch) {
-        let mode = self.state.lock().unwrap().tv_standby.unwrap_or(self.cfg.cec.on_tv_standby);
-        let min_on = Duration::from_secs(self.cfg.cec.rewake_min_on_minutes * 60);
-        let reaction = standby_reaction(mode, tv, Instant::now(), min_on);
-        tracing::info!("TV went to standby during playback: {reaction:?}");
-        match reaction {
-            Reaction::Pause => self.pause().await,
-            Reaction::Stop => self.stop().await,
-            Reaction::Rewake => self.pause().await,
-        }
-        let action = match reaction {
-            Reaction::Pause => "paused",
-            Reaction::Stop => "stopped",
-            Reaction::Rewake => "rewaking",
-        };
-        self.emit(json!({"type": "notice", "code": "tv_standby", "action": action}));
-        if reaction != Reaction::Rewake {
-            return;
-        }
-        self.tv.lock().unwrap().last_rewake = Some(Instant::now());
-        // Give the TV time to finish going to standby; it ignores
-        // <Image View On> while it is still shutting down.
-        let p = self.clone();
-        tokio::spawn(async move {
-            for delay in [5, 15] {
-                tokio::time::sleep(Duration::from_secs(delay)).await;
-                if p.state.lock().unwrap().status != Status::Paused {
-                    return; // someone else took over
-                }
-                match p.play(None, true).await {
-                    Ok(()) => return,
-                    Err(e) => tracing::warn!("re-waking the TV failed: {e}"),
-                }
-            }
-            p.emit(json!({"type": "notice", "code": "tv_standby", "action": "rewake_failed"}));
-        });
     }
 
     pub async fn queue_add(
@@ -1412,6 +1387,13 @@ impl Player {
             BusEvent::Key(_) => self.tv.lock().unwrap().last_key = Some(Instant::now()),
             _ => {}
         }
+        // The TV back on after it went off while something was on.
+        match ev {
+            BusEvent::TvPower(PowerStatus::On) => self.on_tv_on(),
+            BusEvent::StreamPathToUs | BusEvent::ActiveSource { ours: true, .. } => self.on_tv_input(true).await,
+            BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false).await,
+            _ => {}
+        }
         // The guide on the TV takes its keys while open.
         if let BusEvent::Key(k) = ev {
             if self.cfg.cec.remote_keys && self.screen_guide_remote(k).await {
@@ -1430,16 +1412,14 @@ impl Player {
                     w.standbys += 1;
                     seen
                 };
-                if playing {
-                    self.on_tv_standby(tv).await;
-                }
+                self.on_tv_off(Some(tv)).await;
             }
             // Another device's <Standby> (0.7.19): a soundbar's or another
             // remote's "all off". If the TV does not report its own within
             // a moment and does not say it is on, it went dark without
             // saying so (some TVs do): pause (or stop) what plays, as for
             // the TV's standby, but never wake it again.
-            BusEvent::Standby { from } if playing => {
+            BusEvent::Standby { from } if self.what_is_on().is_some() => {
                 let seen = self.tv.lock().unwrap().standbys;
                 let p = self.clone();
                 tokio::spawn(async move {
@@ -1457,14 +1437,9 @@ impl Player {
                         tracing::info!("CEC: standby from device {from}, but the TV is on: playing on");
                         return;
                     }
-                    let mode = p.state.lock().unwrap().tv_standby.unwrap_or(p.cfg.cec.on_tv_standby);
-                    tracing::info!("CEC: standby from device {from}, the TV is off or silent: {mode:?}");
+                    tracing::info!("CEC: standby from device {from}, the TV is off or silent");
                     p.power.tv_went_off();
-                    match mode {
-                        crate::config::OnTvStandby::Stop => p.stop().await,
-                        _ => p.pause().await,
-                    }
-                    p.emit(json!({"type": "notice", "code": "tv_standby", "action": if mode == crate::config::OnTvStandby::Stop { "stopped" } else { "paused" }}));
+                    p.on_tv_off(None).await;
                 });
             }
             BusEvent::ActiveSource { ours: false, .. } if playing && self.cfg.cec.pause_on_source_change => {

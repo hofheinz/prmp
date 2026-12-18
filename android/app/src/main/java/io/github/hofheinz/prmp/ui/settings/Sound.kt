@@ -18,6 +18,7 @@ import io.github.hofheinz.prmp.app
 
 private val REPLAYGAIN = listOf("auto", "album", "track", "off")
 private val TV_STANDBY = listOf("pause", "stop", "rewake")
+private val TV_ON = listOf("live_tv", "resume")
 
 private fun replaygainLabel(r: String) = when (r) {
     "album" -> R.string.replaygain_album
@@ -30,6 +31,11 @@ private fun tvStandbyLabel(t: String) = when (t) {
     "stop" -> R.string.tv_standby_stop
     "rewake" -> R.string.tv_standby_rewake
     else -> R.string.tv_standby_pause
+}
+
+private fun tvOnLabel(t: String) = when (t) {
+    "resume" -> R.string.tv_on_resume
+    else -> R.string.tv_on_live_tv
 }
 
 /** Player-side sound options, stored on the player (shared by all devices). */
@@ -76,6 +82,13 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
             modifier = Modifier.clickable { dialog = "tv" },
         )
     }
+    if ("tv_on" in caps) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_tv_on)) },
+            supportingContent = { Text(stringResource(tvOnLabel(st.tvOn))) },
+            modifier = Modifier.clickable { dialog = "tv_on" },
+        )
+    }
 
     val close = { dialog = null }
     when (dialog) {
@@ -84,6 +97,9 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
         }
         "tv" -> Choice(R.string.settings_tv_standby, TV_STANDBY, st.tvStandby, { stringResource(tvStandbyLabel(it)) }, close) { v ->
             repo.command { setOptions(tvStandby = v) }
+        }
+        "tv_on" -> Choice(R.string.settings_tv_on, TV_ON, st.tvOn, { stringResource(tvOnLabel(it)) }, close) { v ->
+            repo.command { setOptions(tvOn = v) }
         }
     }
 }

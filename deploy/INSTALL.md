@@ -528,6 +528,26 @@ shows `profiles hevc+hdr-passthrough`.
 `--vo=gpu-next` with `--target-colorspace-hint=yes`, mpv's own way, does
 not work on the Pi 5: 10-bit video then shows as a pink picture.
 
+### Switching the TV off and on (0.7.25)
+
+Switching the TV off stops live TV and radio (nothing is received in the
+meantime); a film, a recording or music pauses (`[cec] on_tv_standby`).
+Switching it on again starts live TV on the last channel, whatever was on
+(a film keeps its position). With `tv_on = "resume"` live TV or radio
+start again afresh and a film or music waits, paused. The app's setting
+(Settings, Behaviour) overrides the file.
+
+If the TV comes on showing another device (it says so on the CEC bus),
+nothing starts until it selects the Pi. Some TVs do not say which input
+they show; then prmpd starts at once and the TV switches to the Pi. If
+another device (a game console, a receiver) should win, let prmpd wait
+for it:
+
+```toml
+[cec]
+tv_on_wait_ms = 3000
+```
+
 ### Videos from a USB hard disk
 
 A hard disk that is heard on each new read (common for external disks)
