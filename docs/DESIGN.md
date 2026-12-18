@@ -3144,7 +3144,8 @@ a SAT>IP-like RTSP server):
   an SD or web stream. mpv fills it only while paused. Both can be
   overridden in `[mpv] args`.
 - Play after a pause continues where it was paused (time-shifted). When
-  30 s or more behind, the TV shows "N min behind live" for 3 s.
+  30 s or more behind, the TV shows "N min behind live" for 3 s (how
+  far: measured by prmpd since 0.7.20, §8.13x).
 - If the buffer filled up while paused (`demuxer-cache-state`: forward
   bytes at the limit, or the stream ended), Play starts the channel live
   again, and the banner says "Live (paused too long)". Also when the TV
@@ -3154,6 +3155,32 @@ a SAT>IP-like RTSP server):
   nothing, as before.
 - Not done: seeking back in live TV (beyond what the buffer holds) and
   a time-shift indicator in the app; recording covers the long case.
+
+### 8.13x Fixes (0.7.20)
+
+- *Behind live, measured by prmpd*: 0.7.19 took how far a paused channel
+  is behind live from mpv's `demuxer-cache-state` (`cache-duration`). On
+  the Pi in use the message never came. A likely reason:
+  mpv reports the stream with the least time cached, and a DVB stream's
+  subtitle or teletext track holds little (it could not be reproduced
+  with mpv 0.40 and a test stream with sound and picture only). prmpd now
+  counts the time mpv was paused since the channel started, which is
+  how far behind live it plays (the source sends in real time). mpv's
+  cache is still asked whether the buffer ran full (then: live). Each
+  Play after a pause logs `TV: "…" continues N s behind live (mpv holds
+  M s, X of Y MiB)`.
+- *Lights changed by a remote*: prmpd told its clients "lights" only
+  when devices or groups changed, so neither the app nor the widget
+  heard of a room switched with a remote. Since 0.7.20 a remote's button
+  sends the event at once, and again 3 s after the last press, once the
+  room's lights were asked for their state (a remote still bound to its
+  group switches them without prmp).
+- *Widget*: redrawn when the phone joins a network (coming home: a
+  refresh away from home leaves the buttons grey, and nothing retried
+  before), and on every unlock unless drawn in the last 3 s (was 30 s).
+  Still only while the app's process lives (Android does not start it
+  for either; the half-hourly update remains), and the app's event
+  connection is open only while the app is in use.
 
 ### 8.14 Versions
 

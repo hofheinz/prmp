@@ -182,7 +182,10 @@ impl LightsCtl {
                         me.emit(json!({"type": "lights"}));
                         continue;
                     }
-                    ZEvent::Action { ieee, action, group, .. } => me.remote_action(ieee, action, *group),
+                    ZEvent::Action { ieee, action, group, .. } => {
+                        me.remote_action(ieee, action, *group);
+                        me.after_remote(ieee);
+                    }
                     ZEvent::Problem { target, what } => {
                         if me.debug_on() {
                             me.emit(json!({"type": "lights_problem", "target": target, "what": what}));
@@ -366,6 +369,29 @@ impl LightsCtl {
                 me.lights.z2m().request_state(&g.members);
             });
         }
+    }
+
+    /// After a remote's button (0.7.20): the clients (the app, its widget)
+    /// learn that the lights changed, at once (as prmp assumes them) and
+    /// again once the room's lights were asked how they are (a remote
+    /// still bound to the group switches them without prmp). Presses in
+    /// quick succession are asked about once, after the last.
+    fn after_remote(self: &Arc<Self>, ieee: &str) {
+        static PRESSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        self.emit(json!({"type": "lights"}));
+        let Some(group) = self.setup.lock().unwrap().remote_group(ieee) else { return };
+        let press = PRESSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let me = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            if PRESSES.load(std::sync::atomic::Ordering::SeqCst) != press {
+                return;
+            }
+            let Some(g) = me.lights.z2m().group(group) else { return };
+            me.lights.z2m().request_state(&g.members);
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            me.emit(json!({"type": "lights"}));
+        });
     }
 
     /// Bind a remote's buttons to the coordinator (prmp acts on them for

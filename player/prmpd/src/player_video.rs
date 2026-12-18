@@ -437,10 +437,20 @@ impl Player {
             if self.power.tv_off() {
                 return self.tv_open_locked(c, force, None).await;
             }
-            match a.mpv.live_ahead().await {
-                Some(s) => behind = Some(s),
+            let paused = a.mpv.time_paused().as_secs_f64();
+            match a.mpv.live_buffer().await {
+                Some(b) => {
+                    tracing::info!(
+                        "TV: \"{}\" continues {paused:.0} s behind live (mpv holds {:.0} s, {} of {} MiB)",
+                        c.name,
+                        b.ahead,
+                        b.bytes >> 20,
+                        b.max.map_or("?".into(), |m| (m >> 20).to_string())
+                    );
+                    behind = Some(paused);
+                }
                 None => {
-                    tracing::info!("TV: \"{}\" paused longer than mpv keeps it: from live", c.name);
+                    tracing::info!("TV: \"{}\" paused longer than mpv keeps it ({paused:.0} s): from live", c.name);
                     return self.tv_open_locked(c, force, Some(self.guide_lang().live_again())).await;
                 }
             }
@@ -451,7 +461,6 @@ impl Player {
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
         self.video_pause(a, false).await?;
         if let Some(s) = behind.filter(|s| *s >= tv_ctl::BEHIND_LIVE) {
-            tracing::debug!("TV: continues {s:.0} s behind live");
             let _ = a.mpv.command(json!(["show-text", self.guide_lang().behind(s), 3000])).await;
         }
         Ok(())

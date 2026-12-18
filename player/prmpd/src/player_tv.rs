@@ -73,7 +73,7 @@ impl Player {
         if let Some(a) = self.active_video() {
             if a.channel.as_ref().is_some_and(|c| c.id == channel.id) && !a.mpv.has_exited() {
                 let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
-                if !paused && a.mpv.live_ahead().await.is_some_and(|s| s < BEHIND_LIVE) {
+                if !paused && a.mpv.time_paused().as_secs_f64() < BEHIND_LIVE {
                     return Ok(());
                 }
                 tracing::info!("TV: \"{}\" chosen again: from live", channel.name);

@@ -293,6 +293,12 @@ pub struct State {
     /// Ended by us because playback never started (see `give_up`).
     #[serde(skip)]
     pub gave_up: bool,
+    /// Since when mpv is paused, and how long it was paused before
+    /// (0.7.20): a live channel is this far behind live.
+    #[serde(skip)]
+    pub paused_since: Option<Instant>,
+    #[serde(skip)]
+    pub paused_before: Duration,
     /// What a stream says is playing now (internet radio: the ICY title,
     /// usually "Artist - Title").
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -415,7 +421,17 @@ const OBSERVED: &[&str] = &[
     "vo-delayed-frame-count",
 ];
 
-/// See [`Mpv::live_ahead`]: from mpv's `demuxer-cache-state` and
+/// What mpv holds of a live channel ahead of the picture.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveBuffer {
+    /// Seconds, by mpv's timestamps (0 when it does not know them).
+    pub ahead: f64,
+    pub bytes: u64,
+    /// `--demuxer-max-bytes`.
+    pub max: Option<u64>,
+}
+
+/// See [`Mpv::live_buffer`]: from mpv's `demuxer-cache-state` and
 /// `demuxer-max-bytes`. Full: within 1/16 of the limit (mpv stops a
 /// little past it).
 fn live_ahead_of(state: &Value, max: Option<u64>) -> Option<f64> {
@@ -454,6 +470,14 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
         "duration" => st.duration_ms = ms(data),
         "pause" => {
             st.mpv_paused = data.as_bool().unwrap_or(false);
+            match (st.mpv_paused, st.paused_since) {
+                (true, None) => st.paused_since = Some(Instant::now()),
+                (false, Some(t)) => {
+                    st.paused_before += t.elapsed();
+                    st.paused_since = None;
+                }
+                _ => {}
+            }
             if st.hold || st.paused == st.mpv_paused {
                 return false;
             }
@@ -944,17 +968,28 @@ impl Mpv {
         self.audio_reloads.load(Ordering::SeqCst)
     }
 
-    /// A live channel (0.7.19): how many seconds of it mpv holds ahead of
-    /// the picture, which is how far behind live Play continues. `None`
-    /// once mpv stopped reading it, its memory for it full (`--demuxer-max-bytes`)
-    /// or the stream ended: the source has given it up by then (an RTSP
-    /// server ends the session a minute after the last read, a UDP buffer
-    /// overflows, HLS segments expire), so only live can follow. Unknown
-    /// (an older mpv): 0, as if kept.
-    pub async fn live_ahead(&self) -> Option<f64> {
-        let Ok(state) = self.command(json!(["get_property", "demuxer-cache-state"])).await else { return Some(0.0) };
+    /// How long this mpv has been paused in all, the current pause
+    /// included: for a live channel, how far behind live it plays (a
+    /// source sends in real time; playback never catches up). Measured
+    /// by prmpd, as mpv's cache times are not known for every stream.
+    pub fn time_paused(&self) -> Duration {
+        let st = self.state.lock().unwrap();
+        st.paused_before + st.paused_since.map_or(Duration::ZERO, |t| t.elapsed())
+    }
+
+    /// A live channel (0.7.19): what mpv holds of it ahead of the picture.
+    /// `None` once mpv stopped reading it, its memory for it full
+    /// (`--demuxer-max-bytes`) or the stream ended: the source has given
+    /// it up by then (an RTSP server ends the session a minute after the
+    /// last read, a UDP buffer overflows, HLS segments expire), so only
+    /// live can follow. Unknown (an older mpv): nothing held, as if kept.
+    pub async fn live_buffer(&self) -> Option<LiveBuffer> {
+        let Ok(state) = self.command(json!(["get_property", "demuxer-cache-state"])).await else {
+            return Some(LiveBuffer { ahead: 0.0, bytes: 0, max: None });
+        };
         let max = self.command(json!(["get_property", "demuxer-max-bytes"])).await.ok().and_then(|v| v.as_u64());
-        live_ahead_of(&state, max)
+        let bytes = state.get("fw-bytes").and_then(Value::as_u64).unwrap_or(0);
+        live_ahead_of(&state, max).map(|ahead| LiveBuffer { ahead, bytes, max })
     }
 
     /// mpv's `pause`, asked now: the reported one may not yet show a
@@ -1469,6 +1504,26 @@ mod tests {
         );
         st.error = Some("loading failed".into());
         assert_eq!(st.failure().as_deref(), Some("loading failed"));
+    }
+
+    #[test]
+    fn time_paused_adds_up() {
+        let mut st = State::default();
+        apply(&mut st, "pause", &json!(true));
+        let since = st.paused_since.expect("paused");
+        apply(&mut st, "pause", &json!(true));
+        assert_eq!(st.paused_since, Some(since), "a repeated report keeps the start");
+        std::thread::sleep(Duration::from_millis(20));
+        apply(&mut st, "pause", &json!(false));
+        assert!(st.paused_since.is_none());
+        let once = st.paused_before;
+        assert!(once >= Duration::from_millis(20), "{once:?}");
+        apply(&mut st, "pause", &json!(false));
+        assert_eq!(st.paused_before, once);
+        apply(&mut st, "pause", &json!(true));
+        std::thread::sleep(Duration::from_millis(20));
+        apply(&mut st, "pause", &json!(false));
+        assert!(st.paused_before >= once + Duration::from_millis(20));
     }
 
     #[test]

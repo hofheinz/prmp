@@ -212,11 +212,12 @@ class LightsWidget : AppWidgetProvider() {
 
         /**
          * The screen was unlocked (the home screen with the widget is likely
-         * next): fresh states, unless drawn in the last half minute. Only while
-         * the app's process lives; else Android's half-hourly update.
+         * next): fresh states, unless drawn in the last few seconds (a remote
+         * may have changed them a moment ago). Only while the app's process
+         * lives; else Android's half-hourly update.
          */
         fun refreshIfStale(context: Context) {
-            if (android.os.SystemClock.elapsedRealtime() - refreshed > 30_000) refreshAll(context)
+            if (android.os.SystemClock.elapsedRealtime() - refreshed > 3_000) refreshAll(context)
         }
 
         private suspend fun lights(context: Context): LightsInfo? = try {

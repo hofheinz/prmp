@@ -38,7 +38,8 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
             }
         }
         // Unlocking the phone: the widget shows what changed meanwhile
-        // elsewhere (remotes, other phones), while the app is not connected.
+        // elsewhere (remotes, other phones), while the app is not connected
+        // to the player's events (in the background).
         androidx.core.content.ContextCompat.registerReceiver(
             this,
             object : android.content.BroadcastReceiver() {
@@ -49,6 +50,21 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
             android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        // Joining a network (coming home: the phone moves to the Wi-Fi the
+        // player is on): fresh states, after a moment for the network to
+        // settle. A refresh that failed before (away) left them unknown.
+        runCatching {
+            getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        scope.launch {
+                            kotlinx.coroutines.delay(3000)
+                            io.github.hofheinz.prmp.widget.LightsWidget.refreshAll(this@PrmpApp)
+                        }
+                    }
+                },
+            )
+        }
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
