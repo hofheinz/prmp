@@ -154,6 +154,7 @@ impl Player {
             playlists: Arc::new(playlists),
             online: None,
         };
+        active.label_mpv(self.guide_lang());
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         tokio::spawn(self.clone().video_watch(videos, active, start, switched));
@@ -228,6 +229,7 @@ impl Player {
                     let next = Active { mpv: m, ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
                     if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
+                        next.label_mpv(self.guide_lang());
                         *cur = Some(next.clone());
                         drop(cur);
                         a = next;
@@ -251,6 +253,7 @@ impl Player {
                     let next = Active { mpv: m, target, next: a.next[1..].to_vec(), ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
                     if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
+                        next.label_mpv(self.guide_lang());
                         *cur = Some(next.clone());
                         drop(cur);
                         a = next;
@@ -271,6 +274,7 @@ impl Player {
                         let next = Active { mpv: m, target: other, ..a.clone() };
                         let mut cur = videos.active.lock().unwrap();
                         if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
+                            next.label_mpv(self.guide_lang());
                             *cur = Some(next.clone());
                             drop(cur);
                             a = next;
@@ -432,7 +436,6 @@ impl Player {
         if !a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))? {
             return Ok(());
         }
-        let mut behind = None;
         if let Some(c) = a.channel.clone() {
             if self.power.tv_off() {
                 return self.tv_open_locked(c, force, None).await;
@@ -447,7 +450,6 @@ impl Player {
                         b.bytes >> 20,
                         b.max.map_or("?".into(), |m| (m >> 20).to_string())
                     );
-                    behind = Some(paused);
                 }
                 None => {
                     tracing::info!("TV: \"{}\" paused longer than mpv keeps it ({paused:.0} s): from live", c.name);
@@ -459,10 +461,8 @@ impl Player {
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
             .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        // The card on the TV says how far behind live (`Mpv::show_progress`).
         self.video_pause(a, false).await?;
-        if let Some(s) = behind.filter(|s| *s >= tv_ctl::BEHIND_LIVE) {
-            let _ = a.mpv.command(json!(["show-text", self.guide_lang().behind(s), 3000])).await;
-        }
         Ok(())
     }
 

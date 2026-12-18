@@ -393,7 +393,25 @@ pub struct Mpv {
     bars_run: AtomicU64,
     /// Bumped each time the information on the TV is switched on or off.
     info_run: AtomicU64,
+    /// Bumped by each card on the TV: only the last one's timer hides it.
+    card_run: AtomicU64,
+    /// What plays, for the cards (set by the player).
+    label: Mutex<Label>,
+    /// Itself, for timers that outlive a call.
+    me: std::sync::Weak<Mpv>,
 }
+
+/// What plays, as the cards on the TV name it.
+#[derive(Debug, Clone, Default)]
+struct Label {
+    title: String,
+    /// A live channel: no position, but how far behind live.
+    live: bool,
+    lang: crate::screen_guide::Lang,
+}
+
+/// The id of mpv's overlay the cards are drawn into (the guide's is 47).
+const CARD_OVERLAY: u64 = 48;
 
 /// How long after a jump or track change the audio device is reopened
 /// (long enough for mpv to have restarted playback, and to collect bursts).
@@ -695,7 +713,10 @@ impl Mpv {
         let (read, write) = stream.into_split();
         let (ctx, crx) = watch::channel(0u64);
         let (etx, erx) = watch::channel(false);
-        let mpv = Arc::new(Mpv {
+        let mpv = Arc::new_cyclic(|me| Mpv {
+            me: me.clone(),
+            card_run: AtomicU64::new(0),
+            label: Mutex::new(Label::default()),
             writer: tokio::sync::Mutex::new(write),
             pending: Arc::default(),
             next_id: AtomicU64::new(1),
@@ -1018,12 +1039,114 @@ impl Mpv {
         Ok(true)
     }
 
-    /// mpv's on-screen display: the position bar, the time and whether it
-    /// plays or pauses (as mpv's own keys would show it).
-    pub async fn show_progress(&self) {
-        if self.osd {
-            let _ = self.command(json!(["show-progress"])).await;
+    /// What plays, for the cards on the TV: its title, whether it is a
+    /// live channel, and the language of their few words.
+    pub fn set_label(&self, title: String, live: bool, lang: crate::screen_guide::Lang) {
+        *self.label.lock().unwrap() = Label { title, live, lang };
+    }
+
+    /// The language of the cards' words.
+    pub fn lang(&self) -> crate::screen_guide::Lang {
+        self.label.lock().unwrap().lang
+    }
+
+    /// A card on the TV for `ms` (0.7.22), replacing the one shown; not
+    /// without a picture.
+    pub async fn show_card(&self, card: &super::card::Card, ms: u64) {
+        if !self.osd {
+            return;
         }
+        let run = self.card_run.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = self
+            .command(json!({
+                "name": "osd-overlay",
+                "id": CARD_OVERLAY,
+                "format": "ass-events",
+                "data": super::card::render(card),
+                "res_x": crate::screen_guide::WIDTH,
+                "res_y": crate::screen_guide::HEIGHT,
+                "z": 20,
+            }))
+            .await;
+        let Some(me) = self.me.upgrade() else { return };
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            if me.card_run.load(Ordering::SeqCst) == run && !me.has_exited() {
+                let _ =
+                    me.command(json!({"name": "osd-overlay", "id": CARD_OVERLAY, "format": "none", "data": ""})).await;
+            }
+        });
+    }
+
+    /// Where playback is, as a card: paused or playing, the title, the
+    /// position on a bar (a live channel: how far behind live), the chapter.
+    pub async fn show_progress(&self) {
+        if !self.osd {
+            return;
+        }
+        let card = self.progress_card();
+        let ms = if card.icon == super::card::Icon::Pause { 4000 } else { 2500 };
+        self.show_card(&card, ms).await;
+    }
+
+    fn progress_card(&self) -> super::card::Card {
+        use super::card::{Card, Icon, Progress, clock};
+        let label = self.label.lock().unwrap().clone();
+        let w = label.lang.words();
+        let st = self.state();
+        let paused = st.paused;
+        let mut card = Card {
+            icon: if paused { Icon::Pause } else { Icon::Play },
+            kicker: paused.then(|| w.paused.to_string()),
+            title: label.title.clone(),
+            ..Default::default()
+        };
+        if label.live {
+            let behind = self.time_paused().as_secs_f64();
+            card.detail = Some(if behind >= 30.0 { label.lang.behind(behind) } else { w.live.to_string() });
+            return card;
+        }
+        if let (Some(pos), Some(dur)) = (st.position_ms, st.duration_ms.filter(|d| *d > 0)) {
+            card.progress = Some(Progress {
+                done: pos as f64 / dur as f64,
+                left: clock(pos),
+                right: format!("−{}", clock(dur.saturating_sub(pos))),
+            });
+            card.more = Some(format!("{} / {}", clock(pos), clock(dur)));
+        }
+        if let Some(i) = st.chapter.filter(|_| st.chapters.len() > 1) {
+            let name =
+                st.chapters.get(i as usize).and_then(|c| c.title.as_deref()).map(str::trim).filter(|t| !t.is_empty());
+            let n = format!("{} {} / {}", w.chapter, i + 1, st.chapters.len());
+            card.detail = Some(match name {
+                // Not mpv's made-up "Chapter 3" or a bare time.
+                Some(t)
+                    if !t.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == ':' || c == '.')
+                        && !t.to_lowercase().starts_with("chapter") =>
+                {
+                    format!("{n} · {t}")
+                }
+                _ => n,
+            });
+        }
+        card
+    }
+
+    /// The selected audio or subtitle track (`what`: "audio" or "sub")
+    /// as a card, after it changed.
+    pub async fn show_track(&self, what: &str) {
+        if !self.osd {
+            return;
+        }
+        let w = self.lang().words();
+        let kicker = if what == "sub" { w.subtitles } else { w.audio };
+        let t = self.command(json!(["get_property", format!("current-tracks/{what}")])).await.unwrap_or(Value::Null);
+        let value = if t.is_object() {
+            super::card::track_name(t["title"].as_str(), t["lang"].as_str(), t["id"].as_i64().unwrap_or(0))
+        } else {
+            w.off.to_string()
+        };
+        self.show_card(&super::card::Card::notice(kicker, &value), 2500).await;
     }
 
     /// How the picture is shown now.
@@ -1031,11 +1154,9 @@ impl Mpv {
         self.view.lock().unwrap().clone()
     }
 
-    /// A message on the TV (mpv's on-screen display).
-    async fn show_text(&self, text: &str) {
-        if self.osd {
-            let _ = self.command(json!(["show-text", text, 2000])).await;
-        }
+    /// A setting on the TV: "Aspect ratio" over "16:9".
+    async fn show_text(&self, kicker: &str, value: &str) {
+        self.show_card(&super::card::Card::notice(kicker, value), 2500).await;
     }
 
     /// Change how the picture is shown: `what` is `deinterlace`, `aspect`,
@@ -1057,14 +1178,14 @@ impl Mpv {
                     self.set("deinterlace", json!(v)).await?;
                 }
                 self.view.lock().unwrap().deinterlace = v.into();
-                self.show_text(&format!("Deinterlace: {v}")).await;
+                self.show_text(self.lang().words().deinterlace, v).await;
                 v
             }
             "aspect" => {
                 let v = pick(ASPECTS, &current.aspect, value).ok_or_else(|| bad(ASPECTS))?;
                 self.set("video-aspect-override", json!(aspect_property(v))).await?;
                 self.view.lock().unwrap().aspect = v.into();
-                self.show_text(&format!("Aspect: {v}")).await;
+                self.show_text(self.lang().words().aspect, v).await;
                 v
             }
             "zoom" => {
@@ -1073,11 +1194,11 @@ impl Mpv {
                     "bars" => {
                         self.set("panscan", json!(0.0)).await?;
                         self.view.lock().unwrap().zoom = "bars".into();
-                        self.show_text("Removing black bars …").await;
+                        self.show_text(self.lang().words().zoom, self.lang().words().removing_bars).await;
                         let found = self.clone().remove_black_bars(true).await;
                         if !found {
                             self.view.lock().unwrap().zoom = "normal".into();
-                            self.show_text("No black bars found").await;
+                            self.show_text(self.lang().words().zoom, self.lang().words().no_bars).await;
                             return Ok("normal".into());
                         }
                     }
@@ -1086,7 +1207,8 @@ impl Mpv {
                         self.uncrop().await;
                         self.set("panscan", json!(if v == "fill" { 1.0 } else { 0.0 })).await?;
                         self.view.lock().unwrap().zoom = v.into();
-                        self.show_text(if v == "fill" { "Zoom: fill the screen" } else { "Zoom: normal" }).await;
+                        let w = self.lang().words();
+                        self.show_text(w.zoom, if v == "fill" { w.fill } else { w.normal }).await;
                     }
                 }
                 v
@@ -1112,7 +1234,7 @@ impl Mpv {
                     }
                 }
                 self.view.lock().unwrap().quality = v.into();
-                self.show_text(&format!("Picture quality: {v}")).await;
+                self.show_text(self.lang().words().quality, v).await;
                 v
             }
             _ => return Err(MpvError::Command(format!("no picture setting {what}"))),
@@ -1125,7 +1247,7 @@ impl Mpv {
         let ms = ms.clamp(-5000, 5000);
         self.set("audio-delay", json!(ms as f64 / 1000.0)).await?;
         self.view.lock().unwrap().audio_delay_ms = ms;
-        self.show_text(&format!("Audio delay: {ms} ms")).await;
+        self.show_text(self.lang().words().audio_delay, &format!("{ms} ms")).await;
         Ok(())
     }
 
@@ -1259,9 +1381,18 @@ impl Mpv {
 
     /// A seek (mpv's `seek` arguments) that mpv shows on screen.
     pub async fn seek_shown(&self, args: &[Value]) -> Result<Value, MpvError> {
-        let mut cmd = vec![json!(if self.osd { "osd-msg-bar" } else { "no-osd" }), json!("seek")];
+        let restarts = self.state().restarts;
+        let mut cmd = vec![json!("no-osd"), json!("seek")];
         cmd.extend(args.iter().cloned());
-        self.command(Value::Array(cmd)).await
+        let r = self.command(Value::Array(cmd)).await?;
+        // The card once mpv is there (its position is the new one).
+        if let Some(me) = self.me.upgrade().filter(|_| self.osd) {
+            tokio::spawn(async move {
+                me.wait_for(Duration::from_millis(1500), |s| s.restarts > restarts).await;
+                me.show_progress().await;
+            });
+        }
+        Ok(r)
     }
 
     /// Reopen the audio output now (with `ctl` held), cancelling one that

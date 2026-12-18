@@ -140,6 +140,7 @@ impl Player {
             playlists: Arc::default(),
             online: None,
         };
+        active.label_mpv(self.guide_lang());
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         // A channel that sends nothing (multicast not reaching the player,
@@ -226,6 +227,7 @@ impl Player {
             playlists: Arc::default(),
             online: None,
         };
+        active.label_mpv(self.guide_lang());
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         tokio::spawn(self.clone().video_watch(videos, active, start, true));
@@ -267,8 +269,8 @@ impl Player {
     }
 }
 
-/// Show the channel and its programme on the TV for a few seconds.
-/// `note`: a last line (why the channel started again).
+/// Show the channel and its programme on the TV for a few seconds, as a
+/// card (0.7.22). `note`: a last line (why the channel started again).
 async fn tv_banner(
     ch: &crate::tv::Channels,
     mpv: &crate::video::mpv::Mpv,
@@ -277,23 +279,77 @@ async fn tv_banner(
     note: Option<&str>,
 ) {
     let at = crate::tv_guide::now();
-    let now = ch.guide.get().upcoming(c.id, at, 1).into_iter().find(|p| p.start <= at);
-    let mut text = osd_text(c, now.as_ref(), at, lang);
-    if let Some(n) = note {
-        text = format!("{text}\n{n}");
-    }
-    let _ = mpv.command(json!(["show-text", text, 5000])).await;
+    let upcoming = ch.guide.get().upcoming(c.id, at, 2);
+    let card = banner_card(c, &upcoming, at, lang, note, &crate::screen_guide::local_hm);
+    mpv.show_card(&card, 5000).await;
 }
 
-/// The on-screen note when a channel starts: "12  SRF 1" and, from the
-/// guide, "Tagesschau  (14 min left)" (in the guide's language).
-fn osd_text(c: &crate::tv::Channel, now: Option<&crate::tv_guide::Programme>, at: i64, lang: Lang) -> String {
-    let head = if c.number > 0 { format!("{}  {}", c.number, c.name) } else { c.name.clone() };
-    match now {
-        Some(p) => {
-            let left = ((p.stop - at).max(0) + 59) / 60;
-            format!("{head}\n{}  ({left} {})", p.title, lang.min_left())
-        }
-        None => head,
+/// The channel's card: its number, its name, what runs (with a bar from
+/// its start to its end and the minutes left) and what comes next.
+fn banner_card(
+    c: &Channel,
+    upcoming: &[crate::tv_guide::Programme],
+    at: i64,
+    lang: Lang,
+    note: Option<&str>,
+    hm: &dyn Fn(i64) -> String,
+) -> crate::video::card::Card {
+    use crate::video::card::{Card, Progress};
+    let w = lang.words();
+    let now = upcoming.iter().find(|p| p.start <= at);
+    let next = upcoming.iter().find(|p| p.start > at);
+    let mut card = Card {
+        badge: (c.number > 0).then(|| c.number.to_string()),
+        title: c.name.clone(),
+        note: note.map(str::to_string),
+        ..Default::default()
+    };
+    if let Some(p) = now {
+        let left = ((p.stop - at).max(0) + 59) / 60;
+        card.detail = Some(format!("{}  ·  {left} {}", p.title, lang.min_left()));
+        let len = (p.stop - p.start).max(1);
+        card.progress =
+            Some(Progress { done: (at - p.start) as f64 / len as f64, left: hm(p.start), right: hm(p.stop) });
+    }
+    if let Some(p) = next {
+        card.more = Some(format!("{}  {}  {}", w.next, hm(p.start), p.title));
+    }
+    card
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tv_guide::Programme;
+
+    fn prog(start: i64, stop: i64, title: &str) -> Programme {
+        serde_json::from_value(serde_json::json!({"start": start, "stop": stop, "title": title})).unwrap()
+    }
+
+    #[test]
+    fn banner() {
+        let c = Channel {
+            id: 3,
+            number: 12,
+            name: "SRF 1".into(),
+            url: "rtsp://x".into(),
+            logo: None,
+            group: None,
+            epg_id: None,
+            hidden: false,
+        };
+        let hm = |t: i64| format!("{:02}:{:02}", t / 3600, t / 60 % 60);
+        let list = [prog(72_000, 75_600, "Film"), prog(75_600, 77_400, "News")];
+        let card = banner_card(&c, &list, 72_900, Lang::En, Some("Live (paused too long)"), &hm);
+        assert_eq!(card.badge.as_deref(), Some("12"));
+        assert_eq!(card.title, "SRF 1");
+        assert_eq!(card.detail.as_deref(), Some("Film  ·  45 min left"));
+        let p = card.progress.unwrap();
+        assert!((p.done - 0.25).abs() < 1e-9 && p.left == "20:00" && p.right == "21:00");
+        assert_eq!(card.more.as_deref(), Some("Next  21:00  News"));
+        assert_eq!(card.note.as_deref(), Some("Live (paused too long)"));
+        // No guide: the channel alone.
+        let bare = banner_card(&c, &[], 72_900, Lang::De, None, &hm);
+        assert!(bare.detail.is_none() && bare.progress.is_none() && bare.more.is_none());
     }
 }

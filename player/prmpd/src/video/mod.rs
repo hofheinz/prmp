@@ -2,6 +2,7 @@
 //! by mpv, which prmpd starts and controls.
 
 pub mod bluray;
+pub mod card;
 pub mod dvd;
 pub mod library;
 pub mod lookup;
@@ -95,6 +96,23 @@ pub struct Active {
 }
 
 impl Active {
+    /// What plays, as the cards on the TV name it: a channel with its
+    /// number, an online video by its title, else the video's title.
+    pub fn label(&self) -> String {
+        if let Some(c) = &self.channel {
+            return if c.number > 0 { format!("{}  {}", c.number, c.name) } else { c.name.clone() };
+        }
+        if let Some(i) = self.online.as_ref().and_then(|o| o.items.get(o.index)).filter(|i| !i.title.is_empty()) {
+            return i.title.clone();
+        }
+        self.video.title.clone()
+    }
+
+    /// Tell mpv what plays, for its cards on the TV.
+    pub fn label_mpv(&self, lang: crate::screen_guide::Lang) {
+        self.mpv.set_label(self.label(), self.channel.is_some(), lang);
+    }
+
     /// The title playing, as the library counts titles.
     pub fn playing_title(&self, st: &mpv::State) -> Option<i64> {
         match &self.target {

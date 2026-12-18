@@ -144,10 +144,8 @@ impl Player {
             "subtitles" | "audio_track" => {
                 let a = video.ok_or_else(no_video)?;
                 let what = if action == "subtitles" { "sub" } else { "audio" };
-                a.mpv
-                    .command(json!(["osd-msg", "cycle", what]))
-                    .await
-                    .map_err(|e| PlayerError::Video(e.to_string()))?;
+                a.mpv.command(json!(["no-osd", "cycle", what])).await.map_err(|e| PlayerError::Video(e.to_string()))?;
+                a.mpv.show_track(what).await;
                 if what == "audio" {
                     a.mpv.reopen_audio_soon();
                 }

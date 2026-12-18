@@ -128,6 +128,7 @@ impl Player {
             playlists: Arc::default(),
             online: Some(now),
         };
+        active.label_mpv(self.guide_lang());
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
         self.online_played(&online, &item);
@@ -216,6 +217,7 @@ impl Player {
             let mut cur = videos.active.lock().unwrap();
             let current = cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv));
             if current {
+                run.label_mpv(self.guide_lang());
                 *cur = Some(run.clone());
             }
             current

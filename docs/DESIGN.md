@@ -3194,6 +3194,31 @@ means fewer reads. Set in `args`, the same options also replaced live
 TV's own buffer (§8.13w), which prmpd sizes only when `args` set none.
 The migration 13 → 14 adds the commented example to `[mpv]`.
 
+### 8.13z On-screen messages as cards (0.7.22)
+
+mpv's own OSD text (white with a thin outline) was hard to read on light
+pictures. prmpd now draws its messages itself, in the style of the
+on-screen guide (§8.13v): a rounded dark panel (slightly more transparent
+than the guide's), an accent stripe on the left, an upper-case accent
+kicker, a bold title and grey details. `video/card.rs` renders a `Card`
+as ASS events on the 1920×1080 canvas; `Mpv::show_card` sends it as
+`osd-overlay` 48 at z 20 (above the guide's 47) and a timer clears it
+unless a newer card replaced it. Cards appear only when mpv's on-screen
+display is on (`osd`). The words follow the guide's language.
+
+- Play / pause and seeks: a ▶ or ❚❚ icon, the title (the channel's number
+  and name for live TV), for files the chapter ("Chapter 7 / 28 · name")
+  and a progress bar with the elapsed and remaining time; for live TV
+  "Live" or "N min behind live". Seeks use `no-osd` and show the card
+  once mpv has restarted playback at the new position. A pause card stays
+  4 s, a play card 2.5 s.
+- The channel banner on a channel switch: the number as a badge, the
+  name, the programme with the time left, its start/stop as a bar, the
+  next programme, and notes such as "Live (paused too long)" (5 s).
+- Settings (subtitles, audio track, aspect ratio, zoom, deinterlacing,
+  picture quality, audio delay, black bars): a small card, its width
+  fitted to the text.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

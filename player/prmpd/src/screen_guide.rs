@@ -85,8 +85,9 @@ pub enum Outcome {
 }
 
 /// The language of the guide's few words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
+    #[default]
     En,
     De,
 }
@@ -120,7 +121,7 @@ impl Lang {
         self.words().live_again
     }
 
-    fn words(self) -> &'static Words {
+    pub(crate) fn words(self) -> &'static Words {
         match self {
             Lang::En => &EN,
             Lang::De => &DE,
@@ -128,18 +129,34 @@ impl Lang {
     }
 }
 
-struct Words {
-    title: &'static str,
-    now: &'static str,
-    next: &'static str,
-    then: &'static str,
-    left: &'static str,
-    starts_in: &'static str,
-    nothing: &'static str,
-    no_guide: &'static str,
-    hint: &'static str,
-    behind: &'static str,
-    live_again: &'static str,
+pub(crate) struct Words {
+    pub title: &'static str,
+    pub now: &'static str,
+    pub next: &'static str,
+    pub then: &'static str,
+    pub left: &'static str,
+    pub starts_in: &'static str,
+    pub nothing: &'static str,
+    pub no_guide: &'static str,
+    pub hint: &'static str,
+    pub behind: &'static str,
+    pub live_again: &'static str,
+    // The cards on the TV (0.7.22, `video::card`).
+    pub paused: &'static str,
+    pub live: &'static str,
+    pub chapter: &'static str,
+    pub subtitles: &'static str,
+    pub audio: &'static str,
+    pub off: &'static str,
+    pub deinterlace: &'static str,
+    pub aspect: &'static str,
+    pub zoom: &'static str,
+    pub quality: &'static str,
+    pub audio_delay: &'static str,
+    pub removing_bars: &'static str,
+    pub no_bars: &'static str,
+    pub fill: &'static str,
+    pub normal: &'static str,
 }
 
 const EN: Words = Words {
@@ -154,6 +171,21 @@ const EN: Words = Words {
     hint: "▲▼ choose    ◀ ▶ now / next    OK watch    Back close",
     behind: "behind live",
     live_again: "Live (paused too long)",
+    paused: "Paused",
+    live: "Live",
+    chapter: "Chapter",
+    subtitles: "Subtitles",
+    audio: "Audio track",
+    off: "Off",
+    deinterlace: "Deinterlacing",
+    aspect: "Aspect ratio",
+    zoom: "Zoom",
+    quality: "Picture quality",
+    audio_delay: "Audio delay",
+    removing_bars: "Removing black bars …",
+    no_bars: "No black bars found",
+    fill: "fill the screen",
+    normal: "normal",
 };
 
 const DE: Words = Words {
@@ -168,6 +200,21 @@ const DE: Words = Words {
     hint: "▲▼ wählen    ◀ ▶ jetzt / danach    OK ansehen    Zurück schließen",
     behind: "zeitversetzt",
     live_again: "Live (zu lange angehalten)",
+    paused: "Angehalten",
+    live: "Live",
+    chapter: "Kapitel",
+    subtitles: "Untertitel",
+    audio: "Tonspur",
+    off: "Aus",
+    deinterlace: "Deinterlacing",
+    aspect: "Seitenverhältnis",
+    zoom: "Zoom",
+    quality: "Bildqualität",
+    audio_delay: "Tonverzögerung",
+    removing_bars: "Schwarze Balken werden entfernt …",
+    no_bars: "Keine schwarzen Balken gefunden",
+    fill: "Bild füllen",
+    normal: "normal",
 };
 
 /// The guide on the screen: the channels, the one highlighted and which
@@ -368,16 +415,16 @@ const COL_NAME: i32 = PANEL_X0 + 148;
 const COL_TIME: i32 = PANEL_X0 + 560;
 const COL_TITLE: i32 = PANEL_X0 + 680;
 const COL_RIGHT: i32 = PANEL_X1 - 240;
-const WHITE: &str = "FFFFFF";
-const LIGHT: &str = "D8D8D8";
-const GREY: &str = "A0A0A0";
-const ACCENT: &str = "00C8FF";
-const PANEL: &str = "100C0A";
-const PANEL_ALPHA: &str = "0C";
+pub(crate) const WHITE: &str = "FFFFFF";
+pub(crate) const LIGHT: &str = "D8D8D8";
+pub(crate) const GREY: &str = "A0A0A0";
+pub(crate) const ACCENT: &str = "00C8FF";
+pub(crate) const PANEL: &str = "100C0A";
+pub(crate) const PANEL_ALPHA: &str = "0C";
 const HIGHLIGHT: &str = "8A5A28";
 
 #[derive(Clone, Copy)]
-enum Align {
+pub(crate) enum Align {
     Left,
     Center,
     Right,
@@ -386,7 +433,16 @@ enum Align {
 /// Text at (`x`, `y`) (vertically centred there), in colour `c` (BGR),
 /// clipped to the columns `clip` if given.
 #[allow(clippy::too_many_arguments)]
-fn text(x: i32, y: i32, align: Align, size: u32, c: &str, s: &str, clip: Option<(i32, i32)>, bold: bool) -> String {
+pub(crate) fn text(
+    x: i32,
+    y: i32,
+    align: Align,
+    size: u32,
+    c: &str,
+    s: &str,
+    clip: Option<(i32, i32)>,
+    bold: bool,
+) -> String {
     let an = match align {
         Align::Left => 4,
         Align::Center => 5,
@@ -401,7 +457,7 @@ fn text(x: i32, y: i32, align: Align, size: u32, c: &str, s: &str, clip: Option<
 }
 
 /// A filled rectangle; `alpha` 00 is opaque, FF invisible.
-fn rect(x0: i32, y0: i32, x1: i32, y1: i32, c: &str, alpha: &str) -> String {
+pub(crate) fn rect(x0: i32, y0: i32, x1: i32, y1: i32, c: &str, alpha: &str) -> String {
     format!(
         "{{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H{c}&\\1a&H{alpha}&\\p1}}m {x0} {y0} l {x1} {y0} l {x1} {y1} l {x0} {y1}{{\\p0}}"
     )
@@ -420,7 +476,7 @@ fn minutes(s: i64) -> i64 {
 }
 
 /// Text for an ASS event: no override blocks or line breaks from outside.
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.chars()
         .map(|c| match c {
             '{' => '(',
@@ -433,7 +489,7 @@ fn esc(s: &str) -> String {
 }
 
 /// At most `n` characters, else cut with "…".
-fn cut(s: &str, n: usize) -> String {
+pub(crate) fn cut(s: &str, n: usize) -> String {
     let s = s.trim();
     if s.chars().count() <= n {
         return s.to_string();
