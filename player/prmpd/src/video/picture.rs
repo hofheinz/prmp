@@ -203,6 +203,9 @@ pub const PASSTHROUGH: &str = "hdr-passthrough";
 /// plane above, converted to PQ so that its white is not the TV's peak),
 /// and the TV is told the video's colour space (prmp's mpv patch).
 pub const PASSTHROUGH_ARGS: &[&str] = &[
+    // The overlay path exists only in vo_gpu; gpu-next shows 10-bit video
+    // pink on the Pi 5.
+    "--vo=gpu",
     "--hwdec=drm",
     "--gpu-hwdec-interop=drmprime-overlay",
     "--drm-draw-plane=overlay",
@@ -416,6 +419,7 @@ mod tests {
         // The passthrough's options replace decoding and output options.
         let names: Vec<_> = PASSTHROUGH_ARGS.iter().filter_map(|a| option_name(a)).collect();
         assert!(names.contains(&"hwdec") && names.contains(&"drm-video-colorspace"));
+        assert!(PASSTHROUGH_ARGS.contains(&"--vo=gpu"), "also when [mpv] args name gpu-next");
     }
 
     #[test]

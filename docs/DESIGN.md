@@ -3247,7 +3247,9 @@ starts (Blu-ray: the playlist's stream attributes; files: the probe now
 waits for the first decoded frame), if the TV announces PQ in its EDID
 (HDR static metadata block; prmp-display reads it from sysfs) and the mpv
 in use lists the option (`--list-options`, asked once). The options
-(`picture::PASSTHROUGH_ARGS`) come after all others; the OSD is drawn
+(`picture::PASSTHROUGH_ARGS`) come after all others, `--vo=gpu` among
+them since 0.7.24 (the overlay path exists only there, also when `args`
+name gpu-next); the OSD is drawn
 for a PQ/BT.2020 target, so that its white is SDR white, not the TV's
 peak. The `hdr` profile is then not used.
 

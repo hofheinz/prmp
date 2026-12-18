@@ -519,7 +519,8 @@ For an HDR film prmpd then lets the decoded frames go straight to a
 display plane, unconverted and without the GPU, and mpv tells the TV the
 picture is HDR (HDR10 metadata, BT.2020; a patch of prmp's to mpv,
 `--drm-video-colorspace`). The GPU only draws the on-screen display, on
-a plane above. prmpd does this only if the TV announces HDR10 in its EDID
+a plane above. For these films prmpd sets `--vo=gpu` itself (0.7.24),
+whatever `args` say. prmpd does this only if the TV announces HDR10 in its EDID
 and the mpv in use has the option; otherwise the film is converted as
 before, and the log says why. Other videos are not affected. The log
 shows `profiles hevc+hdr-passthrough`.
