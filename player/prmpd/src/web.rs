@@ -31,7 +31,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the browser may take to close before it is killed.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Largest DevTools message read (a screenshot is the largest).
+/// Largest DevTools message read.
 const MAX_MESSAGE: usize = 64 << 20;
 
 #[derive(Debug, thiserror::Error)]
@@ -460,6 +460,7 @@ exec "$@""#;
             frames: Mutex::new(Vec::new()),
             requests: Mutex::new(HashMap::new()),
             streams: Mutex::new(Vec::new()),
+            pointer: Mutex::new(Pointer::default()),
             exited: AtomicBool::new(false),
         };
         // The page opens once prmpd watches it (a stream it loads at once
@@ -762,8 +763,56 @@ pub const PAGE_JS: &str = r#"(function (cmd, arg) {
       if (t === 'password') return 'password';
       return ['text', 'email', 'search', 'tel', 'url', 'number'].includes(t) ? 'text' : null;
     }
-    case 'size':
+    case 'cursor': {
+      // The mouse pointer the app moves, drawn above the page (in the top
+      // layer, so above full screen too) and hidden after a few seconds
+      // without moving, like a mouse's. It takes no clicks.
+      const p = window.__prmp;
+      let c = p.cursor;
+      if (arg && arg.hide) {
+        if (c) c.style.setProperty('visibility', 'hidden', 'important');
+        return null;
+      }
+      if (!c || !c.isConnected) {
+        c = document.createElement('prmp-pointer');
+        c.style.cssText = 'all: initial !important; position: fixed !important; left: 0 !important; '
+          + 'top: 0 !important; right: auto !important; bottom: auto !important; margin: 0 !important; '
+          + 'padding: 0 !important; border: 0 !important; background: transparent !important; '
+          + 'width: 48px !important; height: 48px !important; overflow: visible !important; '
+          + 'pointer-events: none !important; z-index: 2147483647 !important; display: block !important;';
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('width', '48');
+        svg.setAttribute('height', '48');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M3 2 L3 19 L7.5 14.8 L10.5 21.5 L13.6 20.1 L10.7 13.6 L17 13.4 Z');
+        path.setAttribute('fill', 'white');
+        path.setAttribute('stroke', 'black');
+        path.setAttribute('stroke-width', '1.4');
+        path.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(path);
+        try { c.attachShadow({ mode: 'closed' }).appendChild(svg); } catch (e) { c.appendChild(svg); }
+        if (c.showPopover) c.setAttribute('popover', 'manual');
+        document.documentElement.appendChild(c);
+        p.cursor = c;
+        p.cursorFs = undefined;
+      }
+      // Into the top layer, again after the page went full screen (later
+      // ones lie above earlier ones).
+      if (c.showPopover) {
+        try {
+          const open = c.matches(':popover-open');
+          if (open && p.cursorFs !== document.fullscreenElement) c.hidePopover();
+          if (!open || p.cursorFs !== document.fullscreenElement) c.showPopover();
+          p.cursorFs = document.fullscreenElement;
+        } catch (e) {}
+      }
+      c.style.setProperty('transform', 'translate(' + (arg.x - 6) + 'px, ' + (arg.y - 4) + 'px)', 'important');
+      c.style.setProperty('visibility', 'visible', 'important');
+      clearTimeout(p.cursorHide);
+      p.cursorHide = setTimeout(() => c.style.setProperty('visibility', 'hidden', 'important'), 5000);
       return { w: window.innerWidth, h: window.innerHeight };
+    }
     case 'rect': {
       // The middle of an element (or the main video), in this frame.
       const e = arg && arg.selector ? document.querySelector(arg.selector) : main;
@@ -805,7 +854,21 @@ pub struct Browser {
     requests: Mutex<HashMap<String, (String, String, Headers)>>,
     /// The stream manifests the pages loaded, oldest first (each once).
     streams: Mutex<Vec<Seen>>,
+    /// The mouse pointer the app moves.
+    pointer: Mutex<Pointer>,
     exited: AtomicBool,
+}
+
+/// The mouse pointer on the page and the page's size, in CSS pixels (no
+/// size: not shown yet).
+#[derive(Debug, Default, Clone, Copy)]
+struct Pointer {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    /// The left button is held (a drag).
+    down: bool,
 }
 
 impl Browser {
@@ -1223,62 +1286,100 @@ impl Browser {
         }
     }
 
-    /// The visible page as JPEG, scaled to `width` pixels across at most.
-    pub async fn screenshot(&self, width: u32) -> Result<Vec<u8>, WebError> {
+    /// The page's top frame.
+    async fn top_frame(&self) -> Result<FrameRef, WebError> {
         let page = self.page().ok_or(WebError::Closed)?;
-        let (w, h) = self.size().await?;
-        let scale = if w > 0.0 { (width as f64 / w).min(1.0) } else { 1.0 };
-        let r = self
-            .cdp
-            .call(
-                "Page.captureScreenshot",
-                json!({"format": "jpeg", "quality": 70,
-                       "clip": {"x": 0, "y": 0, "width": w, "height": h, "scale": scale}}),
-                Some(&page),
-            )
-            .await?;
-        use base64::Engine;
-        base64::engine::general_purpose::STANDARD
-            .decode(r["data"].as_str().unwrap_or(""))
-            .map_err(|e| WebError::Protocol(e.to_string()))
+        let tree = self.cdp.call("Page.getFrameTree", json!({}), Some(&page)).await?;
+        let frame = tree["frameTree"]["frame"]["id"].as_str().ok_or_else(|| WebError::Protocol("no frame".into()))?;
+        Ok(FrameRef { session: page, frame: frame.to_string() })
     }
 
-    /// The page's size in CSS pixels.
-    async fn size(&self) -> Result<(f64, f64), WebError> {
-        let frames = self.all_frames().await;
-        let top = frames.first().ok_or(WebError::Closed)?;
-        let v = self.eval_in(top, "size", &Value::Null).await?;
-        Ok((v["w"].as_f64().unwrap_or(1920.0), v["h"].as_f64().unwrap_or(1080.0)))
-    }
-
-    /// A tap at (`x`, `y`), each from 0 to 1 across the page.
-    pub async fn tap(&self, x: f64, y: f64) -> Result<(), WebError> {
-        let page = self.page().ok_or(WebError::Closed)?;
-        let (w, h) = self.size().await?;
-        let (x, y) = (x.clamp(0.0, 1.0) * w, y.clamp(0.0, 1.0) * h);
-        for t in ["mouseMoved", "mousePressed", "mouseReleased"] {
-            let mut p = json!({"type": t, "x": x, "y": y});
-            if t != "mouseMoved" {
-                p["button"] = json!("left");
-                p["clickCount"] = json!(1);
+    /// Move the mouse pointer by (`dx`, `dy`), both in widths of the page
+    /// (so the same on any screen), and show it there. The pointer stays
+    /// on the page; a move of (0, 0) only shows it.
+    pub async fn pointer_move(&self, dx: f64, dy: f64) -> Result<(), WebError> {
+        let top = self.top_frame().await?;
+        let (x, y, down) = {
+            let mut p = self.pointer.lock().unwrap();
+            if p.w <= 0.0 {
+                // Not drawn yet: start in the middle (of a 1920 page until
+                // the page tells its size).
+                *p = Pointer { x: 960.0, y: 540.0, w: 1920.0, h: 1080.0, down: false };
             }
-            self.cdp.call("Input.dispatchMouseEvent", p, Some(&page)).await?;
+            p.x = (p.x + dx * p.w).clamp(0.0, (p.w - 1.0).max(0.0));
+            p.y = (p.y + dy * p.w).clamp(0.0, (p.h - 1.0).max(0.0));
+            (p.x, p.y, p.down)
+        };
+        // The move first (a menu opening under the pointer), then the
+        // pointer drawn there.
+        let mut ev = json!({"type": "mouseMoved", "x": x, "y": y});
+        if down {
+            ev["button"] = json!("left");
+            ev["buttons"] = json!(1);
+        }
+        self.cdp.call("Input.dispatchMouseEvent", ev, Some(&top.session)).await?;
+        let v = self.eval_in(&top, "cursor", &json!({"x": x, "y": y})).await?;
+        if let (Some(w), Some(h)) = (v["w"].as_f64(), v["h"].as_f64()) {
+            let mut p = self.pointer.lock().unwrap();
+            if (w, h) != (p.w, p.h) && w > 0.0 && h > 0.0 {
+                p.w = w;
+                p.h = h;
+                p.x = p.x.min(w - 1.0);
+                p.y = p.y.min(h - 1.0);
+            }
         }
         Ok(())
     }
 
-    /// Scroll the page by `dy` pixels (down is positive) at its middle.
-    pub async fn scroll(&self, dy: f64) -> Result<(), WebError> {
-        let page = self.page().ok_or(WebError::Closed)?;
-        let (w, h) = self.size().await?;
+    /// Press (`down`) or release the left button where the pointer is: a
+    /// press, moves and a release drag (a slider, a seek bar).
+    pub async fn pointer_button(&self, down: bool) -> Result<(), WebError> {
+        let top = self.top_frame().await?;
+        let (x, y) = {
+            let mut p = self.pointer.lock().unwrap();
+            p.down = down;
+            (p.x, p.y)
+        };
+        let t = if down { "mousePressed" } else { "mouseReleased" };
         self.cdp
             .call(
                 "Input.dispatchMouseEvent",
-                json!({"type": "mouseWheel", "x": w / 2.0, "y": h / 2.0, "deltaX": 0, "deltaY": dy}),
-                Some(&page),
+                json!({"type": t, "x": x, "y": y, "button": "left", "buttons": if down { 1 } else { 0 }, "clickCount": 1}),
+                Some(&top.session),
             )
             .await
             .map(|_| ())
+    }
+
+    /// A left click where the pointer is.
+    pub async fn click(&self) -> Result<(), WebError> {
+        self.pointer_button(true).await?;
+        self.pointer_button(false).await
+    }
+
+    /// Scroll by (`dx`, `dy`) pixels (right and down are positive) where
+    /// the pointer is: the list or frame under it scrolls.
+    pub async fn scroll(&self, dx: f64, dy: f64) -> Result<(), WebError> {
+        let top = self.top_frame().await?;
+        let (x, y) = {
+            let p = self.pointer.lock().unwrap();
+            if p.w > 0.0 { (p.x, p.y) } else { (960.0, 540.0) }
+        };
+        self.cdp
+            .call(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy}),
+                Some(&top.session),
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// Hide the pointer (the page is being watched).
+    pub async fn hide_pointer(&self) {
+        if let Ok(top) = self.top_frame().await {
+            let _ = self.eval_in(&top, "cursor", &json!({"hide": true})).await;
+        }
     }
 
     /// Type `text` where the focus is.
@@ -1720,8 +1821,16 @@ mod tests {
         b.exit_fullscreen().await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(b.state().await.map(|s| s.fullscreen), Some(false));
-        // Typing into the focused field, a key, a tap.
-        b.tap(0.05, 0.02).await.unwrap();
+        // The pointer: shown on the page, moved onto the field, a click
+        // there, typing and a key.
+        b.pointer_move(0.0, 0.0).await.unwrap();
+        let (x, y, w) = {
+            let p = *b.pointer.lock().unwrap();
+            assert!(p.w > 300.0 && p.h > 200.0 && p.x < p.w && p.y < p.h, "{p:?}");
+            (p.x, p.y, p.w)
+        };
+        b.pointer_move((40.0 - x) / w, (14.0 - y) / w).await.unwrap();
+        b.click().await.unwrap();
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(b.field().await.as_deref(), Some("text"));
         b.text("Bayern").await.unwrap();
@@ -1736,6 +1845,8 @@ mod tests {
             .unwrap();
         let v = b.cdp.call("Runtime.evaluate", json!({"expression": "document.getElementById('q').value", "contextId": world["executionContextId"], "returnByValue": true}), Some(&f.session)).await.unwrap();
         assert_eq!(v["result"]["value"], "Bayern!");
+        let v = b.cdp.call("Runtime.evaluate", json!({"expression": "(() => { const c = document.querySelector('prmp-pointer'); return [c.matches(':popover-open'), c.style.transform, c.style.visibility]; })()", "contextId": world["executionContextId"], "returnByValue": true}), Some(&f.session)).await.unwrap();
+        assert_eq!(v["result"]["value"], json!([true, "translate(34px, 10px)", "visible"]));
         // Pause and play.
         assert!(b.media("pause").await.unwrap());
         assert!(
@@ -1774,8 +1885,6 @@ mod tests {
             .await,
             "left full screen"
         );
-        let jpeg = b.screenshot(640).await.unwrap();
-        assert!(jpeg.starts_with(&[0xff, 0xd8]), "a JPEG");
         // A player in a frame of another origin.
         b.navigate(&format!("http://127.0.0.1:{port}/framed")).await.unwrap();
         assert!(

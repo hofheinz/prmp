@@ -3348,10 +3348,9 @@ own to give mpv. prmpd therefore shows such pages on the TV in a browser
   allow it; it gives mpv's picture and sound settings. A video playing
   that way remembers its bookmark (`Active.web`), so TV on/off treats it
   as the page.
-- **The app** shows the page as JPEG screenshots (`GET /web/screen`,
-  every ~0.7 s while open) and sends taps (as fractions of the page),
-  text, keys, scrolling, back/reload and addresses (`POST /web/input`):
-  signing in and choosing a match happen on the phone. The TV remote
+- **The app** is a touchpad for a pointer on the TV (§8.13zf) and sends
+  text, keys, back/reload and addresses (`POST /web/input`): signing in
+  and choosing a match happen with the phone. The TV remote
   (CEC) navigates: arrows, OK (Enter), CH± (page up/down), digits,
   Back/Exit (leave full screen, else go back), play/pause/stop.
 - **Bookmarks** in `state_dir/web.json` (name, url, fullscreen, play),
@@ -3380,9 +3379,9 @@ handed a stream to mpv) with the wrong video. Since 0.8.1 a page opens in
 **browse** mode and the user says when to watch:
 
 - **Browsing**: no full screen, no hand-over, whatever plays. The app
-  opens *Page on this device* when a page opens; the user signs in and
-  chooses there (taps, scrolling, typing). `POST /web/input` answers
-  `{"field": "text"|"password"|null}` after a tap, a key or text: the kind
+  opens its touchpad when a page opens; the user signs in and chooses
+  with it (clicks, scrolling, typing). `POST /web/input` answers
+  `{"field": "text"|"password"|null}` after a click, a key or text: the kind
   of input field now focused (in any frame, only if the page has focus),
   so the app opens the keyboard by itself (hidden text for passwords).
 - **Watching**: `POST /web/watch` (app: *Watch on the TV*; TV remote: ▶
@@ -3414,6 +3413,41 @@ handed a stream to mpv) with the wrong video. Since 0.8.1 a page opens in
 Why not the whole site on the phone: sign-ins and cookies would then live
 in two browsers, and providers limit devices and parallel streams; the
 mirror of the TV's own browser keeps one session and needs no new parts.
+
+### 8.13zf The touchpad (0.8.2)
+
+0.8.0 and 0.8.1 showed the page on the phone as screenshots, to tap on.
+On a phone the page was tiny and hard to hit, and `Page.captureScreenshot`
+with a scaled clip makes Chromium briefly resize the page to draw it: the
+TV switched between two sizes several times a second. Since 0.8.2 the
+page is shown only on the TV and the phone is a touchpad for a mouse
+pointer there (as with a phone used as a laptop's touchpad):
+
+- **The pointer** lives in prmpd (`Pointer`: position and the page's
+  size in CSS pixels, the button held). `PAGE_JS` `cursor` draws it: a
+  `prmp-pointer` element (an arrow in a closed shadow root, inline styles
+  with `!important`, no pointer events) shown as a manual popover, so it
+  lies in the top layer above the page and above full screen (it is shown
+  again when the full-screen element changes, as later top-layer entries
+  lie above earlier ones). It hides after 5 s without moving and when the
+  player takes over. The command answers the page's size, so the pointer
+  stays on the page.
+- **Input** (`POST /web/input`): `move: [dx, dy]` in widths of the page
+  (so the same stroke moves as far on any screen; a real `mouseMoved`, so
+  menus open under the pointer), `click: true`, `button: true|false`
+  (press, release: a drag; moves in between carry the button),
+  `scroll: [dx, dy]` (a wheel event at the pointer: the list or frame
+  under it scrolls). Clicks, a release, keys and text answer the focused
+  field as before. All go to the page's top frame; Chromium routes them
+  into frames. `tap`, the old single `scroll` number and `GET /web/screen`
+  are gone.
+- **The app**: one finger moves (gain 0.6 page widths per pad width when
+  slow, up to 3.5 times that when fast), a tap clicks, two fingers scroll
+  (3 page pixels per dp, the page following the fingers), a long press
+  (with a vibration) holds the button until the finger lifts. Requests go
+  one at a time in order; moves (or scrolls) made while one is under way
+  add up into the next, so the pointer keeps up on a slow network, and a
+  click is never overtaken by a later move.
 
 ### 8.14 Versions
 

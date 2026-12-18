@@ -5,12 +5,12 @@ Der Tab „Web“. Der Player öffnet Webseiten auf dem Fernseher, in seinem eig
 **Hinweis:** Der Tab erscheint nur, wenn Webseiten in der Konfiguration des Players eingeschaltet sind (**[web] enabled = true**, mit Chromium und cage auf dem Player installiert; siehe die Installationsanleitung). Streams mit Kopierschutz (DRM, wie bei Netflix oder Disney+) lassen sich nicht wiedergeben.
 
 ## Ablauf
-1. Tippe in der Liste auf eine Seite. Sie öffnet sich auf dem Fernseher, und hier öffnet sich **Seite auf diesem Gerät**.
-2. Melde dich an und suche das Video: Tippen, Blättern und Texteingabe erfolgen auf diesem Gerät (siehe unten). Videos, die die Seite von selbst abspielt, etwa Vorschauen, bleiben unberührt.
-3. Starte das gewünschte Video oder tippe es nur an und tippe dann auf **Auf dem Fernseher ansehen**. Alternativ drückst du **▶** auf der Fernbedienung des Fernsehers.
+1. Tippe in der Liste auf eine Seite. Sie öffnet sich auf dem Fernseher, und hier öffnet sich das **Touchpad**.
+2. Melde dich an und suche das Video: Zeiger bewegen, Klicken, Blättern und Texteingabe erfolgen mit diesem Gerät (siehe unten). Videos, die die Seite von selbst abspielt, etwa Vorschauen, bleiben unberührt.
+3. Starte das gewünschte Video oder klicke es nur an und tippe dann auf **Auf dem Fernseher ansehen**. Alternativ drückst du **▶** auf der Fernbedienung des Fernsehers.
 4. Der Player übernimmt: Er zeigt das gewählte Video im Vollbild oder gibt, wenn **Stream an mpv übergeben** eingestellt ist, dessen Stream mit mpv wieder.
 
-Als gewählt gilt das Video, das du zuletzt gestartet oder angetippt hast, andernfalls das größte Video der Seite. Wird das Vollbild verlassen, geht es mit Schritt 2 weiter, sodass du ein anderes Video wählen kannst.
+Als gewählt gilt das Video, das du zuletzt gestartet oder angeklickt hast, andernfalls das größte Video der Seite. Wird das Vollbild verlassen, geht es mit Schritt 2 weiter, sodass du ein anderes Video wählen kannst.
 
 ## Seiten
 Deine Seiten (Lesezeichen) sind auf dem Player gespeichert, daher sieht jedes gekoppelte Gerät dieselbe Liste. Tippe auf eine Seite, um sie auf dem Fernseher zu öffnen. Mit dem Griff änderst du die Reihenfolge. Über das Menü lässt sich eine Seite ändern, nach oben verschieben oder entfernen. **+** fügt eine Seite hinzu; die Link-Schaltfläche öffnet eine Adresse einmalig, ohne sie zu speichern.
@@ -20,18 +20,20 @@ Für jede Seite legst du fest:
 - **Stream an mpv übergeben**: Der Browser ermittelt nur den Stream (HLS oder DASH) des gewählten Videos und übergibt ihn an mpv, das ihn wie einen Fernsehsender wiedergibt: flüssiger und mit den Videoeinstellungen für Filme (Bildmodus, HDR, Surround). Nur verwenden, wenn der Anbieter dies erlaubt. Die Seite wird geschlossen, sobald mpv die Wiedergabe übernimmt.
 - **Automatisch starten**: Der Player übernimmt, sobald irgendein Video läuft, ohne **Auf dem Fernseher ansehen**. Geeignet für Seiten, die nur das gewünschte Video zeigen und keine Vorschauen.
 
-## Die Seite auf diesem Gerät
-**Seite auf diesem Gerät** (unter „Läuft gerade“ oder über die Hand-Schaltfläche oben im Tab) zeigt die Seite so, wie sie auf dem Fernseher erscheint, und wird mehrmals pro Sekunde aktualisiert:
-- **Tippen** auf das Bild klickt an dieser Stelle (etwa auf eine Anmelde-Schaltfläche, ein Spiel oder ein Feld). Beim Antippen eines Textfelds öffnet sich die Tastatur; bei einem Passwortfeld wird der Text verborgen.
-- **Wischen** nach oben oder unten blättert.
-- **Text** gibst du im Feld unter dem Bild ein. Er wird in das Feld übertragen, das du auf der Seite angetippt hast; **Eingabe** sendet das Formular ab.
+## Das Touchpad
+Die Seite erscheint nur auf dem Fernseher, mit einem Mauszeiger. **Touchpad** (unter „Läuft gerade“ oder über die Maus-Schaltfläche oben im Tab) macht dieses Gerät zum Touchpad dafür:
+- **Ein Finger** bewegt den Zeiger; schnelle Bewegungen tragen ihn weiter. Der Zeiger verschwindet nach einigen Sekunden und erscheint wieder, sobald du das Touchpad berührst.
+- **Antippen** klickt an der Stelle des Zeigers (etwa auf eine Anmelde-Schaltfläche, ein Spiel oder ein Feld). Landet der Klick in einem Textfeld, öffnet sich die Tastatur; bei einem Passwortfeld wird der Text verborgen.
+- **Zwei Finger** blättern den Teil der Seite unter dem Zeiger, nach oben und unten oder seitwärts (etwa eine Reihe von Spielen).
+- **Langes Drücken**, bis das Gerät vibriert, und dann Bewegen hält die Maustaste gedrückt, etwa um einen Regler oder eine Zeitleiste zu ziehen.
+- **Text** gibst du im Feld unter dem Touchpad ein. Er wird in das Feld übertragen, das du auf der Seite angeklickt hast; **Eingabe** sendet das Formular ab.
 - Die Schaltflächen darunter: zurück, neu laden, Eingabe, Zeichen löschen, die Pfeiltasten, Tab, Esc sowie Vollbild ein und aus.
 - Oben: **Ansehen** (bis der Player übernommen hat) und die Link-Schaltfläche, die eine andere Adresse im selben Browser öffnet.
 
 Anmeldungen und Cookies bleiben im Browser des Players gespeichert; in der Regel ist die Anmeldung daher nur einmal nötig.
 
 ## Während eine Seite geöffnet ist
-[Läuft gerade](now-playing) zeigt den Namen der Seite und ihren Zustand. Während der Auswahl stehen **Seite auf diesem Gerät** und **Auf dem Fernseher ansehen** zur Verfügung. Hat der Player übernommen, gibt es:
+[Läuft gerade](now-playing) zeigt den Namen der Seite und ihren Zustand. Während der Auswahl stehen **Auf dem Fernseher ansehen** und das **Touchpad** zur Verfügung. Hat der Player übernommen, gibt es das **Touchpad** und:
 - **Wiedergabe/Pause** des Videos, **Stopp** (schließt die Seite) und die Lautstärke.
 - **Vollbild** ein und aus.
 

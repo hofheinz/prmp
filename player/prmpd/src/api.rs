@@ -256,7 +256,6 @@ pub fn web_routes() -> Router<AppState> {
         .route("/web/bookmarks/{id}", put(web_bookmark_put).delete(web_bookmark_delete))
         .route("/web/bookmarks/{id}/move", post(web_bookmark_move))
         .route("/web/play", post(web_play))
-        .route("/web/screen", get(web_screen))
         .route("/web/input", post(web_input))
         .route("/web/fullscreen", post(web_fullscreen))
         .route("/web/watch", post(web_watch))
@@ -2750,30 +2749,23 @@ async fn web_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     Ok(Json(app.player.status()))
 }
 
-#[derive(Deserialize)]
-struct WebScreenQ {
-    #[serde(default)]
-    width: Option<u32>,
-}
-
-/// The page on the TV as an image (JPEG), for the app's view of it.
-async fn web_screen(State(app): State<AppState>, Query(q): Query<WebScreenQ>) -> Result<Response, ApiError> {
-    web(&app)?;
-    let data = app.player.web_screen(q.width.unwrap_or(960)).await?;
-    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], data).into_response())
-}
-
 /// One input to the page: exactly one field.
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct WebInputReq {
-    /// A tap at x, y (each from 0 to 1 across the page).
-    tap: Option<[f64; 2]>,
+    /// Move the pointer by [dx, dy], in widths of the page.
+    #[serde(rename = "move")]
+    move_by: Option<[f64; 2]>,
+    /// A left click where the pointer is.
+    #[serde(default)]
+    click: bool,
+    /// Press (true) or release (false) the left button where the pointer is.
+    button: Option<bool>,
     text: Option<String>,
     /// "Enter", "Backspace", "Tab", "Escape", "ArrowUp", … or a character.
     key: Option<String>,
-    /// Scroll by this many pixels (down is positive).
-    scroll: Option<f64>,
+    /// Scroll by [dx, dy] pixels where the pointer is (right, down positive).
+    scroll: Option<[f64; 2]>,
     navigate: Option<String>,
     #[serde(default)]
     back: bool,
@@ -2786,8 +2778,17 @@ async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: WebInputReq = body_req(&b)?;
     web(&app)?;
     let mut inputs = Vec::new();
-    if let Some([x, y]) = r.tap {
-        inputs.push(WebInput::Tap { x, y });
+    if let Some([dx, dy]) = r.move_by {
+        if !(dx.is_finite() && dy.is_finite()) {
+            return Err(ApiError::bad("move needs numbers"));
+        }
+        inputs.push(WebInput::Move { dx: dx.clamp(-2.0, 2.0), dy: dy.clamp(-2.0, 2.0) });
+    }
+    if r.click {
+        inputs.push(WebInput::Click);
+    }
+    if let Some(down) = r.button {
+        inputs.push(WebInput::Button(down));
     }
     if let Some(t) = r.text {
         if t.chars().count() > 2000 {
@@ -2798,8 +2799,11 @@ async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
     if let Some(k) = r.key {
         inputs.push(WebInput::Key(k));
     }
-    if let Some(d) = r.scroll {
-        inputs.push(WebInput::Scroll(d.clamp(-5000.0, 5000.0)));
+    if let Some([dx, dy]) = r.scroll {
+        if !(dx.is_finite() && dy.is_finite()) {
+            return Err(ApiError::bad("scroll needs numbers"));
+        }
+        inputs.push(WebInput::Scroll { dx: dx.clamp(-5000.0, 5000.0), dy: dy.clamp(-5000.0, 5000.0) });
     }
     if let Some(u) = r.navigate {
         inputs.push(WebInput::Navigate(u));
@@ -2811,7 +2815,7 @@ async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
         inputs.push(WebInput::Reload);
     }
     let [input] = <[WebInput; 1]>::try_from(inputs)
-        .map_err(|_| ApiError::bad("give one of tap, text, key, scroll, navigate, back or reload"))?;
+        .map_err(|_| ApiError::bad("give one of move, click, button, text, key, scroll, navigate, back or reload"))?;
     let field = app.player.web_input(input).await?;
     Ok(Json(json!({"field": field})))
 }

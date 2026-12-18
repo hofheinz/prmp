@@ -1182,7 +1182,8 @@
     <string name="nav_web">Web</string>
     <string name="web_title">Web pages</string>
     <string name="web_ended">The web page closed (the browser ended).</string>
-    <string name="web_remote">Page on this device</string>
+    <string name="web_remote">Touchpad</string>
+    <string name="web_pad_hint">One finger moves the pointer on the TV. Tap to click, and use two fingers to scroll. Press and hold to keep the button pressed, for dragging.</string>
     <string name="web_open_address">Open an address</string>
     <string name="web_add">Add a page</string>
     <string name="web_edit">Change the page</string>
@@ -1207,9 +1208,7 @@
     <string name="web_fs_off_hint">The page stays as it is.</string>
     <string name="web_play_mpv">Hand the stream to mpv</string>
     <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video; mpv plays it (more smoothly, with the video settings for films). Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
-    <string name="web_picture">The page on the TV</string>
-    <string name="web_picture_failed">The picture of the page could not be fetched.</string>
-    <string name="web_type_hint">Text for the page (tap a field first)</string>
+    <string name="web_type_hint">Text for the page (click a field first)</string>
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
     <string name="web_reload">Reload</string>
@@ -1234,6 +1233,6 @@
     <string name="web_watch_short">Watch</string>
     <string name="web_type_password_hint">Password</string>
     <string name="web_state_choosing">Choosing a video</string>
-    <string name="web_choose_hint">Sign in and choose the video under Page on this device, then tap Watch on the TV. Until then, videos on the page (such as previews) are left alone.</string>
-    <string name="web_choose_hint_mpv">Sign in and start the video under Page on this device, then tap Watch on the TV: the player hands its stream to mpv.</string>
+    <string name="web_choose_hint">Sign in and choose the video with the touchpad, then tap Watch on the TV. Until then, videos on the page (such as previews) are left alone.</string>
+    <string name="web_choose_hint_mpv">Sign in and start the video with the touchpad, then tap Watch on the TV: the player hands its stream to mpv.</string>
 </resources>

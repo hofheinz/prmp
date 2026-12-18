@@ -672,18 +672,11 @@ class ApiClient(val server: ServerConfig) {
     suspend fun webOpen(bookmark: Long? = null, address: String? = null, force: Boolean = false): PlayerStatus =
         send("POST", "web/play", buildJsonObject { bookmark?.let { put("bookmark", it) }; address?.let { put("url", it) }; put("force", force) })
 
-    /** The page on the TV as a JPEG image, [width] pixels across at most. */
-    suspend fun webScreen(width: Int): ByteArray = withContext(Dispatchers.IO) {
-        http.newCall(Request.Builder().url(url("web/screen", "width" to width)).build()).execute().use { r ->
-            if (!r.isSuccessful) r.bodyOrThrow()
-            r.body.bytes()
-        }
-    }
-
     /**
-     * One input to the page: tap, text, key, scroll, navigate, back or reload.
-     * Answers with the kind of text field the focus is in then ("text",
-     * "password") or null, so the keyboard can open for it.
+     * One input to the page: move (the pointer), click, button, text, key,
+     * scroll, navigate, back or reload. Answers clicks, keys and text with
+     * the kind of text field the focus is in then ("text", "password") or
+     * null, so the keyboard can open for it.
      */
     suspend fun webInput(input: JsonObject): String? =
         (ApiJson.parseToJsonElement(call("POST", url("web/input"), input)) as? JsonObject)
@@ -691,10 +684,16 @@ class ApiClient(val server: ServerConfig) {
 
     /** Watch the video chosen on the page: the player takes it over (full screen, or its stream to mpv). */
     suspend fun webWatch(): PlayerStatus = send("POST", "web/watch")
-    suspend fun webTap(x: Float, y: Float) = webInput(buildJsonObject { put("tap", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y)))) })
+    /** Move the pointer on the TV by ([dx], [dy]), in widths of the page. */
+    suspend fun webMove(dx: Float, dy: Float) = webInput(buildJsonObject { put("move", pair(dx, dy)) })
+    suspend fun webClick() = webInput(buildJsonObject { put("click", true) })
+    /** Press ([down]) or release the left button where the pointer is (a drag). */
+    suspend fun webButton(down: Boolean) = webInput(buildJsonObject { put("button", down) })
     suspend fun webText(text: String) = webInput(buildJsonObject { put("text", text) })
     suspend fun webKey(key: String) = webInput(buildJsonObject { put("key", key) })
-    suspend fun webScroll(dy: Float) = webInput(buildJsonObject { put("scroll", dy) })
+    /** Scroll by ([dx], [dy]) pixels of the page where the pointer is. */
+    suspend fun webScroll(dx: Float, dy: Float) = webInput(buildJsonObject { put("scroll", pair(dx, dy)) })
+    private fun pair(a: Float, b: Float) = kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(a), JsonPrimitive(b)))
     suspend fun webNavigate(address: String) = webInput(buildJsonObject { put("navigate", address) })
     suspend fun webBack() = webInput(buildJsonObject { put("back", true) })
     suspend fun webReload() = webInput(buildJsonObject { put("reload", true) })

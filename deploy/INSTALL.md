@@ -599,8 +599,9 @@ the page full screen. Pages keep their sign-ins in
 - **Handing the stream to mpv** (per page in the app) needs mpv
   (`[video]` enabled); use it only where the provider allows it.
 
-A page opens for browsing: sign in and choose the video on the phone
-(*Page on this device*), then *Watch on the TV* (or ▶ on the TV remote).
+A page opens for browsing: sign in and choose the video with the phone
+as a touchpad for a pointer on the TV (*Touchpad*), then *Watch on the
+TV* (or ▶ on the TV remote).
 Previews that play by themselves are left alone. For a page without
 previews, *Start by itself* takes over as soon as a video plays.
 

@@ -439,6 +439,7 @@ impl Player {
             Ok(false) => return Err(PlayerError::BadRequest("no video on the page yet".into())),
             Err(e) => return Err(PlayerError::BadRequest(e.to_string())),
         }
+        s.browser.hide_pointer().await;
         s.watching.store(true, Ordering::SeqCst);
         self.power.playback_started();
         let how = s.fullscreen_mode();
@@ -544,24 +545,20 @@ impl Player {
         }))
     }
 
-    /// The page as an image for the app (JPEG).
-    pub async fn web_screen(&self, width: u32) -> Result<Vec<u8>, PlayerError> {
-        let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
-        s.browser.screenshot(width.clamp(200, 1920)).await.map_err(|e| PlayerError::BadRequest(e.to_string()))
-    }
-
-    /// Input from the app's view of the page.
-    /// Answers with the text field the focus is in afterwards ("text",
-    /// "password"), so the app can open its keyboard for it.
+    /// Input from the app's touchpad.
+    /// Answers clicks, keys and text with the text field the focus is in
+    /// afterwards ("text", "password"), so the app can open its keyboard.
     pub async fn web_input(&self, input: WebInput) -> Result<Option<String>, PlayerError> {
         let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
         let b = &s.browser;
-        let focus = matches!(input, WebInput::Tap { .. } | WebInput::Key(_) | WebInput::Text(_));
+        let focus = matches!(input, WebInput::Click | WebInput::Button(false) | WebInput::Key(_) | WebInput::Text(_));
         let r = match input {
-            WebInput::Tap { x, y } => b.tap(x, y).await,
+            WebInput::Move { dx, dy } => b.pointer_move(dx, dy).await,
+            WebInput::Click => b.click().await,
+            WebInput::Button(down) => b.pointer_button(down).await,
             WebInput::Text(t) => b.text(&t).await,
             WebInput::Key(k) => b.key(&k).await,
-            WebInput::Scroll(dy) => b.scroll(dy).await,
+            WebInput::Scroll { dx, dy } => b.scroll(dx, dy).await,
             WebInput::Navigate(url) => {
                 if !crate::web::valid_url(&url) {
                     return Err(PlayerError::BadRequest("an http(s) address is needed".into()));
@@ -584,14 +581,22 @@ impl Player {
 /// What the app sends to the page.
 #[derive(Debug, Clone)]
 pub enum WebInput {
-    /// A tap; x and y from 0 to 1 across the page.
-    Tap {
-        x: f64,
-        y: f64,
+    /// Move the pointer, by widths of the page.
+    Move {
+        dx: f64,
+        dy: f64,
     },
+    /// A left click where the pointer is.
+    Click,
+    /// Press (true) or release the left button: a drag.
+    Button(bool),
     Text(String),
     Key(String),
-    Scroll(f64),
+    /// Scroll by pixels where the pointer is.
+    Scroll {
+        dx: f64,
+        dy: f64,
+    },
     Navigate(String),
     Back,
     Reload,

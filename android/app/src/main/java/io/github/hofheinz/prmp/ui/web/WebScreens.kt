@@ -1,22 +1,19 @@
 package io.github.hofheinz.prmp.ui.web
 
 import android.app.Application
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,9 +44,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.AlertDialog
@@ -81,10 +78,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +90,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -112,16 +111,12 @@ import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.online.isWebAddress
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 data class WebUi(val bookmarks: List<WebBookmark>? = null, val error: String? = null)
 
@@ -195,7 +190,7 @@ fun WebScreen() {
             actions = {
                 HelpAction("web")
                 if (open != null) {
-                    IconButton(onClick = { remote = true }) { Icon(Icons.Filled.TouchApp, stringResource(R.string.web_remote)) }
+                    IconButton(onClick = { remote = true }) { Icon(Icons.Filled.Mouse, stringResource(R.string.web_remote)) }
                 }
                 IconButton(onClick = { address = true }) { Icon(Icons.Filled.Link, stringResource(R.string.web_open_address)) }
                 IconButton(onClick = { editing = WebBookmark() }) { Icon(Icons.Filled.Add, stringResource(R.string.web_add)) }
@@ -486,11 +481,13 @@ private fun AddressDialog(title: Int, initial: String = "https://", onDismiss: (
 }
 
 /**
- * The page on the TV, on this device: its picture (refreshed about every
- * 0.7 s), taps and swipes on it go to the page, the keyboard types into it
- * (it opens by itself when a tap lands in a text field), the buttons send
- * keys. For signing in and choosing a match; "Watch on the TV" then hands
- * the chosen video to the TV (full screen, or to mpv).
+ * The page on the TV, controlled from this device as with a touchpad: one
+ * finger moves a pointer on the TV, a tap clicks, two fingers scroll, a long
+ * press holds the button (to drag). The page is shown only on the TV. The
+ * keyboard types into the page (it opens by itself when a click lands in a
+ * text field), the buttons send keys. For signing in and choosing a match;
+ * "Watch on the TV" then hands the chosen video to the TV (full screen, or
+ * to mpv).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -499,38 +496,41 @@ fun WebRemote(onClose: () -> Unit) {
     val snap by repo.status.collectAsStateWithLifecycle()
     val web = snap?.status?.web
     val scope = rememberCoroutineScope()
-    var picture by remember { mutableStateOf<Bitmap?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    val refresh = remember { Channel<Unit>(Channel.CONFLATED) }
     var text by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf(false) }
     // The kind of text field the page's focus is in ("text", "password").
     var field by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val pad = remember { PadSender() }
     // Nothing open any more: nothing to show.
     LaunchedEffect(web == null) { if (web == null && snap != null) onClose() }
-    fun send(block: suspend ApiClient.() -> Unit) {
-        scope.launch {
-            repo.exec { block(); null }
-            delay(250)
-            refresh.trySend(Unit)
-        }
-    }
-    // A tap: where it lands in a text field, the keyboard opens for it.
-    fun tap(x: Float, y: Float) {
-        scope.launch {
-            var f: String? = null
-            if (repo.exec { f = webTap(x, y); null }) {
-                field = f
-                if (f != null) {
-                    focus.requestFocus()
-                    keyboard?.show()
+    // Sends what the touchpad collected, one request at a time: moves made
+    // meanwhile add up, so the pointer keeps up on a slow network too.
+    LaunchedEffect(pad) {
+        for (u in pad.wake) {
+            while (true) {
+                val api = repo.api ?: break
+                val step = pad.take() ?: break
+                try {
+                    val f = step.run(api)
+                    if (step.click) {
+                        field = f
+                        if (f != null) {
+                            focus.requestFocus()
+                            keyboard?.show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    // A lost move is not worth a message; a lost click is.
+                    if (step.click) repo.exec { throw e }
                 }
             }
-            delay(250)
-            refresh.trySend(Unit)
         }
+    }
+    fun send(block: suspend ApiClient.() -> Unit) {
+        scope.launch { repo.exec { block(); null } }
     }
     fun type() {
         val t = text
@@ -556,59 +556,8 @@ fun WebRemote(onClose: () -> Unit) {
                         }
                     },
                 )
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceIn(320, 1280)
-                    LaunchedEffect(widthPx) {
-                        while (true) {
-                            val api = repo.api
-                            if (api != null) {
-                                try {
-                                    val bytes = api.webScreen(widthPx)
-                                    picture = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-                                    failed = false
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    failed = true
-                                }
-                            }
-                            withTimeoutOrNull(700) { refresh.receive() }
-                        }
-                    }
-                    val p = picture
-                    when {
-                        p != null -> {
-                            var drag = 0f
-                            Image(
-                                p.asImageBitmap(),
-                                contentDescription = stringResource(R.string.web_picture),
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .aspectRatio(p.width.toFloat() / p.height.coerceAtLeast(1))
-                                    .pointerInput(Unit) {
-                                        detectTapGestures { o ->
-                                            val x = o.x / size.width.coerceAtLeast(1)
-                                            val y = o.y / size.height.coerceAtLeast(1)
-                                            tap(x, y)
-                                        }
-                                    }
-                                    .pointerInput(Unit) {
-                                        // A swipe scrolls the page (pages are about
-                                        // 1920 pixels across on the TV).
-                                        detectVerticalDragGestures(
-                                            onDragStart = { drag = 0f },
-                                            onDragEnd = {
-                                                val dy = -drag * 1920f / size.width.coerceAtLeast(1)
-                                                if (kotlin.math.abs(dy) > 4) send { webScroll(dy) }
-                                            },
-                                        ) { _, dy -> drag += dy }
-                                    },
-                            )
-                        }
-                        failed -> Text(stringResource(R.string.web_picture_failed), color = MaterialTheme.colorScheme.error)
-                        else -> CircularProgressIndicator()
-                    }
-                }
-                // Typing: sent to wherever the page's focus is (tap a field first).
+                Touchpad(pad, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+                // Typing: sent to wherever the page's focus is (click a field first).
                 val password = field == "password"
                 OutlinedTextField(
                     value = text,
@@ -656,6 +605,175 @@ fun WebRemote(onClose: () -> Unit) {
         AddressDialog(R.string.web_open_address, onDismiss = { address = false }) { u ->
             address = false
             send { webNavigate(u) }
+        }
+    }
+}
+
+/**
+ * What the touchpad has to send, in order: moves (and scrolling) made one
+ * after the other add up until sent, so the pointer keeps up even when
+ * requests are slow; a click waits for the moves before it, and moves made
+ * after it wait for the click.
+ */
+internal class PadSender {
+    private sealed interface Item
+    private class Move(var x: Float, var y: Float) : Item
+    private class Scroll(var x: Float, var y: Float) : Item
+    private class Press(val button: PadButton) : Item
+
+    private val items = ArrayDeque<Item>()
+    val wake = Channel<Unit>(Channel.CONFLATED)
+
+    /** Show the pointer where it is (a finger touched the pad). */
+    fun show() = move(0f, 0f)
+
+    fun move(dx: Float, dy: Float) {
+        val last = items.lastOrNull()
+        if (last is Move) {
+            last.x += dx
+            last.y += dy
+        } else {
+            items.addLast(Move(dx, dy))
+        }
+        wake.trySend(Unit)
+    }
+
+    fun scroll(dx: Float, dy: Float) {
+        val last = items.lastOrNull()
+        if (last is Scroll) {
+            last.x += dx
+            last.y += dy
+        } else {
+            items.addLast(Scroll(dx, dy))
+        }
+        wake.trySend(Unit)
+    }
+
+    fun button(b: PadButton) {
+        items.addLast(Press(b))
+        wake.trySend(Unit)
+    }
+
+    /** The next request, or null when all is sent. */
+    fun take(): PadStep? = when (val i = items.removeFirstOrNull()) {
+        null -> null
+        is Move -> PadStep(false) { it.webMove(i.x, i.y) }
+        is Scroll -> PadStep(false) { it.webScroll(i.x, i.y) }
+        is Press -> when (i.button) {
+            PadButton.CLICK -> PadStep(true) { it.webClick() }
+            PadButton.DOWN -> PadStep(false) { it.webButton(true) }
+            PadButton.UP -> PadStep(true) { it.webButton(false) }
+        }
+    }
+}
+
+/**
+ * One request of the touchpad; [click]: one that may land in a text field,
+ * and answers with its kind (or null).
+ */
+internal class PadStep(val click: Boolean, val run: suspend (ApiClient) -> String?)
+
+internal enum class PadButton { CLICK, DOWN, UP }
+
+/**
+ * Pointer speed: a slow stroke across the pad moves the pointer [PAD_SLOW]
+ * widths of the page; faster strokes up to [PAD_FAST] times as far (as a
+ * mouse speeds up).
+ */
+private const val PAD_SLOW = 0.6f
+private const val PAD_FAST = 3.5f
+
+/** Pixels of the page scrolled per dp of two fingers moving. */
+private const val PAD_SCROLL = 3f
+
+/**
+ * How far a move of [dp] dp in [ms] milliseconds takes the pointer, in
+ * widths of the page, on a pad [padDp] dp across.
+ */
+internal fun padGain(dp: Float, ms: Long, padDp: Float): Float {
+    val speed = kotlin.math.abs(dp) / ms.coerceAtLeast(1)  // dp per ms
+    val fast = ((speed - 0.15f) / 1.2f).coerceIn(0f, 1f)
+    return PAD_SLOW / padDp.coerceAtLeast(100f) * (1f + (PAD_FAST - 1f) * fast)
+}
+
+@Composable
+private fun Touchpad(pad: PadSender, modifier: Modifier) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    Surface(
+        modifier = modifier.pointerInput(pad) {
+            val slop = viewConfiguration.touchSlop
+            val longPress = viewConfiguration.longPressTimeoutMillis
+            awaitEachGesture {
+                val first = awaitFirstDown(requireUnconsumed = false)
+                pad.show()
+                val holdAt = first.uptimeMillis + longPress
+                var now = first.uptimeMillis
+                val padDp = size.width / density
+                var moved = false
+                var held = false
+                var fingers = 1
+                var travel = 0f
+                while (true) {
+                    // One finger resting long enough: hold the button.
+                    val waiting = !moved && !held && fingers == 1
+                    val ev = if (waiting) {
+                        withTimeoutOrNull((holdAt - now).coerceAtLeast(1)) { awaitPointerEvent() }
+                    } else {
+                        awaitPointerEvent()
+                    }
+                    if (ev == null) {
+                        held = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        pad.button(PadButton.DOWN)
+                        continue
+                    }
+                    now = ev.changes.maxOf { it.uptimeMillis }
+                    val down = ev.changes.filter { it.pressed }
+                    if (down.isEmpty()) break
+                    fingers = maxOf(fingers, down.size)
+                    if (down.size >= 2 && !held) {
+                        // Two fingers: scroll (the page follows the fingers).
+                        val dx = down.map { it.positionChange().x }.average().toFloat() / density
+                        val dy = down.map { it.positionChange().y }.average().toFloat() / density
+                        travel += kotlin.math.hypot(dx, dy) * density
+                        if (travel > slop) moved = true
+                        if (moved) pad.scroll(-dx * PAD_SCROLL, -dy * PAD_SCROLL)
+                    } else if (fingers == 1 || held) {
+                        val c = down.first()
+                        val d = c.positionChange()
+                        travel += d.getDistance()
+                        if (travel > slop) moved = true
+                        if (moved) {
+                            val ms = c.uptimeMillis - c.previousUptimeMillis
+                            val dpX = d.x / density
+                            val dpY = d.y / density
+                            val g = padGain(kotlin.math.hypot(dpX, dpY), ms, padDp)
+                            pad.move(dpX * g, dpY * g)
+                        }
+                    }
+                    ev.changes.forEach { it.consume() }
+                }
+                when {
+                    held -> pad.button(PadButton.UP)
+                    !moved && fingers == 1 -> pad.button(PadButton.CLICK)
+                }
+            }
+        },
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                Icon(Icons.Filled.Mouse, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.web_pad_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
