@@ -4,6 +4,7 @@ The player can record live TV programmes onto its disk and play them back later.
 
 ## Setting it up
 Recording is switched on in the **[recordings]** section of the player's configuration:
+- **enabled** switches recording on (*true*).
 - **path** names the folder for the recordings (for example on a USB SSD).
 - **max_gb** limits the space all recordings may take, and **keep_free_gb** the space left free on the disk. A recording that would go beyond either limit stops.
 - **max_parallel** limits how many programmes are recorded at the same time.

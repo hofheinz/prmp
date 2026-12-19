@@ -50,7 +50,7 @@ pub struct Videos {
     pub has_library: bool,
     /// Live TV channels, when TV is enabled.
     pub channels: Option<Arc<crate::tv::Channels>>,
-    /// Live TV recordings (when `[recordings] path` is set).
+    /// Live TV recordings (when `[recordings] enabled`, with a path).
     pub recorder: Option<Arc<crate::recordings::Recorder>>,
     /// Online videos (when `[online_video] enabled`).
     pub online: Option<Arc<crate::online::Online>>,

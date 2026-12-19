@@ -82,7 +82,7 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
                 return@Box
             }
             LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!i.status.connected) item { Hint(stringResource(R.string.lights_no_broker)) }
+                if (!i.status.connected) item { Hint(stringResource(R.string.lights_zigbee_unreachable)) }
                 val rooms = i.rooms
                 if (rooms.isEmpty() && i.devices.isNotEmpty()) item { Hint(stringResource(R.string.light_no_rooms)) }
                 if (i.devices.isEmpty() && i.status.connected) item { Hint(stringResource(R.string.light_no_devices)) }

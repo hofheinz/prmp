@@ -81,15 +81,15 @@ or empty body.)
 | `forbidden` | 403 | Admin devices only |
 | `no_pairing`, `wrong_code`, `pairing_locked` | 403 | `POST /pair`: no pairing open, wrong code, 5 wrong codes (pairing closed) |
 | `not_found` | 404 | No such item (also: a queue item, page, bookmark or station that is not there) |
-| `no_music`, `no_videos`, `no_video`, `no_tv`, `no_recordings`, `no_online_video`, `radio_off`, `web_off`, `no_lights` | 404 | That part of the player is switched off or not configured |
+| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `radio_off`, `web_off`, `no_lights` | 404 | That part of the player is switched off or not configured |
 | `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
 | `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running; a recording still running; several artists of that name; no guide address |
 | `version_conflict` | 412 | `If-Match` names an older playlist version |
 | `rate_limited` | 429 | Too many failures from this address |
 | `internal` | 500 | A fault in the player (see its log) |
-| `download_failed`, `online_error`, `z2m_error` | 502 | The site, yt-dlp or Zigbee2MQTT failed |
-| `cec_error`, `video_error`, `radio_error`, `web_error`, `online_unavailable`, `downloads_off`, `no_broker` | 503 | CEC, mpv, the radio stream, the browser or yt-dlp failed; `[downloads] enabled = false`; the Zigbee network is not reachable |
-| `online_timeout`, `z2m_timeout` | 504 | yt-dlp or Zigbee2MQTT did not answer in time |
+| `download_failed`, `online_error`, `zigbee_error` | 502 | The site, yt-dlp or the Zigbee network failed |
+| `cec_error`, `video_error`, `radio_error`, `web_error`, `online_unavailable`, `downloads_off`, `zigbee_unreachable` | 503 | CEC, mpv, the radio stream, the browser or yt-dlp failed; `[downloads] enabled = false`; the Zigbee network is not reachable |
+| `online_timeout`, `zigbee_timeout` | 504 | yt-dlp or the Zigbee network did not answer in time |
 
 ### Versions and capabilities
 
@@ -106,7 +106,7 @@ show a feature only when `server.capabilities` lists it:
 | `downloads` | `[downloads] enabled` |
 | `lights`, `lights_test` | `[lights] enabled` and the lights started |
 | `tv`, `tv_guide_source`, `tv_edit`, `tv_screen_guide` | `[live_tv] enabled` |
-| `recordings` | `[recordings] path` set (and live TV on) |
+| `recordings` | `[recordings] enabled` with a path (and live TV on) |
 | `online_video` | `[online_video] enabled` |
 | `remote_keys` | `[cec] enabled` and `remote_keys` |
 | `radio` | `[radio] enabled` |
@@ -186,7 +186,7 @@ the connection). Largest message accepted: 64 KiB.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `POST /pair` (no token) | `{"code", "device_name"}`: the 10-character code (Crockford base 32: case and characters other than letters and digits ignored, O read as 0, I and L as 1) and a name (control characters dropped, at most 64 characters) | `{"token", "device", "api_version"}`. The token is shown once. Errors 403 `no_pairing`, `wrong_code`, `pairing_locked`; 429. Each attempt takes at least 0.3 s. Event `devices` |
+| `POST /pair` (no token) | `{"code", "device_name"}`: the 10-character code (Crockford base 32: case and characters other than letters and digits ignored, O read as 0, I and L as 1) and a name (control characters dropped, at most 64 characters) | `{"token", "device", "api_version"}`. The token is shown once. Errors 403 `no_pairing`, `wrong_code`, `pairing_locked`; 429; 500 `internal` if the player cannot store the device (pairing is closed; it does not count as a wrong code). Each attempt takes at least 0.3 s. Event `devices` |
 | `GET /devices` | — | `{"devices": [device]}`, device = `{id, name, role, created, last_seen}` |
 | `GET /devices/me` | — | This device |
 | `PUT /devices/{id}` **admin** | `{"role": "admin" \| "control"}` | `{"ok": true}`; 409 `last_admin` if it would leave no admin. Event `devices` |
@@ -298,14 +298,14 @@ Need `[video]`, `[live_tv]` or `[online_video]` enabled (mpv), else 404
 | `PUT /videos/{id}/titles/{title}/name` | `{name}` (null or "": the guide's) | The titles |
 | `PUT /videos/{id}/details` | Details (JSON object) | `{"ok": true}` |
 | `DELETE /videos/{id}/details` | — | `{"ok": true}` |
-| `GET /videos/{id}/poster` | `size` | Image; 404 |
+| `GET /videos/{id}/poster` | `size` (as for covers) | Image; 404; 400 for another size |
 | `PUT /videos/{id}/poster` | The image (JPEG or PNG, at most 8 MiB) | `{"ok": true}` |
 | `POST /videos/export_metadata` | Body optional: `{id?}` | Writes `.prmp.toml` files into the metadata folder's `export/`: `{folder, library, written, unchanged, removed, files, failed}` |
 | `POST /videos/{id}/lookup` | Body optional: `{imdb?, lang}` | Fetch details (Wikidata, Wikipedia, TVmaze) and a poster: `{details, poster}`; 404 `not_in_wikidata`, 502 `download_failed`, 503 `downloads_off` |
 | `GET /videos/lookup/search` | `q`, `lang` | `{hits: [{qid, imdb, label, description?, year?}]}` |
 | `GET`, `POST`, `DELETE /videos/lookup_missing` | POST body optional: `{lang}` | The job fetching all missing details: `{running, done, total, found, failed, finished, cancelled, error?, failures?}`. Events `video_lookup` |
 | `POST /video/select` | Any of: `audio`, `sub` (a track ID, `"no"` or `"auto"`), `chapter`, `title`, `picture` (false: sound only), `deinterlace`, `aspect`, `zoom`, `quality` (a value or `"cycle"`), `audio_delay_ms`, `info` (mpv's statistics on the TV) | `{"ok": true}`; 400 if no video plays |
-| `GET /video/modes` | — | `{setting, connector, modes: [{name, width, height, refresh, preferred}]}`; 404 `no_video` without mpv |
+| `GET /video/modes` | — | `{setting, connector, modes: [{name, width, height, refresh, preferred}]}`; 404 `no_videos` with videos switched off |
 
 Every change to a video sends `videos` with `changed`.
 
@@ -333,7 +333,7 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 
 ## Recordings
 
-Need `[recordings] path` (else 404 `no_recordings`). Changes send
+Need `[recordings] enabled` with a path (else 404 `no_recordings`). Changes send
 `recordings`.
 
 | Route | Request | Answer, notes |
@@ -442,8 +442,8 @@ input that is invalid or refused (not for moves and scrolls). Errors in
 
 Need `[lights] enabled` (else 404 `no_lights`). "The setup" below is the
 answer of `GET /lights`; the event `lights` says that the setup or the
-lights' state changed. Zigbee failures: 503 `no_broker`, 504
-`z2m_timeout`, 502 `z2m_error`.
+lights' state changed. Zigbee failures: 503 `zigbee_unreachable` (the stick or
+the MQTT broker), 504 `zigbee_timeout`, 502 `zigbee_error`.
 
 | Route | Request | Answer, notes |
 |---|---|---|

@@ -99,7 +99,7 @@ fun AddDeviceScreen(onBack: () -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val i = info
             LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (i != null && !i.status.connected) item { Hint(stringResource(R.string.lights_no_broker)) }
+                if (i != null && !i.status.connected) item { Hint(stringResource(R.string.lights_zigbee_unreachable)) }
                 item { SectionTitle(stringResource(R.string.light_add_step1)) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

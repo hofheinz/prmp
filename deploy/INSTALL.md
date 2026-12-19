@@ -89,7 +89,7 @@ restart prmpd (`doas rc-service prmpd restart`).
    later ones get the role *control*; `prmpctl pair --role admin|control`
    chooses. `prmpctl devices` lists the paired devices,
    `prmpctl role <id> admin|control` changes a role, and
-   `prmpctl revoke <id>` revokes a device. Installing the app is
+   `prmpctl remove <id>` removes a device (it must pair again). Installing the app is
    described in [android/README.md](../android/README.md).
 
 The service sets `/dev/cec*` to the group `video` if the device manager
@@ -312,8 +312,9 @@ or WebGrab+Plus, on any computer that serves the file over http.
 
 ### Recordings
 
-Set `[recordings] path` to a folder that the `prmp` user can write, on a
-disk with room (a USB 3 SSD is ideal), and restart prmpd. The app then
+Set `[recordings] enabled = true` and `[recordings] path` to a folder
+that the `prmp` user can write, on a disk with room (a USB 3 SSD is
+ideal), and restart prmpd. The app then
 offers **Record** in the TV guide and a list of recordings in the Live TV
 tab.
 
@@ -373,7 +374,7 @@ connect only to the ports in `[online_video] tcp_ports` (443 and 80).
 Favourites, playlists and the history are kept on the player
 (`online.db` in the state folder) and shared by all paired devices. On
 the player: `prmpctl online search WORDS`, `prmpctl online play URL`,
-`prmpctl online play --playlist ID`, `prmpctl online favorites`,
+`prmpctl online play --playlist ID`, `prmpctl online favourites`,
 `prmpctl online playlists [ID]` and `prmpctl online history`.
 
 ## Web pages on the TV

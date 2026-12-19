@@ -184,7 +184,7 @@ impl Recorder {
         channels: Arc<crate::tv::Channels>,
         mpv: PathBuf,
     ) -> anyhow::Result<Option<Arc<Self>>> {
-        let Some(dir) = cfg.path.clone() else { return Ok(None) };
+        let Some(dir) = cfg.dir().cloned() else { return Ok(None) };
         std::fs::create_dir_all(&dir).map_err(|e| anyhow::anyhow!("recordings folder {}: {e}", dir.display()))?;
         let conn = Connection::open(state_dir.join("recordings.db"))?;
         conn.execute_batch(SCHEMA)?;
@@ -838,8 +838,13 @@ mod tests {
         let (e, skipped) = crate::tv::parse_m3u(&format!("#EXTM3U\n#EXTINF:-1,Test\n{url}\n"));
         channels.import(&e, skipped, crate::tv::ImportMode::Replace).unwrap();
         let ch = channels.list().unwrap()[0].clone();
-        let cfg =
-            RecordingsConfig { path: Some(dir.path().join("rec")), keep_free_gb: 0, max_gb: 0, ..Default::default() };
+        let cfg = RecordingsConfig {
+            enabled: true,
+            path: Some(dir.path().join("rec")),
+            keep_free_gb: 0,
+            max_gb: 0,
+            ..Default::default()
+        };
         let rec = Recorder::open(&cfg, dir.path(), channels, "mpv".into()).unwrap().unwrap();
         let r = rec.add(ch.id, now() - 10, now() + 60, Some("News".into()), None).unwrap();
         assert_eq!(r.state, "scheduled");
@@ -921,7 +926,13 @@ mod tests {
         std::fs::write(rec_dir.join("a.ts"), "#EXTM3U\n#EXTINF:2.0,\nseg0.ts\n").unwrap();
         std::fs::write(rec_dir.join("a.ts.json"), r#"{"title": "Playlist"}"#).unwrap();
         std::fs::write(rec_dir.join("b.ts"), vec![0x47u8; MIN_BYTES as usize]).unwrap();
-        let cfg = RecordingsConfig { path: Some(rec_dir.clone()), keep_free_gb: 0, max_gb: 0, ..Default::default() };
+        let cfg = RecordingsConfig {
+            enabled: true,
+            path: Some(rec_dir.clone()),
+            keep_free_gb: 0,
+            max_gb: 0,
+            ..Default::default()
+        };
         let rec = Recorder::open(&cfg, dir.path(), channels, "mpv".into()).unwrap().unwrap();
         let mut list = rec.list().unwrap();
         list.sort_by_key(|r| r.title.clone());

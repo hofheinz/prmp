@@ -127,6 +127,7 @@ impl From<PlayerError> for ApiError {
             PlayerError::BadRequest(m) => Self::bad(m),
             PlayerError::Video(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "video_error", m),
             PlayerError::Radio(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "radio_error", m),
+            PlayerError::Web(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "web_error", m),
         }
     }
 }
@@ -552,12 +553,19 @@ async fn pair(State(app): State<AppState>, ConnectInfo(addr): ConnectInfo<Socket
             app.player.emit(json!({"type": "devices"}));
             Ok(Json(json!({"token": token, "device": dev, "api_version": API_VERSION})))
         }
+        // The right code: not a failed attempt of this client.
+        Err(PairError::Storage(e)) => Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            format!("the player could not store the device ({e}); start pairing again"),
+        )),
         Err(e) => {
             app.auth.record_failure(ip);
             let (code, msg) = match e {
                 PairError::NoPairing => ("no_pairing", "no pairing in progress; run `prmpctl pair` on the player"),
                 PairError::WrongCode => ("wrong_code", "wrong pairing code"),
                 PairError::Locked => ("pairing_locked", "too many wrong codes; start pairing again"),
+                PairError::Storage(_) => unreachable!("answered above"),
             };
             Err(ApiError::new(StatusCode::FORBIDDEN, code, msg))
         }
@@ -588,10 +596,10 @@ async fn device_put(
     Path(id): Path<i64>,
     b: Bytes,
 ) -> ApiResult {
-    let r: DeviceReq = body_req(&b)?;
     if dev.role != Role::Admin {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "only admin devices may change roles"));
     }
+    let r: DeviceReq = body_req(&b)?;
     let internal = |e: anyhow::Error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string());
     let devices = app.auth.devices().map_err(internal)?;
     let Some(target) = devices.iter().find(|d| d.id == id) else { return Err(ApiError::not_found()) };
@@ -1539,7 +1547,7 @@ fn videos(app: &AppState) -> Result<Arc<crate::video::Videos>, ApiError> {
     app.player
         .videos()
         .cloned()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_videos", "no video library configured"))
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_videos", "videos are switched off on this player"))
 }
 
 fn video_of(v: &crate::video::Videos, id: i64) -> Result<crate::video::Video, ApiError> {
@@ -1809,12 +1817,15 @@ async fn video_poster(
     headers: HeaderMap,
 ) -> Response {
     let Ok(v) = videos(&app) else { return ApiError::not_found().into_response() };
+    // As for covers: a size not offered is a bad request.
+    if q.size.is_some_and(|s| !prmp_library::COVER_SIZES.contains(&s)) {
+        return ApiError::bad(format!("size must be one of {:?}", prmp_library::COVER_SIZES)).into_response();
+    }
     let res = tokio::task::spawn_blocking(move || {
         let video = video_of(&v, id).ok()?;
         let (data, modified) = v.lib.poster(&video)?;
         let data = match q.size {
-            Some(s) if prmp_library::COVER_SIZES.contains(&s) => prmp_library::thumbnail(&data, s).ok()?,
-            Some(_) => return None,
+            Some(s) => prmp_library::thumbnail(&data, s).ok()?,
             None => data,
         };
         Some((data, modified))
@@ -2075,7 +2086,7 @@ async fn video_select(State(app): State<AppState>, b: Bytes) -> ApiResult {
 
 /// The display modes the TV offers (for the video mode setting).
 async fn video_modes(State(app): State<AppState>) -> ApiResult {
-    let videos = app.player.videos().ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_video", "no video"))?;
+    let videos = videos(&app)?;
     let setting = videos.video_mode.lock().unwrap().clone();
     let (connector, modes) = match videos.output().await {
         Some(o) => {
@@ -3449,9 +3460,9 @@ impl From<crate::lights::LightsError> for ApiError {
         match e {
             E::NotFound(_) => ApiError::new(StatusCode::NOT_FOUND, "not_found", m),
             E::Bad(_) => ApiError::bad(m),
-            E::Z2m(R::NotConnected) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "no_broker", m),
-            E::Z2m(R::Timeout) => ApiError::new(StatusCode::GATEWAY_TIMEOUT, "z2m_timeout", m),
-            E::Z2m(R::Failed(_)) => ApiError::new(StatusCode::BAD_GATEWAY, "z2m_error", m),
+            E::Z2m(R::NotConnected) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "zigbee_unreachable", m),
+            E::Z2m(R::Timeout) => ApiError::new(StatusCode::GATEWAY_TIMEOUT, "zigbee_timeout", m),
+            E::Z2m(R::Failed(_)) => ApiError::new(StatusCode::BAD_GATEWAY, "zigbee_error", m),
             E::Io(_) => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
         }
     }
@@ -3477,8 +3488,8 @@ fn lights_ok(app: &AppState) -> ApiResult {
 
 /// Let new devices join the Zigbee network (admin devices only).
 async fn lights_permit_join(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
-    let r: PermitJoinReq = body_req(&b)?;
     require_admin(&dev)?;
+    let r: PermitJoinReq = body_req(&b)?;
     lights(&app)?.permit_join(r.seconds).await?;
     lights_ok(&app)
 }
@@ -3504,8 +3515,8 @@ async fn lights_device_put(
     Path(ieee): Path<String>,
     b: Bytes,
 ) -> ApiResult {
-    let r: Value = body_req(&b)?;
     require_admin(&dev)?;
+    let r: Value = body_req(&b)?;
     let l = lights(&app)?;
     if let Some(n) = r.get("name") {
         l.rename_device(&ieee, n.as_str().ok_or_else(|| ApiError::bad("name: a string"))?).await?;
@@ -3558,8 +3569,8 @@ struct GroupReq {
 }
 
 async fn lights_group_add(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
-    let r: GroupReq = body_req(&b)?;
     require_admin(&dev)?;
+    let r: GroupReq = body_req(&b)?;
     let l = lights(&app)?;
     let id = l.create_group(r.name.as_deref().unwrap_or(""), r.room.unwrap_or(false)).await?;
     if let Some(m) = &r.members {
@@ -3576,8 +3587,8 @@ async fn lights_group_put(
     Path(id): Path<u32>,
     b: Bytes,
 ) -> ApiResult {
-    let r: GroupReq = body_req(&b)?;
     require_admin(&dev)?;
+    let r: GroupReq = body_req(&b)?;
     lights(&app)?.update_group(id, r.name.as_deref(), r.members.as_deref(), r.room).await?;
     lights_ok(&app)
 }
@@ -3592,6 +3603,13 @@ async fn lights_group_delete(
     lights_ok(&app)
 }
 
+/// A new scene: always the lights' state now.
+#[derive(Deserialize)]
+struct SceneAddReq {
+    name: Option<String>,
+}
+
+/// A change to a scene.
 #[derive(Deserialize)]
 struct SceneReq {
     name: Option<String>,
@@ -3601,7 +3619,7 @@ struct SceneReq {
 }
 
 async fn lights_scene_add(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
-    let r: SceneReq = body_req(&b)?;
+    let r: SceneAddReq = body_req(&b)?;
     let l = lights(&app)?;
     let sid = l.save_scene(id, r.name.as_deref().unwrap_or("")).await?;
     let mut v = l.json();

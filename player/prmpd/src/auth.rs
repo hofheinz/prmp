@@ -78,7 +78,7 @@ struct Pending {
     attempts: u32,
 }
 
-/// Why `POST /pair` failed (all answered 403, each with its own code).
+/// Why `POST /pair` failed: 403 with its own code, except a failed store (500).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairError {
     /// No window open, or it expired (`no_pairing`).
@@ -87,6 +87,9 @@ pub enum PairError {
     WrongCode,
     /// Too many wrong codes: the window is closed (`pairing_locked`).
     Locked,
+    /// The right code, but the device could not be stored (500 `internal`);
+    /// the window is closed, as after a pairing.
+    Storage(String),
 }
 
 /// Pairing and token checks; one for the daemon, shared by the API and the
@@ -164,7 +167,7 @@ impl Auth {
         let name = if name.trim().is_empty() { "Unnamed device".to_string() } else { name };
         let dev = self.db.add_device(&name, role, &sha256_hex(token.as_bytes())).map_err(|e| {
             tracing::error!("cannot store device: {e}");
-            PairError::NoPairing
+            PairError::Storage(e.to_string())
         })?;
         tracing::info!("paired device {} \"{}\" ({:?})", dev.id, dev.name, dev.role);
         Ok((dev, token))

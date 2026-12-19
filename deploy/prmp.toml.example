@@ -3,12 +3,13 @@
 # the values shown are the defaults.
 #
 # Each part of prmp has its own switch, `enabled` in its section: [music],
-# [radio], [video], [live_tv], [online_video] and [lights]. The app shows a
-# tab only for the parts that are on; a part that is off needs none of its
-# other settings (no music path, say, for a player of radio and TV only).
+# [radio], [video], [live_tv], [recordings], [online_video], [web] and
+# [lights]. The app shows a tab only for the parts that are on; a part that
+# is off needs none of its other settings (no music path, say, for a player
+# of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 18
+version = 19
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -177,11 +178,12 @@ remote_keys = true
 [lights]
 # Zigbee lights (Lights tab); needs zigbee_device or mqtt_host.
 enabled = false
-# Zigbee bulbs that follow the music; devices, rooms and the effect are
-# managed in the app (Lights tab). prmpd's own Zigbee coordinator (no
-# Zigbee2MQTT or MQTT broker needed): the USB stick with deCONZ firmware
-# (ConBee II or III). "auto" finds it; or a path such as "/dev/ttyUSB0";
-# "" = none. Use either this or mqtt_host.
+# Zigbee lights: rooms, scenes, atmospheres and lights that follow the
+# music, all managed in the app (Lights tab). prmpd's own Zigbee
+# coordinator (no Zigbee2MQTT or MQTT broker needed): the USB stick with
+# deCONZ firmware (ConBee II or III). "auto" finds it; or a path such as
+# "/dev/ttyUSB0"; "" = none (the built-in default, unlike this file). Use
+# either this or mqtt_host.
 zigbee_device = "auto"
 # Channel for the network prmpd forms (11–26; 15, 20 or 25 avoid most Wi-Fi).
 zigbee_channel = 15
@@ -232,8 +234,9 @@ cache_dir = "/var/cache/prmp"
 #path = "/srv/prmp-metadata"
 
 [recordings]
-# Live TV recordings, stored as sent (MPEG-TS, no transcoding). Set a
-# folder to switch recording on.
+# Recording live TV programmes (needs [live_tv] and a path).
+enabled = false
+# Live TV recordings, stored as sent (MPEG-TS, no transcoding).
 #path = "/srv/recordings"
 # Most space all recordings may take, and space to leave free (GB).
 max_gb = 300
@@ -277,7 +280,7 @@ tcp_ports = [80, 443]
 # 250 % at 2160) or a percentage; changed for each site from the app.
 # zoom = "auto"
 # The largest picture of a stream handed to mpv: "auto" (up to the TV's
-# largest mode; up to 1920x1080 for all but HEVC, which the Pi decodes in
-# software), "none" (the best the stream has) or a size, e.g. "1920x1080"
-# or "1280x720@50".
+# largest mode, and up to 1920x1080 unless it is HEVC, which the Pi decodes
+# in hardware), "none" (the best the stream has) or a size, e.g.
+# "1920x1080" or "1280x720@50".
 # stream_limit = "auto"

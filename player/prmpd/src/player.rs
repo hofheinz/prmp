@@ -315,11 +315,11 @@ pub enum PlayerError {
     /// Nothing to play (409 `empty_queue`).
     #[error("the queue is empty")]
     EmptyQueue,
-    /// The item, favourite, bookmark or page asked for is not there (404
-    /// `not_found`). Its message names the queue, whatever was meant.
-    #[error("no such queue item")]
+    /// The queue item, favourite, saved page or open page asked for is not
+    /// there (404 `not_found`).
+    #[error("no such item")]
     NoSuchItem,
-    /// The TV shows another source (409 `tv_in_use`, retry with `force`),
+    /// The TV shows another input (409 `tv_in_use`, retry with `force`),
     /// or CEC failed (503 `cec_error`).
     #[error(transparent)]
     Power(#[from] PowerError),
@@ -332,6 +332,10 @@ pub enum PlayerError {
     /// The radio stream could not be played (503 `radio_error`).
     #[error("{0}")]
     Radio(String),
+    /// The browser failed: it did not start, or did not do what was asked
+    /// (503 `web_error`).
+    #[error("{0}")]
+    Web(String),
 }
 
 /// Where `POST /queue` puts the tracks (`end`, `next`, `replace`).

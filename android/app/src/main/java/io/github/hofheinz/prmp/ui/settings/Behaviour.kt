@@ -151,7 +151,7 @@ fun NowButton.icon(): ImageVector = when (this) {
     NowButton.LYRICS -> Icons.Filled.Lyrics
 }
 
-/** "Behaviour" settings: taps, swipes, the "Now playing" layout, volume keys, online services. */
+/** "Behaviour" settings: taps, swipes, the "Now playing" layout, volume keys, what happens when the TV switches off and on. */
 @Composable
 fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
     val settings = LocalContext.current.app.settings
@@ -209,6 +209,39 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
         trailingContent = { Switch(checked = p.sideQueue, onCheckedChange = { v -> settings.update { it.copy(sideQueue = v) } }) },
         modifier = Modifier.clickable { settings.update { it.copy(sideQueue = !it.sideQueue) } },
     )
+    TvPowerSettings()
+
+    when (dialog) {
+        "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(tap = v) }
+        }
+        "long" -> Choice(R.string.settings_long_press, TapAction.entries, p.longPress, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(longPress = v) }
+        }
+        "queueLong" -> Choice(R.string.settings_queue_long_press, QueueLongPress.entries, p.queueLongPress, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(queueLongPress = v) }
+        }
+        "right" -> Choice(R.string.settings_swipe_right, SwipeAction.entries, p.swipeStartToEnd, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(swipeStartToEnd = v) }
+        }
+        "volumeKeys" -> Choice(R.string.settings_volume_keys, VolumeKeys.entries, p.volumeKeys, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(volumeKeys = v) }
+        }
+        "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
+            settings.update { it.copy(swipeEndToStart = v) }
+        }
+    }
+}
+
+/**
+ * "Online" settings: what this device fetches (lyrics, MusicBrainz pages)
+ * and what the player fetches (TV guide, details, pictures), and the
+ * metadata files.
+ */
+@Composable
+fun OnlineSettings() {
+    val settings = LocalContext.current.app.settings
+    val p by settings.state.collectAsStateWithLifecycle()
     ListItem(
         headlineContent = { Text(stringResource(R.string.settings_online_lyrics)) },
         supportingContent = { Text(stringResource(R.string.settings_online_lyrics_text)) },
@@ -237,27 +270,6 @@ fun BehaviourSettings(onEditNowPlaying: () -> Unit) {
     TvGuideSettings()
     MetadataFillItem()
     MetadataExportItem()
-
-    when (dialog) {
-        "tap" -> Choice(R.string.settings_tap, TapAction.entries, p.tap, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(tap = v) }
-        }
-        "long" -> Choice(R.string.settings_long_press, TapAction.entries, p.longPress, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(longPress = v) }
-        }
-        "queueLong" -> Choice(R.string.settings_queue_long_press, QueueLongPress.entries, p.queueLongPress, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(queueLongPress = v) }
-        }
-        "right" -> Choice(R.string.settings_swipe_right, SwipeAction.entries, p.swipeStartToEnd, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(swipeStartToEnd = v) }
-        }
-        "volumeKeys" -> Choice(R.string.settings_volume_keys, VolumeKeys.entries, p.volumeKeys, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(volumeKeys = v) }
-        }
-        "left" -> Choice(R.string.settings_swipe_left, SwipeAction.entries, p.swipeEndToStart, { stringResource(it.label()) }, { dialog = null }) { v ->
-            settings.update { it.copy(swipeEndToStart = v) }
-        }
-    }
 }
 
 @Composable

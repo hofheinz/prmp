@@ -1,7 +1,8 @@
-//! Lights that follow the music (M11, experimental).
+//! Zigbee lights: rooms, scenes and atmospheres, and lights that follow
+//! the music.
 //!
-//! The audio engine hands over every block it writes to the sound card,
-//! with the time it will be heard. [`Lights`] analyses it (loudness, bands,
+//! For the music, the audio engine hands over every block it writes to the
+//! sound card, with the time it will be heard. [`Lights`] analyses it (loudness, bands,
 //! onsets, beat grid), turns it into light commands with the chosen effect
 //! and sends each to the Zigbee network (prmp's own coordinator or
 //! Zigbee2MQTT) ahead of time by the configured lead,

@@ -1,6 +1,6 @@
 [package]
 name = "prmp-ogg"
-description = "Minimal Ogg page/packet reader and Opus header/tag parser"
+description = "Ogg page and packet reader, Opus header and tag parser for prmp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

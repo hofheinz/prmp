@@ -4,6 +4,7 @@ Der Player kann Fernsehsendungen auf seinen Datenträger aufnehmen und später a
 
 ## Einrichten
 Aufnahmen werden im Abschnitt **[recordings]** der Konfiguration des Players eingeschaltet:
+- **enabled** schaltet Aufnahmen ein (*true*).
 - **path** nennt den Ordner für die Aufnahmen, z. B. auf einer USB-SSD.
 - **max_gb** begrenzt den Platz, den alle Aufnahmen zusammen belegen dürfen. **keep_free_gb** legt fest, wie viel Platz auf dem Datenträger frei bleibt. Eine Aufnahme, die eine dieser Grenzen überschreiten würde, endet.
 - **max_parallel** begrenzt, wie viele Sendungen gleichzeitig aufgenommen werden.

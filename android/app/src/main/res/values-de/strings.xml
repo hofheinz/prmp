@@ -644,7 +644,7 @@
     <string name="lights_title">Licht zur Musik</string>
     <string name="lights_summary">Zigbee-Lampen, die der Musik folgen (experimentell)</string>
     <string name="lights_intro">Mit dem Player gekoppelte Zigbee-Lampen nehmen die Farben des Albumcovers an und folgen auf Wunsch der Lautstärke oder dem Takt. Endet die Musik oder beginnt ein Video, kehren sie in ihren vorherigen Zustand zurück.</string>
-    <string name="lights_no_broker">Das Zigbee-Netz ist nicht erreichbar. Ist der Zigbee-USB-Stick (oder, falls eingerichtet, der MQTT-Broker) verbunden?</string>
+    <string name="lights_zigbee_unreachable">Das Zigbee-Netz ist nicht erreichbar. Ist der Zigbee-USB-Stick (oder, falls eingerichtet, der MQTT-Broker) verbunden?</string>
     <string name="lights_suspended">Pausiert, während ein Video läuft.</string>
     <string name="lights_active">Folgt der Musik.</string>
     <string name="lights_active_bpm">Folgt der Musik, %1$d BPM.</string>

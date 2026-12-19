@@ -76,6 +76,26 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
         supportingContent = { Text(stringResource(replaygainLabel(st.replaygain))) },
         modifier = Modifier.clickable { dialog = "replaygain" },
     )
+
+    val close = { dialog = null }
+    when (dialog) {
+        "replaygain" -> Choice(R.string.settings_replaygain, REPLAYGAIN, st.replaygain, { stringResource(replaygainLabel(it)) }, close) { v ->
+            repo.command { setOptions(replaygain = v) }
+        }
+    }
+}
+
+/**
+ * What the player does when the TV switches off and comes back on: options
+ * stored on the player (shared by all devices), shown under Behaviour.
+ */
+@Composable
+fun TvPowerSettings() {
+    val repo = LocalContext.current.app.repository
+    val snap by repo.status.collectAsStateWithLifecycle()
+    val st = snap?.status ?: return
+    val caps = st.server?.capabilities.orEmpty()
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     if ("tv_standby" in caps) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_tv_standby)) },
@@ -90,12 +110,8 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
             modifier = Modifier.clickable { dialog = "tv_on" },
         )
     }
-
     val close = { dialog = null }
     when (dialog) {
-        "replaygain" -> Choice(R.string.settings_replaygain, REPLAYGAIN, st.replaygain, { stringResource(replaygainLabel(it)) }, close) { v ->
-            repo.command { setOptions(replaygain = v) }
-        }
         "tv" -> Choice(R.string.settings_tv_standby, TV_STANDBY, st.tvStandby, { stringResource(tvStandbyLabel(it)) }, close) { v ->
             repo.command { setOptions(tvStandby = v) }
         }

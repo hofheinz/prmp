@@ -165,7 +165,7 @@ fn main() -> anyhow::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     if cfg.live_tv.enabled
-        && let Some(dir) = &cfg.recordings.path
+        && let Some(dir) = cfg.recordings.dir()
         && let Err(e) = std::fs::create_dir_all(dir)
     {
         tracing::warn!("recordings folder {}: {e}", dir.display());
@@ -210,7 +210,7 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
     // opens /dev/null for its standard input.
     rw.push("/dev/null".into());
     if cfg.live_tv.enabled
-        && let Some(dir) = &cfg.recordings.path
+        && let Some(dir) = cfg.recordings.dir()
     {
         rw.push(dir.clone());
     }
@@ -512,7 +512,7 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
     // Changes in the libraries (new albums, films): rescan by themselves.
     let mut watchers = Vec::new();
     let ignore: Vec<std::path::PathBuf> =
-        [Some(cfg.state.dir.clone()), Some(cfg.metadata_dir()), cfg.recordings.path.clone()]
+        [Some(cfg.state.dir.clone()), Some(cfg.metadata_dir()), cfg.recordings.dir().cloned()]
             .into_iter()
             .flatten()
             .map(|p| watch::real(&p))

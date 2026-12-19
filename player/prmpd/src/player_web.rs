@@ -192,7 +192,7 @@ impl Player {
                 self.after_video();
                 self.power.playback_idle();
                 self.emit_status();
-                return Err(PlayerError::BadRequest(format!("{name}: {e}")));
+                return Err(PlayerError::Web(format!("{name}: {e}")));
             }
         };
         if let Some(b) = &bookmark {
@@ -494,7 +494,7 @@ impl Player {
         match s.browser.media("play").await {
             Ok(true) => {}
             Ok(false) => return Err(PlayerError::BadRequest("no video on the page yet".into())),
-            Err(e) => return Err(PlayerError::BadRequest(e.to_string())),
+            Err(e) => return Err(PlayerError::Web(e.to_string())),
         }
         s.browser.hide_pointer().await;
         s.watching.store(true, Ordering::SeqCst);
@@ -530,7 +530,7 @@ impl Player {
                 f => f,
             };
             s.watch.lock().unwrap().fullscreen_off = false;
-            s.browser.fullscreen(&how).await.map_err(|e| PlayerError::BadRequest(e.to_string()))
+            s.browser.fullscreen(&how).await.map_err(|e| PlayerError::Web(e.to_string()))
         } else {
             s.watch.lock().unwrap().fullscreen_off = true;
             s.browse();
@@ -607,7 +607,7 @@ impl Player {
     /// a click, a release, a key or text, [`FOCUS_SETTLE`] later), so the
     /// app can open its keyboard, and the page's zoom in percent (after a
     /// zoom). Without a page: [`PlayerError::NoSuchItem`]; a browser
-    /// error: [`PlayerError::BadRequest`].
+    /// error: [`PlayerError::Web`].
     pub async fn web_input(&self, input: WebInput) -> Result<(Option<String>, Option<u32>), PlayerError> {
         let focus = input.may_focus();
         let zoom = self.web_send(input).await?;
@@ -642,11 +642,11 @@ impl Player {
             WebInput::Back => b.back().await,
             WebInput::Reload => b.reload().await,
             WebInput::Zoom(step) => {
-                let z = b.zoom(step).await.map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+                let z = b.zoom(step).await.map_err(|e| PlayerError::Web(e.to_string()))?;
                 return Ok(Some(z));
             }
         };
-        r.map(|_| None).map_err(|e| PlayerError::BadRequest(e.to_string()))
+        r.map(|_| None).map_err(|e| PlayerError::Web(e.to_string()))
     }
 
     /// The kind of text field the page's focus is in ("text", "password").

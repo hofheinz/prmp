@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 18;
+pub const CONFIG_VERSION: u32 = 19;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -313,7 +313,10 @@ pub struct MetadataConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RecordingsConfig {
-    /// Folder for recordings; none: recording is off.
+    /// Whether live TV programmes can be recorded (default false; needs
+    /// `path`, and `[live_tv] enabled` to have channels).
+    pub enabled: bool,
+    /// Folder for recordings.
     pub path: Option<PathBuf>,
     /// Most space all recordings may take (GB); 0: no limit but `keep_free_gb`.
     pub max_gb: u64,
@@ -328,9 +331,17 @@ pub struct RecordingsConfig {
     pub end_late_minutes: u32,
 }
 
+impl RecordingsConfig {
+    /// The folder recordings go to, if recording is on.
+    pub fn dir(&self) -> Option<&PathBuf> {
+        self.path.as_ref().filter(|_| self.enabled)
+    }
+}
+
 impl Default for RecordingsConfig {
     fn default() -> Self {
         RecordingsConfig {
+            enabled: false,
             path: None,
             max_gb: 300,
             keep_free_gb: 20,
@@ -802,8 +813,9 @@ const METADATA_SECTION: &str = r#"
 
 const RECORDINGS_SECTION: &str = r#"
 [recordings]
-# Live TV recordings, stored as sent (MPEG-TS, no transcoding). Set a
-# folder to switch recording on.
+# Recording live TV programmes (needs [live_tv] and a path).
+enabled = false
+# Live TV recordings, stored as sent (MPEG-TS, no transcoding).
 #path = "/srv/recordings"
 # Most space all recordings may take, and space to leave free (GB).
 max_gb = 300
@@ -979,6 +991,14 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
             // 17 → 18: [web] zoom and stream_limit are new (optional).
             10 | 11 | 13 | 14 | 15 | 17 => {}
+            // 18 → 19: [recordings] is switched on by `enabled`, like the
+            // other parts; before, by its path.
+            18 => {
+                let on = v19_recordings_on(t);
+                if let Some(r) = t.get_mut("recordings").and_then(|r| r.as_table_mut()) {
+                    r.entry("enabled").or_insert(toml::Value::Boolean(on));
+                }
+            }
             // 16 → 17: [web] is new (the text gets it with comments).
             16 => {
                 if !t.contains_key("web")
@@ -1104,6 +1124,14 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             14 => out = add_to_section(&out, "mpv", HDR_MODE_COMMENT),
             15 => out = add_to_section(&out, "cec", TV_ON_COMMENT),
             17 => out = add_to_section(&out, "web", WEB_ZOOM_COMMENT),
+            18 => {
+                // A file without the section keeps recording off (the default).
+                if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
+                    let on = v19_recordings_on(&toml::from_str(&out).unwrap_or_default());
+                    out = out.replace(RECORDINGS_COMMENT_18, RECORDINGS_COMMENT_19);
+                    out = add_enabled(&out, "recordings", on, V19_RECORDINGS_COMMENT);
+                }
+            }
             16 => {
                 if !out.lines().any(|l| l.trim_start().starts_with("[web]")) {
                     if !out.ends_with('\n') {
@@ -1136,6 +1164,19 @@ fn v13_lights_on(t: &toml::Table) -> bool {
     let set = |k: &str| l.and_then(|l| l.get(k)).and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty());
     set("zigbee_device") || set("mqtt_host")
 }
+
+/// 18 → 19: whether a file of version 18 recorded (a path), as `enabled`
+/// says from 19 on.
+fn v19_recordings_on(t: &toml::Table) -> bool {
+    t.get("recordings").and_then(|v| v.get("path")).and_then(|p| p.as_str()).is_some_and(|p| !p.trim().is_empty())
+}
+
+/// 18 → 19: the section's comment as version 18 wrote it, and as it reads
+/// with `enabled` (the path no longer switches recording on).
+const RECORDINGS_COMMENT_18: &str =
+    "# Live TV recordings, stored as sent (MPEG-TS, no transcoding). Set a\n# folder to switch recording on.\n";
+const RECORDINGS_COMMENT_19: &str = "# Live TV recordings, stored as sent (MPEG-TS, no transcoding).\n";
+const V19_RECORDINGS_COMMENT: &str = "# Recording live TV programmes (needs [live_tv] and a path).";
 
 const V13_MUSIC_COMMENT: &str = "# The music library. false: no Music tab, and no path needed.";
 const V13_VIDEO_COMMENT: &str = "# The video library (Films tab); needs a path.";
@@ -1213,10 +1254,11 @@ pub const FILE_ARGS_COMMENT: &str = "\
 /// 14 → 15: `[mpv] hdr_mode`, documented (commented out) after the
 /// section's last setting.
 pub const HDR_MODE_COMMENT: &str = "\
-# HDR films (UHD Blu-ray): \"convert\" (mpv converts them to SDR) or
-# \"passthrough\" (the Raspberry Pi's video plane shows them unconverted and
-# the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1 or later and a TV
-# that announces HDR, else they are converted).
+# HDR videos (UHD Blu-ray, HLG broadcasts): \"convert\" (mpv converts them to
+# SDR) or \"passthrough\" (the Raspberry Pi's video plane shows them
+# unconverted and the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1
+# or later and a TV that announces that kind of HDR, HDR10 or HLG, else they
+# are converted).
 # hdr_mode = \"convert\"
 ";
 
@@ -1226,9 +1268,10 @@ pub const WEB_ZOOM_COMMENT: &str = "\
 # The pages' size: \"auto\" (by the display's height: 125 % at 1080 lines,
 # 250 % at 2160) or a percentage; changed for each site from the app.
 # zoom = \"auto\"
-# The largest picture of a stream handed to mpv: \"auto\" (any size for HEVC,
-# which the Pi decodes in hardware; up to 1920x1080 for the rest), \"none\"
-# (the best the stream has) or a size, e.g. \"1920x1080\" or \"1280x720@50\".
+# The largest picture of a stream handed to mpv: \"auto\" (up to the TV's
+# largest mode, and up to 1920x1080 unless it is HEVC, which the Pi decodes
+# in hardware), \"none\" (the best the stream has) or a size, e.g.
+# \"1920x1080\" or \"1280x720@50\".
 # stream_limit = \"auto\"
 ";
 
@@ -1679,28 +1722,28 @@ impl Config {
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             matches!(self.audio.layout.as_str(), "stereo" | "5.1"),
-            "audio.layout must be \"stereo\" or \"5.1\""
+            "[audio] layout must be \"stereo\" or \"5.1\""
         );
         anyhow::ensure!(
             prmp_audio::UpmixParams::preset(&self.audio.upmix).is_some(),
-            "audio.upmix must be one of {}",
+            "[audio] upmix must be one of {}",
             prmp_audio::UpmixParams::PRESETS.join(", ")
         );
         anyhow::ensure!(
             matches!(self.audio.volume.as_str(), "auto" | "cec" | "software" | "none"),
-            "audio.volume must be auto, cec, software or none"
+            "[audio] volume must be auto, cec, software or none"
         );
         if self.audible.activation_bytes_file.is_none() && !self.audible.activation_bytes.trim().is_empty() {
             self.audible.load()?;
         }
         anyhow::ensure!(
             matches!(self.audio.replaygain.as_str(), "auto" | "album" | "track" | "off"),
-            "audio.replaygain must be auto, album, track or off"
+            "[audio] replaygain must be auto, album, track or off"
         );
         for n in &self.network.extra_allowed {
-            crate::netfilter::Cidr::parse(n).ok_or_else(|| anyhow::anyhow!("network.extra_allowed: bad CIDR {n}"))?;
+            crate::netfilter::Cidr::parse(n).ok_or_else(|| anyhow::anyhow!("[network] extra_allowed: bad CIDR {n}"))?;
         }
-        anyhow::ensure!(!self.network.listen.is_empty(), "network.listen must not be empty");
+        anyhow::ensure!(!self.network.listen.is_empty(), "[network] listen must not be empty");
         anyhow::ensure!(
             self.mpv
                 .audio_passthrough
@@ -1708,35 +1751,39 @@ impl Config {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .all(|c| matches!(c, "ac3" | "eac3" | "dts" | "dts-hd" | "truehd")),
-            "mpv.audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
+            "[mpv] audio_passthrough: a list of ac3, eac3, dts, dts-hd, truehd"
         );
         anyhow::ensure!(
             !self.music.enabled || !self.music.path.as_os_str().is_empty(),
-            "music: enabled = true needs a path"
+            "[music] enabled = true needs a path"
         );
         anyhow::ensure!(
             !self.video.enabled || !self.video.path.as_os_str().is_empty(),
-            "video: enabled = true needs a path"
+            "[video] enabled = true needs a path"
+        );
+        anyhow::ensure!(
+            !self.recordings.enabled || self.recordings.path.as_ref().is_some_and(|p| !p.as_os_str().is_empty()),
+            "[recordings] enabled = true needs a path"
         );
         anyhow::ensure!(
             !self.lights.enabled || self.lights.builtin() || self.lights.mqtt(),
-            "lights: enabled = true needs zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT)"
+            "[lights] enabled = true needs zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT)"
         );
         anyhow::ensure!(
             !(self.lights.builtin() && self.lights.mqtt()),
-            "lights: set either zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT), not both"
+            "[lights]: set either zigbee_device (prmpd's own Zigbee) or mqtt_host (Zigbee2MQTT), not both"
         );
-        anyhow::ensure!((11..=26).contains(&self.lights.zigbee_channel), "lights.zigbee_channel must be 11 to 26");
+        anyhow::ensure!((11..=26).contains(&self.lights.zigbee_channel), "[lights] zigbee_channel must be 11 to 26");
         anyhow::ensure!(
             !self.lights.mqtt()
                 || (self.lights.mqtt_port > 0 && !self.lights.mqtt_base_topic.trim_matches('/').is_empty()),
-            "lights: mqtt_port and mqtt_base_topic must be set"
+            "[lights] mqtt_port and mqtt_base_topic must be set"
         );
         anyhow::ensure!(
             !self.lights.mqtt_base_topic.contains(['+', '#']),
-            "lights.mqtt_base_topic must not contain MQTT wildcards"
+            "[lights] mqtt_base_topic must not contain MQTT wildcards"
         );
-        anyhow::ensure!(!self.radio.tcp_ports.contains(&0), "radio.tcp_ports: 1 to 65535");
+        anyhow::ensure!(!self.radio.tcp_ports.contains(&0), "[radio] tcp_ports: 1 to 65535");
         let d = self.radio.directory.trim();
         anyhow::ensure!(
             d == "auto"
@@ -1744,21 +1791,21 @@ impl Config {
                     && d.len() <= 253
                     && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
                     && !d.starts_with(['-', '.'])),
-            "radio.directory must be \"auto\" or a host name"
+            "[radio] directory must be \"auto\" or a host name"
         );
         let o = &self.online_video;
         if o.enabled {
             // The path goes into mpv's --script-opts, a comma-separated list.
             anyhow::ensure!(
                 !o.yt_dlp.trim().is_empty() && !o.yt_dlp.contains([',', '=']) && !o.yt_dlp.starts_with('-'),
-                "online_video.yt_dlp must be a program name or path (without commas)"
+                "[online_video] yt_dlp must be a program name or path (without commas)"
             );
             anyhow::ensure!(
                 !o.format.trim().is_empty() && !o.format.chars().any(char::is_whitespace),
-                "online_video.format must be a yt-dlp format selection without spaces"
+                "[online_video] format must be a yt-dlp format selection without spaces"
             );
-            anyhow::ensure!(!o.tcp_ports.contains(&0), "online_video.tcp_ports: 1 to 65535");
-            anyhow::ensure!((1..=50).contains(&o.search_results), "online_video.search_results must be 1 to 50");
+            anyhow::ensure!(!o.tcp_ports.contains(&0), "[online_video] tcp_ports: 1 to 65535");
+            anyhow::ensure!((1..=50).contains(&o.search_results), "[online_video] search_results must be 1 to 50");
         }
         Ok(())
     }
@@ -1907,6 +1954,37 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_18_to_19_switches_recordings_by_enabled() {
+        // A path set: recording stays on, with the switch; the old comment
+        // no longer says the path switches it on.
+        let old = "version = 18\n[live_tv]\nenabled = true\n\n[recordings]\n# Live TV recordings, stored as sent (MPEG-TS, no transcoding). Set a\n# folder to switch recording on.\npath = \"/r\"\nmax_gb = 300\n";
+        let new = migrate_text_to(old, 18, 19);
+        assert_eq!(
+            new,
+            format!(
+                "version = 19\n[live_tv]\nenabled = true\n\n[recordings]\n{V19_RECORDINGS_COMMENT}\nenabled = true\n# Live TV recordings, stored as sent (MPEG-TS, no transcoding).\npath = \"/r\"\nmax_gb = 300\n"
+            )
+        );
+        assert_eq!(migrate_text_to(&new, 18, 19), new);
+        let cfg = Config::parse(old).unwrap().0;
+        assert_eq!(cfg.recordings.dir(), Some(&PathBuf::from("/r")));
+        assert_eq!(Config::parse(&new).unwrap().0.recordings.dir(), Some(&PathBuf::from("/r")));
+        // No path: off; no section: none added.
+        let off = migrate_text_to("version = 18\n[recordings]\n#path = \"/r\"\n", 18, 19);
+        assert!(
+            off.contains(
+                "[recordings]\n# Recording live TV programmes (needs [live_tv] and a path).\nenabled = false\n#path"
+            ),
+            "{off}"
+        );
+        assert_eq!(migrate_text_to("version = 18\n", 18, 19), "version = 19\n");
+        assert!(Config::parse("version = 18\n").unwrap().0.recordings.dir().is_none());
+        // Switched on without a path: refused.
+        let bad: Config = toml::from_str("[recordings]\nenabled = true").unwrap();
+        assert!(bad.validate().is_err());
     }
 
     #[test]

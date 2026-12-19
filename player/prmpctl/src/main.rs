@@ -55,7 +55,7 @@ enum Cmd {
     /// button). Films, channels, recordings and stations have their own
     /// commands to start them.
     Play {
-        /// Switch the TV to the player even if it shows another source.
+        /// Switch the TV to the player even if it shows another input.
         #[arg(long)]
         force: bool,
     },
@@ -63,7 +63,7 @@ enum Cmd {
     Pause,
     /// Play or pause, whatever plays.
     Toggle {
-        /// Switch the TV to the player even if it shows another source.
+        /// Switch the TV to the player even if it shows another input.
         #[arg(long)]
         force: bool,
     },
@@ -105,7 +105,8 @@ enum Cmd {
         #[arg(value_enum)]
         role: RoleArg,
     },
-    /// Revoke a paired device (it must pair again).
+    /// Remove a paired device (it must pair again to use the player).
+    #[command(name = "remove", visible_alias = "revoke")]
     Revoke { id: i64 },
     /// Rescan the music and video libraries (or only one of them).
     Rescan {
@@ -135,8 +136,8 @@ enum Cmd {
     /// stations, manage the favourites ([radio] enabled = true).
     #[command(subcommand)]
     Radio(RadioCmd),
-    /// Web pages on the TV: bookmarks, open, full screen ([web] enabled =
-    /// true).
+    /// Web pages on the TV: the saved pages, open, full screen ([web]
+    /// enabled = true).
     #[command(subcommand)]
     Web(WebCmd),
     /// Pictures of artists: download them from Wikimedia Commons (by the
@@ -204,7 +205,7 @@ enum RecCmd {
         /// From the start.
         #[arg(long)]
         from_start: bool,
-        /// Switch the TV to the player even if it shows another source.
+        /// Switch the TV to the player even if it shows another input.
         #[arg(long)]
         force: bool,
     },
@@ -240,7 +241,7 @@ enum VideoCmd {
         /// A disc's title (default: the main title, or the next episode).
         #[arg(long)]
         title: Option<i64>,
-        /// Switch the TV to the player even if it shows another source.
+        /// Switch the TV to the player even if it shows another input.
         #[arg(long)]
         force: bool,
     },
@@ -314,15 +315,15 @@ enum VideoCmd {
         #[arg(value_enum)]
         when: Option<BlackBars>,
     },
-    /// Change a picture setting of the playing video: deinterlace (no,
-    /// auto, yes), aspect (auto, 16:9, 4:3, 1.85:1, 2.35:1), zoom (normal,
+    /// Change a picture setting of the playing video: deinterlace (off,
+    /// auto, on), aspect (auto, 16:9, 4:3, 1.85:1, 2.35:1), zoom (normal,
     /// bars, fill), quality (fast, normal, high); "cycle" takes the next.
     View {
         #[arg(value_enum)]
         setting: ViewSetting,
         value: String,
     },
-    /// Assign a key of the TV remote (up, down, left, right, select,
+    /// Assign a key of the TV remote (up, down, left, right, ok,
     /// volume_up, volume_down, mute) to an action, e.g. zoom, deinterlace,
     /// picture, subtitles, seek_back, play_pause; "default" gives it its
     /// own function back. Without arguments: show the assignments.
@@ -492,7 +493,7 @@ enum TvCmd {
     #[command(alias = "watch")]
     Play {
         channel: String,
-        /// Switch the TV to the player even if it shows another source.
+        /// Switch the TV to the player even if it shows another input.
         #[arg(long)]
         force: bool,
     },
@@ -614,7 +615,8 @@ enum OnlineCmd {
         force: bool,
     },
     /// List the favourites.
-    Favorites,
+    #[command(visible_alias = "favorites")]
+    Favourites,
     /// List the playlists, or the videos of one.
     Playlists { id: Option<i64> },
     /// List the videos played lately.
@@ -623,9 +625,9 @@ enum OnlineCmd {
 
 #[derive(Subcommand)]
 enum WebCmd {
-    /// List the bookmarks.
+    /// List the saved pages.
     List,
-    /// Open a bookmark (its number) or an address on the TV. Without one:
+    /// Open a saved page (its number) or an address on the TV. Without one:
     /// the page opened last.
     Open {
         page: Option<String>,
@@ -633,7 +635,7 @@ enum WebCmd {
         #[arg(long)]
         force: bool,
     },
-    /// Add a bookmark.
+    /// Save a page.
     Add {
         name: String,
         url: String,
@@ -653,7 +655,7 @@ enum WebCmd {
     /// Watch the video chosen on the open page: full screen, or its stream
     /// to mpv.
     Watch,
-    /// Remove a bookmark (its number).
+    /// Remove a saved page (its number).
     Remove { number: u64 },
     /// Full screen on (or off) for the open page.
     Fullscreen {
@@ -1297,7 +1299,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::Revoke { id } => {
             request(&args.socket, "DELETE", &format!("/admin/devices/{id}"))?;
-            println!("Device {id} revoked.");
+            println!("Device {id} removed.");
         }
         Cmd::Rescan { what } => {
             let what = match what {
@@ -1679,17 +1681,31 @@ fn main() -> anyhow::Result<()> {
                 ViewSetting::Zoom => "zoom",
                 ViewSetting::Quality => "quality",
             };
+            // Deinterlacing is off/auto/on as in the app; the player (as
+            // mpv) says no/auto/yes.
+            let value = match (name, value.as_str()) {
+                ("deinterlace", "off") => "no".to_string(),
+                ("deinterlace", "on") => "yes".to_string(),
+                _ => value,
+            };
             let body = serde_json::json!({ name: value }).to_string();
             request_with(&args.socket, "POST", "/admin/api/video/select", body.as_bytes())?;
             let st = request(&args.socket, "GET", "/admin/status")?;
             if let Some(v) = st["video"]["view"][name].as_str() {
+                let v = match (name, v) {
+                    ("deinterlace", "no") => "off",
+                    ("deinterlace", "yes") => "on",
+                    _ => v,
+                };
                 println!("{name}: {v}");
             }
         }
         Cmd::Video(VideoCmd::Key { key, action }) => {
             if let Some(k) = &key {
                 let a = action.as_deref().context("an action, or \"default\"")?;
-                let body = serde_json::json!({ "remote_keys": { k.as_str(): a } }).to_string();
+                // OK, as the app calls it, is the remote's "select" key.
+                let k = if k == "ok" { "select" } else { k.as_str() };
+                let body = serde_json::json!({ "remote_keys": { k: a } }).to_string();
                 request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
             }
             let st = request(&args.socket, "GET", "/admin/status")?;
@@ -1697,6 +1713,7 @@ fn main() -> anyhow::Result<()> {
                 Some(m) if m.is_empty() => println!("All remote keys do what they always do."),
                 Some(m) => {
                     for (k, a) in m {
+                        let k = if k == "select" { "ok" } else { k.as_str() };
                         println!("{k}: {}", a.as_str().unwrap_or("?"));
                     }
                 }
@@ -1933,7 +1950,7 @@ fn main() -> anyhow::Result<()> {
             let p = request_with(&args.socket, "POST", &format!("/admin/api/online/playlists/{id}/update"), b"")?;
             println!("Updated \"{}\" ({} videos).", p["name"].as_str().unwrap_or("?"), p["length"]);
         }
-        Cmd::Online(OnlineCmd::Favorites) => {
+        Cmd::Online(OnlineCmd::Favourites) => {
             let r = request(&args.socket, "GET", "/admin/api/online/favorites")?;
             let list = r["favorites"].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
@@ -2004,7 +2021,7 @@ fn main() -> anyhow::Result<()> {
             let r = request(&args.socket, "GET", "/admin/api/web/bookmarks")?;
             let list = r["bookmarks"].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
-                println!("No bookmarks.");
+                println!("No saved pages.");
             }
             for b in &list {
                 let mut extra = String::new();

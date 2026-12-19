@@ -1,6 +1,6 @@
 [package]
 name = "prmpctl"
-description = "Local administration tool for prmpd (pairing, devices, rescans)"
+description = "Command line for prmpd on the player: pairing, devices, playback and settings"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

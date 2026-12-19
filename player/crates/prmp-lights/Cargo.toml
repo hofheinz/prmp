@@ -1,6 +1,6 @@
 [package]
 name = "prmp-lights"
-description = "Lights that follow the music: audio analysis, colours from covers, effects, Zigbee"
+description = "Zigbee lights for prmp: rooms, scenes, atmospheres, and lights that follow the music"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

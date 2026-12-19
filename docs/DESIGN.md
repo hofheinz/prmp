@@ -521,7 +521,7 @@ playlists, streams and web pages).
   web pages on the player itself (`localhost` and the like, §8.13zj). The last admin
   cannot give up its role through the API (`409 last_admin`);
   `prmpctl role` can, as the socket is the way back in.
-- A role change or a removed device (`prmpctl revoke`, `DELETE
+- A role change or a removed device (`prmpctl remove`, `DELETE
   /devices/{id}`) takes effect at once: the token cache is dropped, and
   the device's open WebSockets (events, touchpad) are closed.
 - **Admin socket**: `prmpctl` talks to prmpd over a Unix socket (mode
@@ -1665,7 +1665,8 @@ turns it on; it works without a video library.
   by day with descriptions, and Now playing the programme on air; the TV
   shows channel and programme on switching (mpv `show-text`).
 
-- *Recordings (0.6.0)*: `[recordings] path` switches them on. A planned
+- *Recordings (0.6.0)*: `[recordings] path` switched them on; since
+  config version 19 (0.8.6) `[recordings] enabled` does, like the other parts. A planned
   recording (`POST /recordings` with channel, start, stop, title; from the
   guide, or "record the rest" of what runs) is started by a 2 s scheduler
   `start_early_minutes` before and ended `end_late_minutes` after the
@@ -3613,6 +3614,81 @@ pages are drawn in 1080p.
 Config version 18 (17 → 18: `zoom` and `stream_limit` documented in
 `[web]`; nothing renamed).
 
+### 8.13zj The audit before 1.0 (0.8.6)
+
+A review of the whole project before 1.0: language, names, security,
+documentation, other TVs and Android devices. What changed, and what was
+kept on purpose:
+
+**Language.** The help pages, the app's texts and the docs follow one
+style (docs/STYLE.md: short sentences, the reader as "you"/"du",
+the UI's own words quoted, *italic* for choices, **bold** for buttons and
+settings). One glossary: *Now playing* / *Läuft gerade*, *Films*, *Live
+TV*, *TV guide*, *display mode* / *Anzeigemodus*, *Reiter*, *Taste*,
+*Ansicht*. The help renders *italic*, and a test rejects markup it cannot
+show.
+
+**Names.**
+- Settings has an *Online* section (lyrics, MusicBrainz pages, the TV
+  guide, fetching details, metadata files); what happens when the TV
+  switches off and on sits under *Behaviour*, as the help says.
+- `[recordings] enabled` (config version 19): every part with a tab is
+  switched on by `enabled`, as the example's header says; 18 → 19 sets
+  it from the path (a section without a path stays off). Config errors
+  name `[section] key` as it is written in the file.
+- prmpctl: `remove` (alias `revoke`) as the app's *Remove device*,
+  `online favourites` (alias `favorites`) as `radio favourites`, `video
+  key ok`, `video view deinterlace off|auto|on`, the web pages are
+  *saved pages*, `--force` takes the TV over from another *input*.
+- API: one code per kind of failure: `no_videos` (no more `no_video`),
+  503 `web_error` for every browser failure (was 400 in input, zoom and
+  full screen), 400 for a poster size not offered (as for covers), 403
+  before a body is read on admin routes, 500 `internal` when a paired
+  device cannot be stored (was 403 `no_pairing`, counted as a failed
+  attempt). `POST …/scenes` takes no `capture` (it always stores the
+  state now). The API keeps its own names where the UI says otherwise
+  (`bookmarks` for saved pages, `select` for OK): they are not shown.
+
+**Security** (§5 is rewritten as built): the Landlock sandbox now covers
+every thread and child (set up before the tokio runtime), the browser has
+a narrower domain of its own, revoked devices lose their WebSockets at
+once, connections are limited, pages on the player itself are for admin
+devices, a stream's cookies reach mpv through private files, `prmp://`
+links pair only once confirmed, and CI pins its actions, runs `cargo
+audit` and publishes SHA256SUMS. Kept on purpose: control devices change
+shared state (the queue, the guide's lyrics, video details, lights)
+because a household shares one player; the channel list with its stream
+addresses is readable by every paired device (the app plays from it);
+a sandbox that cannot be set up (an old kernel) is logged, not fatal.
+
+**Robustness.** A source that jumps past a segment's end ends the
+segment (it panicked in a slice); an unreadable Zigbee store keeps Zigbee
+off with an error instead of forming a new network over the stick's old
+one (every paired device would have had to join again); Zigbee request
+IDs are taken under one lock and give up after 256; next and previous on
+a web page do nothing (they moved the music queue); the listening
+history's CSV prefixes texts that a spreadsheet would run as formulas.
+
+**Other TVs and monitors** (INSTALL.md, *Other TVs, monitors and sound
+systems*): a display without CEC addresses is not taken for a TV that is
+off; a TV that drops hotplug without a CEC standby counts as off after
+8 s; the black screen comes back after hotplug and clears HDR metadata
+mpv left behind; HLG is told from PQ (each needs the TV to announce it);
+`[audio] volume = "auto"` lets the player's own volume stand in while
+neither TV nor soundbar takes CEC volume; web streams are capped at the
+TV's largest mode; other outputs are switched off for the browser.
+
+**Other Android devices.** Navigation is a bar when the tabs do not fit
+the rail's height, labels show only where they fit; keyboard and gesture
+insets; landscape *Now playing* by aspect ratio (foldables, small
+tablets); the interface size keeps Android 14's non-linear font scaling;
+blocked permissions lead to the app's settings; times follow the 12/24
+hour setting; arrow keys stay left-to-right in right-to-left languages;
+devices without a file picker or browser get a message. Not done:
+plurals beyond `settings_smart_detail` (lint lists 34 candidates; English
+and German read well without), mouse-wheel scrolling on the touchpad,
+OEM battery savers (documented in the help), IPv6 zone indices.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -3636,7 +3712,8 @@ Config version 18 (17 → 18: `zoom` and `stream_limit` documented in
   9 added `[radio]` (§8.13f); 10–12 changed `[mpv]` (§8.13h); 13 added
   `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u); 14 added
   `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za); 16 `[cec] tv_on`,
-  `tv_on_wait_ms` (§8.13zb); 17 `[web]` (§8.13zd).
+  `tv_on_wait_ms` (§8.13zb); 17 `[web]` (§8.13zd); 18 `[web] zoom` and
+  `stream_limit`; 19 `[recordings] enabled` (§8.13zj).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

@@ -646,7 +646,7 @@
     <string name="lights_title">Music lights</string>
     <string name="lights_summary">Zigbee lights that follow the music (experimental)</string>
     <string name="lights_intro">Zigbee lights paired with the player change colour with each album cover. If you like, they also follow the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>
-    <string name="lights_no_broker">The Zigbee network cannot be reached. Is the Zigbee USB stick connected (or the MQTT broker, if one is configured)?</string>
+    <string name="lights_zigbee_unreachable">The Zigbee network cannot be reached. Is the Zigbee USB stick connected (or the MQTT broker, if one is configured)?</string>
     <string name="lights_suspended">Paused while a video plays.</string>
     <string name="lights_active">Following the music.</string>
     <string name="lights_active_bpm">Following the music, %1$d BPM.</string>

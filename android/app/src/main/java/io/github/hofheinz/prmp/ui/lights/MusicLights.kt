@@ -103,7 +103,7 @@ fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit = {}) {
                 item {
                     val st = i.status
                     val line = when {
-                        !st.connected -> stringResource(R.string.lights_no_broker)
+                        !st.connected -> stringResource(R.string.lights_zigbee_unreachable)
                         st.suspended -> stringResource(R.string.lights_suspended)
                         st.active && st.bpm != null -> stringResource(R.string.lights_active_bpm, st.bpm.roundToInt())
                         st.active -> stringResource(R.string.lights_active)
