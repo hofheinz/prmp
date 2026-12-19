@@ -199,9 +199,13 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             override fun musicBrainz(kind: MbKind, id: String) = nav.navigate(MusicBrainzRoute(kind.path, id))
             override fun lyrics(trackId: Long) = nav.navigate(LyricsRoute(trackId))
             override fun smartShuffle() = nav.navigate(SmartRoute)
+            // The queue itself, not a screen Music was left on: switching
+            // to Music brings back its album, artist or playlist screen,
+            // which is closed again here (it stays open for a tap on Music).
             override fun queue() {
                 musicTab = QUEUE_TAB
-                if (tab == Top.MUSIC) nav.backToTop(Top.MUSIC) else nav.goTop(MusicRoute)
+                if (tab != Top.MUSIC) nav.goTop(MusicRoute)
+                nav.backToTop(Top.MUSIC)
                 tab = Top.MUSIC
             }
             override fun help(topic: String) = nav.navigate(HelpRoute(topic))

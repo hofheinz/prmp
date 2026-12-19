@@ -93,6 +93,9 @@ import io.github.hofheinz.prmp.ui.formatDuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -260,15 +263,54 @@ fun NameDialog(title: Int, initial: String, onDismiss: () -> Unit, onOk: (String
 
 // ---- one playlist ----
 
-/** One playlist with its entries; [deleted] once it is gone. */
-data class PlaylistUi(val detail: PlaylistDetail? = null, val error: String? = null, val deleted: Boolean = false)
+/**
+ * An entry of the shown playlist with a [key] of its own: the entry's index
+ * changes when entries are moved or removed, the key does not, so the list
+ * can tell the rows apart while they move.
+ */
+data class PlaylistRow(val key: Long, val entry: PlaylistEntry)
 
-/** Loads and edits the playlist of the route's [id]; reloads when it or the library changes. */
+/**
+ * [entries] as rows, with the keys of the same entries in [old] (the same
+ * track, path and title; repeated ones in order) and keys from [newKey] for
+ * the rest.
+ */
+internal fun keyRows(entries: List<PlaylistEntry>, old: List<PlaylistRow>, newKey: () -> Long): List<PlaylistRow> {
+    fun PlaylistEntry.identity() = "${track?.id}|$path|$title"
+    val free = HashMap<String, ArrayDeque<Long>>()
+    old.forEach { free.getOrPut(it.entry.identity()) { ArrayDeque() }.addLast(it.key) }
+    return entries.map { PlaylistRow(free[it.identity()]?.removeFirstOrNull() ?: newKey(), it) }
+}
+
+/** One playlist with its entries ([rows], in order); [deleted] once it is gone. */
+data class PlaylistUi(
+    val detail: PlaylistDetail? = null,
+    val rows: List<PlaylistRow> = emptyList(),
+    val error: String? = null,
+    val deleted: Boolean = false,
+)
+
+/**
+ * Loads and edits the playlist of the route's [id]; reloads when it or the
+ * library changes.
+ *
+ * Moves and removals are shown at once, numbered as the player numbers
+ * them, and sent one after the other, each with the version the one before
+ * returned: quick edits in a row neither wait for a reload nor run into a
+ * version conflict. Loads that started before an edit are dropped; once the
+ * last edit is done (or one fails) the playlist is loaded again.
+ */
 class PlaylistViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val repo = application.app.repository
     val id: Long = handle["id"] ?: 0L
     private val _state = MutableStateFlow(PlaylistUi())
     val state: StateFlow<PlaylistUi> = _state.asStateFlow()
+
+    private val edits = Mutex()
+    private var pending = 0
+    private var generation = 0
+    private var failed = 0
+    private var nextKey = 0L
 
     init {
         load()
@@ -277,9 +319,12 @@ class PlaylistViewModel(application: Application, handle: SavedStateHandle) : An
     }
 
     fun load() {
+        val gen = generation
         viewModelScope.launch {
             try {
-                _state.value = PlaylistUi(repo.api!!.playlist(id))
+                val d = repo.api!!.playlist(id)
+                if (gen != generation || pending > 0) return@launch
+                _state.value = PlaylistUi(d, keyed(d.entries, _state.value.rows))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -290,18 +335,64 @@ class PlaylistViewModel(application: Application, handle: SavedStateHandle) : An
         }
     }
 
-    private val version get() = _state.value.detail?.playlist?.version
+    private fun keyed(entries: List<PlaylistEntry>, old: List<PlaylistRow>) = keyRows(entries, old) { nextKey++ }
 
-    /** Edits carry the version we show; on a conflict, reload and tell the user. */
-    private fun edit(block: suspend io.github.hofheinz.prmp.api.ApiClient.(Long?) -> Any?) {
+    /**
+     * Shows [local] at once (if given), then sends [block] with the version
+     * the edits before it left; on a conflict or error, edits still waiting
+     * are dropped and the playlist is loaded again.
+     */
+    private fun edit(
+        local: ((List<PlaylistRow>) -> List<PlaylistRow>)? = null,
+        block: suspend io.github.hofheinz.prmp.api.ApiClient.(Long?) -> Any?,
+    ) {
+        generation++
+        pending++
+        if (local != null) {
+            _state.update { s ->
+                val rows = local(s.rows).mapIndexed { i, r -> if (r.entry.index == i) r else r.copy(entry = r.entry.copy(index = i)) }
+                s.copy(rows = rows, detail = s.detail?.copy(entries = rows.map { it.entry }))
+            }
+        }
+        val epoch = failed
         viewModelScope.launch {
-            val v = version
-            if (!repo.exec { block(v) }) load()
+            try {
+                edits.withLock {
+                    if (epoch != failed) return@withLock
+                    var result: Any? = null
+                    val v = _state.value.detail?.playlist?.version
+                    if (repo.exec { block(v).also { result = it } }) {
+                        (result as? PlaylistSummary)?.let { p -> _state.update { it.copy(detail = it.detail?.copy(playlist = p)) } }
+                    } else {
+                        failed++
+                    }
+                }
+            } finally {
+                pending--
+                if (pending == 0) {
+                    generation++
+                    load()
+                }
+            }
         }
     }
 
-    fun remove(index: Int) = edit { v -> playlistRemove(id, index, v) }
-    fun move(from: Int, to: Int) = edit { v -> playlistMove(id, from, to, v) }
+    /** Removes the entry with [key]. */
+    fun remove(key: Long) {
+        val at = _state.value.rows.indexOfFirst { it.key == key }
+        if (at < 0) return
+        edit({ rows -> rows.filterNot { it.key == key } }) { v -> playlistRemove(id, at, v) }
+    }
+
+    /** Moves the entry with [key] to position [to] (counted as the player does: after taking it out). */
+    fun move(key: Long, to: Int) {
+        val rows = _state.value.rows
+        val from = rows.indexOfFirst { it.key == key }
+        val at = to.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+        if (from < 0 || from == at) return
+        edit({ r -> r.toMutableList().apply { add(at, removeAt(from)) } }) { v -> playlistMove(id, from, at, v) }
+    }
+
     fun rename(name: String) = edit { _ -> renamePlaylist(id, name) }
     fun delete() = edit { _ -> deletePlaylist(id) }
     fun replaceWithQueue() = edit { v -> playlistReplace(id, fromQueue = true, version = v) }
@@ -360,33 +451,34 @@ fun PlaylistScreen(onBack: () -> Unit) {
 
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
 
-    // Local copy, reordered while dragging (keys: entry index at load time).
-    var entries by remember { mutableStateOf(emptyList<PlaylistEntry>()) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(detail) { if (!dragging) entries = detail?.entries.orEmpty() }
+    // While an entry is dragged: the rows in the order shown (the dragged
+    // one where it is held), sent as one move when it is dropped.
+    var dragRows by remember { mutableStateOf<List<PlaylistRow>?>(null) }
+    val rows = dragRows ?: state.rows
     val list = rememberLazyListState()
     val reorder = rememberReorderState(
         list,
         onSwap = { a, b ->
-            dragging = true
-            val from = entries.indexOfFirst { it.index == a }
-            val to = entries.indexOfFirst { it.index == b }
-            if (from >= 0 && to >= 0) entries = entries.toMutableList().apply { add(to, removeAt(from)) }
+            val cur = dragRows ?: state.rows
+            val from = cur.indexOfFirst { it.key == a }
+            val to = cur.indexOfFirst { it.key == b }
+            if (from >= 0 && to >= 0) dragRows = cur.toMutableList().apply { add(to, removeAt(from)) }
         },
         onDrop = { key ->
-            dragging = false
-            val from = key as Int
-            val to = entries.indexOfFirst { it.index == from }
-            if (to >= 0 && to != from) vm.move(from, to) else entries = detail?.entries.orEmpty()
+            val to = dragRows?.indexOfFirst { it.key == key } ?: -1
+            // Moved locally by the view model before the rows are dropped:
+            // the list never shows the old order in between.
+            if (to >= 0) vm.move(key as Long, to)
+            dragRows = null
         },
     )
 
-    fun swipe(e: PlaylistEntry, a: SwipeAction) {
-        val t = e.track
+    fun swipe(r: PlaylistRow, a: SwipeAction) {
+        val t = r.entry.track
         when (a) {
             SwipeAction.NONE -> {}
-            SwipeAction.REMOVE -> vm.remove(e.index)
-            SwipeAction.MOVE_TO_END -> vm.move(e.index, entries.size - 1)
+            SwipeAction.REMOVE -> vm.remove(r.key)
+            SwipeAction.MOVE_TO_END -> vm.move(r.key, rows.size - 1)
             SwipeAction.PLAY_NOW -> if (t != null) repo.addAndPlay { queueAdd(tracks = listOf(t.id), mode = AddMode.NEXT) }
             SwipeAction.PLAY_NEXT -> if (t != null) repo.command { queueAdd(tracks = listOf(t.id), mode = AddMode.NEXT) }
             SwipeAction.FAVORITE -> if (t != null) {
@@ -413,7 +505,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
                 HelpAction("playlists")
-                IconButton(onClick = { vm.queue(AddMode.REPLACE, null) }, enabled = entries.isNotEmpty()) {
+                IconButton(onClick = { vm.queue(AddMode.REPLACE, null) }, enabled = rows.isNotEmpty()) {
                     Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))
                 }
                 Box {
@@ -434,14 +526,15 @@ fun PlaylistScreen(onBack: () -> Unit) {
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         when {
             detail == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            entries.isEmpty() -> Text(stringResource(R.string.playlist_empty), Modifier.padding(16.dp))
+            rows.isEmpty() -> Text(stringResource(R.string.playlist_empty), Modifier.padding(16.dp))
             else -> LazyColumn(Modifier.fillMaxSize(), state = list) {
-                items(entries, key = { it.index }, contentType = { "entry" }) { e ->
+                items(rows, key = { it.key }, contentType = { "entry" }) { r ->
+                    val e = r.entry
                     SwipeRow(
                         prefs.swipeStartToEnd,
                         prefs.swipeEndToStart,
-                        onAction = { swipe(e, it) },
-                        modifier = reorderableItem(reorder, e.index, longPress = longDrag),
+                        onAction = { swipe(r, it) },
+                        modifier = reorderableItem(reorder, r.key, longPress = longDrag),
                     ) {
                         val t = e.track
                         if (t == null) {
@@ -450,7 +543,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
                                 headlineContent = { Text(e.title ?: e.path.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = { Text(stringResource(R.string.playlist_missing, e.artist.orEmpty()), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 trailingContent = {
-                                    IconButton(onClick = { vm.remove(e.index) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
+                                    IconButton(onClick = { vm.remove(r.key) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
                                 },
                             )
                         } else {
@@ -460,7 +553,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
                                 supporting = listOf(t.artist, t.album).filter { it.isNotEmpty() }.joinToString(" · "),
                                 longPress = TapAction.SHOW_MENU,
                                 longPressEnabled = !longDrag,
-                                onLongClick = prefs.queueLongPress.asSwipe()?.let { a -> { swipe(e, a) } },
+                                onLongClick = prefs.queueLongPress.asSwipe()?.let { a -> { swipe(r, a) } },
                                 trailing = if (longDrag) {
                                     null
                                 } else {
@@ -469,14 +562,14 @@ fun PlaylistScreen(onBack: () -> Unit) {
                                             Icons.Filled.DragHandle,
                                             stringResource(R.string.action_drag),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.dragHandle(reorder, e.index).padding(horizontal = 8.dp, vertical = 12.dp),
+                                            modifier = Modifier.dragHandle(reorder, r.key).padding(horizontal = 8.dp, vertical = 12.dp),
                                         )
                                     }
                                 },
                                 menuExtra = { dismiss ->
                                     MenuItem(R.string.action_play_from_here, Icons.Filled.PlayArrow) { dismiss(); vm.queue(AddMode.REPLACE, e.index) }
-                                    MenuItem(R.string.action_move_to_end, Icons.Filled.VerticalAlignBottom) { dismiss(); vm.move(e.index, entries.size - 1) }
-                                    MenuItem(R.string.action_remove_from_playlist, Icons.Filled.Delete) { dismiss(); vm.remove(e.index) }
+                                    MenuItem(R.string.action_move_to_end, Icons.Filled.VerticalAlignBottom) { dismiss(); vm.move(r.key, rows.size - 1) }
+                                    MenuItem(R.string.action_remove_from_playlist, Icons.Filled.Delete) { dismiss(); vm.remove(r.key) }
                                 },
                             )
                         }

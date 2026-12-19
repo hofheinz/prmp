@@ -3707,6 +3707,40 @@ texts, marked for lint. `StringsTest` checks that every language has the
 same texts and plurals with the same placeholders, and that every plural
 has its "other" form.
 
+### 8.13zl Reordering playlists, and the queue button (0.8.8)
+
+Dragging an entry of a playlist sometimes stopped while the finger was
+still down, or the held title jumped to another place. Three causes:
+
+- **The row's swipe took the drag over.** With "long press to reorder",
+  the drag was detected around the swipe row (`SwipeRow`), which sees each
+  move first; a small sideways movement started a swipe, and the drag
+  ended. Once a drag has started (after the long press, or past the touch
+  slop on a handle), `ui/components/Reorderable.kt` now takes every change
+  in the *initial* pass, before the row's swipe, its taps and the list's
+  scrolling, and consumes it; only lifting the finger ends the drag (a
+  second finger still down carries on). This holds for the queue too.
+- **Rows were keyed by their index.** The player numbers a playlist's
+  entries 0, 1, 2… again after every move; a reload that arrived during
+  the next drag gave the held row's key to another title. Rows now carry a
+  key of their own (`PlaylistRow`); a reload keeps the keys of the same
+  entries (same track, path and title, repeated ones in order:
+  `keyRows`, tested in `KeyRowsTest`).
+- **Quick moves in a row conflicted.** Each move carried the version
+  shown, which the move before had already changed: the player answered
+  412, and the app went back to its order. `PlaylistViewModel` now shows a
+  move or removal at once, numbered as the player numbers it, and sends
+  the edits one after the other, each with the version the one before
+  returned. Loads that started before an edit are dropped; after the last
+  edit (or one that fails, which drops the edits still waiting) the
+  playlist is loaded again. Dropping an entry shows the new order in the
+  same frame, so the list never flashes the old one.
+
+The queue button of Now playing switched to Music with its saved screens
+restored (as a tap on Music does), so it showed the album, artist or
+playlist Music was left on instead of the queue. It now closes them again
+and shows the Queue tab.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -1,7 +1,9 @@
 package io.github.hofheinz.prmp.ui.components
 
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
@@ -22,7 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -166,21 +173,14 @@ fun Modifier.reorderable(state: ReorderState, key: Any, longPress: Boolean = tru
         .graphicsLayer { translationY = state.offsetOf(key) }
         .then(if (dragging) Modifier.shadow(8.dp) else Modifier)
     if (!longPress) return drawn
-    return drawn
-        .pointerInput(state, key) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    state.start(key)
-                },
-                onDrag = { change, amount ->
-                    change.consume()
-                    state.drag(amount.y)
-                },
-                onDragEnd = state::end,
-                onDragCancel = state::end,
-            )
+    return drawn.pointerInput(state, key) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val pressed = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            follow(state, key, pressed.id, 0f)
         }
+    }
 }
 
 /** A drag handle: dragging it moves the item with [key] at once. */
@@ -188,17 +188,47 @@ fun Modifier.reorderable(state: ReorderState, key: Any, longPress: Boolean = tru
 fun Modifier.dragHandle(state: ReorderState, key: Any): Modifier {
     val haptics = LocalHapticFeedback.current
     return pointerInput(state, key) {
-        detectDragGestures(
-            onDragStart = {
-                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                state.start(key)
-            },
-            onDrag = { change, amount ->
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var over = Offset.Zero
+            val moved = awaitTouchSlopOrCancellation(down.id) { change, slop ->
                 change.consume()
-                state.drag(amount.y)
-            },
-            onDragEnd = state::end,
-            onDragCancel = state::end,
-        )
+                over = slop
+            } ?: return@awaitEachGesture
+            haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            follow(state, key, moved.id, over.y)
+        }
+    }
+}
+
+/**
+ * Drags the item with [key] with pointer [id] (moved by [first] so far)
+ * until the finger is lifted.
+ *
+ * Every change is taken in the [PointerEventPass.Initial] pass, before the
+ * item's own gestures and the list see it: a swipe on the row (SwipeRow)
+ * or the list's scrolling can then neither take the drag over nor end it
+ * while the finger is still down. When that finger is lifted and another
+ * one is down, that one carries on.
+ */
+private suspend fun AwaitPointerEventScope.follow(state: ReorderState, key: Any, id: PointerId, first: Float) {
+    state.start(key)
+    if (state.dragged != key) return
+    try {
+        if (first != 0f) state.drag(first)
+        var pointer = id
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == pointer } ?: break
+            val dy = change.positionChangeIgnoreConsumed().y
+            event.changes.forEach { it.consume() }
+            if (!change.pressed) {
+                pointer = event.changes.firstOrNull { it.pressed }?.id ?: break
+                continue
+            }
+            if (dy != 0f) state.drag(dy)
+        }
+    } finally {
+        state.end()
     }
 }
