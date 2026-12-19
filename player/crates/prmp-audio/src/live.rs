@@ -66,6 +66,7 @@ pub struct LiveSource {
 }
 
 impl LiveSource {
+    /// Sample rate of the source in Hz, as given to [`live_channel`].
     pub fn sample_rate(&self) -> u32 {
         self.rate
     }

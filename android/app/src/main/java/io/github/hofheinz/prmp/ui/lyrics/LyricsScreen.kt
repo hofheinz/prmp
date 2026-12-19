@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** The lyrics screen: the track, the lookup's result and its lines (timed if synced). */
 data class LyricsUi(
     val track: Track? = null,
     val result: LyricsResult? = null,
@@ -78,6 +79,7 @@ data class LyricsUi(
     val error: String? = null,
 )
 
+/** Finds the lyrics of the route's track [id]; reads them again when they change on any device. */
 class LyricsViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application.app
     val id: Long = handle["id"] ?: 0L

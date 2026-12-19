@@ -19,8 +19,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+/** The video library, while loading or scanning, or an error. */
 data class VideosUi(val videos: List<Video> = emptyList(), val loading: Boolean = true, val scanning: Boolean = false, val error: String? = null)
 
+/** Loads the video library in [sort] order (title, year or added); rescans it on request. */
 class VideosViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = application.app.repository
     private val _state = MutableStateFlow(VideosUi())
@@ -58,6 +60,7 @@ class VideosViewModel(application: Application) : AndroidViewModel(application) 
     }
 }
 
+/** One video's screen: the video with its details, a disc's titles, a lookup or title search in progress. */
 data class VideoUi(
     val info: VideoInfo? = null,
     val error: String? = null,
@@ -73,6 +76,7 @@ data class VideoUi(
     val hits: List<VideoHit>? = null,
 )
 
+/** One video (the route's [id]): plays it, looks up details, and sets the titles' roles, episodes and names. */
 class VideoViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application.app
     private val repo = app.repository
@@ -260,6 +264,7 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
     }
 }
 
+/** The discs of one library entry, the details of the first, and the titles of those read so far. */
 data class SeriesUi(
     val discs: List<Video> = emptyList(),
     val details: VideoDetails? = null,

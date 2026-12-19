@@ -40,7 +40,7 @@ import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.VolumeKeys
 import kotlinx.coroutines.delay
 
-/** The volume command for a key, or null for other keys. */
+/** The volume command for a key ("up", "down", "mute"), or null for other keys. */
 fun volumeCommand(keyCode: Int): String? = when (keyCode) {
     KeyEvent.KEYCODE_VOLUME_UP -> "up"
     KeyEvent.KEYCODE_VOLUME_DOWN -> "down"
@@ -66,12 +66,15 @@ fun VolumeKeys.level(vol: VolumeInfo?): PlayerVolume? = when (this) {
     VolumeKeys.DEVICE -> null
 }
 
-/** A volume key press sent to the player, for [VolumeFlash]. */
+/** A volume key press sent to the player, for [VolumeFlash]; [serial] makes each press new. */
 data class VolumePress(val keys: VolumeKeys, val cmd: String, val serial: Long)
 
 /**
  * Handle a volume key in the app: send it to the player as [keys] says
- * (held keys repeat; mute only once). Returns whether the key was taken.
+ * (held keys repeat; mute only once). Returns whether the key was taken:
+ * both its down and up events are, so Android shows no slider of its own;
+ * not paired, or keys that stay with this device, return false. Calls
+ * [onPress] for each command sent. Main thread.
  */
 fun handleVolumeKey(event: KeyEvent, keys: VolumeKeys, repo: PlayerRepository, onPress: (VolumePress) -> Unit): Boolean {
     val cmd = volumeCommand(event.keyCode) ?: return false

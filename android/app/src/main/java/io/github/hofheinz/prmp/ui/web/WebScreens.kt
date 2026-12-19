@@ -129,8 +129,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
+/** The Web tab's state: the bookmarks (null: not loaded yet) and the last loading error. */
 data class WebUi(val bookmarks: List<WebBookmark>? = null, val error: String? = null)
 
+/**
+ * The bookmarks of the Web tab, loaded again on every `web` event; opening
+ * and editing go through the repository (failures become messages).
+ */
 class WebViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _state = MutableStateFlow(WebUi())
@@ -153,13 +158,16 @@ class WebViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Open [b] on the TV (asks before taking the TV over). */
     fun open(b: WebBookmark) = repo.startCommand { force -> webOpen(bookmark = b.id, force = force) }
     fun openAddress(url: String) = repo.startCommand { force -> webOpen(address = url, force = force) }
 
+    /** Add (id 0) or change a bookmark. */
     fun save(b: WebBookmark) = edit { if (b.id == 0L) addWebBookmark(b) else changeWebBookmark(b) }
     fun remove(id: Long) = edit { removeWebBookmark(id) }
     fun move(id: Long, to: Int) = edit { moveWebBookmark(id, to) }
 
+    /** Run [block], then load the bookmarks again (also after a failure). */
     private fun edit(block: suspend ApiClient.() -> Any?) {
         viewModelScope.launch {
             repo.exec(block)
@@ -499,6 +507,14 @@ private fun AddressDialog(title: Int, initial: String = "https://", onDismiss: (
  * text field), the buttons send keys. For signing in and choosing a match;
  * "Watch on the TV" then hands the chosen video to the TV (full screen, or
  * to mpv).
+ *
+ * While shown it keeps a touchpad stream open ([ApiClient.webPad]) and
+ * sends what [PadSender] collects in order, without waiting for answers;
+ * the stream is opened on the first input and again after a loss (inputs
+ * sent into a dead socket are lost). Answers: `{"field": …}` opens the
+ * keyboard for a text or password field; `{"error": …}` becomes a
+ * message. Keys, text, addresses, back, reload and zoom go as single
+ * requests ([ApiClient.webInput]). Closes by itself when the page is gone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -657,6 +673,11 @@ fun WebRemote(onClose: () -> Unit) {
  * after the other add up until sent, so the pointer keeps up even when
  * requests are slow; a click waits for the moves before it, and moves made
  * after it wait for the click.
+ *
+ * Producer: the touchpad's gestures ([move], [scroll], [button], [show]);
+ * consumer: the sender loop of [WebRemote], woken by [wake] and draining
+ * with [take]. Not thread-safe: both run on the main thread. Moves are in
+ * page widths, scrolling in page pixels (see [ApiClient.webPad]).
  */
 internal class PadSender {
     private sealed interface Item
@@ -665,11 +686,13 @@ internal class PadSender {
     private class Press(val button: PadButton) : Item
 
     private val items = ArrayDeque<Item>()
+    /** Signalled whenever something was added; conflated, so the consumer drains with [take]. */
     val wake = Channel<Unit>(Channel.CONFLATED)
 
     /** Show the pointer where it is (a finger touched the pad). */
     fun show() = move(0f, 0f)
 
+    /** Move the pointer by [dx], [dy] page widths (added to a move not sent yet). */
     fun move(dx: Float, dy: Float) {
         val last = items.lastOrNull()
         if (last is Move) {
@@ -681,6 +704,7 @@ internal class PadSender {
         wake.trySend(Unit)
     }
 
+    /** Scroll by [dx], [dy] page pixels (added to scrolling not sent yet). */
     fun scroll(dx: Float, dy: Float) {
         val last = items.lastOrNull()
         if (last is Scroll) {
@@ -692,6 +716,7 @@ internal class PadSender {
         wake.trySend(Unit)
     }
 
+    /** A click, or the button pressed or released (a drag in between). */
     fun button(b: PadButton) {
         items.addLast(Press(b))
         wake.trySend(Unit)
@@ -711,11 +736,13 @@ internal class PadSender {
 }
 
 /**
- * One input of the touchpad, as JSON; [click]: one that may land in a text
- * field (the player answers with its kind).
+ * One input of the touchpad, as the JSON text sent on the stream; [click]:
+ * one that may land in a text field (the player answers with its kind).
+ * Only tests read [click]; the player decides itself what it answers.
  */
 internal data class PadStep(val click: Boolean, val json: String)
 
+/** A click (`{"click":true}`), or the button pressed (`{"button":true}`) or released (`false`). */
 internal enum class PadButton { CLICK, DOWN, UP }
 
 /**
@@ -730,8 +757,10 @@ private const val PAD_FAST = 3.5f
 private const val PAD_SCROLL = 3f
 
 /**
- * How far a move of [dp] dp in [ms] milliseconds takes the pointer, in
- * widths of the page, on a pad [padDp] dp across.
+ * The pointer's gain for a move of [dp] dp in [ms] milliseconds on a pad
+ * [padDp] dp across (taken as at least 100): page widths per dp moved.
+ * Slow moves (up to 0.15 dp/ms) give [PAD_SLOW] page widths per pad width,
+ * fast ones (from 1.35 dp/ms) [PAD_FAST] times that, linear in between.
  */
 internal fun padGain(dp: Float, ms: Long, padDp: Float): Float {
     val speed = kotlin.math.abs(dp) / ms.coerceAtLeast(1)  // dp per ms
@@ -764,6 +793,12 @@ private suspend fun flingScroll(pad: PadSender, vx: Float, vy: Float) {
     }
 }
 
+/**
+ * The touchpad surface: one finger moves (after the touch slop), a tap
+ * clicks, a long press holds the button until the finger lifts, two
+ * fingers scroll (a flick scrolls on). Feeds [pad]; every touch first
+ * shows the pointer and stops a flick still scrolling.
+ */
 @Composable
 private fun Touchpad(pad: PadSender, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current

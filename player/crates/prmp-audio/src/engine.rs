@@ -27,13 +27,17 @@ const MAX_CONSECUTIVE_ERRORS: usize = 20;
 /// A track to play, identified by the caller's queue item ID.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackSpec {
+    /// The caller's ID for this queue entry: reported back in [`Event`]s and
+    /// passed to [`Provider::next_after`].
     pub item: u64,
+    /// The audio file.
     pub path: PathBuf,
     /// Total gain to apply (normalisation, preamp), in dB.
     pub gain_db: f32,
     /// The part of the file that is the track, in samples at the file's
     /// rate (CUE sheet tracks, chapters); `0, None` for the whole file.
     pub seg_start: u64,
+    /// End of the segment (exclusive); `None` = to the end of the file.
     pub seg_end: Option<u64>,
 }
 
@@ -52,17 +56,34 @@ impl TrackSpec {
 /// Supplies the next track for gapless playback. Called from the decoder
 /// thread, shortly (< 1 s) before the current track's audio ends.
 pub trait Provider: Send + Sync {
+    /// The track to play after `item`, or `None` to end the session once
+    /// `item` has been played out. Should answer within a few hundred
+    /// milliseconds, or the output runs dry and a gap is heard.
     fn next_after(&self, item: u64) -> Option<TrackSpec>;
 }
 
+/// What the engine reports through the [`EventFn`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// The first sample of `item` (at `start_ms`) is now audible.
-    TrackStarted { item: u64, start_ms: u64, duration_ms: Option<u64> },
+    TrackStarted {
+        /// The track's [`TrackSpec::item`].
+        item: u64,
+        /// Where in the track playback started, in ms (0 unless resumed or
+        /// sought).
+        start_ms: u64,
+        /// Length of the track in ms, if known.
+        duration_ms: Option<u64>,
+    },
     /// The end of the queue was reached and has been played out.
     Finished,
     /// A track could not be played and was skipped.
-    TrackError { item: u64, message: String },
+    TrackError {
+        /// The track's [`TrackSpec::item`].
+        item: u64,
+        /// What went wrong, for the log and the user.
+        message: String,
+    },
     /// The output device failed; playback has stopped.
     OutputError(String),
 }
@@ -110,6 +131,16 @@ impl Session {
     }
 }
 
+/// The playback engine; see the [module documentation](crate::engine).
+///
+/// One *session* plays at a time: [`play`](Self::play),
+/// [`play_live`](Self::play_live), [`speaker_test`](Self::speaker_test) and
+/// [`signal`](Self::signal) each replace the running one, and
+/// [`stop`](Self::stop) ends it. A session has a decoder (or generator)
+/// thread and an output thread that holds the [`Sink`](crate::Sink) for the
+/// session's length. The methods take `&self` and may be called from any
+/// thread; those that replace or end a session block until its threads have
+/// stopped (normally within 50 ms).
 pub struct Engine {
     factory: Arc<dyn SinkFactory>,
     provider: Arc<dyn Provider>,
@@ -124,6 +155,9 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// An idle engine: stereo, default upmix settings, volume 1, no tap.
+    /// `factory` opens the output for each session, `provider` supplies the
+    /// following tracks, `events` receives the [`Event`]s.
     pub fn new(factory: Arc<dyn SinkFactory>, provider: Arc<dyn Provider>, events: EventFn) -> Self {
         Engine {
             factory,
@@ -143,8 +177,8 @@ impl Engine {
         *self.upmix.lock().unwrap() = p;
     }
 
-    /// Software volume as a linear gain (1 = unchanged); takes effect
-    /// within one output chunk, with a short ramp.
+    /// Software volume as a linear gain (1 = unchanged), clamped to 0…1;
+    /// takes effect within one output chunk, with a ramp over that chunk.
     pub fn set_volume(&self, gain: f32) {
         self.volume.store(gain.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
     }
@@ -318,14 +352,16 @@ impl Engine {
         *guard = Some(Session { stop, pos, threads: vec![source, out], finished });
     }
 
-    /// Stop playback; returns the item and position that was playing.
+    /// Stop playback at once (buffered audio is dropped); returns the item
+    /// that was audible and its position in ms, `None` if none was yet.
     pub fn stop(&self) -> Option<(u64, u64)> {
         let s = self.session.lock().unwrap().take()?;
         let p = s.shutdown();
         p.item.map(|i| (i, p.ms))
     }
 
-    /// Currently audible item and position in ms.
+    /// Currently audible item and position in ms; `None` without a session
+    /// or before its first sound. Updated about every 50 ms.
     pub fn position(&self) -> Option<(u64, u64)> {
         let g = self.session.lock().unwrap();
         let s = g.as_ref()?;
@@ -585,8 +621,9 @@ impl Pink {
     }
 }
 
-/// Burst and gap lengths of the speaker test, in frames.
+/// Length of each burst of the speaker test, in frames (1.5 s).
 pub const TEST_BURST: usize = 48_000 * 3 / 2;
+/// Silence after each burst of the speaker test, in frames (0.3 s).
 pub const TEST_GAP: usize = 48_000 * 3 / 10;
 
 fn test_signal_thread(channels: Vec<usize>, n: usize, layout: Layout, tx: SyncSender<Msg>, stop: Arc<AtomicBool>) {

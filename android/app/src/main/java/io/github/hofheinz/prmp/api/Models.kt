@@ -4,28 +4,50 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** JSON settings shared by the API client and the event stream. */
+/**
+ * JSON settings shared by the API client and the event stream. Fields the
+ * app does not know are ignored (newer players add some); absent fields,
+ * nulls for non-null fields and unknown enum values take the default
+ * declared here. So every field that an older player may lack has a
+ * default, and its absence must mean "not supported" or "unknown".
+ *
+ * The classes below mirror the player's JSON (snake_case names mapped with
+ * [SerialName]). Times are Unix seconds and durations or positions
+ * milliseconds (`…Ms`) unless a field says otherwise; "(0.x.y)" names the
+ * player version that added a field.
+ */
 val ApiJson = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
     coerceInputValues = true
 }
 
+/**
+ * A music track of the library. Text fields are the tags as tagged (empty
+ * if untagged); [id] stays while the file is unchanged, but not across a
+ * rebuilt index.
+ */
 @Serializable
 data class Track(
     val id: Long,
     val title: String = "",
     val artist: String = "",
     val album: String = "",
+    /** [Album.id] of its album. */
     @SerialName("album_id") val albumId: String = "",
+    /** ALBUMARTIST, else the track artist. */
     val albumartist: String = "",
     @SerialName("track_no") val trackNo: Int? = null,
     @SerialName("disc_no") val discNo: Int? = null,
+    /** Null if unknown. */
     @SerialName("duration_ms") val durationMs: Long? = null,
+    /** As tagged: "1999", "1999-04-01", ... */
     val date: String? = null,
+    /** Several genres are joined with "; ". */
     val genre: String? = null,
     /** Relative to the library root. */
     val path: String = "",
+    /** MUSICBRAINZ_TRACKID, which despite its name is the recording's ID. */
     @SerialName("recording_mbid") val recordingMbid: String? = null,
     @SerialName("release_track_mbid") val releaseTrackMbid: String? = null,
     @SerialName("release_mbid") val releaseMbid: String? = null,
@@ -38,19 +60,26 @@ data class Track(
     val favoriteKey: String get() = recordingMbid ?: "path:$path"
 }
 
+/** An album of the library: the tracks sharing an album ID. */
 @Serializable
 data class Album(
+    /** Stable: the release MBID if tagged, else a hash of artist, title and folder. */
     val id: String,
     val title: String = "",
     val albumartist: String = "",
     @SerialName("albumartist_mbid") val albumartistMbid: String? = null,
     @SerialName("release_mbid") val releaseMbid: String? = null,
     @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
+    /** The earliest DATE of its tracks. */
     val date: String? = null,
+    /** The earliest ORIGINALDATE (or ORIGINALYEAR) of its tracks. */
     @SerialName("original_date") val originalDate: String? = null,
+    /** One GENRE of its tracks, if they differ. */
     val genre: String? = null,
     @SerialName("track_count") val trackCount: Int = 0,
+    /** The highest disc number (1 if untagged). */
     @SerialName("disc_count") val discCount: Int = 1,
+    /** Total length; tracks of unknown length count as 0. */
     @SerialName("duration_ms") val durationMs: Long = 0,
 ) {
     /** Year for display: original release date if known. */
@@ -60,6 +89,10 @@ data class Album(
     val favoriteKey: String get() = releaseGroupMbid ?: "album:$id"
 }
 
+/**
+ * An album artist of the library. [name] is exactly as tagged and is the
+ * key for the artist's albums and picture.
+ */
 @Serializable
 data class Artist(
     val name: String,
@@ -75,6 +108,7 @@ data class Artist(
     /** Up to four albums with a cover, newest first: shown without a picture. */
     val covers: List<String> = emptyList(),
 ) {
+    /** Key of an artist favourite (same rule as the player). */
     val favoriteKey: String get() = mbid ?: "name:$name"
 }
 
@@ -102,9 +136,11 @@ data class ArtistDownload(
     val license: String? = null,
     @SerialName("license_url") val licenseUrl: String? = null,
     val author: String? = null,
+    /** When it was looked up (Unix seconds). */
     val fetched: Long = 0,
 )
 
+/** What a picture lookup for an artist stored ([ApiClient.lookupArtistImage]). */
 @Serializable
 data class ArtistLookup(val download: ArtistDownload? = null)
 
@@ -122,6 +158,7 @@ data class ArtistCandidate(
     val author: String? = null,
 )
 
+/** Pictures of an artist to choose from. */
 @Serializable
 data class ArtistCandidates(val candidates: List<ArtistCandidate> = emptyList())
 
@@ -139,18 +176,23 @@ data class ArtistFill(
     val error: String? = null,
 )
 
+/** One page of a longer list: [items] from [offset] of [total]. */
 @Serializable
 data class Page<T>(val items: List<T>, val total: Int, val offset: Int)
 
+/** An album with its tracks in disc and track order. */
 @Serializable
 data class AlbumDetail(val album: Album, val tracks: List<Track>)
 
+/** Albums and tracks matching a library search. */
 @Serializable
 data class SearchResult(val albums: List<Album> = emptyList(), val tracks: List<Track> = emptyList())
 
+/** How many tracks, albums and album artists the library holds. */
 @Serializable
 data class LibraryStats(val tracks: Int = 0, val albums: Int = 0, val artists: Int = 0)
 
+/** The music's state; a video, radio or web page has its own (see [PlayerStatus.mode]). */
 @Serializable
 enum class PlayState {
     @SerialName("playing") PLAYING,
@@ -158,6 +200,7 @@ enum class PlayState {
     @SerialName("stopped") STOPPED,
 }
 
+/** Repeat mode of the queue: off, the whole queue, or the current track. */
 @Serializable
 enum class RepeatMode {
     @SerialName("off") OFF,
@@ -165,6 +208,11 @@ enum class RepeatMode {
     @SerialName("one") ONE,
 }
 
+/**
+ * The current queue item: [itemId] the queue item (not the track), [index]
+ * its place in [Queue.items] (insertion order, also while shuffled), and
+ * [track] null if the track left the library.
+ */
 @Serializable
 data class CurrentItem(
     @SerialName("item_id") val itemId: Long,
@@ -172,6 +220,12 @@ data class CurrentItem(
     val track: Track? = null,
 )
 
+/**
+ * HDMI-CEC state: [cec] whether the player has CEC at all; [tv] the TV's
+ * power as last reported ("on", "standby", "to_on", "to_standby",
+ * "unknown"; null if not known); [activeSource] whether the TV shows the
+ * player.
+ */
 @Serializable
 data class PowerInfo(
     val cec: Boolean = false,
@@ -179,10 +233,14 @@ data class PowerInfo(
     @SerialName("active_source") val activeSource: Boolean = false,
 )
 
-/** How the player controls the volume: `cec`, `software` (with a level) or `none`. */
+/** The player's own volume: [level] 0–100 and mute. */
 @Serializable
 data class PlayerVolume(val level: Int = 100, val muted: Boolean = false)
 
+/**
+ * How the player controls the volume ([kind]): `cec` (the TV or soundbar,
+ * no level known), `software` (with [level] 0–100) or `none`.
+ */
 @Serializable
 data class VolumeInfo(
     val kind: String = "cec",
@@ -191,10 +249,20 @@ data class VolumeInfo(
     /** The player's own volume (0.6.13): the software volume, or with CEC the level on top of the TV's. */
     val player: PlayerVolume? = null,
 ) {
+    /** Whether volume commands do anything. */
     val adjustable: Boolean get() = kind == "cec" || kind == "software"
+    /** Whether the player's own gain is the volume (so [level] is known). */
     val software: Boolean get() = kind == "software"
 }
 
+/**
+ * The player itself: [version] its version (e.g. "0.8.5"), [apiVersion]
+ * the API's (bumped only for incompatible changes), [capabilities] the
+ * features it has, by build and by configuration. The app shows a feature
+ * only if its capability is listed. Sent only with `GET /status` and the
+ * first event; [io.github.hofheinz.prmp.data.PlayerRepository] keeps it for
+ * later statuses.
+ */
 @Serializable
 data class ServerInfo(
     val name: String = "prmp",
@@ -203,23 +271,35 @@ data class ServerInfo(
     val capabilities: List<String> = emptyList(),
 )
 
+/** Whether the player is scanning the music library (only in `GET /status`). */
 @Serializable
 data class LibraryScan(val scanning: Boolean = false)
 
-/** `GET /status`, also the `status` event. */
+/**
+ * `GET /status`, also the `status` event and the answer of transport
+ * commands. [state], [current], [positionMs] and [durationMs] are the
+ * music's, which keeps its place while a video, the radio or a web page
+ * plays; [mode] says what is on.
+ */
 @Serializable
 data class PlayerStatus(
     val state: PlayState = PlayState.STOPPED,
     val current: CurrentItem? = null,
+    /** At the time the status was made; see [io.github.hofheinz.prmp.data.StatusSnapshot]. */
     @SerialName("position_ms") val positionMs: Long = 0,
+    /** The current track's length; null if unknown or none. */
     @SerialName("duration_ms") val durationMs: Long? = null,
     val shuffle: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
+    /** ReplayGain: auto, track, album or off. */
     val replaygain: String = "auto",
+    /** The speaker layout the music is sent as: stereo or 5.1. */
     val layout: String = "stereo",
+    /** The upmix preset (or "custom"); see [UpmixInfo]. */
     val upmix: String = "natural",
     /** The upmix settings in effect (field → value). */
     @SerialName("upmix_params") val upmixParams: Map<String, Float> = emptyMap(),
+    /** What happens when the TV goes to standby: pause, stop or rewake. */
     @SerialName("tv_standby") val tvStandby: String = "pause",
     /** What starts when the TV comes back on: live_tv, resume or blank (capability `tv_on`). */
     @SerialName("tv_on") val tvOn: String = "live_tv",
@@ -233,6 +313,7 @@ data class PlayerStatus(
     @SerialName("remote_keys") val remoteKeys: Map<String, String> = emptyMap(),
     /** Rises with every status the player makes (absent on older players): the newest wins. */
     val seq: Long? = null,
+    /** Changes with every change of the queue; compare with [Queue.version]. */
     @SerialName("queue_version") val queueVersion: Long = 0,
     @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),
@@ -247,9 +328,12 @@ data class PlayerStatus(
     val radio: RadioNow? = null,
     /** The web page open on the TV (capability `web`). */
     val web: WebNow? = null,
+    /** Only in `GET /status` and the first event; see [ServerInfo]. */
     val server: ServerInfo? = null,
+    /** Only in `GET /status`. */
     val library: LibraryScan? = null,
 ) {
+    /** [volume], or for older players what [power] implies. */
     val volumeControl: VolumeInfo get() = volume ?: VolumeInfo(if (power.cec) "cec" else "none")
 }
 
@@ -257,6 +341,7 @@ data class PlayerStatus(
 @Serializable
 data class UpmixField(val name: String, val min: Float, val max: Float, val step: Float = 0f, val unit: String = "")
 
+/** A named upmix preset with its settings (field → value). */
 @Serializable
 data class UpmixPreset(val name: String, val params: Map<String, Float> = emptyMap())
 
@@ -290,9 +375,16 @@ data class MbidMatches(
     val artist: String? = null,
 )
 
+/** A queue item: [id] the item's own ID (unique in the queue), [track] null if it left the library. */
 @Serializable
 data class QueueEntry(val id: Long, val track: Track? = null)
 
+/**
+ * `GET /queue` and the `queue` event. [items] are in insertion order;
+ * [playOrder] lists item IDs in the order they play while shuffle is on
+ * (null otherwise). [version] changes with every change, so a command can
+ * name the version it was based on (HTTP 412 `version_conflict` if stale).
+ */
 @Serializable
 data class Queue(
     val version: Long = 0,
@@ -308,6 +400,12 @@ data class Queue(
     }
 }
 
+/**
+ * A paired device (`GET /devices`): [name] as given when pairing (at most
+ * 64 characters), [role] "admin" or "control", [created] when it paired,
+ * [lastSeen] its last request (updated at most every five minutes; null:
+ * none since pairing).
+ */
 @Serializable
 data class Device(
     val id: Long,
@@ -317,30 +415,52 @@ data class Device(
     @SerialName("last_seen") val lastSeen: Long? = null,
 )
 
+/** All paired devices, by ID. */
 @Serializable
 data class DeviceList(val devices: List<Device>)
 
+/**
+ * The answer to `POST /pair`: [token], the bearer token for every later
+ * request (secret; stored by [io.github.hofheinz.prmp.data.ServerStore]),
+ * and the new [device].
+ */
 @Serializable
 data class PairResponse(val token: String, val device: Device, @SerialName("api_version") val apiVersion: Int = 1)
 
+/**
+ * What `POST /queue` did: the queue's new [version], and [firstItem] the ID
+ * of the first item added (the others follow with consecutive IDs).
+ */
 @Serializable
 data class QueueAddResult(val version: Long = 0, @SerialName("first_item") val firstItem: Long = 0)
 
+/**
+ * The body of an error answer: [error] a stable code for the app
+ * (`unauthorized`, `version_conflict`, ...), [message] a text for people
+ * (English).
+ */
 @Serializable
 data class ApiErrorBody(val error: String = "", val message: String = "")
 
 /** Queue insertion modes of `POST /queue`. */
 enum class AddMode(val wire: String) { END("end"), NEXT("next"), REPLACE("replace") }
 
+/** Sort orders of `GET /library/albums`: by artist, title, year, or newest added first. */
 enum class AlbumSort(val wire: String) { ARTIST("artist"), TITLE("title"), YEAR("year"), ADDED("added") }
 
 /** `GET /library/tracks/{id}`: the track and all its tags. */
 @Serializable
 data class TrackDetail(val track: Track, val tags: List<List<String>> = emptyList())
 
+/** A plain list of tracks. */
 @Serializable
 data class TrackList(val tracks: List<Track> = emptyList())
 
+/**
+ * A playlist without its entries: [version] changes with every change (for
+ * edits, as with [Queue.version]); [length] entries, [durationMs] their
+ * stored lengths added up; [created] and [modified] in Unix seconds.
+ */
 @Serializable
 data class PlaylistSummary(
     val id: Long,
@@ -352,6 +472,7 @@ data class PlaylistSummary(
     @SerialName("duration_ms") val durationMs: Long = 0,
 )
 
+/** All playlists (`GET /playlists`). */
 @Serializable
 data class PlaylistList(val playlists: List<PlaylistSummary> = emptyList())
 
@@ -366,9 +487,15 @@ data class PlaylistEntry(
     val track: Track? = null,
 )
 
+/** A playlist with its entries in order. */
 @Serializable
 data class PlaylistDetail(val playlist: PlaylistSummary, val entries: List<PlaylistEntry> = emptyList())
 
+/**
+ * What queueing a playlist did: as [QueueAddResult], plus [itemIds] the
+ * queue item of each entry (null for one not in the library) and [missing]
+ * how many those were.
+ */
 @Serializable
 data class PlaylistQueueResult(
     val version: Long = 0,
@@ -377,11 +504,19 @@ data class PlaylistQueueResult(
     val missing: Int = 0,
 )
 
+/** An imported playlist and how many of its entries are not in the library. */
 @Serializable
 data class ImportResult(val playlist: PlaylistSummary, val missing: Int = 0)
 
+/** The three kinds of favourites, with their names in the API. */
 enum class FavKind(val wire: String) { TRACK("track"), ALBUM("album"), ARTIST("artist") }
 
+/**
+ * One favourite: [key] as [Track.favoriteKey], [Album.favoriteKey] or
+ * [Artist.favoriteKey]; [title] and [subtitle] as stored when it was
+ * added (so it shows even if no longer in the library); [track] or [album]
+ * the library's, null if not found; [albumCount] for artists.
+ */
 @Serializable
 data class Favorite(
     val key: String,
@@ -393,12 +528,14 @@ data class Favorite(
     @SerialName("album_count") val albumCount: Int = 0,
 )
 
+/** All favourites by kind (`GET /favorites`), newest first. */
 @Serializable
 data class Favorites(
     val tracks: List<Favorite> = emptyList(),
     val albums: List<Favorite> = emptyList(),
     val artists: List<Favorite> = emptyList(),
 ) {
+    /** Every favourite as "track:key", "album:key" or "artist:key", for quick lookups. */
     val keys: Set<String> get() =
         tracks.map { "track:${it.key}" }.toSet() + albums.map { "album:${it.key}" } + artists.map { "artist:${it.key}" }
 }
@@ -417,9 +554,12 @@ data class Video(
     val year: Int? = null,
     val plot: String? = null,
     val imdb: String? = null,
+    /** In bytes. */
     val size: Long = 0,
     val added: Long = 0,
+    /** Where playback stopped last time; null: from the start. */
     @SerialName("resume_ms") val resumeMs: Long? = null,
+    /** The disc title [resumeMs] belongs to. */
     @SerialName("resume_title") val resumeTitle: Long? = null,
     val watched: Boolean = false,
     @SerialName("has_poster") val hasPoster: Boolean = false,
@@ -448,9 +588,11 @@ data class Video(
     }
 }
 
+/** The video library (`GET /videos`); [scanning] while the player scans it. */
 @Serializable
 data class VideoList(val videos: List<Video> = emptyList(), val scanning: Boolean = false)
 
+/** One video with the details stored for it (null: none). */
 @Serializable
 data class VideoInfo(val video: Video, val details: VideoDetails? = null)
 
@@ -591,6 +733,11 @@ data class DiscTitles(
     val others: List<TitleInfo> get() = titles.filter { it.role != "episode" && it.role != "main" }
 }
 
+/**
+ * One title of a disc: [id] the title number (from 0) or Blu-ray playlist
+ * number (see [DiscTitles.playlists]); [lengthMs] null if unknown;
+ * [chapters] how many; [episode] its episode number, if one.
+ */
 @Serializable
 data class TitleInfo(
     val id: Long,
@@ -643,6 +790,7 @@ data class DiscEpisodes(
 @Serializable
 data class VideoHit(val qid: String, val imdb: String, val label: String, val description: String? = null, val year: Int? = null)
 
+/** Films and series found by title. */
 @Serializable
 data class VideoHits(val hits: List<VideoHit> = emptyList())
 
@@ -679,12 +827,23 @@ data class MetadataExport(
     val failed: List<ExportFailure> = emptyList(),
 )
 
+/**
+ * One metadata file of [MetadataExport]: [video] relative to the library,
+ * [file] relative to the export folder, [nfo] the .nfo it replaces.
+ */
 @Serializable
 data class ExportedFile(val id: Long, val video: String = "", val file: String = "", val nfo: String? = null)
 
+/** A video whose .nfo file could not be written, and why. */
 @Serializable
 data class ExportFailure(val video: String = "", val error: String = "")
 
+/**
+ * An audio or subtitle track of the playing video, as mpv lists it: [id]
+ * mpv's track ID (counted per [type]), [type] "audio" or "sub", [lang] the
+ * language code in the file ("deu", "en", ...), [channels] for audio;
+ * [selected] the track in use.
+ */
 @Serializable
 data class VideoTrack(
     val id: Long,
@@ -698,9 +857,11 @@ data class VideoTrack(
     val forced: Boolean = false,
 )
 
+/** A chapter of the playing video and where it starts. */
 @Serializable
 data class VideoChapter(val title: String? = null, @SerialName("start_ms") val startMs: Long = 0)
 
+/** A title of the disc being played (see [TitleInfo] for [id]). */
 @Serializable
 data class DiscTitle(val id: Long, @SerialName("length_ms") val lengthMs: Long? = null)
 
@@ -734,13 +895,16 @@ data class VideoNow(
     val year: Int? = null,
     val kind: String = "file",
     @SerialName("has_poster") val hasPoster: Boolean = false,
-    /** loading, playing or paused. */
+    /** loading, playing, paused, or buffering (playing, but seeking or waiting for data); see [running]. */
     val state: String = "loading",
+    /** Null until known (while loading). */
     @SerialName("position_ms") val positionMs: Long? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     val tracks: List<VideoTrack> = emptyList(),
     val chapters: List<VideoChapter> = emptyList(),
+    /** mpv's current chapter: an index into [chapters]. */
     val chapter: Int? = null,
+    /** The disc title being played (a Blu-ray playlist number if [playlists]). */
     @SerialName("disc_title") val discTitle: Long? = null,
     @SerialName("disc_titles") val discTitles: List<DiscTitle> = emptyList(),
     /** The titles are Blu-ray playlists, by number (else they count from 0). */
@@ -839,11 +1003,18 @@ data class VideoView(
 /** `GET /video/modes`: the TV's display modes and the setting. */
 @Serializable
 data class VideoModes(
+    /** "auto" or a mode's [DisplayMode.name]. */
     val setting: String = "auto",
+    /** The HDMI connector (e.g. "HDMI-A-1"); null if no TV is connected. */
     val connector: String? = null,
     val modes: List<DisplayMode> = emptyList(),
 )
 
+/**
+ * A progressive display mode of the TV: [name] as "1920x1080@50.00",
+ * [width] and [height] in pixels, [refresh] in Hz (to 0.001), [preferred]
+ * the TV's own choice.
+ */
 @Serializable
 data class DisplayMode(
     val name: String,
@@ -875,7 +1046,7 @@ data class Channel(
     val upcoming: List<Programme> = emptyList(),
 )
 
-/** A recording of a TV programme on the player; times in unix seconds. */
+/** A recording of a TV programme on the player; times in Unix seconds. */
 @Serializable
 data class Recording(
     val id: Long,
@@ -905,6 +1076,7 @@ data class RecordingSpace(
     @SerialName("keep_free") val keepFree: Long = 0,
 )
 
+/** `GET /recordings`: all recordings and the disk space. */
 @Serializable
 data class RecordingList(
     val recordings: List<Recording> = emptyList(),
@@ -913,7 +1085,7 @@ data class RecordingList(
     val playing: Long? = null,
 )
 
-/** A programme in the TV guide; times in unix seconds. */
+/** A programme in the TV guide; times in Unix seconds. */
 @Serializable
 data class Programme(
     val start: Long,
@@ -929,7 +1101,7 @@ data class Programme(
     fun runsAt(t: Long): Boolean = t in start until stop
 }
 
-/** When the player's guide was sent (unix seconds; 0: no guide), and from where. */
+/** When the player's guide was sent (Unix seconds; 0: no guide), and from where. */
 @Serializable
 data class GuideInfo(val fetched: Long = 0, val source: String? = null)
 
@@ -942,10 +1114,11 @@ data class ChannelGuide(
     val programmes: List<Programme> = emptyList(),
 )
 
+/** How many channels got how many programmes from a guide. */
 @Serializable
 data class GuideStats(val channels: Int = 0, val programmes: Int = 0)
 
-/** The last time the player fetched its guide (unix seconds). */
+/** The last time the player fetched its guide (Unix seconds). */
 @Serializable
 data class GuideAttempt(
     val at: Long = 0,
@@ -974,7 +1147,7 @@ data class GuideSource(
     val fetched: Long = 0,
     val source: String? = null,
     val last: GuideAttempt? = null,
-    /** The next automatic update (unix seconds). */
+    /** The next automatic update (Unix seconds). */
     val next: Long? = null,
 )
 
@@ -989,6 +1162,12 @@ data class ChannelList(
     val guide: GuideInfo = GuideInfo(),
 )
 
+/**
+ * What importing a channel playlist did: [channels] in the playlist, of
+ * which [kept] were known before (keeping their ID, place and hidden flag)
+ * and [added] new; [removed] from the list; [skipped] playlist entries
+ * that are no playable stream (or over the limit).
+ */
 @Serializable
 data class ChannelImport(
     val channels: Int = 0,
@@ -999,6 +1178,7 @@ data class ChannelImport(
     val skipped: Int = 0,
 )
 
+/** The channel just added. */
 @Serializable
 data class ChannelAdded(val channel: Channel)
 
@@ -1019,6 +1199,7 @@ data class ChannelEdit(
 @Serializable
 data class GuideChannel(val id: String, val names: List<String> = emptyList(), val paired: List<Long> = emptyList())
 
+/** The guide's channels, and when the guide was fetched (Unix seconds; 0: none). */
 @Serializable
 data class GuideChannels(val channels: List<GuideChannel> = emptyList(), val fetched: Long = 0)
 
@@ -1044,6 +1225,7 @@ data class LightsInfo(
     /** After creating a palette: its ID. */
     val palette: String? = null,
 ) {
+    /** The groups that are rooms. */
     val rooms: List<LightGroup> get() = groups.filter { it.room }
     fun device(ieee: String) = devices.firstOrNull { it.ieee == ieee }
     fun byName(name: String) = devices.firstOrNull { it.name == name }
@@ -1051,6 +1233,13 @@ data class LightsInfo(
     fun palette(id: String) = palettes.firstOrNull { it.id == id }
 }
 
+/**
+ * How the lights follow the music: [effect] scene, ambient, pulse or mood;
+ * [intensity] 0–1; [lights] Zigbee2MQTT names in the order they stand;
+ * [group] a Zigbee2MQTT group of them; [leadMs] how much earlier than the
+ * sound commands are sent (−1000…2000; negative if the soundbar is slower
+ * than the lights).
+ */
 @Serializable
 data class LightsSettings(
     val effect: String = "scene",
@@ -1073,6 +1262,7 @@ data class LightsDiagnostics(
     val zigbee: ZigbeeDiag? = null,
 )
 
+/** The settings the diagnostics were taken with (see [LightsSettings]). */
 @Serializable
 data class DiagSettings(
     val enabled: Boolean = false,
@@ -1082,6 +1272,7 @@ data class DiagSettings(
     val group: String? = null,
 )
 
+/** Counts of light commands while following the music, over [seconds]. */
 @Serializable
 data class MusicStats(
     val seconds: Long = 0,
@@ -1096,6 +1287,7 @@ data class MusicStats(
     val grid: GridInfo? = null,
 )
 
+/** Counts of what the effect heard and did (onsets, pulses). */
 @Serializable
 data class EffectStats(
     val onsets: Long = 0,
@@ -1106,9 +1298,11 @@ data class EffectStats(
     @SerialName("too_close") val tooClose: Long = 0,
 )
 
+/** The beat grid found: [bpm], [confidence] 0–1, [used] whether it is good enough to follow. */
 @Serializable
 data class GridInfo(val bpm: Double = 0.0, val confidence: Double = 0.0, val used: Boolean = false)
 
+/** A test of the lights (`POST /lights/test`) and its result so far; [seconds] of [length]. */
 @Serializable
 data class LightsTest(
     /** sync or rate. */
@@ -1123,6 +1317,7 @@ data class LightsTest(
     val steps: List<TestStep> = emptyList(),
 )
 
+/** One step of a rate test: commands per second ([rate]) and what became of them. */
 @Serializable
 data class TestStep(
     val rate: Double = 0.0,
@@ -1138,6 +1333,7 @@ data class TestStep(
     val readback: List<Readback> = emptyList(),
 )
 
+/** Delivery times in ms; null without data. */
 @Serializable
 data class Latency(
     @SerialName("median_ms") val medianMs: Long? = null,
@@ -1145,6 +1341,7 @@ data class Latency(
     @SerialName("max_ms") val maxMs: Long? = null,
 )
 
+/** A light's level read back after a test, against the one expected. */
 @Serializable
 data class Readback(
     val light: String = "",
@@ -1154,6 +1351,7 @@ data class Readback(
     val error: String? = null,
 )
 
+/** prmp's own Zigbee coordinator: what was sent, delivered and failed over [seconds]. */
 @Serializable
 data class ZigbeeDiag(
     val connected: Boolean = false,
@@ -1171,6 +1369,7 @@ data class ZigbeeDiag(
     val problems: List<ZigbeeProblem> = emptyList(),
 )
 
+/** One Zigbee device's counts and radio quality ([lqi] 0–255, [rssi] in dBm). */
 @Serializable
 data class ZigbeeDeviceDiag(
     val name: String = "",
@@ -1183,10 +1382,15 @@ data class ZigbeeDeviceDiag(
     @SerialName("heard_s_ago") val heardSAgo: Long? = null,
 )
 
-/** [at]: epoch milliseconds. */
+/** [at]: Unix milliseconds. */
 @Serializable
 data class ZigbeeProblem(val at: Long = 0, val target: String = "", val what: String = "")
 
+/**
+ * [connected] to Zigbee2MQTT or the coordinator; [active] the lights are
+ * being driven by the music; [suspended] handed back for now (e.g. during
+ * a video); [bpm] the tempo followed, if one was found.
+ */
 @Serializable
 data class LightsStatus(
     val connected: Boolean = false,
@@ -1195,6 +1399,7 @@ data class LightsStatus(
     val bpm: Double? = null,
 )
 
+/** A Zigbee device known to the player, by its Zigbee2MQTT [name] and [ieee] address. */
 @Serializable
 data class LightDevice(
     val name: String,
@@ -1209,8 +1414,11 @@ data class LightDevice(
     /** Colour temperature range [min, max] in mired. */
     @SerialName("color_temp") val colorTemp: List<Int>? = null,
     val battery: Boolean = false,
+    /** A remote's or switch's actions as Zigbee2MQTT names them (on, brightness_move_up, ...). */
     val actions: List<String> = emptyList(),
+    /** False: Zigbee2MQTT does not know the model. */
     val supported: Boolean = true,
+    /** False: the device has not finished joining. */
     val interviewed: Boolean = true,
     val state: LightState? = null,
     /** The room (group ID) it is in. */
@@ -1221,6 +1429,10 @@ data class LightDevice(
     val switchable: Boolean get() = kind == "light" || kind == "switch"
 }
 
+/**
+ * A device's last reported state: [state] "ON" or "OFF", [brightness]
+ * 0–254, [colorTemp] in mired, [battery] in percent, [linkquality] 0–255.
+ */
 @Serializable
 data class LightState(
     val state: String? = null,
@@ -1235,6 +1447,7 @@ data class LightState(
     val on: Boolean get() = state == "ON"
 }
 
+/** A Zigbee group: a room ([room]) or another group, with its [members] (device names). */
 @Serializable
 data class LightGroup(
     val id: Long = 0,
@@ -1252,9 +1465,11 @@ data class LightGroup(
     val state: GroupState = GroupState(),
 )
 
+/** On if any member is on; [brightness] the brightest lit member's (0–254). */
 @Serializable
 data class GroupState(val on: Boolean = false, val brightness: Int? = null)
 
+/** A scene stored in a group. */
 @Serializable
 data class LightScene(val id: Long, val name: String)
 
@@ -1276,7 +1491,7 @@ data class OnlineItem(
     @SerialName("resume_ms") val resumeMs: Long? = null,
     /** A favourite's id. */
     @SerialName("fav_id") val favId: Long? = null,
-    /** When it was played (history; unix seconds). */
+    /** When it was played (history; Unix seconds). */
     val played: Long? = null,
 ) {
     val isPlaylist: Boolean get() = kind == "playlist"
@@ -1297,6 +1512,7 @@ data class OnlineNow(
     val playlist: Long? = null,
 )
 
+/** Search results of an online video site ([kind] video or playlist). */
 @Serializable
 data class OnlineSearch(val query: String = "", val kind: String = "video", val results: List<OnlineItem> = emptyList())
 
@@ -1304,12 +1520,15 @@ data class OnlineSearch(val query: String = "", val kind: String = "video", val 
 @Serializable
 data class OnlineResolved(val item: OnlineItem, val entries: List<OnlineItem> = emptyList(), val start: Int = 0)
 
+/** Online videos kept as favourites. */
 @Serializable
 data class OnlineFavorites(val favorites: List<OnlineItem> = emptyList())
 
+/** Online videos played, newest first. */
 @Serializable
 data class OnlineHistory(val history: List<OnlineItem> = emptyList())
 
+/** One of the player's online playlists without its entries; [version] as for [PlaylistSummary]. */
 @Serializable
 data class OnlinePlaylistInfo(
     val id: Long,
@@ -1322,9 +1541,11 @@ data class OnlinePlaylistInfo(
     val source: String? = null,
 )
 
+/** All online playlists. */
 @Serializable
 data class OnlinePlaylists(val playlists: List<OnlinePlaylistInfo> = emptyList())
 
+/** An online playlist with its entries in order. */
 @Serializable
 data class OnlinePlaylistDetail(val playlist: OnlinePlaylistInfo, val entries: List<OnlineItem> = emptyList())
 
@@ -1396,7 +1617,7 @@ data class RadioStation(
     @SerialName("fav_id") val favId: Long? = null,
     /** The player has the favourite's logo. */
     @SerialName("has_logo") val hasLogo: Boolean = false,
-    /** When it was played (recent list; unix seconds). */
+    /** When it was played (recent list; Unix seconds). */
     val played: Long? = null,
 )
 
@@ -1418,12 +1639,15 @@ data class RadioNow(
     val running: Boolean get() = state != "paused" && state != "error"
 }
 
+/** The radio favourites, in their order. */
 @Serializable
 data class RadioStations(val stations: List<RadioStation> = emptyList())
 
+/** Stations played lately, newest first. */
 @Serializable
 data class RadioRecent(val recent: List<RadioStation> = emptyList())
 
+/** Stations found at radio-browser.info for [query]. */
 @Serializable
 data class RadioSearch(val query: String = "", val stations: List<RadioStation> = emptyList())
 
@@ -1463,5 +1687,6 @@ data class WebBookmark(
     val start: String = "confirm",
 )
 
+/** The web bookmarks, in their order. */
 @Serializable
 data class WebBookmarks(val bookmarks: List<WebBookmark> = emptyList())

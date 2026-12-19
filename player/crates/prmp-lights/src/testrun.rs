@@ -44,10 +44,15 @@ const LATE: Duration = Duration::from_millis(30);
 /// Without sound for this long after the start, the test fails.
 const NO_SOUND: Duration = Duration::from_secs(6);
 
+/// Which test (see the module documentation). Serialised as `sync` or
+/// `rate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TestKind {
+    /// A flash every second for a minute, to set the lead.
     Sync,
+    /// Steps of 1, 2, 4 and 8 changes a second, to see what the lights keep up
+    /// with.
     Rate,
 }
 
@@ -56,12 +61,15 @@ pub enum TestKind {
 pub struct Change {
     /// Seconds into the signal (when it is heard).
     pub t: f64,
+    /// Brightness to set, 1–254.
     pub brightness: u8,
     /// Pitch of the click heard with it (Hz); none: silent.
     pub click: Option<f32>,
+    /// Index of its step in [`Plan::steps`].
     pub step: usize,
 }
 
+/// One step of a plan (the sync test has one).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     /// Changes per second.
@@ -70,17 +78,22 @@ pub struct Step {
     pub check_at: Option<f64>,
 }
 
+/// A test: the changes of the lights and the signal (clicks) that goes with
+/// them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
+    /// Which test.
     pub kind: TestKind,
     /// In time order.
     pub changes: Vec<Change>,
+    /// The steps, in order.
     pub steps: Vec<Step>,
     /// Length of the signal.
     pub seconds: f64,
 }
 
 impl Plan {
+    /// The plan for a test of `kind`.
     pub fn new(kind: TestKind) -> Plan {
         let mut changes = Vec::new();
         let mut steps = Vec::new();
@@ -118,6 +131,7 @@ impl Plan {
         Plan { kind, changes, steps, seconds }
     }
 
+    /// Length of the signal in frames at [`RATE`].
     pub fn frames(&self) -> u64 {
         (self.seconds * RATE).round() as u64
     }

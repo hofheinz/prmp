@@ -318,6 +318,7 @@ private fun ChooseArtistPicture(vm: ArtistViewModel) {
     )
 }
 
+/** One album artist: picture and albums. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {

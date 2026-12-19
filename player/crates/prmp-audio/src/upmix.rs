@@ -47,9 +47,13 @@ pub const OFF_DB: f32 = -60.0;
 /// One adjustable upmix parameter: name, range, unit (for clients).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Field {
+    /// Field name, as for [`UpmixParams::get`] and [`UpmixParams::set`].
     pub name: &'static str,
+    /// Smallest value.
     pub min: f32,
+    /// Largest value.
     pub max: f32,
+    /// Step size for a slider.
     pub step: f32,
     /// `""`, `"dB"`, `"ms"`, `"s"`, `"Hz"`, `"%"` (0…1 shown as percent) or `"×"`.
     pub unit: &'static str,
@@ -118,9 +122,11 @@ const BASE: UpmixParams = UpmixParams {
 };
 
 impl UpmixParams {
+    /// Preset names, in the order clients list them (see [`preset`](Self::preset)).
     pub const PRESETS: [&'static str; 9] =
         ["natural", "direct", "small_room", "wide", "hall", "cathedral", "vocal", "all_channel", "night"];
 
+    /// The adjustable fields, in the order clients show them.
     pub const FIELDS: [Field; 16] = [
         Field { name: "centre", min: 0.0, max: 1.0, step: 0.05, unit: "%" },
         Field { name: "width", min: 0.5, max: 4.0, step: 0.1, unit: "×" },
@@ -234,6 +240,7 @@ impl UpmixParams {
         })
     }
 
+    /// Value of the field `name`; `None` for an unknown name.
     pub fn get(&self, name: &str) -> Option<f32> {
         Some(match name {
             "centre" => self.centre,
@@ -417,6 +424,8 @@ impl SurroundPath {
     }
 }
 
+/// The stereo → 5.1 upmixer described in the [module documentation](crate::upmix),
+/// for 48 kHz input. One instance per stream: it keeps state across blocks.
 pub struct Upmixer {
     params: UpmixParams,
     fft: Arc<dyn RealToComplex<f32>>,
@@ -461,6 +470,7 @@ fn lowpass(fc: f32) -> Vec<f32> {
 }
 
 impl Upmixer {
+    /// An upmixer with the settings `p`, starting from silence.
     pub fn new(params: UpmixParams) -> Self {
         let mut planner = RealFftPlanner::<f32>::new();
         let fft = planner.plan_fft_forward(N);
@@ -503,6 +513,7 @@ impl Upmixer {
         self.params = p;
     }
 
+    /// The settings in use.
     pub fn params(&self) -> UpmixParams {
         self.params
     }

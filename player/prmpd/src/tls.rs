@@ -1,5 +1,14 @@
 //! The server's self-signed certificate. Clients pin its SHA-256
 //! fingerprint at pairing time, so no CA or hostname validation is involved.
+//!
+//! Files: `state_dir/tls/cert.der` and `key.der` (DER; the key PKCS#8,
+//! mode 0600, the folder 0700), made on first start: ECDSA P-256, valid
+//! 2025 to 2075, named after the host. They are kept for good; deleting
+//! them makes a new certificate, and every app must then be paired again.
+//! The fingerprint ([`Identity::fingerprint`]: lower-case hex of the
+//! SHA-256 of the DER certificate) is what the pairing link's `fp=`
+//! carries. The server speaks TLS 1.3 only, with ALPN `h2` and
+//! `http/1.1`.
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::path::Path;

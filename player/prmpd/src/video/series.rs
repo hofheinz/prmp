@@ -245,10 +245,10 @@ fn typical(titles: &[Title], s: &Shape, guide: Option<(u64, u64)>) -> Option<u64
         .filter(|(i, _)| !s.play_all[*i] && !s.copy[*i])
         .filter_map(|(_, t)| t.length_ms.filter(|l| *l > 0))
         .collect();
-    if let Some((lo, hi)) = guide {
-        if let Some(m) = median(rest.iter().copied().filter(|l| (lo..=hi).contains(l)).collect()) {
-            return Some(m);
-        }
+    if let Some((lo, hi)) = guide
+        && let Some(m) = median(rest.iter().copied().filter(|l| (lo..=hi).contains(l)).collect())
+    {
+        return Some(m);
     }
     let longest = rest.iter().copied().max()?;
     median(rest.into_iter().filter(|&l| l * 5 >= longest * 2).collect())

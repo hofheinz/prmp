@@ -4,6 +4,11 @@ import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Track
 
+/**
+ * How a play ended ([wire]: as stored and exported). [PlayTracker] decides:
+ * finished from 85 % heard or ended within 4 s of the end; skipped under
+ * 40 %; partial in between.
+ */
 enum class Outcome(val wire: String) {
     /** Played to (nearly) the end. */
     FINISHED("finished"),
@@ -16,6 +21,7 @@ enum class Outcome(val wire: String) {
     ;
 
     companion object {
+        /** The outcome stored as [wire]; [PARTIAL] for anything unknown. */
         fun of(wire: String): Outcome = entries.firstOrNull { it.wire == wire } ?: PARTIAL
     }
 }
@@ -24,19 +30,24 @@ enum class Outcome(val wire: String) {
 data class Play(
     /** When the track started, epoch ms. */
     val startedAt: Long,
+    /** The track's favourite key (recording MBID or `path:…`), stable across rescans. */
     val key: String,
     val trackId: Long,
     val title: String,
     val artist: String,
     val album: String,
     val albumId: String,
+    /** As tagged, trimmed; null: none. */
     val genre: String?,
+    /** 0: unknown. */
     val year: Int,
+    /** The track's length and how much of it was heard, in ms. */
     val durationMs: Long,
     val playedMs: Long,
     val outcome: Outcome,
 )
 
+/** The year of a tag date ("1994-05-02" → 1994); 0 if none or implausible. */
 fun yearOf(date: String?): Int = date?.take(4)?.toIntOrNull()?.takeIf { it in 1000..2999 } ?: 0
 
 /**
@@ -44,6 +55,11 @@ fun yearOf(date: String?): Int = date?.take(4)?.toIntOrNull()?.takeIf { it in 10
  * whenever something changes (track, state, seek), so the listening time is
  * the playing time between consecutive updates. Pure: times come from the
  * caller, which makes it testable.
+ *
+ * Only music counts (the queue's current item); plays under
+ * [MIN_LISTEN_MS] are not recorded, and a gap without updates longer than
+ * the rest of the track plus [GAP_SLACK_MS] (the app was away) makes the
+ * play unknown and drops it. Not thread-safe: feed it from one coroutine.
  */
 class PlayTracker {
     private var item: Long? = null

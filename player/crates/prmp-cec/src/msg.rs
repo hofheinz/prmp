@@ -2,77 +2,142 @@
 
 use serde::Serialize;
 
+/// CEC opcodes, named after their messages in the HDMI 1.4b CEC
+/// specification (`<Message Name>` in the comments).
 pub mod op {
+    /// `<Feature Abort>`: a directed message is not supported or refused.
     pub const FEATURE_ABORT: u8 = 0x00;
+    /// `<Image View On>`: switches the TV on (out of standby).
     pub const IMAGE_VIEW_ON: u8 = 0x04;
+    /// `<Text View On>`: like `<Image View On>`, and also removes the TV's
+    /// menus from the screen.
     pub const TEXT_VIEW_ON: u8 = 0x0d;
+    /// `<Standby>`.
     pub const STANDBY: u8 = 0x36;
+    /// `<User Control Pressed>`: a remote-control key (operand: a [`key`](crate::key) code).
     pub const USER_CONTROL_PRESSED: u8 = 0x44;
+    /// `<User Control Released>`.
     pub const USER_CONTROL_RELEASED: u8 = 0x45;
+    /// `<Give OSD Name>`.
     pub const GIVE_OSD_NAME: u8 = 0x46;
+    /// `<Set OSD Name>`.
     pub const SET_OSD_NAME: u8 = 0x47;
+    /// `<System Audio Mode Request>`.
     pub const SYSTEM_AUDIO_MODE_REQUEST: u8 = 0x70;
+    /// `<Give Audio Status>`.
     pub const GIVE_AUDIO_STATUS: u8 = 0x71;
+    /// `<Set System Audio Mode>`.
     pub const SET_SYSTEM_AUDIO_MODE: u8 = 0x72;
+    /// `<Report Audio Status>`: volume 0–100 in bits 0–6, mute in bit 7.
     pub const REPORT_AUDIO_STATUS: u8 = 0x7a;
+    /// `<Routing Change>`: old and new physical address.
     pub const ROUTING_CHANGE: u8 = 0x80;
+    /// `<Routing Information>`: the physical address a switch shows.
     pub const ROUTING_INFORMATION: u8 = 0x81;
+    /// `<Active Source>`: physical address of the device that is shown.
     pub const ACTIVE_SOURCE: u8 = 0x82;
+    /// `<Give Physical Address>`.
     pub const GIVE_PHYSICAL_ADDR: u8 = 0x83;
+    /// `<Report Physical Address>`.
     pub const REPORT_PHYSICAL_ADDR: u8 = 0x84;
+    /// `<Request Active Source>`.
     pub const REQUEST_ACTIVE_SOURCE: u8 = 0x85;
+    /// `<Set Stream Path>`: the TV asks the device at a physical address to show itself.
     pub const SET_STREAM_PATH: u8 = 0x86;
+    /// `<Device Vendor ID>`.
     pub const DEVICE_VENDOR_ID: u8 = 0x87;
+    /// `<Vendor Command>`.
     pub const VENDOR_COMMAND: u8 = 0x89;
+    /// `<Give Device Vendor ID>`.
     pub const GIVE_DEVICE_VENDOR_ID: u8 = 0x8c;
+    /// `<Menu Request>`.
     pub const MENU_REQUEST: u8 = 0x8d;
+    /// `<Menu Status>`: 0 = a menu is shown, 1 = none.
     pub const MENU_STATUS: u8 = 0x8e;
+    /// `<Give Device Power Status>`.
     pub const GIVE_DEVICE_POWER_STATUS: u8 = 0x8f;
+    /// `<Report Power Status>`: see [`PowerStatus`](crate::PowerStatus).
     pub const REPORT_POWER_STATUS: u8 = 0x90;
+    /// `<Get Menu Language>`.
     pub const GET_MENU_LANGUAGE: u8 = 0x91;
+    /// `<Inactive Source>`: the device has nothing to show any more.
     pub const INACTIVE_SOURCE: u8 = 0x9d;
+    /// `<CEC Version>`.
     pub const CEC_VERSION: u8 = 0x9e;
+    /// `<Get CEC Version>`.
     pub const GET_CEC_VERSION: u8 = 0x9f;
+    /// `<Vendor Command With ID>`.
     pub const VENDOR_COMMAND_WITH_ID: u8 = 0xa0;
+    /// `<Abort>`: a test message that must be answered with `<Feature Abort>`.
     pub const ABORT: u8 = 0xff;
 }
 
-/// Feature-abort reasons.
+/// `<Feature Abort>` reason: unrecognised opcode.
 pub const ABORT_UNRECOGNIZED_OP: u8 = 0;
+/// `<Feature Abort>` reason: refused.
 pub const ABORT_REFUSED: u8 = 4;
 
 /// User control codes (remote-control keys).
 pub mod key {
+    /// Select (OK).
     pub const SELECT: u8 = 0x00;
+    /// Up.
     pub const UP: u8 = 0x01;
+    /// Down.
     pub const DOWN: u8 = 0x02;
+    /// Left.
     pub const LEFT: u8 = 0x03;
+    /// Right.
     pub const RIGHT: u8 = 0x04;
+    /// Root Menu (the Home or Menu key on many remotes).
     pub const ROOT_MENU: u8 = 0x09;
+    /// Contents Menu.
     pub const CONTENTS_MENU: u8 = 0x0b;
     /// Exit; many remotes' Back key.
     pub const EXIT: u8 = 0x0d;
+    /// Number 0; 1 to 9 follow at 0x21 to 0x29.
     pub const NUMBER_0: u8 = 0x20;
+    /// Number 9.
     pub const NUMBER_9: u8 = 0x29;
+    /// Channel Up.
     pub const CHANNEL_UP: u8 = 0x30;
+    /// Channel Down.
     pub const CHANNEL_DOWN: u8 = 0x31;
+    /// Display Information (Info).
     pub const DISPLAY_INFORMATION: u8 = 0x35;
+    /// Power (toggles).
     pub const POWER: u8 = 0x40;
+    /// Volume Up.
     pub const VOLUME_UP: u8 = 0x41;
+    /// Volume Down.
     pub const VOLUME_DOWN: u8 = 0x42;
+    /// Mute (toggles).
     pub const MUTE: u8 = 0x43;
+    /// Play.
     pub const PLAY: u8 = 0x44;
+    /// Stop.
     pub const STOP: u8 = 0x45;
+    /// Pause.
     pub const PAUSE: u8 = 0x46;
+    /// Rewind.
     pub const REWIND: u8 = 0x48;
+    /// Fast Forward.
     pub const FAST_FORWARD: u8 = 0x49;
+    /// Forward: next track or chapter.
     pub const FORWARD: u8 = 0x4b;
+    /// Backward: previous track or chapter.
     pub const BACKWARD: u8 = 0x4c;
+    /// Electronic Program Guide.
     pub const ELECTRONIC_PROGRAM_GUIDE: u8 = 0x53;
+    /// Play Function.
     pub const PLAY_FUNCTION: u8 = 0x60;
+    /// Pause-Play Function (toggles).
     pub const PAUSE_PLAY_FUNCTION: u8 = 0x61;
+    /// Stop Function.
     pub const STOP_FUNCTION: u8 = 0x64;
+    /// Power Off Function.
     pub const POWER_OFF_FUNCTION: u8 = 0x6c;
+    /// Power On Function.
     pub const POWER_ON_FUNCTION: u8 = 0x6d;
     /// Samsung's (Anynet+) Return key, as libcec names it.
     pub const AN_RETURN: u8 = 0x91;
@@ -80,24 +145,34 @@ pub mod key {
     pub const AN_CHANNELS_LIST: u8 = 0x96;
 }
 
+/// Logical address of the TV.
 pub const LA_TV: u8 = 0;
+/// Logical address of an audio system (soundbar, AV receiver).
 pub const LA_AUDIO_SYSTEM: u8 = 5;
+/// Logical address 15: the broadcast destination, and as initiator
+/// "Unregistered" (a device without a logical address of its own).
 pub const LA_BROADCAST: u8 = 15;
 
 /// A CEC frame: header byte (initiator << 4 | destination), opcode, operands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
+    /// Logical address of the sender (0–15).
     pub initiator: u8,
+    /// Logical address of the receiver (0–15; [`LA_BROADCAST`] for everyone).
     pub destination: u8,
+    /// The opcode (see [`op`]); `None` for a poll (header only).
     pub opcode: Option<u8>,
+    /// Operands; at most 14 bytes fit in a CEC frame.
     pub operands: Vec<u8>,
 }
 
 impl Message {
+    /// A message with an opcode.
     pub fn new(initiator: u8, destination: u8, opcode: u8, operands: &[u8]) -> Self {
         Message { initiator, destination, opcode: Some(opcode), operands: operands.to_vec() }
     }
 
+    /// Parses a frame as received; `None` if it is empty.
     pub fn from_bytes(b: &[u8]) -> Option<Self> {
         let h = *b.first()?;
         Some(Message {
@@ -108,6 +183,8 @@ impl Message {
         })
     }
 
+    /// The frame as sent: header byte, then opcode and operands (nothing more
+    /// for a poll). Addresses above 15 are truncated to 4 bits.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut v = vec![(self.initiator << 4) | (self.destination & 0xf)];
         if let Some(o) = self.opcode {
@@ -117,6 +194,7 @@ impl Message {
         v
     }
 
+    /// Whether the message is addressed to everyone.
     pub fn is_broadcast(&self) -> bool {
         self.destination == LA_BROADCAST
     }
@@ -127,25 +205,35 @@ impl Message {
     }
 }
 
+/// A physical address as two operand bytes (big-endian).
 pub fn pa_bytes(pa: u16) -> [u8; 2] {
     pa.to_be_bytes()
 }
 
+/// A physical address in the usual dotted form, e.g. `1.0.0.0`.
 pub fn pa_string(pa: u16) -> String {
     format!("{}.{}.{}.{}", pa >> 12, (pa >> 8) & 0xf, (pa >> 4) & 0xf, pa & 0xf)
 }
 
+/// A device's power state, as in `<Report Power Status>`. Serialised in
+/// snake case (`on`, `standby`, `to_on`, `to_standby`, `unknown`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PowerStatus {
+    /// On.
     On,
+    /// In standby.
     Standby,
+    /// Going from standby to on.
     ToOn,
+    /// Going from on to standby.
     ToStandby,
+    /// A value the specification does not define.
     Unknown,
 }
 
 impl PowerStatus {
+    /// The state for the operand of `<Report Power Status>`.
     pub fn from_byte(b: u8) -> Self {
         match b {
             0 => PowerStatus::On,
@@ -155,6 +243,7 @@ impl PowerStatus {
             _ => PowerStatus::Unknown,
         }
     }
+    /// Whether the device is on or going on.
     pub fn is_on(self) -> bool {
         matches!(self, PowerStatus::On | PowerStatus::ToOn)
     }
@@ -166,9 +255,18 @@ pub enum BusEvent {
     /// The TV reported or announced a power state.
     TvPower(PowerStatus),
     /// A device became the active source (`ours` = it is us).
-    ActiveSource { phys_addr: u16, ours: bool },
+    ActiveSource {
+        /// Physical address of the new active source.
+        phys_addr: u16,
+        /// Whether that is the player, or a device the player is plugged
+        /// into (see [`BusState::other_source`]).
+        ours: bool,
+    },
     /// A `<Standby>` was received from `from` (to us or broadcast).
-    Standby { from: u8 },
+    Standby {
+        /// Logical address of the sender.
+        from: u8,
+    },
     /// The TV selected our input (`<Set Stream Path>` to our address).
     StreamPathToUs,
     /// Our physical address changed (hotplug); `None` = invalid.
@@ -180,13 +278,21 @@ pub enum BusEvent {
 /// What we know about the bus, kept up to date from received messages.
 #[derive(Debug, Clone, Default)]
 pub struct BusState {
+    /// Our physical address; `None` while the TV gives none (it is off and
+    /// drops hotplug, or the cable is out).
     pub phys_addr: Option<u16>,
+    /// Our logical address (a Playback device: 4, 8 or 11); `None` until one
+    /// is claimed.
     pub log_addr: Option<u8>,
+    /// Physical address of the device the TV shows, if known.
     pub active_source: Option<u16>,
     /// The last active source seen, kept when the TV goes to standby (it
     /// usually comes back on that input) and when nobody answers.
     pub last_route: Option<u16>,
+    /// The TV's power state, as last reported or inferred from its messages.
     pub tv_power: Option<PowerStatus>,
+    /// Whether an audio system is on the bus. Not filled in at present (always
+    /// `None`).
     pub audio_system_present: Option<bool>,
     /// We show a menu (prmpd's guide on the TV): told the TV with
     /// `<Menu Status>`, so that it passes the remote's keys on.
@@ -205,6 +311,7 @@ fn leads_to(route: u16, to: u16) -> bool {
 }
 
 impl BusState {
+    /// Whether we are the active source, as far as known.
     pub fn we_are_active(&self) -> bool {
         self.phys_addr.is_some() && self.active_source == self.phys_addr
     }

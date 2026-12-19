@@ -110,10 +110,10 @@ impl Source {
         let mut s = self.clone();
         if let Some(url) = c.url {
             let url = url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
-            if let Some(u) = &url {
-                if !valid_url(u) {
-                    return Err("the guide address must be an http or https address".into());
-                }
+            if let Some(u) = &url
+                && !valid_url(u)
+            {
+                return Err("the guide address must be an http or https address".into());
             }
             s.url = url;
         }

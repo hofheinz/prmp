@@ -1,17 +1,63 @@
 # Settings
 
-- **Player**: version, address and certificate fingerprint of the player, .
-- **Music library**: its size. **Rescan** looks through the music folder again (films: menu of the [Video](videos) tab).
-- **Paired devices**: all devices that may use the player, with their [roles](pairing). Administrators can remove devices.
-- **Sound**: [5.1 surround](surround) and loudness normalisation (ReplayGain). “Automatic” uses album gain, and track gain while shuffling.
-- **Films & TV**: whether films start with subtitles: **Off**, **Only forced** (only the parts in another language, if the film has such a track; the default) or **On**. The setting is stored on the player, for all devices; the player's list of preferred languages chooses the track. The subtitle menu of a playing film changes it at any time.
-  - **HDMI output mode**: *Auto* (the default) switches the TV to each film's frame rate before it starts: a Blu-ray at 23.98 or 24 Hz (no judder), a PAL DVD or European TV at 50 Hz, an NTSC DVD at 59.94 Hz, in 1080p, or in 4K for a 4K film. The player scales smaller pictures (DVDs, 720p) itself, which usually looks better than the TV's scaling. Live TV channels and online videos use what the player saw the last time they played. A fixed mode (one of those the TV offers) is used for every video. Changing the mode makes the TV's picture go dark for a moment; the player does it while the screen is still black.
-  - **Black bars**: films on DVD often have black bars above and below (or at the sides) inside the picture, so they appear small on a wide TV. The player finds them after about ten seconds and cuts them away: *Remove on DVDs* (the default), *Remove whenever possible* or *Keep them*. This works only for pictures the player decodes in software (all DVDs and most TV, not HEVC). In [Now playing](now-playing), **Zoom** does the same on request.
-  - **TV remote keys**: the arrow keys, OK and the volume keys of the TV's remote can do what a button of [Now playing](now-playing) does, for example Up and Down jump 1 min back and forward or switch the zoom, OK shows the position. Keys you leave at *As usual* do what they always did (arrow keys: 10 s jumps; OK: play/pause, or the [guide on the TV](tv) while a channel plays; volume: the volume). Many TVs keep the volume keys for themselves and do not pass them on to the player.
-- **Appearance**: light or dark (or as Android is set), the colours (from the wallpaper on Android 12 and later, or one of several fixed palettes), a black background for dark mode (saves power on OLED screens), the animations, the size of the interface, and whether albums and films show as tiles or as a list.
-  - **Animations**: *Normal* follows Android's animation speed (with animations removed in Android's accessibility or developer settings, nothing moves here either). *Reduced* changes screens, also when going back, with a short fade, and list entries no longer slide into place. *Off* changes screens at once.
-- **Behaviour**: what tapping and long-pressing does, the layout of the [Now playing](now-playing) screen, where the volume keys go, the queue beside other screens, and what happens when the TV switches off and on again (or to another input or app and back): live TV, radio and web pages always stop when it goes off (a film or music pauses, or stops); when it comes back on, the player starts live TV on the last channel, or (*What was on*) live TV, the radio or a [web page](web) afresh, with a film waiting paused, or (*A blank screen*) nothing, stopping a paused film (it keeps its place).
-- **Lights**: [lights that follow the music](lights-music).
-- **Online**: [lyrics](lyrics) from LRCLIB and [MusicBrainz](musicbrainz) pages, fetched by this device, and the [TV guide](tv), which the player fetches from the address set here. **Fetch all missing details now** fills in lyrics and film details for the whole library at once; details and posters of [films](videos) are downloaded by the player itself, only on request.
+## Player
+- The player's address, with its version (prmpd …) and whether this device is connected to it.
+- **Certificate fingerprint**: the fingerprint of the player's certificate, which this device checked when it was paired.
+- **Role of this device**: **Administrator** or **Control** (see [Pairing devices and roles](pairing)).
+
+## Sound
+The sound settings are stored on the player and apply to all devices.
+- **5.1 surround**: the player upmixes stereo to 5.1 for the soundbar. **Surround sound** chooses a preset and fine-tunes it (see [Surround sound](surround)).
+- **Music lights**: Zigbee lights that follow the music (see [Music lights](lights-music)).
+- **Loudness normalisation** (ReplayGain): *Automatic* uses album gain, and track gain while shuffling. The other choices are *Album gain*, *Track gain* and *Off*.
+
+## Video
+The video settings are stored on the player and apply to all devices.
+- **Subtitles at the start**: whether films start with subtitles. *Off*, *Only forced* (the default) or *On*. *Only forced* shows only the parts in another language, if the film has such a track. The player's list of preferred languages chooses the track. The subtitle menu of a playing film changes it at any time.
+- **Display mode**: the HDMI mode the TV is switched to for videos. *Auto* (the default) switches the TV to each film's frame rate before the film starts: a Blu-ray at 23.98 or 24 Hz (no judder), a PAL DVD or European TV at 50 Hz, an NTSC DVD at 59.94 Hz. The resolution is 1080p, or 4K for a 4K film. The player scales smaller pictures (DVDs, 720p) itself, which usually looks better than the TV's scaling. Live TV channels and online videos use the mode the player saw the last time they played. A fixed mode (one of those the TV offers) is used for every video. Changing the mode makes the TV's picture go dark for a moment, so the player changes it while the screen is still black.
+- **Black bars**: films on DVD often have black bars inside the picture, above and below or at the sides. On a wide TV the picture then looks small. The player finds the bars after about ten seconds and cuts them away: *Remove on DVDs* (the default), *Remove whenever possible* or *Keep them*. This works only for pictures the player decodes in software: all DVDs and most TV channels, but not HEVC. In [Now playing](now-playing), **Zoom** does the same on request.
+- **TV remote keys**: the arrow keys, OK and the volume keys of the TV remote can do what a button in [Now playing](now-playing) does. For example, Up and Down can jump 1 min back and forward or switch the zoom, and OK can show the position. Keys left at *As usual* do what they always do: the arrow keys jump 10 s, OK plays and pauses (or opens the [TV guide on the TV](tv) while a channel plays), and the volume keys change the volume. Many TVs keep the volume keys for themselves and do not pass them on to the player.
+
+## Smart shuffle and listening history
+This item opens [Smart shuffle](smart-shuffle). It shows how many plays this device has recorded.
+
+## Appearance
+These settings apply to this device only.
+- **Light or dark**: *Light*, *Dark* or *As Android is set*.
+- **Colours**: *From the wallpaper* (Android 12 and later) or one of several fixed palettes.
+- **Black background**: black instead of dark grey in dark mode, which saves power on OLED screens.
+- **Animations**: *Normal* follows Android's animation speed. If animations are removed in Android's accessibility or developer settings, nothing moves here either. *Reduced* changes screens with a short fade, also when going back, and list entries no longer slide into place. *Off* changes screens at once.
+- **Interface size**: *Automatic* chooses a size for this screen, or choose a fixed size in percent.
+- **Show albums as** and **Show films & series as**: *Tiles* with large pictures, or a *List* with one per row, so that more fit on the screen.
+
+## Behaviour
+- **Tapping a track**, **Long-pressing a track or album**, and the long-press and swipe gestures in the queue and playlists: what each of them does, for example play the album from this track or show the menu.
+- **“Now playing” screen**: the buttons of the [Now playing](now-playing) screen, their rows and order, and the details.
+- **Volume keys**: where the volume keys of this device go. *Output device* (the default) works like the volume buttons in Now playing. *The player’s own volume* changes the player's volume instead. *This device* leaves the keys to this device. **Also outside the app** lets them work with the screen locked or another app in front, while something plays.
+- **Queue beside other screens**: on wide screens, such as a tablet in landscape, the [queue](queue) stays next to the other screens.
+- **When the TV switches off during a film or music**: this also applies when the TV switches to another input or app. *Pause* (the default) or *Stop*. With *Wake it again after automatic standby*, the player switches the TV back on if it went to standby by itself after hours without a key press, and playback goes on; if you switched it off, playback pauses. Live TV, radio and web pages always stop.
+- **When the TV comes back on**: *Live TV on the last channel* (the default) starts live TV; a film keeps its position. *What was on* starts live TV, the radio or a [web page](web) afresh, and a film or music waits, paused, where it was. *A blank screen* starts nothing, and a paused film or music stops (it keeps its place).
+
+## Online
+This device fetches lyrics and MusicBrainz pages. The player fetches the TV guide, film details and pictures of artists, only when asked or on the schedule set here.
+- **Lyrics from LRCLIB**: looks up missing [lyrics](lyrics) on lrclib.net when you open them. This device asks, not the player.
+- **Forget fetched lyrics**: removes the lyrics looked up online from the player.
+- **MusicBrainz in the app**: shows [MusicBrainz](musicbrainz) pages inside the app. This device fetches them.
+- **TV guide**: the address the player fetches the TV guide from, and how often (see [Live TV](tv)).
+- **Fetch all missing details now**: fetches what is missing, once for the whole library. The player downloads the details and posters of [films](videos) and series with an IMDb ID, and pictures of artists that have none. With **Lyrics from LRCLIB** switched on, this device also fetches the lyrics of all tracks. Everything is kept on the player for all devices.
+- **Export metadata files**: writes one file per video with its details and episodes into the player's metadata folder (see [Series on disc](videos-series)).
+
+## Music library
+The number of artists, albums and tracks. **Rescan** looks through the music folder again. For films, use the **Rescan** button (the circular arrow) at the top of the Films tab.
+
+## Paired devices
+Shown on administrator devices. It lists all devices that may use the player, with their [roles](pairing) and when they were last seen. Tap a device to change its role. The bin removes a device.
+
+## This device
+- **Pair with a player** opens the pairing screen, for example after the player was set up again.
+- **Unpair this device**: the player forgets this device. To use it again, pair it again with **prmpctl pair**.
+
+## About
+The app's version and licence, and a link to the **Source code**.
 
 See also: [Troubleshooting](troubleshooting).

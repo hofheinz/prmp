@@ -4,6 +4,19 @@
 //! (position, pause, tracks, chapters, disc titles) and sends commands.
 //! mpv exits when the video ends or on `quit`; [`Mpv::wait`] reports how
 //! it ended.
+//!
+//! Contract with mpv: started with `--no-config` (no user or system
+//! configuration), `--input-ipc-server=SOCKET`, no key bindings and no
+//! terminal input; then the picture's and `[mpv] args`, and the target
+//! (a file or URL after `--`, a disc image as `--bluray-device`/
+//! `--dvd-device` with `bd://`/`dvd://`). Over the
+//! socket each command is one JSON line `{"command": [...], "request_id":
+//! N}`, answered by a line with the same `request_id` (5 s, else
+//! [`MpvError::Command`]); the properties in [`OBSERVED`] are followed with
+//! `observe_property` and arrive as `property-change` events, which update
+//! [`State`]. Error messages on stderr are logged and kept for
+//! [`State::failure`]. mpv is killed if the [`Mpv`] is dropped while it
+//! runs.
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -137,12 +150,17 @@ fn warn_without_fonts() {
     });
 }
 
+/// How to start mpv for one target.
 pub struct Spec {
+    /// The mpv program (`[mpv] program`, resolved).
     pub program: PathBuf,
     /// Output and decoding options (`--vo=…`, `--hwdec=…`, …).
     pub args: Vec<String>,
+    /// The control socket (`state_dir/mpv.sock`; removed and created anew).
     pub socket: PathBuf,
+    /// What to play.
     pub target: Target,
+    /// Where to start (ms; 0: at the start).
     pub start_ms: u64,
     /// mpv volume 0–100 (cubic), and mute.
     pub volume: Option<(f64, bool)>,
@@ -356,20 +374,27 @@ impl State {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MpvError {
+    /// The program could not be run (not installed, sandbox).
     #[error("cannot start mpv: {0}")]
     Spawn(std::io::Error),
+    /// mpv runs but its socket never appeared.
     #[error("mpv did not open its control socket")]
     NoSocket,
+    /// mpv ended before it played (with its last error message).
     #[error("mpv could not play it ({0})")]
     Exited(String),
+    /// mpv refused a command, or did not answer it in time.
     #[error("mpv: {0}")]
     Command(String),
+    /// mpv has ended; nothing more can be sent.
     #[error("mpv has exited")]
     Gone,
 }
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
+/// A running mpv and its control connection. Shared (`Arc`); every method
+/// may be called from any task.
 pub struct Mpv {
     writer: tokio::sync::Mutex<tokio::net::unix::OwnedWriteHalf>,
     pending: Pending,
@@ -927,6 +952,8 @@ impl Mpv {
         self.plan.lock().unwrap().as_ref().map(|p| p.picture.clone())
     }
 
+    /// Send one IPC command (a JSON array, e.g. `["seek", 10]`) and wait
+    /// for its answer's `data`.
     pub async fn command(&self, args: Value) -> Result<Value, MpvError> {
         if *self.exited.borrow() {
             return Err(MpvError::Gone);
@@ -952,10 +979,12 @@ impl Mpv {
         }
     }
 
+    /// Set a property (`set_property`).
     pub async fn set(&self, prop: &str, value: Value) -> Result<(), MpvError> {
         self.command(json!(["set_property", prop, value])).await.map(|_| ())
     }
 
+    /// What mpv reported last.
     pub fn state(&self) -> State {
         self.state.lock().unwrap().clone()
     }
@@ -970,10 +999,10 @@ impl Mpv {
         let mut rx = self.exited.clone();
         let _ = rx.wait_for(|e| *e).await;
         let child = self.child.lock().unwrap().take();
-        if let Some(mut c) = child {
-            if tokio::time::timeout(Duration::from_secs(5), c.wait()).await.is_err() {
-                let _ = c.kill().await;
-            }
+        if let Some(mut c) = child
+            && tokio::time::timeout(Duration::from_secs(5), c.wait()).await.is_err()
+        {
+            let _ = c.kill().await;
         }
         self.state()
     }
@@ -1241,10 +1270,10 @@ impl Mpv {
                     None => self.quality_base.lock().unwrap().clone().unwrap_or_default(),
                 };
                 for (o, x) in QUALITY_OPTIONS.iter().zip(values) {
-                    if !x.is_null() {
-                        if let Err(e) = self.set(o, x).await {
-                            tracing::debug!("mpv {o}: {e}");
-                        }
+                    if !x.is_null()
+                        && let Err(e) = self.set(o, x).await
+                    {
+                        tracing::debug!("mpv {o}: {e}");
                     }
                 }
                 self.view.lock().unwrap().quality = v.into();

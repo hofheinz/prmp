@@ -6,8 +6,13 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.random.Random
 
-/** Plays of one track, album, artist, genre or decade, with time-decayed sums. */
+/**
+ * Plays of one track, album, artist, genre or decade, with time-decayed
+ * sums (each play weighted 0.5^(age / half-life), see [Scoring.profile]).
+ * Mutable only while the profile is built.
+ */
 class Stat {
+    /** Plays by outcome, not decayed. */
     var finished = 0
     var partial = 0
     var skipped = 0
@@ -17,6 +22,7 @@ class Stat {
 
     /** Decayed sum of skips. */
     var neg = 0.0
+    /** Start of the latest play, epoch ms (0: none). */
     var lastPlayed = 0L
 
     val plays: Int get() = finished + partial + skipped
@@ -28,13 +34,21 @@ class Stat {
     fun affinity(prior: Double = PRIOR): Double = (pos - neg) / (pos + neg + prior)
 
     companion object {
+        /** Neutral plays assumed by [affinity]: one finished play gives 0.4. */
         const val PRIOR = 1.5
     }
 }
 
+/** What a [Stat] is about. */
 enum class Facet { TRACK, ALBUM, ARTIST, GENRE, DECADE }
 
-/** What the history says, per facet. Built from all recorded plays. */
+/**
+ * What the history says, per facet. Built from all recorded plays by
+ * [Scoring.profile]. Keys: [track] by favourite key, [album] by library
+ * album id, [artist] by the track's artist name, [genre] by [Scoring.genreKey],
+ * [decade] by its first year (1990). [plays] counts all plays, [firstPlay]
+ * is the oldest one's start (epoch ms; null: none).
+ */
 class Profile(
     val track: Map<String, Stat>,
     val album: Map<String, Stat>,
@@ -46,6 +60,7 @@ class Profile(
     /** Display names: track key → "title — artist", album ID → title, genre key → genre as tagged. */
     val labels: Map<Pair<Facet, String>, String> = emptyMap(),
 ) {
+    /** A name for [key] to show; the key itself if none is known. */
     fun label(facet: Facet, key: String): String = labels[facet to key] ?: key
 
     companion object {
@@ -53,21 +68,31 @@ class Profile(
     }
 }
 
-/** Favourites as the scorer needs them. */
+/**
+ * Favourites as the scorer needs them: track favourite keys, library album
+ * ids, artist names.
+ */
 data class FavoriteSet(
     val tracks: Set<String> = emptySet(),
     val albums: Set<String> = emptySet(),
     val artists: Set<String> = emptySet(),
 )
 
+/** How smart shuffle picks. */
 data class SmartParams(
     /** 0: stick closely to what is liked; 1: nearly uniform, with a bonus for unplayed tracks. */
     val adventure: Double = 0.4,
+    /** A play counts half after this many days, a quarter after twice as many. */
     val halfLifeDays: Double = 30.0,
     /** Keep this many other tracks between two by the same artist. */
     val artistGap: Int = 3,
 )
 
+/**
+ * The terms of a score: the facets' affinities ([TRACK] … [DECADE]),
+ * favourites, a bonus for a track never played or not lately, and the
+ * penalties for a track or artist played a short while ago.
+ */
 enum class ReasonKind {
     TRACK, ALBUM, ARTIST, GENRE, DECADE,
     FAV_TRACK, FAV_ALBUM, FAV_ARTIST,
@@ -80,12 +105,31 @@ enum class ReasonKind {
  */
 data class Reason(val kind: ReasonKind, val value: Double, val subject: String = "", val stat: Stat? = null, val ago: Long = 0)
 
+/**
+ * A track with its [score] (the sum of the terms, at most about ±6; higher
+ * is likelier) and, where asked for, the [reasons] behind it, largest first.
+ */
 data class Scored(val track: CatalogTrack, val score: Double, val reasons: List<Reason>)
 
 /** A line of the preferences overview. */
 data class Preference(val facet: Facet, val name: String, val stat: Stat, val weight: Double)
 
+/**
+ * The smart-shuffle model, all on this device and pure (the time is
+ * passed in; tests use their own). A track's score is the sum of:
+ * - each facet's affinity (−1…+1, see [Stat.affinity]) times its weight
+ *   (W_TRACK … W_DECADE);
+ * - a bonus per favourite: the track, its album, its artist;
+ * - for a track never played, NEVER_PLAYED times the adventure (0…1);
+ *   for one not played for NOT_RECENT_DAYS, NOT_RECENT;
+ * - RECENT times e^(−age/2 days) for the track's last play, and
+ *   ARTIST_RECENT times e^(−age/4 h) for its artist's.
+ * [pick] then draws tracks with probability ∝ e^(score/T), the temperature
+ * T growing with the adventure ([temperature]), keeping artists apart.
+ * Weights and constants are tuned by hand; changing them changes picks only.
+ */
 object Scoring {
+    /** Milliseconds. */
     const val DAY = 86_400_000L
     const val HOUR = 3_600_000L
 
@@ -113,9 +157,12 @@ object Scoring {
         Outcome.SKIPPED -> -1.0
     }
 
+    /** A genre as compared: trimmed, lower case; null if blank. */
     fun genreKey(g: String?): String? = g?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    /** The decade of [year] (1994 → 1990); null for an unknown year (0). */
     fun decadeOf(year: Int): Int? = if (year > 0) year / 10 * 10 else null
 
+    /** The [Profile] of [plays] as of [now] (epoch ms), decayed by [SmartParams.halfLifeDays]. */
     fun profile(plays: List<Play>, now: Long, params: SmartParams = SmartParams()): Profile {
         val track = HashMap<String, Stat>()
         val album = HashMap<String, Stat>()
@@ -152,7 +199,10 @@ object Scoring {
         return Profile(track, album, artist, genre, decade, plays.size, plays.minOfOrNull { it.startedAt }, labels)
     }
 
-    /** The score of one track and, if [explain], its terms (largest first). */
+    /**
+     * The score of one track and, if [explain], its terms (largest first;
+     * terms under 0.05 left out). [now] in epoch ms.
+     */
     fun score(
         t: CatalogTrack,
         c: Catalog,
@@ -198,7 +248,7 @@ object Scoring {
         return Scored(t, total, reasons?.sortedByDescending { abs(it.value) }.orEmpty())
     }
 
-    /** Lower temperature: picks follow the scores closely. */
+    /** Lower temperature: picks follow the scores closely. 0.25 at adventure 0, 1.5 at 1. */
     fun temperature(adventure: Double): Double = 0.25 + 1.25 * adventure.coerceIn(0.0, 1.0)
 
     /**

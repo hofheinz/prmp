@@ -59,6 +59,7 @@ pub struct ArtistArt {
 pub struct ArtMap(HashMap<String, ArtistArt>);
 
 impl ArtMap {
+    /// Pictures of one album artist, by exact name.
     pub fn get(&self, artist: &str) -> Option<&ArtistArt> {
         self.0.get(artist)
     }

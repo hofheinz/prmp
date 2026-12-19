@@ -10,9 +10,11 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Scenes per group, and lights per scene, at most.
+/// Scenes per group, at most.
 pub const MAX_SCENES: usize = 32;
 
+/// The lighting setup prmp keeps; see the [module documentation](crate::setup).
+/// Missing fields take their defaults when read.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Setup {
@@ -20,6 +22,7 @@ pub struct Setup {
     pub version: u32,
     /// By Zigbee2MQTT group ID.
     pub groups: BTreeMap<u32, GroupMeta>,
+    /// The last scene ID given out (IDs are not reused).
     pub next_scene: u32,
     /// Remotes still to be bound to the coordinator instead of their room's
     /// group (done when they next wake up, i.e. at a button press).
@@ -28,6 +31,7 @@ pub struct Setup {
     /// (seeded, with their fixed IDs; changed, renamed or deleted like any
     /// other, and restored by [`Setup::restore_palettes`]), then the user's.
     pub palettes: Vec<Palette>,
+    /// Number of the last palette of one's own (`custom-N`).
     pub next_palette: u32,
 }
 
@@ -41,6 +45,7 @@ pub struct Setup {
 /// are read as the same tempo.
 pub const SETUP_VERSION: u32 = 5;
 
+/// What prmp keeps about one Zigbee group.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GroupMeta {
@@ -48,6 +53,7 @@ pub struct GroupMeta {
     pub room: bool,
     /// IEEE addresses of the remotes that control this group.
     pub remotes: Vec<String>,
+    /// Saved scenes, at most [`MAX_SCENES`].
     pub scenes: Vec<Scene>,
     /// The atmosphere running in this room (resumed when prmpd starts).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -57,9 +63,12 @@ pub struct GroupMeta {
     pub shortcuts: Vec<String>,
 }
 
+/// A saved scene: how each light of a group was.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
+    /// ID, unique within the setup.
     pub id: u32,
+    /// Name as given.
     pub name: String,
     /// `set` payload per light, by IEEE address (survives renaming).
     pub states: BTreeMap<String, Value>,
@@ -153,14 +162,17 @@ impl Setup {
         std::fs::rename(&tmp, path)
     }
 
+    /// What is kept for `group` (the default if nothing).
     pub fn meta(&self, group: u32) -> GroupMeta {
         self.groups.get(&group).cloned().unwrap_or_default()
     }
 
+    /// The entry for `group`, made if missing.
     pub fn meta_mut(&mut self, group: u32) -> &mut GroupMeta {
         self.groups.entry(group).or_default()
     }
 
+    /// Whether `group` is a room.
     pub fn is_room(&self, group: u32) -> bool {
         self.groups.get(&group).is_some_and(|m| m.room)
     }
@@ -198,6 +210,8 @@ impl Setup {
         before != self.groups.len()
     }
 
+    /// Adds a scene to `group`; its new ID, or an error with [`MAX_SCENES`]
+    /// scenes there already.
     pub fn add_scene(&mut self, group: u32, name: &str, states: BTreeMap<String, Value>) -> Result<u32, &'static str> {
         if self.meta(group).scenes.len() >= MAX_SCENES {
             return Err("too many scenes");
@@ -208,14 +222,17 @@ impl Setup {
         Ok(id)
     }
 
+    /// A scene of `group` by ID.
     pub fn scene(&self, group: u32, id: u32) -> Option<&Scene> {
         self.groups.get(&group)?.scenes.iter().find(|s| s.id == id)
     }
 
+    /// A scene of `group` by ID, to change.
     pub fn scene_mut(&mut self, group: u32, id: u32) -> Option<&mut Scene> {
         self.groups.get_mut(&group)?.scenes.iter_mut().find(|s| s.id == id)
     }
 
+    /// Removes a scene; whether it was there.
     pub fn remove_scene(&mut self, group: u32, id: u32) -> bool {
         let Some(m) = self.groups.get_mut(&group) else { return false };
         let before = m.scenes.len();

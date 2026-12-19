@@ -4,14 +4,19 @@
 use crate::page::{self, Page, PageReader};
 use std::io::{self, Read, Seek};
 
+/// Errors from reading an Ogg Opus stream.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// Reading or seeking the underlying file failed.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
+    /// The data is not a valid or supported Ogg Opus stream; the text says
+    /// what is wrong.
     #[error("not an Ogg Opus file: {0}")]
     Format(&'static str),
 }
 
+/// Result with this module's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Sample rate of all Opus granule positions.
@@ -19,21 +24,35 @@ pub const RATE: u32 = 48_000;
 /// Decoder pre-roll recommended by RFC 7845 when seeking (80 ms).
 pub const SEEK_PREROLL: u64 = 3840;
 
+/// The identification header (`OpusHead` packet, RFC 7845 §5.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpusHead {
+    /// Version byte. Only major version 0 (upper nibble 0) is accepted.
     pub version: u8,
+    /// Output channel count, at least 1 (at most 2 for mapping family 0).
     pub channels: u8,
+    /// Samples (at 48 kHz) to drop from the start of the decoder output.
     pub pre_skip: u16,
+    /// Sample rate of the original input in Hz, for information only (Opus
+    /// always decodes at 48 kHz); may be 0.
     pub input_rate: u32,
     /// Q7.8 dB, to be applied to the decoded output.
     pub output_gain: i16,
+    /// Channel mapping family: 0 = mono or stereo, 1 = Vorbis channel order
+    /// (up to 8 channels), 255 = no defined order.
     pub mapping_family: u8,
+    /// Number of Opus streams in each packet (1 for family 0).
     pub stream_count: u8,
+    /// How many of those streams are coupled (stereo) streams.
     pub coupled_count: u8,
+    /// Decoded channel index for each output channel (`channels` entries).
     pub mapping: Vec<u8>,
 }
 
 impl OpusHead {
+    /// Parses an `OpusHead` packet. Fails with [`Error::Format`] if the magic,
+    /// the version or the channel mapping is invalid; the mapping is not checked
+    /// against `stream_count` (libopus does that).
     pub fn parse(p: &[u8]) -> Result<Self> {
         if p.len() < 19 || &p[0..8] != b"OpusHead" {
             return Err(Error::Format("missing OpusHead"));
@@ -75,11 +94,17 @@ impl OpusHead {
 /// Vorbis-style comments from the OpusTags packet. Keys are upper-cased.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tags {
+    /// Encoder vendor string (lossy UTF-8); empty for tags not read from Opus.
     pub vendor: String,
+    /// `(KEY, value)` pairs in file order. Keys are ASCII upper case; a key may
+    /// occur more than once.
     pub entries: Vec<(String, String)>,
 }
 
 impl Tags {
+    /// Parses an `OpusTags` packet. Comments without `=` are skipped and invalid
+    /// UTF-8 is replaced; fails with [`Error::Format`] if the packet is
+    /// truncated.
     pub fn parse(p: &[u8]) -> Result<Self> {
         if p.len() < 16 || &p[0..8] != b"OpusTags" {
             return Err(Error::Format("missing OpusTags"));
@@ -146,8 +171,11 @@ pub fn packet_samples(p: &[u8]) -> Option<u32> {
 /// Header information of an Ogg Opus file.
 #[derive(Debug, Clone)]
 pub struct Info {
+    /// Serial number of the Opus logical stream (the first one in the file).
     pub serial: u32,
+    /// The identification header.
     pub head: OpusHead,
+    /// The comment header.
     pub tags: Tags,
     /// Offset of the first audio page.
     pub data_offset: u64,
@@ -156,6 +184,7 @@ pub struct Info {
 }
 
 impl Info {
+    /// [`duration`](Self::duration) in milliseconds, rounded down.
     pub fn duration_ms(&self) -> Option<u64> {
         self.duration.map(|d| d * 1000 / RATE as u64)
     }
@@ -213,6 +242,7 @@ pub fn probe<R: Read + Seek>(mut f: R) -> Result<Info> {
 /// timeline.
 #[derive(Debug, Clone)]
 pub struct Packet {
+    /// The raw Opus packet, as passed to the decoder.
     pub data: Vec<u8>,
     /// Granule position of the first sample of this packet.
     pub start: u64,
@@ -225,6 +255,7 @@ pub struct Packet {
 /// Streams Opus packets of one logical stream with exact positions.
 pub struct OpusReader<R> {
     pages: PageReader<R>,
+    /// Header information read by [`open`](Self::open).
     pub info: Info,
     file_len: u64,
     /// Fragment of a packet continued from the previous page.
@@ -242,6 +273,9 @@ pub struct OpusReader<R> {
 }
 
 impl<R: Read + Seek> OpusReader<R> {
+    /// Opens an Ogg Opus stream: reads the headers and the duration (see
+    /// [`probe`]) and positions the reader at the first audio packet.
+    /// Blocking; seeks to the end of the file and back.
     pub fn open(mut f: R) -> Result<Self> {
         let file_len = f.seek(io::SeekFrom::End(0))?;
         f.seek(io::SeekFrom::Start(0))?;
@@ -262,6 +296,8 @@ impl<R: Read + Seek> OpusReader<R> {
         })
     }
 
+    /// Samples at 48 kHz the caller must drop from the decoder output at the
+    /// start of the stream ([`OpusHead::pre_skip`]).
     pub fn pre_skip(&self) -> u64 {
         self.info.head.pre_skip as u64
     }

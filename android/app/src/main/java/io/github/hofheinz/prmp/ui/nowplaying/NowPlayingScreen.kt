@@ -74,6 +74,7 @@ import io.github.hofheinz.prmp.ui.components.rememberPosition
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 
+/** The Now playing tab: what is starting, a video, the radio or a web page in their own views, else the music (cover, track, position, controls as arranged in the settings). */
 @Composable
 fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQueue: () -> Unit) {
     val ctx = LocalContext.current

@@ -57,6 +57,7 @@ fn endpoint_descriptor() -> Vec<u8> {
     d
 }
 
+/// Settings for [`Network::start`] and [`Network::new`].
 #[derive(Debug, Clone)]
 pub struct Config {
     /// The serial device (resolved, e.g. /dev/ttyUSB0).
@@ -69,10 +70,16 @@ pub struct Config {
     pub log_frames: bool,
 }
 
+/// The parameters prmp formed its network with, kept in the store file.
+/// The key is secret: whoever has it can read and send the network's
+/// frames.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NetParams {
+    /// PAN ID (random, 0x0001–0xFFEF).
     pub pan_id: u16,
+    /// Extended PAN ID (random, non-zero).
     pub ext_pan_id: u64,
+    /// Radio channel (11–26).
     pub channel: u8,
     /// Network key, hex.
     pub key: String,
@@ -104,38 +111,59 @@ impl NetParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
+    /// Takes on/off and brightness or colour commands.
     Light,
+    /// Takes on/off only (a plug or relay).
     Switch,
+    /// Sends on/off, brightness or scene commands.
     Remote,
+    /// Reports temperature, humidity, occupancy, illuminance or an alarm zone.
     Sensor,
+    /// None of these; also a device whose interview has not finished.
     Other,
 }
 
+/// A paired device, as kept in the store file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Node {
+    /// IEEE (MAC) address; identifies the device for good.
     pub ieee: u64,
+    /// Short network address; may change when the device rejoins.
     pub nwk: u16,
+    /// Unique among devices and groups; at first [`ieee_str`] of the address.
     pub name: String,
+    /// Endpoints and clusters, from the interview.
     #[serde(default)]
     pub endpoints: Vec<Endpoint>,
+    /// From the Basic cluster, if the device answered.
     #[serde(default)]
     pub manufacturer: Option<String>,
+    /// From the Basic cluster, if the device answered.
     #[serde(default)]
     pub model: Option<String>,
+    /// Mains-powered, as its announcement says (such devices stay awake).
     #[serde(default)]
     pub mains: bool,
+    /// The interview finished. Unfinished ones are tried again on each
+    /// connection and when the device announces itself.
     #[serde(default)]
     pub interviewed: bool,
+    /// Colour capabilities (bits of [`zcl::caps`]), if the light reported them.
     #[serde(default)]
     pub color_caps: Option<u16>,
+    /// Colour temperature range in mireds (lowest, highest), if the light
+    /// reported a valid one.
     #[serde(default)]
     pub ct_range: Option<(u16, u16)>,
 }
 
+/// An IEEE address as `0x` and 16 lower-case hex digits.
 pub fn ieee_str(ieee: u64) -> String {
     format!("0x{ieee:016x}")
 }
 
+/// The reverse of [`ieee_str`]; the `0x` is required. `None` if not hex or
+/// longer than 64 bits.
 pub fn parse_ieee(s: &str) -> Option<u64> {
     u64::from_str_radix(s.strip_prefix("0x")?, 16).ok()
 }
@@ -161,10 +189,13 @@ impl Node {
         self.endpoints.iter().filter(|e| e.profile == zcl::PROFILE_HA || e.profile == 0xC05E)
     }
 
+    /// A home-automation endpoint takes cluster `c` (server side).
     pub fn has_input(&self, c: u16) -> bool {
         self.ha().any(|e| e.inputs.contains(&c))
     }
 
+    /// A home-automation endpoint sends cluster `c` (client side, as remotes
+    /// do).
     pub fn has_output(&self, c: u16) -> bool {
         self.ha().any(|e| e.outputs.contains(&c))
     }
@@ -175,6 +206,7 @@ impl Node {
         wanted.iter().find_map(|c| self.ha().find(|e| e.inputs.contains(c)).map(|e| e.id))
     }
 
+    /// What the device is, from its clusters (see [`NodeKind`]).
     pub fn kind(&self) -> NodeKind {
         if self.has_input(cluster::ON_OFF) && (self.has_input(cluster::LEVEL) || self.has_input(cluster::COLOR)) {
             NodeKind::Light
@@ -195,14 +227,19 @@ impl Node {
         }
     }
 
+    /// Takes colours (xy or hue and saturation). True while the capabilities
+    /// are not known.
     pub fn color(&self) -> bool {
         self.has_input(cluster::COLOR) && self.color_caps.is_none_or(|c| c & (zcl::caps::XY | zcl::caps::HUE_SAT) != 0)
     }
 
+    /// Takes brightness (the level cluster).
     pub fn brightness(&self) -> bool {
         self.has_input(cluster::LEVEL)
     }
 
+    /// The colour temperature range in mireds, if the light takes colour
+    /// temperature; (153, 500) when it did not report one.
     pub fn color_temp(&self) -> Option<(u16, u16)> {
         if !self.has_input(cluster::COLOR) || self.color_caps.is_some_and(|c| c & zcl::caps::COLOR_TEMP == 0) {
             return None;
@@ -210,6 +247,8 @@ impl Node {
         Some(self.ct_range.unwrap_or((153, 500)))
     }
 
+    /// The actions a remote can send, as Zigbee2MQTT names them; empty for
+    /// other devices.
     pub fn actions(&self) -> Vec<String> {
         if self.kind() != NodeKind::Remote {
             return vec![];
@@ -219,10 +258,14 @@ impl Node {
     }
 }
 
+/// A Zigbee group, as kept in the store file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupRec {
+    /// Group ID (1–0xFFEF).
     pub id: u16,
+    /// Unique among devices and groups.
     pub name: String,
+    /// IEEE addresses of the devices added with [`Network::group_member`].
     #[serde(default)]
     pub members: Vec<u64>,
 }
@@ -245,47 +288,72 @@ struct Store {
 pub enum Event {
     /// Devices or groups changed.
     Changed,
+    /// A device not seen before announced itself.
     Joined {
+        /// IEEE address.
         ieee: u64,
+        /// Its name (at first [`ieee_str`] of the address).
         name: String,
     },
     /// `status`: started, successful or failed.
     Interview {
+        /// IEEE address.
         ieee: u64,
+        /// Device name.
         name: String,
+        /// `"started"`, `"successful"` or `"failed"`.
         status: &'static str,
     },
+    /// A device was removed with [`Network::remove`].
     Left {
+        /// IEEE address.
         ieee: u64,
+        /// The name it had.
         name: String,
     },
+    /// A remote's button was pressed, held or released.
     Action {
+        /// IEEE address; 0 if the sender is not a known device.
         ieee: u64,
+        /// Device name; for an unknown sender its short address as `0x….`
         name: String,
+        /// As Zigbee2MQTT names it (for example `toggle`,
+        /// `brightness_up_click`; see [`zcl::actions_of`]).
         action: String,
         /// Sent to a group (the remote is bound to one), not to us: the
         /// group's lights have acted on it already.
         group: bool,
     },
+    /// Joining was opened or closed.
     PermitJoin {
+        /// How long devices may join (0: closed; at most 254).
         seconds: u32,
     },
+    /// The stick's network came up (true) or the stick went (false).
     Connected(bool),
     /// A frame was not delivered, or only slowly; the stick disconnected.
     Problem {
+        /// A device or group name, or `stick`.
         target: String,
+        /// What happened, in words for the user.
         what: String,
     },
 }
 
+/// Errors from [`Network`] operations.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum NetError {
+    /// No stick, or its network is not up yet.
     #[error("the Zigbee stick is not connected")]
     NotConnected,
+    /// No such device, group or light; says which.
     #[error("no such {0}")]
     NotFound(&'static str),
+    /// The stick failed a command or a frame.
     #[error("{0}")]
     Link(#[from] LinkError),
+    /// Anything else: the device refused or did not answer properly, a name is
+    /// taken. The text is for the user.
     #[error("{0}")]
     Failed(String),
 }
@@ -304,6 +372,15 @@ impl NetError {
 
 type Key = (u16, u16, u8);
 
+/// The Zigbee network on one deCONZ stick, shared as `Arc<Network>`.
+///
+/// Every method may be called from any thread. Async methods, and those
+/// that send in the background ([`Network::set`],
+/// [`Network::request_state`]), need a Tokio runtime. Methods that change
+/// devices or groups write the store file at once (blocking; atomically,
+/// mode 0600, as it holds the network key) and send [`Event::Changed`].
+/// Events go to every [`Network::subscribe`]r; one that falls more than 64
+/// events behind loses the oldest.
 pub struct Network {
     cfg: Config,
     store: Mutex<Store>,
@@ -681,26 +758,32 @@ impl Network {
 
     // ---- what the rest of prmp reads ----
 
+    /// The stick is connected and its network is up.
     pub fn connected(&self) -> bool {
         self.link().is_ok()
     }
 
+    /// Receives every [`Event`] from now on.
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
     }
 
+    /// All paired devices.
     pub fn nodes(&self) -> Vec<Node> {
         self.store.lock().unwrap().nodes.clone()
     }
 
+    /// The device with this IEEE address.
     pub fn node(&self, ieee: u64) -> Option<Node> {
         self.store.lock().unwrap().nodes.iter().find(|n| n.ieee == ieee).cloned()
     }
 
+    /// The device with this exact name.
     pub fn node_by_name(&self, name: &str) -> Option<Node> {
         self.store.lock().unwrap().nodes.iter().find(|n| n.name == name).cloned()
     }
 
+    /// All groups.
     pub fn groups(&self) -> Vec<GroupRec> {
         self.store.lock().unwrap().groups.clone()
     }
@@ -714,6 +797,8 @@ impl Network {
         self.states.lock().unwrap().get(&ieee).cloned()
     }
 
+    /// Seconds devices may still join (0: closed). Counted by prmp, not asked
+    /// of the stick.
     pub fn permit_join_left(&self) -> u32 {
         self.permit_until
             .lock()
@@ -747,10 +832,10 @@ impl Network {
                 if let Some(a) = zcl::parse_annce(&i.asdu) {
                     self.on_annce(a);
                 }
-            } else if i.cluster & zdo::RESPONSE != 0 {
-                if let (Some(n), Some(&tsn)) = (nwk.or(node.as_ref().map(|x| x.1)), i.asdu.first()) {
-                    self.deliver((n, i.cluster, tsn), i.asdu.clone());
-                }
+            } else if i.cluster & zdo::RESPONSE != 0
+                && let (Some(n), Some(&tsn)) = (nwk.or(node.as_ref().map(|x| x.1)), i.asdu.first())
+            {
+                self.deliver((n, i.cluster, tsn), i.asdu.clone());
             }
             return;
         }
@@ -758,10 +843,9 @@ impl Network {
         let Some(src) = nwk.or(node.as_ref().map(|x| x.1)) else { return };
         if !h.cluster_specific()
             && matches!(h.command, zcl::global::READ_ATTRIBUTES_RSP | zcl::global::REPORT_ATTRIBUTES)
+            && let Some((ieee, _, _)) = &node
         {
-            if let Some((ieee, _, _)) = &node {
-                self.apply_attributes(*ieee, i.cluster, &zcl::parse_attributes(h.command, payload));
-            }
+            self.apply_attributes(*ieee, i.cluster, &zcl::parse_attributes(h.command, payload));
         }
         if h.to_client() || h.command == zcl::global::DEFAULT_RSP && !h.cluster_specific() {
             self.deliver((src, i.cluster, h.tsn), i.asdu.clone());
@@ -945,34 +1029,32 @@ impl Network {
         }
         let mut probe = Node { endpoints: endpoints.clone(), ..Node::new(ieee, nwk) };
         let basic_ep = probe.ha().find(|e| e.inputs.contains(&cluster::BASIC)).or(probe.ha().next()).map(|e| e.id);
-        if let Some(ep) = basic_ep {
-            if let Ok(attrs) = self.read_attrs(nwk, ep, cluster::BASIC, &[attr::MANUFACTURER, attr::MODEL]).await {
-                for (id, v) in attrs {
-                    if let zcl::Value::Str(s) = v {
-                        let s = (!s.is_empty()).then_some(s);
-                        if id == attr::MANUFACTURER {
-                            probe.manufacturer = s;
-                        } else if id == attr::MODEL {
-                            probe.model = s;
-                        }
+        if let Some(ep) = basic_ep
+            && let Ok(attrs) = self.read_attrs(nwk, ep, cluster::BASIC, &[attr::MANUFACTURER, attr::MODEL]).await
+        {
+            for (id, v) in attrs {
+                if let zcl::Value::Str(s) = v {
+                    let s = (!s.is_empty()).then_some(s);
+                    if id == attr::MANUFACTURER {
+                        probe.manufacturer = s;
+                    } else if id == attr::MODEL {
+                        probe.model = s;
                     }
                 }
             }
         }
-        if probe.has_input(cluster::COLOR) {
-            if let Some(ep) = probe.light_ep() {
-                if let Ok(attrs) = self
-                    .read_attrs(nwk, ep, cluster::COLOR, &[attr::COLOR_CAPABILITIES, attr::CT_MIN, attr::CT_MAX])
-                    .await
-                {
-                    let get = |id| attrs.iter().find(|a| a.0 == id).and_then(|a| a.1.as_u64()).map(|v| v as u16);
-                    probe.color_caps = get(attr::COLOR_CAPABILITIES);
-                    if let (Some(lo), Some(hi)) = (get(attr::CT_MIN), get(attr::CT_MAX)) {
-                        if lo > 0 && hi > lo {
-                            probe.ct_range = Some((lo, hi));
-                        }
-                    }
-                }
+        if probe.has_input(cluster::COLOR)
+            && let Some(ep) = probe.light_ep()
+            && let Ok(attrs) =
+                self.read_attrs(nwk, ep, cluster::COLOR, &[attr::COLOR_CAPABILITIES, attr::CT_MIN, attr::CT_MAX]).await
+        {
+            let get = |id| attrs.iter().find(|a| a.0 == id).and_then(|a| a.1.as_u64()).map(|v| v as u16);
+            probe.color_caps = get(attr::COLOR_CAPABILITIES);
+            if let (Some(lo), Some(hi)) = (get(attr::CT_MIN), get(attr::CT_MAX))
+                && lo > 0
+                && hi > lo
+            {
+                probe.ct_range = Some((lo, hi));
             }
         }
         {
@@ -1061,14 +1143,14 @@ impl Network {
     pub fn set_with(&self, target: &str, p: &Value, how: Delivery) -> bool {
         let mut lanes = self.lanes.lock().unwrap();
         if let Some(lane) = lanes.get_mut(target) {
-            if let Some((old, old_how, _)) = lane.queue.back() {
-                if let Some(m) = merge_set(old, p) {
-                    let how = if *old_how == Delivery::Prompt { how } else { Delivery::Acknowledged };
-                    let Some(job) = self.set_job(target, &m, how) else { return false };
-                    self.diag.merged();
-                    *lane.queue.back_mut().unwrap() = (m, how, job);
-                    return true;
-                }
+            if let Some((old, old_how, _)) = lane.queue.back()
+                && let Some(m) = merge_set(old, p)
+            {
+                let how = if *old_how == Delivery::Prompt { how } else { Delivery::Acknowledged };
+                let Some(job) = self.set_job(target, &m, how) else { return false };
+                self.diag.merged();
+                *lane.queue.back_mut().unwrap() = (m, how, job);
+                return true;
             }
             let Some(job) = self.set_job(target, p, how) else { return false };
             lane.queue.push_back((p.clone(), how, job));
@@ -1309,6 +1391,8 @@ impl Network {
         }
     }
 
+    /// Renames a device. Fails if another device or a group has the name.
+    /// Changes only the store; nothing is sent.
     pub fn rename(&self, ieee: u64, to: &str) -> Result<(), NetError> {
         {
             let mut s = self.store.lock().unwrap();
@@ -1328,10 +1412,10 @@ impl Network {
     pub async fn remove(&self, ieee: u64, force: bool) -> Result<(), NetError> {
         let n = self.node(ieee).ok_or(NetError::NotFound("device"))?;
         let r = self.zdo(n.nwk, zdo::MGMT_LEAVE_REQ, |t| zcl::zdo_leave(t, ieee)).await;
-        if let Err(e) = r {
-            if !force {
-                return Err(e);
-            }
+        if let Err(e) = r
+            && !force
+        {
+            return Err(e);
         }
         {
             let mut s = self.store.lock().unwrap();
@@ -1347,6 +1431,9 @@ impl Network {
         Ok(())
     }
 
+    /// Creates a group with the lowest free ID and returns it. Fails if a
+    /// device or group has the name. Changes only the store; members are added
+    /// with [`Network::group_member`].
     pub fn add_group(&self, name: &str) -> Result<u16, NetError> {
         let id = {
             let mut s = self.store.lock().unwrap();
@@ -1364,6 +1451,7 @@ impl Network {
         Ok(id)
     }
 
+    /// Renames a group. Fails if a device or another group has the name.
     pub fn rename_group(&self, id: u16, to: &str) -> Result<(), NetError> {
         {
             let mut s = self.store.lock().unwrap();
@@ -1377,6 +1465,8 @@ impl Network {
         Ok(())
     }
 
+    /// Asks each member to leave the group (failures are only logged), then
+    /// forgets the group. Bindings of remotes to it are not undone.
     pub async fn remove_group(&self, id: u16) -> Result<(), NetError> {
         let g = self.groups().into_iter().find(|g| g.id == id).ok_or(NetError::NotFound("group"))?;
         for m in &g.members {
@@ -1499,7 +1589,6 @@ fn xy_of(c: &Value) -> Option<(f64, f64)> {
     Some(zcl::rgb_to_xy(v(0)?, v(2)?, v(4)?))
 }
 
-/// ZCL commands for a Zigbee2MQTT `set` payload: (cluster, command, payload).
 /// The frames of one `set`, sent in order.
 struct SetJob {
     link: Arc<Link>,
@@ -1534,6 +1623,14 @@ impl SetJob {
     }
 }
 
+/// ZCL commands for a Zigbee2MQTT `set` payload: (cluster, command,
+/// payload), in sending order. Keys: `state` (`ON`, `OFF`, `TOGGLE`),
+/// `brightness` (0–254), `brightness_step` (negative for down),
+/// `brightness_move` (steps per second, negative for down; 0 or `"stop"`
+/// stops), `color`
+/// (`{"x", "y"}` or `{"hex": "#rrggbb"}`), `color_temp` (mireds) and
+/// `transition` (seconds, 0–600). `OFF` wins over everything else; a step
+/// or move is sent alone. Other keys are ignored; empty if nothing applies.
 pub fn set_commands(p: &Value) -> Vec<(u16, u8, Vec<u8>)> {
     let tenths = p["transition"].as_f64().map(|t| (t.clamp(0.0, 600.0) * 10.0).round() as u16).unwrap_or(0);
     let state = p["state"].as_str();

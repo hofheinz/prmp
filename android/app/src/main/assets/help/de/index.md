@@ -1,12 +1,12 @@
 # Hilfe
 
-prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lampen; dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
+prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lampen. Dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
 
 ## Musik
-- [Läuft gerade](now-playing): der laufende Titel und die Wiedergabetasten
+- [Läuft gerade](now-playing): der laufende Titel und die Schaltflächen für die Wiedergabe
 - [Musik](music): Interpreten, Alben, Titel, Favoriten und Suche
 - [Warteschlange](queue) (ein Reiter von Musik): was als Nächstes läuft
-- [Playlists](playlists) (ein Reiter von Musik): gespeicherte Listen, M3U-Import und -Export
+- [Playlists](playlists) (ein Reiter von Musik): gespeicherte Listen, Import und Export als M3U
 - [Intelligente Zufallswiedergabe](smart-shuffle): eine Warteschlange, die lernt, was dir gefällt
 - [Liedtexte](lyrics)
 - [Titelinfo](track-info) und [MusicBrainz](musicbrainz)
@@ -17,7 +17,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 ## Video
 - [Filme und Serien](videos): DVD- und Blu-ray-Abbilder und Videodateien auf dem Fernseher
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
-- [Fernsehen](tv): Fernsehsender deines Anbieters
+- [Fernsehen](tv): die Sender deines Anbieters live auf dem Fernseher
 - [Online-Videos](online): YouTube und andere Seiten, mit Suche, Favoriten und Playlists
 - [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
 - [Aufnahmen](recordings): Sendungen aufnehmen
@@ -31,7 +31,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Fernbedienungen](lights-remotes)
 - [Geräte](lights-devices)
 - [Licht zur Musik](lights-music)
-  - [Test und Diagnose](lights-diagnostics)
+- [Licht: Test und Diagnose](lights-diagnostics) für das Licht zur Musik
 
 ## Einrichtung
 - [Einstellungen](settings)

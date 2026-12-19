@@ -70,12 +70,14 @@ class ListSearch(open: Boolean = false, query: String = "") {
     /** Whether something is being filtered out. */
     val active: Boolean get() = words.isNotEmpty()
 
+    /** Open the field, or close it and forget the query. */
     fun toggle() {
         open = !open
         if (!open) query = ""
     }
 
     companion object {
+        /** Keeps [open] and [query] across configuration changes and process death. */
         val Saver = listSaver<ListSearch, Any>(
             save = { listOf(it.open, it.query) },
             restore = { ListSearch(it[0] as Boolean, it[1] as String) },
@@ -83,6 +85,7 @@ class ListSearch(open: Boolean = false, query: String = "") {
     }
 }
 
+/** A [ListSearch] that survives rotation; closed and empty at first. */
 @Composable
 fun rememberListSearch(): ListSearch = rememberSaveable(saver = ListSearch.Saver) { ListSearch() }
 

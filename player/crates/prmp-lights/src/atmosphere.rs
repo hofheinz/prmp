@@ -12,9 +12,11 @@ use crate::palette::Rgb;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-/// Colours per palette, and palettes (the built-in ones included), at most.
+/// Fewest colours in a palette.
 pub const MIN_COLORS: usize = 2;
+/// Most colours in a palette.
 pub const MAX_COLORS: usize = 8;
+/// Most palettes, the built-in ones included.
 pub const MAX_PALETTES: usize = 40;
 
 /// The first change after a start fades this long (then the period).
@@ -63,6 +65,7 @@ impl Speed {
         Speed::new((hi / p).ln() / (hi / lo).ln())
     }
 
+    /// The speed, 0–1.
     pub fn value(self) -> f64 {
         self.0
     }
@@ -73,15 +76,17 @@ impl Speed {
         Duration::from_secs_f64(hi * (lo / hi).powf(self.0))
     }
 
-    /// The three speeds before 0.7.8.
+    /// The slowest of the speeds before 0.7.8: a change every 20 s.
     pub fn slow() -> Speed {
         Speed::of_period(Duration::from_secs(20))
     }
 
+    /// The middle one of the speeds before 0.7.8: a change every 10 s.
     pub fn medium() -> Speed {
         Speed::of_period(Duration::from_secs(10))
     }
 
+    /// The fastest of the speeds before 0.7.8: a change every 5 s.
     pub fn fast() -> Speed {
         Speed::of_period(Duration::from_secs(5))
     }
@@ -126,7 +131,9 @@ fn default_depth() -> f64 {
 /// (seeded, then the user's to change or delete), or the user's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Palette {
+    /// Stable ID: a built-in palette's own (`jungle`, …) or `custom-N`.
     pub id: String,
+    /// Display name, 1–64 characters.
     pub name: String,
     /// `#rrggbb`, [`MIN_COLORS`] to [`MAX_COLORS`].
     pub colors: Vec<String>,
@@ -142,6 +149,7 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The colours that parse (see [`Rgb::parse`]).
     pub fn rgb(&self) -> Vec<Rgb> {
         self.colors.iter().filter_map(|c| Rgb::parse(c)).collect()
     }
@@ -162,6 +170,7 @@ impl Palette {
     }
 }
 
+/// Whether a brightness (1–254) and a depth (0–1) are acceptable; why not.
 pub fn check_levels(brightness: u8, depth: f64) -> Result<(), String> {
     if !(1..=254).contains(&brightness) {
         return Err("brightness: 1 to 254".into());
@@ -211,10 +220,13 @@ pub fn builtin() -> Vec<Palette> {
 pub struct Atmosphere {
     /// A palette's ID.
     pub palette: String,
+    /// How fast it changes.
     #[serde(default)]
     pub speed: Speed,
+    /// The highest brightness (1–254).
     #[serde(default = "default_brightness")]
     pub brightness: u8,
+    /// How far the lights dim between their brightest moments (0–1).
     #[serde(default = "default_depth")]
     pub depth: f64,
 }
@@ -224,9 +236,14 @@ pub struct Atmosphere {
 pub struct Run {
     /// The room's lights (never its group).
     pub lights: Vec<String>,
+    /// The palette's colours.
     pub colors: Vec<Rgb>,
+    /// Time between a light's changes (see [`Speed::period`]; stretched by
+    /// [`within_rate`] for many lights).
     pub period: Duration,
+    /// The highest brightness (1–254).
     pub brightness: u8,
+    /// How far the lights dim between their brightest moments (0–1).
     pub depth: f32,
 }
 
@@ -293,6 +310,8 @@ pub struct Drift {
 }
 
 impl Drift {
+    /// Starts the atmosphere at `now`; the lights begin 0.4 s apart. `seed`
+    /// varies the colours and rhythm.
     pub fn new(run: Run, now: Instant, seed: u64) -> Drift {
         let mut rng = Rng::new(seed);
         let n = run.colors.len().max(1);
@@ -314,6 +333,7 @@ impl Drift {
         Drift { run, lights, rng, sent: 0, waited: 0 }
     }
 
+    /// What it runs.
     pub fn run(&self) -> &Run {
         &self.run
     }

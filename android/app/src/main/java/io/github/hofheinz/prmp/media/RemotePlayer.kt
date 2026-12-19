@@ -35,6 +35,26 @@ import kotlinx.coroutines.launch
  *
  * The playlist is a window of previous/current/next queue items: enough for
  * the system controls, and small however long the queue is.
+ *
+ * How the player's state maps to the session (rebuilt by [getState] on
+ * every change of status, queue, connection or settings):
+ * - a video, channel, recording or online video (`status.video`): one item
+ *   with title, year and poster; position and duration from mpv;
+ *   buffering while loading or waiting for data;
+ * - the radio (`status.radio`): one live item (station, ICY title, logo);
+ *   no seeking, shuffle or repeat; next and previous step through the
+ *   favourites;
+ * - a web page (`status.web`): one item named after the page; play/pause
+ *   act on the page's video; next and previous are offered as for the
+ *   radio and go to the player's `next`/`previous` as they are;
+ * - music: the queue window, with shuffle and repeat;
+ * - nothing (or not paired): idle, an empty playlist.
+ *
+ * Commands go to the player through [PlayerRepository.exec]; play may ask
+ * to take the TV over ([PlayerRepository.execStart]). Seeking to another
+ * item of the window plays that queue item. The state shown is always the
+ * player's: a command changes it only when the player reports back.
+ * Runs on the main looper, with [scope] (main thread) for commands.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class RemotePlayer(
@@ -47,6 +67,7 @@ class RemotePlayer(
     /** Item IDs of the current window, matching the playlist indices. */
     private var windowIds: List<Long> = emptyList()
 
+    /** The commands for music and videos, without the volume. */
     private val commands = Player.Commands.Builder().addAll(
         COMMAND_PLAY_PAUSE,
         COMMAND_STOP,
@@ -84,7 +105,9 @@ class RemotePlayer(
         COMMAND_SET_REPEAT_MODE,
     ).build()
 
+    /** Remote playback with a volume of 0…100: the system sends the volume keys here. */
     private val remoteInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
+    /** Local playback: the volume keys stay with this device. */
     private val localInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_LOCAL).build()
 
     /** Where the volume keys go outside the app, or null: to this device. */
@@ -101,6 +124,10 @@ class RemotePlayer(
         }
     }
 
+    /**
+     * The session's view of the player now (see the class). Also records the
+     * queue item ids of the window for [handleSeek].
+     */
     override fun getState(): State {
         val snap = repo.status.value
         val api = repo.api
@@ -238,6 +265,7 @@ class RemotePlayer(
             .build()
     }
 
+    /** A queue entry as a media item, with its cover (512 px) as artwork. */
     private fun mediaItem(e: QueueEntry, api: ApiClient): MediaItem {
         val t: Track? = e.track
         val meta = MediaMetadata.Builder()
@@ -254,6 +282,7 @@ class RemotePlayer(
         return MediaItem.Builder().setMediaId(e.id.toString()).setMediaMetadata(meta).build()
     }
 
+    /** Runs a command on [scope]; Media3 waits for the future before it updates the state. */
     private fun run(block: suspend () -> Unit): ListenableFuture<*> = scope.future { block() }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean) = run {
@@ -301,10 +330,12 @@ class RemotePlayer(
         volume(if (known && !muted) "unmute" else "mute")
     }
 
+    /** An absolute level, only where the player knows its level (software volume, its own volume). */
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int) = run {
         if (keys?.level(repo.status.value?.status?.volumeControl) != null) volume(deviceVolume.coerceIn(0, 100).toString())
     }
 
+    /** [cmd] to the player's volume as the volume keys are set, or nothing if they stay with this device. */
     private suspend fun volume(cmd: String) {
         val keys = keys ?: return
         repo.exec { volume(cmd, keys.target) }

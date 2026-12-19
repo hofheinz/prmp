@@ -1,29 +1,31 @@
 # Fehlerbehebung
 
 ## Die App erreicht den Player nicht
-Bis der Player einmal geantwortet hat, zeigt die App nur „Läuft gerade“ (dort steht, dass keine Verbindung besteht) und die Einstellungen; die anderen Bereiche erscheinen, sobald er antwortet. Reißt die Verbindung später kurz ab, bleiben sie (oben gibt es dann „Erneut versuchen“).
+Bis der Player zum ersten Mal geantwortet hat, zeigt die App nur [Läuft gerade](now-playing) und die [Einstellungen](settings). Läuft gerade zeigt dann an, dass keine Verbindung besteht. Die anderen Reiter erscheinen, sobald der Player antwortet. Reißt die Verbindung später kurz ab, bleiben sie erhalten. Oben erscheint dann ein Hinweis, der einen neuen Versuch anbietet.
 
 - Ist dieses Gerät im selben Netzwerk wie der Player?
-- Ist der Player eingeschaltet und läuft prmpd?
-- prmp braucht die Berechtigung, das lokale Netzwerk zu verwenden („Geräte in der Nähe“); prüfe dies in den Android-Einstellungen der App.
-- Wurde der Player neu eingerichtet, kopple erneut ([Koppeln](pairing)).
+- Ist der Player eingeschaltet, und läuft prmpd?
+- prmp braucht die Berechtigung, das lokale Netzwerk zu verwenden („Geräte in der Nähe“). Prüfe das in den Android-Einstellungen der App.
+- Wurde der Player neu eingerichtet, kopple dieses Gerät erneut (siehe [Geräte koppeln und Rollen](pairing)).
 
 ## Kein Ton
-- Ist der Fernseher auf dem richtigen HDMI-Eingang, oder überhaupt eingeschaltet? Der Player sendet den Ton per HDMI.
+- Ist der Fernseher eingeschaltet und auf den richtigen HDMI-Eingang gestellt? Der Player sendet den Ton per HDMI.
 - Prüfe die Lautstärke an Soundbar und Fernseher, nicht nur in der App.
-- Nach dem Umschalten auf [5.1-Surround](surround) braucht die Soundbar manchmal einige Sekunden.
+- Schaltest du den [Raumklang](surround) ein oder aus, braucht die Soundbar manchmal einige Sekunden.
 
-## Der Fernseher schaltet sich nicht ein, oder die Lautstärketasten tun nichts
-Der Player schaltet den Fernseher über HDMI-CEC ein und auf seinen Eingang, und schickt die Lautstärke an Fernseher oder Soundbar. Dazu muss es in den Einstellungen des Fernsehers eingeschaltet sein: Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips), VIERA Link (Panasonic). Ohne spielt der Player trotzdem: Schalte den Fernseher selbst ein und auf den Eingang des Players, und regle die Lautstärke mit der Fernbedienung des Fernsehers (oder lass die Lautstärketasten des Handys die eigene Lautstärke des Players ändern, unter [Einstellungen](settings) → Bedienung). Lautstärkebefehle gehen zuerst an den Fernseher; nimmt er sie nicht, an die Soundbar.
+## Der Fernseher schaltet sich nicht ein, oder die Lautstärke ändert sich nicht
+Der Player nutzt HDMI-CEC, um den Fernseher einzuschalten und auf seinen Eingang zu stellen. Über HDMI-CEC sendet er auch die Lautstärke an den Fernseher oder die Soundbar. Dazu muss HDMI-CEC in den Einstellungen des Fernsehers eingeschaltet sein. Je nach Hersteller heißt es Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips) oder VIERA Link (Panasonic).
+
+Ohne HDMI-CEC spielt der Player trotzdem. Schalte den Fernseher dann selbst ein und auf den Eingang des Players, und regle die Lautstärke mit der TV-Fernbedienung. Du kannst auch die Lautstärketasten dieses Geräts die eigene Lautstärke des Players ändern lassen ([Einstellungen](settings) → Bedienung → **Lautstärketasten**). Lautstärkebefehle gehen zuerst an den Fernseher. Nimmt er sie nicht an, gehen sie an die Soundbar.
 
 ## Ein Titel oder Album fehlt
-Prüfe, ob die Dateien im Musikordner liegen und ein unterstütztes Format haben ([Musik](music)), und tippe dann in den [Einstellungen](settings) auf **Neu einlesen**.
+Prüfe, ob die Dateien im Musikordner liegen und ein unterstütztes Format haben (siehe [Musik](music)). Tippe dann in den [Einstellungen](settings) unter Musikbibliothek auf **Neu einlesen**.
 
 ## Die Lampen reagieren nicht
-Siehe [Licht](lights): Die Meldung oben zeigt, ob der Player mit dem Zigbee-Netz verbunden ist. Lampen weit weg vom Zigbee-Stick brauchen eventuell ein Gerät mit Netzstrom (eine weitere Lampe, eine Steckdose) dazwischen.
+Siehe [Licht](lights). Die Meldung oben im Reiter Licht zeigt, ob der Player mit dem Zigbee-Netz verbunden ist. Lampen weit weg vom Zigbee-Stick brauchen eventuell ein Gerät mit Netzstrom dazwischen, z. B. eine weitere Lampe oder eine Steckdose.
 
 ## Ein Radiosender spielt nicht
-Die Suche braucht **[downloads] enabled = true** in der Konfiguration des Players, und der Player muss radio-browser.info erreichen. Ein Sender, der nicht spielt, ist vielleicht umgezogen: Suche ihn neu, oder schau auf seiner Webseite nach seiner aktuellen Stream-Adresse. Streams auf ungewöhnlichen Ports brauchen den Port in **[radio] tcp_ports** (die Sandbox des Players lässt ihn nur zu den dort genannten Ports verbinden). Das Protokoll des Players nennt den Sender und den Grund. Siehe [Internetradio](radio).
+Die Suche braucht **[downloads] enabled = true** in der Konfiguration des Players, und der Player muss radio-browser.info erreichen. Ein Sender, der nicht spielt, ist vielleicht umgezogen. Suche ihn neu, oder sieh auf seiner Webseite nach seiner aktuellen Stream-Adresse. Streams auf ungewöhnlichen Ports brauchen den Port in **[radio] tcp_ports**, denn die Sandbox des Players lässt ihn nur zu den dort genannten Ports verbinden. Das Protokoll des Players nennt den Sender und den Grund. Siehe [Internetradio](radio).
 
 ## Ein Fernsehsender zeigt kein Bild
-Siehe [Fernsehen](tv): Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet; Sender über HTTP brauchen ihren Port in der Konfiguration des Players. Das Protokoll des Players nennt den Sender, den er nicht empfangen konnte.
+Siehe [Fernsehen](tv). Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet. Sender über HTTP brauchen ihren Port in der Konfiguration des Players. Das Protokoll des Players nennt den Sender, den er nicht empfangen konnte.

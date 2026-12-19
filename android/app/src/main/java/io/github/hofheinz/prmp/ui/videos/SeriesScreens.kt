@@ -180,6 +180,7 @@ private fun episodeRange(t: DiscTitles?): String? {
     return if (last == first) stringResource(R.string.video_episode_n, first) else stringResource(R.string.video_episodes_range, first, last)
 }
 
+/** A series or a film with several discs or copies: its discs and episodes; [onDisc] opens one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeriesScreen(onBack: () -> Unit, onDisc: (Long) -> Unit) {

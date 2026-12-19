@@ -1,11 +1,11 @@
 # Liedtexte
 
-Liedtexte stammen, in dieser Reihenfolge, aus:
+Liedtexte stammen aus diesen Quellen, in dieser Reihenfolge:
 
-- einer **.lrc-Datei** neben der Musikdatei (mit gleichem Namen),
-- einem **Liedtext-Tag** in der Musikdatei,
-- wenn in den [Einstellungen](settings) eingeschaltet, **LRCLIB** (lrclib.net).
+- aus einer **.lrc-Datei** mit gleichem Namen neben der Musikdatei,
+- aus einem **Liedtext-Tag** in der Musikdatei,
+- von **LRCLIB** (lrclib.net), wenn das in den [Einstellungen](settings) eingeschaltet ist.
 
-Liedtexte mit Zeitangaben laufen mit der Musik mit; beim laufenden Titel springst du durch Tippen auf eine Zeile an diese Stelle.
+Liedtexte mit Zeitangaben laufen mit der Musik mit. Beim laufenden Titel springst du an eine Stelle, indem du auf ihre Zeile tippst.
 
-LRCLIB wird von diesem Gerät abgefragt, nicht vom Player (der Player hat keinen Internetzugang). Gesendet werden Interpret, Titel, Album und Länge des Titels. Dort gefundene Texte werden auf dem Player gespeichert, sodass auch andere Geräte sie sehen. „Liedtext-Zwischenspeicher leeren“ in den Einstellungen verwirft sie.
+LRCLIB fragt dieses Gerät ab, nicht der Player. Es sendet Interpret, Titel, Album und Länge des Titels. Gefundene Liedtexte werden auf dem Player gespeichert, sodass auch andere Geräte sie sehen. Den Schalter dafür findest du unter Einstellungen → Online → **Liedtexte von LRCLIB**. **Geholte Liedtexte vergessen** im selben Abschnitt entfernt diese Liedtexte wieder vom Player.

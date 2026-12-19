@@ -282,7 +282,7 @@ fn query_param(url: &str, name: &str) -> Option<String> {
     q.split('&').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| v.to_string()))
 }
 
-/// The error line of yt-dlp's output ("ERROR: [youtube] x: Video unavailable").
+/// The error line of yt-dlp's output (`ERROR: [youtube] x: Video unavailable`).
 fn error_line(stderr: &str) -> String {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let line = lines.iter().rev().find(|l| l.starts_with("ERROR:")).or(lines.last()).copied().unwrap_or("");

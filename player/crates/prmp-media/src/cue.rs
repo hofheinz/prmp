@@ -6,19 +6,26 @@
 /// key (`REM DATE 1999` → `DATE`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CueSheet {
+    /// Disc-level tags, in sheet order.
     pub tags: Vec<(String, String)>,
+    /// The `FILE` entries that have at least one audio track, in sheet order.
     pub files: Vec<CueFile>,
 }
 
+/// One `FILE` entry of a CUE sheet: an audio file and its tracks.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CueFile {
     /// The file name as written in the sheet.
     pub name: String,
+    /// Its audio tracks (data tracks are dropped), sorted by start.
     pub tracks: Vec<CueTrack>,
 }
 
+/// One audio `TRACK` of a CUE sheet. It ends where the next track of the
+/// same file starts, or at the end of the file.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CueTrack {
+    /// Track number as written (0 if it is not a number).
     pub number: u32,
     /// `TITLE` and `ARTIST` (from `PERFORMER`), `ISRC`, `REM` lines.
     pub tags: Vec<(String, String)>,
@@ -101,6 +108,9 @@ fn rest(line: &str, n: usize) -> String {
 }
 
 impl CueSheet {
+    /// Parses the text of a CUE sheet (see [`decode_cue_text`](crate::decode_cue_text)
+    /// for the bytes). Never fails: unknown commands and malformed lines are
+    /// ignored, and a track without a valid `INDEX 01` starts at 0.
     pub fn parse(text: &str) -> CueSheet {
         let mut sheet = CueSheet::default();
         // Tracks of non-audio type are read but dropped at the end.
@@ -129,12 +139,11 @@ impl CueSheet {
                     in_track = true;
                 }
                 "INDEX" => {
-                    if let (true, Some(t)) = (in_track, sheet.files.last_mut().and_then(|f| f.tracks.last_mut())) {
-                        if arg.parse::<u32>() == Ok(1) {
-                            if let Some(fr) = w.get(2).and_then(|s| msf(s)) {
-                                t.start = fr;
-                            }
-                        }
+                    if let (true, Some(t)) = (in_track, sheet.files.last_mut().and_then(|f| f.tracks.last_mut()))
+                        && arg.parse::<u32>() == Ok(1)
+                        && let Some(fr) = w.get(2).and_then(|s| msf(s))
+                    {
+                        t.start = fr;
                     }
                 }
                 "TITLE" => tags.push((if in_track { "TITLE" } else { "ALBUM" }.into(), arg)),
@@ -150,10 +159,8 @@ impl CueSheet {
                 _ => {}
             }
         }
-        if !audio {
-            if let Some(f) = sheet.files.last_mut() {
-                f.tracks.pop();
-            }
+        if !audio && let Some(f) = sheet.files.last_mut() {
+            f.tracks.pop();
         }
         for f in &mut sheet.files {
             f.tracks.sort_by_key(|t| t.start);

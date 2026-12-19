@@ -9,11 +9,15 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
+/// prmp's own coordinator, seen as Zigbee2MQTT (see [`Z2m::native`](crate::Z2m::native)).
 pub struct Native {
+    /// The network.
     pub net: Arc<Network>,
+    /// Its events in Zigbee2MQTT's terms.
     pub events: broadcast::Sender<ZEvent>,
 }
 
+/// A network error as a request error.
 pub fn error(e: NetError) -> RequestError {
     match e {
         NetError::NotConnected => RequestError::NotConnected,
@@ -21,6 +25,7 @@ pub fn error(e: NetError) -> RequestError {
     }
 }
 
+/// A node as a Zigbee2MQTT device.
 pub fn device(n: &Node) -> Device {
     let kind = match n.kind() {
         NodeKind::Light => Kind::Light,
@@ -65,6 +70,9 @@ fn convert(e: Event) -> Option<ZEvent> {
 }
 
 impl Native {
+    /// Wraps `net` and spawns a task (on the current Tokio runtime) that turns
+    /// its events into [`ZEvent`]s; events lost to a lagging receiver become one
+    /// [`ZEvent::Changed`].
     pub fn new(net: Arc<Network>) -> Native {
         let (events, _) = broadcast::channel(64);
         let mut rx = net.subscribe();
@@ -87,10 +95,12 @@ impl Native {
         Native { net, events }
     }
 
+    /// All devices except the coordinator.
     pub fn devices(&self) -> Vec<Device> {
         self.net.nodes().iter().map(device).collect()
     }
 
+    /// The groups, with members by device name.
     pub fn groups(&self) -> Vec<Group> {
         let nodes = self.net.nodes();
         self.net
@@ -108,10 +118,12 @@ impl Native {
             .collect()
     }
 
+    /// The last known state of a device, by name, as Zigbee2MQTT reports it.
     pub fn state(&self, name: &str) -> Option<Value> {
         self.net.state(self.net.node_by_name(name)?.ieee)
     }
 
+    /// Ask the devices `names` to report their state (in the background).
     pub fn request_state(&self, names: &[String]) {
         let ieees: Vec<u64> = names.iter().filter_map(|n| self.net.node_by_name(n)).map(|n| n.ieee).collect();
         self.net.request_state(&ieees);

@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
+/** Library counts and the paired devices for the settings; refreshed when either changes. */
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _stats = MutableStateFlow<LibraryStats?>(null)
@@ -87,6 +88,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun rescan() = repo.command { rescan() }
 }
 
+/** The Settings tab: the player's settings, this app's, the paired devices and the library. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit, onSurround: () -> Unit, onLights: () -> Unit) {

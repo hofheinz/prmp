@@ -20,13 +20,21 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, oneshot};
 
+/// How to reach Zigbee2MQTT's MQTT broker.
 #[derive(Debug, Clone)]
 pub struct MqttConfig {
+    /// Broker host name or address (default `127.0.0.1`).
     pub host: String,
+    /// Broker port (default 1883). Plain MQTT, without TLS: keep the broker
+    /// local.
     pub port: u16,
+    /// Zigbee2MQTT's base topic (default `zigbee2mqtt`).
     pub base_topic: String,
+    /// User name; used only together with a password.
     pub username: Option<String>,
+    /// Password; used only together with a user name.
     pub password: Option<String>,
+    /// MQTT client ID (default `prmpd`).
     pub client_id: String,
 }
 
@@ -47,25 +55,37 @@ impl Default for MqttConfig {
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// Takes brightness, colour or both.
     Light,
     /// Sends `action`s (buttons, dimmers).
     Remote,
     /// Switchable without brightness (plugs, relays).
     Switch,
+    /// Only reports (motion, temperature, contacts, …).
     Sensor,
+    /// Anything else.
     Other,
 }
 
+/// A device on the Zigbee network, for the app and the lights.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Device {
+    /// Friendly name: unique, and how commands address it.
     pub name: String,
+    /// IEEE address, `0x` and 16 hex digits.
     pub ieee: String,
+    /// What it is.
     pub kind: Kind,
+    /// Manufacturer, if known.
     pub vendor: Option<String>,
+    /// Model ID, if known.
     pub model: Option<String>,
+    /// Zigbee2MQTT's description of the model (none with prmp's own
+    /// coordinator).
     pub description: Option<String>,
     /// It takes colours (xy or hue/saturation).
     pub color: bool,
+    /// It can be dimmed.
     pub brightness: bool,
     /// Colour temperature range in mired, if adjustable.
     pub color_temp: Option<(u32, u32)>,
@@ -80,14 +100,18 @@ pub struct Device {
 }
 
 impl Device {
+    /// Whether it is a light.
     pub fn is_light(&self) -> bool {
         self.kind == Kind::Light
     }
 }
 
+/// A Zigbee group.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Group {
+    /// Zigbee group ID.
     pub id: u32,
+    /// Friendly name.
     pub name: String,
     /// Member device names.
     pub members: Vec<String>,
@@ -113,46 +137,67 @@ pub const COORDINATOR: &str = "Coordinator";
 pub enum ZEvent {
     /// The device list or the groups changed.
     Changed,
+    /// A device joined the network.
     Joined {
+        /// Its friendly name.
         name: String,
+        /// Its IEEE address.
         ieee: String,
     },
     /// `status`: started, successful or failed.
     Interview {
+        /// Its friendly name.
         name: String,
+        /// Its IEEE address.
         ieee: String,
+        /// `started`, `successful` or `failed`.
         status: String,
+        /// Whether the model is supported, if known.
         supported: Option<bool>,
     },
+    /// A device left the network.
     Left {
+        /// Its friendly name.
         name: String,
+        /// Its IEEE address.
         ieee: String,
     },
     /// A button on a remote.
     Action {
+        /// The remote's friendly name.
         name: String,
+        /// The remote's IEEE address.
         ieee: String,
+        /// The action, as Zigbee2MQTT names it (`on`, `brightness_move_up`, …).
         action: String,
         /// Sent to a group the remote is bound to (its lights acted on it
         /// already). Zigbee2MQTT does not say: always false there.
         group: bool,
     },
+    /// Joining was opened for `seconds`, or closed (0).
     PermitJoin {
+        /// How long new devices may join.
         seconds: u32,
     },
     /// A frame was not delivered (or only slowly), or the stick went away.
     Problem {
+        /// The device or group concerned.
         target: String,
+        /// What happened, for the log.
         what: String,
     },
 }
 
+/// Why a bridge request failed.
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
 pub enum RequestError {
+    /// No connection to the broker, or the stick is not connected.
     #[error("the Zigbee network is not reachable")]
     NotConnected,
+    /// No answer in time.
     #[error("Zigbee2MQTT did not answer")]
     Timeout,
+    /// Refused or failed; the text says why.
     #[error("{0}")]
     Failed(String),
 }
@@ -229,6 +274,8 @@ pub fn parse_devices(v: &Value) -> Vec<Device> {
     out
 }
 
+/// The groups of a `bridge/groups` message, members by device name
+/// (members not in `devices` are left out).
 pub fn parse_groups(v: &Value, devices: &[Device]) -> Vec<Group> {
     let by_ieee: HashMap<&str, &str> = devices.iter().map(|d| (d.ieee.as_str(), d.name.as_str())).collect();
     v.as_array()
@@ -370,6 +417,7 @@ impl Mqtt {
         z
     }
 
+    /// Whether the broker connection is up.
     pub fn connected(&self) -> bool {
         self.shared.lock().unwrap().connected
     }
@@ -379,22 +427,27 @@ impl Mqtt {
         self.events.subscribe()
     }
 
+    /// Devices as Zigbee2MQTT last published them (without the coordinator).
     pub fn devices(&self) -> Vec<Device> {
         self.shared.lock().unwrap().devices.clone()
     }
 
+    /// A device by IEEE address or friendly name.
     pub fn device(&self, ieee_or_name: &str) -> Option<Device> {
         self.shared.lock().unwrap().devices.iter().find(|d| d.ieee == ieee_or_name || d.name == ieee_or_name).cloned()
     }
 
+    /// Groups as Zigbee2MQTT last published them.
     pub fn groups(&self) -> Vec<Group> {
         self.shared.lock().unwrap().groups.clone()
     }
 
+    /// A group by ID.
     pub fn group(&self, id: u32) -> Option<Group> {
         self.shared.lock().unwrap().groups.iter().find(|g| g.id == id).cloned()
     }
 
+    /// The state a device last reported, by friendly name.
     pub fn state(&self, name: &str) -> Option<Value> {
         self.shared.lock().unwrap().states.get(name).cloned()
     }
@@ -417,6 +470,8 @@ impl Mqtt {
         }
     }
 
+    /// Publishes a `set` command (QoS 0) for a device or group; `false` if it
+    /// could not be queued.
     pub fn set(&self, target: &str, payload: &impl Serialize) -> bool {
         let Ok(body) = serde_json::to_vec(payload) else { return false };
         self.client.try_publish(format!("{}/{target}/set", self.base), QoS::AtMostOnce, false, body).is_ok()
@@ -492,6 +547,7 @@ impl Z2m {
         }
     }
 
+    /// Whether the network can be reached (broker connected, or stick up).
     pub fn connected(&self) -> bool {
         match &self.inner {
             Inner::Mqtt(m) => m.connected(),
@@ -507,6 +563,7 @@ impl Z2m {
         }
     }
 
+    /// All devices except the coordinator.
     pub fn devices(&self) -> Vec<Device> {
         match &self.inner {
             Inner::Mqtt(m) => m.devices(),
@@ -514,10 +571,12 @@ impl Z2m {
         }
     }
 
+    /// A device by IEEE address or friendly name.
     pub fn device(&self, ieee_or_name: &str) -> Option<Device> {
         self.devices().into_iter().find(|d| d.ieee == ieee_or_name || d.name == ieee_or_name)
     }
 
+    /// All groups, with members by device name.
     pub fn groups(&self) -> Vec<Group> {
         match &self.inner {
             Inner::Mqtt(m) => m.groups(),
@@ -525,10 +584,13 @@ impl Z2m {
         }
     }
 
+    /// A group by ID.
     pub fn group(&self, id: u32) -> Option<Group> {
         self.groups().into_iter().find(|g| g.id == id)
     }
 
+    /// The state a device last reported, by friendly name, in Zigbee2MQTT's
+    /// terms (`state`, `brightness`, `color`, …).
     pub fn state(&self, name: &str) -> Option<Value> {
         match &self.inner {
             Inner::Mqtt(m) => m.state(name),
@@ -552,6 +614,8 @@ impl Z2m {
         }
     }
 
+    /// Switch, dim or colour a device or group by name with a Zigbee2MQTT `set`
+    /// payload. Sent in the background; `false` if it cannot be sent.
     pub fn set(&self, target: &str, payload: &impl Serialize) -> bool {
         match &self.inner {
             Inner::Mqtt(m) => m.set(target, payload),
@@ -581,6 +645,7 @@ impl Z2m {
     }
 
     /// A bridge request (`device/rename`, `group/add`, …); its answer's `data`.
+    /// `timeout` applies to Zigbee2MQTT; prmp's own coordinator has its own.
     pub async fn request(&self, what: &str, payload: Value, timeout: Duration) -> Result<Value, RequestError> {
         match &self.inner {
             Inner::Mqtt(m) => m.request(what, payload, timeout).await,
@@ -638,19 +703,19 @@ fn handle(shared: &Mutex<Shared>, rest: &str, v: Value) -> Vec<ZEvent> {
             }
         }
         r if r.starts_with("bridge/response/") => {
-            if let Some(tx) = v["transaction"].as_str() {
-                if let Some(p) = s.pending.remove(tx) {
-                    let _ = p.send(v);
-                }
+            if let Some(tx) = v["transaction"].as_str()
+                && let Some(p) = s.pending.remove(tx)
+            {
+                let _ = p.send(v);
             }
         }
         name if !name.starts_with("bridge") && !name.contains('/') && v.is_object() => {
             let mut v = v;
-            if let Some(a) = v.as_object_mut().and_then(|o| o.remove("action")) {
-                if let Some(a) = a.as_str().filter(|a| !a.is_empty()) {
-                    let ieee = s.devices.iter().find(|d| d.name == name).map(|d| d.ieee.clone()).unwrap_or_default();
-                    out.push(ZEvent::Action { name: name.to_string(), ieee, action: a.to_string(), group: false });
-                }
+            if let Some(a) = v.as_object_mut().and_then(|o| o.remove("action"))
+                && let Some(a) = a.as_str().filter(|a| !a.is_empty())
+            {
+                let ieee = s.devices.iter().find(|d| d.name == name).map(|d| d.ieee.clone()).unwrap_or_default();
+                out.push(ZEvent::Action { name: name.to_string(), ieee, action: a.to_string(), group: false });
             }
             let entry = s.states.entry(name.to_string()).or_insert_with(|| json!({}));
             // Reports can be partial: merge.

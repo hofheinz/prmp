@@ -15,12 +15,12 @@ class HelpTest {
 
     @Test
     fun parser() {
-        val d = HelpText.parse("# Title\n\nSome **bold** and [a link](other).\nMore.\n\n## Part\n- one\n  continued\n- two [x](y)\n")
+        val d = HelpText.parse("# Title\n\nSome **bold** and [a link](other).\nMore *Auto*.\n\n## Part\n- one\n  continued\n- two [x](y)\n")
         assertEquals("Title", d.title)
         assertEquals(4, d.blocks.size)
         assertEquals(HelpText.Block.Heading("Part"), d.blocks[1])
         assertEquals(
-            listOf(HelpText.Span.Text("Some "), HelpText.Span.Bold("bold"), HelpText.Span.Text(" and "), HelpText.Span.Link("a link", "other"), HelpText.Span.Text(". More.")),
+            listOf(HelpText.Span.Text("Some "), HelpText.Span.Bold("bold"), HelpText.Span.Text(" and "), HelpText.Span.Link("a link", "other"), HelpText.Span.Text(". More "), HelpText.Span.Italic("Auto"), HelpText.Span.Text(".")),
             (d.blocks[0] as HelpText.Block.Para).spans,
         )
         assertEquals(listOf(HelpText.Span.Text("one continued")), (d.blocks[2] as HelpText.Block.Bullet).spans)
@@ -55,6 +55,33 @@ class HelpTest {
                 }
             }
             assertEquals("pages reachable from the $l index", all, seen.toSortedSet())
+        }
+    }
+
+    /** Markup the renderer would show as it is, or merge into the paragraph before. */
+    @Test
+    fun noUnsupportedMarkup() {
+        for (l in languages) {
+            for (t in topics(l)) {
+                val text = File(root, "$l/$t.md").readText()
+                for ((i, line) in text.lines().withIndex()) {
+                    val at = "$l/$t.md:${i + 1}"
+                    assertTrue("$at: nested list", !Regex("""^\s+[-*] """).containsMatchIn(line))
+                    assertTrue("$at: numbered list", !Regex("""^\s*\d+[.)] """).containsMatchIn(line))
+                    assertTrue("$at: code", '`' !in line)
+                    assertTrue("$at: link inside bold", !Regex("""\*\*\[[^\]]*]\(""").containsMatchIn(line))
+                }
+                val spans = HelpText.parse(text).blocks.flatMap {
+                    when (it) {
+                        is HelpText.Block.Para -> it.spans
+                        is HelpText.Block.Bullet -> it.spans
+                        is HelpText.Block.Heading -> listOf(HelpText.Span.Text(it.text))
+                    }
+                }
+                for (s in spans.filterIsInstance<HelpText.Span.Text>()) {
+                    assertTrue("$l/$t: stray * in \"${s.text}\"", '*' !in s.text)
+                }
+            }
         }
     }
 

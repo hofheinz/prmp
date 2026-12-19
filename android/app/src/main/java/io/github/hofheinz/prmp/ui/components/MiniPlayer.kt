@@ -93,7 +93,13 @@ private fun RadioBar(r: RadioNow, onOpen: () -> Unit, onToggle: () -> Unit, onNe
     }
 }
 
-/** Compact now-playing bar shown below the library and queue. */
+/**
+ * Compact now-playing bar shown below the library and queue: a video, the
+ * radio, a web page or the current track, in that order; nothing without a
+ * status or anything current. [position] is the position in ms (see
+ * [rememberPosition]); [onOpen] opens the matching "Now playing", [onToggle]
+ * plays or pauses, [onNext] skips (music, radio).
+ */
 @Composable
 fun MiniPlayer(
     snap: StatusSnapshot?,

@@ -1,4 +1,20 @@
 //! Device tokens, pairing codes and brute-force protection.
+//!
+//! - **Pairing**: `prmpctl pair` opens a window ([`Auth::start_pairing`])
+//!   with a 10-character Crockford base32 code (50 bits), valid for
+//!   `[security] pairing_minutes`. One window at a time; 5 wrong codes end
+//!   it ([`PairError::Locked`]). The app sends the code to `POST /pair`
+//!   ([`Auth::pair`]) and gets its token once.
+//! - **Tokens**: 256 random bits, URL-safe base64 without padding (43
+//!   characters), sent as `Authorization: Bearer`. Only their SHA-256 is
+//!   stored (`state.db`, `devices.token_hash`); [`Auth::verify`] caches a
+//!   lookup for 60 s, revocation and role changes clear the cache at once.
+//! - **Brute force**: failed pairings and unknown tokens count per client
+//!   address; 20 within a minute block the address for 5 minutes
+//!   ([`Auth::blocked`], answered 429 by the API).
+//!
+//! Randomness comes from the system (ring's `SystemRandom`); codes are
+//! compared in constant time.
 
 use crate::state::{Device, Role, StateDb};
 use base64::Engine as _;
@@ -62,13 +78,19 @@ struct Pending {
     attempts: u32,
 }
 
+/// Why `POST /pair` failed (all answered 403, each with its own code).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairError {
+    /// No window open, or it expired (`no_pairing`).
     NoPairing,
+    /// Not the code; the window stays open (`wrong_code`).
     WrongCode,
+    /// Too many wrong codes: the window is closed (`pairing_locked`).
     Locked,
 }
 
+/// Pairing and token checks; one for the daemon, shared by the API and the
+/// admin socket.
 pub struct Auth {
     db: Arc<StateDb>,
     pending: Mutex<Option<Pending>>,
@@ -76,11 +98,26 @@ pub struct Auth {
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     /// Token-hash → device, to avoid a DB lookup per request.
     cache: Mutex<HashMap<String, (Device, Instant)>>,
+    /// Devices revoked or given another role: their open connections
+    /// (WebSockets) end, so they cannot outlast the change.
+    changed: tokio::sync::broadcast::Sender<i64>,
 }
 
 impl Auth {
     pub fn new(db: Arc<StateDb>) -> Self {
-        Auth { db, pending: Mutex::new(None), failures: Mutex::new(HashMap::new()), cache: Mutex::new(HashMap::new()) }
+        Auth {
+            db,
+            pending: Mutex::new(None),
+            failures: Mutex::new(HashMap::new()),
+            cache: Mutex::new(HashMap::new()),
+            changed: tokio::sync::broadcast::channel(16).0,
+        }
+    }
+
+    /// The IDs of devices revoked or given another role from now on. A
+    /// receiver that lags behind cannot tell which: it must assume its own.
+    pub fn changes(&self) -> tokio::sync::broadcast::Receiver<i64> {
+        self.changed.subscribe()
     }
 
     /// Start a pairing window; replaces any earlier one. Without a `role`,
@@ -177,10 +214,10 @@ impl Auth {
         let hash = sha256_hex(token.as_bytes());
         {
             let c = self.cache.lock().unwrap();
-            if let Some((d, t)) = c.get(&hash) {
-                if t.elapsed() < Duration::from_secs(60) {
-                    return Some(d.clone());
-                }
+            if let Some((d, t)) = c.get(&hash)
+                && t.elapsed() < Duration::from_secs(60)
+            {
+                return Some(d.clone());
             }
         }
         let dev = self.db.device_by_token_hash(&hash).ok().flatten()?;
@@ -192,10 +229,12 @@ impl Auth {
         Some(dev)
     }
 
-    /// Revoke a device; takes effect immediately.
+    /// Revoke a device; takes effect immediately, also for its open
+    /// connections.
     pub fn revoke(&self, id: i64) -> anyhow::Result<bool> {
         let removed = self.db.remove_device(id)?;
         self.cache.lock().unwrap().retain(|_, (d, _)| d.id != id);
+        let _ = self.changed.send(id);
         Ok(removed)
     }
 
@@ -204,6 +243,7 @@ impl Auth {
     pub fn set_role(&self, id: i64, role: Role) -> anyhow::Result<bool> {
         let changed = self.db.set_device_role(id, role)?;
         self.cache.lock().unwrap().retain(|_, (d, _)| d.id != id);
+        let _ = self.changed.send(id);
         if changed {
             tracing::info!("device {id} is now {}", role.as_str());
         }
@@ -223,6 +263,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(StateDb::open(&dir.path().join("s.db")).unwrap());
         (dir, Auth::new(db))
+    }
+
+    /// Revoking a device, or changing its role, is announced, so that its
+    /// open connections end.
+    #[test]
+    fn access_changes_are_announced() {
+        let (_d, a) = auth();
+        let mut rx = a.changes();
+        a.revoke(42).unwrap();
+        a.set_role(7, Role::Admin).unwrap();
+        assert_eq!(rx.try_recv().unwrap(), 42);
+        assert_eq!(rx.try_recv().unwrap(), 7);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

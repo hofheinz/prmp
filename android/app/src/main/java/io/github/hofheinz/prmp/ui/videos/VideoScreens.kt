@@ -322,6 +322,7 @@ fun kindLabel(kind: String): String? = when (kind) {
     else -> null
 }
 
+/** One video: poster, details, play or resume, and a disc's titles; [onPlaying] once it starts. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {

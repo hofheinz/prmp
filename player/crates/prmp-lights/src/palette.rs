@@ -3,10 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A colour: red, green and blue, 0–255 each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
 impl Rgb {
+    /// As `#rrggbb` (lower case).
     pub fn hex(self) -> String {
         format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2)
     }
@@ -29,6 +31,7 @@ impl Rgb {
         (if h < 0.0 { h + 360.0 } else { h }, if max == 0.0 { 0.0 } else { d / max }, max)
     }
 
+    /// From hue (degrees, 0–360), saturation and value (0–1).
     pub fn from_hsv(h: f32, s: f32, v: f32) -> Rgb {
         let c = v * s;
         let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());

@@ -9,6 +9,7 @@ import java.io.File
 /** Why there are no lyrics to show. */
 enum class LyricsMissing { NOT_FOUND, ONLINE_OFF, OFFLINE_ERROR }
 
+/** The outcome of a lyrics lookup: [Found], or [Missing] and why (with a technical [Missing.detail]). */
 sealed interface LyricsResult {
     data class Found(val data: LyricsData) : LyricsResult
     data class Missing(val why: LyricsMissing, val detail: String? = null) : LyricsResult

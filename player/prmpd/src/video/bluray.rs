@@ -617,13 +617,13 @@ pub(crate) mod image {
         /// partition (long descriptors).
         fn entry(&mut self, at: u32, data: &[u8], dir: bool) {
             self.n += 1;
-            let extended = self.n % 2 == 0;
+            let extended = self.n.is_multiple_of(2);
             let (ea, ads_at) = if extended { (208, 216) } else { (168, 176) };
             let mut d = vec![0u8; B];
             put16(&mut d, 20, 4);
             d[27] = if dir { 4 } else { 5 };
             put32(&mut d, 56, data.len() as u32);
-            let ads: Vec<u8> = if data.len() <= 1000 && self.n % 3 == 0 {
+            let ads: Vec<u8> = if data.len() <= 1000 && self.n.is_multiple_of(3) {
                 put16(&mut d, 34, 3);
                 data.to_vec()
             } else if dir {

@@ -65,6 +65,7 @@ import io.github.hofheinz.prmp.ui.rememberMusicBrainzOpener
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import androidx.compose.foundation.lazy.rememberLazyListState
 
+/** One album (route [io.github.hofheinz.prmp.ui.AlbumRoute]): cover, details and tracks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumScreen(onBack: () -> Unit, onArtist: (String) -> Unit) {

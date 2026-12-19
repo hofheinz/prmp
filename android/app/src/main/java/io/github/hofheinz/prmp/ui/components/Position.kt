@@ -10,7 +10,12 @@ import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.data.StatusSnapshot
 import kotlinx.coroutines.delay
 
-/** Current playback position, ticking while the player plays. */
+/**
+ * Current playback position in ms, ticking every 250 ms while the player
+ * plays: the video's (from mpv) while a video is current, else the music's;
+ * 0 without a status. Extrapolated from [snap] (see [StatusSnapshot]);
+ * restarts with every new snapshot.
+ */
 @Composable
 fun rememberPosition(snap: StatusSnapshot?): Long {
     // While a video plays, its position (from mpv) counts.

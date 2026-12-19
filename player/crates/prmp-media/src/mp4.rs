@@ -413,15 +413,15 @@ fn read_movie(path: &Path, f: &mut File) -> Result<Movie> {
     }
 
     let mut found = Found::default();
-    if let Some(meta) = boxpath(&moov, &[b"udta", b"meta"]) {
-        if let Some(list) = child(meta_children(meta), b"ilst") {
-            ilst(&mut found, list);
-        }
+    if let Some(meta) = boxpath(&moov, &[b"udta", b"meta"])
+        && let Some(list) = child(meta_children(meta), b"ilst")
+    {
+        ilst(&mut found, list);
     }
-    if let Some(meta) = boxpath(audio, &[b"udta", b"meta"]) {
-        if let Some(list) = child(meta_children(meta), b"ilst") {
-            ilst(&mut found, list);
-        }
+    if let Some(meta) = boxpath(audio, &[b"udta", b"meta"])
+        && let Some(list) = child(meta_children(meta), b"ilst")
+    {
+        ilst(&mut found, list);
     }
 
     // Encoder delay and length: edit list, else iTunSMPB, else the samples.

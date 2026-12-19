@@ -1,15 +1,19 @@
 # Pairing devices and roles
 
-Only paired devices can use the player. To pair a new phone or tablet, run on the player:
+Only paired devices can use the player. To pair a new phone or tablet, run this command on the player:
 
 **prmpctl pair**
 
-and scan the QR code it shows with the new device (or enter address, port and code by hand). The fingerprint shown in the app must match the one prmpctl prints: this ensures you are talking to your own player.
+Then, on the new device, tap **Scan QR code** in prmp and scan the QR code that prmpctl shows. The QR code also carries the player's fingerprint, which makes sure that you are talking to your own player. If the code was opened with another app, such as the camera, prmp asks before it pairs.
+
+You can also enter the address, port and code by hand (**Enter the code manually**). The app then shows the player's fingerprint: pair only if it matches the one prmpctl prints.
 
 ## Roles
 - **Administrator**: everything, including removing devices, changing the library and setting up [lights](lights) (adding devices, rooms, groups).
-- **Control**: play music, radio, films and TV, change the queue and playlists, switch lights and recall scenes.
+- **Control**: play music, radio, films and live TV, change the queue and playlists, switch lights and recall scenes.
 
-The first device paired becomes administrator, later ones control. To choose the role when pairing, run **prmpctl pair --role admin** (or **--role control**).
+The first device paired becomes an administrator, later ones get the control role. To choose the role when pairing, run **prmpctl pair --role admin** (or **--role control**).
 
-Roles and devices are listed in [Settings](settings). An administrator can tap a device there to change its role; the last administrator cannot give up its role this way. On the player, **prmpctl role** *id* **admin** (or **control**) changes any device's role; **prmpctl devices** lists the ids. A device that is lost can be removed in Settings by an administrator, or on the player with **prmpctl revoke** *id*.
+Roles and devices are listed in [Settings](settings) → Paired devices. An administrator can tap a device there to change its role. The last administrator cannot give up its role this way. On the player, **prmpctl role ID admin** (or **control**) changes any device's role, and **prmpctl devices** lists the IDs.
+
+A lost device can be removed in Settings by an administrator, or on the player with **prmpctl revoke ID**.

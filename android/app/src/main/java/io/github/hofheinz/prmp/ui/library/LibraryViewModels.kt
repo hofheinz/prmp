@@ -68,6 +68,7 @@ private class Pager<T>(
     fun replace(f: (T) -> T) = state.update { it.copy(items = it.items.map(f)) }
 }
 
+/** The library's albums (in [sort] order) and artists, paged; reloaded when the library changes. */
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = application.app.repository
     private val _sort = MutableStateFlow(AlbumSort.ARTIST)
@@ -115,6 +116,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 }
 
+/** The artist screen's state besides its albums. */
 data class ArtistUi(
     /** The artist with where its picture is from (null: not loaded, or an older player). */
     val info: ArtistInfo? = null,
@@ -226,8 +228,10 @@ class ArtistViewModel(application: Application, handle: SavedStateHandle) : Andr
     fun retry() = pager.retry()
 }
 
+/** The album screen: the album with its tracks, or an error. */
 data class AlbumUi(val detail: AlbumDetail? = null, val error: String? = null)
 
+/** Loads the album of the route's [id]. */
 class AlbumViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val repo = application.app.repository
     val id: String = handle["id"] ?: ""
@@ -262,6 +266,7 @@ class AlbumViewModel(application: Application, handle: SavedStateHandle) : Andro
     }
 }
 
+/** Searches the library for [query] (300 ms after the last change; blank: no result). */
 @OptIn(FlowPreview::class)
 class SearchViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = application.app.repository

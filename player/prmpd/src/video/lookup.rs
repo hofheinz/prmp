@@ -273,20 +273,20 @@ impl<'a> Lookup<'a> {
         let sitelinks = &entity["sitelinks"];
         let article = langs.iter().find_map(|l| sitelink(sitelinks, l).map(|t| (l.clone(), t)));
         let mut en_summary = None;
-        if let Some((l, title)) = article {
-            if let Some(s) = self.summary(&l, &title)? {
-                d.summary = s["extract"].as_str().map(str::to_string);
-                d.wikipedia_url = s["content_urls"]["desktop"]["page"].as_str().map(str::to_string);
-                d.language = Some(l.clone());
-                if l == "en" {
-                    en_summary = Some(s);
-                }
+        if let Some((l, title)) = article
+            && let Some(s) = self.summary(&l, &title)?
+        {
+            d.summary = s["extract"].as_str().map(str::to_string);
+            d.wikipedia_url = s["content_urls"]["desktop"]["page"].as_str().map(str::to_string);
+            d.language = Some(l.clone());
+            if l == "en" {
+                en_summary = Some(s);
             }
         }
-        if en_summary.is_none() {
-            if let Some(title) = sitelink(sitelinks, "en") {
-                en_summary = self.summary("en", &title)?;
-            }
+        if en_summary.is_none()
+            && let Some(title) = sitelink(sitelinks, "en")
+        {
+            en_summary = self.summary("en", &title)?;
         }
         let poster = en_summary.as_ref().and_then(poster_url).and_then(|u| self.image(&u));
         Ok((d, poster))
@@ -628,12 +628,12 @@ pub fn plain_text(html: &str) -> String {
     let mut breaks = String::with_capacity(html.len());
     let mut i = 0;
     while i < html.len() {
-        if html[i..].starts_with('<') {
-            if let Some(n) = paragraph_break(html, i) {
-                breaks.push('\n');
-                i += n;
-                continue;
-            }
+        if html[i..].starts_with('<')
+            && let Some(n) = paragraph_break(html, i)
+        {
+            breaks.push('\n');
+            i += n;
+            continue;
         }
         let c = html[i..].chars().next().unwrap();
         breaks.push(c);

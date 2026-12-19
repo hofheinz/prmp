@@ -10,10 +10,24 @@
 //! | AAC (`.m4a`, `.m4b`) | MP4 | own MP4 reader | Symphonia AAC-LC |
 //! | Audible AAX | MP4, encrypted | own MP4 reader | AES-128-CBC with the activation bytes, then AAC-LC |
 //!
-//! Decoders return interleaved stereo `f32` at the file's own sample rate;
-//! resampling to the output rate is the player's job, so that it can run
-//! continuously across tracks. Positions are in samples at that rate, so a
-//! track can be a *segment* of a file (CUE sheets, audiobook chapters).
+//! Entry points: [`probe`] (format, length, tags, chapters), [`picture`]
+//! (the embedded cover), [`open`] (a [`Decoder`] for a whole file or a
+//! segment of it) and [`CueSheet`]. The file type is recognised from its
+//! first bytes, not from its name; [`is_audio_name`] is only the scanner's
+//! pre-filter.
+//!
+//! Decoders return interleaved stereo `f32` at the file's own sample rate
+//! (more channels are mixed down); resampling to the output rate is the
+//! player's job, so that it can run continuously across tracks. Positions
+//! are in samples (frames) at that rate, so a track can be a *segment* of a
+//! file (CUE sheets, audiobook chapters). Gains are not applied here: the
+//! Opus header gain is reported in [`MediaInfo::output_gain_db`] for the
+//! player to apply.
+//!
+//! Everything is synchronous and blocks on file I/O. Tags of every format
+//! come back under Vorbis comment names (see [`MediaInfo::tags`]).
+
+#![warn(missing_docs)]
 
 mod aax;
 mod cue;
@@ -35,14 +49,22 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
+/// Errors from probing, opening and decoding audio files.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The file could not be read.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
+    /// Not a file prmp recognises, or its container is damaged; the text names
+    /// the file or the problem.
     #[error("not a supported audio file: {0}")]
     Format(String),
+    /// A recognised file with a codec or feature prmp does not play (for
+    /// example multichannel Opus, or AAC other than AAC-LC).
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The decoder could not be set up. Corrupt audio data is concealed or
+    /// skipped while decoding, not reported.
     #[error("decode error: {0}")]
     Decode(String),
     /// An Audible file without (matching) activation bytes.
@@ -50,20 +72,28 @@ pub enum Error {
     Key(String),
 }
 
+/// Result with this crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The audio format of a file (codec, and for AAX the encryption).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
+    /// Opus in Ogg.
     Opus,
+    /// Vorbis in Ogg.
     Vorbis,
+    /// FLAC, native or in Ogg.
     Flac,
+    /// MPEG audio layer III.
     Mp3,
+    /// AAC-LC in MP4 (`.m4a`, `.m4b`, `.mp4`).
     Aac,
+    /// Audible AAX: AAC-LC in MP4, encrypted; needs the activation bytes.
     Aax,
 }
 
 impl Format {
+    /// Lower-case name, as stored in the library index (`opus`, `flac`, …).
     pub fn as_str(self) -> &'static str {
         match self {
             Format::Opus => "opus",
@@ -87,29 +117,40 @@ pub fn is_audio_name(name: &str) -> bool {
 /// A chapter of an audiobook, in samples at [`MediaInfo::sample_rate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chapter {
+    /// Chapter title; the chapter number (from 1) if the file has none.
     pub title: String,
+    /// First sample of the chapter.
     pub start: u64,
+    /// End of the chapter (exclusive): the next chapter's start, or the end of
+    /// the file. Always after `start`.
     pub end: u64,
 }
 
 /// What [`probe`] finds in a file, without decoding audio.
 #[derive(Debug, Clone)]
 pub struct MediaInfo {
+    /// Codec (and container) of the audio.
     pub format: Format,
+    /// Sample rate in Hz of the audio as decoded (48 000 for Opus).
     pub sample_rate: u32,
+    /// Channel count in the file. Decoders always deliver stereo.
     pub channels: u16,
     /// Playable length in samples, if known.
     pub frames: Option<u64>,
     /// Tags under Vorbis comment names (`TITLE`, `MUSICBRAINZ_TRACKID`, …),
     /// whatever the file's own tag format.
     pub tags: Tags,
+    /// Whether the file has an embedded picture (see [`picture`]).
     pub has_picture: bool,
     /// Opus header gain (always applied), else 0.
     pub output_gain_db: f32,
+    /// Audiobook chapters (MP4 chapter tracks or Nero `chpl`); empty for other
+    /// files.
     pub chapters: Vec<Chapter>,
 }
 
 impl MediaInfo {
+    /// [`frames`](Self::frames) in milliseconds, rounded down.
     pub fn duration_ms(&self) -> Option<u64> {
         self.frames.map(|f| f * 1000 / self.sample_rate.max(1) as u64)
     }

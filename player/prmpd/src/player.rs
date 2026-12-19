@@ -1,9 +1,34 @@
 //! The shared play queue and transport, connecting the API, the audio
 //! engine, the library and power control.
 //!
+//! [`Player`] owns whatever plays on the TV, one thing at a time: music
+//! (the queue, played by `prmp_audio`), a video, live TV channel, recording
+//! or online video (mpv, `player_video.rs`, `player_tv.rs`,
+//! `player_online.rs`), internet radio (mpv into the music engine,
+//! `player_radio.rs`) or a web page (the browser, `player_web.rs`). Those
+//! files are submodules of this one (`#[path]`), with access to its
+//! private fields; the remote's keys, the guide on the screen and the TV
+//! switched off are in `player_remote.rs`, `player_guide.rs` and
+//! `player_tvpower.rs`. Starting one thing ends or pauses the others.
+//!
+//! Contract with the API (`api.rs`): the public `async` methods are the
+//! commands; they return [`PlayerError`], which the API maps to its error
+//! codes, and the API answers most of them with [`Player::status`]. A
+//! `force` argument lets a command switch the TV over even when it shows
+//! another source (otherwise [`PlayerError::Power`] with `TvInUse`).
+//! Every change is announced on [`Player::events`] (see
+//! [`Player::status`] and [`Player::emit`]), which the events WebSocket
+//! passes to the apps.
+//!
+//! Persistence: [`PState`] is saved in `state.db` under the key `player`
+//! after each change of the queue or a setting, and read at start.
+//!
 //! Locking: `op` serialises commands (held across engine calls); `state` is
 //! held only briefly. The engine's decoder thread calls the provider, which
 //! takes only `state`, so commands may stop the engine while holding `op`.
+//! Order: `op` first, then any of the `std` mutexes, each held without an
+//! `.await` in between. Methods named `*_locked` expect `op` held by the
+//! caller; `op` is not re-entrant.
 
 use crate::config::{Config, OnTvStandby, TvOn};
 use crate::power::{Power, PowerError};
@@ -17,6 +42,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
+/// The music's transport state (`state` in the status).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
@@ -26,27 +52,38 @@ pub enum Status {
     Stopped,
 }
 
+/// Repeat mode of the queue (`off`, `all`, `one`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Repeat {
     #[default]
     Off,
+    /// The queue again from the start.
     All,
+    /// The current track again (automatic advance only; "next" leaves it).
     One,
 }
 
+/// One entry of the queue. Item IDs are unique within the queue and never
+/// reused (a track queued twice has two items).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueueItem {
     pub id: u64,
+    /// The library's track ID.
     pub track_id: i64,
 }
 
-/// Queue and transport state; persisted (except `status`) in the state DB.
+/// Queue and transport state; persisted (except `status`) in the state DB
+/// under `player`. Fields added after the first version have serde
+/// defaults; `None` in an option means the default (the configuration's,
+/// where it has one).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PState {
+    /// The queue in its own order.
     pub items: Vec<QueueItem>,
     /// Play order (item IDs) while shuffle is on.
     pub shuffled: Vec<u64>,
+    /// The item playing or to play next.
     pub current: Option<u64>,
     /// Position when paused/stopped.
     pub position_ms: u64,
@@ -54,9 +91,14 @@ pub struct PState {
     pub status: Status,
     pub shuffle: bool,
     pub repeat: Repeat,
+    /// The last item ID given out.
     pub next_id: u64,
+    /// Bumped by every change of the queue or its order (`queue_version`
+    /// in the status, `version` in `GET /queue` and the `queue` event).
     pub version: u64,
+    /// `auto`, `album`, `track` or `off` (default: `[audio] replaygain`).
     pub replaygain: String,
+    /// `stereo` or `5.1` (default: `[audio] layout`).
     pub layout: String,
     /// Upmix preset used with the 5.1 layout.
     #[serde(default)]
@@ -266,39 +308,60 @@ impl Provider for QueueProvider {
     }
 }
 
+/// Why a command failed; `api.rs` maps each to an HTTP status and code
+/// (given here).
 #[derive(Debug, thiserror::Error)]
 pub enum PlayerError {
+    /// Nothing to play (409 `empty_queue`).
     #[error("the queue is empty")]
     EmptyQueue,
+    /// The item, favourite, bookmark or page asked for is not there (404
+    /// `not_found`). Its message names the queue, whatever was meant.
     #[error("no such queue item")]
     NoSuchItem,
+    /// The TV shows another source (409 `tv_in_use`, retry with `force`),
+    /// or CEC failed (503 `cec_error`).
     #[error(transparent)]
     Power(#[from] PowerError),
+    /// Not possible now or not valid (400 `bad_request`).
     #[error("{0}")]
     BadRequest(String),
+    /// mpv could not start or play (503 `video_error`).
     #[error("{0}")]
     Video(String),
+    /// The radio stream could not be played (503 `radio_error`).
     #[error("{0}")]
     Radio(String),
 }
 
+/// Where `POST /queue` puts the tracks (`end`, `next`, `replace`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AddMode {
+    /// After the last item.
     #[default]
     End,
+    /// After the current item (in play order too, with shuffle).
     Next,
+    /// Instead of the queue, which stops.
     Replace,
 }
 
+/// The player: one for the daemon, shared as `Arc<Player>`.
 pub struct Player {
+    /// The music library's index.
     pub lib: Arc<Library>,
+    /// TV and soundbar power and volume (CEC).
     pub power: Arc<Power>,
+    /// Events for the apps (the events WebSocket subscribes); JSON objects
+    /// with a `type`. 256 deep: a slow receiver gets the full status again.
     pub events: broadcast::Sender<Value>,
     engine: Engine,
     provider: Arc<QueueProvider>,
     state: Arc<Mutex<PState>>,
+    /// Serialises commands (see the module's locking rules).
     op: tokio::sync::Mutex<()>,
+    /// `state.db`: the saved [`PState`], playlists and favourites.
     pub db: Arc<StateDb>,
     cfg: Config,
     tv: Mutex<TvWatch>,
@@ -306,6 +369,7 @@ pub struct Player {
     volume_kind: VolumeKind,
     display: Arc<crate::display::Display>,
     videos: Option<Arc<crate::video::Videos>>,
+    /// The lights (when `[lights] enabled` and reachable).
     pub lights: Option<Arc<crate::lights::LightsCtl>>,
     /// Channel number being typed on the remote, and a counter per digit.
     tv_number: Mutex<(u32, u64)>,
@@ -588,11 +652,6 @@ impl Player {
         Starting { player: self }
     }
 
-    /// Before something starts: the TV on and showing the player
-    /// ([`crate::power::Power::prepare_blocking`]). Called before what
-    /// plays is ended, so a refusal ("the TV shows another source")
-    /// changes nothing; skipped while a video or the radio plays, as the TV
-    /// shows the player then.
     /// After a video ended for the next: black until the next has the
     /// display, waiting until it is free (see
     /// [`crate::display::Display::acquire_settled`]); otherwise the next
@@ -610,6 +669,11 @@ impl Player {
         self.display.release();
     }
 
+    /// Before something starts: the TV on and showing the player
+    /// ([`crate::power::Power::prepare_blocking`]). Called before what
+    /// plays is ended, so a refusal ("the TV shows another source")
+    /// changes nothing; skipped while a video or the radio plays, as the TV
+    /// shows the player then.
     pub(super) async fn prepare_tv(&self, force: bool) -> Result<(), PlayerError> {
         let power = self.power.clone();
         tokio::task::spawn_blocking(move || power.prepare_blocking(force))
@@ -633,10 +697,20 @@ impl Player {
         let _ = self.events.send(json!({"type": "queue", "version": v}));
     }
 
+    /// Send an event to the apps: a JSON object whose `type` says what
+    /// changed (`docs/API.md` lists them). Nobody listening is fine.
     pub fn emit(&self, v: Value) {
         let _ = self.events.send(v);
     }
 
+    /// The full status (`GET /status`, the answer of transport commands,
+    /// and the `status` event): `type: "status"`, the music's `state`,
+    /// `current` track and position, the queue's version and length, the
+    /// player settings, `power`, `volume`, and what plays besides music
+    /// (`mode`: `music`, `radio`, `video` or `web`, with `video`, `radio`
+    /// or `web` filled in), `starting` while something starts. `seq` rises
+    /// with every status, so an app keeps the newest of two that arrive out
+    /// of order.
     pub fn status(&self) -> Value {
         let video = self.video_status();
         let radio = if video.is_none() { self.radio_status() } else { None };
@@ -733,6 +807,9 @@ impl Player {
         Ok(())
     }
 
+    /// `GET /queue`: `version`, `current_item`, the `items` (`{id, track}`,
+    /// `track` null if it left the library) and, with shuffle, the
+    /// `play_order` of item IDs.
     pub fn queue(&self) -> Value {
         let st = self.state.lock().unwrap().clone();
         let ids: Vec<i64> = st.items.iter().map(|i| i.track_id).collect();
@@ -829,8 +906,6 @@ impl Player {
         Ok(())
     }
 
-    /// Pink noise on one speaker (`fl`, `fr`, `c`, `lfe`, `sl`, `sr`) or on
-    /// each in turn (`all`), in the current layout. Pauses playback first.
     /// Current upmix name, the settings in effect, and the stored custom values.
     pub fn upmix_state(&self) -> (String, UpmixParams, Option<Value>) {
         let st = self.state.lock().unwrap();
@@ -838,6 +913,8 @@ impl Player {
         (st.upmix.clone(), st.upmix_params(), custom)
     }
 
+    /// Pink noise on one speaker (`fl`, `fr`, `c`, `lfe`, `sl`, `sr`) or on
+    /// each in turn (`all`), in the current layout. Pauses playback first.
     pub async fn speaker_test(&self, channel: &str, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if self.video_active() {
@@ -1103,34 +1180,35 @@ impl Player {
         if let Some(m) = &remote_keys {
             remote_ctl::check_keys(m)?;
         }
-        if let Some(m) = &video_mode {
-            if !crate::video::picture::valid_setting(m) {
-                return Err(PlayerError::BadRequest("video_mode must be auto or a mode like 1920x1080@50.00".into()));
-            }
+        if let Some(m) = &video_mode
+            && !crate::video::picture::valid_setting(m)
+        {
+            return Err(PlayerError::BadRequest("video_mode must be auto or a mode like 1920x1080@50.00".into()));
         }
         let _op = self.op.lock().await;
-        if let Some(r) = &replaygain {
-            if !matches!(r.as_str(), "auto" | "album" | "track" | "off") {
-                return Err(PlayerError::BadRequest("replaygain must be auto, album, track or off".into()));
-            }
+        if let Some(r) = &replaygain
+            && !matches!(r.as_str(), "auto" | "album" | "track" | "off")
+        {
+            return Err(PlayerError::BadRequest("replaygain must be auto, album, track or off".into()));
         }
-        if let Some(l) = &layout {
-            if !matches!(l.as_str(), "stereo" | "5.1") {
-                return Err(PlayerError::BadRequest("layout must be stereo or 5.1".into()));
-            }
+        if let Some(l) = &layout
+            && !matches!(l.as_str(), "stereo" | "5.1")
+        {
+            return Err(PlayerError::BadRequest("layout must be stereo or 5.1".into()));
         }
-        if let Some(u) = &upmix {
-            if u != "custom" && UpmixParams::preset(u).is_none() {
-                return Err(PlayerError::BadRequest(format!(
-                    "upmix must be custom or one of {}",
-                    UpmixParams::PRESETS.join(", ")
-                )));
-            }
+        if let Some(u) = &upmix
+            && u != "custom"
+            && UpmixParams::preset(u).is_none()
+        {
+            return Err(PlayerError::BadRequest(format!(
+                "upmix must be custom or one of {}",
+                UpmixParams::PRESETS.join(", ")
+            )));
         }
-        if let Some(m) = &upmix_params {
-            if let Some(k) = m.keys().find(|k| UpmixParams::default().get(k).is_none()) {
-                return Err(PlayerError::BadRequest(format!("unknown upmix setting {k}")));
-            }
+        if let Some(m) = &upmix_params
+            && let Some(k) = m.keys().find(|k| UpmixParams::default().get(k).is_none())
+        {
+            return Err(PlayerError::BadRequest(format!("unknown upmix setting {k}")));
         }
         let restart = {
             let mut st = self.state.lock().unwrap();
@@ -1211,10 +1289,8 @@ impl Player {
         // Applied live by the running chain; no restart needed.
         let upmix = self.state.lock().unwrap().upmix_params();
         self.engine.set_upmix(upmix);
-        if restart {
-            if let Some((item, ms)) = blocking(|| self.engine.stop()) {
-                self.start(item, ms)?;
-            }
+        if restart && let Some((item, ms)) = blocking(|| self.engine.stop()) {
+            self.start(item, ms)?;
         }
         self.save();
         self.emit_queue();
@@ -1311,10 +1387,11 @@ impl Player {
             }
             st.bump();
         }
-        if was_current && playing {
-            if let Some(n) = next.filter(|&n| n != item) {
-                self.start(n, 0)?;
-            }
+        if was_current
+            && playing
+            && let Some(n) = next.filter(|&n| n != item)
+        {
+            self.start(n, 0)?;
         }
         self.save();
         self.emit_queue();
@@ -1436,10 +1513,10 @@ impl Player {
             if self.cfg.cec.remote_keys && self.screen_guide_remote(k).await {
                 return;
             }
-            if let Some(s) = self.web_session().filter(|_| self.cfg.cec.remote_keys) {
-                if self.web_remote(&s, k).await {
-                    return;
-                }
+            if let Some(s) = self.web_session().filter(|_| self.cfg.cec.remote_keys)
+                && self.web_remote(&s, k).await
+            {
+                return;
             }
         }
         let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());

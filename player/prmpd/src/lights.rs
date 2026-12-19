@@ -7,6 +7,11 @@
 //!   scenes saved per room in `lights.json` in the state folder.
 //! - Atmospheres: a room's lights drift through a palette without music
 //!   (palettes of one's own and the running atmosphere in `lights.json`).
+//!
+//! Files: the music-following settings under the key `lights` in
+//! `state.db`; `state_dir/lights.json` (rooms, scenes, palettes, the
+//! atmosphere); `state_dir/zigbee.json` (prmp's own coordinator: the
+//! network and its devices, kept by `prmp-zigbee`).
 
 use crate::config::LightsConfig;
 use crate::state::StateDb;
@@ -329,10 +334,10 @@ impl LightsCtl {
                     cur,
                     if action == "arrow_right_click" { 1 } else { -1 },
                 );
-                if let Some(id) = next {
-                    if self.send_scene(group, id).is_ok() {
-                        tracing::info!("lights: remote {ieee} recalled scene {id} of group {group}");
-                    }
+                if let Some(id) = next
+                    && self.send_scene(group, id).is_ok()
+                {
+                    tracing::info!("lights: remote {ieee} recalled scene {id} of group {group}");
                 }
                 return;
             }
@@ -721,10 +726,10 @@ impl LightsCtl {
         for g in rooms.iter().filter(|g| Some(g.id) != room && g.members.contains(&d.name)) {
             self.req("group/members/remove", json!({"group": g.name, "device": d.name})).await?;
         }
-        if let Some(g) = room.and_then(|r| groups.iter().find(|g| g.id == r)) {
-            if !g.members.contains(&d.name) {
-                self.req("group/members/add", json!({"group": g.name, "device": d.name})).await?;
-            }
+        if let Some(g) = room.and_then(|r| groups.iter().find(|g| g.id == r))
+            && !g.members.contains(&d.name)
+        {
+            self.req("group/members/add", json!({"group": g.name, "device": d.name})).await?;
         }
         Ok(json!({}))
     }

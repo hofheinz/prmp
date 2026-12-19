@@ -1,8 +1,8 @@
 # MusicBrainz
 
-MusicBrainz ist eine offene Musik-Enzyklopädie. Wurden deine Dateien mit MusicBrainz Picard (oder ähnlich) getaggt, enthalten sie IDs, die auf deren Seiten verweisen: Interpreten, Veröffentlichungen, Aufnahmen und Werke, mit Erscheinungsdaten, Labels, Mitwirkenden und Links.
+MusicBrainz ist eine offene Musik-Enzyklopädie. Hast du deine Dateien mit MusicBrainz Picard oder einem ähnlichen Programm getaggt, enthalten sie IDs, die auf die Seiten von MusicBrainz verweisen: Interpreten, Veröffentlichungen, Aufnahmen und Werke, mit Erscheinungsdaten, Labels, Mitwirkenden und Links.
 
 - „In deiner Musikbibliothek“ kennzeichnet Veröffentlichungen, die du besitzt.
-- Dieses Gerät verbindet sich direkt mit musicbrainz.org; der Player selbst geht nie online. Die Seiten werden nur angezeigt, wenn „MusicBrainz in der App“ in den [Einstellungen](settings) eingeschaltet ist.
+- Die Seiten von MusicBrainz holt dieses Gerät direkt von musicbrainz.org, nicht der Player. Sie erscheinen nur, wenn **MusicBrainz in der App** in den [Einstellungen](settings) unter Online eingeschaltet ist.
 
-Daten von MusicBrainz.org stehen unter CC0.
+Die Daten von MusicBrainz.org stehen unter CC0.

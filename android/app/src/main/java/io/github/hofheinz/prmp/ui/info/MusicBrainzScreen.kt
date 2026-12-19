@@ -65,8 +65,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** The MusicBrainz screen: the page, what the library has for it, or an error. */
 data class MbUi(val page: MbPage? = null, val local: MbidMatches? = null, val error: String? = null)
 
+/** Loads the MusicBrainz page of the route's [kind] and [id], and what the library has for it. */
 class MusicBrainzViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application.app
     val kind: MbKind = MbKind.of(handle["kind"] ?: "") ?: MbKind.RELEASE
@@ -99,6 +101,7 @@ class MusicBrainzViewModel(application: Application, handle: SavedStateHandle) :
     }
 }
 
+/** The string resource naming this kind of entity. */
 fun MbKind.label(): Int = when (this) {
     MbKind.ARTIST -> R.string.mb_artist
     MbKind.RELEASE_GROUP -> R.string.mb_release_group

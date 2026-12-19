@@ -22,6 +22,16 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import java.io.IOException
 
+/**
+ * The application: owns the long-lived objects every screen, the media
+ * session and the widget share (one [PlayerRepository], the settings, the
+ * smart shuffle, lyrics and MusicBrainz lookups), all on [scope] (main
+ * thread, lives as long as the process). Reach it with [Context.app].
+ *
+ * Also the image loader: pictures from the paired player go through its
+ * pinned client with the token, pictures from the web over HTTPS through a
+ * plain client without it, anything else is refused.
+ */
 class PrmpApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
@@ -67,25 +77,32 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         }
     }
 
+    /** The process-wide scope (main thread, never cancelled). */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** The one connection to the paired player. */
     val repository: PlayerRepository by lazy {
         PlayerRepository(ServerStore(this), scope).also { r -> r.strings = { getString(it) } }
     }
 
+    /** The app's own settings, kept on this device. */
     val settings: UiSettings by lazy { UiSettings(this) }
 
+    /** Fetches what the library still lacks (video details, artist pictures, lyrics), on request. */
     val metadataFill: io.github.hofheinz.prmp.data.MetadataFiller by lazy {
         io.github.hofheinz.prmp.data.MetadataFiller(repository, lyrics, settings, scope)
     }
 
+    /** Smart shuffle: play history and the queue it fills. */
     val smartShuffle: SmartShuffle by lazy { SmartShuffle(this, repository, settings, scope) }
 
+    /** Lyrics from the player, else lrclib.net if enabled in the settings. */
     val lyrics: LyricsRepository by lazy {
         val ua = "prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )"
         LyricsRepository(this, repository, LrcLib(ua)) { settings.state.value.onlineLyrics }
     }
 
+    /** MusicBrainz lookups, with the pages cached on the player for every device. */
     val musicBrainz: MusicBrainz by lazy {
         MusicBrainz(
             "prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )",
@@ -134,4 +151,5 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     }
 }
 
+/** The [PrmpApp] of any context of this app. */
 val android.content.Context.app: PrmpApp get() = applicationContext as PrmpApp

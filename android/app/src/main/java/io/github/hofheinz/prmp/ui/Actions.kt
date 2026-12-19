@@ -58,7 +58,11 @@ import io.github.hofheinz.prmp.ui.components.Cover
 /** What to add to a playlist: tracks, an album or the whole queue. */
 data class PlaylistSource(val tracks: List<Long> = emptyList(), val album: String? = null, val fromQueue: Boolean = false)
 
-/** Navigation and app-wide dialogs, provided by the main scaffold. */
+/**
+ * Navigation and app-wide dialogs, provided by the main scaffold through
+ * [LocalNavigator]. Each call opens a screen (or dialog) on top of the
+ * current one; main thread.
+ */
 interface Navigator {
     fun album(id: String)
     fun artist(name: String)
@@ -74,6 +78,7 @@ interface Navigator {
     fun help(topic: String)
 }
 
+/** The [Navigator] of the main scaffold; outside it (previews, tests) every call does nothing. */
 val LocalNavigator = staticCompositionLocalOf<Navigator> {
     object : Navigator {
         override fun album(id: String) {}
@@ -113,18 +118,23 @@ fun PlayerRepository.playNow(tracks: List<Long>) = addAndPlay { queueAdd(tracks 
 fun PlayerRepository.replaceAndPlay(tracks: List<Long>, start: Int = 0) =
     addAndPlay(start) { queueAdd(tracks = tracks, mode = AddMode.REPLACE) }
 
+/** Add to the queue as [mode] says without playing; shows [done] when added. */
 fun PlayerRepository.enqueue(tracks: List<Long>, mode: AddMode, done: String) = command {
     queueAdd(tracks = tracks, mode = mode)
     message(done)
 }
 
+/** Replace the queue with the album and play its track at [start]. */
 fun PlayerRepository.playAlbum(id: String, start: Int = 0) = addAndPlay(start) { queueAdd(album = id, mode = AddMode.REPLACE) }
+/** Insert the album after the current track and play it. */
 fun PlayerRepository.playAlbumNow(id: String) = addAndPlay { queueAdd(album = id, mode = AddMode.NEXT) }
+/** As [enqueue], for a whole album. */
 fun PlayerRepository.enqueueAlbum(id: String, mode: AddMode, done: String) = command {
     queueAdd(album = id, mode = mode)
     message(done)
 }
 
+/** An entry of a drop-down menu: [text] a string resource. */
 @Composable
 fun MenuItem(text: Int, icon: ImageVector, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(stringResource(text)) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)

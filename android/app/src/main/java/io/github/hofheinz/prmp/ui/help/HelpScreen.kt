@@ -33,6 +33,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -69,6 +70,7 @@ fun HelpAction(topic: String) {
     }
 }
 
+/** The help on [topic] (`assets/help/LANG/TOPIC.md` in the app's language, else English, else the index); links open other topics or the browser. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HelpScreen(topic: String, onBack: () -> Unit) {
@@ -81,6 +83,7 @@ fun HelpScreen(topic: String, onBack: () -> Unit) {
         for (s in spans) when (s) {
             is HelpText.Span.Text -> append(s.text)
             is HelpText.Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(s.text) }
+            is HelpText.Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.text) }
             is HelpText.Span.Link -> withLink(
                 LinkAnnotation.Clickable(
                     s.target,

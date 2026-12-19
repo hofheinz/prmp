@@ -88,6 +88,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
 
+// Navigation destinations (type-safe Navigation Compose routes): an object
+// for a screen without arguments, a data class for one with them. The
+// arguments end up in the saved state, so they are IDs and keys, never
+// whole objects.
 @Serializable object NowRoute
 @Serializable object MusicRoute
 @Serializable object SettingsRoute
@@ -121,6 +125,7 @@ import kotlin.reflect.KClass
 @Serializable object WebRoute
 @Serializable data class OnlinePlaylistRoute(val id: Long)
 
+/** The top-level parts (tabs), in the order the navigation shows them. */
 private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
     MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music),
@@ -133,6 +138,14 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
 
+/**
+ * The app once paired: the navigation (a bottom bar, or a rail in wider
+ * windows) with a tab per part the player offers (by its capabilities),
+ * the navigation host of all screens, the mini player, the snackbar for
+ * [UiEvent.Message], the dialog for [UiEvent.ConfirmTakeOver], and banners
+ * for a revoked pairing, missing local network access or a lost
+ * connection. [onPairAgain] opens the pairing screen.
+ */
 @Composable
 fun MainScaffold(onPairAgain: () -> Unit) {
     val repo = LocalContext.current.app.repository

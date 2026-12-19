@@ -118,6 +118,7 @@ private val GENRES = listOf(
     "talk" to R.string.radio_genre_talk,
 )
 
+/** The Radio tab: favourites, recent stations and search (null: not loaded). */
 data class RadioUi(
     val favorites: List<RadioStation>? = null,
     val recent: List<RadioStation>? = null,
@@ -127,6 +128,7 @@ data class RadioUi(
     val error: String? = null,
 )
 
+/** Loads the Radio tab's lists and reloads each when it changes on the player. */
 class RadioViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _state = MutableStateFlow(RadioUi())

@@ -43,10 +43,10 @@ impl Display {
             generation: AtomicU64::new(0),
             worked: AtomicBool::new(false),
         };
-        if let Err(e) = d.try_acquire(None) {
-            if d.enabled {
-                tracing::warn!("black screen unavailable: {e}");
-            }
+        if let Err(e) = d.try_acquire(None)
+            && d.enabled
+        {
+            tracing::warn!("black screen unavailable: {e}");
         }
         d
     }

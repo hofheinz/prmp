@@ -52,6 +52,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.SubcomposeAsyncImage
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.ApiClient
+import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.ChannelImport
@@ -76,6 +78,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** The TV tab: channels, guide state, and a channel import's progress and result. */
 data class TvUi(
     val channels: List<Channel> = emptyList(),
     val guide: GuideInfo = GuideInfo(),
@@ -103,6 +106,7 @@ private fun readLimited(input: java.io.InputStream): ByteArray {
     return out.toByteArray()
 }
 
+/** Loads the channels (with what runs now); plays, hides, imports, adds, edits, moves and removes them. */
 class TvViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _state = MutableStateFlow(TvUi())
@@ -134,35 +138,52 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         repo.command { setChannelHidden(c.id, hidden) }
     }
 
-    /** Download the playlist on this device (the player is offline) and send it to the player. */
+    /**
+     * The player downloads the playlist at [url] (as it does the TV guide).
+     * With downloads switched off there, this device downloads it and sends
+     * it on: from https addresses only, as the app sends nothing in plain
+     * text.
+     */
     fun importFromUrl(url: String, add: Boolean) = import(add) {
-        withContext(Dispatchers.IO) {
-            val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
-            http.newCall(Request.Builder().url(url.trim()).build()).execute().use { r ->
-                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                val body = r.body
-                if (body.contentLength() > MAX_PLAYLIST) throw IOException("playlist too large")
-                val bytes = body.byteStream().use(::readLimited)
-                if (bytes.size > MAX_PLAYLIST) throw IOException("playlist too large")
-                String(bytes, Charsets.UTF_8)
+        val address = url.trim()
+        try {
+            importChannelsFrom(address, add)
+        } catch (e: ApiException) {
+            if (e.code != "downloads_off") throw e
+            if (!address.startsWith("https://", ignoreCase = true)) {
+                throw IOException(getApplication<Application>().getString(R.string.tv_import_http_off))
             }
+            importChannels(download(address), add)
         }
     }
 
-    fun importFromFile(uri: Uri, add: Boolean) = import(add) {
-        withContext(Dispatchers.IO) {
-            val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use(::readLimited)
-                ?: throw IOException("cannot read the file")
+    private suspend fun download(url: String): String = withContext(Dispatchers.IO) {
+        val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
+        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            val body = r.body
+            if (body.contentLength() > MAX_PLAYLIST) throw IOException("playlist too large")
+            val bytes = body.byteStream().use(::readLimited)
             if (bytes.size > MAX_PLAYLIST) throw IOException("playlist too large")
             String(bytes, Charsets.UTF_8)
         }
     }
 
-    private fun import(add: Boolean, read: suspend () -> String) {
+    fun importFromFile(uri: Uri, add: Boolean) = import(add) {
+        val text = withContext(Dispatchers.IO) {
+            val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use(::readLimited)
+                ?: throw IOException("cannot read the file")
+            if (bytes.size > MAX_PLAYLIST) throw IOException("playlist too large")
+            String(bytes, Charsets.UTF_8)
+        }
+        importChannels(text, add)
+    }
+
+    private fun import(add: Boolean, send: suspend ApiClient.() -> ChannelImport) {
         _state.update { it.copy(importing = true, imported = null, importError = null) }
         viewModelScope.launch {
             try {
-                val r = repo.api!!.importChannels(read(), add)
+                val r = repo.api!!.send()
                 _state.update { it.copy(importing = false, imported = r, importedAdd = add) }
                 load(quiet = true)
             } catch (e: Exception) {
@@ -203,6 +224,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
+/** A channel's logo from the web (HTTPS only), [size] dp square; a TV icon without one or while loading. */
 @Composable
 fun ChannelLogo(c: Channel, size: Int = 40) {
     val fallback = @Composable {

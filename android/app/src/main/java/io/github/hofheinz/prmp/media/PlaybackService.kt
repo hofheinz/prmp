@@ -16,7 +16,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
-/** Hosts the media session for the remote player (notification, lock screen, volume keys). */
+/**
+ * Hosts the media session for the remote player (notification, lock screen,
+ * volume keys). [MainActivity] connects a controller while it is started
+ * and paired, which starts this service; Media3 keeps it in the foreground
+ * while the session reports playback, so the notification and the volume
+ * keys outlive the activity. While it runs it holds the repository's event
+ * socket ([io.github.hofheinz.prmp.data.PlayerRepository.acquire]).
+ *
+ * The service is exported, as Media3 requires: other apps on the device
+ * (Bluetooth, a watch, Android Auto) may connect a controller and use the
+ * commands [RemotePlayer] offers. These are playback controls only (as
+ * with the media keys, which any app may send); the library, settings,
+ * devices and pairing cannot be reached this way, so every controller is
+ * accepted.
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -41,6 +55,7 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    /** The one session, for every controller. */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {

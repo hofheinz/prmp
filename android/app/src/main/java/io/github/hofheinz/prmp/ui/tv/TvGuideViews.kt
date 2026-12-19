@@ -70,6 +70,7 @@ fun rememberNow(everyMs: Long = 30_000): Long {
     return now
 }
 
+/** Time of day of [t] (Unix seconds), short, in this device's format and time zone. */
 fun clock(t: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(t * 1000))
 
 private fun dayStart(t: Long): Long = Calendar.getInstance().run {
@@ -85,6 +86,7 @@ private fun dayLabel(day: Long, today: Long): String = when ((day - today + 3600
     else -> java.text.SimpleDateFormat("EEE d. MMM", androidx.compose.ui.platform.LocalLocale.current.platformLocale).format(Date(day * 1000))
 }
 
+/** How far the programme has run at [now] (Unix seconds): 0…1. */
 fun Programme.progress(now: Long): Float =
     if (stop > start) ((now - start).toFloat() / (stop - start)).coerceIn(0f, 1f) else 0f
 

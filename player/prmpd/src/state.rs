@@ -1,6 +1,26 @@
 //! Persistent daemon state (`state.db`): paired devices, queue, settings,
 //! playlists and favourites.
 //! Unlike the library index, this is not a cache and is never discarded.
+//!
+//! SQLite (WAL, `synchronous = FULL`) in the state directory. The schema
+//! version is SQLite's `user_version`: [`StateDb::open`] applies the
+//! missing steps of `MIGRATIONS` in order, each in a transaction, and
+//! refuses a file from a newer prmpd. Steps are only ever appended:
+//!
+//! 1. `devices` (paired devices, token hashes) and `kv`;
+//! 2. `playlists`, `playlist_entries`, `favorites` (see `playlists.rs`);
+//! 3. `lyrics` (moved to the metadata folder since 0.6.0 and emptied, see
+//!    `lyrics.rs`; the table stays for older files).
+//!
+//! `kv` holds JSON values by key ([`StateDb::get`], [`StateDb::put`]):
+//! `player` (the queue and player settings, `player::PState`) and
+//! `lights` (following the music, `lights::Stored`). Fields added later
+//! carry serde defaults, so older values still read; a value that does not
+//! read at all is taken as the default.
+//!
+//! One connection behind a mutex. The API's handlers use it from
+//! `spawn_blocking`; the player's own small writes (saving the queue) run
+//! where they are.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -63,12 +83,18 @@ const MIGRATIONS: &[&str] = &[
     "#,
 ];
 
+/// What a paired device may do (`admin`, `control` in JSON and in the
+/// database).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
-    /// May also manage paired devices.
+    /// Everything a control device may, and also: manage the paired
+    /// devices, edit the TV channel list, set or remove the TV guide's
+    /// source, and change the Zigbee setup (join, rename, remove devices;
+    /// rooms and groups).
     Admin,
-    /// Everything else: playback, queue, library.
+    /// Everything else: playback, queue, library, playlists, favourites,
+    /// lights and the rest.
     Control,
 }
 
@@ -84,15 +110,21 @@ impl Role {
     }
 }
 
+/// A paired device, as `GET /devices` lists it (the token hash is never
+/// sent).
 #[derive(Debug, Clone, Serialize)]
 pub struct Device {
     pub id: i64,
+    /// As the app named it when pairing (at most 64 characters).
     pub name: String,
     pub role: Role,
+    /// Paired at (Unix seconds).
     pub created: i64,
+    /// Last request (Unix seconds; updated at most every 5 minutes).
     pub last_seen: Option<i64>,
 }
 
+/// The time now in Unix seconds.
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -178,12 +210,15 @@ impl StateDb {
         Ok(self.conn().execute("DELETE FROM devices WHERE id = ?1", [id])? > 0)
     }
 
+    /// The JSON value stored under `key`; `None` if there is none or it
+    /// does not read as `T`.
     pub fn get<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Option<T> {
         let v: Option<String> =
             self.conn().query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional().ok()?;
         serde_json::from_str(&v?).ok()
     }
 
+    /// Store `value` as JSON under `key`, replacing what was there.
     pub fn put<T: Serialize>(&self, key: &str, value: &T) -> anyhow::Result<()> {
         let v = serde_json::to_string(value)?;
         self.conn().execute(

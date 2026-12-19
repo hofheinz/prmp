@@ -1,6 +1,18 @@
 //! prmpctl: talks to prmpd over its local admin socket.
 //!
 //! Run as root or as the daemon's user (the socket is mode 0600).
+//!
+//! Protocol: one plain HTTP/1.1 request per connection over the Unix
+//! socket (`Connection: close`, 120 s to answer), see [`request_with`].
+//! The admin socket's own routes (`/admin/status`, `/admin/pair`,
+//! `/admin/devices`, `/admin/rescan`) answer errors as plain text; the
+//! app's API under `/admin/api/…` (without device checks) answers them as
+//! `{"error": code, "message": text}`. Both are shown. `docs/API.md` lists
+//! the routes.
+
+// The doc comments of the commands are also their --help texts, which name
+// configuration sections as [section]: not links.
+#![allow(rustdoc::broken_intra_doc_links)]
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
@@ -422,8 +434,10 @@ enum TvCmd {
     /// Replace the channel list with an M3U playlist's channels (channels
     /// already known keep their settings), or with --add add those not in
     /// it yet at its end (e.g. a FRITZ!Box Cable's tvhd.m3u to the
-    /// broadcasters' own streams).
+    /// broadcasters' own streams). An http(s) address instead of a file is
+    /// downloaded by the player (with [downloads] enabled).
     Import {
+        /// The playlist file, or its http:// or https:// address.
         file: PathBuf,
         /// Add to the list instead of replacing it.
         #[arg(long)]
@@ -781,6 +795,9 @@ fn request(socket: &PathBuf, method: &str, path: &str) -> anyhow::Result<Value> 
     request_with(socket, method, path, &[])
 }
 
+/// The same with a body (JSON, or a file's bytes). A 2xx answer is parsed
+/// as JSON (as a string if it is not JSON); any other is an error with
+/// prmpd's message.
 fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyhow::Result<Value> {
     let mut s = UnixStream::connect(socket).with_context(|| {
         format!("cannot connect to {} (is prmpd running? are you root or the prmp user?)", socket.display())
@@ -803,10 +820,10 @@ fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyh
         if head.to_ascii_lowercase().contains("transfer-encoding: chunked") { dechunk(body) } else { body.to_string() };
     if !(200..300).contains(&status) {
         // prmpd answers {"error": code, "message": text}.
-        if let Ok(e) = serde_json::from_str::<Value>(&body) {
-            if let (Some(code), Some(msg)) = (e["error"].as_str(), e["message"].as_str()) {
-                bail!("{msg} ({code}, {status})");
-            }
+        if let Ok(e) = serde_json::from_str::<Value>(&body)
+            && let (Some(code), Some(msg)) = (e["error"].as_str(), e["message"].as_str())
+        {
+            bail!("{msg} ({code}, {status})");
         }
         bail!("{status}: {}", body.trim());
     }
@@ -1687,9 +1704,20 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::LiveTv(TvCmd::Import { file, add }) => {
-            let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
             let mode = if add { "add" } else { "replace" };
-            let r = request_with(&args.socket, "POST", &format!("/admin/api/tv/channels/import?mode={mode}"), &data)?;
+            let address = file.to_str().filter(|f| f.starts_with("http://") || f.starts_with("https://"));
+            let r = match address {
+                Some(url) => request_with(
+                    &args.socket,
+                    "POST",
+                    &format!("/admin/api/tv/channels/import?mode={mode}&url={}", percent_encode(url)),
+                    &[],
+                )?,
+                None => {
+                    let data = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+                    request_with(&args.socket, "POST", &format!("/admin/api/tv/channels/import?mode={mode}"), &data)?
+                }
+            };
             if add {
                 println!(
                     "{} channels in the playlist: {} added, {} in the list already, {} entries skipped.",

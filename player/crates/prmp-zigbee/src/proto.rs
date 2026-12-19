@@ -6,6 +6,7 @@
 //! then the two's complement of the byte sum (u16 LE); SLIP-escaped and
 //! ended (and started) by 0xC0.
 
+/// SLIP frame delimiter.
 pub const END: u8 = 0xC0;
 const ESC: u8 = 0xDB;
 const ESC_END: u8 = 0xDC;
@@ -13,39 +14,66 @@ const ESC_ESC: u8 = 0xDD;
 
 /// Command identifiers.
 pub mod cmd {
+    /// The result of a sent Zigbee frame ([`Confirm`](super::Confirm)).
     pub const APS_DATA_CONFIRM: u8 = 0x04;
+    /// Ask for the device state byte ([`state`](super::state)).
     pub const DEVICE_STATE: u8 = 0x07;
+    /// Take the network offline or bring it up.
     pub const CHANGE_NETWORK_STATE: u8 = 0x08;
+    /// Read a network parameter ([`param`](super::param)).
     pub const READ_PARAMETER: u8 = 0x0A;
+    /// Write a network parameter ([`param`](super::param)).
     pub const WRITE_PARAMETER: u8 = 0x0B;
+    /// The firmware version (u32).
     pub const VERSION: u8 = 0x0D;
+    /// Sent by the stick when its device state changes.
     pub const DEVICE_STATE_CHANGED: u8 = 0x0E;
+    /// Send a Zigbee frame ([`ApsRequest`](super::ApsRequest)).
     pub const APS_DATA_REQUEST: u8 = 0x12;
+    /// Fetch a received Zigbee frame ([`Indication`](super::Indication)).
     pub const APS_DATA_INDICATION: u8 = 0x17;
+    /// Sent by the stick when a sleeping device polls it.
     pub const MAC_POLL: u8 = 0x1C;
 }
 
 /// Network parameters (read/write parameter).
 pub mod param {
+    /// The stick's IEEE address (u64).
     pub const MAC_ADDRESS: u8 = 0x01;
+    /// PAN ID (u16).
     pub const NWK_PANID: u8 = 0x05;
+    /// The stick's network address (u16; 0 for the coordinator).
     pub const NWK_ADDRESS: u8 = 0x07;
+    /// Extended PAN ID of the network the stick is in (u64).
     pub const NWK_EXTENDED_PANID: u8 = 0x08;
+    /// 1: the stick forms the network as its coordinator.
     pub const APS_DESIGNED_COORDINATOR: u8 = 0x09;
+    /// Channels the network may use (u32, bit n = channel n).
     pub const CHANNEL_MASK: u8 = 0x0A;
+    /// Extended PAN ID to form the network with (u64).
     pub const APS_EXTENDED_PANID: u8 = 0x0B;
+    /// IEEE address of the trust centre (u64): the stick's own.
     pub const TRUST_CENTER_ADDRESS: u8 = 0x0E;
+    /// Security mode; 3 = network key, trust centre link key only.
     pub const SECURITY_MODE: u8 = 0x10;
     /// An endpoint slot of the stick: slot index, then a simple descriptor.
     pub const CONFIGURE_ENDPOINT: u8 = 0x13;
+    /// 1: form the network with the PAN ID written, not a random one.
     pub const USE_PREDEFINED_NWK_PANID: u8 = 0x15;
+    /// The network key: key index (0), then 16 bytes.
     pub const NETWORK_KEY: u8 = 0x18;
     /// A link key: the partner's IEEE address, then the key.
     pub const LINK_KEY: u8 = 0x19;
+    /// The channel the network is on (u8).
     pub const CURRENT_CHANNEL: u8 = 0x1C;
+    /// Seconds new devices may join (u8; 0 closes the network).
     pub const PERMIT_JOIN: u8 = 0x21;
+    /// Version of the serial protocol (u16).
     pub const PROTOCOL_VERSION: u8 = 0x22;
+    /// Network update ID (u8).
     pub const NWK_UPDATE_ID: u8 = 0x24;
+    /// Seconds until the firmware's watchdog resets the stick (u32), unless
+    /// written again.
     pub const WATCHDOG_TTL: u8 = 0x26;
 }
 
@@ -53,16 +81,22 @@ pub mod param {
 pub mod state {
     /// Bits 0–1: offline 0, joining 1, connected 2, leaving 3.
     pub const NETWORK_MASK: u8 = 0x03;
+    /// Network state: connected (the network is up).
     pub const CONNECTED: u8 = 0x02;
+    /// Network state: offline.
     pub const OFFLINE: u8 = 0x00;
+    /// A send confirmation is waiting.
     pub const APS_CONFIRM: u8 = 0x04;
+    /// A received frame is waiting.
     pub const APS_INDICATION: u8 = 0x08;
+    /// The stick has room for another frame to send.
     pub const APS_REQUEST_FREE: u8 = 0x20;
 }
 
 /// Status of an answer.
 pub const SUCCESS: u8 = 0x00;
 
+/// Text of an answer's status byte, for messages.
 pub fn status_text(s: u8) -> &'static str {
     match s {
         0 => "success",
@@ -160,13 +194,19 @@ pub fn frame(command: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
 /// A received frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rx {
+    /// Command identifier ([`cmd`]).
     pub command: u8,
+    /// Sequence number: the request's, for answers.
     pub seq: u8,
+    /// Status ([`SUCCESS`] or see [`status_text`]).
     pub status: u8,
+    /// Payload, after the length field.
     pub payload: Vec<u8>,
 }
 
 impl Rx {
+    /// Parses a frame from [`Decoder::push`]; `None` if it is shorter than a
+    /// header. A length field beyond the frame is cut to it.
     pub fn parse(f: &[u8]) -> Option<Rx> {
         if f.len() < 5 {
             return None;
@@ -196,33 +236,41 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A reader at the start of `data`.
     pub fn new(data: &'a [u8]) -> Self {
         Reader { data, pos: 0 }
     }
+    /// The next byte; `None` at the end.
     pub fn u8(&mut self) -> Option<u8> {
         let b = *self.data.get(self.pos)?;
         self.pos += 1;
         Some(b)
     }
+    /// The next u16 (little-endian); `None` if fewer bytes are left.
     pub fn u16(&mut self) -> Option<u16> {
         Some(u16::from_le_bytes(self.bytes(2)?.try_into().ok()?))
     }
+    /// The next u32 (little-endian); `None` if fewer bytes are left.
     pub fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.bytes(4)?.try_into().ok()?))
     }
+    /// The next u64 (little-endian); `None` if fewer bytes are left.
     pub fn u64(&mut self) -> Option<u64> {
         Some(u64::from_le_bytes(self.bytes(8)?.try_into().ok()?))
     }
+    /// The next `n` bytes; `None` (and nothing read) if fewer are left.
     pub fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
         let s = self.data.get(self.pos..self.pos + n)?;
         self.pos += n;
         Some(s)
     }
+    /// All bytes left.
     pub fn rest(&mut self) -> &'a [u8] {
         let s = &self.data[self.pos.min(self.data.len())..];
         self.pos = self.data.len();
         s
     }
+    /// Number of bytes left.
     pub fn left(&self) -> usize {
         self.data.len().saturating_sub(self.pos)
     }
@@ -231,20 +279,25 @@ impl<'a> Reader<'a> {
 /// An address on the network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Addr {
+    /// A group.
     Group(u16),
+    /// A device by network (short) address.
     Nwk(u16),
+    /// A device by IEEE (long) address.
     Ieee(u64),
     /// Both, as indications may give them.
     NwkIeee(u16, u64),
 }
 
 impl Addr {
+    /// The network address, if given.
     pub fn nwk(&self) -> Option<u16> {
         match *self {
             Addr::Nwk(n) | Addr::NwkIeee(n, _) => Some(n),
             _ => None,
         }
     }
+    /// The IEEE address, if given.
     pub fn ieee(&self) -> Option<u64> {
         match *self {
             Addr::Ieee(i) | Addr::NwkIeee(_, i) => Some(i),
@@ -275,6 +328,8 @@ impl Addr {
         }
     }
 
+    /// Reads address mode and address; `None` for an unknown mode or too few
+    /// bytes.
     pub fn read(r: &mut Reader) -> Option<Addr> {
         Some(match r.u8()? {
             0x01 => Addr::Group(r.u16()?),
@@ -295,21 +350,30 @@ pub mod tx {
     /// needs it: without it the ConBee III drops frames (confirm 0xA7),
     /// among them the permit-join broadcast that opens the network.
     pub const NWK_SECURITY: u8 = 0x02;
+    /// Ask the destination for an APS acknowledgement (confirmed then).
     pub const APS_ACK: u8 = 0x04;
 }
 
 /// An outgoing Zigbee frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApsRequest {
+    /// Our ID, repeated in the [`Confirm`].
     pub request_id: u8,
+    /// Destination.
     pub dst: Addr,
     /// Destination endpoint (not for groups).
     pub dst_ep: u8,
+    /// Profile ID (0x0104 Home Automation, 0 for ZDO).
     pub profile: u16,
+    /// Cluster ID.
     pub cluster: u16,
+    /// Source endpoint on the stick.
     pub src_ep: u8,
+    /// The frame: ZCL or ZDO, header included.
     pub asdu: Vec<u8>,
+    /// Transmit options ([`tx`]).
     pub tx_options: u8,
+    /// Hops at most; 0 = the network's default.
     pub radius: u8,
 }
 
@@ -331,6 +395,7 @@ impl ApsRequest {
         with_length(b)
     }
 
+    /// Parses the payload of an `aps_data_request` (for the simulator).
     pub fn parse(payload: &[u8]) -> Option<ApsRequest> {
         let mut r = Reader::new(payload);
         r.u16()?;
@@ -360,14 +425,23 @@ impl ApsRequest {
 /// A received Zigbee frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Indication {
+    /// Destination (us, or a group).
     pub dst: Addr,
+    /// Destination endpoint.
     pub dst_ep: u8,
+    /// Sender.
     pub src: Addr,
+    /// Sender's endpoint.
     pub src_ep: u8,
+    /// Profile ID.
     pub profile: u16,
+    /// Cluster ID.
     pub cluster: u16,
+    /// The frame: ZCL or ZDO, header included.
     pub asdu: Vec<u8>,
+    /// Link quality of the last hop, 0–255 (0 if not given).
     pub lqi: u8,
+    /// Signal strength of the last hop in dBm (0 if not given).
     pub rssi: i8,
 }
 
@@ -411,11 +485,14 @@ impl Indication {
 /// The result of a sent frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirm {
+    /// The request's [`ApsRequest::request_id`].
     pub request_id: u8,
+    /// Delivery status: 0 = delivered (acknowledged if asked for).
     pub status: u8,
 }
 
 impl Confirm {
+    /// Parses the payload of an `aps_data_confirm`.
     pub fn parse(payload: &[u8]) -> Option<Confirm> {
         let mut r = Reader::new(payload);
         r.u16()?;

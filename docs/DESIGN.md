@@ -314,7 +314,7 @@ Cargo workspace `player/` with crates:
 | DRM | `drm` | MIT |
 | Images | `image` (thumbnails) | MIT/Apache-2.0 |
 | MQTT (lights) | `rumqttc` | Apache-2.0 |
-| Passwords/tokens | `argon2`, `ring`/`rand` | MIT/Apache-2.0/ISC |
+| Tokens, hashes, randomness | `ring` | Apache-2.0/ISC |
 
 We do **not** use libcec, because it is GPL-2.0 and would pull the binary under
 the GPL. The kernel CEC framework (`/dev/cec0`, `/dev/cec1` on the Pi 5) does
@@ -406,71 +406,38 @@ State machine per device (TV = logical address 0, audio system = 5):
 
 ## 4. Network API
 
-- **Transport**: HTTPS only (TLS 1.3, rustls), default port `7443`. One
-  WebSocket at `/api/v1/events` for live status (state, queue version,
-  position, volume, library-scan progress).
-- **Versioned**: `/api/v1/...`; JSON; all list endpoints are paginated
-  (cursor-based); the queue and playlists carry a version number, so writes
-  use optimistic concurrency (`If-Match`).
-- Main resources (sketch):
+- **Transport**: HTTPS only (TLS 1.3, rustls, HTTP/1.1 and HTTP/2), default
+  port `7443`, under `/api/v1/...`, JSON. Every request but pairing carries
+  the device's bearer token (§5.3); some changes are for admin devices only.
+- **Live updates**: one WebSocket, `/api/v1/events`, sends the full status
+  first and then events (status, queue version, library scans, lists that
+  changed, errors), so every app shows the same state. A second WebSocket,
+  `/api/v1/web/pad`, carries the touchpad input for web pages.
+- **Compatibility**: the API version stays 1; a new feature adds a
+  *capability* to `GET /status` → `server.capabilities`, and apps show a
+  feature only when the player lists it (also when a part is switched off
+  in `prmp.toml`).
+- **Concurrency**: the queue and playlists carry a version number; playlist
+  edits take `If-Match: "<version>"` (412 `version_conflict` if someone
+  else changed it meanwhile). Large lists (artists, albums) are paged with
+  `offset` and `limit`.
+- **Errors**: `{"error": "<code>", "message": "<text>"}`; apps branch on the
+  code.
+- **Local administration**: `prmpctl` uses a Unix socket (mode 0600) with
+  its own routes (pairing, devices, rescans) and the app's routes under
+  `/admin/api/...`.
+- There is no service discovery: an app learns the player's address,
+  port and certificate fingerprint from the pairing QR code.
 
-| Method & path | Purpose |
-|---|---|
-| `GET /api/v1/status` | Player state, current track, position, volume, power |
-| `POST /api/v1/player/{play,pause,stop,next,previous,seek}` | Transport |
-| `PUT /api/v1/player/options` | shuffle, repeat, replaygain, layout (stereo/5.1), upmix preset, tv_standby, subtitles (off/forced/on, at the start of a video) |
-| `POST /api/v1/volume/{up,down,mute,unmute,0…100}` | CEC or software volume (the level only with software volume); `?target=player` the player's own volume, also with CEC (0.6.13), `?target=tv` the TV's by CEC |
-| `GET/POST/PATCH/DELETE /api/v1/queue[...]` | Queue editing |
-| `GET /api/v1/library/{artists,albums,release-groups,tracks,genres}` | Browse |
-| `GET /api/v1/library/search?q=` | Search |
-| `GET/PUT/DELETE /api/v1/library/tracks/{id}/lyrics` | Lyrics from the library (`.lrc`, tags) or the shared cache; store/forget a looked-up result (`text` null = none found) |
-| `DELETE /api/v1/lyrics` | Clear the lyrics cache |
-| `GET /api/v1/library/catalog[?version=]` | Compact listing of all tracks for the app's smart shuffle (§8.2); `{"unchanged": true}` if the given version is current |
-| `GET /api/v1/library/mbid/{mbid}` | Albums (release or release group), tracks (recording) and the artist tagged with a MusicBrainz ID |
-| `GET /api/v1/covers/{id}?size=256` | Cover art |
-| `GET /api/v1/library/artist?name=` | One album artist (as in the list: `has_image`, `has_fanart`, `image_version`, `covers`) with `source` of its picture (`folder`, `download`, null) and `download` (what was downloaded: state, author, licence, page) (§8.13g) |
-| `GET /api/v1/library/artists/image?name=&size=[&fanart=true]`, `DELETE …` | The artist's picture (or backdrop), with `ETag`; remove a downloaded one (events `artist_image`) |
-| `POST /api/v1/library/artists/image/lookup`, `GET …/image/candidates?name=[&mbid=]`, `GET …/image/preview?file=` | Download a picture (`{name, mbid?, file?}`; `no_picture` 404, `ambiguous` 409, `downloads_off` 503, `download_failed` 502); pictures to choose from and their previews |
-| `GET/POST/DELETE /api/v1/library/artists/images_missing` | The job that downloads pictures of all artists without one: `{"running", "done", "total", "found", "not_found", "failed", …}`, also as `artist_images` events |
-| `GET/POST /api/v1/playlists`, `GET/PUT/DELETE /api/v1/playlists/{id}` | List, create (from tracks, an album or the queue), get (entries resolved), rename, delete |
-| `POST/PUT /api/v1/playlists/{id}/entries`, `DELETE …/entries/{index}`, `POST …/move` | Insert, replace, remove, move entries; optional `If-Match: "<version>"` (412 `version_conflict`) |
-| `POST /api/v1/playlists/{id}/queue` | Queue a playlist (`mode`, `play`); `item_ids[i]` is the queue item of entry `i` |
-| `POST /api/v1/playlists/import?name=`, `GET …/{id}/m3u8` | M3U8 import (body: the file) and export |
-| `GET /api/v1/favorites`, `PUT/DELETE /api/v1/favorites/{track,album,artist}/{id}` | Favourites (PUT with a library ID, DELETE with a key or ID); events `playlists`, `favorites` |
-| `GET /api/v1/videos?sort=`, `GET /api/v1/videos/{id}`, `POST /api/v1/videos/rescan` | Video library (§8.3), with resume position and stored details |
-| `POST /api/v1/videos/{id}/play` | Play a video (`resume`, `title`, `force`); transport commands then go to mpv |
-| `PUT/DELETE /api/v1/videos/{id}/details`, `GET/PUT /api/v1/videos/{id}/poster`, `DELETE …/state[?title=]` | Stored details and poster (set by apps before 0.6.14, or by hand); forget resume/watched (of the disc or one title) |
-| `POST /api/v1/videos/{id}/lookup` | The player downloads details (and a poster, a series' episodes) and stores them (0.6.14, §8.3): body `{"imdb"?, "lang"}`; answers `{"details", "poster"}`; errors `not_in_wikidata` (404), `downloads_off` (503), `download_failed` (502) |
-| `GET /api/v1/videos/lookup/search?q=&lang=` | Films and series in Wikidata by title: `{"hits": [{"qid", "imdb", "label", "description"?, "year"?}]}` (0.6.14) |
-| `GET/POST/DELETE /api/v1/videos/lookup_missing` | The job that downloads all missing details (POST `{"lang"}` starts it, DELETE stops it): `{"running", "done", "total", "found", "failed", "finished", "cancelled", "error"?, "failures"?}`, also as `video_lookup` events (0.6.14) |
-| `GET /api/v1/videos/{id}/titles`, `PUT …/episodes` | Titles of a disc with roles, episode numbers and state; set the first episode number (§8.3) |
-| `POST /api/v1/video/select` | Audio track, subtitles, chapter or disc title of the playing video; `{"picture": false}` switches the picture off (sound only), `true` on again (capability `video_picture`) |
-| `GET /api/v1/tv/channels` | Live TV channels in list order (with numbers, hidden flags), the current and the last one |
-| `POST /api/v1/tv/channels/import` | Replace the channel list with an M3U playlist's channels (admin; body: the playlist) |
-| `PUT /api/v1/tv/channels/{id}` | Show or hide a channel (`{hidden}`, admin) |
-| `GET /api/v1/tv/guide?channel=&from=&to=`, `DELETE /api/v1/tv/guide` | One channel's programmes; remove the guide (admin). `PUT` takes a guide prepared by an app (until 0.6.13) |
-| `GET/PUT /api/v1/tv/guide/source`, `POST /api/v1/tv/guide/update` | The guide's address and schedule (`{url, auto, every_hours}`, PUT admin) with the last attempt; fetch it now (admin; runs in the background, events `tv_guide`) |
-| `POST /api/v1/tv/play` | Watch a channel: `{channel}`, `{number}`, `{step: 1/-1}` or `{}` for the last one (`force`) |
-| `GET /api/v1/online/search?q=`, `GET …/resolve?url=`, `POST …/play` | Online videos (§8.13e): search, what an address is, play a video, a list or a playlist |
-| `GET/POST /api/v1/online/favorites`, `DELETE …/{id}`; `…/online/playlists[...]`; `GET/DELETE …/online/history` | Online favourites, playlists (entries, move; `If-Match`) and history |
-| `GET /api/v1/radio/search?q=&country=&language=&tag=&limit=` (or `?uuid=`) | Internet radio (§8.13f): search the radio-browser.info directory through the player: `{query, stations: [station]}`; `downloads_off` (503), `download_failed` (502) |
-| `GET/POST /api/v1/radio/stations`, `PUT/DELETE …/{id}`, `POST …/{id}/move`, `GET …/{id}/logo` | Favourite stations (ordered; add a station, rename or change its address, remove, move `{to}`), their logos kept by the player |
-| `GET/DELETE /api/v1/radio/recent[?url=]` | The last 20 stations played |
-| `POST /api/v1/radio/play`, `POST /api/v1/radio/stop` | Play `{station: fav_id}`, `{item: station}`, `{url, name?}`, `{uuid}`, `{number}`, `{step: 1/-1}` or `{}` (the last one), with `force`; stop |
-| `POST /api/v1/pair`, `GET/PUT/DELETE /api/v1/devices[...]` | Pairing, device admin (`PUT {role}` changes a role) |
-
-- An OpenAPI spec (`docs/api/openapi.yaml`) is the source of truth. The Kotlin
-  client models are generated from it, so the app and the player can't drift
-  apart.
-- **Discovery**: optional mDNS `_prmp._tcp`, advertising only the port and the
-  certificate fingerprint prefix, no other information.
+The routes, request and answer fields, error codes and events are listed
+in [`API.md`](API.md). The Android app's models are written by hand
+against it.
 
 ### 4.1 Favourites and playlists
 
 - Track favourites are keyed by `recording_mbid`, so they apply on every
   release that contains the song. Album favourites are keyed by
-  `release_group_mbid`, with an optional pin to a specific `release_mbid`.
-  Artist favourites use the artist MBID.
+  `release_group_mbid`, artist favourites by the artist MBID.
 - Files without MBIDs fall back to the library-relative path.
 - Playlist entries store `{recording_mbid, release_track_mbid, path}`.
   Resolution prefers the release track, then the recording (best release
@@ -487,69 +454,131 @@ State machine per device (TV = logical address 0, audio system = 5):
 
 ## 5. Security model
 
+This section describes what is built (as of 0.8.6). Plans that were not
+carried out are listed at the end.
+
 ### 5.1 Threats considered
 
-Other devices on the home Wi-Fi (guests, IoT), anything on the internet,
-eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
-(malformed tags or images).
+Other devices on the home network (guests, IoT), anything on the internet,
+eavesdropping on the LAN, a stolen or lost phone, other apps on a paired
+phone, and bugs in the parsers and players (malformed tags, images,
+playlists, streams and web pages).
 
 ### 5.2 Network restriction (defence in depth)
 
-1. Bind only to the configured home interface (`eth0` or `wlan0`), never
-   `0.0.0.0` by default.
-2. Accept TCP connections only from **directly connected prefixes** of that
-   interface, read live from netlink: e.g. `192.168.x.0/24`, the IPv6 ULA/GUA
-   /64 announced by the router, and link-local addresses. Everything else is
-   closed before TLS. Extra CIDRs can be allowed in the config.
-3. An optional nftables snippet (`deploy/nftables-prmp.conf`) enforces the
-   same rule in the kernel.
-4. No UPnP or NAT-PMP, ever.
+1. prmpd listens on `[network] listen` (default `[::]:7443`, IPv4 and IPv6).
+2. Before the TLS handshake, a connection is accepted only from a subnet
+   directly connected to `[network] interface` (read live from the kernel;
+   `"*"`: every non-loopback interface), from loopback, or from
+   `[network] extra_allowed` (CIDRs, e.g. a VPN). IPv4-mapped IPv6
+   addresses count as IPv4. Others are closed at once.
+3. Connections are limited: 128 at once in all, 24 from one address; a
+   request's header must arrive within 30 s (also on idle keep-alive
+   connections), and HTTP/2 connections are pinged and closed when they
+   stop answering. Refusals are logged at most once a minute.
+4. No UPnP or NAT-PMP.
 
-### 5.3 TLS and pairing (authentication is always on)
+### 5.3 TLS, pairing and devices (authentication is always on)
 
-- At first start, `prmpd` creates an ECDSA P-256 key and a self-signed
-  certificate (`rcgen`), stored with mode 0600 in `/var/lib/prmp/tls/`.
-- **Pairing**: an admin runs `prmpctl pair` over SSH (optionally the pairing
-  screen can also be shown on the TV, §2.3). This shows a QR code plus a short
-  code, and is valid for 5 minutes, for one device. The QR code holds
-  `prmp://pair?h=<host>&p=<port>&fp=<sha256 of cert>&s=<128-bit secret>`.
-  - The app connects with **certificate pinning** to `fp`, so there is no
-    trust-on-first-use. It then `POST /pair` the secret plus a device name.
-  - The server returns a random 256-bit **device token**. The server stores
-    only its hash (SHA-256; the token has high entropy) plus the name, creation
-    time and last use.
-  - Without a camera: type in the host and a 10-character code (which encodes
-    the secret), then confirm the fingerprint shown as words on both sides.
-- Requests carry `Authorization: Bearer <token>`; tokens are stored in the
-  Android Keystore (encrypted DataStore).
-- `prmpctl devices|role|revoke`, and `PUT|DELETE /devices/{id}` from any
-  paired device with the `admin` role. The first device is admin; later ones
-  are `control` unless `prmpctl pair --role` says otherwise. Through the API
-  the last admin device cannot give up its role (`409 last_admin`);
-  `prmpctl role` can, since the socket is the way back in. A role change
-  takes effect at once (the token cache is dropped) and is announced as a
-  `devices` event, on which apps re-read `GET /devices/me`.
-- An optional shared password can be set as an extra factor for pairing (as in
-  your original request), hashed with Argon2id.
-- Rate limiting: pairing has 5 attempts per 5 minutes, after which it locks
-  until `prmpctl pair` is run again. Unauthenticated requests are cheap to
-  reject and limited per IP.
+- At first start, prmpd creates an ECDSA P-256 key and a self-signed
+  certificate (`rcgen`), mode 0600 in `state_dir/tls/` (mode 0700). TLS 1.3
+  only (rustls with ring). Every file prmpd creates is private
+  (`umask 077`). Deleting `tls/` makes a new certificate; every device must
+  then be paired again.
+- **Pairing**: `prmpctl pair` (on the player, over the admin socket) opens
+  a pairing window for one device (`[security] pairing_minutes`, default
+  5) and shows a QR code, the address, a 10-character code (Crockford
+  base 32, 50 bits, from a CSPRNG, single use) and the certificate's
+  fingerprint. The QR code holds
+  `prmp://pair?h=<host>&p=<port>&fp=<SHA-256 of the certificate>&c=<code>`.
+  - Scanned in the app, the fingerprint is known: the app connects with
+    the certificate **pinned** (no trust on first use) and sends
+    `POST /api/v1/pair` with the code and a device name.
+  - The `prmp://pair` link may also be opened by another app (the camera,
+    a web page): the app then shows the address, the fingerprint and the
+    pairing it would replace, and pairs only once confirmed.
+  - Entered by hand (address, port, code), the app fetches the
+    certificate first and shows its fingerprint (the first 32 hex digits,
+    as `prmpctl pair` prints them); the user pairs only if both match.
+  - The answer is a random 256-bit **device token**. prmpd stores only its
+    SHA-256 (the token has full entropy), with the name, role, creation
+    time and last use. Tokens are never logged.
+  - Limits: 5 wrong codes end the pairing window (300 ms delay each, codes
+    compared in constant time); 20 failed attempts within a minute from one
+    address block it for 5 minutes.
+- Requests carry `Authorization: Bearer <token>`. The app keeps the token
+  encrypted (AES-256-GCM, with a key in the Android Keystore that cannot
+  be exported); app data is excluded from backups. Every connection to the
+  player (API, both WebSockets, pictures, the widget) checks the pinned
+  certificate; cleartext traffic is off.
+- **Roles**: `admin` and `control`. The first device is admin, later ones
+  control unless `prmpctl pair --role` says otherwise. Admin only: devices
+  and roles, the channel list, the TV guide's source, Zigbee setup, and
+  web pages on the player itself (`localhost` and the like, §8.13zj). The last admin
+  cannot give up its role through the API (`409 last_admin`);
+  `prmpctl role` can, as the socket is the way back in.
+- A role change or a removed device (`prmpctl revoke`, `DELETE
+  /devices/{id}`) takes effect at once: the token cache is dropped, and
+  the device's open WebSockets (events, touchpad) are closed.
+- **Admin socket**: `prmpctl` talks to prmpd over a Unix socket (mode
+  0600, in `/run/prmp`, mode 0750), which needs no token: whoever may open
+  it administers the player.
+- Other apps on a paired phone can reach the app's media session (play,
+  pause, skip, seek, volume; as media keys can), nothing else; a link
+  shared to the app only fills in a dialog.
 
 ### 5.4 Hardening the service
 
-- A dedicated `prmp` user, in the groups `audio`, `video` (DRM, CEC) and
-  `render`.
-- Alpine uses OpenRC, not systemd. The OpenRC service runs `prmpd` as the
-  unprivileged user (`command_user`, no capabilities). The process itself drops
-  further privileges at start-up: Landlock (read-only on the library, read-write
-  only on `/var/lib/prmp`, device access only to `/dev/snd/*`, `/dev/cec*`,
-  `/dev/dri/*`), a seccomp syscall allow-list (later), and `PR_SET_NO_NEW_PRIVS`. This
-  works the same under any init system. A systemd unit with the equivalent
-  sandboxing options can be shipped for other distributions.
-- The library is mounted read-only (`ro,nosuid,nodev,noexec`).
-- Parsers are written in Rust; image decoding runs with size and pixel limits.
-  The tag and Ogg parsers get `cargo fuzz` targets.
-- `cargo audit` and `cargo deny` (licences and advisories) run in CI.
+- A dedicated `prmp` user without a login, in the groups `audio`, `video`
+  (DRM, CEC), `render`, `dialout` (the Zigbee stick) and `seat` (seatd, for
+  web pages). The OpenRC service starts prmpd as this user; prmpd warns if
+  it runs as root.
+- **Landlock** (`[security] sandbox = true`, default): in `main()`, before
+  any thread is started, prmpd restricts itself and everything it starts
+  (mpv, yt-dlp, ffmpeg, the browser) to the files and ports its
+  configuration needs, with `PR_SET_NO_NEW_PRIVS`:
+  - read-write: the state, cache and metadata folders, the recordings
+    folder, the admin socket's folder, `/dev/snd`, `/dev/dri`, the CEC
+    device, the Zigbee stick, `/dev/null`, and for videos the hardware
+    decoders (`/dev/video*`, `/dev/media*`, `/dev/dma_heap`);
+  - read-only: the music and video libraries (prmpd never writes there),
+    `/usr`, `/bin`, `/sbin`, `/lib`, `/etc`, `/proc`, `/sys`, `/run/udev`,
+    the font caches, and the folders of `[mpv] program` and
+    `[online_video] yt_dlp` if given as paths;
+  - TCP: connections only to the ports of `[lights]` (MQTT), `[radio]`,
+    `[live_tv]`, `[online_video]`, `[downloads]` and `[web]` (to any host),
+    and binding only the listening ports.
+  Landlock applies per thread, so it must come before the tokio runtime
+  starts its threads; every thread and child process inherits it.
+- **The browser** (`[web]`) runs in a narrower Landlock domain of its own,
+  set up between `fork` and `exec` (only `prctl` and
+  `landlock_restrict_self`, both async-signal-safe): read-write only its
+  folders (`state_dir/web`, `cache_dir/web`), `/tmp`, `/dev/shm` and the
+  devices for picture, sound and input; system folders read-only; TCP only
+  to `[web] tcp_ports`. prmpd's key, database and libraries are out of its
+  reach. Its own sandbox needs unprivileged user namespaces (the setuid
+  sandbox cannot work under no_new_privs); `--no-sandbox` is possible but
+  lets one page reach the others' cookies (INSTALL.md). Downloads are
+  refused, and so are requests for notifications, the location, camera,
+  microphone, other devices and the clipboard. DevTools runs over a pipe
+  (fds 3 and 4), with no debugging port. prmp's page script runs in an
+  isolated world without cross-origin rights.
+- A web stream handed to mpv keeps the page's cookies and headers: they go
+  into private files (`cache_dir/web`, mode 0600), not on mpv's command
+  line, and the cookies only to the stream's own host.
+- Parsers are written in Rust; image decoding runs with size and pixel
+  limits; downloads have size limits and timeouts.
+- CI pins its actions by commit and runs `cargo audit` (RustSec advisories).
+
+### 5.5 Planned, not built
+
+- mDNS discovery and a pairing QR code on the TV (§2.3).
+- A shared pairing password (Argon2id).
+- A seccomp allow-list; `cargo fuzz` targets for the tag and Ogg parsers;
+  `cargo deny` for licences.
+- An nftables snippet with the rule of §5.2; a systemd unit.
+- Alpine packages signed with a published key (today: install with
+  `--allow-untrusted`, see INSTALL.md).
 
 ## 6. Android app
 
@@ -619,16 +648,24 @@ eavesdropping on the LAN, a stolen or lost phone, and bugs in the parsers
 prmp/
 ├── player/          Rust workspace (prmpd, prmpctl, crates)
 ├── android/         Gradle project
-├── docs/            DESIGN.md, api/openapi.yaml, tests/, ADRs
-├── deploy/          OpenRC service (+ systemd unit), nftables snippet, EDID, config example
-├── .github/workflows/  CI: Rust (fmt, clippy, test, audit, deny, aarch64 cross build),
-│                       Android (lint, unit tests, assembleDebug)
+├── docs/            DESIGN.md, API.md (the network API), tests/
+├── deploy/          INSTALL.md, Alpine package (OpenRC service), config example, channel lists
+├── ci/              scripts for the CI's end-to-end tests
+├── .github/workflows/  CI: Rust (fmt, clippy, test, cargo audit), Alpine packages
+│                       (aarch64, mpv for the Pi), Android (lint, unit tests,
+│                       release APK, emulator test against prmpd), release
 └── LICENSE          MIT
 ```
 
-- Releases: CI publishes a rolling pre-release `latest` with the Alpine
-  package (`prmp-alpine-aarch64.apk`) and the Android app (`prmp-android.apk`,
-  signed with the key from the repository secrets) under fixed download links.
+- Releases: each push to `main` that passes CI publishes release
+  `vX.Y.Z` (the version in `player/Cargo.toml`) as the latest, with the
+  Alpine package (`prmp-alpine-aarch64.apk`), mpv for the Pi
+  (`prmp-mpv-rpi-alpine3.23-aarch64.apk`,
+  `prmp-mpv-rpi-alpine-edge-aarch64.apk`), the Android app
+  (`prmp-android.apk`, signed with the key from the repository secrets) and
+  `SHA256SUMS`, under fixed download links
+  (`releases/latest/download/<file>`). Only the newest release is kept;
+  the tags of older ones stay.
 
 ## 8. Milestones
 

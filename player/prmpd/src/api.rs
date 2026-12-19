@@ -1,6 +1,42 @@
 //! HTTPS API (`/api/v1`). Every route except `POST /api/v1/pair` needs a
 //! device token (`Authorization: Bearer …`). Clients outside the allowed
-//! networks are dropped before the TLS handshake.
+//! networks are dropped before the TLS handshake. The reference for
+//! clients is `docs/API.md`; keep it in step with [`router`].
+//!
+//! Contracts:
+//!
+//! - **Entry points**: [`router`] builds the app's API, [`serve_tls`]
+//!   serves it. The `*_routes()` functions return route groups that
+//!   `admin.rs` also mounts under `/admin/api` on the local admin socket
+//!   (for prmpctl); handlers in those groups must not extract
+//!   `Extension<Device>`, which only [`require_auth`] attaches.
+//! - **Roles**: a paired device is `control` or `admin`
+//!   ([`crate::state::Role`]). Most routes are open to any paired device;
+//!   the few admin-only ones check in the handler with [`ListAdmin`] (the
+//!   channel list; also passes on the admin socket, marked by
+//!   [`AdminSocket`]), `admin_only` (the TV guide) or `require_admin`
+//!   (the Zigbee setup), and `device_put`/`device_delete` check
+//!   themselves. Refusal: 403 `forbidden`.
+//! - **Errors**: every failure is an [`ApiError`], sent as JSON
+//!   `{"error": code, "message": text}` with a fixed code per cause (see
+//!   the `From` impls); codes are part of the API, messages are for
+//!   people. 401 `unauthorized` and 429 `rate_limited` come from
+//!   [`require_auth`] (20 failed attempts from one address block it for
+//!   5 minutes, see [`crate::auth`]).
+//! - **Bodies**: JSON; `body` treats an empty body as all defaults,
+//!   `body_req` requires one. Bodies are limited to 1 MiB, except where a
+//!   route sets its own limit (M3U playlists, TV guide, posters,
+//!   MusicBrainz pages).
+//! - **Answers**: transport commands answer the full status
+//!   ([`Player::status`]); edits answer the changed object or
+//!   `{"ok": true}`. Changes are also announced on the events WebSocket
+//!   (`GET /events`) through [`Player::emit`], so other apps follow.
+//! - **Threads**: handlers run on the tokio runtime; database and file
+//!   work goes through `blocking` (`spawn_blocking`), never directly.
+//! - **Versioning**: [`API_VERSION`] is the path's `v1`; features that
+//!   came later are announced as `capabilities` in `server_info` (part of
+//!   `GET /status` and the first event), which apps check instead of the
+//!   version number.
 
 use crate::auth::{Auth, PairError};
 use crate::netfilter::NetFilter;
@@ -24,13 +60,22 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The API's major version (`/api/v1`); also sent as `api_version` in
+/// `server` of the status and in the answer to `POST /pair`. Changes that
+/// old apps could not read need a new version; additions are announced as
+/// capabilities instead.
 pub const API_VERSION: u32 = 1;
 
+/// What every handler shares (cheap to clone: all `Arc`s).
 #[derive(Clone)]
 pub struct AppState {
+    /// Everything that plays, and the events sender.
     pub player: Arc<Player>,
+    /// Paired devices, tokens and pairing.
     pub auth: Arc<Auth>,
+    /// Cover and artist picture thumbnails (cache directory).
     pub covers: Arc<Covers>,
+    /// The music library's scans.
     pub scan: Arc<crate::ScanControl>,
     /// What the apps fetched online (the metadata folder).
     pub meta: Arc<crate::metadata::MetaStore>,
@@ -40,7 +85,10 @@ pub struct AppState {
     pub artist_images: Arc<crate::artist_images::ArtistImages>,
 }
 
-/// API error: JSON body `{"error": code, "message": text}`.
+/// API error: HTTP status, a stable machine-readable code (snake_case,
+/// listed in `docs/API.md`) and a message for people; sent as the JSON body
+/// `{"error": code, "message": text}`. Server errors (5xx) are logged as
+/// warnings, refusals other than 401 and 404 as information.
 pub struct ApiError(StatusCode, &'static str, String);
 
 impl ApiError {
@@ -116,6 +164,9 @@ fn client_ip(req: &Request) -> Option<std::net::IpAddr> {
 }
 
 /// Bearer-token authentication; attaches the [`Device`] to the request.
+/// A missing or unknown token is 401 `unauthorized` and counts as a
+/// failure of the client's address; a blocked address gets 429
+/// `rate_limited` before its token is looked at.
 async fn require_auth(State(app): State<AppState>, mut req: Request, next: Next) -> Response {
     let ip = client_ip(&req);
     if ip.is_some_and(|ip| app.auth.blocked(ip)) {
@@ -142,6 +193,8 @@ async fn require_auth(State(app): State<AppState>, mut req: Request, next: Next)
     }
 }
 
+/// On every answer: `nosniff`, no referrer, and `no-store` unless the
+/// handler set its own caching (images: `private, max-age=86400`).
 async fn security_headers(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
@@ -168,7 +221,6 @@ pub fn playlist_routes() -> Router<AppState> {
         .route("/favorites/{kind}/{id}", put(fav_put).delete(fav_delete))
 }
 
-/// Channel list and import without a device check, for the admin socket.
 /// Tests and diagnostics of the lights (also on the admin socket, for prmpctl).
 pub fn lights_test_routes() -> Router<AppState> {
     Router::new()
@@ -294,6 +346,9 @@ pub fn control_routes() -> Router<AppState> {
         .route("/videos/{id}/play", post(video_play))
 }
 
+/// The channel list and the guide's source for the admin socket: the
+/// handlers without the device checks that the app's routes
+/// (`guide_source_put_api`, `guide_update_api`) make.
 pub fn tv_admin_routes() -> Router<AppState> {
     Router::new()
         .merge(tv_list_routes())
@@ -315,11 +370,42 @@ pub fn tv_list_routes() -> Router<AppState> {
 }
 
 /// Marks requests over the local admin socket (prmpctl on the player),
-/// which may do what an admin device may.
+/// which may do what an admin device may. Set as a request extension by
+/// `admin.rs`; only [`ListAdmin`] looks at it.
 #[derive(Clone, Copy)]
 pub struct AdminSocket;
 
+/// Whether the request comes from an admin device or from prmpctl on the
+/// player (the admin socket).
+pub struct IsAdmin(pub bool);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for IsAdmin {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(IsAdmin(
+            parts.extensions.get::<AdminSocket>().is_some()
+                || parts.extensions.get::<Device>().is_some_and(|d| d.role == Role::Admin),
+        ))
+    }
+}
+
+/// Pages on the player itself ([`crate::web::on_this_player`]) are for
+/// admins: the browser there could reach services meant for the player
+/// alone. 403 `forbidden` for other devices.
+fn local_page(admin: bool, url: Option<&str>) -> Result<(), ApiError> {
+    match !admin && url.is_some_and(crate::web::on_this_player) {
+        true => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only admin devices may open pages on the player itself",
+        )),
+        false => Ok(()),
+    }
+}
+
 /// An admin device, or prmpctl on the player: may change the channel list.
+/// As an extractor it refuses everyone else with 403 `forbidden`.
 pub struct ListAdmin;
 
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ListAdmin {
@@ -336,6 +422,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ListAdmin {
     }
 }
 
+/// The app's API: every route under `/api/v1`, all but `POST /pair` behind
+/// [`require_auth`], with the security headers and the 1 MiB body limit.
 pub fn router(app: AppState) -> Router {
     let authed = Router::new()
         .route("/status", get(status))
@@ -536,6 +624,11 @@ async fn device_delete(
 
 // ---- status and events ----
 
+/// The `server` object of the status: name, version, [`API_VERSION`] and
+/// `capabilities`, the features this player has (by build and by what is
+/// switched on in the configuration). Apps show a feature only when its
+/// capability is listed; a new feature adds a capability rather than a new
+/// API version.
 fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
            "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "upmix_custom", "speaker_test",
@@ -626,12 +719,34 @@ async fn status(State(app): State<AppState>) -> ApiResult {
     Ok(Json(s))
 }
 
-async fn events(State(app): State<AppState>, ws: WebSocketUpgrade) -> Response {
-    ws.max_message_size(64 * 1024).on_upgrade(move |socket| ws_loop(app, socket))
+/// The events WebSocket. Server to client only: text frames, each one JSON
+/// object with a `type` (see `docs/API.md` for the types). The first is
+/// the full status with `server`; whatever the client sends is ignored
+/// (but a close ends it). The connection ends when the device is revoked
+/// or given another role (a new one then sees the change).
+async fn events(State(app): State<AppState>, Extension(dev): Extension<Device>, ws: WebSocketUpgrade) -> Response {
+    ws.max_message_size(64 * 1024).on_upgrade(move |socket| ws_loop(app, socket, dev.id))
 }
 
-async fn ws_loop(app: AppState, mut socket: WebSocket) {
+/// Whether a change of access (from [`crate::auth::Auth::changes`]) ends
+/// the connection of device `id`.
+fn access_changed(change: Result<i64, tokio::sync::broadcast::error::RecvError>, id: i64) -> bool {
+    use tokio::sync::broadcast::error::RecvError;
+    match change {
+        Ok(changed) => changed == id,
+        // Missed changes might have been this device's.
+        Err(RecvError::Lagged(_)) => true,
+        Err(RecvError::Closed) => false,
+    }
+}
+
+/// One events connection: the player's broadcast (256 events deep) passed
+/// on; a client too slow to keep up gets the full status instead of what
+/// it missed. A ping every 25 s keeps an idle connection alive and finds a
+/// dead one.
+async fn ws_loop(app: AppState, mut socket: WebSocket, device: i64) {
     let mut rx = app.player.events.subscribe();
+    let mut access = app.auth.changes();
     let mut hello = app.player.status();
     hello["server"] = server_info(&app);
     if socket.send(WsMessage::Text(hello.to_string().into())).await.is_err() {
@@ -657,6 +772,10 @@ async fn ws_loop(app: AppState, mut socket: WebSocket) {
             msg = socket.recv() => match msg {
                 Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => return,
                 _ => {}
+            },
+            change = access.recv() => if access_changed(change, device) {
+                let _ = socket.send(WsMessage::Close(None)).await;
+                return;
             },
             _ = ping.tick() => {
                 if socket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
@@ -2112,13 +2231,43 @@ impl From<crate::tv::ListError> for ApiError {
 #[serde(deny_unknown_fields, default)]
 struct ImportQuery {
     mode: crate::tv::ImportMode,
+    /// The playlist's address (http or https): the player downloads it
+    /// (as with the TV guide) instead of taking the request body.
+    url: Option<String>,
 }
 
 /// Take an M3U playlist's channels: as the list (`mode=replace`, the
-/// default) or added to its end (`mode=add`: those not in it yet).
+/// default) or added to its end (`mode=add`: those not in it yet). The
+/// playlist is the body, or with `url=` downloaded by the player (503
+/// `downloads_off`, 502 `download_failed`).
 async fn tv_import(State(app): State<AppState>, _: ListAdmin, Query(q): Query<ImportQuery>, b: Bytes) -> ApiResult {
     let ch = channels(&app)?;
-    let text = String::from_utf8_lossy(&b).into_owned();
+    let text = match q.url {
+        Some(url) => {
+            let lower = url.to_ascii_lowercase();
+            if !lower.starts_with("http://") && !lower.starts_with("https://") {
+                return Err(ApiError::bad("the playlist's address must start with http:// or https://"));
+            }
+            if !app.net.enabled() {
+                return Err(downloads_off());
+            }
+            let net = app.net.clone();
+            let body = blocking(move || {
+                net.get(&url, crate::tv::MAX_PLAYLIST_BYTES as u64).map_err(|e| match e {
+                    crate::net::NetError::Disabled => downloads_off(),
+                    crate::net::NetError::NotFound => ApiError::new(
+                        StatusCode::BAD_GATEWAY,
+                        "download_failed",
+                        "no playlist at this address (HTTP 404)",
+                    ),
+                    e => ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string()),
+                })
+            })
+            .await?;
+            String::from_utf8_lossy(&body).into_owned()
+        }
+        None => String::from_utf8_lossy(&b).into_owned(),
+    };
     let stats = blocking(move || {
         let (entries, skipped) = crate::tv::parse_m3u(&text);
         if entries.is_empty() {
@@ -2685,16 +2834,23 @@ async fn web_bookmarks(State(app): State<AppState>) -> ApiResult {
     Ok(Json(json!({"bookmarks": w.store.list()})))
 }
 
-async fn web_bookmark_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+async fn web_bookmark_add(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
     let edit: crate::web::BookmarkEdit = body_req(&b)?;
+    local_page(admin, edit.url.as_deref())?;
     let w = web(&app)?;
     let added = blocking(move || Ok(w.store.add(edit)?)).await?;
     web_changed(&app);
     Ok(Json(json!(added)))
 }
 
-async fn web_bookmark_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
+async fn web_bookmark_put(
+    State(app): State<AppState>,
+    IsAdmin(admin): IsAdmin,
+    Path(id): Path<i64>,
+    b: Bytes,
+) -> ApiResult {
     let edit: crate::web::BookmarkEdit = body_req(&b)?;
+    local_page(admin, edit.url.as_deref())?;
     let w = web(&app)?;
     let changed = blocking(move || w.store.update(id, edit)?.ok_or_else(ApiError::not_found)).await?;
     web_changed(&app);
@@ -2736,9 +2892,10 @@ struct WebPlayReq {
     force: bool,
 }
 
-async fn web_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
+async fn web_play(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
     use crate::player::web_ctl::WebPick;
     let r: WebPlayReq = body(&b)?;
+    local_page(admin, r.url.as_deref())?;
     web(&app)?;
     let pick = match (r.bookmark, r.url) {
         (Some(id), None) => WebPick::Bookmark(id),
@@ -2750,7 +2907,10 @@ async fn web_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     Ok(Json(app.player.status()))
 }
 
-/// One input to the page: exactly one field.
+/// One input to the page: exactly one field. The body of
+/// `POST /web/input`, and each text message on the `GET /web/pad`
+/// WebSocket. Numbers are clamped (`move` to ±2 page widths, `scroll` to
+/// ±5000 px), `text` is at most 2000 characters.
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct WebInputReq {
@@ -2777,8 +2937,9 @@ struct WebInputReq {
     zoom: Option<String>,
 }
 
-async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
+async fn web_input(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
     let r: WebInputReq = body_req(&b)?;
+    local_page(admin, r.navigate.as_deref())?;
     web(&app)?;
     let (field, zoom) = app.player.web_input(web_input_of(r)?).await?;
     let mut answer = json!({"field": field});
@@ -2844,12 +3005,17 @@ fn web_input_of(r: WebInputReq) -> Result<crate::player::web_ctl::WebInput, ApiE
 /// that piled up meanwhile as one. A click, a release, a key or text is
 /// answered with `{"field": …}`, a zoom with `{"zoom": percent}`, a bad or
 /// refused input with `{"error": …}` (moves and scrolling quietly).
-async fn web_pad(State(app): State<AppState>, ws: WebSocketUpgrade) -> Result<Response, ApiError> {
+async fn web_pad(
+    State(app): State<AppState>,
+    Extension(dev): Extension<Device>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
     web(&app)?;
-    Ok(ws.max_message_size(16 * 1024).on_upgrade(move |socket| web_pad_loop(app, socket)))
+    let admin = dev.role == Role::Admin;
+    Ok(ws.max_message_size(16 * 1024).on_upgrade(move |socket| web_pad_loop(app, socket, dev.id, admin)))
 }
 
-async fn web_pad_loop(app: AppState, socket: WebSocket) {
+async fn web_pad_loop(app: AppState, socket: WebSocket, device: i64, admin: bool) {
     use crate::player::web_ctl::{FOCUS_SETTLE, WebInput};
     use futures_util::{SinkExt, StreamExt};
     let (mut to_app, mut from_app) = socket.split();
@@ -2863,6 +3029,7 @@ async fn web_pad_loop(app: AppState, socket: WebSocket) {
                     WsMessage::Text(t) => {
                         let r = serde_json::from_str::<WebInputReq>(&t)
                             .map_err(|e| ApiError::bad(format!("invalid input: {e}")))
+                            .and_then(|r| local_page(admin, r.navigate.as_deref()).map(|_| r))
                             .and_then(web_input_of);
                         match r {
                             Ok(i) => {
@@ -2888,7 +3055,20 @@ async fn web_pad_loop(app: AppState, socket: WebSocket) {
             }
         }
     });
-    while let Some(first) = queued.recv().await {
+    let mut access = app.auth.changes();
+    loop {
+        // Inputs until the app closes, or the device is revoked or given
+        // another role.
+        let first = tokio::select! {
+            input = queued.recv() => match input {
+                Some(i) => i,
+                None => break,
+            },
+            change = access.recv() => match access_changed(change, device) {
+                true => break,
+                false => continue,
+            },
+        };
         let mut batch = vec![first];
         while let Ok(next) = queued.try_recv() {
             let merged = batch.last_mut().is_some_and(|last| last.merge(&next));
@@ -3612,7 +3792,10 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, ApiError> + S
     tokio::task::spawn_blocking(f).await.map_err(internal)?
 }
 
-/// Optional optimistic concurrency: `If-Match: "<version>"`.
+/// Optional optimistic concurrency: `If-Match: "<version>"` (quotes and a
+/// `W/` prefix are accepted). The edit then applies only to that version
+/// of the playlist; otherwise 412 `version_conflict`. Without the header
+/// the edit applies to whatever is there.
 fn if_match(h: &HeaderMap) -> Result<Option<i64>, ApiError> {
     match h.get(header::IF_MATCH) {
         None => Ok(None),
@@ -3974,17 +4157,31 @@ async fn fav_delete(State(app): State<AppState>, Path((kind, id)): Path<(String,
 
 // ---- server ----
 
+/// Connections at a time, in all and from one address (an app needs a few:
+/// requests, the events, the touchpad, pictures).
+const MAX_CONNECTIONS: usize = 128;
+const MAX_CONNECTIONS_PER_ADDRESS: usize = 24;
+
 /// Accept TCP connections, filter by source network, then serve TLS.
+/// At most [`MAX_CONNECTIONS`] connections at a time and
+/// [`MAX_CONNECTIONS_PER_ADDRESS`] from one address (more are closed at
+/// once); a TLS handshake has 10 s, a request's head 30 s (also the most a
+/// HTTP/1.1 connection may sit idle between requests). HTTP/1.1 and
+/// HTTP/2 (ALPN; pings every 30 s find dead peers), with upgrades for the
+/// WebSockets; the peer address is passed to handlers as `ConnectInfo`.
+/// Refusals are logged at most once a minute each.
 pub async fn serve_tls(
     listener: tokio::net::TcpListener,
     filter: Arc<NetFilter>,
     tls: Arc<rustls::ServerConfig>,
     app: Router,
 ) {
-    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
     use tower::ServiceExt;
     let acceptor = tokio_rustls::TlsAcceptor::from(tls);
-    let conns = Arc::new(tokio::sync::Semaphore::new(64));
+    let conns = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
+    let per_address = Arc::new(PerAddress::default());
+    let (mut refused_net, mut refused_busy) = (Hush::default(), Hush::default());
     loop {
         let (tcp, peer) = match listener.accept().await {
             Ok(c) => c,
@@ -3999,17 +4196,27 @@ pub async fn serve_tls(
             Err(_) => continue,
         };
         if !filter.allowed(peer.ip(), local.ip()) {
-            tracing::info!("refused connection from {peer} (not on an allowed network)");
+            if let Some(more) = refused_net.speak() {
+                tracing::info!("refused connection from {peer} (not on an allowed network){more}");
+            }
             continue;
         }
+        let Some(slot) = per_address.take(peer.ip()) else {
+            if let Some(more) = refused_busy.speak() {
+                tracing::warn!("too many connections from {}; refusing more{more}", peer.ip());
+            }
+            continue;
+        };
         let Ok(permit) = conns.clone().try_acquire_owned() else {
-            tracing::warn!("too many connections; refusing {peer}");
+            if let Some(more) = refused_busy.speak() {
+                tracing::warn!("too many connections; refusing {peer}{more}");
+            }
             continue;
         };
         let acceptor = acceptor.clone();
         let app = app.clone();
         tokio::spawn(async move {
-            let _permit = permit;
+            let _permit = (permit, slot);
             let _ = tcp.set_nodelay(true);
             let tls = match tokio::time::timeout(Duration::from_secs(10), acceptor.accept(tcp)).await {
                 Ok(Ok(s)) => s,
@@ -4023,10 +4230,107 @@ pub async fn serve_tls(
                 req.extensions_mut().insert(ConnectInfo(peer));
                 app.clone().oneshot(req)
             });
-            let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+            let mut builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+            builder.http1().timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(30));
+            builder
+                .http2()
+                .timer(TokioTimer::new())
+                .keep_alive_interval(Some(Duration::from_secs(30)))
+                .keep_alive_timeout(Duration::from_secs(20))
+                .max_concurrent_streams(64);
             if let Err(e) = builder.serve_connection_with_upgrades(TokioIo::new(tls), svc).await {
                 tracing::debug!("connection {peer}: {e}");
             }
         });
+    }
+}
+
+/// Open connections per client address.
+#[derive(Default)]
+struct PerAddress(std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>);
+
+/// One connection counted in [`PerAddress`] until dropped.
+struct AddressSlot(Arc<PerAddress>, std::net::IpAddr);
+
+impl PerAddress {
+    /// A slot for one more connection from `ip`, if it has fewer than
+    /// [`MAX_CONNECTIONS_PER_ADDRESS`].
+    fn take(self: &Arc<Self>, ip: std::net::IpAddr) -> Option<AddressSlot> {
+        let mut m = self.0.lock().unwrap();
+        let n = m.entry(ip).or_insert(0);
+        if *n >= MAX_CONNECTIONS_PER_ADDRESS {
+            return None;
+        }
+        *n += 1;
+        Some(AddressSlot(self.clone(), ip))
+    }
+}
+
+impl Drop for AddressSlot {
+    fn drop(&mut self) {
+        let mut m = self.0.0.lock().unwrap();
+        if let Some(n) = m.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                m.remove(&self.1);
+            }
+        }
+    }
+}
+
+/// A log message at most once a minute, telling how many were left out.
+#[derive(Default)]
+struct Hush {
+    last: Option<std::time::Instant>,
+    quiet: u64,
+}
+
+impl Hush {
+    /// `Some(suffix)` when it may be logged now (the suffix counts the
+    /// ones left out since), else `None`.
+    fn speak(&mut self) -> Option<String> {
+        if self.last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+            self.quiet += 1;
+            return None;
+        }
+        self.last = Some(std::time::Instant::now());
+        let more = match std::mem::take(&mut self.quiet) {
+            0 => String::new(),
+            n => format!(" ({n} more in the last minute)"),
+        };
+        Some(more)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One address gets at most its share of connections; closing one
+    /// frees a place.
+    #[test]
+    fn connections_per_address() {
+        let per = Arc::new(PerAddress::default());
+        let (a, b): (std::net::IpAddr, std::net::IpAddr) =
+            ("192.168.1.2".parse().unwrap(), "192.168.1.3".parse().unwrap());
+        let mut held: Vec<AddressSlot> = (0..MAX_CONNECTIONS_PER_ADDRESS).map(|_| per.take(a).unwrap()).collect();
+        assert!(per.take(a).is_none(), "one more from the same address");
+        assert!(per.take(b).is_some(), "another address");
+        held.pop();
+        assert!(per.take(a).is_some(), "a place became free");
+        drop(held);
+        // The address that took the last place above still holds it.
+        assert_eq!(per.0.lock().unwrap().get(&a), None, "slots dropped with their connections");
+    }
+
+    /// Refusals are logged once a minute, then with how many were left out.
+    #[test]
+    fn hushed_logging() {
+        let mut h = Hush::default();
+        assert_eq!(h.speak().as_deref(), Some(""));
+        assert_eq!(h.speak(), None);
+        assert_eq!(h.speak(), None);
+        h.last = Some(std::time::Instant::now() - Duration::from_secs(61));
+        assert_eq!(h.speak().as_deref(), Some(" (2 more in the last minute)"));
     }
 }

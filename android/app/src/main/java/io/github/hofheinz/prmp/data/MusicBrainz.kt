@@ -41,6 +41,7 @@ enum class MbKind(val path: String, val inc: String) {
 /** A labelled value; [label] is a string resource. */
 data class MbFact(val label: Int, val value: String)
 
+/** A link to another site; [type] the relation as MusicBrainz names it ("official homepage", ...). */
 data class MbLink(val type: String, val url: String)
 
 /** Another entity the page links to. */
@@ -66,6 +67,7 @@ data class MbPage(
 interface MbStore {
     /** The stored page (`{"entity":…, "groups":…}`), or null. */
     suspend fun load(kind: String, id: String): String?
+    /** Keep a fetched page for every device; [MusicBrainz] ignores failures. */
     suspend fun save(kind: String, id: String, json: String)
 }
 

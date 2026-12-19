@@ -58,6 +58,7 @@ data class TransportSizes(
     val row: Dp get() = skip * 4 + play + gap * 4
 
     companion object {
+        /** The sizes where there is room (the main row needs 304 dp): most phones in portrait. */
         val Roomy = TransportSizes(72.dp, 40.dp, 64.dp, 36.dp, 56.dp, 40.dp, 52.dp, 30.dp, 2.dp)
 
         /** Small phones (320 dp) and large interface sizes: the main row still fits in one line. */
@@ -104,7 +105,11 @@ data class TransportSizes(
     }
 }
 
-/** A secondary transport button (previous/next, skips, shuffle, volume, ...). */
+/**
+ * A secondary transport button (previous/next, skips, shuffle, volume,
+ * ...): [size] the touch target, [iconSize] the icon; [tint] unspecified
+ * uses the content colour.
+ */
 @Composable
 fun TransportButton(
     icon: ImageVector,
@@ -165,7 +170,11 @@ fun NowButtonRows(
 fun volumeWidth(vol: VolumeInfo, z: TransportSizes): Dp? =
     if (!vol.adjustable) null else z.other * 3 + if (vol.software && vol.level != null) 40.dp else 0.dp
 
-/** The volume controls: down, mute, the level (software volume), up. */
+/**
+ * The volume controls: down, mute, the level (software volume), up. They
+ * send to the player's configured volume control (CEC or software); the
+ * caller shows them only if [vol] is adjustable.
+ */
 @Composable
 fun VolumeButtons(vol: VolumeInfo, z: TransportSizes) {
     val repo = LocalContext.current.app.repository

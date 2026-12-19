@@ -3,6 +3,11 @@
 //! Multicast channels (udp://, rtp://, the usual IPTV) are received here;
 //! others (http, HLS, rtsp) are copied by ffmpeg, or by mpv without it. Recordings are planned from the
 //! guide or started now, kept within a space quota, and played like videos.
+//!
+//! The list is in `state_dir/recordings.db`; each recording's file in
+//! `[recordings] path` has a `.json` note beside it, so the list can be
+//! rebuilt from the folder (after a reinstall). At start-up, recordings
+//! cut off by a restart are finished with what was written.
 
 use crate::config::RecordingsConfig;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -501,14 +506,14 @@ impl Recorder {
             self.start(r)?;
         }
         // Space running out: stop everything.
-        if !self.running.lock().unwrap().is_empty() {
-            if let Some(why) = self.space_problem() {
-                tracing::warn!("recordings: {why}; stopping");
-                let ids: Vec<i64> = self.running.lock().unwrap().keys().copied().collect();
-                for id in ids {
-                    self.set_state(id, "recording", Some(&why));
-                    let _ = self.stop(id);
-                }
+        if !self.running.lock().unwrap().is_empty()
+            && let Some(why) = self.space_problem()
+        {
+            tracing::warn!("recordings: {why}; stopping");
+            let ids: Vec<i64> = self.running.lock().unwrap().keys().copied().collect();
+            for id in ids {
+                self.set_state(id, "recording", Some(&why));
+                let _ = self.stop(id);
             }
         }
         Ok(())
@@ -854,7 +859,7 @@ mod tests {
         }
         let done = rec.get(r.id).unwrap().unwrap();
         assert_eq!(done.state, "done", "{done:?}");
-        assert!(done.bytes > 0 && done.bytes % 188 == 0);
+        assert!(done.bytes > 0 && done.bytes.is_multiple_of(188));
         let file = rec.path(&done).unwrap();
         assert_eq!(std::fs::metadata(&file).unwrap().len(), done.bytes);
         // After a reinstall the folder's recordings are listed again.

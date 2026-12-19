@@ -22,7 +22,13 @@ import coil3.compose.SubcomposeAsyncImage
 import io.github.hofheinz.prmp.app
 import androidx.compose.ui.platform.LocalContext
 
-/** Album cover from the player, with a placeholder while loading or if there is none. */
+/**
+ * Album cover from the player, square, with a placeholder while loading or
+ * if there is none ([albumId] null or empty, not paired, no cover). [size]
+ * is the size fetched in pixels (128, 256, 512 or 1024; see
+ * [io.github.hofheinz.prmp.api.ApiClient.coverUrl]), not the size shown,
+ * which [modifier] sets; [corner] rounds it.
+ */
 @Composable
 fun Cover(albumId: String?, size: Int, modifier: Modifier = Modifier, corner: Dp = 6.dp) {
     val api = LocalContext.current.app.repository.api
@@ -42,7 +48,11 @@ fun Cover(albumId: String?, size: Int, modifier: Modifier = Modifier, corner: Dp
     )
 }
 
-/** Film poster (2:3) from the player; [version] changes when a new one was stored. */
+/**
+ * Film poster (2:3) from the player, a placeholder if [hasPoster] is false
+ * or not paired; [size] as for [Cover]; [version] changes when a new one
+ * was stored, so the image cache does not show the old one.
+ */
 @Composable
 fun Poster(videoId: Long, hasPoster: Boolean, size: Int, modifier: Modifier = Modifier, corner: Dp = 6.dp, version: Long = 0) {
     val api = LocalContext.current.app.repository.api

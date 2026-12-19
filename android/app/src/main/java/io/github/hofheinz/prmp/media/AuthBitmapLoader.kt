@@ -15,7 +15,14 @@ import kotlinx.coroutines.guava.future
 import okhttp3.Request
 import java.io.IOException
 
-/** Loads notification artwork through the pinned, authenticated client. */
+/**
+ * Loads notification artwork through the pinned, authenticated client of
+ * the current pairing (covers, posters, station logos: the addresses
+ * [RemotePlayer] puts into the media metadata). Futures run on [scope]:
+ * downloads on IO, decoding on Default; they fail with an IOException when
+ * not paired, on an HTTP error or an undecodable image, and are cancelled
+ * with [scope].
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 class AuthBitmapLoader(private val repo: PlayerRepository, private val scope: CoroutineScope) : BitmapLoader {
     override fun supportsMimeType(mimeType: String): Boolean = Util.isBitmapFactorySupportedMimeType(mimeType)

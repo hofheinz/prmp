@@ -29,6 +29,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.data.SwipeAction
 import kotlinx.coroutines.launch
 
+/** The string resource naming this action (settings, the background shown while swiping). */
 fun SwipeAction.label(): Int = when (this) {
     SwipeAction.NONE -> R.string.swipe_none
     SwipeAction.REMOVE -> R.string.action_remove
@@ -51,8 +52,10 @@ private fun SwipeAction.icon(): ImageVector? = when (this) {
 
 /**
  * A row that can be swiped to either side to trigger [startToEnd] or
- * [endToStart] (as configured). [onAction] performs the action; a removed
- * row stays swiped away until the list drops it.
+ * [endToStart] (as configured; [SwipeAction.NONE] disables that side).
+ * [onAction] performs the action; a removed row stays swiped away until the
+ * list drops it, any other springs back. Start and end follow the layout
+ * direction.
  */
 @Composable
 fun SwipeRow(

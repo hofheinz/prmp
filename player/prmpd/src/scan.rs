@@ -1,10 +1,18 @@
 //! Background library scans with progress reporting.
+//!
+//! One music scan at a time ([`ScanControl::start`]), run by
+//! `prmp_library` on a blocking thread. Events on the player's channel:
+//! `{"type": "library", "scanning": true}` at the start, the same with
+//! `files_seen` and `changed` as it goes, and at the end
+//! `{"type": "library", "scanning": false, "result": …}` (the scan's
+//! counts, or `{"error": …}`). Video scans are in `video/mod.rs`.
 
 use crate::player::Player;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// The music library's scans: one at a time, and the last one's result.
 #[derive(Default)]
 pub struct ScanControl {
     running: AtomicBool,
@@ -12,6 +20,8 @@ pub struct ScanControl {
 }
 
 impl ScanControl {
+    /// `{"scanning": bool, "last": result of the last scan or null}`, the
+    /// `library` part of the status.
     pub fn status(&self) -> Value {
         json!({"scanning": self.running.load(Ordering::SeqCst), "last": *self.last.lock().unwrap()})
     }

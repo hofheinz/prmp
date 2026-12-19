@@ -16,6 +16,8 @@ pub trait Sink: Send {
 
 /// Opens sinks; one sink per playback session.
 pub trait SinkFactory: Send + Sync {
+    /// Opens the output for a session with `channels` interleaved channels
+    /// at 48 kHz. Called on the output thread when the first audio arrives.
     fn open(&self, channels: usize) -> Result<Box<dyn Sink>>;
 
     /// The most channels the device behind the output takes, if it says
@@ -40,6 +42,10 @@ mod alsa_sink {
         S16,
     }
 
+    /// An ALSA playback device at 48 kHz, written as signed 32-bit samples (or
+    /// 16-bit if the device does not take 32), asking for a buffer of 8192
+    /// frames (about 170 ms). Writes block, which paces the engine's output
+    /// thread; an underrun is recovered from.
     pub struct AlsaSink {
         pcm: PCM,
         format: SampleFormat,
@@ -50,6 +56,7 @@ mod alsa_sink {
 
     /// Opens an ALSA device by name, e.g. `hdmi:CARD=vc4hdmi0,DEV=0`.
     pub struct AlsaFactory {
+        /// ALSA device name.
         pub device: String,
     }
 
@@ -68,6 +75,9 @@ mod alsa_sink {
     }
 
     impl AlsaSink {
+        /// Opens `device` for `channels` channels at 48 kHz. Fails with
+        /// [`Error::Output`](crate::Error::Output) if the device is busy or missing,
+        /// or does not take that channel count or 48 kHz.
         pub fn open(device: &str, channels: usize) -> Result<Self> {
             let pcm = PCM::new(device, Direction::Playback, false).map_err(|e| err(device, e))?;
             let format = {
@@ -155,6 +165,7 @@ mod alsa_sink {
 /// A sink that records everything (for tests) without real-time pacing.
 #[derive(Default, Clone)]
 pub struct MemorySink {
+    /// Everything written, interleaved, shared by all sinks of a factory.
     pub data: std::sync::Arc<std::sync::Mutex<Vec<f32>>>,
 }
 
@@ -173,6 +184,7 @@ impl Sink for MemorySink {
 /// Factory handing out [`MemorySink`]s sharing one buffer.
 #[derive(Default, Clone)]
 pub struct MemoryFactory {
+    /// The sink whose buffer every opened sink writes to.
     pub sink: MemorySink,
     /// Simulated playback speed: sleep this long per 1000 frames written.
     pub pace: Option<std::time::Duration>,

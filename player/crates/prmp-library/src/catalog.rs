@@ -6,9 +6,12 @@ use crate::{Library, Result};
 use serde::Serialize;
 use std::collections::HashMap;
 
+/// One album in a [`Catalog`].
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CatalogAlbum {
+    /// The album's [`Album::id`](crate::Album::id).
     pub id: String,
+    /// Album title (empty if untagged).
     pub title: String,
     /// Index into [`Catalog::artists`] (the album artist).
     pub artist: u32,
@@ -21,13 +24,18 @@ pub struct CatalogAlbum {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CatalogTrack(pub i64, pub String, pub String, pub u32, pub u32, pub i32, pub i32, pub i32);
 
+/// Every track of the library in one compact structure; see [`Library::catalog`].
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Catalog {
     /// Changes whenever the library does; clients cache by it.
     pub version: String,
+    /// Artist names (album artists and track artists), indexed by position.
     pub artists: Vec<String>,
+    /// Genre names, indexed by position.
     pub genres: Vec<String>,
+    /// Albums, by album artist and title, indexed by position.
     pub albums: Vec<CatalogAlbum>,
+    /// Every track that belongs to an album, by ID.
     pub tracks: Vec<CatalogTrack>,
 }
 
@@ -66,6 +74,9 @@ impl Library {
         Ok(format!("{n}-{max}-{mtime:x}-{size:x}"))
     }
 
+    /// Every track of the library as a [`Catalog`]. Reads the whole index (and
+    /// holds the connection meanwhile), so callers should cache it by
+    /// [`Catalog::version`] (see [`catalog_version`](Self::catalog_version)).
     pub fn catalog(&self) -> Result<Catalog> {
         let version = self.catalog_version()?;
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());

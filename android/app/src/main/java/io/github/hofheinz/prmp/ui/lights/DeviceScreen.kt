@@ -81,6 +81,7 @@ fun RoomChooser(vm: LightsModel, i: LightsInfo, d: LightDevice, onBindError: (St
     }
 }
 
+/** One Zigbee device, by its [ieee] address: state, controls, room and settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceScreen(ieee: String, onBack: () -> Unit) {

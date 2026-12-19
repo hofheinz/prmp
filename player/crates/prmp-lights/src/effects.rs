@@ -16,6 +16,8 @@ use crate::palette::Rgb;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
+/// How the lights follow the music. Serialised in snake case (`scene`,
+/// `ambient`, `pulse`, `mood`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Effect {
@@ -33,9 +35,12 @@ pub enum Effect {
     Mood,
 }
 
+/// Settings for following the music (kept by prmpd). Missing fields take
+/// their defaults when deserialised.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The effect.
     pub effect: Effect,
     /// 0–1: brightness and the size of changes.
     pub intensity: f32,
@@ -45,7 +50,8 @@ pub struct Settings {
     pub group: Option<String>,
     /// Send commands this much before the sound leaves the player (ms):
     /// the bulbs' latency (Zigbee, ~100–200 ms) minus the soundbar's delay.
-    /// Negative if the soundbar is slower than the lights.
+    /// Negative if the soundbar is slower than the lights. Taken as
+    /// −1000…2000.
     pub lead_ms: i32,
 }
 
@@ -58,10 +64,13 @@ impl Default for Settings {
 /// What a light should do (Zigbee2MQTT `set` payload).
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct LightState {
+    /// `"ON"` or `"OFF"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<&'static str>,
+    /// Brightness, 0–254.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u8>,
+    /// Colour.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
     /// Seconds.
@@ -69,17 +78,21 @@ pub struct LightState {
     pub transition: Option<f32>,
 }
 
+/// A colour as Zigbee2MQTT takes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Color {
+    /// `#rrggbb`.
     pub hex: String,
 }
 
+/// A light command and when to send it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
     /// When to send it.
     pub at: Instant,
     /// A light or group name.
     pub target: String,
+    /// What to set.
     pub state: LightState,
     /// A pulse that comes too late is better dropped than shown.
     pub droppable: bool,
@@ -88,11 +101,13 @@ pub struct Command {
 /// What the effects made of the music (for diagnostics).
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct EffectStats {
-    /// Onsets seen, and those strong enough for a pulse without a grid.
+    /// Onsets seen.
     pub onsets: u64,
+    /// Onsets strong enough for a pulse without a beat grid.
     pub strong_onsets: u64,
-    /// Pulses on predicted beats and on onsets.
+    /// Pulses on predicted beats.
     pub grid_pulses: u64,
+    /// Pulses on onsets (without a usable grid).
     pub onset_pulses: u64,
     /// Beats skipped: too close to the previous pulse.
     pub too_close: u64,
@@ -115,7 +130,10 @@ const COOL_TINT: Rgb = Rgb(70, 120, 255);
 /// Beats from the grid are used when it is at least this sure.
 pub(crate) const GRID_CONFIDENCE: f32 = 0.3;
 
+/// Turns analysis frames and track colours into [`Command`]s for the chosen
+/// effect. Owned by the lights runtime.
 pub struct Effects {
+    /// The settings in use.
     pub settings: Settings,
     palette: Vec<Rgb>,
     /// Rotation of the palette over the lights (pulse mode).
@@ -131,10 +149,12 @@ pub struct Effects {
     /// Mood: the last change (sent then, at this loudness), and how many.
     mood_last: Option<(Instant, f32)>,
     moods: u32,
+    /// What the effects made of the music so far.
     pub stats: EffectStats,
 }
 
 impl Effects {
+    /// Effects with `settings` and a warm white until the first track's colours.
     pub fn new(settings: Settings) -> Self {
         Effects {
             settings,
@@ -267,7 +287,7 @@ impl Effects {
         self.mood_last = Some((now, short));
         self.moods += 1;
         // Every third change, the colours move one light on.
-        if self.moods % 3 == 0 && self.settings.lights.len() > 1 && self.palette.len() > 1 {
+        if self.moods.is_multiple_of(3) && self.settings.lights.len() > 1 && self.palette.len() > 1 {
             self.shift += 1;
         }
         let (bass, _, high) = self.bands.unwrap_or((0.5, 0.3, 0.2));
@@ -304,10 +324,10 @@ impl Effects {
         let base = self.base() as f32;
         let level = (base * (0.45 + 0.55 * x)).round() as u8;
         let at = self.send_at(f.at);
-        if let Some((t, l)) = self.last_level {
-            if at < t + AMBIENT_GAP || l.abs_diff(level) < 10 {
-                return vec![];
-            }
+        if let Some((t, l)) = self.last_level
+            && (at < t + AMBIENT_GAP || l.abs_diff(level) < 10)
+        {
+            return vec![];
         }
         self.last_level = Some((at, level));
         let state = LightState { brightness: Some(level), transition: Some(1.0), ..Default::default() };
@@ -370,7 +390,7 @@ impl Effects {
             .map(|target| Command { at, target, state: state.clone(), droppable: true })
             .collect();
         // Every 8 beats the colours move one light on.
-        if self.beats % 8 == 0 && self.settings.lights.len() > 1 && self.palette.len() > 1 {
+        if self.beats.is_multiple_of(8) && self.settings.lights.len() > 1 && self.palette.len() > 1 {
             self.shift += 1;
             out.extend(self.colours(at + Duration::from_millis(150), 0.3).into_iter().map(|mut c| {
                 c.state.brightness = None;

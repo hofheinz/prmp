@@ -3,6 +3,11 @@
 //! single channels, and edited in the apps (0.7.17: added to, reordered,
 //! renamed, removed); played by mpv like a video. Channels are numbered in
 //! list order, hidden ones skipped, as on a TV.
+//!
+//! Stored in `state_dir/tv.db` (SQLite; the schema is created if missing
+//! and newer columns, such as `epg_id`, are added in place). The guide
+//! lives in the metadata folder ([`crate::tv_guide`]), where it comes from
+//! in `state_dir/tv-guide-source.json` ([`crate::tv_guide_update`]).
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};

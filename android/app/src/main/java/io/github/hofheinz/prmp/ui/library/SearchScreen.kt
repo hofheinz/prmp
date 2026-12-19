@@ -35,6 +35,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
 
+/** Search the music library for albums and tracks. */
 @Composable
 fun SearchScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
     val vm: SearchViewModel = viewModel()

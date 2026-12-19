@@ -1,5 +1,15 @@
 //! Videos (M10): a separate library of disc images and video files, played
 //! by mpv, which prmpd starts and controls.
+//!
+//! [`Videos`] is everything mpv plays: the video library ([`library`],
+//! indexed in `state_dir/videos.db`, details and posters in the metadata
+//! folder), live TV ([`crate::tv`]), recordings ([`crate::recordings`]),
+//! online videos ([`crate::online`]) and streams of web pages. One mpv
+//! runs at a time ([`mpv::Mpv`], control socket `state_dir/mpv.sock`);
+//! [`picture`] chooses the display mode and mpv profiles for each video
+//! and remembers what each stream turned out to be
+//! (`cache_dir/mpv/streams.json`). The player ([`crate::player`]) decides
+//! what plays; this module carries it out.
 
 pub mod bluray;
 pub mod card;
@@ -33,6 +43,7 @@ pub enum SubtitleMode {
     On,
 }
 
+/// What mpv plays, and the one mpv running ([`Videos::active`]).
 pub struct Videos {
     pub lib: Arc<VideoLibrary>,
     /// A video folder is configured (otherwise mpv serves only TV).
@@ -380,10 +391,9 @@ impl Videos {
             let (m, streams) = (mpv.clone(), self.streams.clone());
             tokio::spawn(async move {
                 if m.wait_for(std::time::Duration::from_secs(60), |s| s.video_track.is_some() || s.end.is_some()).await
+                    && let Some(s) = m.state().video_track
                 {
-                    if let Some(s) = m.state().video_track {
-                        tokio::task::spawn_blocking(move || streams.set(&url, s));
-                    }
+                    tokio::task::spawn_blocking(move || streams.set(&url, s));
                 }
             });
         }
@@ -445,11 +455,21 @@ impl Videos {
             picture::Plan { configured: self.mpv.profiles.clone(), user: user.clone(), ..Default::default() };
         plan.picture.setting = setting.clone();
         let output = self.output().await;
-        // The display mode, unless `[mpv] args` set one.
-        if !has("--drm-mode") {
-            if let Some(out) = &output {
+        if let Some(out) = &output {
+            // The output mpv shows the picture on (without it, the first one
+            // connected: perhaps not the TV, with two connected).
+            if !has("--drm-device") && !has("--drm-connector") {
+                plan.mode_args.push(format!("--drm-device={}", out.card.display()));
+                plan.mode_args.push(format!("--drm-connector={}", out.connector));
+            }
+            // The display mode, unless `[mpv] args` set one.
+            if !has("--drm-mode") {
                 let mode = if setting == picture::AUTO {
-                    source.as_ref().and_then(|s| picture::choose_mode(&out.modes, s))
+                    // A source not known yet (a stream's first play) is
+                    // planned as HD at an unknown rate, rather than left to
+                    // mpv (the TV's preferred mode, often 4K).
+                    let hd = picture::Source { width: 1920, height: 1080, ..Default::default() };
+                    picture::choose_mode(&out.modes, source.as_ref().unwrap_or(&hd))
                 } else {
                     let m = picture::find_mode(&out.modes, &setting);
                     if m.is_none() {
@@ -458,10 +478,6 @@ impl Videos {
                     m
                 };
                 if let Some(m) = mode {
-                    if !has("--drm-device") && !has("--drm-connector") {
-                        plan.mode_args.push(format!("--drm-device={}", out.card.display()));
-                        plan.mode_args.push(format!("--drm-connector={}", out.connector));
-                    }
                     plan.mode_args.push(format!("--drm-mode={}", m.name()));
                     plan.picture.mode = Some(m.name());
                 }
@@ -496,14 +512,12 @@ impl Videos {
                 plan.picture.profiles.push(picture::PASSTHROUGH.into());
             }
         }
-        if let Some(s) = &source {
-            tracing::info!(
-                "video source {}: display {}, profiles {}",
-                s.describe(),
-                plan.picture.mode.as_deref().unwrap_or("unchanged"),
-                if plan.picture.profiles.is_empty() { "none".into() } else { plan.picture.profiles.join("+") }
-            );
-        }
+        tracing::info!(
+            "video source {}: display {}, profiles {}",
+            source.as_ref().map(|s| s.describe()).unwrap_or_else(|| "not known yet".into()),
+            plan.picture.mode.as_deref().unwrap_or("unchanged"),
+            if plan.picture.profiles.is_empty() { "none".into() } else { plan.picture.profiles.join("+") }
+        );
         plan.picture.source = source;
         plan
     }
@@ -558,10 +572,10 @@ impl Videos {
 
     async fn probe_file(&self, path: &std::path::Path) -> Option<picture::Source> {
         let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
-        if let Some((t, s)) = self.sources.lock().unwrap().get(path) {
-            if *t == modified {
-                return Some(s.clone());
-            }
+        if let Some((t, s)) = self.sources.lock().unwrap().get(path)
+            && *t == modified
+        {
+            return Some(s.clone());
         }
         let _one = self.probing.lock().await;
         let mut spec = self.spec(Target::File(path.to_path_buf()), 0, None);

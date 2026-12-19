@@ -2,9 +2,13 @@
 
 use std::io::{self, Read, Seek, SeekFrom};
 
+/// Capture pattern every page starts with.
 pub const CAPTURE: &[u8; 4] = b"OggS";
+/// Header flag: the first packet on the page continues one from the previous page.
 pub const FLAG_CONTINUED: u8 = 0x01;
+/// Header flag: first page of a logical stream.
 pub const FLAG_BOS: u8 = 0x02;
+/// Header flag: last page of a logical stream.
 pub const FLAG_EOS: u8 = 0x04;
 /// Maximum size of a page: 27 header bytes + 255 lacing values + 255*255 body.
 pub const MAX_PAGE: usize = 27 + 255 + 255 * 255;
@@ -14,22 +18,30 @@ pub const MAX_PAGE: usize = 27 + 255 + 255 * 255;
 pub struct Page {
     /// File offset of the capture pattern.
     pub offset: u64,
+    /// Header flags (`FLAG_*`).
     pub flags: u8,
     /// Granule position; `-1` means "no packet ends on this page".
     pub granule: i64,
+    /// Serial number of the logical stream the page belongs to.
     pub serial: u32,
+    /// Page sequence number within the logical stream.
     pub sequence: u32,
+    /// Segment table: one length (0–255) per segment; a value below 255 ends a packet.
     pub lacing: Vec<u8>,
+    /// The page payload (all segments, concatenated).
     pub body: Vec<u8>,
 }
 
 impl Page {
+    /// Whether the first segment continues a packet from the previous page.
     pub fn continued(&self) -> bool {
         self.flags & FLAG_CONTINUED != 0
     }
+    /// Whether this is the first page of its logical stream.
     pub fn bos(&self) -> bool {
         self.flags & FLAG_BOS != 0
     }
+    /// Whether this is the last page of its logical stream.
     pub fn eos(&self) -> bool {
         self.flags & FLAG_EOS != 0
     }
@@ -37,6 +49,7 @@ impl Page {
     pub fn len(&self) -> usize {
         27 + self.lacing.len() + self.body.len()
     }
+    /// Whether the page has no payload.
     pub fn is_empty(&self) -> bool {
         self.body.is_empty()
     }
@@ -81,6 +94,8 @@ const fn make_crc_table() -> [u32; 256] {
     t
 }
 
+/// Continues the Ogg CRC-32 (polynomial `0x04c11db7`, no reflection, no final
+/// XOR) over `data`; start with `crc = 0`.
 pub fn crc32(data: &[u8], mut crc: u32) -> u32 {
     for &b in data {
         crc = (crc << 8) ^ CRC_TABLE[(((crc >> 24) as u8) ^ b) as usize];
@@ -132,14 +147,19 @@ pub struct PageReader<R> {
 }
 
 impl<R: Read + Seek> PageReader<R> {
+    /// A reader over `inner`, which must be at position 0: page offsets are
+    /// counted from there. To start elsewhere, call [`seek`](Self::seek).
     pub fn new(inner: R) -> Self {
         PageReader { inner, buf: Vec::with_capacity(MAX_PAGE * 2), buf_offset: 0, eof: false }
     }
 
+    /// Gives back the underlying reader; its position is wherever buffering left it.
     pub fn into_inner(self) -> R {
         self.inner
     }
 
+    /// The underlying reader. Moving it invalidates the buffer: call
+    /// [`seek`](Self::seek) before the next [`next_page`](Self::next_page).
     pub fn get_mut(&mut self) -> &mut R {
         &mut self.inner
     }
@@ -233,15 +253,15 @@ pub fn last_granule<R: Read + Seek>(r: &mut R, serial: u32, max_scan: u64) -> io
         let mut best: Option<Page> = None;
         let mut i = 0;
         while i + 27 <= buf.len() {
-            if &buf[i..i + 4] == CAPTURE {
-                if let Some(p) = parse_page(&buf[i..], start + i as u64) {
-                    let adv = p.len();
-                    if p.serial == serial && p.granule != -1 {
-                        best = Some(p);
-                    }
-                    i += adv;
-                    continue;
+            if &buf[i..i + 4] == CAPTURE
+                && let Some(p) = parse_page(&buf[i..], start + i as u64)
+            {
+                let adv = p.len();
+                if p.serial == serial && p.granule != -1 {
+                    best = Some(p);
                 }
+                i += adv;
+                continue;
             }
             i += 1;
         }

@@ -4,6 +4,14 @@
 //! read by migrating it step by step to [`CONFIG_VERSION`];
 //! `prmpd --migrate-config` also rewrites it (keeping a backup), which the
 //! package does on upgrade.
+//!
+//! Contract: [`Config`] is read once at start-up ([`Config::load`]);
+//! changing the file needs a restart. Unknown keys are an error
+//! (`deny_unknown_fields`), so a typo is not silently ignored; a missing
+//! key takes its default (the same as `deploy/prmp.toml.example`). A
+//! migration step changes both the parsed table (what prmpd uses) and the
+//! text (what `--migrate-config` writes back, comments kept); the two must
+//! agree.
 
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -12,6 +20,7 @@ use std::path::{Path, PathBuf};
 /// The configuration format this prmpd reads natively.
 pub const CONFIG_VERSION: u32 = 18;
 
+/// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
@@ -43,6 +52,8 @@ pub struct Config {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RadioConfig {
+    /// Default true. Off: no Radio tab, and `/radio` routes answer 404
+    /// `radio_off`.
     pub enabled: bool,
     /// TCP ports mpv may connect to for streams (the sandbox blocks all
     /// others).
@@ -64,12 +75,19 @@ impl Default for RadioConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WebConfig {
+    /// Default false. Off: no Web tab, and `/web` routes answer 404
+    /// `web_off`.
     pub enabled: bool,
-    /// The browser (Chromium or a browser built on it).
+    /// The browser (Chromium or a browser built on it; it must speak the
+    /// DevTools protocol over `--remote-debugging-pipe`). Default
+    /// "chromium"; a name is looked up in PATH.
     pub browser: String,
-    /// The Wayland compositor that shows it full screen.
+    /// The Wayland compositor that shows it full screen (run as
+    /// `compositor -- sh -c …`). Default "cage".
     pub compositor: String,
-    /// Sets the display mode inside the compositor ("" = none).
+    /// The program that sets the display mode inside the compositor, run
+    /// as `randr --output CONNECTOR --mode MODE` (wlr-randr's options).
+    /// Default "wlr-randr"; "" = the mode is not set.
     pub randr: String,
     /// The display mode for web pages, e.g. "1920x1080@50" ("" = the
     /// TV's preferred mode, often 4K, which a Pi draws too slowly).
@@ -90,8 +108,10 @@ pub struct WebConfig {
 /// a 1536x864 screen: 125 % at 1080 lines, 250 % at 2160) or a percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum PageZoom {
+    /// By the display's height (see [`PageZoom::percent`]).
     #[default]
     Auto,
+    /// A fixed zoom, 25–500 %.
     Percent(u32),
 }
 
@@ -140,17 +160,18 @@ impl<'de> Deserialize<'de> for PageZoom {
 /// "WxH" or "WxH@R" (R: the highest frame rate).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum StreamLimit {
+    /// Any size in hardware, up to 1920x1080 in software.
     #[default]
     Auto,
+    /// No limit.
     None,
-    Max {
-        width: u32,
-        height: u32,
-        fps: Option<f64>,
-    },
+    /// At most this size (either orientation) and, if given, frame rate.
+    Max { width: u32, height: u32, fps: Option<f64> },
 }
 
 impl StreamLimit {
+    /// Parse the configuration's value; none if it is not one of the forms
+    /// above.
     pub fn parse(s: &str) -> Option<StreamLimit> {
         let s = s.trim();
         if s.eq_ignore_ascii_case("auto") {
@@ -215,12 +236,15 @@ impl Default for WebConfig {
 }
 
 /// Downloads the player makes itself (since config version 8): the TV
-/// guide and details of films and series, each only when asked in the app
-/// (the guide also on the schedule set there). Off: the player makes no
-/// such connections.
+/// guide, details of films and series, pictures of artists, the radio
+/// directory and station logos, each only when asked in the app (the guide
+/// also on the schedule set there). Off: the player makes no such
+/// connections.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct DownloadsConfig {
+    /// Default true. Off: the routes that would download answer 503
+    /// `downloads_off`.
     pub enabled: bool,
     /// TCP ports the player may connect to for them (the sandbox blocks
     /// all others).
@@ -238,6 +262,8 @@ impl Default for DownloadsConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct OnlineVideoConfig {
+    /// Default false. Off: no Online videos tab, and `/online` routes
+    /// answer 404 `no_online_video`.
     pub enabled: bool,
     /// The yt-dlp program (a name is looked up in PATH).
     pub yt_dlp: String,
@@ -248,7 +274,7 @@ pub struct OnlineVideoConfig {
     /// TCP ports mpv and yt-dlp may connect to (the sandbox blocks all
     /// others).
     pub tcp_ports: Vec<u16>,
-    /// Results of a search.
+    /// Results of a search (default 20).
     pub search_results: u32,
 }
 
@@ -286,8 +312,9 @@ pub struct RecordingsConfig {
     pub keep_free_gb: u64,
     /// Recordings at the same time.
     pub max_parallel: usize,
-    /// Minutes recorded before a programme's start and after its end.
+    /// Minutes recorded before a programme's start (default 2).
     pub start_early_minutes: u32,
+    /// Minutes recorded after a programme's end (default 5).
     pub end_late_minutes: u32,
 }
 
@@ -305,6 +332,8 @@ impl Default for RecordingsConfig {
 }
 
 impl Config {
+    /// The metadata folder: `[metadata] path`, else `metadata` in the
+    /// state directory.
     pub fn metadata_dir(&self) -> PathBuf {
         self.metadata.path.clone().unwrap_or_else(|| self.state.dir.join("metadata"))
     }
@@ -314,12 +343,16 @@ impl Config {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LiveTvConfig {
+    /// Default false. Off: no Live TV tab, and `/tv` routes answer 404
+    /// `no_tv`.
     pub enabled: bool,
     /// TCP ports mpv may connect to for http(s)/rtsp channels; the sandbox
     /// blocks all others. Multicast channels (udp://, rtp://) need none.
     pub tcp_ports: Vec<u16>,
 }
 
+/// Zigbee lights that follow what plays: either prmpd's own coordinator on
+/// a Zigbee stick, or Zigbee2MQTT through an MQTT broker.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LightsConfig {
@@ -337,9 +370,11 @@ pub struct LightsConfig {
     pub zigbee_log_frames: bool,
     /// Instead: the MQTT broker that Zigbee2MQTT uses; empty: none.
     pub mqtt_host: String,
+    /// The broker's TCP port (default 1883; plain MQTT, no TLS).
     pub mqtt_port: u16,
     /// Zigbee2MQTT's base topic.
     pub mqtt_base_topic: String,
+    /// MQTT user name; empty: none.
     pub mqtt_username: String,
     /// File holding the MQTT password (keep it mode 0600).
     pub mqtt_password_file: Option<PathBuf>,
@@ -386,6 +421,7 @@ impl LightsConfig {
     }
 }
 
+/// The video library (Films tab).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct VideoConfig {
@@ -425,9 +461,11 @@ pub struct MpvConfig {
     /// (mpv `--audio-spdif`), e.g. "ac3,eac3,dts,truehd,dts-hd"; "" = decode all.
     /// Of these, only the formats the HDMI device announces (its ELD).
     pub audio_passthrough: String,
-    /// Preferred audio and subtitle languages (mpv `--alang`/`--slang`),
-    /// e.g. "de,en".
+    /// Preferred audio languages (mpv `--alang`), e.g. "de,en"; "" = the
+    /// file's default.
     pub audio_languages: String,
+    /// Preferred subtitle languages (mpv `--slang`), as above. Whether
+    /// subtitles show at all is a player setting (the app's Settings).
     pub subtitle_languages: String,
     /// Options per kind of video (`hevc`, `software`, `hdr`), replacing
     /// prmpd's own (see `video::picture::PROFILES`); `args` apply to every
@@ -483,6 +521,7 @@ impl Default for MpvConfig {
     }
 }
 
+/// The music library (Music tab).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MusicConfig {
@@ -495,10 +534,12 @@ pub struct MusicConfig {
     pub scan_on_start: bool,
 }
 
+/// Where the API listens and who may connect (the network filter).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct NetworkConfig {
-    /// Address(es) to listen on. `[::]` accepts IPv4 and IPv6.
+    /// Address(es) to listen on (default `[::]:7443`). `[::]` accepts IPv4
+    /// and IPv6.
     pub listen: Vec<SocketAddr>,
     /// Interface whose directly connected subnets may connect ("*" = all
     /// non-loopback interfaces).
@@ -509,6 +550,7 @@ pub struct NetworkConfig {
     pub admin_socket: PathBuf,
 }
 
+/// prmpd's own audio engine (music and radio); mpv uses the same device.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct AudioConfig {
@@ -530,6 +572,7 @@ pub struct AudioConfig {
     pub untagged_gain_db: f32,
 }
 
+/// Playing the user's own Audible `.aax` files.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct AudibleConfig {
@@ -540,6 +583,7 @@ pub struct AudibleConfig {
 }
 
 impl AudibleConfig {
+    /// The activation bytes, if set (the file wins over the value).
     pub fn load(&self) -> anyhow::Result<Option<[u8; 4]>> {
         let text = match (&self.activation_bytes_file, self.activation_bytes.trim()) {
             (Some(f), _) => std::fs::read_to_string(f).map_err(|e| anyhow::anyhow!("{}: {e}", f.display()))?,
@@ -552,18 +596,29 @@ impl AudibleConfig {
     }
 }
 
+/// Where CEC volume keys are sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeTarget {
+    /// `tv`: the TV (which passes them on to its audio system, if any).
     Tv,
+    /// `audio_system`: the soundbar or receiver directly.
     AudioSystem,
 }
 
+/// What happens when the TV goes to standby while a film, a recording or
+/// music plays (live TV and radio always stop). Also a player setting
+/// (`tv_standby` in the status), which overrides the configured one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnTvStandby {
+    /// `pause`: playback pauses.
     Pause,
+    /// `stop`: playback stops.
     Stop,
+    /// `rewake`: a standby the TV made itself (see
+    /// [`CecConfig::rewake_min_on_minutes`]) is undone by switching the TV
+    /// back on; an earlier one pauses.
     Rewake,
 }
 
@@ -585,34 +640,43 @@ pub enum TvOn {
     Blank,
 }
 
+/// HDMI-CEC: TV power, input switching, volume and remote keys.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct CecConfig {
+    /// Default true. Off: prmpd neither switches the TV nor follows it.
     pub enabled: bool,
+    /// The kernel CEC device (default `/dev/cec0`).
     pub device: PathBuf,
+    /// The name the TV shows for the player (CEC allows up to 14 ASCII
+    /// characters; default "prmp").
     pub osd_name: String,
     /// Where volume keys go (the M0 test found the TV the more reliable).
     pub volume_target: VolumeTarget,
     /// Wait this long after the TV reports "on" before starting audio, so the
     /// eARC link to the soundbar is up and the first second is not lost.
     pub power_on_delay_ms: u64,
+    /// When the TV goes to standby (default `pause`).
     pub on_tv_standby: OnTvStandby,
     /// With `rewake`, a standby counts as automatic (and is undone) only if
     /// the TV has been on this long without a remote key seen by us; an
     /// earlier standby is taken as the user's and pauses.
     pub rewake_min_on_minutes: u64,
-    /// Pause when the TV switches to another input during playback.
+    /// The TV switching to another input counts as it going off (live TV
+    /// and radio stop, a film pauses), and showing the player again as it
+    /// coming back on. false: playback goes on unseen.
     pub pause_on_source_change: bool,
     /// When the TV comes back on (since config version 16).
     pub tv_on: TvOn,
     /// A TV that comes on without saying which input it shows: wait this
-    /// long for another device to take it before starting (0: at once,
-    /// even if the TV then shows another input).
+    /// long (ms) for another device to take it before starting (0: at
+    /// once, even if the TV then shows another input).
     pub tv_on_wait_ms: u64,
     /// Accept play/pause/stop/skip keys from the TV remote.
     pub remote_keys: bool,
 }
 
+/// The HDMI output while nothing plays (DRM/KMS).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct DisplayConfig {
@@ -631,19 +695,24 @@ impl Default for DisplayConfig {
     }
 }
 
+/// Where prmpd keeps its files.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct StateConfig {
-    /// Persistent state (devices, queue, settings, TLS key).
+    /// Persistent state (devices, queue, settings, TLS key); default
+    /// `/var/lib/prmp`.
     pub dir: PathBuf,
-    /// Rebuildable data (library index, thumbnails).
+    /// Rebuildable data (library index, thumbnails); default
+    /// `/var/cache/prmp`.
     pub cache_dir: PathBuf,
 }
 
+/// The daemon's own protection.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SecurityConfig {
-    /// Restrict the daemon's own file and network access with Landlock.
+    /// Restrict the daemon's own file and network access with Landlock
+    /// (default true; see `sandbox.rs`).
     pub sandbox: bool,
     /// Minutes a pairing code stays valid.
     pub pairing_minutes: u64,
@@ -848,52 +917,48 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // (the text gets them with comments, so the table does too).
             5 => {
                 for (name, text) in [("metadata", METADATA_SECTION), ("recordings", RECORDINGS_SECTION)] {
-                    if !t.contains_key(name) {
-                        if let Ok(mut s) = toml::from_str::<toml::Table>(text) {
-                            if let Some(v) = s.remove(name) {
-                                t.insert(name.into(), v);
-                            }
-                        }
+                    if !t.contains_key(name)
+                        && let Ok(mut s) = toml::from_str::<toml::Table>(text)
+                        && let Some(v) = s.remove(name)
+                    {
+                        t.insert(name.into(), v);
                     }
                 }
             }
             // 6 → 7: [online_video] is new; nothing renamed.
             6 => {
-                if !t.contains_key("online_video") {
-                    if let Ok(mut s) = toml::from_str::<toml::Table>(ONLINE_VIDEO_SECTION) {
-                        if let Some(v) = s.remove("online_video") {
-                            t.insert("online_video".into(), v);
-                        }
-                    }
+                if !t.contains_key("online_video")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(ONLINE_VIDEO_SECTION)
+                    && let Some(v) = s.remove("online_video")
+                {
+                    t.insert("online_video".into(), v);
                 }
             }
             // 7 → 8: [downloads] is new; nothing renamed.
             7 => {
-                if !t.contains_key("downloads") {
-                    if let Ok(mut s) = toml::from_str::<toml::Table>(DOWNLOADS_SECTION) {
-                        if let Some(v) = s.remove("downloads") {
-                            t.insert("downloads".into(), v);
-                        }
-                    }
+                if !t.contains_key("downloads")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(DOWNLOADS_SECTION)
+                    && let Some(v) = s.remove("downloads")
+                {
+                    t.insert("downloads".into(), v);
                 }
             }
             // 8 → 9: [radio] is new; nothing renamed.
             8 => {
-                if !t.contains_key("radio") {
-                    if let Ok(mut s) = toml::from_str::<toml::Table>(RADIO_SECTION) {
-                        if let Some(v) = s.remove("radio") {
-                            t.insert("radio".into(), v);
-                        }
-                    }
+                if !t.contains_key("radio")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(RADIO_SECTION)
+                    && let Some(v) = s.remove("radio")
+                {
+                    t.insert("radio".into(), v);
                 }
             }
             // 9 → 10: the distribution's mpv, the old default, becomes
             // "auto" (prmp's Raspberry Pi build when it is installed).
             9 => {
-                if let Some(m) = t.get_mut("mpv").and_then(|m| m.as_table_mut()) {
-                    if m.get("program").and_then(|p| p.as_str()) == Some(SYSTEM_MPV) {
-                        m.insert("program".into(), toml::Value::String("auto".into()));
-                    }
+                if let Some(m) = t.get_mut("mpv").and_then(|m| m.as_table_mut())
+                    && m.get("program").and_then(|p| p.as_str()) == Some(SYSTEM_MPV)
+                {
+                    m.insert("program".into(), toml::Value::String("auto".into()));
                 }
             }
             // 10 → 11: [mpv.profiles] is new (optional); nothing renamed.
@@ -906,12 +971,11 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             10 | 11 | 13 | 14 | 15 | 17 => {}
             // 16 → 17: [web] is new (the text gets it with comments).
             16 => {
-                if !t.contains_key("web") {
-                    if let Ok(mut s) = toml::from_str::<toml::Table>(WEB_SECTION) {
-                        if let Some(v) = s.remove("web") {
-                            t.insert("web".into(), v);
-                        }
-                    }
+                if !t.contains_key("web")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(WEB_SECTION)
+                    && let Some(v) = s.remove("web")
+                {
+                    t.insert("web".into(), v);
                 }
             }
             // 12 → 13: [music], [video] and [lights] are switched on and
@@ -1103,7 +1167,7 @@ fn add_enabled(text: &str, name: &str, on: bool, comment: &str) -> String {
     s
 }
 
-/// 9 → 10: `program = "/usr/bin/mpv"` in [mpv] becomes "auto".
+/// 9 → 10: `program = "/usr/bin/mpv"` in `[mpv]` becomes "auto".
 fn auto_mpv(text: &str) -> String {
     let lines: Vec<String> = text.lines().map(String::from).collect();
     let mut out = Vec::with_capacity(lines.len() + 2);
@@ -1127,9 +1191,6 @@ fn auto_mpv(text: &str) -> String {
 
 const MPV_AUTO_COMMENT: &str = "# \"auto\": prmp's mpv for the Raspberry Pi 5 (apk prmp-mpv-rpi, hardware\n# HEVC decoding) if installed, else /usr/bin/mpv.";
 
-/// 10 → 11: the profiles, documented (commented out) in [mpv].
-/// The comment on the profiles as version 11 wrote it (replaced as a
-/// whole when unchanged).
 /// 13 → 14: `[mpv] file_args`, documented (commented out) after the
 /// section's last setting.
 pub const FILE_ARGS_COMMENT: &str = "\
@@ -1149,7 +1210,7 @@ pub const HDR_MODE_COMMENT: &str = "\
 # hdr_mode = \"convert\"
 ";
 
-/// 15 → 16: `[cec] tv_on` and `tv_on_wait_ms`, documented (commented out)
+/// 17 → 18: `[web] zoom` and `stream_limit`, documented (commented out)
 /// after the section's last setting.
 pub const WEB_ZOOM_COMMENT: &str = "\
 # The pages' size: \"auto\" (by the display's height: 125 % at 1080 lines,
@@ -1161,6 +1222,8 @@ pub const WEB_ZOOM_COMMENT: &str = "\
 # stream_limit = \"auto\"
 ";
 
+/// 15 → 16: `[cec] tv_on` and `tv_on_wait_ms`, documented (commented out)
+/// after the section's last setting.
 pub const TV_ON_COMMENT: &str = "\
 # When the TV comes back on after it went off while something was on (live
 # TV and radio stop when the TV goes off): \"live_tv\" (live TV on the last
@@ -1174,6 +1237,8 @@ pub const TV_ON_COMMENT: &str = "\
 # tv_on_wait_ms = 0
 ";
 
+/// The comment on the profiles as version 11 wrote it (11 → 12 replaces
+/// it as a whole when unchanged).
 const MPV_PROFILES_COMMENT_11: &str = "\
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # \"hevc\" (hardware decoding on the Pi 5), \"software\" (other codecs), \"hdr\"
@@ -1185,6 +1250,8 @@ const MPV_PROFILES_COMMENT_11: &str = "\
 # hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]
 ";
 
+/// 10 → 11 (and 11 → 12): the profiles, documented (commented out) in
+/// `[mpv]`, from prmpd's own [`crate::video::picture::PROFILES`].
 pub fn mpv_profiles_comment() -> String {
     let mut s = String::from(
         "# Options per kind of video, chosen by prmpd (shown in the log and the app):\n\
@@ -1239,8 +1306,8 @@ fn section_of(lines: &[String], i: usize) -> Option<String> {
     })
 }
 
-/// 2 → 3 on the text: `idle_standby_minutes` leaves [cec] (with its comment)
-/// and becomes `idle_off_minutes` in [display] (added if missing).
+/// 2 → 3 on the text: `idle_standby_minutes` leaves `[cec]` (with its
+/// comment) and becomes `idle_off_minutes` in `[display]` (added if missing).
 fn move_idle_minutes(text: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let is_key = |l: &str, k: &str| {
@@ -1295,7 +1362,7 @@ zigbee_device = ""
 zigbee_channel = 15
 "#;
 
-/// 3 → 4 on the text: the zigbee_* keys at the top of [lights] (added if
+/// 3 → 4 on the text: the zigbee_* keys at the top of `[lights]` (added if
 /// missing).
 fn add_zigbee_keys(text: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();

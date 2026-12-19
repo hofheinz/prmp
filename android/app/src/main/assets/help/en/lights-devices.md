@@ -1,14 +1,14 @@
 # Devices
 
-The device page shows a bulb, plug or sensor: its model, maker, signal strength, battery and what it supports.
+The device page shows a light, plug or sensor: its model, maker, signal strength, battery and what it supports.
 
-- **Rename** changes the name everywhere (rooms, scenes and the music lights keep working).
+- **Rename** changes the name everywhere. Rooms, scenes and Music lights keep working.
 - **Room** puts the device into a [room](lights-rooms) or takes it out.
-- **Remove** takes the device out of the Zigbee network; it also leaves its rooms and scenes. If it does not answer (switched off, out of range), you can remove it anyway; reset it before you pair it again.
+- **Remove** takes the device out of the Zigbee network. It also leaves its rooms and scenes. If it does not answer (switched off, out of range), you can remove it anyway with **Remove anyway**. Reset it before you pair it again.
 
 ## Signal
-The signal value goes from 0 to 255. Below about 30 the connection becomes unreliable. Mains-powered devices (bulbs, plugs) pass on messages for others, so another bulb in between often helps.
+The signal value goes from 0 to 255. Below about 30 the connection becomes unreliable. Mains-powered devices (lights, plugs) pass on messages for others, so another light in between often helps.
 
-“This model is not fully known” means the device may only partly work.
+“This model is not fully known” means that the device may only partly work.
 
-Renaming, assigning and removing need the **administrator** [role](pairing).
+Renaming, assigning and removing need the **Administrator** [role](pairing).

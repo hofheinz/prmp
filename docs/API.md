@@ -1,0 +1,517 @@
+# prmp player API (version 1)
+
+The HTTP and WebSocket API of `prmpd`, as the Android app and `prmpctl`
+use it. This file describes what the code does; the routes are defined in
+`player/prmpd/src/api.rs` (`router`) and `player/prmpd/src/admin.rs`.
+When a route changes, change this file with it.
+
+Contents: [Conventions](#conventions) · [Status](#the-status-object) ·
+[Events](#events-websocket) · [Pairing and devices](#pairing-and-devices) ·
+[Transport and settings](#transport-and-settings) · [Queue](#queue) ·
+[Music library](#music-library) · [Playlists and favourites](#playlists-and-favourites) ·
+[Videos](#videos) · [Live TV](#live-tv) · [Recordings](#recordings) ·
+[Online videos](#online-videos) · [Internet radio](#internet-radio) ·
+[Web pages](#web-pages) · [Lights](#lights) · [Admin socket](#admin-socket)
+
+## Conventions
+
+### Transport
+
+- HTTPS only, TLS 1.3, HTTP/1.1 or HTTP/2 (ALPN). Default port 7443
+  (`[network] listen`). The certificate is self-signed; the app pins its
+  SHA-256 fingerprint, which the pairing link carries (`fp=`).
+- Only clients on a subnet of `[network] interface`, loopback and
+  `[network] extra_allowed` may connect; others are disconnected before
+  the TLS handshake. At most 64 connections at a time; a handshake has
+  10 s.
+- Base path: `/api/v1`. All paths below are relative to it.
+
+### Authentication and roles
+
+- Every route except `POST /pair` needs `Authorization: Bearer <token>`
+  (the token from pairing). A missing or unknown token: 401
+  `unauthorized`.
+- An address with 20 failures (wrong tokens, wrong pairing codes) within a
+  minute is blocked for 300 s: 429 `rate_limited`.
+- A device has the role `admin` or `control`. Control devices may do
+  everything except the routes marked **admin** below, which answer 403
+  `forbidden` to them. A pairing opened while no device is paired makes an
+  admin, later ones a control device, unless `prmpctl pair --role` says
+  otherwise.
+
+### Requests
+
+- Bodies are JSON (the `Content-Type` is not checked), except file uploads
+  (M3U playlists, posters, guides, MusicBrainz pages). "Body optional"
+  means an empty body is the same as `{}` with every field at its default.
+- Many bodies refuse unknown fields (400 `bad_request`): send only the
+  fields listed.
+- Largest body: 1 MiB; `POST /tv/channels/import` 4 MiB,
+  `PUT /videos/{id}/poster` 8 MiB, `PUT /metadata/musicbrainz/...` 4 MiB,
+  `PUT /tv/guide` 48 MiB.
+- Times are Unix seconds, durations and positions milliseconds (`*_ms`).
+- `force: true` (in the bodies of commands that start something): start
+  even if the TV shows another input. Without it such a command answers
+  409 `tv_in_use` and changes nothing.
+
+### Answers
+
+- JSON. Transport commands, and every command that starts or stops
+  something, answer with the full [status](#the-status-object). Other
+  changes answer `{"ok": true}` or the changed object, as listed.
+- Images (covers, posters, artist pictures, station logos) are sent as
+  they are, with an `ETag`; a request with a matching `If-None-Match` is
+  answered 304. They carry `Cache-Control: private, max-age=86400`, all
+  other answers `no-store`.
+- Every answer has `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: no-referrer`.
+
+### Errors
+
+`{"error": "<code>", "message": "<text for people>"}` with the HTTP status
+below. Apps branch on `error`; `message` is English and may change.
+(Malformed path or query parameters, unknown routes and wrong methods are
+refused by the HTTP framework itself: 400, 404 or 405 with a plain-text
+or empty body.)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `bad_request` | 400 | Invalid body, parameter or value; the message says which |
+| `unauthorized` | 401 | Missing or unknown token |
+| `forbidden` | 403 | Admin devices only |
+| `no_pairing`, `wrong_code`, `pairing_locked` | 403 | `POST /pair`: no pairing open, wrong code, 5 wrong codes (pairing closed) |
+| `not_found` | 404 | No such item (also: a queue item, page, bookmark or station that is not there) |
+| `no_music`, `no_videos`, `no_video`, `no_tv`, `no_recordings`, `no_online_video`, `radio_off`, `web_off`, `no_lights` | 404 | That part of the player is switched off or not configured |
+| `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
+| `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running; a recording still running; several artists of that name; no guide address |
+| `version_conflict` | 412 | `If-Match` names an older playlist version |
+| `rate_limited` | 429 | Too many failures from this address |
+| `internal` | 500 | A fault in the player (see its log) |
+| `download_failed`, `online_error`, `z2m_error` | 502 | The site, yt-dlp or Zigbee2MQTT failed |
+| `cec_error`, `video_error`, `radio_error`, `web_error`, `online_unavailable`, `downloads_off`, `no_broker` | 503 | CEC, mpv, the radio stream, the browser or yt-dlp failed; `[downloads] enabled = false`; the Zigbee network is not reachable |
+| `online_timeout`, `z2m_timeout` | 504 | yt-dlp or Zigbee2MQTT did not answer in time |
+
+### Versions and capabilities
+
+`api_version` (in `GET /status` → `server` and in the pairing answer) is
+1. A new feature adds a **capability** instead of a new API version; apps
+show a feature only when `server.capabilities` lists it:
+
+| Capability | When |
+|---|---|
+| `cec_power`, `cec_volume`, `events`, `layout`, `upmix`, `upmix_custom`, `speaker_test`, `software_volume`, `tv_standby`, `tv_on` | Always |
+| `queue`, `library`, `covers`, `mbid_lookup`, `lyrics`, `catalog`, `playlists`, `favorites`, `formats`, `artist_images` | `[music] enabled` |
+| `video`, `title_episodes`, `metadata_files`, `title_names` | `[video] enabled` |
+| `video_picture`, `subtitle_default`, `video_mode`, `video_view` | `[video]`, `[live_tv]` or `[online_video]` enabled (mpv plays) |
+| `downloads` | `[downloads] enabled` |
+| `lights`, `lights_test` | `[lights] enabled` and the lights started |
+| `tv`, `tv_guide_source`, `tv_edit`, `tv_screen_guide` | `[live_tv] enabled` |
+| `recordings` | `[recordings] path` set (and live TV on) |
+| `online_video` | `[online_video] enabled` |
+| `remote_keys` | `[cec] enabled` and `remote_keys` |
+| `radio` | `[radio] enabled` |
+| `web` | `[web] enabled` |
+
+### Lists, versions and concurrency
+
+- Only `GET /library/artists` and `GET /library/albums` are paged:
+  `offset` (default 0) and `limit` (default 100, 1–500); the answer is
+  `{"items": [...], "total": n, "offset": n}`. Other lists come whole.
+- The queue has a `version` that rises with every change (in the status,
+  `GET /queue` and the `queue` event). Playlists and online playlists have
+  a `version` too: their edits take an optional `If-Match: "<version>"`
+  (quotes and `W/` accepted) and then apply only to that version, else 412
+  `version_conflict`. Without the header an edit applies to what is there.
+
+## The status object
+
+`GET /status` and the transport commands answer it; the `status` event is
+the same object. Keys:
+
+| Key | Content |
+|---|---|
+| `type` | `"status"` |
+| `seq` | Rises with every status sent; keep the highest when answers and events cross |
+| `state` | The music: `playing`, `paused` or `stopped` |
+| `current` | `{item_id, index, track}` of the queue's current item, or null |
+| `position_ms`, `duration_ms` | Of the current track |
+| `queue_version`, `queue_length` | The queue |
+| `shuffle`, `repeat` (`off`, `all`, `one`), `replaygain`, `layout`, `upmix`, `upmix_params` | Music settings |
+| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `remote_keys` | Player settings (see `PUT /player/options`) |
+| `power` | `{cec, tv, active_source, switched_on_by_us}` |
+| `volume` | `{kind: "cec" \| "software" \| "none", player: {level, muted}}`; with `software` also `level` and `muted` |
+| `mode` | What has the TV and the sound: `music`, `radio`, `video` or `web` |
+| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `recording`, `online`, `decoder`, `output`, `view`, … ; else null |
+| `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
+| `web` | While a page is open: `{bookmark, name, url, title, page, media, playing, paused, fullscreen, watching, handoff}`; else null |
+| `starting` | While something starts: `{kind, id, name, phase}` with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
+| `server` | Only in `GET /status` and the first event: `{name: "prmp", version, api_version, capabilities}` |
+| `library` | Only in `GET /status`: the music scan, `{scanning, last}` |
+
+## Events WebSocket
+
+`GET /events` (WebSocket upgrade, with the bearer token). Server to client
+only: each text message is one JSON object with a `type`. The first
+message is the full status with `server`. A client that falls more than
+256 events behind gets the full status instead of what it missed. The
+server pings every 25 s; what the client sends is ignored (a close ends
+the connection). Largest message accepted: 64 KiB.
+
+| `type` | Fields | When |
+|---|---|---|
+| `status` | The [status](#the-status-object) | Whatever it shows changed |
+| `queue` | `version` | The queue changed |
+| `library` | `scanning`; during a scan `files_seen`, `changed`; at its end `result` (counts, or `{error}`) | Music scan |
+| `videos` | none, `changed` (a video ID), or `added`, `updated`, `removed` (a scan) | Video library, details, resume positions |
+| `video_lookup` | The job's state (as `GET /videos/lookup_missing`) | Fetching missing details |
+| `artist_image` | `name` | An artist's picture was fetched or removed |
+| `artist_images` | The job's state (as `GET /library/artists/images_missing`) | Fetching missing pictures |
+| `lyrics` | `track` (absent: all) | Stored lyrics changed |
+| `playlists` | `playlist` | A playlist was created, changed or deleted |
+| `favorites` | — | Music favourites changed |
+| `devices` | — | A device was paired, removed or changed role |
+| `tv` | — | Channel list or guide changed |
+| `tv_guide` | `running` | A guide update started or ended, or its source changed |
+| `recordings` | — | Recordings changed |
+| `online` | `what` (`favorites`, `playlists`, `history`), `playlist` | Online video lists changed |
+| `radio` | `what` (`favorites`, `recent`) | Radio lists changed |
+| `web` | `what: "bookmarks"` | Bookmarks changed |
+| `lights` | — | Light setup or state changed (fetch `GET /lights`) |
+| `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
+| `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
+| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `radio_error`, `tv_no_signal` (with `channel`) or `web_ended` | Something failed while playing |
+| `notice` | `code` (`tv_standby`, `tv_input`), `action` (`stopped`, `paused`, `rewaking`, `rewake_failed`) | The TV went off or to another input, and what the player did |
+
+## Pairing and devices
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `POST /pair` (no token) | `{"code", "device_name"}`: the 10-character code (Crockford base 32: case and characters other than letters and digits ignored, O read as 0, I and L as 1) and a name (control characters dropped, at most 64 characters) | `{"token", "device", "api_version"}`. The token is shown once. Errors 403 `no_pairing`, `wrong_code`, `pairing_locked`; 429. Each attempt takes at least 0.3 s. Event `devices` |
+| `GET /devices` | — | `{"devices": [device]}`, device = `{id, name, role, created, last_seen}` |
+| `GET /devices/me` | — | This device |
+| `PUT /devices/{id}` **admin** | `{"role": "admin" \| "control"}` | `{"ok": true}`; 409 `last_admin` if it would leave no admin. Event `devices` |
+| `DELETE /devices/{id}` | — | Unpair a device (admin: any; control: only itself). `{"ok": true}`. Event `devices` |
+
+## Transport and settings
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /status` | — | The status with `server` and `library` |
+| `POST /player/play` | Body optional: `{item_id?, force}` | Status. Without `item_id`: resumes what is paused (a page's video, a video, the radio, the music), else plays the queue from its current or first item; with `item_id`: plays the queue from that item, ending whatever else plays. 409 `empty_queue`, 404 |
+| `POST /player/pause`, `/player/stop`, `/player/next`, `/player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
+| `POST /player/toggle` | Body optional: `{force}` | Status. Play or pause |
+| `POST /player/seek` | `{"position_ms"}` | Status |
+| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `remote_keys` ({key: action}; `default`: the key's own function) | Status. Shared by all apps and kept across restarts |
+| `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
+| `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
+| `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
+
+## Queue
+
+Needs the music library (`[music] enabled`).
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /queue` | — | `{version, current_item, items: [{id, track}], play_order}` (`track` null if no longer in the library; `play_order`: item IDs, only with shuffle) |
+| `POST /queue` | `{tracks?: [track id], album?: album id, mode?: "end" \| "next" \| "replace", play?, force?}` (at most 50000 tracks) | `{version, first_item}`. Events `queue`, `status` |
+| `POST /queue/move` | `{"item_id", "to_index"}` | `{"ok": true}` |
+| `DELETE /queue/{item}` | — | `{"ok": true}`; 404 |
+| `DELETE /queue` | — | `{"ok": true}`: the queue is emptied and playback stops |
+
+## Music library
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /library/stats` | — | `{tracks, albums, artists, scan}` |
+| `POST /library/rescan` | — | `{"ok": true}`; 409 `busy`; 404 `no_music`. Events `library` |
+| `GET /library/artists` | `offset`, `limit` | Page of album artists `{name, sort_name, mbid, album_count, has_image, has_fanart, image_version, covers}` |
+| `GET /library/albums` | `offset`, `limit`, `artist`, `release_group`, `sort` (`artist`, `title`, `year`, `added`) | Page of albums |
+| `GET /library/albums/{id}` | — | `{album, tracks}` |
+| `GET /library/tracks/{id}` | — | `{track, tags: [[name, value]]}` |
+| `GET /library/search` | `q` (at most 200 bytes), `limit` (default 50, 1–200) | `{albums, tracks}` |
+| `GET /library/mbid/{mbid}` | A MusicBrainz ID | `{albums, tracks, artist}` that carry it (release, release group, recording, artist) |
+| `GET /library/catalog` | `version` (optional) | The compact catalogue for smart shuffle: `{version, artists, genres, albums, tracks}`, or `{version, unchanged: true}` if `version` is current |
+| `GET /covers/{album_id}` | `size` (128, 256, 512, 1024; none: original) | Image; 404; 400 for another size |
+| `GET /library/tracks/{id}/lyrics` | — | `{found, cached, text, synced, instrumental, source, fetched?}`: from the library (`.lrc`, tags), else stored by an app; `found: false, cached: false`: nobody looked yet |
+| `PUT /library/tracks/{id}/lyrics` | `{text, synced, instrumental, source, fetched}` (`text` null: none found; at most 256 KiB; `source` 1–32 printable ASCII) | `{"ok": true}`. Event `lyrics` |
+| `DELETE /library/tracks/{id}/lyrics` | — | `{deleted}`. Event `lyrics` |
+| `DELETE /lyrics` | — | `{deleted: n}`: all stored lyrics. Event `lyrics` |
+| `GET /lyrics/missing` | — | `{tracks}` without stored lyrics |
+| `GET /metadata/musicbrainz/{kind}/{id}` | — | A MusicBrainz page an app stored (JSON as sent); 404 if none |
+| `PUT /metadata/musicbrainz/{kind}/{id}` | The page (JSON) | `{"ok": true}` |
+
+Pictures of artists (fetched by the player from Wikimedia Commons when
+asked; need `[downloads] enabled` for fetching):
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /library/artist` | `name` | `{artist, source: "folder" \| "download" \| null, download}` (`download`: state, source, author, licence, page) |
+| `GET /library/artists/image` | `name`, `size`, `fanart` (bool: the wide backdrop) | Image; 404 |
+| `DELETE /library/artists/image` | `name` | `{removed}`: the downloaded picture goes (it is not fetched again unless asked). Event `artist_image` |
+| `POST /library/artists/image/lookup` | `{name, mbid?, file?}` (a MusicBrainz artist; a picture from the candidates, `File:…`) | `{download}`; 404 `no_picture` (remembered), 409 `ambiguous` (give `mbid`), 502 `download_failed`, 503 `downloads_off`. Event `artist_image` |
+| `GET /library/artists/image/candidates` | `name`, `mbid` | `{candidates}` |
+| `GET /library/artists/image/preview` | `file` | A small image of a candidate |
+| `GET`, `POST`, `DELETE /library/artists/images_missing` | — | The background job that fetches pictures for all artists without one: state `{running, done, total, found, not_found, failed, finished, cancelled, error?, failures?}`; POST starts it, DELETE stops it. Events `artist_images` |
+
+## Playlists and favourites
+
+Music playlists, shared by all apps. A playlist summary is `{id, name,
+created, modified, version, length, duration_ms}`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /playlists` | — | `{playlists: [summary]}` |
+| `POST /playlists` | `{name, tracks?, album?, from_queue?}` | Summary. Event `playlists` |
+| `POST /playlists/import` | Query `name`; body: an M3U8 file (UTF-8) | `{playlist, missing}`. Event `playlists` |
+| `GET /playlists/{id}` | — | `{playlist, entries: [{index, title, artist, duration_ms, path, track}]}` (`track` null: not in the library) |
+| `PUT /playlists/{id}` | `{name}`; `If-Match` | Summary |
+| `DELETE /playlists/{id}` | — | `{"ok": true}` |
+| `POST /playlists/{id}/entries` | `{position?, tracks?, album?, from_queue?}`; `If-Match` | Summary |
+| `PUT /playlists/{id}/entries` | `{tracks?, album?, from_queue?}` (replaces all); `If-Match` | Summary |
+| `DELETE /playlists/{id}/entries/{index}` | `If-Match` | Summary |
+| `POST /playlists/{id}/move` | `{from, to}` (`to` counted without the entry); `If-Match` | Summary |
+| `POST /playlists/{id}/queue` | Body optional: `{mode, play, force}` | `{version, first_item, item_ids, missing}`: `item_ids[i]` is the queue item of entry `i` (null: missing) |
+| `GET /playlists/{id}/m3u8` | — | The playlist as an M3U8 file (attachment) |
+| `GET /favorites` | — | `{tracks, albums, artists}`, each favourite `{kind, key, title, subtitle, added}` with `track`, `album` or `album_count` |
+| `PUT /favorites/{kind}/{id}` | `kind`: `track`, `album`, `artist` (plural accepted); `id`: a track ID, album ID or artist name | `{key}`. Event `favorites` |
+| `DELETE /favorites/{kind}/{id}` | `id`: a key as listed, or a library ID | `{"ok": true}`; 404. Event `favorites` |
+
+Playlist edits send the event `playlists` with the playlist's ID. Keys:
+see `DESIGN.md` §4.1.
+
+## Videos
+
+Need `[video]`, `[live_tv]` or `[online_video]` enabled (mpv), else 404
+`no_videos`; the library has videos only with `[video] enabled`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /videos` | `sort`: `title` (default), `added`, `year` | `{videos, scanning}` |
+| `POST /videos/rescan` | — | `{"ok": true}`; 409 `busy`. Event `videos` at the end |
+| `GET /videos/{id}` | — | `{video, details}` |
+| `POST /videos/{id}/play` | Body optional: `{resume (default true), title?, force}` | Status |
+| `DELETE /videos/{id}/state` | `title` (optional) | Forget where it was left and that it was watched. `{"ok": true}` |
+| `GET /videos/{id}/titles` | — | The disc's titles with roles, episodes and state |
+| `PUT /videos/{id}/main_title` | `{title}` (null: guess again); film discs | The titles |
+| `PUT /videos/{id}/episodes` | `{first}` (the first episode on the disc; null: count again); series discs | The titles |
+| `PUT /videos/{id}/titles/{title}/episode` | `{episode, season?, count?}` (`episode` 0: not an episode, null: counted) | The titles |
+| `PUT /videos/{id}/titles/{title}/name` | `{name}` (null or "": the guide's) | The titles |
+| `PUT /videos/{id}/details` | Details (JSON object) | `{"ok": true}` |
+| `DELETE /videos/{id}/details` | — | `{"ok": true}` |
+| `GET /videos/{id}/poster` | `size` | Image; 404 |
+| `PUT /videos/{id}/poster` | The image (JPEG or PNG, at most 8 MiB) | `{"ok": true}` |
+| `POST /videos/export_metadata` | Body optional: `{id?}` | Writes `.prmp.toml` files into the metadata folder's `export/`: `{folder, library, written, unchanged, removed, files, failed}` |
+| `POST /videos/{id}/lookup` | Body optional: `{imdb?, lang}` | Fetch details (Wikidata, Wikipedia, TVmaze) and a poster: `{details, poster}`; 404 `not_in_wikidata`, 502 `download_failed`, 503 `downloads_off` |
+| `GET /videos/lookup/search` | `q`, `lang` | `{hits: [{qid, imdb, label, description?, year?}]}` |
+| `GET`, `POST`, `DELETE /videos/lookup_missing` | POST body optional: `{lang}` | The job fetching all missing details: `{running, done, total, found, failed, finished, cancelled, error?, failures?}`. Events `video_lookup` |
+| `POST /video/select` | Any of: `audio`, `sub` (a track ID, `"no"` or `"auto"`), `chapter`, `title`, `picture` (false: sound only), `deinterlace`, `aspect`, `zoom`, `quality` (a value or `"cycle"`), `audio_delay_ms`, `info` (mpv's statistics on the TV) | `{"ok": true}`; 400 if no video plays |
+| `GET /video/modes` | — | `{setting, connector, modes: [{name, width, height, refresh, preferred}]}`; 404 `no_video` without mpv |
+
+Every change to a video sends `videos` with `changed`.
+
+## Live TV
+
+Need `[live_tv] enabled` (else 404 `no_tv`).
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /tv/channels` | — | `{channels, current, last, guide: {fetched, source}}`; a channel is `{id, number, name, url, logo?, group?, epg_id?, hidden}` with `upcoming` (up to 3 programmes) |
+| `POST /tv/channels` **admin** | `{name, url, logo?, group?, epg_id?, index?}` | `{channel}`. Event `tv` |
+| `POST /tv/channels/import` **admin** | Query `mode`: `replace` (default) or `add`; body: an M3U playlist (≤ 4 MiB), or query `url` (http or https), which the player downloads (503 `downloads_off`, 502 `download_failed`) | `{channels, kept, added, removed, skipped}`. Event `tv` |
+| `PUT /tv/channels/{id}` **admin** | Any of `name`, `url`, `logo`, `group`, `epg_id`, `hidden` | `{"ok": true}`. Event `tv` |
+| `DELETE /tv/channels/{id}` **admin** | — | `{"ok": true}`. Event `tv` |
+| `POST /tv/channels/{id}/move` **admin** | `{to}` | `{"ok": true}`. Event `tv` |
+| `POST /tv/play` | Body optional, one of `{channel}` (ID), `{number}`, `{step: 1 \| -1}`, none (the last one); `force` | Status |
+| `POST /tv/screen-guide` | Body optional: `{key}`: `open`, `close`, `toggle` (default), `up`, `down`, `page_up`, `page_down`, `left`, `right`, `ok`, `back` | `{open}` |
+| `GET /tv/guide` | `channel`, `from`, `to` (default: 3 hours ago to 8 days ahead) | `{channel, fetched, source, programmes: [{start, stop, title, subtitle?, desc?, category?, episode?, year?}]}` |
+| `PUT /tv/guide` | `{source?, channels: {channel id: [programme]}}` (≤ 48 MiB): a guide prepared by an app | `{channels, programmes}`. Event `tv` |
+| `DELETE /tv/guide` **admin** | — | `{"ok": true}`. Event `tv` |
+| `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}` |
+| `GET /tv/guide/source` | — | `{url, auto, every_hours, downloads, running, fetched, source, last, next}` |
+| `PUT /tv/guide/source` **admin** | Any of `url` (null or "": none), `auto`, `every_hours` | As GET. Event `tv_guide` |
+| `POST /tv/guide/update` **admin** | — | As GET; the update runs in the background. 409 `no_source`, 409 `busy`, 503 `downloads_off`. Events `tv_guide`, `tv` |
+
+## Recordings
+
+Need `[recordings] path` (else 404 `no_recordings`). Changes send
+`recordings`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /recordings` | — | `{recordings, space: {used, free, max, keep_free}, playing}`; a recording is `{id, channel_id, channel, title, desc?, start, stop, state, file?, bytes, began?, ended?, error?, resume_ms?}`, `state` one of `scheduled`, `recording`, `done`, `failed` |
+| `POST /recordings` | `{channel, start, stop, title?, desc?}` (a start in the past: now) | The recording |
+| `POST /recordings/{id}/stop` | — | End a running recording (kept) or cancel a planned one. `{"ok": true}` |
+| `DELETE /recordings/{id}` | — | Delete it and its file; 409 `recording` while it runs. `{"ok": true}` |
+| `POST /recordings/{id}/play` | Body optional: `{resume (default true), force}` | Status |
+
+## Online videos
+
+Need `[online_video] enabled` (else 404 `no_online_video`). An item is
+`{url, title, id?, channel?, duration_ms?, thumbnail?, kind: "video" |
+"playlist", live?, resume_ms?}`. yt-dlp failures: 503
+`online_unavailable`, 504 `online_timeout`, 502 `online_error`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /online/search` | `q`, `limit` (1–50), `kind` (`video`, `playlist`) | `{query, kind, results}` |
+| `GET /online/resolve` | `url` | `{item, entries, start}` |
+| `POST /online/play` | One of `item`, `url`, `playlist` (ID), `entries` (with `index`, `name`); `resume`, `force` | Status |
+| `GET /online/favorites` | — | `{favorites: [{fav_id, added, …item}]}` |
+| `POST /online/favorites` | An item | The favourite. Event `online` |
+| `DELETE /online/favorites/{id}` | — | `{"ok": true}` |
+| `GET /online/playlists` | — | `{playlists}`: `{id, name, length, duration_ms, thumbnail?, created, modified, version, source?}` |
+| `POST /online/playlists` | `{name?, entries?, source?}` (`source`: an online playlist's address, copied) | The playlist. Event `online` |
+| `GET /online/playlists/{id}` | — | `{playlist, entries}` |
+| `PUT /online/playlists/{id}` | `{name}` | The playlist |
+| `DELETE /online/playlists/{id}` | — | `{"ok": true}` |
+| `POST /online/playlists/{id}/entries` | `{entries, index?}`; `If-Match` | The playlist |
+| `DELETE /online/playlists/{id}/entries/{index}` | `If-Match` | The playlist |
+| `POST /online/playlists/{id}/move` | `{from, to}`; `If-Match` | The playlist |
+| `POST /online/playlists/{id}/update` | — | Fetched again from its `source`. The playlist |
+| `GET /online/history` | — | `{history: [{played, …item}]}` |
+| `DELETE /online/history` | `url` (optional: one video) | `{removed}` |
+
+## Internet radio
+
+Need `[radio] enabled` (else 404 `radio_off`). A station is `{name, url,
+uuid?, homepage?, favicon?, country?, countrycode?, language?, tags?,
+codec?, bitrate?, hls?, fav_id?, has_logo?, played?}`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /radio/search` | `q`, `country`, `language`, `tag`, `limit`, or `uuid` | `{query, stations}` from radio-browser.info; 502 `download_failed`, 503 `downloads_off` |
+| `GET /radio/stations` | — | `{stations}`: the favourites in order |
+| `POST /radio/stations` | A station, and `index` (optional) | The favourite (its logo is fetched in the background). Event `radio` |
+| `PUT /radio/stations/{id}` | `{name?, url?}` | The station |
+| `DELETE /radio/stations/{id}` | — | `{"ok": true}` |
+| `POST /radio/stations/{id}/move` | `{to}` | `{stations}` |
+| `GET /radio/stations/{id}/logo` | — | Image; 404 |
+| `GET /radio/recent` | — | `{recent}`: the last stations played |
+| `DELETE /radio/recent` | `url` (optional: one station) | `{removed}` |
+| `POST /radio/play` | Body optional, one of `station` (favourite ID), `item` (a station), `url` (and `name`), `uuid`, `step` (1, −1), `number` (from 1), none (the last one); `force` | Status; 503 `radio_error` |
+| `POST /radio/stop` | — | Status |
+
+## Web pages
+
+Need `[web] enabled` (else 404 `web_off`). A bookmark is `{id, name, url,
+fullscreen, play: "browser" | "mpv", start: "confirm" | "auto"}`;
+`fullscreen` is `auto`, `off`, `video`, `key:K` or `click:SELECTOR`.
+Browser failures: 503 `web_error`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /web/bookmarks` | — | `{bookmarks}` |
+| `POST /web/bookmarks` | `{url, name?, fullscreen?, play?, start?}` (at most 200 bookmarks) | The bookmark. Event `web` |
+| `PUT /web/bookmarks/{id}` | The same fields, each optional | The bookmark |
+| `DELETE /web/bookmarks/{id}` | — | `{"ok": true}` |
+| `POST /web/bookmarks/{id}/move` | `{to}` | `{"ok": true}` |
+| `POST /web/play` | Body optional: `{bookmark}` or `{url}` (http or https), neither: the page open or last opened; `force` | Status |
+| `POST /web/watch` | — | Status: the player takes the page over (full screen, or its stream to mpv); 404 without a page |
+| `POST /web/fullscreen` | `{on}` | `{done}` |
+| `POST /web/input` | One input (see below) | `{field, zoom?}`: the kind of text field the focus is in afterwards (`text`, `password`, null), the zoom in percent after a `zoom` |
+
+### Web pad WebSocket
+
+`GET /web/pad` (WebSocket upgrade, with the bearer token): the touchpad as
+a stream. Each text message from the app is one input; the player applies
+them in order, without being waited for, and merges moves (and scrolls)
+that piled up. Largest message: 16 KiB.
+
+An input has exactly one of:
+
+| Field | Value |
+|---|---|
+| `move` | `[dx, dy]`: move the pointer, in page widths (each clamped to ±2) |
+| `click` | `true`: a left click where the pointer is |
+| `button` | `true` press, `false` release the left button (a drag) |
+| `text` | Type this text (at most 2000 characters) |
+| `key` | `Enter`, `Backspace`, `Tab`, `Escape`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End`, or one character |
+| `scroll` | `[dx, dy]` pixels where the pointer is, right and down positive (clamped to ±5000) |
+| `navigate` | An http(s) address |
+| `back`, `reload` | `true` |
+| `zoom` | `in`, `out`, `reset` (to `[web] zoom`) or `get` |
+
+The player answers, as text messages: `{"field": …}` after a click, a
+release, a key or text (150 ms later, once the page has moved its focus),
+`{"zoom": percent}` after a zoom, and `{"error": "<message>"}` for an
+input that is invalid or refused (not for moves and scrolls). Errors in
+`POST /web/input` are 400 `bad_request` (also for browser failures) or 404
+`not_found` (no page open).
+
+## Lights
+
+Need `[lights] enabled` (else 404 `no_lights`). "The setup" below is the
+answer of `GET /lights`; the event `lights` says that the setup or the
+lights' state changed. Zigbee failures: 503 `no_broker`, 504
+`z2m_timeout`, 502 `z2m_error`.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /lights` | — | `{enabled, room, settings, status, permit_join, devices, groups, palettes}` |
+| `PUT /lights` | `{enabled, room, effect, intensity, lights, group, lead_ms}` (following the music) | The setup |
+| `POST /lights/identify` | `{lights: [name]}` (1–32) | `{"ok": true}`: each blinks once, in order |
+| `POST /lights/control` | `{target, …state}` (Zigbee2MQTT `set` fields: `state`, `brightness`, `color`, …) | `{"ok": true}` |
+| `POST /lights/permit-join` **admin** | `{seconds}` (0 closes) | The setup |
+| `PUT /lights/devices/{ieee}` **admin** | `{name?, room?}` (`room`: a group ID or null) | The setup, with `bind_error` |
+| `DELETE /lights/devices/{ieee}` **admin** | Query `force` | The setup |
+| `POST /lights/devices/{ieee}/bind` **admin** | — | `{"ok": true}`: bind a remote to prmp again (after it was asleep) |
+| `POST /lights/groups` **admin** | `{name?, members?, room?}` | The setup with `id` |
+| `PUT /lights/groups/{id}` **admin** | `{name?, members?, room?}` | The setup |
+| `DELETE /lights/groups/{id}` **admin** | — | The setup |
+| `POST /lights/groups/{id}/scenes` | `{name?}`: the lights' state now | The setup with `scene` |
+| `PUT /lights/groups/{id}/scenes/{sid}` | `{name?, capture?}` (`capture`: store the state now) | The setup |
+| `DELETE /lights/groups/{id}/scenes/{sid}` | — | The setup |
+| `POST /lights/groups/{id}/scenes/{sid}/recall` | — | `{"ok": true}` |
+| `POST /lights/groups/{id}/next-scene` | Body optional: `{step: 1 \| -1}` | The setup with `scene` |
+| `PUT /lights/groups/{id}/shortcuts` | `{palettes: [id]}` | The setup |
+| `GET /lights/atmospheres` | — | `{palettes, rooms, …}` |
+| `POST /lights/groups/{id}/atmosphere` | `{palette, speed?, brightness?, depth?}` | The setup |
+| `DELETE /lights/groups/{id}/atmosphere` | — | The setup |
+| `POST /lights/palettes` | `{name?, colors?, speed?, brightness?, depth?}` | The setup with `palette` |
+| `PUT /lights/palettes/{id}` | The same | The setup |
+| `DELETE /lights/palettes/{id}` | — | The setup |
+| `POST /lights/palettes/{id}/restore`, `POST /lights/palettes/restore` | — | Reset one built-in palette, or bring all back. The setup |
+| `POST /lights/test` | `{kind: "sync" \| "rate" \| "stop", force}` | Diagnostics |
+| `GET /lights/diagnostics` | — | Diagnostics (`debug`, `settings`, `status`, `music`, `test`, `zigbee`, …) |
+| `POST /lights/diagnostics/reset` | — | Diagnostics |
+| `POST /lights/debug` | `{on}` | Diagnostics; while on, `lights_problem` events are sent |
+
+## Admin socket
+
+`prmpctl` talks to the Unix socket `[network] admin_socket` (default
+`/run/prmp/admin.sock`, mode 0600): plain HTTP/1.1, no TLS and no token —
+whoever can open the socket (root, the daemon's user) is trusted.
+
+Its own routes answer JSON, but errors as **plain text** with the HTTP
+status:
+
+| Route | Request | Answer |
+|---|---|---|
+| `GET /admin/status` | — | The status (without `server`) with `music_scan`, `video_scan`, `fingerprint`, `addresses`, `port`, `pairing_active` |
+| `POST /admin/pair` | Query `role` (`admin`, `control`; default: admin for the first device, else control) | Opens a pairing window (replacing one open): `{code, role, uri, addresses, port, fingerprint, fingerprint_short, expires_minutes}`; `uri` is `prmp://pair?h=HOST&p=PORT&fp=SHA256&c=CODE` (the QR code) |
+| `GET /admin/devices` | — | `{devices}` |
+| `PUT /admin/devices/{id}` | Query `role` | `{"ok": true}`; may also demote the last admin device |
+| `DELETE /admin/devices/{id}` | — | `{"ok": true}` |
+| `POST /admin/rescan` | Query `what`: `music`, `video` or `all` (default) | `{started, busy}` (lists of `music`, `video`); 409 if every one asked for is busy, 404 if none is configured |
+
+Under `/admin/api/` the socket serves these groups of the routes above,
+with the same JSON answers and errors, as an admin device would (no
+device: `GET /devices/me` and the routes that need a device are not
+there):
+
+- playlists and favourites (`/playlists…`, `/favorites…`);
+- transport: `/player/{play,pause,toggle,stop,next,previous,seek}`,
+  `PUT /player/options`, `/volume/{cmd}`;
+- live TV: `/tv/channels…` (including import and editing),
+  `/tv/guide/channels`, `GET /tv/guide`, `GET`/`PUT /tv/guide/source`,
+  `POST /tv/guide/update`, `/tv/play`, `/tv/screen-guide`;
+- recordings: `/recordings…`;
+- videos: `GET /videos`, `/videos/{id}/play`, `/videos/export_metadata`,
+  `/video/select`, `/video/modes`, `/videos/lookup…`, `/videos/{id}/lookup`;
+- online videos (`/online…`), internet radio (`/radio…`), web pages
+  (`/web…`);
+- lights: `/lights/test`, `/lights/diagnostics…`, `/lights/debug`,
+  `/lights/atmospheres`, `/lights/groups/{id}/atmosphere`,
+  `/lights/palettes/restore`;
+- pictures of artists: `/library/artist`, `/library/artists/image…`,
+  `/library/artists/images_missing`.

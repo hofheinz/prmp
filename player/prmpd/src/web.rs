@@ -8,6 +8,25 @@
 //! page's main video (in any frame) to pause it, set its volume and show it
 //! full screen; the app shows the page and sends taps and text to it, to
 //! log in or choose a match.
+//!
+//! Contracts:
+//! - Files: `state_dir/web.json` (the bookmarks, [`Store`], format
+//!   version [`STORE_VERSION`], older ones migrated on open, written
+//!   through a temporary file); `state_dir/web/` (`profile` with the
+//!   browser's own settings and the page zoom per site, `run` as
+//!   `XDG_RUNTIME_DIR`, `browser.log` with the compositor's and browser's
+//!   output); `cache_dir/web` (the browser's cache).
+//! - Start ([`Web::launch`]): `compositor -- sh -c SCRIPT …`, where the
+//!   script sets `[web] mode` with `randr` and then executes the browser;
+//!   arguments are passed as such, never pasted into the script. The
+//!   compositor runs in its own process group; [`Browser::close`] asks the
+//!   browser to quit, then ends the whole group if it lingers.
+//! - DevTools ([`Cdp`]): the browser reads commands on fd 3 and writes
+//!   answers and events on fd 4, each message JSON ended by a NUL byte.
+//!   [`Cdp::call`] numbers commands and waits for the answer with the same
+//!   `id` ([`CALL_TIMEOUT`]); events go to every [`Cdp::events`] receiver.
+//! - Page script: [`PAGE_JS`] runs in an isolated world of each frame and
+//!   answers what the page shows.
 
 use crate::config::{Config, WebConfig};
 use serde::{Deserialize, Serialize};
@@ -21,9 +40,11 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{broadcast, oneshot};
 
-/// Longest URL and name accepted.
+/// Longest URL accepted (bytes).
 pub const MAX_URL: usize = 2048;
+/// Longest bookmark name kept (characters; longer ones are cut).
 pub const MAX_NAME: usize = 100;
+/// Most bookmarks kept.
 pub const MAX_BOOKMARKS: usize = 200;
 /// A DevTools command not answered within this is given up.
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -34,18 +55,28 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Largest DevTools message read.
 const MAX_MESSAGE: usize = 64 << 20;
 
+/// What went wrong with web pages. The API answers [`WebError::Invalid`]
+/// with 400 `bad_request`, [`WebError::Store`] with 500 `internal`, and
+/// the others with 503 `web_error`.
 #[derive(Debug, thiserror::Error)]
 pub enum WebError {
+    /// The compositor or browser could not be started.
     #[error("the browser could not be started: {0}")]
     Spawn(String),
+    /// The browser ended (or was closed) while a command waited.
     #[error("the browser has ended")]
     Closed,
+    /// A DevTools command was not answered in time.
     #[error("the browser did not answer")]
     Timeout,
+    /// The browser answered a command with an error.
     #[error("{0}")]
     Protocol(String),
+    /// Bad input from the app (address, full-screen setting, key, too
+    /// many bookmarks).
     #[error("{0}")]
     Invalid(String),
+    /// `web.json` could not be read or written.
     #[error("bookmarks: {0}")]
     Store(String),
 }
@@ -125,17 +156,24 @@ pub enum Start {
     Auto,
 }
 
-/// A page to open on the TV.
+/// A page to open on the TV, as stored in `web.json` and listed by
+/// `GET /web/bookmarks`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bookmark {
+    /// Unique, never reused.
     pub id: i64,
+    /// Shown in the app; at most [`MAX_NAME`] characters, the URL's host
+    /// when none is given.
     pub name: String,
+    /// An http(s) URL ([`valid_url`]).
     pub url: String,
     /// See [`Fullscreen`] (`auto`, `off`, `video`, `key:K`, `click:SEL`).
     #[serde(default = "auto")]
     pub fullscreen: String,
+    /// `browser` or `mpv` ([`PlayIn`]).
     #[serde(default)]
     pub play: PlayIn,
+    /// `confirm` or `auto` ([`Start`]).
     #[serde(default)]
     pub start: Start,
 }
@@ -154,7 +192,71 @@ pub fn valid_url(url: &str) -> bool {
         && !url.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
-/// What the app sends to add or change a bookmark.
+/// Whether `url` points at the player itself: `localhost` (and
+/// `*.localhost`), 127.0.0.0/8, ::1 and the unspecified addresses, also in
+/// the numeric forms browsers accept (`127.1`, `0x7f.1`, `2130706433`).
+/// Pages there could reach services meant for the player alone; the API
+/// lets only admin devices open them.
+pub fn on_this_player(url: &str) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    let Some(host) = url_host(url) else { return false };
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    let local = |ip: Ipv4Addr| ip.is_loopback() || ip.is_unspecified();
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => local(ip),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified() || ip.to_ipv4_mapped().is_some_and(local),
+        Err(_) => numeric_ipv4(&host).is_some_and(local),
+    }
+}
+
+/// The host of an absolute URL, lower case, without brackets, port or a
+/// trailing dot; None without `://`.
+fn url_host(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = match host_port.strip_prefix('[') {
+        Some(h) => h.split(']').next().unwrap_or(""),
+        None => host_port.split(':').next().unwrap_or(""),
+    };
+    Some(host.trim_end_matches('.').to_ascii_lowercase())
+}
+
+/// A host in the IPv4 forms of the WHATWG URL standard: one to four parts,
+/// each decimal, hexadecimal (`0x`) or octal (leading `0`); the last part
+/// fills the remaining bytes.
+fn numeric_ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return None;
+    }
+    let mut nums = Vec::with_capacity(parts.len());
+    for p in &parts {
+        let n = if let Some(h) = p.strip_prefix("0x") {
+            if h.is_empty() { 0 } else { u64::from_str_radix(h, 16).ok()? }
+        } else if p.len() > 1 && p.starts_with('0') {
+            u64::from_str_radix(&p[1..], 8).ok()?
+        } else {
+            p.parse::<u64>().ok()?
+        };
+        nums.push(n);
+    }
+    let (last, first) = nums.split_last()?;
+    if first.iter().any(|&n| n > 255) || *last >= 1u64 << (8 * (5 - nums.len())) {
+        return None;
+    }
+    let mut v: u64 = *last;
+    for (i, &n) in first.iter().enumerate() {
+        v += n << (8 * (3 - i));
+    }
+    Some(std::net::Ipv4Addr::from(u32::try_from(v).ok()?))
+}
+
+/// What the app sends to add or change a bookmark (`POST /web/bookmarks`,
+/// `PUT /web/bookmarks/{id}`): the fields of [`Bookmark`] but `id`, each
+/// optional (kept when changing); adding needs `url`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BookmarkEdit {
@@ -266,6 +368,8 @@ impl Store {
         Ok(())
     }
 
+    /// Add a bookmark at the end; [`WebError::Invalid`] without a valid
+    /// URL or with [`MAX_BOOKMARKS`] already.
     pub fn add(&self, e: BookmarkEdit) -> Result<Bookmark, WebError> {
         if e.url.is_none() {
             return Err(WebError::Invalid("an http(s) address is needed".into()));
@@ -289,6 +393,7 @@ impl Store {
         Ok(b)
     }
 
+    /// Change a bookmark; none if there is no such bookmark.
     pub fn update(&self, id: i64, e: BookmarkEdit) -> Result<Option<Bookmark>, WebError> {
         let mut d = self.data.lock().unwrap();
         let Some(b) = d.bookmarks.iter_mut().find(|b| b.id == id) else { return Ok(None) };
@@ -299,6 +404,7 @@ impl Store {
         Ok(Some(changed))
     }
 
+    /// Remove a bookmark; false if there was no such bookmark.
     pub fn delete(&self, id: i64) -> Result<bool, WebError> {
         let mut d = self.data.lock().unwrap();
         let n = d.bookmarks.len();
@@ -334,9 +440,62 @@ pub struct Web {
     cache: PathBuf,
     audio_device: String,
     connector: Option<String>,
+    /// Start the compositor and the browser in their own sandbox
+    /// (`[security] sandbox`).
+    sandbox: bool,
+}
+
+/// What the compositor and the browser may reach, in a Landlock sandbox
+/// of their own inside prmpd's (§5): their files (`state_dir/web`,
+/// `cache_dir/web`), temporary files and shared memory, the display, the
+/// sound, the input devices, the video decoders, system files read-only,
+/// and outgoing TCP to `[web] tcp_ports` only. Not the music, the videos,
+/// prmpd's other state (its keys and paired devices) or its socket.
+/// `dir` and `cache` are the browser's folders in the state and cache
+/// directories.
+pub fn browser_paths(cfg: &WebConfig, dir: &Path, cache: &Path) -> crate::sandbox::Paths {
+    let mut rw: Vec<PathBuf> = vec![dir.to_path_buf(), cache.to_path_buf()];
+    rw.extend(
+        [
+            "/tmp",
+            "/dev/shm",
+            "/dev/null",
+            "/dev/urandom",
+            "/dev/random",
+            "/dev/dri",
+            "/dev/snd",
+            "/dev/input",
+            "/dev/tty",
+        ]
+        .map(PathBuf::from),
+    );
+    rw.extend(crate::sandbox::hw_decoder_devices());
+    rw.push("/dev/dma_heap".into());
+    let mut ro: Vec<PathBuf> =
+        ["/usr", "/bin", "/sbin", "/lib", "/etc", "/proc", "/sys", "/run/udev", "/run/seatd.sock", "/var/lib/dbus"]
+            .map(PathBuf::from)
+            .to_vec();
+    ro.extend(crate::sandbox::FONT_CACHES.map(PathBuf::from));
+    // Programs given with a path outside the system folders (e.g. a
+    // browser in /opt): their folder, read-only.
+    for program in [&cfg.browser, &cfg.compositor, &cfg.randr] {
+        if program.contains('/')
+            && let Ok(p) = std::fs::canonicalize(program)
+            && let Some(dir) = p.parent()
+        {
+            ro.push(dir.to_path_buf());
+        }
+    }
+    crate::sandbox::Paths { read_only: ro, read_write: rw, connect_tcp: cfg.tcp_ports.clone(), bind_tcp: vec![] }
 }
 
 impl Web {
+    /// mpv options to fetch `s` as the page did ([`mpv_stream_args`], in
+    /// `cache_dir/web`).
+    pub fn stream_args(&self, s: &Stream) -> std::io::Result<Vec<String>> {
+        mpv_stream_args(s, &self.cache)
+    }
+
     pub fn open(cfg: &Config) -> Result<Web, WebError> {
         let dir = cfg.state.dir.join("web");
         let cache = cfg.state.cache_dir.join("web");
@@ -350,32 +509,50 @@ impl Web {
             cache,
             audio_device: cfg.audio.device.clone(),
             connector: cfg.display.connector.clone(),
+            sandbox: cfg.security.sandbox,
         })
     }
 
-    /// The mode for `wlr-randr`: "1920x1080@50" → "1920x1080@50Hz".
-    fn randr_mode(&self) -> Option<String> {
-        let m = self.cfg.mode.trim();
-        if m.is_empty() || self.cfg.randr.trim().is_empty() {
-            return None;
-        }
-        Some(if m.ends_with("Hz") || !m.contains('@') { m.to_string() } else { format!("{m}Hz") })
-    }
-
-    /// How many lines the pages are drawn in: those of the mode for web
-    /// pages, else of the TV's preferred mode (1080 if not known).
-    async fn page_height(&self, output: &str) -> u32 {
-        let size = self.cfg.mode.split('@').next().unwrap_or_default();
-        if let Some(h) = size.split_once(['x', 'X']).and_then(|(_, h)| h.trim().parse::<u32>().ok()) {
-            return h;
-        }
-        let output = output.to_string();
-        tokio::task::spawn_blocking(move || prmp_display::output(Some(&output)).ok())
+    /// The display mode for web pages on `output`, as `wlr-randr` takes
+    /// it (none: the TV's preferred mode), and the lines the pages are drawn
+    /// in. `[web] mode` is matched against the modes the TV offers
+    /// ([`web_mode`]); with them not known, it is passed on as written.
+    async fn display_mode(&self, output: &str) -> (Option<String>, u32) {
+        let wanted = self.cfg.mode.trim().to_string();
+        let o = output.to_string();
+        let modes = tokio::task::spawn_blocking(move || prmp_display::output(Some(&o)).ok())
             .await
             .ok()
             .flatten()
-            .and_then(|o| o.modes.iter().find(|m| m.preferred).or(o.modes.first()).map(|m| m.height))
-            .unwrap_or(1080)
+            .map(|o| o.modes)
+            .unwrap_or_default();
+        let preferred = modes.iter().find(|m| m.preferred).or(modes.first()).map(|m| m.height);
+        let no_randr = self.cfg.randr.trim().is_empty();
+        if wanted.is_empty() || no_randr {
+            return (None, preferred.unwrap_or(1080));
+        }
+        if modes.is_empty() {
+            let height = parse_mode(&wanted).map(|(_, h, _)| h).unwrap_or(1080);
+            let m = if wanted.ends_with("Hz") || !wanted.contains('@') { wanted } else { format!("{wanted}Hz") };
+            return (Some(m), height);
+        }
+        match web_mode(&wanted, &modes) {
+            Some(m) => {
+                let exact = parse_mode(&wanted).is_some_and(|(w, h, r)| {
+                    (w, h) == (m.width, m.height) && r.is_none_or(|r| (r - m.refresh).abs() < 0.01)
+                });
+                if exact {
+                    tracing::info!("web: pages in {}", m.name());
+                } else {
+                    tracing::info!("web: the TV has no mode {wanted}; pages in {}", m.name());
+                }
+                (Some(randr_mode(m)), m.height)
+            }
+            None => {
+                tracing::info!("web: the TV has no mode like {wanted}; pages in its preferred mode");
+                (None, preferred.unwrap_or(1080))
+            }
+        }
     }
 
     /// The browser's command line (after the compositor's `--`).
@@ -422,7 +599,8 @@ impl Web {
                 .and_then(|r| r.ok())
                 .unwrap_or_else(|| "HDMI-A-1".into()),
         };
-        let zoom = self.cfg.zoom.percent(self.page_height(&output).await);
+        let (mode, height) = self.display_mode(&output).await;
+        let zoom = self.cfg.zoom.percent(height);
         tracing::info!("web: pages at {zoom} % unless zoomed for their site");
         if let Err(e) = quiet_profile(&self.dir.join("profile"), zoom) {
             tracing::warn!("web: could not set the browser's settings: {e}");
@@ -440,12 +618,12 @@ impl Web {
         // The display mode is set inside the compositor, then the browser
         // replaces the shell; arguments are passed, never interpolated.
         const SCRIPT: &str = r#"out="$1"; mode="$2"; randr="$3"; shift 3
-if [ -n "$mode" ]; then "$randr" --output "$out" --mode "$mode" || echo "prmp: could not set the mode $mode on $out" >&2; fi
+if [ -n "$mode" ]; then "$randr" --output "$out" --mode "$mode" || "$randr" --output "$out" --mode "${mode%@*}" || echo "prmp: could not set the mode $mode on $out" >&2; fi
 exec "$@""#;
         let mut cmd = tokio::process::Command::new(&self.cfg.compositor);
         cmd.arg("--")
             .args(["sh", "-c", SCRIPT, "sh", &output])
-            .arg(self.randr_mode().unwrap_or_default())
+            .arg(mode.unwrap_or_default())
             .arg(&self.cfg.randr)
             .args(self.browser_args("about:blank"))
             .env("XDG_RUNTIME_DIR", &run)
@@ -461,9 +639,20 @@ exec "$@""#;
             .kill_on_drop(true)
             .process_group(0);
         let (r, w) = (to_browser_r.as_raw_fd(), from_browser_w.as_raw_fd());
+        // The compositor and the browser in a sandbox of their own.
+        let rules = match self.sandbox {
+            true => crate::sandbox::ChildRules::new(&browser_paths(&self.cfg, &self.dir, &self.cache)),
+            false => crate::sandbox::ChildRules::none(),
+        };
+        let rules_fd = rules.fd();
         // SAFETY: only async-signal-safe calls between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
+                // First, while the rule set's descriptor cannot have been
+                // replaced by the dup2 below.
+                if let Some(fd) = rules_fd {
+                    crate::sandbox::restrict_child(fd)?;
+                }
                 // dup2 leaves the copies open across exec (no CLOEXEC).
                 if libc::dup2(r, 3) < 0 || libc::dup2(w, 4) < 0 {
                     return Err(std::io::Error::last_os_error());
@@ -472,7 +661,7 @@ exec "$@""#;
             });
         }
         let child = cmd.spawn().map_err(|e| WebError::Spawn(format!("{}: {e}", self.cfg.compositor)))?;
-        drop((to_browser_r, from_browser_w));
+        drop((to_browser_r, from_browser_w, rules));
         let cdp = Cdp::start(from_browser_r, to_browser_w)?;
         let browser = Browser {
             child: tokio::sync::Mutex::new(child),
@@ -523,7 +712,10 @@ pub struct Event {
 
 type Reply = Result<Value, String>;
 
-/// Messages are JSON, each ended by a NUL byte.
+/// The DevTools connection over the two pipes. Messages are JSON, each
+/// ended by a NUL byte; a longer one than [`MAX_MESSAGE`] ends the
+/// connection. When it ends, waiting calls fail and the event
+/// `prmp.closed` goes out.
 pub struct Cdp {
     writer: tokio::sync::Mutex<tokio::net::unix::pipe::Sender>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
@@ -533,6 +725,8 @@ pub struct Cdp {
 }
 
 impl Cdp {
+    /// Talk over these pipes (prmpd's ends of fd 4 and fd 3), reading in a
+    /// task of its own until the browser closes its end.
     pub fn start(read: OwnedFd, write: OwnedFd) -> Result<Arc<Cdp>, WebError> {
         let io = |e: std::io::Error| WebError::Spawn(format!("pipe: {e}"));
         let reader = tokio::net::unix::pipe::Receiver::from_owned_fd(read).map_err(io)?;
@@ -590,6 +784,7 @@ impl Cdp {
         }
     }
 
+    /// Every event from now on (a slow receiver loses the oldest).
     pub fn events(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
     }
@@ -867,8 +1062,9 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
 /// to the page reach them. No offer to translate the page, to save a
 /// password, an address or a card; no "restore pages?" after a crash
 /// (prmpd ends the browser by force); sites may not ask to show
-/// notifications or to know the location. Pages open at `zoom` percent
-/// unless zoomed for their site. Other settings are kept.
+/// notifications, to know the location or to use devices (they are
+/// refused without asking). Pages open at `zoom` percent unless zoomed
+/// for their site. Other settings are kept.
 fn quiet_profile(profile: &Path, zoom: u32) -> std::io::Result<()> {
     let dir = profile.join("Default");
     std::fs::create_dir_all(&dir)?;
@@ -889,6 +1085,17 @@ fn quiet_profile(profile: &Path, zoom: u32) -> std::io::Result<()> {
         ("profile.exited_cleanly", json!(true)),
         ("profile.default_content_setting_values.notifications", json!(2)),
         ("profile.default_content_setting_values.geolocation", json!(2)),
+        // Nor to use a camera, a microphone or other devices, to read the
+        // clipboard, or to download several files.
+        ("profile.default_content_setting_values.media_stream_camera", json!(2)),
+        ("profile.default_content_setting_values.media_stream_mic", json!(2)),
+        ("profile.default_content_setting_values.midi_sysex", json!(2)),
+        ("profile.default_content_setting_values.usb_guard", json!(2)),
+        ("profile.default_content_setting_values.serial_guard", json!(2)),
+        ("profile.default_content_setting_values.hid_guard", json!(2)),
+        ("profile.default_content_setting_values.bluetooth_guard", json!(2)),
+        ("profile.default_content_setting_values.clipboard", json!(2)),
+        ("profile.default_content_setting_values.automatic_downloads", json!(2)),
         // Chromium's zoom levels: factor 1.2 per level; "x" is the default
         // storage partition.
         ("partition.default_zoom_level.x", json!(zoom_level(zoom))),
@@ -910,6 +1117,57 @@ fn quiet_profile(profile: &Path, zoom: u32) -> std::io::Result<()> {
     std::fs::write(&file, serde_json::to_vec(&prefs).map_err(std::io::Error::other)?)
 }
 
+/// "1920x1080", "1920x1080@50" or "1920x1080@59.94Hz": width, height and
+/// rate (if given).
+fn parse_mode(text: &str) -> Option<(u32, u32, Option<f64>)> {
+    let text = text.trim().trim_end_matches("Hz");
+    let (size, rate) = match text.split_once('@') {
+        Some((s, r)) => (s, Some(r.trim().parse::<f64>().ok()?)),
+        None => (text, None),
+    };
+    let (w, h) = size.split_once(['x', 'X'])?;
+    Some((w.trim().parse().ok()?, h.trim().parse().ok()?, rate))
+}
+
+/// The TV's mode for `[web] mode` (`wanted`), among its progressive modes
+/// up to 60.5 Hz: that mode; else the same size at the rate nearest to the
+/// one wanted, from 49 Hz up (a TV of a 60 Hz region has no 50 Hz); else the
+/// largest of the TV's shape that is not taller, at such a rate. None: no
+/// such mode, or `wanted` not a mode (the TV's preferred mode then).
+pub fn web_mode<'a>(wanted: &str, modes: &'a [prmp_display::Mode]) -> Option<&'a prmp_display::Mode> {
+    use prmp_display::Mode;
+    let (w, h, rate) = parse_mode(wanted)?;
+    let usable = || modes.iter().filter(|m| !m.interlaced && m.refresh <= 60.5);
+    // Nearest to the rate wanted, a whole rate before its 1000/1001 one
+    // (50 Hz wanted takes 60 before 59.94); with none wanted, the highest.
+    let rate_order = |m: &&Mode| match rate {
+        Some(r) => (((m.refresh.round() - r).abs() * 1000.0) as i64, (m.refresh - m.refresh.round()).abs() > 0.01),
+        None => (-((m.refresh * 1000.0) as i64), false),
+    };
+    let fast = |m: &&Mode| m.refresh >= 49.0;
+    if let Some(r) = rate
+        && let Some(m) = usable().find(|m| m.width == w && m.height == h && (m.refresh - r).abs() < 0.01)
+    {
+        return Some(m);
+    }
+    if let Some(m) = usable().filter(|m| m.width == w && m.height == h).filter(fast).min_by_key(rate_order) {
+        return Some(m);
+    }
+    let preferred = modes.iter().find(|m| m.preferred)?;
+    let shape = preferred.width as f64 / preferred.height.max(1) as f64;
+    let same_shape = |m: &&Mode| ((m.width as f64 / m.height.max(1) as f64) / shape - 1.0).abs() < 0.03;
+    let largest = usable().filter(same_shape).filter(fast).filter(|m| m.height <= h).map(|m| m.height).max()?;
+    usable().filter(|m| m.height == largest).filter(same_shape).filter(fast).min_by_key(rate_order)
+}
+
+/// A mode as `wlr-randr --mode` takes it. The rate is written a tenth of
+/// a millihertz above the mode's, so it gives the mode's millihertz
+/// whether the tool rounds or truncates.
+fn randr_mode(m: &prmp_display::Mode) -> String {
+    let mhz = (m.refresh * 1000.0).round() as u64;
+    format!("{}x{}@{}.{:03}1Hz", m.width, m.height, mhz / 1000, mhz % 1000)
+}
+
 /// Chromium's zoom level for a zoom in percent (100 % = level 0).
 fn zoom_level(percent: u32) -> f64 {
     (percent.max(1) as f64 / 100.0).ln() / 1.2f64.ln()
@@ -923,6 +1181,9 @@ struct FrameRef {
     frame: String,
 }
 
+/// A running browser: the compositor's process group and the DevTools
+/// connection. [`Browser::close`] ends both; so does dropping it (the
+/// compositor is killed).
 pub struct Browser {
     child: tokio::sync::Mutex<tokio::process::Child>,
     pub cdp: Arc<Cdp>,
@@ -962,10 +1223,13 @@ fn scroll_step(left: f64) -> f64 {
     if left.abs() <= 4.0 { left } else { left * 0.35 }
 }
 
-/// A change of the page's zoom.
+/// A change of the page's zoom (Chromium's own steps, kept per site in the
+/// profile): `zoom` of the web pad, `in`, `out`, `reset` or `get`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoomStep {
+    /// One step larger.
     In,
+    /// One step smaller.
     Out,
     /// Back to the default (`[web] zoom`).
     Reset,
@@ -1002,6 +1266,11 @@ impl Browser {
     /// frames from then on.
     async fn attach_first(&self) -> Result<(), WebError> {
         let mut events = self.cdp.events();
+        // Nothing is saved from the web: downloads are refused (the
+        // browser's own download bar could not be used either).
+        if let Err(e) = self.cdp.call("Browser.setDownloadBehavior", json!({"behavior": "deny"}), None).await {
+            tracing::warn!("web: could not refuse downloads: {e}");
+        }
         self.cdp.call("Target.setDiscoverTargets", json!({"discover": true}), None).await?;
         loop {
             let targets = self.cdp.call("Target.getTargets", json!({}), None).await?;
@@ -1067,10 +1336,11 @@ impl Browser {
                 "Target.targetCreated" if e.params["targetInfo"]["type"] == "page" => {
                     let id = e.params["targetInfo"]["targetId"].as_str().unwrap_or("").to_string();
                     let known = self.pages.lock().unwrap().iter().any(|(t, _)| *t == id);
-                    if !known && !id.is_empty() {
-                        if let Err(e) = self.attach_page(&id).await {
-                            tracing::debug!("web: new page: {e}");
-                        }
+                    if !known
+                        && !id.is_empty()
+                        && let Err(e) = self.attach_page(&id).await
+                    {
+                        tracing::debug!("web: new page: {e}");
                     }
                 }
                 "Target.targetDestroyed" => {
@@ -1197,11 +1467,7 @@ impl Browser {
     async fn eval_in(&self, f: &FrameRef, cmd: &str, arg: &Value) -> Result<Value, WebError> {
         let world = self
             .cdp
-            .call(
-                "Page.createIsolatedWorld",
-                json!({"frameId": f.frame, "worldName": "prmp", "grantUniveralAccess": true}),
-                Some(&f.session),
-            )
+            .call("Page.createIsolatedWorld", json!({"frameId": f.frame, "worldName": "prmp"}), Some(&f.session))
             .await?;
         let ctx = world["executionContextId"].as_i64().ok_or_else(|| WebError::Protocol("no context".into()))?;
         let expr = format!("({PAGE_JS})({}, {})", json!(cmd), arg);
@@ -1478,7 +1744,7 @@ impl Browser {
                         .cdp
                         .call(
                             "Page.createIsolatedWorld",
-                            json!({"frameId": top.frame, "worldName": "prmp", "grantUniveralAccess": true}),
+                            json!({"frameId": top.frame, "worldName": "prmp"}),
                             Some(&page),
                         )
                         .await?;
@@ -1787,22 +2053,69 @@ const SKIPPED_HEADERS: &[&str] = &[
     "if-modified-since",
 ];
 
-/// mpv options to fetch `s` as the page did (its cookies, referrer and
-/// browser name).
-pub fn mpv_header_args(s: &Stream) -> Vec<String> {
-    let mut args = Vec::new();
+/// mpv options to fetch `s` as the page did: its cookies, referrer,
+/// browser name and other headers. They are given in files in `dir` that
+/// only prmpd's user may read (a command line is visible to every local
+/// user): the headers in `stream.conf` (for `--include`), the cookies in
+/// `cookies.txt` (Netscape format, for `--cookies-file`) for the stream's
+/// host only, so mpv sends them to no other host the stream's parts come
+/// from. Files a stream does not need are removed.
+pub fn mpv_stream_args(s: &Stream, dir: &Path) -> std::io::Result<Vec<String>> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    // ffmpeg (which fetches for mpv) matches a cookie's domain against the
+    // host, with the port if the address names one.
+    let host = s
+        .url
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#', '\\']).next().unwrap_or(""))
+        .map(|a| a.rsplit('@').next().unwrap_or(a).to_ascii_lowercase())
+        .filter(|h| !h.is_empty() && !h.contains(['\t', '\n']));
+    let mut conf = String::new();
+    let mut cookies = String::new();
+    // mpv's config files take a value of any text as %length%text.
+    let mut set = |option: &str, v: &str| conf.push_str(&format!("{option}=%{}%{v}\n", v.len()));
     for (k, v) in &s.headers {
         let lower = k.to_ascii_lowercase();
         if k.starts_with(':') || SKIPPED_HEADERS.contains(&lower.as_str()) || v.contains(['\r', '\n']) {
             continue;
         }
         match lower.as_str() {
-            "user-agent" => args.push(format!("--user-agent={v}")),
-            "referer" => args.push(format!("--referrer={v}")),
-            _ => args.push(format!("--http-header-fields-append={k}: {v}")),
+            "user-agent" => set("user-agent", v),
+            "referer" => set("referrer", v),
+            "cookie" => {
+                let Some(host) = &host else { continue };
+                for pair in v.split(';') {
+                    let Some((name, value)) = pair.trim().split_once('=') else { continue };
+                    if name.is_empty() || name.contains(['\t', ' ']) || value.contains('\t') {
+                        continue;
+                    }
+                    // Domain, its subdomains too, path, secure only, expiry
+                    // (none), name, value.
+                    cookies.push_str(&format!("{host}\tFALSE\t/\tFALSE\t0\t{name}\t{value}\n"));
+                }
+            }
+            _ => set("http-header-fields-append", &format!("{k}: {v}")),
         }
     }
-    args
+    let mut args = Vec::new();
+    for (name, text) in [("stream.conf", &conf), ("cookies.txt", &cookies)] {
+        let path = dir.join(name);
+        if text.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        std::fs::create_dir_all(dir)?;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
+        f.write_all(text.as_bytes())?;
+        if name == "stream.conf" {
+            args.push(format!("--include={}", path.display()));
+        } else {
+            args.push("--cookies=yes".into());
+            args.push(format!("--cookies-file={}", path.display()));
+        }
+    }
+    Ok(args)
 }
 
 /// The variants of a stream (what its manifest lists), before mpv opens
@@ -2098,6 +2411,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pages_on_the_player_itself() {
+        for url in [
+            "http://localhost/",
+            "http://LOCALHOST:8080/x",
+            "https://a.localhost/",
+            "http://127.0.0.1:631/",
+            "http://127.1/",
+            "http://0x7f.1/",
+            "http://2130706433/",
+            "http://0177.0.0.1/",
+            "http://0.0.0.0/",
+            "http://[::1]:80/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://user@127.0.0.1./",
+        ] {
+            assert!(on_this_player(url), "{url}");
+        }
+        for url in [
+            "https://example.org/",
+            "http://192.168.178.1/",
+            "http://10.0.0.127/",
+            "https://localhost.example.org/",
+            "http://[2001:db8::1]/",
+            "http://1.2.3.4.5/",
+            "http://127.0.0.1.example/",
+        ] {
+            assert!(!on_this_player(url), "{url}");
+        }
+    }
+
+    #[test]
     fn fullscreen_modes() {
         assert_eq!(Fullscreen::parse("").unwrap(), Fullscreen::Auto);
         assert_eq!(Fullscreen::parse("key:f").unwrap(), Fullscreen::Key("f".into()));
@@ -2264,17 +2608,73 @@ mod tests {
                 (":authority".into(), "cdn.example.com".into()),
             ],
         };
+        let dir = tempfile::tempdir().unwrap();
+        let args = mpv_stream_args(&s, dir.path()).unwrap();
+        let (conf, cookies) = (dir.path().join("stream.conf"), dir.path().join("cookies.txt"));
         assert_eq!(
-            mpv_header_args(&s),
+            args,
             [
-                "--user-agent=Mozilla/5.0 (X11, Linux)",
-                "--referrer=https://www.example.com/",
-                "--http-header-fields-append=Cookie: a=1; b=2"
+                format!("--include={}", conf.display()),
+                "--cookies=yes".into(),
+                format!("--cookies-file={}", cookies.display())
             ]
         );
+        assert_eq!(
+            std::fs::read_to_string(&conf).unwrap(),
+            "user-agent=%24%Mozilla/5.0 (X11, Linux)\nreferrer=%24%https://www.example.com/\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&cookies).unwrap(),
+            "cdn.example.com\tFALSE\t/\tFALSE\t0\ta\t1\ncdn.example.com\tFALSE\t/\tFALSE\t0\tb\t2\n"
+        );
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&cookies).unwrap().permissions().mode() & 0o777, 0o600);
+        // The port, if the address names one (as ffmpeg matches it).
+        let ported = Stream {
+            url: "http://User@CDN.example.com:8080/a.m3u8".into(),
+            headers: vec![("Cookie".into(), "k=v".into())],
+        };
+        assert_eq!(mpv_stream_args(&ported, dir.path()).unwrap().len(), 2);
+        assert_eq!(std::fs::read_to_string(&cookies).unwrap(), "cdn.example.com:8080\tFALSE\t/\tFALSE\t0\tk\tv\n");
+        assert!(!conf.exists());
+        // Without headers: no files, no options.
+        let bare = Stream { url: s.url.clone(), headers: vec![] };
+        assert!(mpv_stream_args(&bare, dir.path()).unwrap().is_empty());
+        assert!(!conf.exists() && !cookies.exists());
         let mut h = vec![("cookie".to_string(), "old".to_string())];
         merge_headers(&mut h, vec![("Cookie".into(), "new".into())]);
         assert_eq!(h, [("Cookie".to_string(), "new".to_string())]);
+    }
+
+    #[test]
+    fn web_modes() {
+        let m =
+            |w, h, r: f64| prmp_display::Mode { width: w, height: h, refresh: r, preferred: false, interlaced: false };
+        let mut tv = vec![m(3840, 2160, 60.0), m(1920, 1080, 60.0), m(1920, 1080, 59.94), m(1920, 1080, 50.0)];
+        tv[0].preferred = true;
+        let pick = |want: &str, modes: &[prmp_display::Mode]| web_mode(want, modes).map(|m| m.name());
+        assert_eq!(pick("1920x1080@50", &tv).as_deref(), Some("1920x1080@50.00"));
+        assert_eq!(pick("1920x1080@59.94Hz", &tv).as_deref(), Some("1920x1080@59.94"));
+        assert_eq!(pick("1920x1080", &tv).as_deref(), Some("1920x1080@60.00"));
+        // A 60 Hz TV: 1080p at 60 Hz for 50.
+        let mut us = vec![m(3840, 2160, 60.0), m(1920, 1080, 60.0), m(1920, 1080, 59.94), m(1920, 1080, 30.0)];
+        us[0].preferred = true;
+        assert_eq!(pick("1920x1080@50", &us).as_deref(), Some("1920x1080@60.00"));
+        // A 720p panel: its largest mode below 1080 lines.
+        let hd = vec![
+            prmp_display::Mode { preferred: true, ..m(1280, 720, 60.0) },
+            m(1280, 720, 50.0),
+            m(1024, 768, 60.0),
+            m(720, 576, 50.0),
+        ];
+        assert_eq!(pick("1920x1080@50", &hd).as_deref(), Some("1280x720@50.00"));
+        // Nothing like it: none (the preferred mode).
+        assert_eq!(pick("1280x720@50", &[prmp_display::Mode { preferred: true, ..m(3840, 2160, 30.0) }]), None);
+        assert_eq!(pick("big", &tv), None);
+        // Millihertz whether wlr-randr rounds or truncates.
+        assert_eq!(randr_mode(&m(1920, 1080, 60000.0 / 1001.0)), "1920x1080@59.9401Hz");
+        assert_eq!(randr_mode(&m(1920, 1080, 50.0)), "1920x1080@50.0001Hz");
+        assert_eq!(parse_mode("1280x720@50Hz"), Some((1280, 720, Some(50.0))));
     }
 
     #[test]
@@ -2399,7 +2799,9 @@ mod tests {
                         "--window-size=1280,720".into(),
                     ]
                 },
-                tcp_ports: vec![],
+                // The test's own web server (the browser's sandbox allows
+                // these ports only).
+                tcp_ports: vec![port],
                 zoom: crate::config::PageZoom::Percent(150),
                 stream_limit: Default::default(),
             },
@@ -2407,6 +2809,8 @@ mod tests {
             cache: state.path().join("cache"),
             audio_device: String::new(),
             connector: Some("HDMI-A-1".into()),
+            // The browser's own sandbox, where the kernel has Landlock.
+            sandbox: true,
         };
         let b = Arc::new(web.launch(&format!("http://127.0.0.1:{port}/")).await.expect("launch"));
         tokio::spawn(b.clone().follow());

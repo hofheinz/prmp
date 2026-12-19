@@ -2,28 +2,45 @@ package io.github.hofheinz.prmp.data
 
 import android.net.Uri
 
-/** A paired player: where it is, which certificate it has, and our token. */
+/**
+ * A paired player: where it is, which certificate it has, and our token.
+ * Stored by [ServerStore] (the token encrypted); [PlayerRepository.server]
+ * holds the current one. The token is a secret: never log or show it.
+ */
 data class ServerConfig(
     /** Host name or IP address, IPv6 without brackets. */
     val host: String,
+    /** TCP port of the API (default [PairingInfo.DEFAULT_PORT]). */
     val port: Int,
     /** SHA-256 of the player's certificate (DER), lower-case hex. */
     val fingerprint: String,
+    /** Device token from pairing, sent as `Authorization: Bearer`; revoked on the player when the device is removed. */
     val token: String,
+    /** This device's id on the player (for [io.github.hofheinz.prmp.api.ApiClient.revoke]). */
     val deviceId: Long,
+    /** "admin" or "control" as last seen; the player decides, this only hides what would be refused. */
     val role: String,
 )
 
-/** Contents of a `prmp://pair?h=…&p=…&fp=…&c=…` link (QR code of `prmpctl pair`). */
+/**
+ * Contents of a `prmp://pair?h=…&p=…&fp=…&c=…` link (QR code of `prmpctl
+ * pair`), or of manual entry: [host], [port], the certificate
+ * [fingerprint] (null on manual entry: to be read with
+ * `ApiClient.probeFingerprint` and compared by the user) and the
+ * normalised 10-character pairing [code], a one-time secret valid for a
+ * few minutes.
+ */
 data class PairingInfo(val host: String, val port: Int, val fingerprint: String?, val code: String) {
     companion object {
         const val DEFAULT_PORT = 7443
         private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
 
+        /** A scanned or pasted link; null if it is not a valid pairing link. */
         fun parse(text: String): PairingInfo? = parse(
             runCatching { Uri.parse(text.trim()) }.getOrNull() ?: return null,
         )
 
+        /** A `prmp://pair` link that opened the app; null if not one or invalid. */
         fun parse(uri: Uri): PairingInfo? {
             if (uri.scheme != "prmp" || uri.host != "pair") return null
             return fromParts(
@@ -34,7 +51,13 @@ data class PairingInfo(val host: String, val port: Int, val fingerprint: String?
             )
         }
 
-        /** Validates the individual fields (also used by tests without android.net.Uri). */
+        /**
+         * Validates the individual fields (also used by tests without
+         * android.net.Uri): a host (brackets of an IPv6 address removed), a
+         * port 1…65535 (else the default), a fingerprint of 64 hex digits if
+         * given (lower-cased; a malformed one rejects the link) and a code of
+         * 10 characters after [normalizeCode]. Null if any is wrong.
+         */
         fun fromParts(h: String?, p: String?, fp: String?, c: String?): PairingInfo? {
             val host = h?.trim()?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotEmpty() } ?: return null
             val port = p?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT

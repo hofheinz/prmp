@@ -34,12 +34,11 @@ pub fn config(explicit: Option<PathBuf>) -> (PathBuf, bool) {
         let user = !p.starts_with("/etc");
         return (p, user);
     }
-    if !is_root() {
-        if let Some(u) = user_config() {
-            if u.exists() || !Path::new(SYSTEM_CONFIG).exists() {
-                return (u, true);
-            }
-        }
+    if !is_root()
+        && let Some(u) = user_config()
+        && (u.exists() || !Path::new(SYSTEM_CONFIG).exists())
+    {
+        return (u, true);
     }
     (SYSTEM_CONFIG.into(), false)
 }

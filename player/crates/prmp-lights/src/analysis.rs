@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+/// Sample rate the analysis assumes, in Hz (the engine's output rate).
 pub const RATE: f32 = 48_000.0;
 /// Analysis step: 10 ms.
 pub const HOP: usize = 480;
@@ -52,12 +53,15 @@ impl Biquad {
 /// One 10 ms step, with the time it is heard.
 #[derive(Debug, Clone, Copy)]
 pub struct Frame {
+    /// When this step is heard.
     pub at: Instant,
     /// Short-term level in dBFS (smoothed).
     pub loudness_db: f32,
     /// Band levels relative to the full signal, 0…1.
     pub bass: f32,
+    /// Mid band (around 800 Hz), relative to the full signal, 0…1.
     pub mid: f32,
+    /// High band (above 2.5 kHz), relative to the full signal, 0…1.
     pub high: f32,
     /// A note or drum hit starts here; its strength (0…1).
     pub onset: Option<f32>,
@@ -66,6 +70,7 @@ pub struct Frame {
 /// The beat grid: tempo and the time of a beat.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grid {
+    /// Time between beats.
     pub period: Duration,
     /// A beat (heard then); others are whole periods away.
     pub beat: Instant,
@@ -74,6 +79,7 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// Tempo in beats per minute.
     pub fn bpm(&self) -> f32 {
         60.0 / self.period.as_secs_f32()
     }
@@ -90,6 +96,8 @@ impl Grid {
     }
 }
 
+/// Turns blocks of audio into [`Frame`]s and keeps the beat [`Grid`]. Expects
+/// audio at [`RATE`]; owned by one task (not shared).
 pub struct Analyzer {
     bass: Biquad,
     mid: Biquad,
@@ -118,6 +126,7 @@ impl Default for Analyzer {
 }
 
 impl Analyzer {
+    /// An analyser without history.
     pub fn new() -> Self {
         Analyzer {
             bass: Biquad::new('l', 150.0, 0.707),
@@ -143,13 +152,14 @@ impl Analyzer {
         *self = Analyzer::new();
     }
 
+    /// The beat grid, once a tempo has been found (with its confidence).
     pub fn grid(&self) -> Option<Grid> {
         self.grid
     }
 
     /// Feed interleaved samples (`channels` per frame; the first two are
-    /// front left and right) heard from `heard_at` on. Returns the frames
-    /// completed.
+    /// front left and right) heard from `heard_at` on. Appends the frames
+    /// completed to `out`.
     pub fn push(&mut self, samples: &[f32], channels: usize, heard_at: Instant, out: &mut Vec<Frame>) {
         if channels == 0 {
             return;
@@ -225,7 +235,7 @@ impl Analyzer {
         } else if flux > thr && self.since_onset >= MIN_ONSET_GAP {
             self.pending = Some((flux, at));
         }
-        if self.hops % 50 == 0 && self.env.len() >= 400 {
+        if self.hops.is_multiple_of(50) && self.env.len() >= 400 {
             self.grid = self.estimate(at);
         }
         let total = e[1] + e[2] + e[3] + 1e-12;

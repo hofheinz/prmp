@@ -42,6 +42,13 @@ import io.github.hofheinz.prmp.ui.theme.ScaledUi
 import io.github.hofheinz.prmp.ui.theme.SystemBarsLikeTheme
 import kotlinx.coroutines.launch
 
+/**
+ * The app's only activity. Shows the pairing screen while not paired (or
+ * when asked to pair again), else [MainScaffold]. Takes `prmp://pair` links
+ * (QR code, see [PairingInfo]) and web addresses shared to the app (for
+ * Online videos), routes the volume keys to the player, and keeps the
+ * events connection and the media session open while visible.
+ */
 class MainActivity : ComponentActivity() {
     private val repo get() = app.repository
 
@@ -93,6 +100,7 @@ class MainActivity : ComponentActivity() {
         linkIn(intent.getStringExtra(Intent.EXTRA_TEXT))?.let(repo::shareLink)
     }
 
+    /** Connect a media controller to [PlaybackService], which starts the media session. */
     private fun connectSession() {
         if (controller != null) return
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()

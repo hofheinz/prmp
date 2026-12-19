@@ -15,12 +15,20 @@ import javax.net.ssl.X509TrustManager
  * With [expected] = null the manager accepts any certificate and records it
  * in [seen]; this is used only to show the fingerprint for manual pairing,
  * and such a connection never carries a token.
+ *
+ * Contract: only the leaf certificate counts (its chain, dates and names are
+ * not looked at, as the player's certificate is self-signed); [expected] is
+ * 64 hex digits, compared in constant time and case-insensitively. A
+ * mismatch fails the handshake with a [CertificateException], so no request
+ * (and no token) is sent. Thread-safe: handshakes may run in parallel.
  */
 class PinnedTrustManager(private val expected: String?) : X509TrustManager {
+    /** The fingerprint of the certificate met last, also when it did not match; null before any handshake. */
     @Volatile
     var seen: String? = null
         private set
 
+    /** Accepts the chain only if its leaf has the [expected] fingerprint (any leaf without one). */
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
         val leaf = chain?.firstOrNull() ?: throw CertificateException("no server certificate")
         val fp = fingerprint(leaf.encoded)
@@ -30,11 +38,13 @@ class PinnedTrustManager(private val expected: String?) : X509TrustManager {
         }
     }
 
+    /** The player never asks for a client certificate; the token is the client's identity. */
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
         throw CertificateException("client certificates are not used")
 
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 
+    /** A socket factory whose connections trust only this manager. */
     fun socketFactory(): SSLSocketFactory {
         val ctx = SSLContext.getInstance("TLSv1.3")
         ctx.init(null, arrayOf(this), null)
@@ -42,6 +52,7 @@ class PinnedTrustManager(private val expected: String?) : X509TrustManager {
     }
 
     companion object {
+        /** SHA-256 of a certificate's DER encoding, as 64 lower-case hex digits (as `prmpctl pair` and the QR code give it). */
         fun fingerprint(der: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(der).joinToString("") { "%02x".format(it) }
 

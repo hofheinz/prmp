@@ -26,11 +26,14 @@ struct NodeDiag {
     heard: Option<Instant>,
 }
 
+/// A failed or slow delivery, or a disconnection, worth telling the user.
 #[derive(Debug, Clone)]
 pub struct Problem {
+    /// When it happened.
     pub at: SystemTime,
     /// A device or group name, or "stick".
     pub target: String,
+    /// What happened, in words for the user.
     pub what: String,
 }
 
@@ -50,6 +53,10 @@ struct Inner {
     merged: u64,
 }
 
+/// Delivery statistics for one network: totals, failures by kind, confirm
+/// latencies (the last 500), per-device counts and link quality, and the
+/// last 50 problems. Behind one mutex; every method may be called from any
+/// thread and returns at once.
 #[derive(Debug)]
 pub struct Diag {
     inner: Mutex<Inner>,

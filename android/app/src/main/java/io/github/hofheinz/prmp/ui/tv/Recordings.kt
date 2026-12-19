@@ -270,12 +270,14 @@ fun RecordingNote(rec: Recording) {
     )
 }
 
+/** The recordings screen: recordings and disk space. */
 data class RecordingsUi(
     val list: RecordingList = RecordingList(),
     val loading: Boolean = true,
     val error: String? = null,
 )
 
+/** Loads the recordings, again when they change and every 10 s while one records (sizes grow). */
 class RecordingsViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _state = MutableStateFlow(RecordingsUi())

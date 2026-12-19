@@ -6,22 +6,32 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** What tapping a track in the library, search results or a playlist does. */
+/**
+ * What tapping a track in the library, search results or a playlist does
+ * (also the long press, [UiPrefs.longPress]). Stored by name: renaming an
+ * entry needs a settings migration.
+ */
 enum class TapAction {
     /** Replace the queue with the album/playlist/list, starting at this track. */
     PLAY_FROM_HERE,
 
     /** Insert after the current track and play it; the queue stays. */
     PLAY_NOW,
+    /** Insert after the current track. */
     PLAY_NEXT,
+    /** Add at the end of the queue. */
     ADD_TO_QUEUE,
+    /** Open the track's menu. */
     SHOW_MENU,
+    /** Open the track's information. */
     SHOW_INFO,
+    /** Choose a playlist to add it to. */
     ADD_TO_PLAYLIST,
+    /** Make it a favourite, or no longer one. */
     FAVORITE,
 }
 
-/** Long press on an entry in the queue or a playlist. */
+/** Long press on an entry in the queue or a playlist (stored by name, as [TapAction]). */
 enum class QueueLongPress {
     /** Long press and drag to move the entry (default). */
     REORDER,
@@ -46,10 +56,10 @@ enum class QueueLongPress {
     }
 }
 
-/** What swiping a queue or playlist entry does. */
+/** What swiping a queue or playlist entry does (stored by name; [NONE]: that direction does nothing). */
 enum class SwipeAction { NONE, REMOVE, PLAY_NOW, PLAY_NEXT, MOVE_TO_END, FAVORITE, SHOW_INFO }
 
-/** Buttons of the "Now playing" screen. */
+/** Buttons of the "Now playing" screens (music, videos, live TV, radio); stored by name. */
 enum class NowButton { SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME, LYRICS }
 
 /**
@@ -65,6 +75,7 @@ data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
     fun encodeRows(): String = rows.joinToString("|") { r -> r.joinToString(",") { it.name } }
 
     companion object {
+        /** Three rows: transport, favourite/stop/info/lyrics, volume; details shown. */
         val DEFAULT = NowLayout(
             listOf(
                 listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT),
@@ -119,8 +130,10 @@ data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
  * and before every row after the first a break, "|1", "|2", ...
  */
 object NowRows {
+    /** Whether [entry] is a row break rather than a button. */
     fun isBreak(entry: String) = entry.startsWith("|")
 
+    /** [rows] as one list of entries, breaks between them. */
     fun entries(rows: List<List<NowButton>>): List<String> = buildList {
         rows.forEachIndexed { i, r ->
             if (i > 0) add("|$i")
@@ -128,6 +141,7 @@ object NowRows {
         }
     }
 
+    /** The rows of [entries] (unknown names left out); always at least one row. */
     fun rows(entries: List<String>): List<List<NowButton>> {
         val rows = mutableListOf(mutableListOf<NowButton>())
         for (e in entries) {
@@ -152,15 +166,20 @@ object NowRows {
         return out
     }
 
+    /** [rows] without [b]. */
     fun hide(rows: List<List<NowButton>>, b: NowButton) = rows.map { r -> r - b }
 
     /** [b] shown at the end of the last row. */
     fun show(rows: List<List<NowButton>>, b: NowButton) = moveTo(rows, b, (rows.size - 1).coerceAtLeast(0))
 
+    /** The row [b] is in, or −1 if hidden. */
     fun rowOf(rows: List<List<NowButton>>, b: NowButton) = rows.indexOfFirst { b in it }
 }
 
-/** Size of the whole interface; [AUTO] grows it on tablets. */
+/**
+ * Size of the whole interface, as a [factor] on the screen's density (null:
+ * [auto]); [AUTO] grows it on tablets. Applied by `ScaledUi`.
+ */
 enum class UiScale(val factor: Float?) {
     AUTO(null), SMALLER(0.9f), NORMAL(1.0f), LARGER(1.15f), LARGEST(1.3f);
 
@@ -174,7 +193,10 @@ enum class UiScale(val factor: Float?) {
     }
 }
 
-/** What the volume keys of this phone or tablet change (since 0.6.13). */
+/**
+ * What the volume keys of this phone or tablet change (since 0.6.13);
+ * [target] is the `target` of [io.github.hofheinz.prmp.api.ApiClient.volume].
+ */
 enum class VolumeKeys(val target: String?) {
     /**
      * The output device, like the volume buttons on "Now playing": the
@@ -235,15 +257,23 @@ enum class Animations {
     OFF,
 }
 
+/**
+ * The app's own settings, as [UiSettings.state] holds them; the defaults
+ * here are those of a new installation. Each field is stored under its
+ * own key (see [UiSettings.update]).
+ */
 data class UiPrefs(
+    /** Tap on a track in the library, search, favourites. */
     val tap: TapAction = TapAction.PLAY_FROM_HERE,
     /** Long press on a track or album in the library, search, favourites. */
     val longPress: TapAction = TapAction.SHOW_MENU,
+    /** Long press on a queue or playlist entry. */
     val queueLongPress: QueueLongPress = QueueLongPress.REORDER,
     /** Swipe towards the end (right in left-to-right languages). */
     val swipeStartToEnd: SwipeAction = SwipeAction.PLAY_NEXT,
     /** Swipe towards the start (left in left-to-right languages). */
     val swipeEndToStart: SwipeAction = SwipeAction.REMOVE,
+    /** Buttons of the "Now playing" screens and whether details show. */
     val now: NowLayout = NowLayout.DEFAULT,
     /** Show MusicBrainz pages inside the app (the tablet contacts musicbrainz.org). */
     val onlineMetadata: Boolean = false,
@@ -259,7 +289,9 @@ data class UiPrefs(
     val smartCount: Int = 25,
     /** Smart shuffle: add more tracks when the queue runs low. */
     val smartTopUp: Boolean = false,
+    /** Size of the interface. */
     val uiScale: UiScale = UiScale.AUTO,
+    /** What the volume keys change while the app is in front. */
     val volumeKeys: VolumeKeys = VolumeKeys.OUTPUT,
     /** The volume keys also change the player's volume with the screen locked or another app in front, while it plays. */
     val volumeKeysOutside: Boolean = true,
@@ -267,14 +299,22 @@ data class UiPrefs(
     val albumLayout: LibraryLayout = LibraryLayout.TILES,
     /** Films & series: tiles or a list. */
     val videoLayout: LibraryLayout = LibraryLayout.TILES,
+    /** Light, dark or as Android is set (since 0.7.1). */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** The app's colours (since 0.7.1). */
     val palette: Palette = Palette.DYNAMIC,
     /** Dark mode with a black background (OLED screens). */
     val pureBlack: Boolean = false,
+    /** How much moves on screen (since 0.7.1). */
     val animations: Animations = Animations.NORMAL,
 )
 
-/** Format of the stored settings; older ones are migrated step by step. */
+/**
+ * Format of the stored settings ("settings_version"); older ones are
+ * migrated step by step. Raise it, and add a step to [migrate], whenever a
+ * key is renamed or the meaning of a stored value changes; new keys with a
+ * default that keeps the old behaviour need only the version (an empty step).
+ */
 const val UI_SETTINGS_VERSION = 6
 
 /**
@@ -334,10 +374,19 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
     }
 }
 
-/** App settings stored on this device (not on the player). */
+/**
+ * App settings stored on this device (not on the player): the private
+ * shared preferences "ui", migrated to [UI_SETTINGS_VERSION] when opened.
+ * Values are stored as enum names, booleans and numbers; an unknown or
+ * missing value reads as the default of [UiPrefs], so a downgrade loses
+ * nothing but the newer choices. Not backed up (see the manifest).
+ *
+ * [state] is read on any thread; [update] is meant for the main thread.
+ */
 class UiSettings(context: Context) {
     private val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE).also(::migrate)
     private val _state = MutableStateFlow(load())
+    /** The settings now; changes with every [update]. */
     val state: StateFlow<UiPrefs> = _state.asStateFlow()
 
     private inline fun <reified E : Enum<E>> enumOf(key: String, default: E): E =
@@ -378,8 +427,14 @@ class UiSettings(context: Context) {
      */
     val guideHandover: String? get() = prefs.getString("tv_guide_handover", null)
 
+    /** The old guide address was given to the player: forget it. */
     fun guideHandedOver() = prefs.edit { remove("tv_guide_handover") }
 
+    /**
+     * Change the settings to [f] of the current ones: [state] at once, then
+     * every key written in the background (`apply`). Not atomic across
+     * threads: call from the main thread.
+     */
     fun update(f: (UiPrefs) -> UiPrefs) {
         val p = f(_state.value)
         _state.value = p

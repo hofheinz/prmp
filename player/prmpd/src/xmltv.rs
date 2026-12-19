@@ -443,10 +443,10 @@ fn programme<R: BufRead>(p: &mut Pull<R>, start: i64, stop: Option<i64>) -> anyh
             b"episode-num" => {
                 let system = c.attr("system").map(str::to_string);
                 let t = p.text_content()?;
-                if let Some(e) = episode_num(system.as_deref(), &t) {
-                    if episode.is_none() || system.as_deref() == Some("onscreen") {
-                        episode = Some(e);
-                    }
+                if let Some(e) = episode_num(system.as_deref(), &t)
+                    && (episode.is_none() || system.as_deref() == Some("onscreen"))
+                {
+                    episode = Some(e);
                 }
             }
             _ => p.skip()?,

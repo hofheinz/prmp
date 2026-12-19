@@ -16,12 +16,19 @@ pub(crate) trait Source: Send {
     fn next(&mut self, out: &mut Vec<f32>) -> Result<Option<(u64, usize)>>;
 }
 
-/// A decoder for one track: a whole file or a segment of it.
+/// A decoder for one track: a whole file or a segment of it, as returned by
+/// [`open`](crate::open).
+///
+/// Output is interleaved stereo `f32` (nominally −1.0 to 1.0) at
+/// [`sample_rate`](Self::sample_rate); positions and lengths count sample
+/// frames from the start of the track. Calls read the file and so block:
+/// run a decoder on its own thread, not in an async task.
 pub trait Decoder: Send {
     /// Sample rate of the output (the file's own rate).
     fn sample_rate(&self) -> u32;
     /// Length of the track in samples, if known.
     fn frames(&self) -> Option<u64>;
+    /// [`frames`](Self::frames) in milliseconds, rounded down.
     fn duration_ms(&self) -> Option<u64> {
         self.frames().map(|f| f * 1000 / self.sample_rate().max(1) as u64)
     }

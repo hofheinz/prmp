@@ -34,10 +34,10 @@ jobs:
         run: eval "$CHECKOUT"
       - name: Install system packages
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config ffmpeg mpv mosquitto
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: player
       - run: cargo fmt --check
@@ -49,11 +49,28 @@ jobs:
       - name: Build prmpd for the end-to-end tests
         run: cargo build --release -p prmpd
         working-directory: player
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prmpd-x86_64
           path: player/target/release/prmpd
           retention-days: 3
+
+  # Known vulnerabilities in the Rust dependencies (RustSec advisories).
+  # Not required for a release (an advisory published today should not
+  # stop one), but a finding fails this job, so it shows.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$CHECKOUT"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install cargo-audit
+        run: cargo install --locked cargo-audit@0.23.0
+      - run: cargo audit
+        working-directory: player
 
   alpine-aarch64:
     runs-on: ubuntu-24.04-arm
@@ -72,7 +89,7 @@ jobs:
             cp /root/.abuild/*.rsa.pub /etc/apk/keys/
             make apk ABUILD_FLAGS=-F
             chown -R "$OWNER" dist'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prmp-alpine-aarch64
           path: dist/packages/local/aarch64/*.apk
@@ -100,7 +117,7 @@ jobs:
           stamp=recipe
           [ "${{ matrix.alpine }}" = edge ] && stamp=$(date -u +%G-W%V)
           echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: cache
         with:
           path: dist/mpv-rpi
@@ -119,7 +136,7 @@ jobs:
             mkdir -p dist/mpv-rpi
             cp dist/packages/local/aarch64/prmp-mpv-rpi-*.apk dist/mpv-rpi/
             chown -R "$OWNER" dist'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prmp-mpv-rpi-alpine${{ matrix.alpine }}-aarch64
           path: dist/mpv-rpi/*.apk
@@ -136,12 +153,12 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
-      - uses: gradle/actions/wrapper-validation@v4
-      - uses: actions/setup-java@v4
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Install the Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       - name: Unit tests
@@ -165,12 +182,12 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
           rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/signing.env"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/prmp-android.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prmp-android
           path: prmp-android.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: android-test-reports
@@ -186,11 +203,11 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: prmpd-x86_64
           path: bin
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: prmp-android
           path: bin
@@ -200,11 +217,11 @@ jobs:
         run: |
           chmod +x bin/prmpd
           ci/start-test-player.sh "$RUNNER_TEMP/player" "$PWD/bin/prmpd"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Install the Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       - name: API client against the player
@@ -218,7 +235,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: App on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           target: google_apis
@@ -226,7 +243,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: ci/android-smoke.sh "$RUNNER_TEMP/player" bin/prmp-android.apk smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: android-e2e
@@ -247,7 +264,7 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Publish
@@ -265,6 +282,8 @@ jobs:
           cp artifacts/prmp-alpine-aarch64/*.apk out/prmp-alpine-aarch64.apk
           cp artifacts/prmp-mpv-rpi-alpine3.23-aarch64/*.apk out/prmp-mpv-rpi-alpine3.23-aarch64.apk
           cp artifacts/prmp-mpv-rpi-alpineedge-aarch64/*.apk out/prmp-mpv-rpi-alpine-edge-aarch64.apk
+          # Checksums, to check a download (sha256sum -c SHA256SUMS).
+          (cd out && sha256sum -- *.apk > SHA256SUMS)
           edge="**prmp-mpv-rpi-alpine-edge-aarch64.apk** for Alpine edge"
           signing="signed with the project's release key"
           [ "$SIGNED" = true ] || signing="signed with a throwaway key (no release key configured): uninstall the previous version before installing"
@@ -274,6 +293,8 @@ jobs:
           - **prmp-android.apk** — the Android app (Android 10 or newer), $signing.
           - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
           - **prmp-mpv-rpi-alpine3.23-aarch64.apk** (Alpine 3.23), $edge — optional, for the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install the one for your Alpine with \`doas apk add --allow-untrusted FILE\`.
+
+          - **SHA256SUMS** — the files' SHA-256 checksums (\`sha256sum -c --ignore-missing SHA256SUMS\`).
 
           Changes: see the commit history up to this tag.
           EOF

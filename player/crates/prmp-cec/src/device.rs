@@ -10,24 +10,35 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+/// Errors from the CEC adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The device file could not be opened: its path and the reason.
     #[error("cannot open {0}: {1}")]
     Open(String, std::io::Error),
+    /// A CEC ioctl failed (no CEC support, adapter gone, …).
     #[error("CEC ioctl failed: {0}")]
     Ioctl(#[from] nix::Error),
+    /// We have no logical or physical address (yet): the TV is off and drops
+    /// hotplug, or the cable is out.
     #[error("not connected (no valid physical address)")]
     NotConnected,
+    /// Nobody acknowledged the message: no device at that logical address.
     #[error("no acknowledgement from the destination")]
     Nack,
+    /// The destination did not reply within 1 s.
     #[error("no reply")]
     Timeout,
+    /// The destination answered `<Feature Abort>`.
     #[error("refused by the destination (Feature Abort)")]
     FeatureAbort,
+    /// Sending failed otherwise (arbitration lost, low drive, …); the kernel's
+    /// `tx_status` bits.
     #[error("transmit failed (status {0:#04x})")]
     Transmit(u8),
 }
 
+/// Result with this module's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Callback for bus events; runs on the CEC receive thread and must not block.
@@ -87,6 +98,14 @@ impl Inner {
 }
 
 /// An opened, configured CEC adapter with a background receive thread.
+///
+/// The receive thread keeps the [`BusState`] up to date, answers what the
+/// specification requires of a Playback device, and reports [`BusEvent`]s
+/// to the [`EventFn`]. Methods may be called from any thread; they block
+/// while a message is sent (up to about a second when a reply is awaited).
+/// Most need our addresses and fail with [`Error::NotConnected`] without
+/// them. Dropping it stops the receive thread (within half a second) and
+/// closes the device.
 pub struct Cec {
     inner: Arc<Inner>,
     thread: Option<JoinHandle<()>>,
@@ -156,6 +175,7 @@ impl Cec {
         Ok(Cec { inner, thread: Some(thread) })
     }
 
+    /// A snapshot of what is known about the bus.
     pub fn state(&self) -> BusState {
         self.inner.state.lock().unwrap().clone()
     }
@@ -168,6 +188,8 @@ impl Cec {
         }
     }
 
+    /// Sends a message as it is and waits until it has been sent (or failed);
+    /// no reply is awaited. Panics if the frame is longer than 16 bytes.
     pub fn transmit(&self, m: &Message) -> Result<()> {
         self.inner.transmit_raw(m, None, 0).map(|_| ())
     }
@@ -249,14 +271,17 @@ impl Cec {
         self.transmit(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!active)]))
     }
 
+    /// Presses Volume Up at `dest` (usually [`LA_AUDIO_SYSTEM`](crate::LA_AUDIO_SYSTEM) or [`LA_TV`]).
     pub fn volume_up(&self, dest: u8) -> Result<()> {
         self.press_key(dest, key::VOLUME_UP)
     }
 
+    /// Presses Volume Down at `dest`.
     pub fn volume_down(&self, dest: u8) -> Result<()> {
         self.press_key(dest, key::VOLUME_DOWN)
     }
 
+    /// Presses Mute (a toggle) at `dest`.
     pub fn mute(&self, dest: u8) -> Result<()> {
         self.press_key(dest, key::MUTE)
     }

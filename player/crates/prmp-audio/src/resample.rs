@@ -26,6 +26,10 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
+/// Streaming resampler for interleaved stereo from one input rate to
+/// [`OUT_RATE`]. Output is aligned with the input (no delay to compensate):
+/// after [`flush`](Self::flush), `n` input frames have given `n · 48000 / rate`
+/// output frames (rounded up).
 pub struct Resampler {
     in_rate: u32,
     /// Upsampling and downsampling factors (`out = in · l / m`).
@@ -91,6 +95,7 @@ impl Resampler {
         })
     }
 
+    /// The input rate in Hz.
     pub fn in_rate(&self) -> u32 {
         self.in_rate
     }

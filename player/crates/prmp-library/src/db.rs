@@ -118,18 +118,30 @@ INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild');
 /// A track as exposed by the API.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Track {
+    /// Track ID in the index. Stable while the track's file is unchanged; a
+    /// rescan of a changed file keeps it, a rebuilt index does not.
     pub id: i64,
     /// Path relative to the library root.
     pub path: String,
+    /// `TITLE`; empty if untagged.
     pub title: String,
+    /// `ARTIST`; empty if untagged.
     pub artist: String,
+    /// `ALBUM`; empty if untagged.
     pub album: String,
+    /// [`Album::id`] of the album the track belongs to.
     pub album_id: String,
+    /// `ALBUMARTIST`, else the track artist; empty if neither is tagged.
     pub albumartist: String,
+    /// Track number on its disc (`TRACKNUMBER`, also as `n/total`).
     pub track_no: Option<i64>,
+    /// Disc number (`DISCNUMBER`, also as `n/total`).
     pub disc_no: Option<i64>,
+    /// Length in milliseconds, if known.
     pub duration_ms: Option<i64>,
+    /// `DATE` as tagged (`1999`, `1999-04-01`, …).
     pub date: Option<String>,
+    /// `GENRE`; several values are joined with `; `.
     pub genre: Option<String>,
     /// `MUSICBRAINZ_TRACKID` (despite the name, the recording ID).
     pub recording_mbid: Option<String>,
@@ -139,6 +151,7 @@ pub struct Track {
     pub release_mbid: Option<String>,
     /// `MUSICBRAINZ_RELEASEGROUPID`.
     pub release_group_mbid: Option<String>,
+    /// `MUSICBRAINZ_ARTISTID` (the first track artist).
     pub artist_mbid: Option<String>,
     /// "opus", "flac", "vorbis", "mp3", "aac" or "aax".
     pub format: Option<String>,
@@ -147,33 +160,54 @@ pub struct Track {
 /// Where a track's audio is: a file, or a segment of it in samples.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackSource {
+    /// Absolute path of the audio file.
     pub file: PathBuf,
+    /// First sample of the track in the file (0 for a whole file).
     pub seg_start: u64,
+    /// End of the track in samples (exclusive); `None` = to the end of the file.
     pub seg_end: Option<u64>,
 }
 
+/// An album as exposed by the API: the tracks that share an album ID.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Album {
     /// Stable ID: the release MBID if tagged, else a hash of artist/title/folder.
     pub id: String,
+    /// `ALBUM`; empty if untagged.
     pub title: String,
+    /// `ALBUMARTIST`, else `ARTIST`; empty if neither is tagged.
     pub albumartist: String,
+    /// `MUSICBRAINZ_ALBUMARTISTID`.
     pub albumartist_mbid: Option<String>,
+    /// `MUSICBRAINZ_ALBUMID`.
     pub release_mbid: Option<String>,
+    /// `MUSICBRAINZ_RELEASEGROUPID`.
     pub release_group_mbid: Option<String>,
+    /// Earliest `DATE` of its tracks.
     pub date: Option<String>,
+    /// Earliest `ORIGINALDATE` (or `ORIGINALYEAR`) of its tracks.
     pub original_date: Option<String>,
+    /// A `GENRE` of its tracks (one of them, if they differ).
     pub genre: Option<String>,
+    /// Number of tracks.
     pub track_count: i64,
+    /// Highest disc number (1 if untagged).
     pub disc_count: i64,
+    /// Total length in milliseconds (tracks of unknown length count as 0).
     pub duration_ms: i64,
 }
 
+/// An album artist as exposed by the API.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Artist {
+    /// Name exactly as tagged; the key for [`Library::artist`] and
+    /// [`Library::albums`].
     pub name: String,
+    /// `ALBUMARTISTSORT`, else the name.
     pub sort_name: String,
+    /// `MUSICBRAINZ_ALBUMARTISTID`, if any of the albums has it.
     pub mbid: Option<String>,
+    /// Number of albums.
     pub album_count: i64,
     /// A picture of the artist: from the artist's folder (or one the player
     /// downloaded when asked; prmpd adds those).
@@ -201,8 +235,11 @@ pub struct MbidMatches {
 /// One page of a list result.
 #[derive(Debug, Clone, Serialize)]
 pub struct Page<T> {
+    /// The entries of this page.
     pub items: Vec<T>,
+    /// Number of entries in the whole list.
     pub total: i64,
+    /// Position of the first entry of this page in the whole list.
     pub offset: i64,
 }
 
@@ -217,6 +254,12 @@ pub struct TrackGains {
     pub album_gain_db: Option<f32>,
 }
 
+/// The index of one library folder, in one SQLite database.
+///
+/// Shareable between threads: queries take turns on one connection, and
+/// [`scan`](Self::scan) writes through a connection of its own, so the
+/// library can be browsed while it is scanned. Every method blocks on the
+/// database (some also on the files); call them off the async runtime.
 pub struct Library {
     root: PathBuf,
     db_path: PathBuf,
@@ -311,10 +354,15 @@ fn fts_query(q: &str) -> Option<String> {
 /// Album sort orders.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AlbumSort {
+    /// By album artist (sort name), then year, then title (`artist`).
     #[default]
     Artist,
+    /// By title, then album artist (`title`).
     Title,
+    /// Newest first, by original release date, else release date (`year`).
     Year,
+    /// Most recent first, by the newest file modification time of the album's
+    /// tracks (`added`).
     RecentlyAdded,
 }
 
@@ -357,6 +405,7 @@ impl Library {
         Ok(Library { root, db_path, conn: Mutex::new(conn), art: Mutex::new(None) })
     }
 
+    /// The library folder; track paths are relative to it.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -381,6 +430,7 @@ impl Library {
         Ok(TrackSource { file: self.root.join(rel), seg_start: a.unwrap_or(0) as u64, seg_end: b.map(|b| b as u64) })
     }
 
+    /// One track; [`Error::NotFound`] for an unknown ID.
     pub fn track(&self, id: i64) -> Result<Track> {
         self.conn()
             .query_row(&format!("SELECT {TRACK_COLS} FROM tracks t WHERE t.id = ?1"), [id], track_from_row)
@@ -409,6 +459,8 @@ impl Library {
         Ok(out)
     }
 
+    /// Loudness information of a track for playback; [`Error::NotFound`] for an
+    /// unknown ID.
     pub fn gains(&self, track_id: i64) -> Result<TrackGains> {
         self.conn()
             .query_row(
@@ -434,6 +486,8 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// One page of album artists, by sort name (case-insensitive), with their
+    /// pictures filled in.
     pub fn artists(&self, offset: i64, limit: i64) -> Result<Page<Artist>> {
         let (total, mut items) = {
             let conn = self.conn();
@@ -501,6 +555,7 @@ impl Library {
         Ok(Page { items, total, offset })
     }
 
+    /// One album by [`Album::id`]; [`Error::NotFound`] if there is none.
     pub fn album(&self, id: &str) -> Result<Album> {
         self.conn()
             .query_row(&format!("SELECT {ALBUM_COLS} FROM albums WHERE id = ?1"), [id], album_from_row)
@@ -542,6 +597,8 @@ impl Library {
         Ok(MbidMatches { albums, tracks, artist })
     }
 
+    /// The tracks of an album, by disc, track number and path;
+    /// [`Error::NotFound`] if there are none.
     pub fn album_tracks(&self, id: &str) -> Result<Vec<Track>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(
@@ -586,25 +643,23 @@ impl Library {
         path: Option<&str>,
     ) -> Result<Option<i64>> {
         let conn = self.conn();
-        if let Some(rt) = release_track_mbid {
-            if let Some(id) = conn
+        if let Some(rt) = release_track_mbid
+            && let Some(id) = conn
                 .query_row("SELECT id FROM tracks WHERE release_track_mbid = ?1 LIMIT 1", [rt], |r| r.get(0))
                 .optional()?
-            {
-                return Ok(Some(id));
-            }
+        {
+            return Ok(Some(id));
         }
-        if let Some(rec) = recording_mbid {
-            if let Some(id) = conn
+        if let Some(rec) = recording_mbid
+            && let Some(id) = conn
                 .query_row(
                     "SELECT id FROM tracks WHERE recording_mbid = ?1 ORDER BY (release_mbid IS ?2) DESC, id LIMIT 1",
                     params![rec, release_mbid],
                     |r| r.get(0),
                 )
                 .optional()?
-            {
-                return Ok(Some(id));
-            }
+        {
+            return Ok(Some(id));
         }
         if let Some(p) = path {
             return Ok(conn.query_row("SELECT id FROM tracks WHERE path = ?1", [p], |r| r.get(0)).optional()?);
@@ -626,6 +681,7 @@ impl Library {
             .ok_or(Error::NotFound)
     }
 
+    /// Numbers of tracks, albums and album artists, in that order.
     pub fn counts(&self) -> Result<(i64, i64, i64)> {
         let conn = self.conn();
         let t = conn.query_row("SELECT count(*) FROM tracks", [], |r| r.get(0))?;

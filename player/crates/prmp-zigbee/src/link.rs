@@ -18,20 +18,35 @@ const COMMAND_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Tries when the stick has no free slot for a frame (50 ms apart).
 pub const BUSY_TRIES: u32 = 40;
 
+/// Errors from talking to the stick.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {
+    /// The stick is gone: the byte stream ended or failed, or
+    /// [`Link::close`] was called.
     #[error("the Zigbee stick is not connected")]
     Closed,
+    /// No answer to a command within 1.5 s, or no confirm of a frame within
+    /// the time the caller gave.
     #[error("the Zigbee stick did not answer")]
     Timeout,
+    /// The stick refused the command; its status byte (see
+    /// [`status_text`](crate::proto::status_text)).
     #[error("the Zigbee stick answered: {}", proto::status_text(*.0))]
     Status(u8),
+    /// The frame was not delivered; the confirm's status (for example 0xA7: no
+    /// APS acknowledgement, 0xE9: no MAC acknowledgement; see
+    /// [`diag::kind`](crate::diag::kind)).
     #[error("the device did not receive it (status 0x{0:02x})")]
     Delivery(u8),
+    /// An answer that does not fit the command.
     #[error("unexpected answer from the Zigbee stick")]
     Malformed,
 }
 
+/// The connection to one stick, made by [`Link::start`] and shared as
+/// `Arc<Link>`. Two OS threads read and write the byte stream; everything
+/// else runs as Tokio tasks, so a runtime is needed. Commands go out one at
+/// a time: concurrent callers wait their turn.
 pub struct Link {
     out: std::sync::mpsc::Sender<Vec<u8>>,
     seq: AtomicU8,
@@ -121,12 +136,11 @@ impl Link {
                             Ok(n) => {
                                 quick_zeros = 0;
                                 for &b in &buf[..n] {
-                                    if let Some(f) = dec.push(b) {
-                                        if let Some(rx) = Rx::parse(&f) {
-                                            if rx_tx.send(rx).is_err() {
-                                                return;
-                                            }
-                                        }
+                                    if let Some(f) = dec.push(b)
+                                        && let Some(rx) = Rx::parse(&f)
+                                        && rx_tx.send(rx).is_err()
+                                    {
+                                        return;
                                     }
                                 }
                             }
@@ -236,6 +250,7 @@ impl Link {
         self.slot_waits.load(Ordering::Relaxed)
     }
 
+    /// The stick is gone or [`Link::close`] was called.
     pub fn is_closed(&self) -> bool {
         *self.closed.borrow()
     }
@@ -255,6 +270,7 @@ impl Link {
         *self.state.borrow()
     }
 
+    /// Follows the device state byte (see [`state`]) as the stick reports it.
     pub fn watch_state(&self) -> watch::Receiver<u8> {
         self.state.subscribe()
     }
@@ -280,10 +296,10 @@ impl Link {
             } else if s & state::APS_CONFIRM != 0 {
                 match self.cmd(cmd::APS_DATA_CONFIRM, &proto::with_length(vec![])).await {
                     Ok(rx) => {
-                        if let Some(c) = Confirm::parse(&rx.payload) {
-                            if let Some(w) = self.confirms.lock().unwrap().remove(&c.request_id) {
-                                let _ = w.send(c.status);
-                            }
+                        if let Some(c) = Confirm::parse(&rx.payload)
+                            && let Some(w) = self.confirms.lock().unwrap().remove(&c.request_id)
+                        {
+                            let _ = w.send(c.status);
                         }
                     }
                     Err(e) => {
@@ -325,22 +341,32 @@ impl Link {
         }
     }
 
+    /// The firmware version. Bits 8–15 name the platform (0x07: ConBee II,
+    /// 0x09: ConBee III).
     pub async fn version(&self) -> Result<u32, LinkError> {
         let rx = self.cmd(cmd::VERSION, &[0, 0, 0, 0]).await?;
         let b = rx.payload.get(..4).ok_or(LinkError::Malformed)?;
         Ok(u32::from_le_bytes(b.try_into().unwrap()))
     }
 
+    /// Asks for the device state byte: the network state in the bits of
+    /// [`state::NETWORK_MASK`], plus the flags in [`state`].
     pub async fn device_state(&self) -> Result<u8, LinkError> {
         let rx = self.cmd(cmd::DEVICE_STATE, &[0, 0, 0]).await?;
         rx.payload.first().copied().ok_or(LinkError::Malformed)
     }
 
+    /// Reads stick parameter `id` (see [`param`](crate::proto::param)).
+    /// `extra` follows the ID for indexed parameters (a key or endpoint slot).
+    /// Returns the value bytes, little-endian as the stick keeps them.
     pub async fn read_param(&self, id: u8, extra: &[u8]) -> Result<Vec<u8>, LinkError> {
         let rx = self.cmd(cmd::READ_PARAMETER, &proto::read_param(id, extra)).await?;
         proto::param_value(&rx.payload).map(<[u8]>::to_vec).ok_or(LinkError::Malformed)
     }
 
+    /// Writes stick parameter `id`; `value` as the stick expects it
+    /// (little-endian). Network settings (PAN, key, channel) take effect
+    /// only after the network is left and started again.
     pub async fn write_param(&self, id: u8, value: &[u8]) -> Result<(), LinkError> {
         self.cmd(cmd::WRITE_PARAMETER, &proto::write_param(id, value)).await.map(|_| ())
     }

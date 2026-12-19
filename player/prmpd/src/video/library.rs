@@ -411,10 +411,10 @@ fn season_disc_in_name(path: &Path) -> Option<(NameSeason, usize)> {
         if b.get(j) != Some(&b'd') {
             continue;
         }
-        if let Some((Some(disc), k)) = digits(j + 1) {
-            if !b.get(k).is_some_and(|c| c.is_ascii_alphanumeric()) {
-                return Some((NameSeason { season, last, disc }, i));
-            }
+        if let Some((Some(disc), k)) = digits(j + 1)
+            && !b.get(k).is_some_and(|c| c.is_ascii_alphanumeric())
+        {
+            return Some((NameSeason { season, last, disc }, i));
         }
     }
     None
@@ -606,21 +606,22 @@ fn move_to_metadata(conn: &Connection, posters: &Path, meta: &crate::metadata::M
         .collect::<Result<_, _>>()?;
     let mut moved = 0;
     for (key, json) in &details {
-        if let Ok(v) = serde_json::from_str::<Value>(json) {
-            if !meta.has_video_details(key) && meta.set_video_details(key, &v).is_ok() {
-                moved += 1;
-            }
+        if let Ok(v) = serde_json::from_str::<Value>(json)
+            && !meta.has_video_details(key)
+            && meta.set_video_details(key, &v).is_ok()
+        {
+            moved += 1;
         }
         keys.push(key.clone());
     }
     if posters.is_dir() {
         for key in &keys {
             let f = old_poster(key);
-            if let Ok(data) = std::fs::read(&f) {
-                if meta.video_poster(key).is_some() || meta.set_video_poster(key, &data).is_ok() {
-                    let _ = std::fs::remove_file(&f);
-                    moved += 1;
-                }
+            if let Ok(data) = std::fs::read(&f)
+                && (meta.video_poster(key).is_some() || meta.set_video_poster(key, &data).is_ok())
+            {
+                let _ = std::fs::remove_file(&f);
+                moved += 1;
             }
         }
         let _ = std::fs::remove_dir(posters);
@@ -679,10 +680,10 @@ fn own_state_key(conn: &Connection, base: &str, path: &str) -> rusqlite::Result<
     };
     let current: Option<String> =
         conn.query_row("SELECT skey FROM videos WHERE path = ?1", [path], |r| r.get(0)).optional()?.flatten();
-    if let Some(c) = current.filter(|c| base_state_key(c) == base) {
-        if !taken(&c)? {
-            return Ok(c);
-        }
+    if let Some(c) = current.filter(|c| base_state_key(c) == base)
+        && !taken(&c)?
+    {
+        return Ok(c);
     }
     let mut n = 1;
     loop {
@@ -1674,10 +1675,10 @@ impl VideoLibrary {
         };
         match (read, old) {
             (Some((source, t)), old) => {
-                if let Some((TitleSource::Mpv, old)) = old.filter(|_| source == TitleSource::Playlists) {
-                    if let Err(e) = self.renumber(v, &old, &t) {
-                        tracing::warn!("{}: keeping the state of its titles failed: {e}", v.path);
-                    }
+                if let Some((TitleSource::Mpv, old)) = old.filter(|_| source == TitleSource::Playlists)
+                    && let Err(e) = self.renumber(v, &old, &t)
+                {
+                    tracing::warn!("{}: keeping the state of its titles failed: {e}", v.path);
                 }
                 self.store_titles(v, source, &t);
                 Some((source, t))
@@ -2018,10 +2019,10 @@ impl VideoLibrary {
         let disc = v.disc.unwrap_or(1).clamp(1, 999);
         let mut discs = std::collections::BTreeMap::new();
         for (o, t) in &others {
-            if let Some(d) = o.disc.filter(|d| (1..1000).contains(d) && *d != disc) {
-                if let std::collections::btree_map::Entry::Vacant(e) = discs.entry(d) {
-                    e.insert((o.id, t.as_ref().and_then(|t| self.disc_summary(o, t, length))));
-                }
+            if let Some(d) = o.disc.filter(|d| (1..1000).contains(d) && *d != disc)
+                && let std::collections::btree_map::Entry::Vacant(e) = discs.entry(d)
+            {
+                e.insert((o.id, t.as_ref().and_then(|t| self.disc_summary(o, t, length))));
             }
         }
         Ok(Season { length, discs, guide_episodes })
@@ -2182,10 +2183,10 @@ impl VideoLibrary {
         siblings.sort_by_key(|o| o.kind != v.kind);
         let mut discs = std::collections::BTreeMap::new();
         for o in &siblings {
-            if let Some(d) = o.disc.filter(|d| (1..1000).contains(d) && *d != disc) {
-                if let std::collections::btree_map::Entry::Vacant(e) = discs.entry(d) {
-                    e.insert((o.id, self.disc_titles(o).and_then(|t| self.seasonless_disc(o, &t, length, order))));
-                }
+            if let Some(d) = o.disc.filter(|d| (1..1000).contains(d) && *d != disc)
+                && let std::collections::btree_map::Entry::Vacant(e) = discs.entry(d)
+            {
+                e.insert((o.id, self.disc_titles(o).and_then(|t| self.seasonless_disc(o, &t, length, order))));
             }
         }
         let guess = guess_episodes(discs.values().filter_map(|(_, s)| s.map(|s| s.0)), own);
@@ -2248,10 +2249,10 @@ impl VideoLibrary {
         };
         let changes: i64 = self.conn.lock().unwrap().query_row("SELECT total_changes()", [], |r| r.get(0))?;
         let key = Self::key(v);
-        if let Some((c, f, o)) = self.series_orders.lock().unwrap().get(&key) {
-            if (*c, *f) == (changes, fetched) {
-                return Ok(o.clone());
-            }
+        if let Some((c, f, o)) = self.series_orders.lock().unwrap().get(&key)
+            && (*c, *f) == (changes, fetched)
+        {
+            return Ok(o.clone());
         }
         let order = self.lay_out_series(v, &d)?;
         let mut cache = self.series_orders.lock().unwrap();

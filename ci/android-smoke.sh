@@ -83,6 +83,14 @@ before=$(devices)
 uri=$("$(dirname "$0")/pairing-uri.sh" "$w" 10.0.2.2)
 adb logcat -c
 adb shell "am start -W -a android.intent.action.VIEW -d '$uri' $pkg"
+# A link pairs only once confirmed in the app.
+confirmed=no
+for _ in $(seq 10); do
+	sleep 2
+	if grep -q "Pair with this player?" "$out/ui.xml" 2>/dev/null && tap "Connect"; then confirmed=yes; break; fi
+	adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
+done
+[ "$confirmed" = yes ] || { echo "No confirmation for the pairing link"; grep -o 'text="[^"]\+"' "$out/ui.xml" || true; exit 1; }
 paired=no
 for _ in $(seq 30); do
 	sleep 2

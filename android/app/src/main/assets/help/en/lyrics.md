@@ -1,11 +1,11 @@
 # Lyrics
 
-Lyrics come, in this order, from:
+Lyrics come from these sources, in this order:
 
-- an **.lrc file** next to the music file (with the same name),
-- a **lyrics tag** in the music file,
-- if switched on in [Settings](settings), **LRCLIB** (lrclib.net).
+- an **.lrc file** next to the music file, with the same name
+- a **lyrics tag** in the music file
+- **LRCLIB** (lrclib.net), if **Lyrics from LRCLIB** is switched on in [Settings](settings) → Online
 
-Time-stamped lyrics scroll along with the music; for the playing track, tap a line to jump there.
+Time-stamped lyrics scroll along with the music. For the playing track, tap a line to jump there.
 
-LRCLIB is asked by this device, not by the player (the player has no internet access). Artist, title, album and length of the track are sent. Lyrics found there are stored on the player, so other devices see them too. “Clear the lyrics cache” in Settings forgets them.
+The app on this device fetches lyrics from LRCLIB, not the player. It sends the artist, title, album and length of the track. Lyrics found there are stored on the player, so other devices see them too. **Forget fetched lyrics** in Settings → Online removes them.

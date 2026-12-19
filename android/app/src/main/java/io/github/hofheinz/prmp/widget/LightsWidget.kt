@@ -32,10 +32,13 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 data class WidgetButton(
+    /** [GROUP], [LIGHT], [SCENE], [NEXT_SCENE] or [ATMOSPHERE]; stored as is. */
     val kind: String,
     /** Unique per kind: the group or light; "group:scene"; "group:palette". */
     val id: String,
+    /** The name when chosen; shown while the player cannot be asked (else its current name). */
     val label: String,
+    /** The group or room (scenes, next scene, atmospheres; groups since format 2). */
     val group: Long? = null,
     val scene: Long? = null,
     val palette: String? = null,
@@ -57,10 +60,15 @@ data class WidgetButton(
     }
 }
 
-/** On, off, or not known (player out of reach, light gone). */
+/** A button's state: on, off, or not known (player out of reach, light gone). */
 enum class Lit { ON, OFF, UNKNOWN }
 
-/** The buttons of each widget, kept on this device. */
+/**
+ * The buttons of each widget, kept on this device: private shared
+ * preferences "lights_widget", key `w<widget id>`, a JSON list of
+ * [WidgetButton]s, plus the format `version`. Blocking disk reads; any
+ * thread.
+ */
 object WidgetStore {
     private const val PREFS = "lights_widget"
     /**
@@ -99,20 +107,24 @@ object WidgetStore {
         return json.encodeToString(ser, buttons)
     }
 
+    /** The buttons of [widget] in order; none if not set up or unreadable. */
     fun load(context: Context, widget: Int): List<WidgetButton> =
         prefs(context).getString("w$widget", null)
             ?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }
             .orEmpty()
 
+    /** Replace the buttons of [widget]. */
     fun save(context: Context, widget: Int, buttons: List<WidgetButton>) {
         prefs(context).edit { putString("w$widget", json.encodeToString(ser, buttons)) }
     }
 
+    /** Forget [widget] (it was removed from the home screen). */
     fun delete(context: Context, widget: Int) {
         prefs(context).edit { remove("w$widget") }
     }
 }
 
+/** [b]'s group in this state (from [WidgetButton.group], else the id's first part). */
 private fun LightsInfo.groupOf(b: WidgetButton) = (b.group ?: b.id.substringBefore(':').toLongOrNull())?.let { group(it) }
 
 /** Whether [b] is on (a scene: the one last recalled; an atmosphere: running), by the player's lights state. */
@@ -153,6 +165,14 @@ fun WidgetButton.text(context: Context, info: LightsInfo? = null): String {
  * switches it on or off on the player), scene (recalls it), "next scene" of
  * a group, or atmosphere of a room (starts or stops it). The buttons show
  * the state as the player last reported it.
+ *
+ * The widget talks to the player through the app's paired client, without
+ * the event socket: each refresh and tap asks `GET /lights` (9 s at most;
+ * the receiver's process is kept alive meanwhile). It is drawn again by
+ * Android every half hour (see `lights_widget_info.xml`), after a change
+ * the app sees, when the screen is unlocked and when the phone joins a
+ * network (see `PrmpApp`). Taps arrive as [ACTION_TOGGLE] broadcasts to
+ * this receiver, which is not exported.
  */
 class LightsWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -191,6 +211,7 @@ class LightsWidget : AppWidgetProvider() {
     }
 
     companion object {
+        /** A tap on a button: extras the widget id and the button's index. */
         const val ACTION_TOGGLE = "io.github.hofheinz.prmp.widget.TOGGLE"
         private const val EXTRA_INDEX = "index"
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -198,6 +219,7 @@ class LightsWidget : AppWidgetProvider() {
         /** Buttons per row. */
         private const val COLUMNS = 3
 
+        /** The ids of all lights widgets on the home screens. */
         fun ids(context: Context): IntArray =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, LightsWidget::class.java))
 
@@ -220,6 +242,7 @@ class LightsWidget : AppWidgetProvider() {
             if (android.os.SystemClock.elapsedRealtime() - refreshed > 3_000) refreshAll(context)
         }
 
+        /** The player's lights now, or null when not paired or out of reach. */
         private suspend fun lights(context: Context): LightsInfo? = try {
             context.app.repository.api?.lights()
         } catch (e: Exception) {
@@ -227,6 +250,10 @@ class LightsWidget : AppWidgetProvider() {
             null
         }
 
+        /**
+         * Draw the widgets [ids]: at once with what is stored, then with the
+         * player's states if it answers. Suspends for the request; any thread.
+         */
         suspend fun refresh(context: Context, ids: IntArray) {
             // Drawn at once from what is known, then with the player's states.
             ids.forEach { draw(context, it, null) }
@@ -269,6 +296,10 @@ class LightsWidget : AppWidgetProvider() {
             draw(context, widget, lights(context))
         }
 
+        /**
+         * Draw [widget] with the states of [info] (null: unknown), [override]
+         * showing one button's expected state before the player confirms it.
+         */
         private fun draw(context: Context, widget: Int, info: LightsInfo?, override: Pair<WidgetButton, Lit>? = null) {
             val buttons = WidgetStore.load(context, widget)
             val views = RemoteViews(context.packageName, R.layout.widget_lights)

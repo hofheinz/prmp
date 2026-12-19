@@ -15,10 +15,22 @@ import javax.crypto.spec.GCMParameterSpec
  * Stores the paired player. The device token is encrypted with an AES key
  * that lives in the Android Keystore and cannot be exported; app data is
  * also excluded from backups.
+ *
+ * Where: the private shared preferences "server" (host, port, fingerprint,
+ * device id and role in plain text; the token as Base64 of a 12-byte GCM
+ * IV followed by the AES-256-GCM ciphertext and tag), key alias
+ * `prmp-token-key`. Writes are synchronous (`commit`), so call from a
+ * background thread where it matters; the calls are cheap but touch disk
+ * and the Keystore.
  */
 class ServerStore(context: Context) {
     private val prefs = context.getSharedPreferences("server", Context.MODE_PRIVATE)
 
+    /**
+     * The stored pairing, or null if there is none or it cannot be used: a
+     * missing field, or a token that does not decrypt (the Keystore key lost,
+     * e.g. after a restore onto another device). The user then pairs again.
+     */
     fun load(): ServerConfig? {
         val host = prefs.getString("host", null) ?: return null
         val token = prefs.getString("token", null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: return null
@@ -32,6 +44,7 @@ class ServerStore(context: Context) {
         )
     }
 
+    /** Replaces the stored pairing with [s], the token encrypted anew. */
     fun save(s: ServerConfig) = prefs.edit(commit = true) {
         putString("host", s.host)
         putInt("port", s.port)
@@ -50,8 +63,10 @@ class ServerStore(context: Context) {
     /** Update only the role (an admin or `prmpctl role` changed it). */
     fun updateRole(role: String) = prefs.edit(commit = true) { putString("role", role) }
 
+    /** Forgets the pairing (the Keystore key stays, for the next one). */
     fun clear() = prefs.edit(commit = true) { clear() }
 
+    /** The Keystore key, made on first use (AES-256, GCM, no padding; not exportable). */
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }

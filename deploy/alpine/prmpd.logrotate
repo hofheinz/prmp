@@ -1,0 +1,12 @@
+# prmpd's log (output and errors of the OpenRC service), rotated weekly
+# when logrotate is installed (doas apk add logrotate). copytruncate:
+# prmpd keeps writing to the same file.
+/var/log/prmp/prmpd.log {
+	weekly
+	rotate 4
+	maxsize 20M
+	compress
+	missingok
+	notifempty
+	copytruncate
+}

@@ -1,12 +1,12 @@
 # Help
 
-prmp plays music, internet radio, films and TV on the player and controls Zigbee lights; this device is the remote. The **?** button at the top of a screen opens the help for that screen.
+prmp plays music, internet radio, films, live TV, online videos and web pages on the player, and it controls Zigbee lights. This device is the remote control. The **?** button at the top of a screen opens the help for that screen.
 
 ## Music
 - [Now playing](now-playing): the current track and the playback buttons
 - [Music](music): artists, albums, tracks, favourites and search
-- [Queue](queue) (a tab of Music): what plays next
-- [Playlists](playlists) (a tab of Music): saved lists, M3U import and export
+- [Queue](queue): what plays next (a tab of Music)
+- [Playlists](playlists): saved lists, M3U import and export (a tab of Music)
 - [Smart shuffle](smart-shuffle): a queue that learns what you like
 - [Lyrics](lyrics)
 - [Track info](track-info) and [MusicBrainz](musicbrainz)
@@ -15,12 +15,12 @@ prmp plays music, internet radio, films and TV on the player and controls Zigbee
 - [Internet radio](radio): stations from all over the world, favourites and search
 
 ## Video
-- [Films and series](videos): DVD and Blu-ray images and video files on the TV
+- [Films and series](videos): DVD and Blu-ray disc images and video files on the TV
 - [Series on disc](videos-series): episodes, numbering, episode guides
-- [TV](tv): live TV channels from your provider
-- [Online videos](online): YouTube and other sites, with search, favourites and playlists
-- [Web pages](web): sites that stream themselves (e.g. football), full screen on the TV
+- [Live TV](tv): TV channels from your provider and the broadcasters' streams
 - [Recordings](recordings): recording TV programmes
+- [Online videos](online): YouTube and other sites, with search, favourites and playlists
+- [Web pages](web): sites that stream by themselves (such as football), full screen on the TV
 
 ## Lights
 - [Lights](lights): an overview
@@ -30,8 +30,8 @@ prmp plays music, internet radio, films and TV on the player and controls Zigbee
 - [Groups](lights-groups)
 - [Remotes](lights-remotes)
 - [Devices](lights-devices)
-- [Lights that follow the music](lights-music)
-  - [Test and diagnostics](lights-diagnostics)
+- [Music lights](lights-music): lights that follow the music
+- [Test and diagnostics](lights-diagnostics) for Music lights
 
 ## Setup
 - [Settings](settings)

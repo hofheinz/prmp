@@ -32,10 +32,16 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
+/** State of the event WebSocket to the player ([PlayerRepository.connection]). */
 enum class Connection { DISCONNECTED, CONNECTING, CONNECTED }
 
-/** Status plus the time it was received, for extrapolating the position. */
+/**
+ * Status plus the time it was received ([receivedAt], `elapsedRealtime`
+ * ms), for extrapolating the position: the player sends a status on every
+ * change, not as time passes.
+ */
 data class StatusSnapshot(val status: PlayerStatus, val receivedAt: Long = SystemClock.elapsedRealtime()) {
+    /** Position of the music in ms at [now]: counted on while playing, at most the duration. */
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long = extrapolate(status, receivedAt, now)
 
     /** Position of the playing video, extrapolated while it plays. */
@@ -48,6 +54,7 @@ data class StatusSnapshot(val status: PlayerStatus, val receivedAt: Long = Syste
     }
 
     companion object {
+        /** [s]'s music position moved on by the time since [receivedAt] if it plays (pure, for tests). */
         fun extrapolate(s: PlayerStatus, receivedAt: Long, now: Long): Long {
             val base = s.positionMs
             if (s.state != PlayState.PLAYING) return base
@@ -57,8 +64,12 @@ data class StatusSnapshot(val status: PlayerStatus, val receivedAt: Long = Syste
     }
 }
 
-/** Things the UI should tell the user about. */
+/**
+ * Things the UI should tell the user about ([PlayerRepository.events]);
+ * the main scaffold shows them (a snackbar, a dialog).
+ */
 sealed interface UiEvent {
+    /** A short text, already in the user's language or the player's own. */
     data class Message(val text: String) : UiEvent
 
     /** The TV shows another input; ask before taking it over, then call [retry]. */
@@ -68,11 +79,32 @@ sealed interface UiEvent {
 /**
  * The single source of truth for the paired player: connection, status,
  * queue. Holds a WebSocket to the player while anyone [acquire]s it.
+ *
+ * One instance per app process (`PrmpApp.repository`), on the app's
+ * [scope] (main thread, `Main.immediate`); its flows may be collected
+ * anywhere. State flows ([status], [queue], [favorites], …) hold the last
+ * known value, null while unknown; the `…Changed` shared flows are
+ * signals without replay (buffered, dropped when nobody listens) that
+ * tell screens to load their data again. Each reflects one type of event
+ * of the player (see [handle]).
+ *
+ * Connection: [acquire] and [release] count users (the activity while
+ * started, the media service); the socket opens with the first and closes
+ * 15 s after the last. A lost socket is reopened after 1 s, doubling up
+ * to 30 s; a 401 sets [unauthorized] and stops trying. After a reconnect
+ * every `…Changed` signal fires once, as events may have been missed.
+ *
+ * Commands: [exec] (suspending) and [command] (fire and forget) run an
+ * [ApiClient] call and turn failures into [UiEvent.Message]s;
+ * [execStart] and [startCommand] also ask before taking the TV over from
+ * another input.
  */
 class PlayerRepository(private val store: ServerStore, private val scope: CoroutineScope) {
     private val _server = MutableStateFlow(store.load())
+    /** The paired player, null while none (the pairing screen shows). */
     val server: StateFlow<ServerConfig?> = _server.asStateFlow()
 
+    /** The client of the paired player, null while none; replaced by [setServer]. Read it once per use. */
     @Volatile
     var api: ApiClient? = _server.value?.let(::ApiClient)
         private set
@@ -87,84 +119,98 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Connected before: a reconnect may have missed events. */
     private var everConnected = false
 
-    /** The channel list changed (imported, a channel hidden). */
+    /** The channel list changed (imported, a channel hidden): event `tv`. */
     val tvChanged: SharedFlow<Unit> = _tvChanged.asSharedFlow()
     private val _tvGuideChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** The guide's address or schedule changed, or an update started or ended. */
+    /** The guide's address or schedule changed, or an update started or ended: event `tv_guide`. */
     val tvGuideChanged: SharedFlow<Unit> = _tvGuideChanged.asSharedFlow()
+    /** A recording was planned, started, finished or removed: event `recordings`. */
     val recordingsChanged: SharedFlow<Unit> = _recordingsChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** A device was paired, removed or given another role. */
+    /** A device was paired, removed or given another role: event `devices` (after [refreshRole]). */
     val devicesChanged: SharedFlow<Unit> = _devicesChanged.asSharedFlow()
     private val _status = MutableStateFlow<StatusSnapshot?>(null)
+    /**
+     * The newest status (`GET /status`, `status` events, command answers),
+     * never older than one shown before (by `seq`); null until the first after
+     * connecting or pairing. Keeps `server` (name, capabilities) from the
+     * first status of a connection, as later events leave it out.
+     */
     val status: StateFlow<StatusSnapshot?> = _status.asStateFlow()
 
     private val _queue = MutableStateFlow<Queue?>(null)
+    /** The music queue, fetched again whenever its version changes; null until loaded. */
     val queue: StateFlow<Queue?> = _queue.asStateFlow()
 
     private val _connection = MutableStateFlow(Connection.DISCONNECTED)
+    /** The event socket's state; [Connection.CONNECTED] means events arrive. */
     val connection: StateFlow<Connection> = _connection.asStateFlow()
 
-    /** True when the player rejected our token (device revoked). */
     private val _unauthorized = MutableStateFlow(false)
+    /** True when the player rejected our token (device revoked); cleared by pairing again. */
     val unauthorized: StateFlow<Boolean> = _unauthorized.asStateFlow()
 
     private val _scanning = MutableStateFlow(false)
+    /** The music library is being scanned (status and `library` events). */
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
     private val _libraryChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** A music library scan ended: lists of albums, artists and tracks are out of date. */
     val libraryChanged: SharedFlow<Unit> = _libraryChanged.asSharedFlow()
 
-    /** Favourites as "kind:key" (see [Favorites.keys]). */
     private val _favorites = MutableStateFlow<Favorites?>(null)
+    /** The favourites (look one up by [isFavorite]); null until loaded or without capability `favorites`. */
     val favorites: StateFlow<Favorites?> = _favorites.asStateFlow()
 
-    /** A playlist was created, changed or deleted (by any client). */
     private val _playlistsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
+    /** A playlist was created, changed or deleted by any client: its id, or null for any. */
     val playlistsChanged: SharedFlow<Long?> = _playlistsChanged.asSharedFlow()
 
-    /** The video library or a video's state changed (scan, resume position, details). */
     private val _artistImageChanged = MutableSharedFlow<String?>(extraBufferCapacity = 16)
     /** A picture of an artist changed (its name; null: not said). */
     val artistImageChanged: SharedFlow<String?> = _artistImageChanged.asSharedFlow()
+
     private val _videosChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    /** The video library or a video's state changed (scan, resume position, details): event `videos`. */
     val videosChanged: SharedFlow<Unit> = _videosChanged.asSharedFlow()
 
-    /** Online favourites, playlists or history changed (`what`; null: possibly all). */
     private val _onlineChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
+    /** Online favourites, playlists or history changed (the event's `what`; null: possibly all). */
     val onlineChanged: SharedFlow<String?> = _onlineChanged.asSharedFlow()
 
-    /** The web bookmarks changed. */
     private val _webChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    /** The web bookmarks changed: event `web`. */
     val webChanged: SharedFlow<Unit> = _webChanged.asSharedFlow()
 
-    /** Radio favourites or the recent stations changed (`what`: "favorites" or "recent"; null: possibly both). */
     private val _radioChanged = MutableSharedFlow<String?>(extraBufferCapacity = 8)
+    /** Radio favourites or the recent stations changed (`what`: "favorites" or "recent"; null: possibly both). */
     val radioChanged: SharedFlow<String?> = _radioChanged.asSharedFlow()
 
-    /** A link shared to the app (from YouTube, a browser), for the Online videos tab. */
     private val _sharedLink = MutableStateFlow<String?>(null)
+    /** A link shared to the app (from YouTube, a browser), for the Online videos tab; null once taken. */
     val sharedLink: StateFlow<String?> = _sharedLink.asStateFlow()
 
+    /** Hand a shared link to the Online videos tab, or (null) mark it taken. */
     fun shareLink(url: String?) {
         _sharedLink.value = url
     }
 
-    /** The lights' settings changed (by any client). */
     private val _lightsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    /** The lights' settings or states changed (by any client, a remote, the music): event `lights`. */
     val lightsChanged: SharedFlow<Unit> = _lightsChanged.asSharedFlow()
 
-    /** Zigbee network events: devices joining, remote buttons (`type: zigbee`). */
     private val _zigbee = MutableSharedFlow<kotlinx.serialization.json.JsonObject>(extraBufferCapacity = 32)
+    /** Zigbee network events as they came (`type: zigbee`): devices joining, remote buttons. */
     val zigbee: SharedFlow<kotlinx.serialization.json.JsonObject> = _zigbee.asSharedFlow()
 
-    /** Every status as it arrives (unlike [status], never conflated): for the play history. */
     private val _statusUpdates = MutableSharedFlow<StatusSnapshot>(extraBufferCapacity = 64)
+    /** Every status as it arrives (unlike [status], never conflated; up to 64 buffered): for the play history. */
     val statusUpdates: SharedFlow<StatusSnapshot> = _statusUpdates.asSharedFlow()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
+    /** Messages and questions for the user; up to 8 buffered, none replayed. */
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var users = 0
@@ -173,6 +219,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     // ---- pairing ----
 
+    /**
+     * A new pairing: stores [config], replaces [api], forgets the old
+     * player's state and reconnects if anyone uses the connection. Writes to
+     * disk on the calling thread.
+     */
     fun setServer(config: ServerConfig) {
         store.save(config)
         disconnect()
@@ -186,6 +237,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         if (users > 0) connect()
     }
 
+    /** Forget the pairing on this device only (the token stays valid on the player). */
     fun unpair() {
         disconnect()
         store.clear()
@@ -208,6 +260,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     // ---- connection lifecycle ----
 
+    /** One more user of the event socket: connects if not connected; cancels a pending close. */
     @Synchronized
     fun acquire() {
         users++
@@ -216,6 +269,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         if (connectJob?.isActive != true) connect()
     }
 
+    /** One user fewer: with none left, the socket closes after 15 s. Calls must pair with [acquire]. */
     @Synchronized
     fun release() {
         users = (users - 1).coerceAtLeast(0)
@@ -235,6 +289,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         if (users > 0) connect()
     }
 
+    /** (Re)starts the loop that keeps the event socket open, with back-off; see the class. */
     @Synchronized
     private fun connect() {
         val a = api ?: return
@@ -315,6 +370,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         data class Failure(val code: Int?) : WsEvent
     }
 
+    /**
+     * The event socket as a flow: [WsEvent.Open], each text, and a
+     * [WsEvent.Failure] with the HTTP status of a refused upgrade (401: token
+     * revoked). Completes when the socket closes; cancelling closes it.
+     */
     private fun events(a: ApiClient) = callbackFlow {
         val ws = a.http.newWebSocket(a.eventsRequest(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -342,6 +402,14 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         awaitClose { ws.cancel() }
     }
 
+    /**
+     * One event of the player, by its `type`: `status` is applied; `queue`,
+     * `favorites` and `devices` load again what changed; `library`, `playlists`,
+     * `videos`, `artist_image`, `lights`, `zigbee`, `tv`, `tv_guide`,
+     * `recordings`, `online`, `radio`, `web`, `lyrics` fire their flow;
+     * `error`, `notice` and `lights_problem` become messages. Unknown types and
+     * texts that do not parse are ignored (newer players may send more).
+     */
     private fun handle(text: String) {
         val obj = runCatching { ApiJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return
         when (obj["type"]?.jsonPrimitive?.content) {
@@ -410,6 +478,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** The newest status shown (`seq`); 0 after (re)connecting. */
     private var lastSeq = 0L
 
+    /**
+     * Shows [status] unless an older one (lower `seq`) arrives late; fetches
+     * the queue if its version changed and the favourites with the first
+     * status. Called from the socket and with command answers.
+     */
     private fun applyStatus(status: PlayerStatus) {
         // The answer to a command and a status event can arrive in either
         // order: never go back to an older status (e.g. "playing" after the
@@ -432,20 +505,27 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         if (s.queueVersion != _queue.value?.version) scope.launch { refreshQueue() }
     }
 
+    /** Load the queue now; failures are ignored (the next event tries again). */
     suspend fun refreshQueue() {
         val a = api ?: return
         runCatching { a.queue() }.onSuccess { _queue.value = it }
     }
 
+    /** Load the favourites now, unless the player lacks them; failures are ignored. */
     suspend fun refreshFavorites() {
         val a = api ?: return
         if (_status.value?.status?.server?.capabilities?.contains("favorites") == false) return
         runCatching { a.favorites() }.onSuccess { _favorites.value = it }
     }
 
+    /** Whether [key] (a favourite key, e.g. [io.github.hofheinz.prmp.api.Track.favoriteKey]) is a favourite of [kind]. */
     fun isFavorite(kind: FavKind, key: String): Boolean = _favorites.value?.keys?.contains("${kind.wire}:$key") == true
 
-    /** Add or remove a favourite; [id] is the library ID (track ID, album ID, artist name). */
+    /**
+     * Add or remove a favourite; [id] is the library ID (track ID, album ID,
+     * artist name), [key] its favourite key (for removing). Says so and
+     * reloads the favourites when done; failures become messages.
+     */
     fun setFavorite(kind: FavKind, id: String, key: String, on: Boolean) {
         scope.launch {
             val ok = exec { if (on) setFavorite(kind, id) else removeFavorite(kind, key) }
@@ -458,10 +538,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     // ---- commands ----
 
-    /** Short user-visible strings from the repository (set by the app). */
+    /** Looks up the repository's few user-visible strings by resource id (set by the app; "" until then). */
     var strings: (Int) -> String = { "" }
     private fun ctxString(id: Int) = strings(id)
 
+    /** Show [text] to the user (as [report]). */
     fun message(text: String) {
         _events.tryEmit(UiEvent.Message(text))
     }
@@ -469,6 +550,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /**
      * Run a command; report failures as a message and return false. A
      * returned status is applied at once.
+     *
+     * [block] runs in the caller's coroutine (ApiClient switches to IO
+     * itself); false at once when not paired. Cancellation is passed on,
+     * not reported. A 401 also sets [unauthorized].
      */
     suspend fun exec(block: suspend ApiClient.() -> Any?): Boolean {
         val a = api ?: return false
@@ -508,11 +593,12 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
-    /** Show a message to the user. */
+    /** Show a message to the user (an [UiEvent.Message]; dropped if 8 are waiting). */
     fun report(text: String) {
         _events.tryEmit(UiEvent.Message(text))
     }
 
+    /** Show the player's error message; a 401 also sets [unauthorized]. */
     fun report(e: ApiException) {
         if (e.status == 401) _unauthorized.value = true
         _events.tryEmit(UiEvent.Message(e.message ?: e.code))
@@ -538,10 +624,12 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
+    /** [exec] on the repository's scope, not waiting for it: for buttons. */
     fun command(block: suspend ApiClient.() -> Any?) {
         scope.launch { exec(block) }
     }
 
+    /** [execStart] on the repository's scope, not waiting for it. */
     fun startCommand(block: suspend ApiClient.(force: Boolean) -> Any?) {
         scope.launch { execStart(block) }
     }
@@ -599,5 +687,6 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         }
     }
 
+    /** [ApiClient.volume] as a [command]. */
     fun volume(cmd: String, target: String? = null) = command { volume(cmd, target) }
 }

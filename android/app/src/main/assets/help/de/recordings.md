@@ -1,23 +1,32 @@
 # Aufnahmen
 
-Der Player kann Fernsehsendungen auf seinen Datenträger aufnehmen und später abspielen. Aufnahmen werden so gespeichert, wie der Sender sie schickt (eine MPEG-TS-Datei, ohne Umwandlung), deshalb braucht das Aufnehmen kaum Rechenleistung: etwa 1–2,5 MB pro Sekunde, rund 4–9 GB pro Stunde in HD.
+Der Player kann Fernsehsendungen auf seinen Datenträger aufnehmen und später abspielen. Er speichert Aufnahmen so, wie der Sender sie schickt: als MPEG-TS-Datei, ohne Umwandlung. Deshalb braucht das Aufnehmen kaum Rechenleistung. Es schreibt etwa 1–2,5 MB pro Sekunde auf den Datenträger, in HD rund 4–9 GB pro Stunde.
 
 ## Einrichten
-Aufnahmen werden in der Konfiguration des Players eingeschaltet: **[recordings] path** nennt den Ordner für die Aufnahmen (zum Beispiel auf einer USB-SSD). **max_gb** begrenzt den Platz aller Aufnahmen, **keep_free_gb** den Platz, der auf dem Datenträger frei bleibt; eine Aufnahme, die darüber hinausginge, endet. **max_parallel** begrenzt, wie viele Sendungen gleichzeitig aufgenommen werden, **start_early_minutes** und **end_late_minutes** geben vor und nach jeder Sendung ein paar Minuten dazu.
+Aufnahmen werden im Abschnitt **[recordings]** der Konfiguration des Players eingeschaltet:
+- **path** nennt den Ordner für die Aufnahmen, z. B. auf einer USB-SSD.
+- **max_gb** begrenzt den Platz, den alle Aufnahmen zusammen belegen dürfen. **keep_free_gb** legt fest, wie viel Platz auf dem Datenträger frei bleibt. Eine Aufnahme, die eine dieser Grenzen überschreiten würde, endet.
+- **max_parallel** begrenzt, wie viele Sendungen gleichzeitig aufgenommen werden.
+- **start_early_minutes** und **end_late_minutes** geben vor und nach jeder Sendung ein paar Minuten dazu.
 
 ## Aufnehmen
-Öffne das Programm eines Senders (die Kalendertaste unter [Fernsehen](tv)) und tippe auf den roten Ring neben einer Sendung; bei einer laufenden Sendung wird der Rest aufgenommen. Während ein Sender läuft, hat [Läuft gerade](now-playing) eine Taste **Den Rest aufnehmen** für die laufende Sendung (ohne Programm: **Jetzt aufnehmen**, für eine Stunde). Der Player nimmt zur geplanten Zeit selbst auf, auch wenn dieses Gerät aus ist und während du etwas anderes schaust, sogar denselben Sender.
+Öffne das TV-Programm eines Senders (die Kalender-Schaltfläche im Reiter [Fernsehen](tv)) und tippe auf den roten Ring neben einer Sendung. Bei einer laufenden Sendung wird der Rest aufgenommen. Während ein Sender läuft, hat [Läuft gerade](now-playing) die Schaltfläche **Den Rest aufnehmen** für die laufende Sendung. Ohne TV-Programm heißt sie **Jetzt aufnehmen** und nimmt eine Stunde auf. Der Player nimmt zur geplanten Zeit selbst auf, auch wenn dieses Gerät aus ist und während du etwas anderes schaust, sogar denselben Sender.
 
-Die Taste zeigt, was geplant ist: Ein roter Ring heißt nicht aufgenommen; ein gefüllter roter Punkt heißt, die Aufnahme ist geplant, und während der Aufnahme pulsiert der Punkt (im Programm steht unter der Sendung außerdem „Aufnahme geplant“ oder „Wird gerade aufgenommen“). Tippe auf eine geplante Aufnahme, um sie abzusagen, und auf eine laufende, um sie zu beenden (nach einer Rückfrage; das Aufgenommene bleibt).
+Die Schaltfläche zeigt, was geplant ist:
+- Ein roter Ring bedeutet: nicht aufgenommen.
+- Ein gefüllter roter Punkt bedeutet: Die Aufnahme ist geplant. Während der Aufnahme pulsiert der Punkt. Im TV-Programm steht unter der Sendung außerdem **Aufnahme geplant** oder **Wird gerade aufgenommen**.
+- Tippe auf eine geplante Aufnahme, um sie abzusagen. Tippe auf eine laufende Aufnahme, um sie zu beenden. Vorher fragt die App nach. Das bisher Aufgenommene bleibt erhalten.
 
 ## Aufnahmen verwalten
-Die Taste **Aufnahmen** oben unter Fernsehen zeigt die geplanten, laufenden und fertigen Aufnahmen und den Platz, den sie belegen:
-- Tippe auf eine Aufnahme, um sie auf dem Fernseher abzuspielen; sie geht dort weiter, wo du aufgehört hast. Der Pfeil spielt sie von Anfang an. Eine laufende Aufnahme kannst du schauen, so weit sie schon ist.
-- Die Stopptaste beendet eine laufende Aufnahme (das Aufgenommene bleibt) oder sagt eine geplante ab.
+Die Schaltfläche **Aufnahmen** oben im Reiter Fernsehen zeigt die geplanten, laufenden und fertigen Aufnahmen und den Platz, den sie belegen:
+- Tippe auf eine Aufnahme, um sie auf dem Fernseher abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Der Pfeil spielt sie von Anfang an ab. Eine laufende Aufnahme kannst du ansehen, so weit sie schon aufgenommen ist.
+- Die Stopp-Schaltfläche beendet eine laufende Aufnahme (das Aufgenommene bleibt erhalten) oder sagt eine geplante ab.
 - Der Papierkorb löscht eine Aufnahme mit ihrer Datei.
 - Die Lupe oben filtert die Liste nach Titel oder Sender.
 
-Neben jeder Datei legt der Player eine kleine Notiz ab (*Datei*.json) mit Sender, Titel und Zeiten, damit Aufnahmen nach einer Neuinstallation des Players wiedergefunden werden.
+Neben jeder Datei legt der Player eine kleine Notiz mit Sender, Titel und Zeiten ab (DATEI.json). So findet er die Aufnahmen auch nach einer Neuinstallation wieder.
 
 ## Wenn eine Aufnahme scheitert
-Bricht der Stream eines Senders ab, öffnet der Player ihn wieder, solange die Sendung läuft; die Aufnahme zeigt dann an, dass sie Lücken hat. Eine Aufnahme, bei der nichts Brauchbares ankam, steht mit dem Grund als fehlgeschlagen in der Liste, und auf der Platte bleibt nichts zurück. (Bis Version 0.6.12 wurden Internet-Sender, HLS, als winzige, nicht abspielbare Datei gespeichert; solche Dateien werden nach dem Update von selbst aufgeräumt.) Internet-Sender kopiert ffmpeg, wenn es auf dem Player installiert ist, mit allen Tonspuren; sonst mpv, mit der Tonspur, die es abspielen würde.
+Bricht der Stream eines Senders ab, öffnet der Player ihn wieder, solange die Sendung läuft. Die Aufnahme zeigt dann an, dass sie Lücken hat. Eine Aufnahme, bei der nichts Brauchbares ankam, steht mit dem Grund als fehlgeschlagen in der Liste. Auf dem Datenträger bleibt dann nichts zurück.
+
+Internet-Sender (HLS) kopiert ffmpeg, wenn es auf dem Player installiert ist, mit allen Tonspuren. Sonst kopiert sie mpv, mit der Tonspur, die es abspielen würde. Bis Version 0.6.12 wurden Internet-Sender als winzige, nicht abspielbare Datei gespeichert. Solche Dateien räumt der Player nach dem Update von selbst auf.

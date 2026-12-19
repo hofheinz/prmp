@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 /// Output channel layouts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
+    /// Two channels, front left and right.
     #[default]
     Stereo,
     /// 5.1 upmixed from stereo, in HDMI (CEA-861) order as used by
@@ -15,6 +16,7 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// Number of output channels: 2 or 6.
     pub fn channels(self) -> usize {
         match self {
             Layout::Stereo => 2,
@@ -65,6 +67,7 @@ pub type SharedUpmix = Arc<Mutex<UpmixParams>>;
 
 /// The processing chain for one playback session.
 pub struct Chain {
+    /// Output layout, fixed for the chain's life.
     pub layout: Layout,
     gain: f32,
     limiter: Limiter,
@@ -72,10 +75,14 @@ pub struct Chain {
 }
 
 impl Chain {
+    /// A chain for `layout` with the default upmix settings (used only for 5.1)
+    /// and a gain of 0 dB.
     pub fn new(layout: Layout) -> Self {
         Self::with_upmix(layout, Arc::new(Mutex::new(UpmixParams::default())))
     }
 
+    /// A chain for `layout` that follows the shared upmix settings, looked at
+    /// for every block (ignored for stereo); gain 0 dB.
     pub fn with_upmix(layout: Layout, params: SharedUpmix) -> Self {
         let upmix = (layout == Layout::Surround51).then(|| {
             let p = *params.lock().unwrap();
@@ -85,6 +92,7 @@ impl Chain {
     }
 
     /// Set the gain (dB) for the following samples, e.g. at a track change.
+    /// Clamped to −40…+20 dB; the limiter catches what goes over −0.3 dBFS.
     pub fn set_gain_db(&mut self, db: f32) {
         self.gain = db_to_lin(db.clamp(-40.0, 20.0));
     }

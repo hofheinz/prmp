@@ -2,13 +2,13 @@
 
 Die Warteschlange enthält die Titel, die der Player nacheinander abspielt. Sie liegt auf dem Player: Alle Geräte sehen und ändern dieselbe Warteschlange.
 
-Sie ist der letzte Reiter von [Musik](music); auch die Warteschlangen-Taste oben links in [Läuft gerade](now-playing) öffnet sie.
+Sie ist der letzte Reiter von [Musik](music). Auch die Schaltfläche **Warteschlange** oben links in [Läuft gerade](now-playing) öffnet sie.
 
-- Zieh einen Titel am Griff, um ihn zu verschieben; entferne ihn über sein Menü.
+- Ziehe einen Titel am Griff, um ihn zu verschieben. Über sein Menü entfernst du ihn.
 - Tippe auf einen Titel, um ihn sofort abzuspielen.
 - **Warteschlange leeren** beendet die Wiedergabe und entfernt alle Titel.
-- **Warteschlange als Playlist speichern** bewahrt sie für später auf ([Playlists](playlists)).
+- **Warteschlange als Playlist speichern** bewahrt sie für später auf (siehe [Playlists](playlists)).
 
-Auf breiten Bildschirmen kann die Warteschlange neben den anderen Ansichten stehen bleiben (siehe [Einstellungen](settings)); solange der Reiter Warteschlange offen ist, verschwindet sie dort.
+Auf breiten Bildschirmen kann die Warteschlange neben den anderen Ansichten stehen bleiben (siehe [Einstellungen](settings), Bedienung → **Warteschlange neben anderen Ansichten**). Solange der Reiter Warteschlange offen ist, wird sie dort ausgeblendet.
 
-Die [intelligente Zufallswiedergabe](smart-shuffle) kann die Warteschlange selbständig auffüllen.
+Die [intelligente Zufallswiedergabe](smart-shuffle) kann die Warteschlange selbstständig auffüllen.

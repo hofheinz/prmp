@@ -1,17 +1,63 @@
 # Einstellungen
 
-- **Player**: Version, Adresse und Zertifikats-Fingerabdruck des Players .
-- **Musikbibliothek**: ihre Größe. **Neu einlesen** durchsucht den Musikordner erneut (Filme: Menü des Reiters [Video](videos)).
-- **Gekoppelte Geräte**: alle Geräte, die den Player verwenden dürfen, mit ihren [Rollen](pairing). Administratoren können Geräte entfernen.
-- **Klang**: [5.1-Surround](surround) und Lautstärkeangleichung (ReplayGain). „Automatisch“ gleicht pro Album an, bei Zufallswiedergabe pro Titel.
-- **Filme & TV**: ob Filme mit Untertiteln beginnen: **Aus**, **Nur erzwungene** (nur die Stellen in einer anderen Sprache, wenn der Film eine solche Spur hat; die Voreinstellung) oder **An**. Die Einstellung liegt auf dem Player und gilt für alle Geräte; die Liste bevorzugter Sprachen des Players wählt die Spur. Im Untertitel-Menü eines laufenden Films kannst du sie jederzeit ändern.
-  - **HDMI-Ausgabemodus**: *Auto* (die Voreinstellung) stellt den Fernseher vor jedem Film auf dessen Bildrate: eine Blu-ray auf 23,98 oder 24 Hz (ohne Ruckeln), eine PAL-DVD oder europäisches Fernsehen auf 50 Hz, eine NTSC-DVD auf 59,94 Hz, in 1080p oder für einen 4K-Film in 4K. Kleinere Bilder (DVDs, 720p) skaliert der Player selbst, was meist besser aussieht als die Skalierung des Fernsehers. Live-TV-Sender und Online-Videos nutzen, was der Player beim letzten Abspielen gesehen hat. Ein fester Modus (einer der vom Fernseher angebotenen) gilt für jedes Video. Beim Wechsel des Modus wird das Bild des Fernsehers kurz dunkel; der Player wechselt, solange der Bildschirm noch schwarz ist.
-  - **Schwarze Balken**: Filme auf DVD haben oft schwarze Balken oben und unten (oder an den Seiten) im Bild, sodass sie auf einem breiten Fernseher klein erscheinen. Der Player findet sie nach etwa zehn Sekunden und schneidet sie weg: *Bei DVDs entfernen* (die Voreinstellung), *Wann immer möglich entfernen* oder *Behalten*. Das geht nur bei Bildern, die der Player in Software dekodiert (alle DVDs und das meiste Fernsehen, nicht HEVC). In [Läuft gerade](now-playing) tut **Zoom** dasselbe auf Wunsch.
-  - **Tasten der TV-Fernbedienung**: Pfeiltasten, OK und Lautstärketasten der Fernbedienung des Fernsehers können tun, was eine Schaltfläche von [Läuft gerade](now-playing) tut, etwa springen Hoch und Runter 1 min zurück und vor oder schalten den Zoom, OK zeigt die Position. Tasten auf *Wie üblich* tun, was sie immer taten (Pfeiltasten: 10 s springen; OK: Wiedergabe/Pause, oder das [Programm auf dem Fernseher](tv), während ein Sender läuft; Lautstärke: die Lautstärke). Viele Fernseher behalten die Lautstärketasten für sich und geben sie nicht an den Player weiter.
-- **Darstellung**: hell oder dunkel (oder wie in Android eingestellt), die Farben (passend zum Hintergrundbild ab Android 12 oder eine von mehreren festen Farbpaletten), ein schwarzer Hintergrund im dunklen Modus (spart bei OLED-Bildschirmen Strom), die Animationen, die Größe der Oberfläche und ob Alben und Filme als Kacheln oder als Liste erscheinen.
-  - **Animationen**: *Normal* folgt der Animationsgeschwindigkeit von Android (sind Animationen in den Bedienungshilfen oder Entwickleroptionen von Android entfernt, bewegt sich auch hier nichts). *Weniger* wechselt Ansichten, auch beim Zurückgehen, mit kurzem Überblenden, und Listeneinträge gleiten nicht mehr an ihren Platz. *Aus* wechselt Ansichten sofort.
-- **Bedienung**: was Tippen und langes Drücken bewirkt, der Aufbau der Ansicht [Läuft gerade](now-playing), wohin die Lautstärketasten wirken, die Warteschlange neben anderen Ansichten und was geschieht, wenn sich der Fernseher aus- und wieder einschaltet (oder zu einem anderen Eingang oder einer App wechselt und zurück): Fernsehen, Radio und Webseiten stoppen immer, wenn er ausgeht (ein Film oder Musik pausiert oder stoppt); geht er wieder an, startet der Player Fernsehen auf dem letzten Sender, oder (*Was lief*) Fernsehen, Radio oder eine [Webseite](web) neu, und ein Film wartet pausiert, oder (*Ein leerer Bildschirm*) nichts, wobei ein pausierter Film stoppt (er behält seine Stelle).
-- **Licht**: [Licht zur Musik](lights-music).
-- **Online**: [Liedtexte](lyrics) von LRCLIB und Seiten von [MusicBrainz](musicbrainz), die dieses Gerät holt, und das [TV-Programm](tv), das der Player von der hier festgelegten Adresse holt. **Alle fehlenden Details jetzt holen** ergänzt Liedtexte und Filmdetails für die ganze Bibliothek auf einmal; Details und Plakate von [Filmen](videos) lädt der Player selbst herunter, nur auf Anfrage.
+## Player
+- Die Adresse des Players mit seiner Version (prmpd …) und ob dieses Gerät mit ihm verbunden ist.
+- **Fingerabdruck des Zertifikats**: der Fingerabdruck des Zertifikats des Players. Dieses Gerät hat ihn beim Koppeln geprüft.
+- **Rolle dieses Geräts**: **Administrator** oder **Steuerung** (siehe [Geräte koppeln und Rollen](pairing)).
+
+## Klang
+Die Einstellungen für den Klang liegen auf dem Player und gelten für alle Geräte.
+- **5.1-Surround**: Der Player rechnet Stereo für die Soundbar auf 5.1 hoch. **Raumklang** wählt eine Voreinstellung und passt sie fein an (siehe [Raumklang](surround)).
+- **Licht zur Musik**: Zigbee-Lampen, die der Musik folgen (siehe [Licht zur Musik](lights-music)).
+- **Lautstärkeangleichung** (ReplayGain): *Automatisch* gleicht pro Album an, bei Zufallswiedergabe pro Titel. Weitere Möglichkeiten sind *Album*, *Titel* und *Aus*.
+
+## Video
+Die Einstellungen für Video liegen auf dem Player und gelten für alle Geräte.
+- **Untertitel beim Start**: ob Filme mit Untertiteln beginnen. *Aus*, *Nur erzwungene* (die Voreinstellung) oder *An*. *Nur erzwungene* zeigt nur die Stellen in einer anderen Sprache, wenn der Film eine solche Spur hat. Welche Spur der Player wählt, bestimmt seine Liste bevorzugter Sprachen. Im Untertitel-Menü eines laufenden Films kannst du die Untertitel jederzeit ändern.
+- **Anzeigemodus**: der HDMI-Modus, auf den der Player den Fernseher für Videos stellt. *Auto* (die Voreinstellung) stellt den Fernseher vor jedem Film auf dessen Bildrate: eine Blu-ray auf 23,98 oder 24 Hz (ohne Ruckeln), eine PAL-DVD oder europäisches Fernsehen auf 50 Hz, eine NTSC-DVD auf 59,94 Hz. Die Auflösung ist 1080p, bei einem 4K-Film 4K. Kleinere Bilder (DVDs, 720p) skaliert der Player selbst. Das sieht meist besser aus als die Skalierung des Fernsehers. Fernsehsender und Online-Videos nutzen den Modus, den der Player beim letzten Abspielen erkannt hat. Ein fester Modus (einer der Modi, die der Fernseher anbietet) gilt für jedes Video. Beim Wechsel des Modus wird das Bild des Fernsehers kurz dunkel. Der Player wechselt den Modus deshalb, solange der Bildschirm noch schwarz ist.
+- **Schwarze Balken**: Filme auf DVD haben oft schwarze Balken im Bild, oben und unten oder an den Seiten. Auf einem breiten Fernseher wirkt das Bild dann klein. Der Player erkennt die Balken nach etwa zehn Sekunden und schneidet sie weg: *Bei DVDs entfernen* (die Voreinstellung), *Wann immer möglich entfernen* oder *Behalten*. Das geht nur bei Bildern, die der Player in Software dekodiert: bei allen DVDs und den meisten Fernsehsendern, aber nicht bei HEVC. In [Läuft gerade](now-playing) tut der Zoom (*Schwarze Balken entfernt*) dasselbe auf Wunsch.
+- **Tasten der TV-Fernbedienung**: Die Pfeiltasten, OK und die Lautstärketasten der TV-Fernbedienung können tun, was eine Schaltfläche in [Läuft gerade](now-playing) tut. Zum Beispiel können **Nach oben** und **Nach unten** um 1 min zurück- und vorspringen oder den Zoom umschalten, und **OK** kann die Position zeigen. Tasten auf *Wie üblich* tun, was sie immer tun. Die Pfeiltasten springen um 10 s, und die Lautstärketasten ändern die Lautstärke. OK schaltet zwischen Abspielen und Pause um. Während ein Sender läuft, öffnet OK stattdessen das Programm auf dem Fernseher (siehe [Fernsehen](tv)). Viele Fernseher behalten die Lautstärketasten für sich und geben sie nicht an den Player weiter.
+
+## Intelligente Zufallswiedergabe und Hörverlauf
+Dieser Eintrag öffnet die [intelligente Zufallswiedergabe](smart-shuffle). Er zeigt, wie viele Wiedergaben dieses Gerät aufgezeichnet hat.
+
+## Darstellung
+Diese Einstellungen gelten nur für dieses Gerät.
+- **Hell oder dunkel**: *Hell*, *Dunkel* oder *Wie in Android eingestellt*.
+- **Farben**: *Passend zum Hintergrundbild* (ab Android 12) oder eine von mehreren festen Farbpaletten.
+- **Schwarzer Hintergrund**: Schwarz statt Dunkelgrau im dunklen Modus. Das spart bei OLED-Bildschirmen Strom.
+- **Animationen**: *Normal* folgt der Animationsgeschwindigkeit von Android. Sind Animationen in den Bedienungshilfen oder Entwickleroptionen von Android entfernt, bewegt sich auch hier nichts. *Weniger* wechselt Ansichten mit kurzem Überblenden, auch beim Zurückgehen, und Listeneinträge gleiten nicht mehr an ihren Platz. *Aus* wechselt Ansichten sofort.
+- **Größe der Oberfläche**: *Automatisch* wählt eine Größe passend zu diesem Bildschirm. Du kannst auch eine feste Größe in Prozent wählen.
+- **Alben anzeigen als** und **Filme & Serien anzeigen als**: *Kacheln* mit großen Bildern oder eine *Liste* mit einem Eintrag je Zeile, sodass mehr auf den Bildschirm passt.
+
+## Bedienung
+- **Tippen auf einen Titel**, **Langes Drücken auf Titel oder Album** sowie langes Drücken und Wischen in Warteschlange und Playlists: was diese Gesten jeweils bewirken, z. B. das Album ab diesem Titel abspielen oder das Menü zeigen.
+- **Ansicht „Läuft gerade“**: die Schaltflächen der Ansicht [Läuft gerade](now-playing), ihre Reihen und Reihenfolge sowie die Details.
+- **Lautstärketasten**: worauf die Lautstärketasten dieses Geräts wirken. *Ausgabegerät* (die Voreinstellung) wirkt wie die Lautstärke-Schaltflächen in Läuft gerade. *Eigene Lautstärke des Players* ändert stattdessen die Lautstärke des Players. *Dieses Gerät* überlässt die Tasten diesem Gerät. Mit **Auch außerhalb der App** wirken sie auch bei gesperrtem Bildschirm oder wenn eine andere App im Vordergrund ist, solange etwas spielt.
+- **Warteschlange neben anderen Ansichten**: Auf breiten Bildschirmen, etwa einem Tablet im Querformat, bleibt die [Warteschlange](queue) neben den anderen Ansichten stehen.
+- **Wenn der Fernseher während eines Films oder Musik ausgeht**: Das gilt auch, wenn der Fernseher zu einem anderen Eingang oder einer App wechselt. *Pausieren* (die Voreinstellung) oder *Stoppen*. Mit *Nach automatischem Standby wieder einschalten* schaltet der Player den Fernseher wieder ein, wenn dieser nach Stunden ohne Tastendruck von selbst in den Standby gegangen ist. Die Wiedergabe läuft dann weiter. Hast du den Fernseher selbst ausgeschaltet, pausiert die Wiedergabe. Fernsehen, Radio und Webseiten stoppen immer.
+- **Wenn der Fernseher wieder angeht**: *Fernsehen auf dem letzten Sender* (die Voreinstellung) startet das Fernsehen. Ein Film behält dabei seine Position. *Was lief* startet Fernsehen, Radio oder eine [Webseite](web) neu, und ein Film oder Musik wartet pausiert an der bisherigen Stelle. *Ein leerer Bildschirm* startet nichts, und ein pausierter Film oder pausierte Musik stoppt. Die Stelle bleibt dabei erhalten.
+
+## Online
+Dieses Gerät holt Liedtexte und die Seiten von MusicBrainz. Der Player holt das TV-Programm, Details zu Filmen und Bilder von Interpreten, und zwar nur auf Anfrage oder nach dem Zeitplan, der hier festgelegt ist.
+- **Liedtexte von LRCLIB**: sucht fehlende [Liedtexte](lyrics) auf lrclib.net, wenn du sie öffnest. Die Anfrage stellt dieses Gerät, nicht der Player.
+- **Geholte Liedtexte vergessen**: entfernt die online gesuchten Liedtexte vom Player.
+- **MusicBrainz in der App**: zeigt Seiten von [MusicBrainz](musicbrainz) in der App. Dieses Gerät holt sie.
+- **TV-Programm**: die Adresse, von der der Player das TV-Programm holt, und wie oft (siehe [Fernsehen](tv)).
+- **Alle fehlenden Details jetzt holen**: holt einmal für die ganze Bibliothek, was fehlt. Der Player lädt Details und Plakate von [Filmen](videos) und Serien mit IMDb-ID herunter, außerdem Bilder von Interpreten, die noch keins haben. Ist **Liedtexte von LRCLIB** eingeschaltet, holt dieses Gerät auch die Liedtexte aller Titel. Alles wird auf dem Player gespeichert und gilt für alle Geräte.
+- **Metadaten-Dateien exportieren**: schreibt für jedes Video eine Datei mit seinen Details und Folgen in den Metadaten-Ordner des Players (siehe [Serien auf Disc](videos-series)).
+
+## Musikbibliothek
+Die Zahl der Interpreten, Alben und Titel. **Neu einlesen** durchsucht den Musikordner erneut. Filme liest du mit der Schaltfläche **Neu einlesen** (dem kreisförmigen Pfeil) oben im Reiter Filme neu ein.
+
+## Gekoppelte Geräte
+Diesen Abschnitt sehen nur Administrator-Geräte. Er zeigt alle Geräte, die den Player verwenden dürfen, mit ihren [Rollen](pairing) und wann sie zuletzt gesehen wurden. Tippe auf ein Gerät, um seine Rolle zu ändern. Der Papierkorb entfernt ein Gerät.
+
+## Dieses Gerät
+- **Mit einem Player koppeln** öffnet das Koppeln, etwa nachdem der Player neu eingerichtet wurde.
+- **Dieses Gerät entkoppeln**: Der Player vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit **prmpctl pair**.
+
+## Über
+Die Version und die Lizenz der App sowie ein Link zum **Quellcode**.
 
 Siehe auch: [Fehlerbehebung](troubleshooting).

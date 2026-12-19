@@ -63,6 +63,7 @@ fun listsMove(): Boolean = LocalAnimations.current == Animations.NORMAL
 @ReadOnlyComposable
 fun appear(): EnterTransition = if (LocalAnimations.current == Animations.OFF) EnterTransition.None else fadeIn(motion(tween(300)))
 
+/** The counterpart of [appear]. */
 @Composable
 @ReadOnlyComposable
 fun disappear(): ExitTransition = if (LocalAnimations.current == Animations.OFF) ExitTransition.None else fadeOut(motion(tween(300)))
@@ -76,6 +77,7 @@ fun unfold(): EnterTransition = when (LocalAnimations.current) {
     Animations.OFF -> EnterTransition.None
 }
 
+/** The counterpart of [unfold]. */
 @Composable
 @ReadOnlyComposable
 fun fold(): ExitTransition = when (LocalAnimations.current) {

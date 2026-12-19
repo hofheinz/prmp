@@ -104,8 +104,10 @@ import io.github.hofheinz.prmp.ui.components.matching
 
 // ---- list of playlists ----
 
+/** All playlists (null: not loaded). */
 data class PlaylistsUi(val items: List<PlaylistSummary>? = null, val error: String? = null)
 
+/** Lists, creates and imports playlists; reloads when they change. */
 class PlaylistsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.app
     private val repo = app.repository
@@ -226,6 +228,7 @@ fun PlaylistsList(onOpen: (Long) -> Unit, search: ListSearch) {
     }
 }
 
+/** A dialog asking for a name ([title] a string resource); OK gives it trimmed, only if not blank. */
 @Composable
 fun NameDialog(title: Int, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
@@ -247,8 +250,10 @@ fun NameDialog(title: Int, initial: String, onDismiss: () -> Unit, onOk: (String
 
 // ---- one playlist ----
 
+/** One playlist with its entries; [deleted] once it is gone. */
 data class PlaylistUi(val detail: PlaylistDetail? = null, val error: String? = null, val deleted: Boolean = false)
 
+/** Loads and edits the playlist of the route's [id]; reloads when it or the library changes. */
 class PlaylistViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val repo = application.app.repository
     val id: Long = handle["id"] ?: 0L
@@ -327,6 +332,7 @@ class PlaylistViewModel(application: Application, handle: SavedStateHandle) : An
     }
 }
 
+/** One playlist: play or queue it, reorder and remove entries, rename, export, delete. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistScreen(onBack: () -> Unit) {
@@ -489,6 +495,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
 
 // ---- "add to playlist" dialog ----
 
+/** Add [source] to an existing or a new playlist. */
 @Composable
 fun AddToPlaylistDialog(source: PlaylistSource, onDismiss: () -> Unit) {
     val ctx = LocalContext.current

@@ -6,7 +6,9 @@
 pub struct Picture {
     /// FLAC/ID3 picture type (3 = front cover).
     pub kind: u32,
+    /// MIME type as stored, e.g. `image/jpeg`; may be empty.
     pub mime: String,
+    /// The image file data.
     pub data: Vec<u8>,
 }
 

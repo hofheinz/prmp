@@ -9,27 +9,43 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
+/// A simulated device and what it has been told.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimDevice {
+    /// IEEE address.
     pub ieee: u64,
+    /// Short network address.
     pub nwk: u16,
+    /// What it reports in its simple descriptors.
     pub endpoints: Vec<Endpoint>,
+    /// Basic cluster manufacturer name.
     pub manufacturer: String,
+    /// Basic cluster model identifier.
     pub model: String,
+    /// Announces itself as mains-powered.
     pub mains: bool,
+    /// On/off state.
     pub on: bool,
+    /// Current level (brightness, 0–254).
     pub level: u8,
+    /// Current colour as ZCL CIE x and y (value / 65536).
     pub xy: (u16, u16),
+    /// Colour temperature in mireds.
     pub ct: u16,
+    /// ZCL colour mode: 0 hue and saturation, 1 xy, 2 colour temperature.
     pub color_mode: u8,
+    /// Groups it has been added to.
     pub groups: Vec<u16>,
+    /// Bindings made: (cluster, destination).
     pub binds: Vec<(u16, BindDst)>,
+    /// It was asked to leave; it then answers nothing.
     pub left: bool,
     /// ZCL commands received: (cluster, command).
     pub commands: Vec<(u16, u8)>,
 }
 
 impl SimDevice {
+    /// A colour bulb (IKEA TRÅDFRI) with endpoint 1, switched off.
     pub fn light(ieee: u64, nwk: u16) -> SimDevice {
         SimDevice {
             ieee,
@@ -56,6 +72,7 @@ impl SimDevice {
         }
     }
 
+    /// A battery remote (IKEA TRÅDFRI) with endpoint 1.
     pub fn remote(ieee: u64, nwk: u16) -> SimDevice {
         SimDevice {
             endpoints: vec![Endpoint {
@@ -96,12 +113,16 @@ impl State {
     }
 }
 
+/// The simulated stick. Clones share the same state. A thread reads the
+/// host's frames and answers them; tests inspect and change the state
+/// through the methods.
 #[derive(Clone)]
 pub struct Sim {
     state: Arc<Mutex<State>>,
     out: Arc<Mutex<UnixStream>>,
 }
 
+/// The simulated stick's IEEE address.
 pub const STICK_IEEE: u64 = 0x00212effff0a0b0c;
 
 impl Sim {
@@ -121,10 +142,10 @@ impl Sim {
                     break;
                 }
                 for &b in &buf[..n] {
-                    if let Some(f) = dec.push(b) {
-                        if let Some(rx) = Rx::parse(&f) {
-                            s.handle(rx);
-                        }
+                    if let Some(f) = dec.push(b)
+                        && let Some(rx) = Rx::parse(&f)
+                    {
+                        s.handle(rx);
                     }
                 }
             }
@@ -289,22 +310,28 @@ impl Sim {
         self.state.lock().unwrap().permit
     }
 
+    /// A device's current state.
     pub fn device(&self, ieee: u64) -> Option<SimDevice> {
         self.state.lock().unwrap().devices.iter().find(|d| d.ieee == ieee).cloned()
     }
 
+    /// A parameter's value as last written (or preset by the simulator).
     pub fn param(&self, id: u8) -> Option<Vec<u8>> {
         self.state.lock().unwrap().nv.get(&id).cloned()
     }
 
+    /// Every APS data request received, in order.
     pub fn requests(&self) -> Vec<ApsRequest> {
         self.state.lock().unwrap().requests.clone()
     }
 
+    /// The network state the host last asked for.
     pub fn network_state(&self) -> u8 {
         self.state.lock().unwrap().network
     }
 
+    /// Makes frames to short address `nwk` go undelivered (as a sleeping or
+    /// distant device), or delivered again.
     pub fn set_unreachable(&self, nwk: u16, unreachable: bool) {
         let mut st = self.state.lock().unwrap();
         st.unreachable.retain(|&n| n != nwk);

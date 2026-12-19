@@ -119,8 +119,12 @@ const MAX_RATE: f64 = 60.5;
 /// whole rate), else the TV's preferred mode.
 pub fn choose_mode<'a>(modes: &'a [Mode], source: &Source) -> Option<&'a Mode> {
     let area = |m: &Mode| m.width as u64 * m.height as u64;
-    let preferred =
-        modes.iter().find(|m| m.preferred && !m.interlaced).or_else(|| modes.iter().max_by_key(|m| area(m)))?;
+    let progressive = || modes.iter().filter(|m| !m.interlaced);
+    let preferred = modes
+        .iter()
+        .find(|m| m.preferred && !m.interlaced)
+        .or_else(|| progressive().max_by_key(|m| area(m)))
+        .or_else(|| modes.iter().max_by_key(|m| area(m)))?;
     let shape = preferred.width as f64 / preferred.height.max(1) as f64;
     let same_shape = |m: &&Mode| ((m.width as f64 / m.height.max(1) as f64) / shape - 1.0).abs() < 0.03;
     let mut usable: Vec<&Mode> =
@@ -141,9 +145,11 @@ pub fn choose_mode<'a>(modes: &'a [Mode], source: &Source) -> Option<&'a Mode> {
     let order: Vec<(u32, u32)> = sizes[chosen..].iter().chain(sizes[..chosen].iter().rev()).copied().collect();
     let at = |size: (u32, u32)| usable.iter().copied().filter(move |m| (m.width, m.height) == size);
     let Some(rate) = source.picture_rate() else {
-        // Rate unknown: the preferred rate at that size, else the highest.
+        // Rate unknown: the preferred rate at that size (the region's, 50
+        // or 60 Hz), unless that is a film rate (some TVs prefer 4K at 24
+        // or 30 Hz, which would make TV judder); else the highest.
         return at(order[0])
-            .find(|m| (m.refresh - preferred.refresh).abs() < 0.01)
+            .find(|m| (m.refresh - preferred.refresh).abs() < 0.01 && m.refresh >= 49.0)
             .or_else(|| at(order[0]).max_by(|a, b| a.refresh.total_cmp(&b.refresh)));
     };
     // Interlaced video: field rate, else frame rate (every other field).
@@ -442,6 +448,13 @@ mod tests {
         // Rate unknown: the preferred rate at that size, else the highest.
         assert_eq!(pick(&src(3840, 2160, None, false)), "3840x2160@60.00");
         assert_eq!(pick(&src(1920, 1080, None, false)), "1920x1080@60.00");
+        // A TV preferring 4K at 30 Hz: not 30 Hz for a rate not known.
+        let mut modes = vec![m(3840, 2160, 30.0), m(1920, 1080, 30.0), m(1920, 1080, 60.0), m(1920, 1080, 50.0)];
+        modes[0].preferred = true;
+        assert_eq!(choose_mode(&modes, &src(1920, 1080, None, false)).unwrap().name(), "1920x1080@60.00");
+        // No progressive preferred mode: the largest progressive one.
+        let modes = vec![Mode { interlaced: true, preferred: true, ..m(1920, 1080, 50.0) }, m(1280, 720, 50.0)];
+        assert_eq!(choose_mode(&modes, &src(1280, 720, Some(50.0), false)).unwrap().name(), "1280x720@50.00");
     }
 
     #[test]

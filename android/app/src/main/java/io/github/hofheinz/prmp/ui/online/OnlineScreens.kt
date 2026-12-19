@@ -135,6 +135,7 @@ private enum class OnlineTab(val label: Int) {
     HISTORY(R.string.online_tab_history),
 }
 
+/** The Online videos tab: search, favourites, online playlists and history (null: not loaded). */
 data class OnlineUi(
     val searching: Boolean = false,
     val query: String = "",
@@ -148,6 +149,7 @@ data class OnlineUi(
     val error: String? = null,
 )
 
+/** Loads the Online videos tab's lists and reloads each when it changes on the player. */
 class OnlineViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _state = MutableStateFlow(OnlineUi())
@@ -755,8 +757,10 @@ fun AddToOnlinePlaylistDialog(items: List<OnlineItem>, onDismiss: () -> Unit) {
 
 // ---- one playlist ----
 
+/** An online playlist with its entries; [deleted] once it is gone. */
 data class OnlinePlaylistUi(val detail: OnlinePlaylistDetail? = null, val error: String? = null, val deleted: Boolean = false)
 
+/** Loads the online playlist of the route's [id]. */
 class OnlinePlaylistViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     val repo = application.app.repository
     val id: Long = handle["id"] ?: 0L

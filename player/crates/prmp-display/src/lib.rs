@@ -4,6 +4,15 @@
 //! connected HDMI connector (keeping the current mode if one is set, to avoid
 //! a mode switch), and holds it until dropped. This hides the console, cursor
 //! and boot messages; on an OLED, black pixels are simply off.
+//!
+//! [`BlackScreen`] holds the display; [`output`] only looks (connector,
+//! modes, HDR support from the EDID) and needs no DRM master. Only one
+//! process can be DRM master: whoever shows video or web pages (mpv, the
+//! browser's compositor) needs the [`BlackScreen`] dropped first, and a new
+//! one is made afterwards. Needs read and write access to
+//! `/dev/dri/card*`; all calls block briefly on the kernel.
+
+#![warn(missing_docs)]
 
 use drm::buffer::DrmFourcc;
 use drm::control::{Device as ControlDevice, ModeTypeFlags, connector, crtc, dumbbuffer::DumbBuffer, framebuffer};
@@ -14,14 +23,20 @@ use std::path::{Path, PathBuf};
 pub mod edid;
 pub use edid::Hdr;
 
+/// Errors from the display.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// A DRM call or reading `/dev/dri` failed, for example because another
+    /// process (mpv, the compositor) holds the display.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// No connected HDMI connector with modes (or not the one named), or no
+    /// such mode for [`BlackScreen::set_mode`].
     #[error("no DRM device with a connected HDMI output found")]
     NoOutput,
 }
 
+/// Result with this crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 struct Card(File);
@@ -56,12 +71,15 @@ fn is_hdmi(info: &connector::Info) -> bool {
 /// One display mode of a connector, as mpv's `--drm-mode` names it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Mode {
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
     /// Exact refresh rate (e.g. 23.976), as mpv computes it.
     pub refresh: f64,
     /// The TV's preferred mode.
     pub preferred: bool,
+    /// Whether the mode is interlaced; `refresh` then counts fields.
     pub interlaced: bool,
 }
 

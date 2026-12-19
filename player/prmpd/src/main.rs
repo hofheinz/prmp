@@ -1,4 +1,28 @@
 //! prmpd: the prmp music player daemon.
+//!
+//! Start-up order (in [`run`]): configuration (`config.rs`, migrated in
+//! memory if older), state and cache directories, TLS identity, `state.db`,
+//! the music library index, metadata folder, display, videos (mpv), lights,
+//! CEC and power, internet radio, the audio engine and the [`player::Player`]
+//! that owns them; then the API listeners and the admin socket are bound,
+//! and only then the Landlock sandbox is applied (`sandbox.rs`), so that
+//! everything opened before stays usable and nothing new outside the
+//! allowed paths and ports can be. Scans and the folder watchers start last.
+//!
+//! Threads: one multi-threaded tokio runtime. Blocking work (SQLite,
+//! files, CEC, HTTP downloads) runs in `spawn_blocking`; the audio engine
+//! and the CEC reader have their own threads and report through channels
+//! that the event loops here pass to the player.
+//!
+//! Other programs prmpd runs, all inside its sandbox, with arguments
+//! passed as such (never pasted into a shell command): mpv (videos, live
+//! TV, radio; JSON IPC over a Unix socket, `video/mpv.rs`), yt-dlp
+//! (`online.rs`), ffmpeg (recordings, `recordings.rs`), and the web
+//! browser in its compositor (`web.rs`).
+//!
+//! Files are created private (umask 077). SIGTERM or SIGINT saves the
+//! position, ends mpv, the radio and the browser, and gives the display
+//! back.
 
 mod admin;
 mod api;
@@ -102,25 +126,150 @@ fn main() -> anyhow::Result<()> {
             cfg.network.admin_socket.display()
         );
     }
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg))
-}
-
-async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
     tracing::info!("prmpd {} starting", env!("CARGO_PKG_VERSION"));
+    // SAFETY: geteuid only reads the process's user ID.
+    if unsafe { libc::geteuid() } == 0 {
+        tracing::warn!(
+            "running as root: prmpd needs no privileges; run it as its own user (the package's service does, as \"prmp\")"
+        );
+    }
     // The TV on the Pi's second HDMI port: sound and CEC follow the picture.
+    // A connector named in the configuration counts even while the TV is
+    // off (or does not answer on HDMI), else the one a TV is plugged into.
     if !args.no_display {
-        if let Ok(out) = prmp_display::output(cfg.display.connector.as_deref()) {
+        let port = cfg.display.connector.clone().or_else(|| prmp_display::output(None).ok().map(|o| o.connector));
+        if let Some(port) = port {
             let d = config::Config::default();
             devices::follow_hdmi_port(
-                &out.connector,
+                &port,
                 &mut cfg.audio.device,
                 &mut cfg.cec.device,
                 (&d.audio.device, &d.cec.device),
             );
         }
     }
+    // Folders prmpd writes to must exist before the sandbox names them.
     std::fs::create_dir_all(&cfg.state.dir)?;
     std::fs::create_dir_all(&cfg.state.cache_dir)?;
+    let _ = std::fs::create_dir_all(cfg.metadata_dir());
+    if let Some(parent) = cfg.network.admin_socket.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if cfg.live_tv.enabled
+        && let Some(dir) = &cfg.recordings.path
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        tracing::warn!("recordings folder {}: {e}", dir.display());
+    }
+    // Lights: the Zigbee stick is looked for now, before the sandbox.
+    let zigbee = cfg.lights.zigbee_path();
+    // Sandbox (§5): applied before the runtime starts its threads, so that
+    // every thread and every program started later is confined. Landlock
+    // works per thread: a rule set applied later would confine only the
+    // thread that applies it.
+    if cfg.security.sandbox {
+        if let Err(e) = sandbox::restrict(&sandbox_paths(&cfg, zigbee.as_deref())) {
+            tracing::warn!("sandbox setup failed: {e}");
+        }
+    } else {
+        tracing::warn!("[security] sandbox = false: running without the Landlock sandbox");
+    }
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg, zigbee))
+}
+
+/// What prmpd (and every program it starts) may still reach once the
+/// sandbox is applied: no new files outside these paths, no TCP listeners
+/// but the API's, and no outgoing TCP connections but to these ports.
+fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sandbox::Paths {
+    let videos = cfg.video.enabled || cfg.live_tv.enabled || cfg.online_video.enabled;
+    let mut rw = vec![
+        cfg.state.dir.clone(),
+        cfg.state.cache_dir.clone(),
+        cfg.metadata_dir(),
+        "/dev/snd".into(),
+        "/dev/dri".into(),
+    ];
+    rw.push(cfg.cec.device.clone());
+    if let Some(z) = zigbee {
+        rw.push(z.to_path_buf());
+    }
+    if let Some(parent) = cfg.network.admin_socket.parent() {
+        rw.push(parent.to_path_buf());
+    }
+    // mpv runs inside the same sandbox: it reads the videos, writes its
+    // control socket and caches in the state and cache directories, and
+    // opens /dev/null for its standard input.
+    rw.push("/dev/null".into());
+    if cfg.live_tv.enabled
+        && let Some(dir) = &cfg.recordings.path
+    {
+        rw.push(dir.clone());
+    }
+    let mut ro: Vec<PathBuf> = ["/usr", "/bin", "/sbin", "/lib", "/etc", "/proc", "/sys"].map(PathBuf::from).to_vec();
+    if cfg.music.enabled {
+        ro.push(cfg.music.path.clone());
+    }
+    if cfg.video.enabled {
+        ro.push(cfg.video.path.clone());
+    }
+    // Hardware video decoding (the Pi 5's HEVC decoder through V4L2,
+    // frames in DMA buffers); udev's database names the devices.
+    if videos {
+        rw.extend(sandbox::hw_decoder_devices());
+        rw.push("/dev/dma_heap".into());
+        ro.push("/run/udev".into());
+    }
+    // mpv and yt-dlp given with a path outside the system folders: their
+    // folder, read-only.
+    let programs = [cfg.mpv.program.to_string_lossy().into_owned(), cfg.online_video.yt_dlp.clone()];
+    for program in programs.iter().filter(|p| p.contains('/')) {
+        if let Ok(p) = std::fs::canonicalize(program)
+            && let Some(dir) = p.parent()
+        {
+            ro.push(dir.to_path_buf());
+        }
+    }
+    // Fonts for mpv's on-screen display and the browser.
+    if videos || cfg.web.enabled {
+        ro.extend(sandbox::FONT_CACHES.map(PathBuf::from));
+    }
+    // The MQTT broker for Zigbee2MQTT; each part switched on below adds
+    // the ports it needs.
+    let mut connect_tcp = if cfg.lights.mqtt() { vec![cfg.lights.mqtt_port] } else { vec![] };
+    // Live TV over http(s)/rtsp (multicast needs no TCP).
+    if cfg.live_tv.enabled {
+        connect_tcp.extend(&cfg.live_tv.tcp_ports);
+    }
+    // Online videos: yt-dlp and mpv fetch pages and streams (https).
+    if cfg.online_video.enabled {
+        connect_tcp.extend(&cfg.online_video.tcp_ports);
+    }
+    // Internet radio: mpv receives the streams (often on other ports
+    // than 80 and 443).
+    if cfg.radio.enabled {
+        connect_tcp.extend(&cfg.radio.tcp_ports);
+    }
+    // The TV guide, film details and pictures of artists, fetched when
+    // asked or by the guide's schedule (https).
+    if cfg.downloads.enabled {
+        connect_tcp.extend(&cfg.downloads.tcp_ports);
+    }
+    // Web pages (§8.15): the browser and its compositor get a narrower
+    // sandbox of their own (`web::browser_paths`) inside this one, so this
+    // one must allow what that one does.
+    if cfg.web.enabled {
+        let web = web::browser_paths(&cfg.web, &cfg.state.dir.join("web"), &cfg.state.cache_dir.join("web"));
+        rw.extend(web.read_write);
+        ro.extend(web.read_only);
+        connect_tcp.extend(web.connect_tcp);
+    }
+    connect_tcp.sort_unstable();
+    connect_tcp.dedup();
+    let bind_tcp = cfg.network.listen.iter().map(|a| a.port()).collect();
+    sandbox::Paths { read_only: ro, read_write: rw, connect_tcp, bind_tcp }
+}
+
+async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow::Result<()> {
     let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
     tracing::info!("TLS certificate fingerprint {}", identity.fingerprint_short());
     let db = Arc::new(state::StateDb::open(&cfg.state.dir.join("state.db"))?);
@@ -150,8 +299,7 @@ async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
         None
     };
 
-    // Lights: the Zigbee stick is looked for now, before the sandbox.
-    let zigbee = cfg.lights.zigbee_path();
+    // Lights (the Zigbee stick was looked for before the sandbox).
     let lights = match lights::LightsCtl::new(
         &cfg.lights,
         zigbee.clone(),
@@ -253,10 +401,10 @@ async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
         let display = display.clone();
         tokio::spawn(async move {
             while let Some(ev) = bus_rx.recv().await {
-                if let prmp_cec::BusEvent::AddressChanged(Some(_)) = ev {
-                    if !p.video_active() {
-                        display.refresh();
-                    }
+                if let prmp_cec::BusEvent::AddressChanged(Some(_)) = ev
+                    && !p.video_active()
+                {
+                    display.refresh();
                 }
                 p.on_bus_event(ev).await;
             }
@@ -335,94 +483,16 @@ async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
         pairing_minutes: cfg.security.pairing_minutes,
     });
 
-    // Sandbox: from here on, no new files outside these paths, no new TCP
-    // listeners and no outgoing TCP connections.
-    if cfg.security.sandbox {
-        let mut rw = vec![
-            cfg.state.dir.clone(),
-            cfg.state.cache_dir.clone(),
-            meta.root().to_path_buf(),
-            "/dev/snd".into(),
-            "/dev/dri".into(),
-        ];
-        rw.push(cfg.cec.device.clone());
-        if let Some(z) = &zigbee {
-            rw.push(z.clone());
-        }
-        if let Some(parent) = sock.parent() {
-            rw.push(parent.to_path_buf());
-        }
-        // mpv runs inside the same sandbox: it reads the videos, writes its
-        // control socket and caches in the state and cache directories, and
-        // opens /dev/null for its standard input.
-        rw.push("/dev/null".into());
-        if let Some(dir) = player.videos().and_then(|v| v.recorder.as_ref().map(|r| r.dir().to_path_buf())) {
-            rw.push(dir);
-        }
-        let mut ro: Vec<std::path::PathBuf> = vec!["/usr".into(), "/etc".into(), "/proc".into(), "/sys".into()];
-        if cfg.music.enabled {
-            ro.push(cfg.music.path.clone());
-        }
-        if cfg.video.enabled {
-            ro.push(cfg.video.path.clone());
-        }
-        // Hardware video decoding (the Pi 5's HEVC decoder through V4L2,
-        // frames in DMA buffers); udev's database names the devices.
-        if cfg.video.enabled || cfg.live_tv.enabled || player.online().is_some() {
-            rw.extend(hw_decoder_devices());
-            rw.push("/dev/dma_heap".into());
-            ro.push("/run/udev".into());
-        }
-        // Shared libraries for mpv (and Python for yt-dlp, under /usr).
-        if cfg.video.enabled || cfg.online_video.enabled || radio.is_some() {
-            ro.push("/lib".into());
-        }
-        // The MQTT broker for Zigbee2MQTT is the only outgoing connection.
-        let mut connect_tcp = if cfg.lights.mqtt() { vec![cfg.lights.mqtt_port] } else { vec![] };
-        // Live TV over http(s)/rtsp (multicast needs no TCP).
-        if cfg.live_tv.enabled {
-            connect_tcp.extend(&cfg.live_tv.tcp_ports);
-        }
-        // Online videos: yt-dlp and mpv fetch pages and streams (https).
-        if player.online().is_some() {
-            connect_tcp.extend(&cfg.online_video.tcp_ports);
-        }
-        // Internet radio: mpv receives the streams (often on other ports
-        // than 80 and 443).
-        if radio.is_some() {
-            connect_tcp.extend(&cfg.radio.tcp_ports);
-        }
-        // The TV guide, film details and pictures of artists, fetched when
-        // asked or by the guide's schedule (https).
-        if cfg.downloads.enabled {
-            connect_tcp.extend(&cfg.downloads.tcp_ports);
-        }
-        // Web pages (§8.15): the browser and its compositor run inside the
-        // same sandbox. They need shared memory, temporary files, random
-        // numbers, the input devices and the web's ports.
-        if player.web().is_some() {
-            for p in ["/tmp", "/dev/shm", "/dev/urandom", "/dev/random", "/dev/input", "/dev/tty"] {
-                rw.push(p.into());
-            }
-            for p in ["/lib", "/run/udev", "/run/seatd.sock", "/var/lib/fontconfig"] {
-                ro.push(p.into());
-            }
-            connect_tcp.extend(&cfg.web.tcp_ports);
-        }
-        if let Err(e) = sandbox::restrict(&sandbox::Paths { read_only: ro, read_write: rw, connect_tcp }) {
-            tracing::warn!("sandbox setup failed: {e}");
-        }
-    }
-
     if cfg.music.enabled && cfg.music.scan_on_start {
         scan.start(player.clone());
     }
-    if let Some(v) = &videos {
-        if cfg.video.scan_on_start && v.has_library {
-            let p = player.clone();
-            let v = v.clone();
-            tokio::spawn(async move { video::rescan(&p, &v, false).await });
-        }
+    if let Some(v) = &videos
+        && cfg.video.scan_on_start
+        && v.has_library
+    {
+        let p = player.clone();
+        let v = v.clone();
+        tokio::spawn(async move { video::rescan(&p, &v, false).await });
     }
     // Changes in the libraries (new albums, films): rescan by themselves.
     let mut watchers = Vec::new();
@@ -475,22 +545,4 @@ async fn run(args: Args, mut cfg: config::Config) -> anyhow::Result<()> {
     let _ = std::fs::remove_file(sock);
     display.release();
     Ok(())
-}
-
-/// The V4L2 video and media controller devices (hardware decoders).
-fn hw_decoder_devices() -> Vec<PathBuf> {
-    let Ok(dir) = std::fs::read_dir("/dev") else { return vec![] };
-    let mut v: Vec<PathBuf> = dir
-        .flatten()
-        .filter(|e| {
-            let n = e.file_name();
-            let n = n.to_string_lossy();
-            let num =
-                |p: &str| n.strip_prefix(p).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()));
-            num("video") || num("media")
-        })
-        .map(|e| e.path())
-        .collect();
-    v.sort();
-    v
 }

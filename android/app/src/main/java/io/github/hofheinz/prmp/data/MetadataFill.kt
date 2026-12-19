@@ -13,6 +13,7 @@ import java.util.Locale
 /** Language for looked-up texts. */
 fun detailsLanguage() = if (Locale.getDefault().language == "de") "de" else "en"
 
+/** Progress of [MetadataFiller]: counts of what was found, and [error] if it stopped early. */
 data class FillState(
     val running: Boolean = false,
     /** Videos or tracks handled so far, of [total]. */

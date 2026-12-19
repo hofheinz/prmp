@@ -11,6 +11,7 @@ use std::path::Path;
 pub struct Lyrics {
     /// Plain text, or LRC (`[mm:ss.xx]` time tags) if `synced`.
     pub text: String,
+    /// Whether `text` is LRC (see [`is_lrc`]).
     pub synced: bool,
     /// "file" (`.lrc` next to the track) or "tag".
     pub source: &'static str,

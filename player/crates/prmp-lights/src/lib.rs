@@ -11,6 +11,20 @@
 //! Without music, a room can have an atmosphere ([`atmosphere`]): its lights
 //! drift slowly through a palette. The music takes over lights it shares
 //! with an atmosphere, which goes on when they are given back.
+//!
+//! [`Z2m`] is the network in Zigbee2MQTT's terms (devices by friendly name,
+//! `set` payloads, bridge requests), whichever way it is reached; [`Setup`]
+//! is what prmp keeps about rooms, scenes and palettes (`lights.json`);
+//! [`testrun`] tests the lights against a click signal.
+//!
+//! Runtime: [`Lights::start`], [`Z2m::start`] and [`Z2m::native`] spawn
+//! tasks and must be called within a Tokio runtime. All changes go through
+//! one queue with a message budget for the whole network (12 a second,
+//! bursts of 6): changes that follow the music are dropped when late or
+//! over budget, others wait. Brightness is 0–254 and colours `#rrggbb`, as
+//! Zigbee2MQTT has them; times are `Instant`s at which a sound is heard.
+
+#![warn(missing_docs)]
 
 pub mod analysis;
 pub mod atmosphere;
@@ -82,6 +96,11 @@ enum Input {
     Atmospheres(BTreeMap<u32, atmosphere::Run>),
 }
 
+/// Follows the music on the lights; see the [crate documentation](crate).
+///
+/// A handle to a task on the Tokio runtime: the methods only queue a
+/// message for it and return at once, so they may be called from any thread
+/// (the audio tap calls [`audio`](Self::audio) on the output thread).
 pub struct Lights {
     tx: mpsc::UnboundedSender<Input>,
     z2m: Arc<Z2m>,
@@ -115,6 +134,8 @@ impl Lights {
         let _ = self.tx.send(Input::Suspend(on));
     }
 
+    /// New settings, and whether to follow the music at all. Turning it off,
+    /// or changing the lights, gives the lights back first.
     pub fn configure(&self, settings: Settings, enabled: bool) {
         self.enabled.store(enabled, Ordering::Relaxed);
         let _ = self.tx.send(Input::Settings { settings, enabled });
@@ -147,6 +168,7 @@ impl Lights {
         let _ = self.tx.send(Input::TestSignal { pos, heard_at });
     }
 
+    /// Stop a running test; the lights go back to how they were.
     pub fn stop_test(&self) {
         let _ = self.tx.send(Input::TestStop);
     }
@@ -162,6 +184,7 @@ impl Lights {
         let _ = self.tx.send(Input::Atmospheres(runs));
     }
 
+    /// The network the lights are driven through.
     pub fn z2m(&self) -> &Z2m {
         &self.z2m
     }
@@ -598,11 +621,11 @@ async fn run(
         }
         let now = Instant::now();
         let lead = rt.effects.settings.lead_ms;
-        if let Some(t) = rt.test.as_mut() {
-            if t.poll(now, lead, &rt.z2m) {
-                let state = t.state;
-                rt.end_test(state, now);
-            }
+        if let Some(t) = rt.test.as_mut()
+            && t.poll(now, lead, &rt.z2m)
+        {
+            let state = t.state;
+            rt.end_test(state, now);
         }
         while let Some(c) = rt.queue.pop_due(now) {
             if !rt.send(&c, now) {

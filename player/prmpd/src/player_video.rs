@@ -252,11 +252,12 @@ impl Player {
                 }
             }
             // An online video ended (or could not be played): the next of its list.
-            if !stopping && a.online.is_some() {
-                if let Some(next) = self.online_next(&videos, &a, &fin, &mut skips).await {
-                    a = next;
-                    continue;
-                }
+            if !stopping
+                && a.online.is_some()
+                && let Some(next) = self.online_next(&videos, &a, &fin, &mut skips).await
+            {
+                a = next;
+                continue;
             }
             // An episode ended: the next one on the disc.
             if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
@@ -279,21 +280,25 @@ impl Player {
                 }
             }
             // An image of the other kind of disc than we guessed: try that.
-            if !fin.started && !stopping && !fin.gave_up && !tried_other && fin.end.as_deref() != Some("quit") {
-                if let Some(other) = a.target.other_disc() {
-                    tried_other = true;
-                    tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);
-                    self.display_free().await;
-                    if let Ok(m) = videos.start(other.clone(), start, self.mpv_volume()).await {
-                        let next = Active { mpv: m, target: other, ..a.clone() };
-                        let mut cur = videos.active.lock().unwrap();
-                        if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
-                            next.label_mpv(self.guide_lang());
-                            *cur = Some(next.clone());
-                            drop(cur);
-                            a = next;
-                            continue;
-                        }
+            if !fin.started
+                && !stopping
+                && !fin.gave_up
+                && !tried_other
+                && fin.end.as_deref() != Some("quit")
+                && let Some(other) = a.target.other_disc()
+            {
+                tried_other = true;
+                tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);
+                self.display_free().await;
+                if let Ok(m) = videos.start(other.clone(), start, self.mpv_volume()).await {
+                    let next = Active { mpv: m, target: other, ..a.clone() };
+                    let mut cur = videos.active.lock().unwrap();
+                    if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
+                        next.label_mpv(self.guide_lang());
+                        *cur = Some(next.clone());
+                        drop(cur);
+                        a = next;
+                        continue;
                     }
                 }
             }
@@ -405,14 +410,14 @@ impl Player {
 
     /// Stop the video and return to the black screen. Called with `op` held.
     pub(super) async fn video_stop_locked(&self) {
-        if let Some(v) = self.videos.clone() {
-            if self.video_end(&v).await {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit(json!({"type": "videos"}));
-                self.emit_status();
-            }
+        if let Some(v) = self.videos.clone()
+            && self.video_end(&v).await
+        {
+            self.display.acquire();
+            self.after_video();
+            self.power.playback_idle();
+            self.emit(json!({"type": "videos"}));
+            self.emit_status();
         }
     }
 
@@ -425,7 +430,7 @@ impl Player {
 
     /// Pause (`true`) or continue: the state wanted, so a repeated press
     /// or a command crossing a status event changes nothing. Returns once
-    /// mpv reports the new state (see [`Mpv::set_paused`]).
+    /// mpv reports the new state (see [`crate::video::Mpv::set_paused`]).
     pub(super) async fn video_pause(&self, a: &Active, pause: bool) -> Result<(), PlayerError> {
         let changed = a.mpv.set_paused(pause).await.map_err(|e| PlayerError::Video(e.to_string()))?;
         if changed {

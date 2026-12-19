@@ -6,6 +6,14 @@
 //! a bookmark with `start = auto`), prmpd takes over: it shows the main
 //! video full screen, or, for a bookmark that says so, hands the page's
 //! stream to mpv.
+//!
+//! Contracts: one page at a time ([`Player::web_session`]); opening one
+//! holds the player's `op` lock like any start. While it is open the
+//! status has `mode: "web"` and a `web` object ([`Player::web_status`]).
+//! A watcher task looks at the page every [`WATCH_EVERY`] and ends with the
+//! session. Input from the app ([`WebInput`], from `POST /web/input` and
+//! the `/web/pad` WebSocket) does not take the `op` lock: it goes straight
+//! to the browser.
 
 use super::*;
 use crate::video::{Active, Target, Video};
@@ -23,10 +31,11 @@ const STREAM_WAIT: Duration = Duration::from_secs(120);
 /// What to open.
 #[derive(Debug, Clone)]
 pub enum WebPick {
+    /// A bookmark by ID.
     Bookmark(i64),
     /// An address (not a bookmark).
     Url(String),
-    /// The bookmark opened last.
+    /// The page open now, else the bookmark opened last, else the first.
     Last,
 }
 
@@ -46,8 +55,11 @@ struct Watch {
 /// A page on the TV: from opening it until something else plays or it is
 /// stopped.
 pub struct WebSession {
+    /// The bookmark opened (or whose address was given), if any.
     pub bookmark: Option<Bookmark>,
+    /// The address opened (the page may have moved on since).
     pub url: String,
+    /// The running browser.
     pub browser: Arc<Browser>,
     watch: Mutex<Watch>,
     /// prmpd has taken the page over (full screen, or the stream to mpv);
@@ -78,16 +90,19 @@ impl WebSession {
         self.bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::web::short_url(&self.url).to_string())
     }
 
+    /// What the page showed when last looked at.
     pub fn page(&self) -> PageState {
         self.watch.lock().unwrap().page.clone()
     }
 }
 
 impl Player {
+    /// Web pages, when `[web] enabled` (and the store could be opened).
     pub fn web(&self) -> Option<&Arc<Web>> {
         self.web.as_ref()
     }
 
+    /// The page open on the TV, if any.
     pub fn web_session(&self) -> Option<Arc<WebSession>> {
         self.web_now.lock().unwrap().clone()
     }
@@ -151,11 +166,11 @@ impl Player {
             self.prepare_tv(force).await?;
         }
         // What plays ends: a video, another page, the radio; music pauses.
-        if let Some(v) = self.videos.clone() {
-            if self.video_end(&v).await {
-                self.display_back().await;
-                self.emit(json!({"type": "videos"}));
-            }
+        if let Some(v) = self.videos.clone()
+            && self.video_end(&v).await
+        {
+            self.display_back().await;
+            self.emit(json!({"type": "videos"}));
         }
         if self.web_end().await {
             self.display_back().await;
@@ -238,13 +253,13 @@ impl Player {
             }
             let watching = s.watching.load(Ordering::SeqCst);
             if handoff && watching {
-                if s.browser.has_stream() {
-                    if let Some(stream) = s.browser.stream().await {
-                        let p = self.clone();
-                        let s = s.clone();
-                        tokio::spawn(async move { p.web_to_mpv(s, stream).await });
-                        return;
-                    }
+                if s.browser.has_stream()
+                    && let Some(stream) = s.browser.stream().await
+                {
+                    let p = self.clone();
+                    let s = s.clone();
+                    tokio::spawn(async move { p.web_to_mpv(s, stream).await });
+                    return;
                 }
                 let since = *waiting_since.get_or_insert_with(Instant::now);
                 if since.elapsed() > STREAM_WAIT {
@@ -351,7 +366,11 @@ impl Player {
         let mut plan = videos.plan_for(&target, source).await;
         plan.once = true;
         plan.hdr_args.extend(more_args);
-        plan.hdr_args.extend(crate::web::mpv_header_args(&stream));
+        match self.web.as_ref().map(|w| w.stream_args(&stream)) {
+            Some(Ok(args)) => plan.hdr_args.extend(args),
+            Some(Err(e)) => tracing::warn!("web: the stream's cookies could not be handed to mpv: {e}"),
+            None => {}
+        }
         self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
@@ -581,12 +600,12 @@ impl Player {
         }))
     }
 
-    /// Input from the app (touchpad, keys, text).
-    /// Answers clicks, keys and text with the text field the focus is in
-    /// afterwards ("text", "password"), so the app can open its keyboard.
-    /// Send one input and answer the text field the focus is in then
-    /// (after a click, a release, a key or text) and the page's zoom (after
-    /// a zoom).
+    /// Input from the app (touchpad, keys, text): send it and answer the
+    /// kind of text field the focus is in then ("text", "password"; after
+    /// a click, a release, a key or text, [`FOCUS_SETTLE`] later), so the
+    /// app can open its keyboard, and the page's zoom in percent (after a
+    /// zoom). Without a page: [`PlayerError::NoSuchItem`]; a browser
+    /// error: [`PlayerError::BadRequest`].
     pub async fn web_input(&self, input: WebInput) -> Result<(Option<String>, Option<u32>), PlayerError> {
         let focus = input.may_focus();
         let zoom = self.web_send(input).await?;
@@ -662,23 +681,24 @@ impl WebInput {
 #[derive(Debug, Clone)]
 pub enum WebInput {
     /// Move the pointer, by widths of the page.
-    Move {
-        dx: f64,
-        dy: f64,
-    },
+    Move { dx: f64, dy: f64 },
     /// A left click where the pointer is.
     Click,
     /// Press (true) or release the left button: a drag.
     Button(bool),
+    /// Type this text where the focus is.
     Text(String),
+    /// Press one key: `Enter`, `Backspace`, `Tab`, `Escape`, `Space`, the
+    /// arrows (`ArrowUp` …), `PageUp`, `PageDown`, `Home`, `End`, or one
+    /// printable character (see [`crate::web::key_info`]).
     Key(String),
     /// Scroll by pixels where the pointer is.
-    Scroll {
-        dx: f64,
-        dy: f64,
-    },
+    Scroll { dx: f64, dy: f64 },
+    /// Open this http(s) address in the page.
     Navigate(String),
+    /// The browser's back.
     Back,
+    /// Load the page again.
     Reload,
     /// Zoom the page (or only tell its zoom).
     Zoom(crate::web::ZoomStep),

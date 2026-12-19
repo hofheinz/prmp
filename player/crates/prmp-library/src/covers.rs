@@ -14,28 +14,45 @@ const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 /// Allowed thumbnail sizes (longest edge in pixels).
 pub const SIZES: &[u32] = &[128, 256, 512, 1024];
 
+/// Why a cover or picture cannot be served.
 #[derive(Debug, thiserror::Error)]
 pub enum CoverError {
+    /// No picture: none in the folder or the file, an unsafe album ID, a
+    /// source file over 32 MiB, or an embedded picture that cannot be read.
     #[error("no cover")]
     NotFound,
+    /// A thumbnail size that is not one of [`SIZES`].
     #[error("unsupported size")]
     BadSize,
+    /// The library index failed; an unknown album ID comes as
+    /// `Library(Error::NotFound)`.
     #[error("library: {0}")]
     Library(#[from] Error),
+    /// Reading the picture or writing the thumbnail cache failed.
     #[error("I/O: {0}")]
     Io(#[from] std::io::Error),
+    /// The picture could not be decoded (or exceeds the limits of
+    /// [`thumbnail`]) or encoded.
     #[error("image: {0}")]
     Image(#[from] image::ImageError),
 }
 
+/// Album covers and other pictures, with thumbnails cached as JPEG files in
+/// one folder. A cached thumbnail is made again when its source is newer.
+/// Blocking (reads and decodes files).
 pub struct Covers {
     cache_dir: PathBuf,
 }
 
 /// Image bytes with their MIME type.
 pub struct CoverImage {
+    /// `image/jpeg` or `image/png`; thumbnails are always JPEG, embedded pictures
+    /// keep the type stored with them.
     pub mime: String,
+    /// The image file.
     pub data: Vec<u8>,
+    /// When the image last changed (the source file, or the thumbnail when it
+    /// was made), for HTTP caching.
     pub modified: SystemTime,
 }
 
@@ -48,6 +65,7 @@ fn mime_for(name: &str) -> &'static str {
 }
 
 impl Covers {
+    /// Covers with thumbnails cached in `cache_dir`, which is created if needed.
     pub fn new(cache_dir: impl Into<PathBuf>) -> std::io::Result<Self> {
         let cache_dir = cache_dir.into();
         fs::create_dir_all(&cache_dir)?;
@@ -79,7 +97,10 @@ impl Covers {
         self.cache_dir.join(format!("{album_id}-{size}.jpg"))
     }
 
-    /// Cover of an album; `size` = `None` returns the original image.
+    /// Cover of an album; `size` = `None` returns the original image, else
+    /// a thumbnail of that size (one of [`SIZES`]). Album IDs other than
+    /// ASCII letters, digits and `-` are refused, so an ID never names a
+    /// path.
     pub fn get(&self, lib: &Library, album_id: &str, size: Option<u32>) -> Result<CoverImage, CoverError> {
         if !safe_id(album_id) {
             return Err(CoverError::NotFound);
@@ -90,14 +111,10 @@ impl Covers {
         }
         let cached = self.cache_path(album_id, size);
         let src = self.source(lib, album_id)?;
-        if let Ok(md) = fs::metadata(&cached) {
-            if md.modified().map(|m| m >= src.modified).unwrap_or(false) {
-                return Ok(CoverImage {
-                    mime: "image/jpeg".into(),
-                    data: fs::read(&cached)?,
-                    modified: md.modified()?,
-                });
-            }
+        if let Ok(md) = fs::metadata(&cached)
+            && md.modified().map(|m| m >= src.modified).unwrap_or(false)
+        {
+            return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: md.modified()? });
         }
         let data = thumbnail(&src.data, size)?;
         write_atomic(&cached, &data)?;
@@ -107,7 +124,8 @@ impl Covers {
 
 impl Covers {
     /// An image file (a picture of an artist): `size` = `None` returns it as
-    /// it is, else a thumbnail, cached like those of covers.
+    /// it is, else a thumbnail, cached like those of covers. Reads whatever
+    /// file it is given: the caller decides which paths are allowed.
     pub fn file(&self, path: &Path, size: Option<u32>) -> Result<CoverImage, CoverError> {
         let md = fs::metadata(path).map_err(|_| CoverError::NotFound)?;
         if !md.is_file() || md.len() > MAX_SOURCE_BYTES {
@@ -122,10 +140,10 @@ impl Covers {
             return Err(CoverError::BadSize);
         }
         let cached = self.cache_dir.join(format!("f{:016x}-{size}.jpg", crate::scan::fnv1a(&[&name])));
-        if let Ok(c) = fs::metadata(&cached) {
-            if c.modified().map(|m| m >= modified).unwrap_or(false) {
-                return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: c.modified()? });
-            }
+        if let Ok(c) = fs::metadata(&cached)
+            && c.modified().map(|m| m >= modified).unwrap_or(false)
+        {
+            return Ok(CoverImage { mime: "image/jpeg".into(), data: fs::read(&cached)?, modified: c.modified()? });
         }
         let data = thumbnail(&fs::read(path)?, size)?;
         write_atomic(&cached, &data)?;
@@ -134,6 +152,8 @@ impl Covers {
 }
 
 /// Decode with strict limits and scale to fit `size`×`size`, as JPEG.
+/// Images larger than 10 000 pixels a side, or needing more than 256 MiB to
+/// decode, are refused; smaller images are not enlarged.
 pub fn thumbnail(src: &[u8], size: u32) -> Result<Vec<u8>, CoverError> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(10_000);

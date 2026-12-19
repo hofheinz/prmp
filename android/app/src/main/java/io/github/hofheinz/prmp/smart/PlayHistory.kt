@@ -13,6 +13,10 @@ import java.time.Instant
  * The listening history, in the app's private storage only: it is never
  * sent to the player or anywhere else (and excluded from backups). It can be
  * exported to a file the user picks, and deleted.
+ *
+ * SQLite database `history.db`, table `plays` (schema version 1; a new
+ * version needs [onUpgrade]). All calls block on disk and are
+ * synchronised: call them on [kotlinx.coroutines.Dispatchers.IO].
  */
 class PlayHistory(context: Context) : SQLiteOpenHelper(context, "history.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -37,6 +41,7 @@ class PlayHistory(context: Context) : SQLiteOpenHelper(context, "history.db", nu
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
+    /** Record one play. */
     @Synchronized
     fun add(p: Play) {
         writableDatabase.insert(
@@ -86,9 +91,11 @@ class PlayHistory(context: Context) : SQLiteOpenHelper(context, "history.db", nu
         }
     }
 
+    /** How many plays are recorded. */
     @Synchronized
     fun count(): Int = readableDatabase.rawQuery("SELECT count(*) FROM plays", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+    /** Delete every play. */
     @Synchronized
     fun clear() {
         writableDatabase.delete("plays", null, null)
@@ -102,6 +109,10 @@ class PlayHistory(context: Context) : SQLiteOpenHelper(context, "history.db", nu
         private fun csvField(s: String): String =
             if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
+        /**
+         * [plays] as CSV (RFC 4180, CRLF, a header line): times ISO-8601 UTC,
+         * durations in whole seconds.
+         */
         fun toCsv(plays: List<Play>): String = buildString {
             append(CSV_HEADER.joinToString(",")).append("\r\n")
             for (p in plays) {
@@ -115,6 +126,10 @@ class PlayHistory(context: Context) : SQLiteOpenHelper(context, "history.db", nu
             }
         }
 
+        /**
+         * [plays] as JSON `{"format": "prmp-history", "version": 1, "plays": [...]}`:
+         * times ISO-8601 UTC, durations in ms; genre and year only where known.
+         */
         fun toJson(plays: List<Play>): String = buildJsonObject {
             put("format", "prmp-history")
             put("version", 1)

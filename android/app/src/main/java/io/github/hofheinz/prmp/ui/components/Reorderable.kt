@@ -44,6 +44,7 @@ import androidx.compose.ui.zIndex
  */
 @Stable
 class ReorderState internal constructor(val list: LazyListState) {
+    /** The key of the item being dragged, null while none. */
     var dragged by mutableStateOf<Any?>(null)
         private set
     private var top by mutableFloatStateOf(0f)
@@ -116,6 +117,11 @@ class ReorderState internal constructor(val list: LazyListState) {
     }
 }
 
+/**
+ * A [ReorderState] for [list]; [onSwap] and [onDrop] as described there
+ * (the latest lambdas are used, so they may capture changing state).
+ * Items need stable keys, the same ones passed to [reorderableItem].
+ */
 @Composable
 fun rememberReorderState(list: LazyListState, onSwap: (Any, Any) -> Unit, onDrop: (Any) -> Unit): ReorderState {
     val state = remember(list) { ReorderState(list) }

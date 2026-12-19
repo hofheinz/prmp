@@ -6,32 +6,56 @@ use crate::proto::Reader;
 
 /// Home Automation profile (also used by ZLL devices for most commands).
 pub const PROFILE_HA: u16 = 0x0104;
+/// ZDO profile (device management, endpoint 0).
 pub const PROFILE_ZDO: u16 = 0x0000;
 
+/// Cluster IDs.
 pub mod cluster {
+    /// Basic: manufacturer, model.
     pub const BASIC: u16 = 0x0000;
+    /// Power configuration: battery.
     pub const POWER: u16 = 0x0001;
+    /// Identify: blink.
     pub const IDENTIFY: u16 = 0x0003;
+    /// Groups: group membership.
     pub const GROUPS: u16 = 0x0004;
+    /// Scenes (IKEA remotes also send their arrow buttons on it).
     pub const SCENES: u16 = 0x0005;
+    /// On/off.
     pub const ON_OFF: u16 = 0x0006;
+    /// Level control: brightness.
     pub const LEVEL: u16 = 0x0008;
+    /// Colour control.
     pub const COLOR: u16 = 0x0300;
+    /// Illuminance measurement.
     pub const ILLUMINANCE: u16 = 0x0400;
+    /// Temperature measurement.
     pub const TEMPERATURE: u16 = 0x0402;
+    /// Relative humidity measurement.
     pub const HUMIDITY: u16 = 0x0405;
+    /// Occupancy sensing.
     pub const OCCUPANCY: u16 = 0x0406;
+    /// IAS zone (contact and motion sensors, alarms).
     pub const IAS_ZONE: u16 = 0x0500;
 }
 
+/// ZDO cluster IDs (requests; see [`RESPONSE`](zdo::RESPONSE)).
 pub mod zdo {
+    /// Node_Desc_req.
     pub const NODE_DESC_REQ: u16 = 0x0002;
+    /// Simple_Desc_req: an endpoint's profile, device ID and clusters.
     pub const SIMPLE_DESC_REQ: u16 = 0x0004;
+    /// Active_EP_req: a device's endpoints.
     pub const ACTIVE_EP_REQ: u16 = 0x0005;
+    /// Device_annce: a device announces itself (after joining or rejoining).
     pub const DEVICE_ANNCE: u16 = 0x0013;
+    /// Bind_req.
     pub const BIND_REQ: u16 = 0x0021;
+    /// Unbind_req.
     pub const UNBIND_REQ: u16 = 0x0022;
+    /// Mgmt_Leave_req.
     pub const MGMT_LEAVE_REQ: u16 = 0x0034;
+    /// Mgmt_Permit_Joining_req.
     pub const MGMT_PERMIT_JOIN_REQ: u16 = 0x0036;
     /// A response's cluster is the request's with this bit.
     pub const RESPONSE: u16 = 0x8000;
@@ -42,12 +66,15 @@ pub const BROADCAST_ROUTERS: u16 = 0xFFFC;
 
 // ---- ZDO ----
 
+/// A ZDO request whose only argument is a network address (Node_Desc_req,
+/// Active_EP_req): transaction number, address.
 pub fn zdo_nwk(tsn: u8, nwk: u16) -> Vec<u8> {
     let mut b = vec![tsn];
     b.extend_from_slice(&nwk.to_le_bytes());
     b
 }
 
+/// Simple_Desc_req for endpoint `ep` of the device at `nwk`.
 pub fn zdo_simple_desc(tsn: u8, nwk: u16, ep: u8) -> Vec<u8> {
     let mut b = zdo_nwk(tsn, nwk);
     b.push(ep);
@@ -57,7 +84,9 @@ pub fn zdo_simple_desc(tsn: u8, nwk: u16, ep: u8) -> Vec<u8> {
 /// Where a binding points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindDst {
+    /// A group.
     Group(u16),
+    /// A device's endpoint: IEEE address and endpoint.
     Device(u64, u8),
 }
 
@@ -99,8 +128,11 @@ pub fn zdo_permit_join(tsn: u8, seconds: u8) -> Vec<u8> {
 /// A device announcing itself (after joining or rejoining).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Annce {
+    /// Its network address (new after rejoining).
     pub nwk: u16,
+    /// Its IEEE address.
     pub ieee: u64,
+    /// MAC capability bits.
     pub capability: u8,
 }
 
@@ -109,11 +141,13 @@ impl Annce {
     pub fn mains(&self) -> bool {
         self.capability & 0x04 != 0
     }
+    /// Whether it routes for others (mains-powered lights and plugs do).
     pub fn router(&self) -> bool {
         self.capability & 0x02 != 0
     }
 }
 
+/// Parses a Device_annce; `None` if it is too short.
 pub fn parse_annce(asdu: &[u8]) -> Option<Annce> {
     let mut r = Reader::new(asdu);
     r.u8()?;
@@ -137,12 +171,18 @@ pub fn parse_active_ep(asdu: &[u8]) -> Option<Vec<u8>> {
     Some(r.bytes(n)?.to_vec())
 }
 
+/// An endpoint of a device, from its simple descriptor.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Endpoint {
+    /// Endpoint number (1–240).
     pub id: u8,
+    /// Profile ID.
     pub profile: u16,
+    /// Device type within the profile.
     pub device_id: u16,
+    /// Server clusters: what it does (a light's on/off, level, colour).
     pub inputs: Vec<u16>,
+    /// Client clusters: what it sends (a remote's on/off, level, scenes).
     pub outputs: Vec<u16>,
 }
 
@@ -185,39 +225,56 @@ pub fn simple_desc_rsp(tsn: u8, nwk: u16, ep: &Endpoint) -> Vec<u8> {
 
 // ---- ZCL ----
 
+/// ZCL frame control bits.
 pub mod fc {
+    /// A cluster's own command (not a global one).
     pub const CLUSTER_SPECIFIC: u8 = 0x01;
+    /// A manufacturer code follows.
     pub const MANUFACTURER: u8 = 0x04;
     /// Server to client (answers and reports).
     pub const TO_CLIENT: u8 = 0x08;
+    /// Do not send a default response.
     pub const NO_DEFAULT_RESPONSE: u8 = 0x10;
 }
 
+/// Global ZCL commands (the same in every cluster).
 pub mod global {
+    /// Read attributes.
     pub const READ_ATTRIBUTES: u8 = 0x00;
+    /// The answer to a read.
     pub const READ_ATTRIBUTES_RSP: u8 = 0x01;
+    /// Attributes reported unasked.
     pub const REPORT_ATTRIBUTES: u8 = 0x0A;
+    /// Default response: status of a command.
     pub const DEFAULT_RSP: u8 = 0x0B;
 }
 
 /// A ZCL frame's header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Header {
+    /// Frame control ([`fc`] bits).
     pub control: u8,
+    /// Manufacturer code, for manufacturer-specific frames.
     pub manufacturer: Option<u16>,
+    /// Transaction sequence number.
     pub tsn: u8,
+    /// Command ID ([`global`] or the cluster's own).
     pub command: u8,
 }
 
 impl Header {
+    /// Whether it is a cluster's own command.
     pub fn cluster_specific(&self) -> bool {
         self.control & fc::CLUSTER_SPECIFIC != 0
     }
+    /// Whether it goes from server to client (an answer or report).
     pub fn to_client(&self) -> bool {
         self.control & fc::TO_CLIENT != 0
     }
 }
 
+/// Splits a ZCL frame into header and payload; `None` if the header is
+/// incomplete.
 pub fn parse(asdu: &[u8]) -> Option<(Header, &[u8])> {
     let mut r = Reader::new(asdu);
     let control = r.u8()?;
@@ -240,6 +297,7 @@ pub fn command(tsn: u8, command: u8, payload: &[u8], group: bool) -> Vec<u8> {
     frame(c, tsn, command, payload)
 }
 
+/// Read attributes `attrs` (global command, client to server).
 pub fn read_attributes(tsn: u8, attrs: &[u16]) -> Vec<u8> {
     let p: Vec<u8> = attrs.iter().flat_map(|a| a.to_le_bytes()).collect();
     frame(0, tsn, global::READ_ATTRIBUTES, &p)
@@ -248,14 +306,21 @@ pub fn read_attributes(tsn: u8, attrs: &[u16]) -> Vec<u8> {
 /// An attribute value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    /// Boolean.
     Bool(bool),
+    /// Unsigned integer, bitmap or enumeration; floats and times as their raw
+    /// bits.
     Uint(u64),
+    /// Signed integer.
     Int(i64),
+    /// Character string (lossy UTF-8, trailing NULs and spaces removed).
     Str(String),
+    /// A type that is not read.
     Other,
 }
 
 impl Value {
+    /// As an unsigned number (booleans as 0 or 1), if it is one.
     pub fn as_u64(&self) -> Option<u64> {
         match *self {
             Value::Uint(u) => Some(u),
@@ -328,30 +393,49 @@ pub fn read_attributes_rsp(tsn: u8, attrs: &[(u16, u8, Vec<u8>)]) -> Vec<u8> {
     frame(fc::TO_CLIENT | fc::NO_DEFAULT_RESPONSE, tsn, global::READ_ATTRIBUTES_RSP, &p)
 }
 
+/// Attribute IDs (the cluster is given with each).
 pub mod attr {
+    /// Basic: manufacturer name.
     pub const MANUFACTURER: u16 = 0x0004;
+    /// Basic: model identifier.
     pub const MODEL: u16 = 0x0005;
+    /// On/off: whether on.
     pub const ON_OFF: u16 = 0x0000;
+    /// Level control: current level (0–254).
     pub const CURRENT_LEVEL: u16 = 0x0000;
+    /// Colour control: CIE x (0–65279, for 0–1).
     pub const CURRENT_X: u16 = 0x0003;
+    /// Colour control: CIE y (0–65279, for 0–1).
     pub const CURRENT_Y: u16 = 0x0004;
+    /// Colour control: colour temperature in mired.
     pub const COLOR_TEMP: u16 = 0x0007;
+    /// Colour control: the mode in use (0 hue/saturation, 1 xy, 2 temperature).
     pub const COLOR_MODE: u16 = 0x0008;
+    /// Colour control: what the light can do ([`caps`](super::caps)).
     pub const COLOR_CAPABILITIES: u16 = 0x400A;
+    /// Colour control: lowest colour temperature in mired (coolest).
     pub const CT_MIN: u16 = 0x400B;
+    /// Colour control: highest colour temperature in mired (warmest).
     pub const CT_MAX: u16 = 0x400C;
 }
 
 /// Colour capability bits.
 pub mod caps {
+    /// Hue and saturation.
     pub const HUE_SAT: u16 = 0x01;
+    /// CIE xy.
     pub const XY: u16 = 0x08;
+    /// Colour temperature.
     pub const COLOR_TEMP: u16 = 0x10;
 }
 
+/// On/off cluster commands.
 pub mod on_off {
+    /// Off.
     pub const OFF: u8 = 0x00;
+    /// On.
     pub const ON: u8 = 0x01;
+    /// Toggle.
     pub const TOGGLE: u8 = 0x02;
 }
 
@@ -400,6 +484,7 @@ pub fn group_add(group: u16) -> (u8, Vec<u8>) {
     p.push(0);
     (0x00, p)
 }
+/// Groups: remove from `group`.
 pub fn group_remove(group: u16) -> (u8, Vec<u8>) {
     (0x03, group.to_le_bytes().to_vec())
 }

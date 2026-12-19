@@ -157,12 +157,12 @@ impl Player {
             self.prepare_tv(force).await?;
         }
         // A video ends; the display shows black again (radio is sound only).
-        if let Some(v) = self.videos.clone() {
-            if self.video_end(&v).await {
-                self.display.acquire();
-                self.after_video();
-                self.emit(json!({"type": "videos"}));
-            }
+        if let Some(v) = self.videos.clone()
+            && self.video_end(&v).await
+        {
+            self.display.acquire();
+            self.after_video();
+            self.emit(json!({"type": "videos"}));
         }
         // A web page ends.
         if self.web_end().await {
@@ -802,10 +802,10 @@ mod tests {
         let mut titles: Vec<String> = Vec::new();
         let watched = Instant::now();
         for i in 0..70 {
-            if let Some(t) = mpv.state().stream_title {
-                if titles.last() != Some(&t) {
-                    titles.push(t);
-                }
+            if let Some(t) = mpv.state().stream_title
+                && titles.last() != Some(&t)
+            {
+                titles.push(t);
             }
             if i >= 45 && titles.len() >= 2 {
                 break;

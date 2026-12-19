@@ -26,11 +26,15 @@ data class Overview(
     val disliked: Map<Facet, List<Preference>>,
 )
 
+/** What the smart-shuffle screen shows ([SmartShuffle.state]). */
 data class SmartState(
+    /** A batch is being picked and queued. */
     val busy: Boolean = false,
     /** The last batch, with why each track was picked. */
     val picks: List<Scored> = emptyList(),
+    /** The catalogue last loaded (null: not yet). */
     val catalog: Catalog? = null,
+    /** Why the last batch failed (null: it did not). */
     val error: String? = null,
     /** Bumped whenever the history changes. */
     val historyVersion: Int = 0,
@@ -40,6 +44,12 @@ data class SmartState(
  * Smart shuffle: records plays into the local [history] and fills the
  * queue with tracks drawn by [Scoring]. Everything is computed on this
  * device; the player only provides the catalogue and receives track IDs.
+ *
+ * One instance per process (`PrmpApp.smartShuffle`), started once with
+ * [start]. Recording follows `UiPrefs.recordHistory`; topping up the queue
+ * follows `UiPrefs.smartTopUp` (when at most [TOP_UP_WHEN_LEFT] tracks
+ * are left, playing, without repeat: [TOP_UP_COUNT] more, once per queue
+ * version). Suspend functions switch to IO or Default themselves.
  */
 class SmartShuffle(
     context: Context,
@@ -56,6 +66,7 @@ class SmartShuffle(
     private val _state = MutableStateFlow(SmartState())
     val state: StateFlow<SmartState> = _state.asStateFlow()
 
+    /** Starts recording plays and topping up the queue; call once. */
     fun start() {
         scope.launch {
             repo.statusUpdates.collect { snap ->
@@ -84,9 +95,14 @@ class SmartShuffle(
         _state.value = _state.value.copy(historyVersion = _state.value.historyVersion + 1)
     }
 
+    /** The parameters as the settings say now. */
     fun params(): SmartParams = SmartParams(adventure = settings.state.value.smartAdventure.toDouble())
 
-    /** The catalogue, from the cache if the player says it is current. */
+    /**
+     * The catalogue, from the cache if the player says it is current.
+     * Throws when not paired or the player cannot be reached (without a
+     * cached copy that is still current).
+     */
     suspend fun catalog(): Catalog = lock.withLock {
         val api = repo.api ?: error("not paired")
         withContext(Dispatchers.IO) {
@@ -100,6 +116,7 @@ class SmartShuffle(
         }
     }
 
+    /** The favourites as the repository last loaded them (none if not loaded). */
     private fun favorites(): FavoriteSet {
         val f = repo.favorites.value ?: return FavoriteSet()
         return FavoriteSet(
@@ -109,11 +126,17 @@ class SmartShuffle(
         )
     }
 
+    /** The profile of the whole history now. */
     suspend fun profile(): Profile = withContext(Dispatchers.IO) {
         Scoring.profile(history.all(), System.currentTimeMillis(), params())
     }
 
-    /** Picks [n] tracks and adds them to the queue ([AddMode.REPLACE] replaces it). */
+    /**
+     * Picks [n] tracks and adds them to the queue ([AddMode.REPLACE] replaces
+     * it); [play] starts the first. Leaves out tracks already in the queue
+     * (unless replacing). Returns at once; [state] shows the progress, the
+     * picks and an error. Does nothing while a batch is under way.
+     */
     fun fill(n: Int, mode: AddMode, play: Boolean) {
         if (_state.value.busy) return
         _state.value = _state.value.copy(busy = true, error = null)
@@ -152,6 +175,7 @@ class SmartShuffle(
         return Scoring.score(t, c, p, favorites(), params(), System.currentTimeMillis(), explain = true)
     }
 
+    /** The likes and dislikes per facet, for the overview page. */
     suspend fun overview(): Overview {
         val p = profile()
         return withContext(Dispatchers.Default) {
@@ -163,15 +187,19 @@ class SmartShuffle(
         }
     }
 
+    /** Plays recorded. */
     suspend fun count(): Int = withContext(Dispatchers.IO) { history.count() }
 
+    /** The newest [limit] plays, newest first. */
     suspend fun recent(limit: Int = 200): List<Play> = withContext(Dispatchers.IO) { history.all(limit) }
 
+    /** The whole history as JSON or CSV text, for a file the user picks. */
     suspend fun export(json: Boolean): String = withContext(Dispatchers.IO) {
         val plays = history.all()
         if (json) PlayHistory.toJson(plays) else PlayHistory.toCsv(plays)
     }
 
+    /** Delete the whole history (and the last picks' reasons). */
     suspend fun clearHistory() {
         withContext(Dispatchers.IO) { history.clear() }
         _state.value = _state.value.copy(picks = emptyList())

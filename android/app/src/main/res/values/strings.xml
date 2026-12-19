@@ -25,7 +25,6 @@
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
     <string name="volume_level">%1$d</string>
-    <string name="action_add">Add</string>
     <string name="action_play_next">Play next</string>
     <string name="action_add_to_queue">Add to queue</string>
     <string name="action_remove">Remove</string>
@@ -86,16 +85,19 @@
     <string name="pair_code">Pairing code</string>
     <string name="pair_connect">Connect</string>
     <string name="pair_busy">Connecting…</string>
-    <string name="pair_scan_failed">Scanning failed. Try again or enter the code manually.</string>
     <string name="pair_scan_not_prmp">This is not a prmp pairing code.</string>
-    <string name="pair_error_fields">Please enter the address and the 10-character code.</string>
-    <string name="pair_error_unreachable">Cannot reach %1$s:%2$d. Is the device on the same network as the player, and is prmpd running?</string>
+    <string name="pair_error_fields">Enter the address and the 10-character code.</string>
+    <string name="pair_error_unreachable">Cannot reach %1$s:%2$d. Is this device on the same network as the player, and is prmpd running?</string>
     <string name="pair_error_certificate">The player\'s certificate does not match the QR code. Run prmpctl pair again.</string>
     <string name="pair_error_wrong_code">Wrong pairing code.</string>
     <string name="pair_error_no_pairing">The player is not waiting for a device. Run prmpctl pair on the player.</string>
     <string name="pair_error_locked">Too many wrong codes. Run prmpctl pair again.</string>
     <string name="pair_error_rate_limited">Too many failed attempts from this device. Wait a few minutes.</string>
     <string name="pair_error_unexpected">Pairing failed: %1$s</string>
+    <string name="pair_link_title">Pair with this player?</string>
+    <string name="pair_link_text">Pair with the player at %1$s? Continue only if this link comes from the QR code that prmpctl pair shows on your player.</string>
+    <string name="pair_link_fingerprint">Fingerprint: %1$s</string>
+    <string name="pair_link_replaces">This replaces the pairing with the player at %1$s.</string>
     <string name="pair_fp_title">Check the fingerprint</string>
     <string name="pair_fp_text">Pair only if this matches the fingerprint that prmpctl shows on the player:</string>
     <string name="pair_fp_match">It matches</string>
@@ -106,14 +108,14 @@
     <string name="scan_permission_denied">Camera access was refused. Allow it, or enter the code manually.</string>
     <string name="scan_allow_camera">Allow camera</string>
     <string name="scan_camera_error">The camera could not be started: %1$s</string>
-    <string name="pair_error_local_network">prmp is not allowed to use the local network. Allow “Nearby devices” / local network access for prmp in the system settings.</string>
+    <string name="pair_error_local_network">prmp is not allowed to use the local network. Allow “Nearby devices” or local network access for prmp in the system settings.</string>
     <string name="pair_error_detail">Details: %1$s</string>
     <string name="banner_local_network">prmp needs local network access to reach the player.</string>
     <string name="action_allow">Allow</string>
 
     <!-- Now playing -->
     <string name="now_nothing">Nothing is playing.\nPick music, a film or a TV channel.</string>
-    <string name="now_not_connected">Not connected to the player.\nMusic, films and its other tabs appear once it can be reached.</string>
+    <string name="now_not_connected">Not connected to the player.\nThe Music, Films and other tabs appear once the player can be reached.</string>
     <string name="now_connecting">Connecting to the player…</string>
     <string name="takeover_title">TV is in use</string>
     <string name="takeover_text">The TV is showing another input. Switch it to the player and start playing?</string>
@@ -144,11 +146,11 @@
     <string name="artist_picture_choose">Choose picture…</string>
     <string name="artist_picture_remove">Remove downloaded picture</string>
     <string name="artist_picture_none">No free picture of this artist found.</string>
-    <string name="artist_picture_downloads_off">The player\'s downloads are switched off ([downloads] in its prmp.toml), so it cannot fetch pictures.</string>
+    <string name="artist_picture_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it cannot fetch pictures.</string>
     <string name="artist_picture_credit">Picture: %1$s</string>
     <string name="artist_picture_source">Wikimedia Commons</string>
     <string name="artist_picture_from_folder">Picture from the artist\'s folder</string>
-    <string name="settings_fill_artists_text">Also pictures of artists that have none (the player downloads them from Wikimedia Commons).</string>
+    <string name="settings_fill_artists_text">The player also downloads pictures of artists that have none, from Wikimedia Commons.</string>
     <plurals name="settings_fill_artists">
         <item quantity="one">Pictures of %1$d artist.</item>
         <item quantity="other">Pictures of %1$d artists.</item>
@@ -240,14 +242,14 @@
     <string name="mb_link_streaming">Streaming</string>
     <string name="mb_link_shop">Buy</string>
     <string name="mb_show_all">Show all %1$d</string>
-    <string name="mb_not_found">MusicBrainz does not know this ID (it may have been merged).</string>
+    <string name="mb_not_found">MusicBrainz does not know this ID. It may have been merged.</string>
     <string name="mb_error">Could not reach musicbrainz.org: %1$s</string>
     <string name="mb_attribution">Data from MusicBrainz.org, available under CC0.</string>
 
     <string name="action_lyrics">Lyrics</string>
     <string name="lyrics_search_again">Search online again</string>
     <string name="lyrics_not_found">No lyrics found for this track.</string>
-    <string name="lyrics_none_local">There are no lyrics for this track in the music library (no lyrics tag or .lrc file). Turn on “Lyrics from LRCLIB” in Settings → Behaviour to look them up online.</string>
+    <string name="lyrics_none_local">The music library has no lyrics for this track (no lyrics tag or .lrc file). To look them up online, turn on “Lyrics from LRCLIB” in Settings → Online.</string>
     <string name="lyrics_error">Could not reach lrclib.net: %1$s</string>
     <string name="lyrics_instrumental">This track is instrumental.</string>
     <string name="lyrics_source_file">Lyrics from an .lrc file in the music library</string>
@@ -255,10 +257,10 @@
     <string name="lyrics_source_lrclib">Lyrics from LRCLIB (lrclib.net)</string>
     <string name="lyrics_source_other">Lyrics from another device</string>
     <string name="settings_online_lyrics">Lyrics from LRCLIB</string>
-    <string name="settings_online_lyrics_text">Look up lyrics that are not in the music library on lrclib.net, when you open them. This device sends artist, title, album and length; results are kept on the player (in its metadata folder), so each track is looked up once.</string>
+    <string name="settings_online_lyrics_text">Look up lyrics that are not in the music library on lrclib.net when you open them. This device sends artist, title, album and length. The results are kept in the player\'s metadata folder, so each track is looked up only once.</string>
     <string name="settings_clear_lyrics">Forget fetched lyrics</string>
     <string name="settings_clear_lyrics_text">Remove lyrics looked up online from the player\'s metadata folder</string>
-    <string name="msg_lyrics_cleared">Lyrics cache cleared</string>
+    <string name="msg_lyrics_cleared">Fetched lyrics removed</string>
 
     <!-- Now playing details -->
     <string name="now_album_artist">Album artist: %1$s</string>
@@ -289,6 +291,7 @@
     <string name="settings_this_device">This device</string>
     <string name="settings_about">About</string>
     <string name="settings_behaviour">Behaviour</string>
+    <string name="settings_online">Online</string>
     <!-- Appearance (settings) -->
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Light or dark</string>
@@ -310,7 +313,7 @@
     <string name="animations_off">Off: screens change at once</string>
     <!-- End of appearance -->
     <string name="settings_online_metadata">MusicBrainz in the app</string>
-    <string name="settings_online_metadata_text">Show artist, album and recording pages from musicbrainz.org inside the app. This device then contacts musicbrainz.org; the player stays offline.</string>
+    <string name="settings_online_metadata_text">Show artist, album and recording pages from musicbrainz.org inside the app. This device then contacts musicbrainz.org. The player stays offline.</string>
     <string name="settings_side_queue">Queue beside other screens</string>
     <string name="settings_side_queue_text">On wide screens, such as a tablet in landscape</string>
     <string name="settings_sound">Sound</string>
@@ -324,7 +327,7 @@
     <string name="upmix_vocal">Vocal</string>
     <string name="upmix_vocal_text">voices firmly in the centre</string>
     <string name="settings_replaygain">Loudness normalisation</string>
-    <string name="replaygain_auto">Automatic (album; track gain in shuffle)</string>
+    <string name="replaygain_auto">Automatic (album gain, track gain when shuffling)</string>
     <string name="replaygain_album">Album gain</string>
     <string name="replaygain_track">Track gain</string>
     <string name="replaygain_off">Off</string>
@@ -357,7 +360,7 @@
     <string name="swipe_none">Nothing</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Track number, genre, queue position, next track</string>
-    <string name="now_buttons_hint">The buttons are shown row by row, as below. Drag a button by its handle to change the order, also into another row, or tap it to move it to a row. Untick a button to hide it; tick one under “Not shown” to add it to the last row. Videos, live TV and radio use the same rows, with the buttons they have (on videos, the 10 s skips sit next to play/pause; the picture switch next to the volume).</string>
+    <string name="now_buttons_hint">The buttons are shown row by row, as below. To change the order, drag a button by its handle, also into another row. Or tap a button to move it to a row. Untick a button to hide it. Tick one under “Not shown” to add it to the last row. Videos, live TV and radio use the same rows, with the buttons they have. On videos, the 10 s skips sit next to play/pause, and the picture switch next to the volume.</string>
     <string name="now_button_play_pause">Play/pause</string>
     <string name="now_button_volume">Volume (TV/soundbar)</string>
     <string name="settings_app_version">prmp for Android %1$s</string>
@@ -368,7 +371,7 @@
     <string name="devices_role_hint">Tap a device to change its role.</string>
     <string name="device_role_title">Role of “%1$s”</string>
     <string name="role_admin_text">Can also manage the paired devices and set up the lights.</string>
-    <string name="role_control_text">Playback, queue, music, radio, films, TV and lights.</string>
+    <string name="role_control_text">Playback, queue, music, radio, films, live TV and lights.</string>
     <string name="revoke_title">Remove device?</string>
     <string name="revoke_text">“%1$s” will no longer be able to control the player.</string>
 
@@ -382,9 +385,9 @@
     <string name="smart_tab_shuffle">Shuffle</string>
     <string name="smart_tab_preferences">Preferences</string>
     <string name="smart_tab_history">History</string>
-    <string name="smart_intro">Fills the queue with tracks from your music library, drawn at random but weighted by what you have listened to on this device: tracks, albums, artists, genres and decades you finish are preferred, ones you skip are avoided.</string>
-    <string name="smart_no_history">No listening history yet: picks are random, with favourites preferred. They get better as you listen.</string>
-    <string name="smart_recording_off">The listening history is switched off (History tab), so picks don\'t learn from new plays.</string>
+    <string name="smart_intro">Fills the queue with tracks from your music library. They are drawn at random, but weighted by what you have listened to on this device. Tracks, albums, artists, genres and decades you finish are preferred, and ones you skip are avoided.</string>
+    <string name="smart_no_history">No listening history yet. Picks are random, with favourites preferred. They get better as you listen.</string>
+    <string name="smart_recording_off">The listening history is switched off (History tab), so picks do not learn from new plays.</string>
     <string name="smart_count">Tracks</string>
     <string name="smart_adventure">Adventurousness</string>
     <string name="smart_familiar">Familiar</string>
@@ -396,7 +399,7 @@
     <string name="smart_last_picks">Last picks</string>
     <string name="smart_score">Score %1$s</string>
     <string name="smart_no_reasons">Nothing special: a random pick.</string>
-    <string name="smart_needs_player">This player is too old for smart shuffle; update prmpd.</string>
+    <string name="smart_needs_player">This version of the player is too old for smart shuffle. Update the player.</string>
     <string name="smart_counts">%1$d finished, %2$d partly, %3$d skipped</string>
     <string name="reason_track">This track: %1$s</string>
     <string name="reason_album">Album “%1$s”: %2$s</string>
@@ -426,7 +429,7 @@
     <string name="facet_decade">Decades</string>
     <string name="facet_track">Tracks</string>
     <string name="smart_how_title">How the score is computed</string>
-    <string name="smart_how" formatted="false">Every play counts as finished (+1), partly heard (+0.3) or skipped (−1, if less than 40 % was heard). Older plays count less: a play from a month ago counts half. For each track, album, artist, genre and decade, this gives a preference between −1 and +1; a few plays only move it a little.\n\nA track\'s score adds these up, weighted: track ×1.0, artist ×0.9, album ×0.6, genre ×0.5, decade ×0.3. Favourites add +1.0 (track), +0.7 (artist) and +0.5 (album). Tracks not played yet get up to +0.6 (more when adventurous), tracks not played for three months +0.25. A track played in the last days loses up to 2.5, and an artist heard in the last hours up to 0.6.\n\nTracks are then drawn at random, a higher score making a track more likely; adventurousness evens the chances out. Two tracks by the same artist are kept at least three tracks apart.</string>
+    <string name="smart_how" formatted="false">Every play counts as finished (+1), partly heard (+0.3) or skipped (−1, if less than 40 % was heard). Older plays count less: a play from a month ago counts half. For each track, album, artist, genre and decade, this gives a preference between −1 and +1. A few plays only move it a little.\n\nA track\'s score adds these up, weighted: track ×1.0, artist ×0.9, album ×0.6, genre ×0.5, decade ×0.3. Favourites add +1.0 (track), +0.7 (artist) and +0.5 (album). Tracks not played yet get up to +0.6 (more when adventurous), tracks not played for three months +0.25. A track played in the last days loses up to 2.5, and an artist heard in the last hours up to 0.6.\n\nTracks are then drawn at random. A higher score makes a track more likely, and adventurousness evens the chances out. Two tracks by the same artist are kept at least three tracks apart.</string>
     <string name="smart_record">Record what I listen to</string>
     <string name="smart_record_detail">Only on this device: never sent to the player or anywhere else.</string>
     <string name="smart_export_json">Export (JSON)</string>
@@ -472,7 +475,7 @@
     <string name="surround_presets">Presets</string>
     <string name="surround_tuning">Fine-tuning</string>
     <string name="surround_tuning_text">Changes are heard right away and saved as “Custom”.</string>
-    <string name="surround_stereo_hint">Switch on 5.1 in the Sound settings to use the upmix.</string>
+    <string name="surround_stereo_hint">Switch on 5.1 surround in Settings → Sound to use the upmix.</string>
     <string name="surround_soundbar_hint">Tip: put the soundbar in its “Standard” sound mode. Its own “Surround” mode spreads stereo over all speakers too, which hides the difference. Compare with “Direct”.</string>
     <string name="surround_reset">Back to %1$s</string>
     <string name="section_centre">Centre</string>
@@ -508,8 +511,8 @@
     <string name="speaker_sr">Surround right</string>
     <string name="speaker_lfe">Subwoofer</string>
     <string name="nav_video">Films</string>
-    <string name="nav_tv">TV</string>
-    <string name="videos_empty">No videos found. The player looks for disc images and video files in the folder set as video.path.</string>
+    <string name="nav_tv">Live TV</string>
+    <string name="videos_empty">No videos found. The player looks for disc images and video files in the folder set as [video] path.</string>
     <string name="video_on_tv">On the TV</string>
     <string name="video_watched">Watched</string>
     <string name="video_kind_bluray">Blu-ray</string>
@@ -521,7 +524,7 @@
     <string name="video_forget_details">Remove looked-up details</string>
     <string name="video_reset">Mark as not watched</string>
     <string name="video_not_found">This film is not in Wikidata.</string>
-    <string name="video_downloads_off">The player\'s downloads are switched off ([downloads] in its prmp.toml), so it cannot fetch details.</string>
+    <string name="video_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it cannot fetch details.</string>
     <string name="video_minutes">%1$d min</string>
     <string name="playing_starting">Starting…</string>
     <string name="playing_pause_at">Pause · %1$s</string>
@@ -554,30 +557,30 @@
     <string name="video_picture_off">Picture off, sound only</string>
     <string name="video_picture_on">Picture on</string>
     <string name="video_picture_off_note">Picture off – sound only</string>
-    <string name="settings_videos">Films &amp; TV</string>
+    <string name="settings_videos">Video</string>
     <string name="settings_subtitles">Subtitles at the start</string>
     <string name="subtitles_off">Off</string>
     <string name="subtitles_forced">Only forced (parts in another language)</string>
     <string name="subtitles_on">On</string>
-    <string name="settings_subtitles_text">For all devices. The player\'s language list chooses the track; the subtitle menu of a playing video changes it.</string>
-    <string name="settings_video_mode">HDMI output mode</string>
-    <string name="settings_video_mode_text">For all devices. Auto switches the TV to each video\'s frame rate (films at 24 Hz, TV at 50 Hz), in 1080p, or in 2160p for larger videos; mpv scales the picture. A fixed mode is used for every video.</string>
+    <string name="settings_subtitles_text">For all devices. The player\'s list of preferred languages chooses the track. The subtitle menu of a playing video changes it.</string>
+    <string name="settings_video_mode">Display mode</string>
+    <string name="settings_video_mode_text">For all devices. Auto switches the TV to the frame rate of each video (films at 24 Hz, TV at 50 Hz), at 1080p, or 2160p for larger videos. The player scales the picture to fit. A fixed mode is used for every video.</string>
     <string name="video_mode_auto">Auto (follows the video)</string>
     <string name="video_mode_preferred">TV\'s preferred</string>
     <string name="settings_black_bars">Black bars</string>
-    <string name="settings_black_bars_text">For all devices. Removes black bars around the picture (letterbox, windowbox) by itself once they are clear; only for videos decoded in software. In Now playing: Zoom.</string>
+    <string name="settings_black_bars_text">For all devices. Removes black bars around the picture (letterbox, windowbox) by itself once they are clear. Works only for videos decoded in software. In Now playing, Zoom does the same on request.</string>
     <string name="black_bars_never">Keep them</string>
     <string name="black_bars_dvd">Remove on DVDs</string>
     <string name="black_bars_always">Remove whenever possible</string>
     <string name="settings_remote_keys">TV remote keys</string>
-    <string name="settings_remote_keys_text">For all devices. The arrow keys, OK and the volume keys can do what a button of Now playing does (not every TV passes the volume keys on).</string>
+    <string name="settings_remote_keys_text">For all devices. The arrow keys, OK and the volume keys can do what a button of Now playing does. Not every TV passes the volume keys on.</string>
     <string name="settings_remote_key_action">Key does</string>
     <string name="remote_keys_as_usual">As usual</string>
     <string name="remote_key_up">Up</string>
     <string name="remote_key_down">Down</string>
     <string name="remote_key_left">Left</string>
     <string name="remote_key_right">Right</string>
-    <string name="remote_key_select">OK (center)</string>
+    <string name="remote_key_select">OK (centre)</string>
     <string name="remote_key_volume_up">Volume up</string>
     <string name="remote_key_volume_down">Volume down</string>
     <string name="remote_key_mute">Mute</string>
@@ -625,7 +628,7 @@
     <string name="video_info">Statistics on the TV</string>
     <string name="video_title_rename">Rename…</string>
     <string name="video_title_rename_title">Name of %1$s</string>
-    <string name="video_title_rename_text">For example for a double-length episode the episode guide lists as two parts. The name is kept in the metadata file.</string>
+    <string name="video_title_rename_text">For example, for a double-length episode that the episode guide lists as two parts. The name is kept in the metadata file.</string>
     <string name="video_title_name">Name</string>
     <string name="video_title_name_guide">Name from the episode guide</string>
     <string name="video_title_episode_count">Episodes in this title</string>
@@ -637,16 +640,16 @@
         <item quantity="one">%1$d frame dropped</item>
         <item quantity="other">%1$d frames dropped</item>
     </plurals>
-    <string name="lights_title">Lights</string>
-    <string name="lights_summary">Zigbee bulbs that follow the music (experimental)</string>
-    <string name="lights_intro">Zigbee bulbs paired with the player change colour with each album cover and, if you like, with the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>
-    <string name="lights_no_broker">The Zigbee network is not reachable: is the Zigbee USB stick (or, if configured, the MQTT broker) connected?</string>
+    <string name="lights_title">Music lights</string>
+    <string name="lights_summary">Zigbee lights that follow the music (experimental)</string>
+    <string name="lights_intro">Zigbee lights paired with the player change colour with each album cover. If you like, they also follow the loudness or the beat. When the music stops or a video starts, they go back to how they were.</string>
+    <string name="lights_no_broker">The Zigbee network cannot be reached. Is the Zigbee USB stick connected (or the MQTT broker, if one is configured)?</string>
     <string name="lights_suspended">Paused while a video plays.</string>
     <string name="lights_active">Following the music.</string>
     <string name="lights_active_bpm">Following the music, %1$d BPM.</string>
     <string name="lights_idle">Waiting for music.</string>
     <string name="lights_enabled">Follow the music</string>
-    <string name="lights_enabled_text">Take over the chosen bulbs while music plays</string>
+    <string name="lights_enabled_text">Take over the chosen lights while music plays</string>
     <string name="lights_effect">Effect</string>
     <string name="lights_effect_scene">Cover colours</string>
     <string name="lights_effect_ambient">Breathing</string>
@@ -654,17 +657,17 @@
     <string name="lights_effect_scene_text">Calm: the colours of the album cover, changing gently with each track.</string>
     <string name="lights_effect_ambient_text">The cover colours, brighter when the music is louder.</string>
     <string name="lights_effect_mood">Mood</string>
-    <string name="lights_effect_mood_text">Slow: every few seconds the lights drift to the cover colours, warmer with more bass, cooler with more treble, brighter in loud passages. Gentle on any Zigbee network.</string>
-    <string name="lights_effect_pulse_text">A pulse on each beat and colours moving on every few bars. At most 2.5 flashes a second; avoid it if flashing light bothers anyone present.</string>
+    <string name="lights_effect_mood_text">Slow. Every few seconds the lights drift to the cover colours: warmer with more bass, cooler with more treble, brighter in loud passages. Gentle on any Zigbee network.</string>
+    <string name="lights_effect_pulse_text">A pulse on each beat, and colours that move on every few bars. At most 2.5 flashes a second. Avoid it if flashing light bothers anyone present.</string>
     <string name="lights_intensity">Intensity: %1$d %%</string>
-    <string name="lights_bulbs">Bulbs</string>
-    <string name="lights_none">No bulbs found. Add them on the Lights tab first.</string>
+    <string name="lights_bulbs">Lights</string>
+    <string name="lights_none">No lights found. Add them on the Lights tab first.</string>
     <string name="lights_identify">Blink</string>
-    <string name="lights_group_text">With a Zigbee group, one message moves all its bulbs at once (smoother for the beat effect).</string>
+    <string name="lights_group_text">With a Zigbee group, one message changes all its lights at once. This is smoother for the beat effect.</string>
     <string name="lights_group_none">No group</string>
     <string name="lights_timing">Timing</string>
     <string name="lights_lead">Send early by %1$d ms</string>
-    <string name="lights_lead_text">Bulbs react about 100–200 ms after a command; the soundbar also delays the sound. If the pulses come late, increase this; if early, decrease it.</string>
+    <string name="lights_lead_text">Lights react about 100–200 ms after a command, and the soundbar also delays the sound. If the pulses come late, increase this. If they come early, decrease it.</string>
     <string name="action_done">Done</string>
     <string name="action_save">Save</string>
     <string name="help">Help</string>
@@ -677,22 +680,22 @@
     <string name="light_add_bulb">A bulb</string>
     <string name="light_add_remote">A remote or dimmer</string>
     <string name="light_add_other">Something else (plug, sensor)</string>
-    <string name="light_add_bulb_steps">1. Screw in the bulb and switch it on.\n2. If it was paired before (to the IKEA gateway, a Hue bridge or another stick), reset it. IKEA bulbs: switch the power off and on six times in a row, about one second each; the bulb dims or blinks to confirm. Philips Hue bulbs: hold a Hue dimmer switch close and press On and Off together for about ten seconds. Other makes: see the manual, often five or six power cycles.\n3. Tap Search. A bulb within a few metres of the player or of another mains-powered Zigbee device appears within a minute.</string>
-    <string name="light_add_remote_steps">1. Hold the remote close to the player (the first time within about 10 cm of the Zigbee stick).\n2. Tap Search.\n3. IKEA remotes (round remote, STYRBAR, on/off switch): press the small pairing button, often under the battery cover, four times within five seconds. The remote’s light blinks red while it joins. Other makes: see the manual.\n4. Remotes fall asleep quickly: press any button before you choose its room, so that it can be bound to the room’s lights.</string>
-    <string name="light_add_other_steps">Plugs, switches and sensors join the same way: tap Search, then put the device into pairing mode (see its manual; often holding a button for five seconds). Plugs can be switched and put into rooms like bulbs.</string>
+    <string name="light_add_bulb_steps">1. Screw in the bulb and switch it on.\n2. If it was paired before (to the IKEA gateway, a Hue bridge or another stick), reset it. IKEA bulbs: switch the power off and on six times in a row, about one second each. The bulb dims or blinks to confirm. Philips Hue bulbs: hold a Hue dimmer switch close and press On and Off together for about ten seconds. Other makes: see the manual (often five or six power cycles).\n3. Tap Search. A bulb within a few metres of the player or of another mains-powered Zigbee device appears within a minute.</string>
+    <string name="light_add_remote_steps">1. Hold the remote close to the player (the first time within about 10 cm of the Zigbee stick).\n2. Tap Search.\n3. IKEA remotes (round remote, STYRBAR, on/off switch): press the small pairing button, often under the battery cover, four times within five seconds. The remote’s light blinks red while it joins. Other makes: see the manual.\n4. Remotes fall asleep quickly. Press any button before you choose its room, so that it can be bound to the room’s lights.</string>
+    <string name="light_add_other_steps">Plugs, switches and sensors join the same way. Tap Search, then put the device into pairing mode. See its manual: often you hold a button for five seconds. Plugs can be switched and put into rooms like lights.</string>
     <string name="light_add_search">Search</string>
     <string name="light_add_search_again">Search again</string>
     <string name="light_add_searching">Searching… %1$d:%2$02d left</string>
     <string name="light_add_stop">Stop</string>
-    <string name="light_add_waiting">Waiting for the device… Joining can take up to a minute; reset the device again if nothing happens.</string>
+    <string name="light_add_waiting">Waiting for the device… Joining can take up to a minute. If nothing happens, reset the device again.</string>
     <string name="light_add_interviewing">Joined, getting to know it…</string>
     <string name="light_add_failed">Joining failed. Reset the device, keep it closer to the player and search again.</string>
-    <string name="light_add_no_rooms">There are no rooms yet; create one on the Lights screen and assign the device later.</string>
+    <string name="light_add_no_rooms">There are no rooms yet. Create one on the Lights tab and assign the device later.</string>
     <string name="light_all_lights">All lights</string>
     <string name="light_battery">Battery %1$d %%</string>
     <string name="light_link">Signal %1$d/255</string>
     <string name="light_bind_again">Bind again</string>
-    <string name="light_bind_failed">The remote could not be connected to the player (%1$s). Press a button on it to wake it, then tap Bind again; a button press also retries by itself.</string>
+    <string name="light_bind_failed">The remote could not be connected to the player (%1$s). Press a button on it to wake it, then tap Bind again. A button press also retries by itself.</string>
     <string name="light_colour">Colour</string>
     <string name="light_white">White</string>
     <string name="light_warm">Warm</string>
@@ -711,7 +714,7 @@
     <string name="light_group_gone">This group no longer exists.</string>
     <string name="light_group_is_room">A room (each light is in only one room)</string>
     <string name="light_groups">Groups</string>
-    <string name="light_groups_text">Groups switch several lights with one command, which makes them change together. Rooms are groups too; other groups can span rooms, such as “All lamps” or “Reading lights”.</string>
+    <string name="light_groups_text">Groups switch several lights with one command, so they change together. Rooms are groups too. Other groups can span rooms, such as “All lamps” or “Reading lights”.</string>
     <string name="light_in_room">In %1$s</string>
     <string name="light_interviewing">The player is still getting to know this device.</string>
     <string name="light_kind_light">Light</string>
@@ -727,7 +730,7 @@
     <string name="light_name">Name</string>
     <string name="light_new_group">New group</string>
     <string name="light_new_room">New room</string>
-    <string name="light_no_devices">No devices yet. Tap “Add device” to pair bulbs and remotes.</string>
+    <string name="light_no_devices">No devices yet. Tap “Add device” to pair lights and remotes.</string>
     <string name="light_no_room">Not in a room</string>
     <string name="light_no_room_short">None</string>
     <string name="light_no_rooms">Create rooms to switch their lights together and save scenes.</string>
@@ -750,11 +753,11 @@
     <string name="light_scene_update">Replace with current state</string>
     <string name="light_scenes">Scenes</string>
     <string name="light_scenes_none">Set the lights as you like them, then save them as a scene to recall them with one tap.</string>
-    <string name="light_unsupported">This model is not fully known; it may only partly work.</string>
-    <string name="lights_music_add_hint">Add bulbs and create rooms on the Lights tab.</string>
-    <string name="lights_music_choose">Choose bulbs</string>
+    <string name="light_unsupported">This model is not fully known. It may only partly work.</string>
+    <string name="lights_music_add_hint">Add lights and create rooms on the Lights tab.</string>
+    <string name="lights_music_choose">Choose lights</string>
     <string name="lights_music_room_lights">Lights: %1$s</string>
-    <string name="lights_music_room_text">Follow the music with a room’s lights, or choose bulbs one by one.</string>
+    <string name="lights_music_room_text">Follow the music with a room’s lights, or choose lights one by one.</string>
     <plurals name="video_count">
         <item quantity="one">%1$d video</item>
         <item quantity="other">%1$d videos</item>
@@ -797,7 +800,7 @@
     <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The player makes the requests and stores the results for all discs of the series.</string>
     <string name="video_next_episodes">Then %1$d more</string>
     <string name="videos_films">Films &amp; series</string>
-    <string name="tv_title">TV</string>
+    <string name="tv_title">Live TV</string>
     <string name="tv_manage">Channels</string>
     <string name="tv_all">All</string>
     <string name="tv_search_hint">Channel name or number</string>
@@ -810,24 +813,25 @@
     <string name="tv_empty">No channels yet. An administrator device can import the channel list.</string>
     <string name="tv_empty_admin">No channels yet. Import your provider\'s channel list (an M3U playlist).</string>
     <string name="tv_import">Import channel list</string>
-    <string name="tv_import_text">Channels come as M3U playlists: your TV provider\'s, a FRITZ!Box Cable\'s (http://192.168.178.1/dvb/m3u/tvhd.m3u) or one of the broadcasters\' streams. This device downloads the playlist and sends it to the player (which stays offline), or reads a file you saved.</string>
+    <string name="tv_import_text">Channels come as M3U playlists: your TV provider\'s, a FRITZ!Box Cable\'s (http://192.168.178.1/dvb/m3u/tvhd.m3u) or one with the broadcasters\' own streams. The player downloads the playlist from its address. You can also choose a file saved on this device.</string>
+    <string name="tv_import_http_off">Downloads are switched off on the player ([downloads] enabled = false), and this device downloads only from https addresses. Save the playlist as a file, then choose From file…</string>
     <string name="tv_import_add">Add to the list</string>
     <string name="tv_import_replace">Replace the list</string>
-    <string name="tv_import_add_text">Adding keeps the list and puts the playlist\'s new channels at its end; replacing makes the playlist the list. Channels in both keep their settings.</string>
+    <string name="tv_import_add_text">Adding keeps the list and puts the playlist\'s new channels at its end. Replacing makes the playlist the new list. Channels in both keep their settings.</string>
     <string name="tv_added">%1$d channels in the playlist: %2$d added, %3$d in the list already, %4$d entries skipped.</string>
     <string name="tv_import_url">Playlist address (https://…)</string>
     <string name="tv_import_download">Download</string>
     <string name="tv_import_file">From file…</string>
     <string name="tv_imported">%1$d channels imported (%2$d known before, %3$d removed, %4$d entries skipped).</string>
     <string name="tv_shown">Channel list</string>
-    <string name="tv_list_text">Drag a channel by its handle to move it; the switch shows or hides it. Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
+    <string name="tv_list_text">Drag a channel by its handle to move it. The switch shows or hides it. Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
     <string name="tv_add_channel">Add a channel</string>
     <string name="tv_edit_channel">Edit channel</string>
     <string name="tv_channel_name">Name</string>
     <string name="tv_channel_url">Stream address (rtsp://, https://, udp://…)</string>
     <string name="tv_channel_group">Group (optional)</string>
-    <string name="tv_channel_guide">Programme guide ID (optional)</string>
-    <string name="tv_channel_guide_text">Without one, the guide is paired with the channel by its name.</string>
+    <string name="tv_channel_guide">TV guide ID (optional)</string>
+    <string name="tv_channel_guide_text">Without one, the TV guide is matched to the channel by its name.</string>
     <string name="tv_channel_logo">Logo address (optional)</string>
     <string name="tv_guide_choose">Choose from the guide</string>
     <string name="tv_guide_pick">Channel in the guide</string>
@@ -837,7 +841,7 @@
     <string name="tv_remove_channel_q">Remove %1$s from the channel list?</string>
     <string name="tv_shown_text">Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
     <string name="video_find">Find details</string>
-    <string name="video_find_hint">This disc has no IMDb ID. Search Wikidata by title and pick the film or series; its cast, genres and a poster are then fetched. The player makes the requests and stores the result.</string>
+    <string name="video_find_hint">This disc has no IMDb ID. Search Wikidata by title and pick the film or series. Its cast, genres and a poster are then fetched. The player makes the requests and stores the result.</string>
     <string name="video_find_other">Choose a different film</string>
     <string name="video_find_query">Title (and year)</string>
     <string name="video_find_none">Nothing found. Try the original title, or leave out the year.</string>
@@ -851,10 +855,9 @@
     <string name="video_main_title">main title</string>
     <string name="video_make_main">Main title</string>
     <string name="video_main_reset">Let the player choose again</string>
-    <string name="tv_guide">Programme guide</string>
+    <string name="tv_guide">TV guide</string>
     <string name="tv_guide_none">No programme information for this channel. The TV guide is set up in Settings → Online.</string>
     <string name="tv_guide_watch">Watch</string>
-    <string name="tv_guide_now">Now: %1$s</string>
     <string name="tv_guide_next">%1$s %2$s</string>
     <string name="tv_guide_until">until %1$s</string>
     <string name="tv_guide_left">%1$d min left</string>
@@ -862,9 +865,9 @@
     <string name="tv_guide_tomorrow">Tomorrow</string>
     <string name="tv_guide_then">Next</string>
     <string name="settings_tv_guide">TV guide</string>
-    <string name="settings_tv_guide_text">The player fetches the programme guide (XMLTV) from this address and keeps the coming week for its channels. It downloads it only when asked here, or by itself with “Update automatically” switched on.</string>
+    <string name="settings_tv_guide_text">The player fetches the TV guide (XMLTV) from this address and keeps the coming week for its channels. It downloads the guide only when you ask for it here, or by itself with “Update automatically” switched on.</string>
     <string name="settings_tv_guide_url">Guide address (XMLTV)</string>
-    <string name="settings_tv_guide_url_default">The suggested guide covers Swiss channels (TV7 EPG data, updated nightly). Any XMLTV address (.xml or .xml.gz) works; channels are matched by their tvg-id or name. Empty: the player fetches no guide.</string>
+    <string name="settings_tv_guide_url_default">The suggested guide covers Swiss channels (TV7 EPG data, updated nightly). Any XMLTV address (.xml or .xml.gz) works. Channels are matched by their tvg-id or name. If the address is empty, the player fetches no guide.</string>
     <string name="settings_tv_guide_update">Update the guide now</string>
     <string name="settings_tv_guide_updating">Updating the guide…</string>
     <string name="settings_tv_guide_failed">Failed %1$s: %2$s</string>
@@ -878,15 +881,15 @@
     <string name="settings_tv_guide_last_ok">Updated %1$s: %2$d programmes for %3$d channels</string>
     <string name="settings_tv_guide_fetched">Guide from %1$s</string>
     <string name="settings_tv_guide_next">Next update around %1$s</string>
-    <string name="settings_tv_guide_downloads_off">Downloads are switched off on the player ([downloads] enabled = false): it fetches no guide.</string>
+    <string name="settings_tv_guide_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it fetches no guide.</string>
     <string name="settings_tv_guide_admin_only">Only administrator devices can change the TV guide.</string>
-    <string name="settings_tv_guide_old_player">From version 0.6.14 on the player fetches the guide itself; update the player.</string>
+    <string name="settings_tv_guide_old_player">From version 0.6.14, the player fetches the guide itself. Update the player.</string>
     <string name="video_nfo_none">No .nfo file next to this video.</string>
     <string name="video_nfo_read">From %1$s · IMDb %2$s</string>
     <string name="video_nfo_problem">%1$s: %2$s. Fix the file and rescan the video library.</string>
     <string name="settings_fill">Fetch all missing details now</string>
     <string name="settings_fill_running">Fetching missing details…</string>
-    <string name="settings_fill_text">Once for the whole library: details and posters of films and series with an IMDb ID (the player downloads them) and, if lyrics lookup is on, lyrics of all tracks (fetched by this device). Everything is kept on the player (in its metadata folder) for all devices; this device keeps nothing. Lyrics take about a second per track.</string>
+    <string name="settings_fill_text">Once for the whole library. The player downloads details and posters of films and series with an IMDb ID. If “Lyrics from LRCLIB” is on, this device fetches the lyrics of all tracks. Everything is kept in the player\'s metadata folder, for all devices. This device keeps nothing. Lyrics take about a second per track.</string>
     <string name="settings_fill_progress">%1$d of %2$d</string>
     <string name="settings_fill_done">Done: details for %1$d films or series, lyrics for %2$d tracks (%3$d failed).</string>
     <string name="settings_fill_failed">Stopped: %1$s</string>
@@ -895,7 +898,7 @@
     <string name="rec_record">Record</string>
     <string name="rec_record_rest">Record the rest</string>
     <string name="rec_space">%1$s used of %2$s · %3$s free on the disk</string>
-    <string name="rec_empty">No recordings yet. Open a channel\'s programme guide and tap the red record button next to a programme.</string>
+    <string name="rec_empty">No recordings yet. Open a channel\'s TV guide and tap the red record button next to a programme.</string>
     <string name="rec_delete">Delete</string>
     <string name="rec_delete_text">Delete the recording “%1$s” and its file on the player?</string>
     <string name="rec_from_start">From the start</string>
@@ -904,7 +907,7 @@
     <string name="widget_lights_name">prmp lights</string>
     <string name="widget_lights_description">Switch lights, rooms and groups, recall scenes and start atmospheres with one tap</string>
     <string name="widget_lights_title">Lights widget</string>
-    <string name="widget_lights_text">Choose what the widget offers: lights, rooms and groups to switch, scenes to recall and atmospheres to start; each gets a button.</string>
+    <string name="widget_lights_text">Choose what the widget offers: lights, rooms and groups to switch, scenes to recall and atmospheres to start. Each gets a button.</string>
     <string name="widget_lights_empty">Tap to choose lights</string>
     <string name="widget_lights_unpaired">Pair this device with the player in the prmp app first.</string>
     <string name="widget_lights_unreachable">The player cannot be reached: %1$s</string>
@@ -927,7 +930,7 @@
     <string name="lights_diag_open">Open</string>
     <string name="lights_diag_open_text">Tune the timing with clicks, check whether the lights keep up, see Zigbee problems.</string>
     <string name="lights_diag_unavailable">The player does not answer.</string>
-    <string name="lights_diag_intro">The tests play clicks through the speakers and change the lights chosen for the music with them. Playback pauses meanwhile.</string>
+    <string name="lights_diag_intro">The tests play clicks through the speakers and change the lights chosen for the music with them. Playback pauses during the tests.</string>
     <string name="lights_diag_debug">Report Zigbee problems</string>
     <string name="lights_diag_debug_text">Shows every failed or slow delivery as a message as it happens (for 30 minutes at most).</string>
     <string name="lights_diag_debug_left">On for %1$d more minutes</string>
@@ -935,7 +938,7 @@
     <string name="lights_diag_sync">Timing (sync test)</string>
     <string name="lights_diag_sync_text">A click and a flash every second for a minute. Move the slider until flash and click come together: flash too late → more, too early → less. A change applies from the next flash.</string>
     <string name="lights_diag_rate">Keeping up (rate test)</string>
-    <string name="lights_diag_rate_text">1, 2, 4 and 8 changes per second, each with a click. Each change must be acknowledged by the light, and after each step the light is asked for its brightness. It flickers quickly: don\'t run it if flashing light bothers anyone present.</string>
+    <string name="lights_diag_rate_text">1, 2, 4 and 8 changes per second, each with a click. Each change must be acknowledged by the light, and after each step the light is asked for its brightness. It flickers quickly. Do not run it if flashing light bothers anyone present.</string>
     <string name="lights_diag_start">Start</string>
     <string name="lights_diag_stop">Stop</string>
     <string name="lights_diag_progress">%1$d of %2$d changes</string>
@@ -983,7 +986,7 @@
     <string name="lights_diag_kind_no_confirm">the stick did not confirm in time</string>
     <string name="lights_diag_kind_disconnected">stick not connected</string>
     <!-- Episodes across discs, episodes of other seasons, metadata files (0.6.11) -->
-    <string name="video_seasonless_hint">This disc has no season. Set the season and episode of a title (⋮ → Episode number…): the titles after it count on from there, those before it count back.</string>
+    <string name="video_seasonless_hint">This disc has no season. Set the season and episode of a title (⋮ → Episode number…). The titles after it count on from there, and those before it count back.</string>
     <string name="video_episode_pos">S%1$d E%2$d</string>
     <string name="video_basis_item">%1$s: %2$s–%3$s</string>
     <string name="video_basis_item_none">%1$s: none</string>
@@ -1062,11 +1065,11 @@
     <string name="light_atmosphere">Atmosphere</string>
     <string name="light_atmosphere_hint">Without music, the room’s lights drift slowly through the colours of a palette, each at its own pace. Choose one to start.</string>
     <string name="light_atmosphere_running">%1$s is running. Switching the room off or recalling a scene stops it.</string>
-    <string name="light_atmosphere_paused">%1$s is paused while the lights follow the music; it goes on afterwards.</string>
+    <string name="light_atmosphere_paused">%1$s is paused while the lights follow the music. It continues afterwards.</string>
     <string name="light_atmosphere_stop">Stop atmosphere</string>
     <string name="light_palettes">Palettes</string>
     <string name="light_atmospheres">Atmospheres</string>
-    <string name="light_atmospheres_hint">Palettes for atmospheres. Each one can be changed, renamed and deleted; the menu brings back the ones prmp comes with. Start an atmosphere on a room’s page, on the Lights overview or with the widget.</string>
+    <string name="light_atmospheres_hint">Palettes for atmospheres. You can change, rename and delete each one. The menu brings back the ones prmp comes with. Start an atmosphere on a room’s page, on the Lights tab or with the widget.</string>
     <string name="light_palette_new">New palette</string>
     <string name="light_palette_edit">Edit palette</string>
     <string name="light_palette_copy">Copy</string>
@@ -1103,9 +1106,9 @@
     <string name="light_palettes_restore">Restore default palettes</string>
     <string name="light_palettes_restore_text">The palettes prmp comes with return as they were: deleted ones come back, changed ones are reset. Your own palettes stay.</string>
     <string name="light_palette_delete_builtin_text">Atmospheres running with it stop. It comes with prmp: “Restore default palettes” in the Atmospheres menu brings it back.</string>
-    <string name="light_shortcuts">On the overview</string>
-    <string name="light_shortcuts_title">Atmospheres on the overview</string>
-    <string name="light_shortcuts_hint">Choose the atmospheres this room offers next to its scenes on the Lights overview. A tap there starts one; a tap on the running one stops it.</string>
+    <string name="light_shortcuts">On the Lights tab</string>
+    <string name="light_shortcuts_title">Atmospheres on the Lights tab</string>
+    <string name="light_shortcuts_hint">Choose the atmospheres this room offers next to its scenes on the Lights tab. A tap there starts one, and a tap on the running one stops it.</string>
     <string name="video_other_titles_n">Other titles (%1$d)</string>
     <plurals name="video_extras_n">
         <item quantity="one">%d extra</item>
@@ -1148,7 +1151,7 @@
     <string name="radio_tab_search">Search</string>
     <string name="radio_tab_recent">Recent</string>
     <string name="radio_search_hint">Station name</string>
-    <string name="radio_search_intro">Search the radio-browser.info directory, with tens of thousands of stations worldwide; the chips narrow the search down to your country or a genre. Tap a station to play it, the star to keep it as a favourite.</string>
+    <string name="radio_search_intro">Search the radio-browser.info directory, with tens of thousands of stations worldwide. The chips narrow the search down to your country or a genre. Tap a station to play it, or its star to keep it as a favourite.</string>
     <string name="radio_search_none">No stations found.</string>
     <string name="radio_only_country">Only %1$s</string>
     <string name="radio_genre_pop">Pop</string>
@@ -1171,7 +1174,7 @@
     <string name="radio_live">Internet radio</string>
     <string name="radio_state_loading">Tuning in…</string>
     <string name="radio_state_buffering">Buffering…</string>
-    <string name="radio_state_reconnecting">Connection lost; trying again…</string>
+    <string name="radio_state_reconnecting">Connection lost. Trying again…</string>
     <string name="radio_state_paused">Paused</string>
     <string name="radio_state_error">This station cannot be played right now.</string>
     <string name="radio_previous">Previous favourite</string>
@@ -1203,11 +1206,11 @@
     <string name="web_fs_click_label">CSS selector of the button</string>
     <string name="web_fs_auto_hint">When you start watching, the player presses the site\'s own full-screen button, or shows the video full screen.</string>
     <string name="web_fs_video_hint">When you start watching, the video is shown full screen (without the site\'s player controls).</string>
-    <string name="web_fs_key_hint">When you start watching, the player presses this key; some sites go full screen with a key such as f.</string>
+    <string name="web_fs_key_hint">When you start watching, the player presses this key. Some sites go full screen with a key such as f.</string>
     <string name="web_fs_click_hint">When you start watching, the player clicks the element with this CSS selector (for sites where automatic detection finds no button).</string>
     <string name="web_fs_off_hint">The page stays as it is.</string>
     <string name="web_play_mpv">Hand the stream to mpv</string>
-    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video; mpv plays it (more smoothly, with the video settings for films). Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
+    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video, and mpv plays it. This is smoother and uses the video settings for films. Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
     <string name="web_type_hint">Text for the page (click a field first)</string>
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
@@ -1238,5 +1241,5 @@
     <string name="web_type_password_hint">Password</string>
     <string name="web_state_choosing">Choosing a video</string>
     <string name="web_choose_hint">Sign in and choose the video with the touchpad, then tap Watch on the TV. Until then, videos on the page (such as previews) are left alone.</string>
-    <string name="web_choose_hint_mpv">Sign in and start the video with the touchpad, then tap Watch on the TV: the player hands its stream to mpv.</string>
+    <string name="web_choose_hint_mpv">Sign in and start the video with the touchpad, then tap Watch on the TV. The player then hands its stream to mpv.</string>
 </resources>

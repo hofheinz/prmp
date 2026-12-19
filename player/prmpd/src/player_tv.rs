@@ -70,14 +70,15 @@ impl Player {
         // The channel playing, chosen again: live (0.7.19). Nothing to do
         // if it plays live already; paused, or continued behind live (Play
         // after Pause), it starts again from live.
-        if let Some(a) = self.active_video() {
-            if a.channel.as_ref().is_some_and(|c| c.id == channel.id) && !a.mpv.has_exited() {
-                let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
-                if !paused && a.mpv.time_paused().as_secs_f64() < BEHIND_LIVE {
-                    return Ok(());
-                }
-                tracing::info!("TV: \"{}\" chosen again: from live", channel.name);
+        if let Some(a) = self.active_video()
+            && a.channel.as_ref().is_some_and(|c| c.id == channel.id)
+            && !a.mpv.has_exited()
+        {
+            let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
+            if !paused && a.mpv.time_paused().as_secs_f64() < BEHIND_LIVE {
+                return Ok(());
             }
+            tracing::info!("TV: \"{}\" chosen again: from live", channel.name);
         }
         self.tv_open_locked(channel, force, None).await
     }

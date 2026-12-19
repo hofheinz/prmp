@@ -133,6 +133,7 @@ private fun agoText(ms: Long): String = when {
 @Composable
 fun signed(v: Double): String = String.format(LocalConfiguration.current.locales[0], "%+.2f", v)
 
+/** Why smart shuffle picked something, in words (see [io.github.hofheinz.prmp.smart.ReasonKind]). */
 @Composable
 fun reasonText(r: Reason): String {
     val c = r.stat?.let { counts(it) }.orEmpty()

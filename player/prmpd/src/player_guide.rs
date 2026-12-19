@@ -88,10 +88,10 @@ impl Player {
 
     /// Tell the TV (CEC) that a menu is shown, so it passes the keys on.
     fn guide_menu(&self, on: bool) {
-        if let Some(cec) = self.power.cec() {
-            if let Err(e) = cec.set_menu(on) {
-                tracing::debug!("CEC menu status: {e}");
-            }
+        if let Some(cec) = self.power.cec()
+            && let Err(e) = cec.set_menu(on)
+        {
+            tracing::debug!("CEC menu status: {e}");
         }
     }
 

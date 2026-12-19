@@ -74,8 +74,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** The track info screen: the track with all its tags, or an error. */
 data class TrackInfoUi(val detail: TrackDetail? = null, val error: String? = null)
 
+/** Loads the track of the route's [id] with its tags. */
 class TrackInfoViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val repo = application.app.repository
     val id: Long = handle["id"] ?: 0L
@@ -102,6 +104,7 @@ class TrackInfoViewModel(application: Application, handle: SavedStateHandle) : A
 /** MusicBrainz pages for the IDs a track is tagged with. */
 private data class MbLink(val label: Int, val kind: MbKind, val id: String)
 
+/** All tags of a track and its file (route [io.github.hofheinz.prmp.ui.TrackInfoRoute]). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TrackInfoScreen(onBack: () -> Unit) {

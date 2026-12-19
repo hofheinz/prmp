@@ -207,9 +207,12 @@ extra_allowed = []
 admin_socket = "/run/prmp/admin.sock"
 
 [security]
-# Landlock self-sandbox (file access, no outgoing TCP connections except
-# to the MQTT broker of [lights] and the ports of [radio], [live_tv],
-# [online_video] and [downloads]).
+# Landlock self-sandbox, set up at start for prmpd and everything it
+# starts: files only where prmpd needs them (libraries read-only), and
+# outgoing TCP connections only to the MQTT broker of [lights] and the
+# ports of [radio], [live_tv], [online_video], [downloads] and [web]. The
+# web browser gets a narrower sandbox of its own (its folders, devices for
+# picture, sound and input, and the ports of [web]).
 sandbox = true
 pairing_minutes = 5
 

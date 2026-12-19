@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.LocalNetwork
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +52,12 @@ import androidx.compose.runtime.remember
 import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.data.PairingInfo
 
+/**
+ * Pairing by QR code or by hand. A [link] (from a prmp://pair address,
+ * which any app or web page may open) is reported consumed and offered:
+ * pairing starts only once confirmed. [onCancel], if given, goes back to
+ * the current pairing.
+ */
 @Composable
 fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() -> Unit)? = null) {
     val vm: PairingViewModel = viewModel()
@@ -58,9 +66,12 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     var manual by rememberSaveable { mutableStateOf(false) }
     var scanError by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // A link may come from any app or web page: pair only once confirmed
+    // (a code scanned in the app is the user's own choice).
+    var offered by rememberSaveable(stateSaver = PairingInfoSaver) { mutableStateOf<PairingInfo?>(null) }
     LaunchedEffect(link) {
         if (link != null) {
-            vm.pairWith(link)
+            offered = link
             onLinkConsumed()
         }
     }
@@ -84,6 +95,30 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     fun scan() {
         scanError = null
         withNetwork { scanning = true }
+    }
+    offered?.let { info ->
+        fun address(host: String, port: Int) = if (':' in host) "[$host]:$port" else "$host:$port"
+        val current = ctx.app.repository.server.collectAsStateWithLifecycle().value
+        AlertDialog(
+            onDismissRequest = { offered = null },
+            title = { Text(stringResource(R.string.pair_link_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.pair_link_text, address(info.host, info.port)))
+                    info.fingerprint?.let {
+                        Text(stringResource(R.string.pair_link_fingerprint, PinnedTrustManager.short(it)), fontFamily = FontFamily.Monospace)
+                    }
+                    current?.let { Text(stringResource(R.string.pair_link_replaces, address(it.host, it.port))) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    offered = null
+                    withNetwork { vm.pairWith(info) }
+                }) { Text(stringResource(R.string.pair_connect)) }
+            },
+            dismissButton = { TextButton(onClick = { offered = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
     if (scanning) {
         QrScannerDialog(
@@ -191,3 +226,9 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
         )
     }
 }
+
+/** Keeps an offered pairing link across rotation (nothing saved if none). */
+private val PairingInfoSaver = Saver<PairingInfo?, List<Any>>(
+    save = { i -> i?.let { listOf(it.host, it.port, it.fingerprint ?: "", it.code) } },
+    restore = { l -> PairingInfo(l[0] as String, l[1] as Int, (l[2] as String).ifEmpty { null }, l[3] as String) },
+)

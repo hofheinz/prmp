@@ -17,19 +17,31 @@ const COVER_NAMES: &[&str] =
 const MAX_DEPTH: usize = 32;
 const BATCH: usize = 500;
 
+/// What [`Library::scan`] did.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ScanStats {
+    /// Audio files found, changed or not.
     pub files_seen: u64,
+    /// Tracks added to the index.
     pub added: u64,
+    /// Tracks read again because their file changed.
     pub updated: u64,
+    /// Tracks removed because their file (or its CUE sheet entry) is gone.
     pub removed: u64,
+    /// Folders, audio files and CUE sheets that could not be read (and were
+    /// skipped).
     pub errors: u64,
+    /// How long the scan took, in milliseconds.
     pub duration_ms: u64,
 }
 
+/// Counts so far, passed to the `progress` callback of [`Library::scan`]
+/// after every 500 tracks written (so not at all if nothing changed).
 #[derive(Debug, Clone, Serialize)]
 pub struct ScanProgress {
+    /// Audio files found so far.
     pub files_seen: u64,
+    /// Tracks added or updated so far.
     pub changed: u64,
 }
 
@@ -381,10 +393,10 @@ impl Scanner<'_> {
                 let end = cf.tracks.get(i + 1).map(|nt| nt.start_sample(info.sample_rate));
                 let numbers = [("TRACKNUMBER".to_string(), t.number.to_string()), ("TRACKTOTAL".into(), n.to_string())];
                 let mut tags = merge_tags(&info.tags, &[&sheet.tags, &t.tags, &numbers]);
-                if tags.get("ARTIST").is_none() {
-                    if let Some(a) = tags.get("ALBUMARTIST").map(str::to_string) {
-                        tags.entries.push(("ARTIST".into(), a));
-                    }
+                if tags.get("ARTIST").is_none()
+                    && let Some(a) = tags.get("ALBUMARTIST").map(str::to_string)
+                {
+                    tags.entries.push(("ARTIST".into(), a));
                 }
                 let len = end.or(info.frames).map(|e| ms(e.saturating_sub(start)));
                 if n == 1 && start == 0 {
@@ -417,10 +429,11 @@ impl Scanner<'_> {
             }
         } else {
             let mut tags = info.tags.clone();
-            if tags.get("ALBUM").is_none() && matches!(info.format, prmp_media::Format::Aax) {
-                if let Some(t) = tags.get("TITLE").map(str::to_string) {
-                    tags.entries.push(("ALBUM".into(), t));
-                }
+            if tags.get("ALBUM").is_none()
+                && matches!(info.format, prmp_media::Format::Aax)
+                && let Some(t) = tags.get("TITLE").map(str::to_string)
+            {
+                tags.entries.push(("ALBUM".into(), t));
             }
             rows.push(row(rel.clone(), tags, None, info.duration_ms().map(|d| d as i64)));
         }

@@ -14,6 +14,7 @@ pub struct Hdr {
 }
 
 impl Hdr {
+    /// Whether the TV accepts any HDR signal.
     pub fn any(&self) -> bool {
         self.pq || self.hlg
     }
