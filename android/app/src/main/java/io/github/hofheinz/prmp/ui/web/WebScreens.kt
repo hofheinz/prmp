@@ -49,6 +49,8 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -512,6 +514,12 @@ fun WebRemote(onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val pad = remember { PadSender() }
+    // The page's zoom in percent (null: not known yet).
+    var zoom by remember { mutableStateOf<Int?>(null) }
+    fun zoomBy(step: String) {
+        scope.launch { repo.exec { webZoom(step)?.let { zoom = it }; null } }
+    }
+    LaunchedEffect(web?.url) { if (web != null) zoomBy("get") }
     // Nothing open any more: nothing to show.
     LaunchedEffect(web == null) { if (web == null && snap != null) onClose() }
     // The touchpad's stream to the page: what it collects goes at once (no
@@ -614,6 +622,11 @@ fun WebRemote(onClose: () -> Unit) {
                 ) {
                     KeyButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.web_back) { send { webBack() } }
                     KeyButton(Icons.Filled.Refresh, R.string.web_reload) { send { webReload() } }
+                    KeyButton(Icons.Filled.ZoomOut, R.string.web_zoom_out) { zoomBy("out") }
+                    TextButton(onClick = { zoomBy("reset") }) {
+                        Text(zoom?.let { stringResource(R.string.web_zoom_percent, it) } ?: stringResource(R.string.web_zoom_reset))
+                    }
+                    KeyButton(Icons.Filled.ZoomIn, R.string.web_zoom_in) { zoomBy("in") }
                     KeyButton(Icons.AutoMirrored.Filled.KeyboardReturn, R.string.web_key_enter) { send { webKey("Enter") } }
                     KeyButton(Icons.AutoMirrored.Filled.Backspace, R.string.web_key_backspace) { send { webKey("Backspace") } }
                     KeyButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, R.string.web_key_left) { send { webKey("ArrowLeft") } }

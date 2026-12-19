@@ -1212,6 +1212,10 @@
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
     <string name="web_reload">Reload</string>
+    <string name="web_zoom_out">Smaller</string>
+    <string name="web_zoom_in">Larger</string>
+    <string name="web_zoom_percent">%1$d %%</string>
+    <string name="web_zoom_reset">Size</string>
     <string name="web_key_enter">Enter</string>
     <string name="web_key_backspace">Delete a character</string>
     <string name="web_key_left">Left</string>

@@ -592,12 +592,21 @@ the page full screen. Pages keep their sign-ins in
   the browser).
 - **Choppy**: lower `mode` (e.g. `"1280x720@50"`); `mode = ""` keeps the
   TV's own mode.
+- **Text too small (or too large)**: `zoom` sets the pages' default size,
+  `"auto"` (125 % in 1080p, 250 % in 4K) or a percentage such as `150`;
+  the touchpad's **−**/**+** change it for each site (`prmpctl web zoom
+  in|out|reset`), and the browser remembers it.
 - **A site on another port**: add it to `tcp_ports` (default 80 and 443).
 - **Full screen does not work on a site**: set the page's full screen in
   the app to *Video*, a *Key* (often `f`) or a *Button* with the CSS
   selector of the site's full-screen button.
 - **Handing the stream to mpv** (per page in the app) needs mpv
-  (`[video]` enabled); use it only where the provider allows it.
+  (`[video]` enabled); use it only where the provider allows it. Of the
+  stream's qualities, mpv plays the best within `stream_limit`: `"auto"`
+  (any size for HEVC, decoded in hardware; up to 1920x1080 for H.264 and
+  the rest, decoded in software), `"none"`, or a size such as
+  `"1920x1080"` or `"1280x720@50"`. With the video mode *Automatic*, the
+  display mode follows it.
 
 A page opens for browsing: sign in and choose the video with the phone
 as a touchpad for a pointer on the TV (*Touchpad*), then *Watch on the

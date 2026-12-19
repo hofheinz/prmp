@@ -1210,6 +1210,10 @@
     <string name="web_type_send">Text senden</string>
     <string name="web_back">Zurück</string>
     <string name="web_reload">Neu laden</string>
+    <string name="web_zoom_out">Kleiner</string>
+    <string name="web_zoom_in">Größer</string>
+    <string name="web_zoom_percent">%1$d %%</string>
+    <string name="web_zoom_reset">Größe</string>
     <string name="web_key_enter">Eingabe</string>
     <string name="web_key_backspace">Zeichen löschen</string>
     <string name="web_key_left">Links</string>

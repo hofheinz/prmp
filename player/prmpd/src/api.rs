@@ -2772,13 +2772,20 @@ struct WebInputReq {
     back: bool,
     #[serde(default)]
     reload: bool,
+    /// The page's zoom: "in", "out", "reset" (the default) or "get";
+    /// answered with `{"zoom": percent}`.
+    zoom: Option<String>,
 }
 
 async fn web_input(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: WebInputReq = body_req(&b)?;
     web(&app)?;
-    let field = app.player.web_input(web_input_of(r)?).await?;
-    Ok(Json(json!({"field": field})))
+    let (field, zoom) = app.player.web_input(web_input_of(r)?).await?;
+    let mut answer = json!({"field": field});
+    if let Some(z) = zoom {
+        answer["zoom"] = json!(z);
+    }
+    Ok(Json(answer))
 }
 
 /// The one input a request gives.
@@ -2821,8 +2828,13 @@ fn web_input_of(r: WebInputReq) -> Result<crate::player::web_ctl::WebInput, ApiE
     if r.reload {
         inputs.push(WebInput::Reload);
     }
-    let [input] = <[WebInput; 1]>::try_from(inputs)
-        .map_err(|_| ApiError::bad("give one of move, click, button, text, key, scroll, navigate, back or reload"))?;
+    if let Some(z) = r.zoom {
+        let step = crate::web::ZoomStep::parse(&z).ok_or_else(|| ApiError::bad("zoom: in, out, reset or get"))?;
+        inputs.push(WebInput::Zoom(step));
+    }
+    let [input] = <[WebInput; 1]>::try_from(inputs).map_err(|_| {
+        ApiError::bad("give one of move, click, button, text, key, scroll, navigate, back, reload or zoom")
+    })?;
     Ok(input)
 }
 
@@ -2830,8 +2842,8 @@ fn web_input_of(r: WebInputReq) -> Result<crate::player::web_ctl::WebInput, ApiE
 /// JSON text like a body of `POST /web/input`) without waiting for
 /// answers; prmpd gives them to the page in order, moves (and scrolling)
 /// that piled up meanwhile as one. A click, a release, a key or text is
-/// answered with `{"field": …}`, a bad or refused input with
-/// `{"error": …}` (moves and scrolling quietly).
+/// answered with `{"field": …}`, a zoom with `{"zoom": percent}`, a bad or
+/// refused input with `{"error": …}` (moves and scrolling quietly).
 async fn web_pad(State(app): State<AppState>, ws: WebSocketUpgrade) -> Result<Response, ApiError> {
     web(&app)?;
     Ok(ws.max_message_size(16 * 1024).on_upgrade(move |socket| web_pad_loop(app, socket)))
@@ -2888,7 +2900,10 @@ async fn web_pad_loop(app: AppState, socket: WebSocket) {
             let quiet = matches!(input, WebInput::Move { .. } | WebInput::Scroll { .. });
             let focus = input.may_focus();
             match app.player.web_send(input).await {
-                Ok(()) if focus => {
+                Ok(Some(zoom)) => {
+                    let _ = answers.send(json!({"zoom": zoom}));
+                }
+                Ok(None) if focus => {
                     // The field after the page's handlers ran; the next
                     // moves need not wait for it.
                     let (app, answers) = (app.clone(), answers.clone());
@@ -2897,7 +2912,7 @@ async fn web_pad_loop(app: AppState, socket: WebSocket) {
                         let _ = answers.send(json!({"field": app.player.web_field().await}));
                     });
                 }
-                Ok(()) => {}
+                Ok(None) => {}
                 Err(e) if !quiet => {
                     let _ = answers.send(json!({"error": e.to_string()}));
                 }

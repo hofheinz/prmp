@@ -646,6 +646,12 @@ enum WebCmd {
         #[arg(default_value = "on", value_parser = ["on", "off"])]
         on: String,
     },
+    /// The open page's size: larger (in), smaller (out) or back to the
+    /// default ([web] zoom); without one, show it. Remembered for the site.
+    Zoom {
+        #[arg(default_value = "get", value_parser = ["in", "out", "reset", "get"])]
+        step: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2020,6 +2026,11 @@ fn main() -> anyhow::Result<()> {
         Cmd::Web(WebCmd::Fullscreen { on }) => {
             let body = serde_json::json!({"on": on == "on"});
             request_with(&args.socket, "POST", "/admin/api/web/fullscreen", body.to_string().as_bytes())?;
+        }
+        Cmd::Web(WebCmd::Zoom { step }) => {
+            let body = serde_json::json!({"zoom": step});
+            let r = request_with(&args.socket, "POST", "/admin/api/web/input", body.to_string().as_bytes())?;
+            println!("{} %", r["zoom"]);
         }
         Cmd::Radio(RadioCmd::Stop) => {
             request(&args.socket, "POST", "/admin/api/radio/stop")?;

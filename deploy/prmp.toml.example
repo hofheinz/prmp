@@ -8,7 +8,7 @@
 # other settings (no music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 17
+version = 18
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -267,3 +267,10 @@ mode = "1920x1080@50"
 args = []
 # TCP ports the browser may connect to (the sandbox blocks all others).
 tcp_ports = [80, 443]
+# The pages' size: "auto" (by the display's height: 125 % at 1080 lines,
+# 250 % at 2160) or a percentage; changed for each site from the app.
+# zoom = "auto"
+# The largest picture of a stream handed to mpv: "auto" (any size for HEVC,
+# which the Pi decodes in hardware; up to 1920x1080 for the rest), "none"
+# (the best the stream has) or a size, e.g. "1920x1080" or "1280x720@50".
+# stream_limit = "auto"

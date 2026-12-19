@@ -362,6 +362,22 @@ impl Web {
         Some(if m.ends_with("Hz") || !m.contains('@') { m.to_string() } else { format!("{m}Hz") })
     }
 
+    /// How many lines the pages are drawn in: those of the mode for web
+    /// pages, else of the TV's preferred mode (1080 if not known).
+    async fn page_height(&self, output: &str) -> u32 {
+        let size = self.cfg.mode.split('@').next().unwrap_or_default();
+        if let Some(h) = size.split_once(['x', 'X']).and_then(|(_, h)| h.trim().parse::<u32>().ok()) {
+            return h;
+        }
+        let output = output.to_string();
+        tokio::task::spawn_blocking(move || prmp_display::output(Some(&output)).ok())
+            .await
+            .ok()
+            .flatten()
+            .and_then(|o| o.modes.iter().find(|m| m.preferred).or(o.modes.first()).map(|m| m.height))
+            .unwrap_or(1080)
+    }
+
     /// The browser's command line (after the compositor's `--`).
     fn browser_args(&self, url: &str) -> Vec<String> {
         let has = |p: &str| self.cfg.args.iter().any(|a| a.starts_with(p));
@@ -406,7 +422,9 @@ impl Web {
                 .and_then(|r| r.ok())
                 .unwrap_or_else(|| "HDMI-A-1".into()),
         };
-        if let Err(e) = quiet_profile(&self.dir.join("profile")) {
+        let zoom = self.cfg.zoom.percent(self.page_height(&output).await);
+        tracing::info!("web: pages at {zoom} % unless zoomed for their site");
+        if let Err(e) = quiet_profile(&self.dir.join("profile"), zoom) {
             tracing::warn!("web: could not set the browser's settings: {e}");
         }
         let run = self.dir.join("run");
@@ -849,8 +867,9 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
 /// to the page reach them. No offer to translate the page, to save a
 /// password, an address or a card; no "restore pages?" after a crash
 /// (prmpd ends the browser by force); sites may not ask to show
-/// notifications or to know the location. Other settings are kept.
-fn quiet_profile(profile: &Path) -> std::io::Result<()> {
+/// notifications or to know the location. Pages open at `zoom` percent
+/// unless zoomed for their site. Other settings are kept.
+fn quiet_profile(profile: &Path, zoom: u32) -> std::io::Result<()> {
     let dir = profile.join("Default");
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("Preferences");
@@ -870,6 +889,9 @@ fn quiet_profile(profile: &Path) -> std::io::Result<()> {
         ("profile.exited_cleanly", json!(true)),
         ("profile.default_content_setting_values.notifications", json!(2)),
         ("profile.default_content_setting_values.geolocation", json!(2)),
+        // Chromium's zoom levels: factor 1.2 per level; "x" is the default
+        // storage partition.
+        ("partition.default_zoom_level.x", json!(zoom_level(zoom))),
     ] {
         let mut at = &mut prefs;
         let mut keys = path.split('.').peekable();
@@ -886,6 +908,11 @@ fn quiet_profile(profile: &Path) -> std::io::Result<()> {
         }
     }
     std::fs::write(&file, serde_json::to_vec(&prefs).map_err(std::io::Error::other)?)
+}
+
+/// Chromium's zoom level for a zoom in percent (100 % = level 0).
+fn zoom_level(percent: u32) -> f64 {
+    (percent.max(1) as f64 / 100.0).ln() / 1.2f64.ln()
 }
 
 /// One frame of a page: the session it is reached through (the page's or
@@ -933,6 +960,29 @@ const SCROLL_FRAME: Duration = Duration::from_millis(16);
 /// late network packet) is spread over about 0.1 s.
 fn scroll_step(left: f64) -> f64 {
     if left.abs() <= 4.0 { left } else { left * 0.35 }
+}
+
+/// A change of the page's zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomStep {
+    In,
+    Out,
+    /// Back to the default (`[web] zoom`).
+    Reset,
+    /// No change: only tell it.
+    Get,
+}
+
+impl ZoomStep {
+    pub fn parse(s: &str) -> Option<ZoomStep> {
+        Some(match s {
+            "in" => ZoomStep::In,
+            "out" => ZoomStep::Out,
+            "reset" => ZoomStep::Reset,
+            "get" => ZoomStep::Get,
+            _ => return None,
+        })
+    }
 }
 
 /// The mouse pointer on the page and the page's size, in CSS pixels (no
@@ -1401,10 +1451,13 @@ impl Browser {
         if let (Some(w), Some(h)) = (v["w"].as_f64(), v["h"].as_f64()) {
             let mut p = self.pointer.lock().unwrap();
             if (w, h) != (p.w, p.h) && w > 0.0 && h > 0.0 {
+                // The page's size changed (zoomed): the same place on the
+                // screen, in the new page pixels.
+                let (sx, sy) = if p.w > 0.0 && p.h > 0.0 { (w / p.w, h / p.h) } else { (1.0, 1.0) };
                 p.w = w;
                 p.h = h;
-                p.x = p.x.min(w - 1.0);
-                p.y = p.y.min(h - 1.0);
+                p.x = (p.x * sx).clamp(0.0, w - 1.0);
+                p.y = (p.y * sy).clamp(0.0, h - 1.0);
             }
         }
         Ok(())
@@ -1587,6 +1640,58 @@ impl Browser {
             .map(|_| ())
     }
 
+    /// Zoom the page (Chromium's own zoom, remembered for its site:
+    /// Ctrl+plus, Ctrl+minus, Ctrl+0 back to the default) and answer the
+    /// zoom in percent. The pointer stays where it is on the screen.
+    pub async fn zoom(&self, step: ZoomStep) -> Result<u32, WebError> {
+        let page = self.page().ok_or(WebError::Closed)?;
+        let ratio = || async {
+            let v = self
+                .cdp
+                .call("Runtime.evaluate", json!({"expression": "devicePixelRatio", "returnByValue": true}), Some(&page))
+                .await?;
+            v["result"]["value"].as_f64().ok_or_else(|| WebError::Protocol("no zoom".into()))
+        };
+        let before = ratio().await?;
+        let key = match step {
+            ZoomStep::In => Some(("=", "Equal", 187)),
+            ZoomStep::Out => Some(("-", "Minus", 189)),
+            ZoomStep::Reset => Some(("0", "Digit0", 48)),
+            ZoomStep::Get => None,
+        };
+        let mut now = before;
+        if let Some((key, code, vk)) = key {
+            // The browser (not the page) acts on these keys: it needs the
+            // native key code as well.
+            for t in ["rawKeyDown", "keyUp"] {
+                let ev = json!({"type": t, "modifiers": 2, "key": key, "code": code,
+                    "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk});
+                self.cdp.call("Input.dispatchKeyEvent", ev, Some(&page)).await?;
+            }
+            // The page takes its new size a little later.
+            for _ in 0..12 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                now = ratio().await?;
+                if now != before {
+                    break;
+                }
+            }
+            if now != before {
+                // Page pixels shrink as the zoom grows: the pointer at the
+                // same place on the screen.
+                {
+                    let mut p = self.pointer.lock().unwrap();
+                    if p.w > 0.0 {
+                        let k = before / now;
+                        (p.x, p.y, p.w, p.h) = (p.x * k, p.y * k, p.w * k, p.h * k);
+                    }
+                }
+                let _ = self.pointer_move(0.0, 0.0).await;
+            }
+        }
+        Ok((now * 100.0).round() as u32)
+    }
+
     pub async fn navigate(&self, url: &str) -> Result<(), WebError> {
         let page = self.page().ok_or(WebError::Closed)?;
         self.cdp.call("Page.navigate", json!({"url": url}), Some(&page)).await.map(|_| ())
@@ -1700,12 +1805,12 @@ pub fn mpv_header_args(s: &Stream) -> Vec<String> {
     args
 }
 
-/// What a stream's picture is, from its manifest, before mpv opens it:
-/// so the display mode and the picture settings fit it as for a film. The
-/// manifest is fetched with the page's headers (its cookies); blocking,
-/// at most [`MANIFEST_TIMEOUT`]. None: not known (mpv then plays in the
-/// display mode as it is).
-pub fn stream_source(s: &Stream) -> Option<crate::video::picture::Source> {
+/// The variants of a stream (what its manifest lists), before mpv opens
+/// it: so the variant played, the display mode and the picture settings
+/// fit as for a film. The manifest is fetched with the page's headers (its
+/// cookies); blocking, at most [`MANIFEST_TIMEOUT`]. Empty: not known (mpv
+/// then plays the best in the display mode as it is).
+pub fn stream_variants(s: &Stream) -> Vec<StreamVariant> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(MANIFEST_TIMEOUT))
         .http_status_as_error(true)
@@ -1725,18 +1830,41 @@ pub fn stream_source(s: &Stream) -> Option<crate::video::picture::Source> {
     };
     match text {
         Ok(t) => {
-            let source = manifest_source(&t);
-            match &source {
-                Some(src) => tracing::info!("web: the stream shows {}", src.describe()),
-                None => tracing::info!("web: the stream's manifest does not say what it shows"),
+            let variants = manifest_variants(&t);
+            if variants.is_empty() {
+                tracing::info!("web: the stream's manifest does not say what it shows");
             }
-            source
+            variants
         }
         Err(e) => {
             tracing::info!("web: the stream's manifest could not be read: {e}");
-            None
+            Vec::new()
         }
     }
+}
+
+/// One picture a stream offers, and its bandwidth (bits/s).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamVariant {
+    pub source: crate::video::picture::Source,
+    pub bandwidth: u64,
+}
+
+/// Of `variants`, the one to play: the highest bandwidth among those
+/// `allowed` (mpv's choice too with `--hls-bitrate` set to it), else the
+/// smallest picture. `true` with it: a better one was left out.
+pub fn pick_variant(
+    variants: &[StreamVariant],
+    allowed: impl Fn(&crate::video::picture::Source) -> bool,
+) -> Option<(StreamVariant, bool)> {
+    let area = |v: &StreamVariant| v.source.width as u64 * v.source.height as u64;
+    let best = variants.iter().max_by_key(|v| (v.bandwidth, area(v)))?;
+    let chosen = variants
+        .iter()
+        .filter(|v| allowed(&v.source))
+        .max_by_key(|v| (v.bandwidth, area(v)))
+        .or_else(|| variants.iter().min_by_key(|v| (area(v), v.bandwidth)))?;
+    Some((chosen.clone(), chosen != best))
 }
 
 /// How long the manifest may take (the hand-over waits for it).
@@ -1745,32 +1873,41 @@ pub const MANIFEST_TIMEOUT: Duration = Duration::from_secs(4);
 /// Largest manifest read.
 const MANIFEST_MAX: u64 = 2_000_000;
 
-/// The picture an HLS master playlist or a DASH manifest describes: of
-/// the variant mpv plays (the highest bandwidth, as `--hls-bitrate=max`;
-/// for DASH the same), its size, frame rate, codec and range (PQ, HLG:
-/// HDR). None for a media playlist (no variants) or without a size.
-pub fn manifest_source(text: &str) -> Option<crate::video::picture::Source> {
+/// The pictures an HLS master playlist or a DASH manifest offers: their
+/// size, frame rate, codec, range (PQ, HLG: HDR) and bandwidth. None for a
+/// media playlist (no variants); variants without a size are left out.
+pub fn manifest_variants(text: &str) -> Vec<StreamVariant> {
     let variants = if text.trim_start().starts_with("#EXTM3U") { hls_variants(text) } else { dash_variants(text) };
-    let best = variants
+    variants
         .into_iter()
         .filter(|v| v.width > 0 && v.height > 0)
-        .max_by_key(|v| (v.bandwidth, v.width as u64 * v.height as u64))?;
-    let codec = best.codecs.split(',').map(str::trim).find_map(video_codec);
-    let hdr = match best.range.as_deref() {
-        Some("PQ" | "HLG") => Some(true),
-        Some("SDR") => Some(false),
-        // H.264 streams are SDR in practice; others are not known yet.
-        _ if codec == Some("h264") => Some(false),
-        _ => None,
-    };
-    Some(crate::video::picture::Source {
-        width: best.width,
-        height: best.height,
-        fps: best.fps,
-        interlaced: false,
-        codec: codec.map(str::to_string),
-        hdr,
-    })
+        .map(|v| {
+            let codec = v.codecs.split(',').map(str::trim).find_map(video_codec);
+            let hdr = match v.range.as_deref() {
+                Some("PQ" | "HLG") => Some(true),
+                Some("SDR") => Some(false),
+                // H.264 streams are SDR in practice; others are not known yet.
+                _ if codec == Some("h264") => Some(false),
+                _ => None,
+            };
+            let source = crate::video::picture::Source {
+                width: v.width,
+                height: v.height,
+                fps: v.fps,
+                interlaced: false,
+                codec: codec.map(str::to_string),
+                hdr,
+            };
+            StreamVariant { source, bandwidth: v.bandwidth }
+        })
+        .collect()
+}
+
+/// The picture mpv plays by itself (the highest bandwidth, as
+/// `--hls-bitrate=max`; for DASH the same).
+#[cfg(test)]
+fn manifest_source(text: &str) -> Option<crate::video::picture::Source> {
+    pick_variant(&manifest_variants(text), |_| true).map(|(v, _)| v.source)
 }
 
 /// One variant of a stream, as its manifest lists it.
@@ -1994,6 +2131,23 @@ mod tests {
     }
 
     #[test]
+    fn variant_within_a_limit() {
+        let m = "#EXTM3U\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,FRAME-RATE=50,CODECS=\"avc1.64001f,mp4a.40.2\"\n720.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,FRAME-RATE=50,CODECS=\"avc1.640028,mp4a.40.2\"\n1080.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=16000000,RESOLUTION=3840x2160,FRAME-RATE=50,CODECS=\"avc1.640033,mp4a.40.2\"\n2160.m3u8\n";
+        let v = manifest_variants(m);
+        assert_eq!(v.len(), 3);
+        let (hd, limited) = pick_variant(&v, |s| s.height <= 1080).unwrap();
+        assert_eq!((hd.source.height, hd.bandwidth, limited), (1080, 6_000_000, true));
+        let (best, limited) = pick_variant(&v, |_| true).unwrap();
+        assert_eq!((best.source.height, limited), (2160, false));
+        // Nothing small enough: the smallest.
+        assert_eq!(pick_variant(&v, |s| s.height <= 480).unwrap().0.source.height, 720);
+        assert!(pick_variant(&[], |_| true).is_none());
+    }
+
+    #[test]
     fn dash_manifest_picture() {
         let m = r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>
             <AdaptationSet mimeType="video/mp4" frameRate="25" codecs="avc1.4d401f">
@@ -2014,16 +2168,19 @@ mod tests {
         std::fs::create_dir_all(prefs.parent().unwrap()).unwrap();
         std::fs::write(&prefs, r#"{"translate":{"enabled":true,"x":1},"profile":{"name":"P","exit_type":"Crashed"}}"#)
             .unwrap();
-        quiet_profile(dir.path()).unwrap();
+        quiet_profile(dir.path(), 125).unwrap();
         let v: Value = serde_json::from_slice(&std::fs::read(&prefs).unwrap()).unwrap();
         assert_eq!(v["translate"], json!({"enabled": false, "x": 1}));
         assert_eq!(v["profile"]["name"], "P");
         assert_eq!(v["profile"]["exit_type"], "Normal");
         assert_eq!(v["credentials_enable_service"], false);
         assert_eq!(v["profile"]["default_content_setting_values"]["notifications"], 2);
+        // 125 %: 1.2^level = 1.25.
+        let level = v["partition"]["default_zoom_level"]["x"].as_f64().unwrap();
+        assert!((1.2f64.powf(level) - 1.25).abs() < 1e-9 && zoom_level(100) == 0.0);
         // A broken file starts over.
         std::fs::write(&prefs, "{oops").unwrap();
-        quiet_profile(dir.path()).unwrap();
+        quiet_profile(dir.path(), 125).unwrap();
         let v: Value = serde_json::from_slice(&std::fs::read(&prefs).unwrap()).unwrap();
         assert_eq!(v["autofill"]["profile_enabled"], false);
     }
@@ -2243,6 +2400,8 @@ mod tests {
                     ]
                 },
                 tcp_ports: vec![],
+                zoom: crate::config::PageZoom::Percent(150),
+                stream_limit: Default::default(),
             },
             dir: state.path().join("web"),
             cache: state.path().join("cache"),
@@ -2280,6 +2439,17 @@ mod tests {
         b.exit_fullscreen().await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(b.state().await.map(|s| s.fullscreen), Some(false));
+        // The default zoom (from the profile); in a real window, Chromium's
+        // own zoom keys (and the pointer keeps its place on the screen).
+        assert_eq!(b.zoom(ZoomStep::Get).await.unwrap(), 150);
+        if real_cage {
+            b.pointer_move(0.0, 0.0).await.unwrap();
+            let before = *b.pointer.lock().unwrap();
+            assert_eq!(b.zoom(ZoomStep::In).await.unwrap(), 175);
+            let after = *b.pointer.lock().unwrap();
+            assert!((after.x * 1.75 - before.x * 1.5).abs() < 3.0 && after.w < before.w, "{before:?} {after:?}");
+            assert_eq!(b.zoom(ZoomStep::Reset).await.unwrap(), 150);
+        }
         // The pointer: shown on the page, moved onto the field, a click
         // there, typing and a key.
         b.pointer_move(0.0, 0.0).await.unwrap();

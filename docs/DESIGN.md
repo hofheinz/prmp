@@ -1,7 +1,10 @@
 # prmp — design document (v0.1, draft)
 
-A minimalist, secure network music player for a Raspberry Pi 5 that drives a
-TV + soundbar over HDMI/CEC, plus an extensible Android remote control app.
+A secure network media player for a Raspberry Pi 5 that drives a TV +
+soundbar over HDMI/CEC, plus an extensible Android remote control app.
+(It began, in this document's first sections, as a minimal music player;
+films and series, live TV, radio, online video, web pages and lights came
+later, each a part that can be switched off: §8.)
 
 Status: draft for review. Hardware test results are in §2.5.
 
@@ -3515,6 +3518,59 @@ mode (`choose_mode`) and the picture profiles then follow as for a film:
 playlist (no variants) or an unreadable manifest leaves the mode as it
 is. The plan is marked `once`: the tokenized address is not remembered
 in `streams.json`.
+
+### 8.13zi Page zoom, stream limit (0.8.5)
+
+**Page zoom.** cage draws at the display mode's full size with a scale of
+1, so a page laid out for 1920 (or 3840) CSS pixels is small from the
+sofa. Options: Chromium's `--force-device-scale-factor` (fixed for the
+browser's life, a restart to change), CDP's `Emulation.setDeviceMetricsOverride`
+(per page target, popups and new tabs need it again; the window and the
+emulated viewport can disagree), an output scale in the compositor (cage
+has none), CSS `zoom` from the page script (breaks layouts and the
+pointer's coordinates), or Chromium's own page zoom. The last is used: it
+re-lays the page out (`devicePixelRatio` and `innerWidth` follow, as on a
+HiDPI screen), Chromium remembers it per site in the profile, and it
+changes at once:
+
+- The default is the profile preference `partition.default_zoom_level`
+  (`{"x": level}`, "x" the default storage partition; zoom = 1.2^level),
+  written with the other quiet settings at each launch from `[web] zoom`:
+  `"auto"` is the Chromium step nearest to height/864 (a 1536x864 screen:
+  125 % at 1080 lines, 250 % at 2160; at least 100 %), from the mode for
+  web pages or else the TV's preferred mode.
+- Changes are Chromium's accelerators Ctrl+plus, Ctrl+minus, Ctrl+0 (back
+  to the default) sent with `Input.dispatchKeyEvent`. The browser, not
+  the page, handles them only with `nativeVirtualKeyCode` set as well
+  (measured: without it the page gets the key and nothing zooms). The zoom
+  then reads as `devicePixelRatio` (cage's scale is 1) once it changed
+  (polled for up to 600 ms).
+- `/web/input` and the pad take `{"zoom": "in"|"out"|"reset"|"get"}` and
+  answer `{"zoom": percent}`; `prmpctl web zoom`; the touchpad's key row
+  has −, the percentage (back to the default) and +. The pointer keeps its
+  place on the screen: its page coordinates scale by the old over the new
+  zoom.
+
+**Stream limit.** With the variants of a stream known (§8.13zh), mpv need
+not take the largest: an H.264 stream in 2160p is decoded in software on
+the Pi 5 and cannot keep up. `[web] stream_limit`: `"auto"` allows any
+size for what is decoded in hardware (HEVC with prmp's mpv for the Pi:
+`Videos::decodes_in_hardware`) and up to 1920x1080 for the rest; `"none"`;
+or `WxH[@R]` (either orientation; R the highest frame rate). Of the allowed
+variants the one with the highest bandwidth is played (none allowed: the
+smallest), and when a better one was left out, mpv gets
+`--hls-bitrate=<its bandwidth>`: mpv takes the variant with the highest
+bitrate not above it (`hls_bitrate <= opts->hls_bitrate` in its track
+order; FFmpeg's DASH demuxer sets the same `variant_bitrate`). The plan's
+source is that variant, so the Automatic display mode follows it.
+
+The `[web] mode` (for pages) was considered as the limit, as suggested;
+it is kept apart because it is about Chromium's drawing load, while the
+limit is about mpv's decoding: a 4K HEVC stream plays well in 4K even when
+pages are drawn in 1080p.
+
+Config version 18 (17 → 18: `zoom` and `stream_limit` documented in
+`[web]`; nothing renamed).
 
 ### 8.14 Versions
 

@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 17;
+pub const CONFIG_VERSION: u32 = 18;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -79,6 +79,123 @@ pub struct WebConfig {
     /// TCP ports the browser may connect to (the sandbox blocks all
     /// others).
     pub tcp_ports: Vec<u16>,
+    /// The pages' default size (since config version 18): Chromium's page
+    /// zoom, changed per site from the app.
+    pub zoom: PageZoom,
+    /// The largest picture of a stream handed to mpv (since version 18).
+    pub stream_limit: StreamLimit,
+}
+
+/// The default page zoom of web pages: "auto" (by the display's height, as
+/// a 1536x864 screen: 125 % at 1080 lines, 250 % at 2160) or a percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum PageZoom {
+    #[default]
+    Auto,
+    Percent(u32),
+}
+
+/// Chromium's zoom steps, in percent.
+pub const ZOOM_STEPS: &[u32] = &[25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+
+impl PageZoom {
+    /// The zoom in percent on a display `height` lines high.
+    pub fn percent(self, height: u32) -> u32 {
+        match self {
+            PageZoom::Percent(p) => p,
+            PageZoom::Auto => {
+                let want = height as f64 / 864.0 * 100.0;
+                ZOOM_STEPS
+                    .iter()
+                    .copied()
+                    .filter(|&z| z >= 100)
+                    .min_by(|a, b| (*a as f64 - want).abs().total_cmp(&(*b as f64 - want).abs()))
+                    .unwrap_or(100)
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PageZoom {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            N(i64),
+            S(String),
+        }
+        let bad = || serde::de::Error::custom("zoom: \"auto\" or a percentage from 25 to 500");
+        let n = match Raw::deserialize(d)? {
+            Raw::S(s) if s.trim().eq_ignore_ascii_case("auto") => return Ok(PageZoom::Auto),
+            Raw::S(s) => s.trim().trim_end_matches('%').trim().parse::<i64>().map_err(|_| bad())?,
+            Raw::N(n) => n,
+        };
+        if (25..=500).contains(&n) { Ok(PageZoom::Percent(n as u32)) } else { Err(bad()) }
+    }
+}
+
+/// The largest picture of a web page's stream that mpv plays: "auto" (any
+/// size for what the Pi decodes in hardware, HEVC; up to 1920x1080 for the
+/// rest, decoded in software), "none" (the best the stream has) or a size,
+/// "WxH" or "WxH@R" (R: the highest frame rate).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum StreamLimit {
+    #[default]
+    Auto,
+    None,
+    Max {
+        width: u32,
+        height: u32,
+        fps: Option<f64>,
+    },
+}
+
+impl StreamLimit {
+    pub fn parse(s: &str) -> Option<StreamLimit> {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("auto") {
+            return Some(StreamLimit::Auto);
+        }
+        if s.eq_ignore_ascii_case("none") {
+            return Some(StreamLimit::None);
+        }
+        let (size, fps) = match s.split_once('@') {
+            Some((size, r)) => (size, Some(r.trim().trim_end_matches("Hz").parse::<f64>().ok().filter(|r| *r > 0.0)?)),
+            None => (s, None),
+        };
+        let (w, h) = size.split_once(['x', 'X'])?;
+        let (width, height) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+        (width > 0 && height > 0).then_some(StreamLimit::Max { width, height, fps })
+    }
+
+    /// Whether mpv may play a picture of this size, rate and codec
+    /// (`hardware`: decoded in hardware).
+    pub fn allows(self, width: u32, height: u32, fps: Option<f64>, hardware: bool) -> bool {
+        let within = |w: u32, h: u32, r: Option<f64>| {
+            // Either orientation of the frame (a portrait stream fits too).
+            let size = (width <= w && height <= h) || (width <= h && height <= w);
+            size && match (r, fps) {
+                (Some(r), Some(f)) => f <= r * 1.001,
+                _ => true,
+            }
+        };
+        match self {
+            StreamLimit::None => true,
+            StreamLimit::Auto => hardware || within(1920, 1080, None),
+            StreamLimit::Max { width: w, height: h, fps: r } => within(w, h, r),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StreamLimit {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        StreamLimit::parse(&s).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "stream_limit: \"auto\", \"none\" or a size such as \"1920x1080\" or \"1920x1080@50\", not \"{s}\""
+            ))
+        })
+    }
 }
 
 impl Default for WebConfig {
@@ -91,6 +208,8 @@ impl Default for WebConfig {
             mode: "1920x1080@50".into(),
             args: Vec::new(),
             tcp_ports: vec![80, 443],
+            zoom: PageZoom::Auto,
+            stream_limit: StreamLimit::Auto,
         }
     }
 }
@@ -783,7 +902,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 13 → 14: [mpv] file_args is new (optional); nothing renamed.
             // 14 → 15: [mpv] hdr_mode is new (optional); nothing renamed.
             // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
-            10 | 11 | 13 | 14 | 15 => {}
+            // 17 → 18: [web] zoom and stream_limit are new (optional).
+            10 | 11 | 13 | 14 | 15 | 17 => {}
             // 16 → 17: [web] is new (the text gets it with comments).
             16 => {
                 if !t.contains_key("web") {
@@ -909,6 +1029,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             13 => out = add_to_section(&out, "mpv", FILE_ARGS_COMMENT),
             14 => out = add_to_section(&out, "mpv", HDR_MODE_COMMENT),
             15 => out = add_to_section(&out, "cec", TV_ON_COMMENT),
+            17 => out = add_to_section(&out, "web", WEB_ZOOM_COMMENT),
             16 => {
                 if !out.lines().any(|l| l.trim_start().starts_with("[web]")) {
                     if !out.ends_with('\n') {
@@ -1030,6 +1151,16 @@ pub const HDR_MODE_COMMENT: &str = "\
 
 /// 15 → 16: `[cec] tv_on` and `tv_on_wait_ms`, documented (commented out)
 /// after the section's last setting.
+pub const WEB_ZOOM_COMMENT: &str = "\
+# The pages' size: \"auto\" (by the display's height: 125 % at 1080 lines,
+# 250 % at 2160) or a percentage; changed for each site from the app.
+# zoom = \"auto\"
+# The largest picture of a stream handed to mpv: \"auto\" (any size for HEVC,
+# which the Pi decodes in hardware; up to 1920x1080 for the rest), \"none\"
+# (the best the stream has) or a size, e.g. \"1920x1080\" or \"1280x720@50\".
+# stream_limit = \"auto\"
+";
+
 pub const TV_ON_COMMENT: &str = "\
 # When the TV comes back on after it went off while something was on (live
 # TV and radio stop when the TV goes off): \"live_tv\" (live TV on the last
@@ -1691,9 +1822,40 @@ mod tests {
     }
 
     #[test]
+    fn migration_17_to_18_documents_zoom() {
+        let old = "version = 17\n[web]\nenabled = true\n\n[cec]\n";
+        let new = migrate_text_to(old, 17, 18);
+        assert_eq!(new, format!("version = 18\n[web]\nenabled = true\n{WEB_ZOOM_COMMENT}\n[cec]\n"));
+        assert_eq!(migrate_text_to(&new, 17, 18), new);
+        let cfg = Config::parse(&new).unwrap().0;
+        assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn web_zoom_and_stream_limit() {
+        let web = |t: &str| Config::parse(&format!("version = 18\n[web]\n{t}\n")).map(|c| c.0.web);
+        assert_eq!(web("zoom = 150").unwrap().zoom, PageZoom::Percent(150));
+        assert_eq!(web("zoom = \"175%\"").unwrap().zoom, PageZoom::Percent(175));
+        assert!(web("zoom = 1000").is_err() && web("zoom = \"big\"").is_err());
+        assert_eq!(PageZoom::Auto.percent(1080), 125);
+        assert_eq!(PageZoom::Auto.percent(2160), 250);
+        assert_eq!(PageZoom::Auto.percent(720), 100);
+        assert_eq!(PageZoom::Auto.percent(1440), 175);
+        let limit = web("stream_limit = \"1280x720@30\"").unwrap().stream_limit;
+        assert_eq!(limit, StreamLimit::Max { width: 1280, height: 720, fps: Some(30.0) });
+        assert!(limit.allows(1280, 720, Some(29.97), false) && !limit.allows(1280, 720, Some(50.0), false));
+        assert!(!limit.allows(1920, 1080, None, true));
+        assert!(web("stream_limit = \"big\"").is_err());
+        let auto = StreamLimit::Auto;
+        assert!(auto.allows(1920, 1080, Some(60.0), false) && !auto.allows(3840, 2160, Some(50.0), false));
+        assert!(auto.allows(3840, 2160, Some(50.0), true) && StreamLimit::None.allows(7680, 4320, None, false));
+    }
+
+    #[test]
     fn migration_16_to_17_adds_web() {
         let old = "version = 16\n[cec]\nenabled = true\n";
-        let new = migrate_text(old, 16);
+        let new = migrate_text_to(old, 16, 17);
         assert_eq!(new, format!("version = 17\n[cec]\nenabled = true\n{WEB_SECTION}"));
         let cfg = Config::parse(&new).unwrap().0;
         assert!(!cfg.web.enabled);
@@ -1762,7 +1924,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -1779,7 +1941,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();

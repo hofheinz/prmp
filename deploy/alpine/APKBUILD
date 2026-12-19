@@ -4,7 +4,7 @@
 pkgname=prmp
 pkgver=0.1.0
 pkgrel=0
-pkgdesc="Minimalist, secure network music player (Opus library, HDMI-CEC, TLS API)"
+pkgdesc="Secure network media player: music, films, live TV, radio, web pages, lights (HDMI-CEC, TLS API)"
 url="https://github.com/hofheinz/prmp"
 arch="all"
 license="MIT"

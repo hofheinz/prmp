@@ -427,6 +427,12 @@ impl Videos {
 
     /// As [`Videos::plan`], with what the picture is when it is known
     /// otherwise (a web page's stream, from its manifest).
+    /// Whether mpv decodes `codec` in hardware, as far as known before it
+    /// plays: HEVC with prmp's mpv for the Raspberry Pi.
+    pub fn decodes_in_hardware(&self, codec: Option<&str>) -> bool {
+        codec == Some("hevc") && self.mpv.program.as_path() == std::path::Path::new(crate::config::RPI_MPV)
+    }
+
     pub async fn plan_for(&self, target: &Target, known: Option<picture::Source>) -> picture::Plan {
         let user = self.mpv.args.clone();
         let has = |p: &str| user.iter().any(|a| a.starts_with(p));
@@ -476,10 +482,9 @@ impl Videos {
         }
         // The profiles the kind of video calls for, as far as known now.
         if let Some(s) = &source {
-            let rpi = self.mpv.program.as_path() == std::path::Path::new(crate::config::RPI_MPV);
             let facts = picture::Facts {
                 codec: s.codec.clone(),
-                hardware: s.codec.as_deref().map(|c| c == "hevc" && rpi),
+                hardware: s.codec.as_deref().map(|c| self.decodes_in_hardware(Some(c))),
                 hdr: s.hdr,
                 height: Some(s.height),
                 hdr_output: picture::hdr_output(&user) || plan.passthrough,

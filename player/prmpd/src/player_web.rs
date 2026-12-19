@@ -317,17 +317,40 @@ impl Player {
         // What the stream shows, from its manifest: the display mode and
         // picture settings as for a film (rather than the TV's own mode,
         // where the Pi would scale every frame up).
-        let source = {
+        let variants = {
             let st = stream.clone();
-            let read = tokio::task::spawn_blocking(move || crate::web::stream_source(&st));
+            let read = tokio::task::spawn_blocking(move || crate::web::stream_variants(&st));
             tokio::time::timeout(crate::web::MANIFEST_TIMEOUT + Duration::from_secs(1), read)
                 .await
                 .ok()
                 .and_then(|r| r.ok())
-                .flatten()
+                .unwrap_or_default()
         };
+        // Within [web] stream_limit: by default, what the Pi decodes in
+        // software (all but HEVC) up to 1080p.
+        let limit = self.web.as_ref().map(|w| w.cfg.stream_limit).unwrap_or_default();
+        let chosen = crate::web::pick_variant(&variants, |s| {
+            limit.allows(s.width, s.height, s.fps, videos.decodes_in_hardware(s.codec.as_deref()))
+        });
+        let mut more_args = Vec::new();
+        let source = chosen.map(|(v, limited)| {
+            if limited {
+                tracing::info!(
+                    "web: the stream shows {} (a larger picture left out: stream_limit)",
+                    v.source.describe()
+                );
+                if v.bandwidth > 0 {
+                    // mpv takes the variant with the highest bandwidth up to this.
+                    more_args.push(format!("--hls-bitrate={}", v.bandwidth));
+                }
+            } else {
+                tracing::info!("web: the stream shows {}", v.source.describe());
+            }
+            v.source
+        });
         let mut plan = videos.plan_for(&target, source).await;
         plan.once = true;
+        plan.hdr_args.extend(more_args);
         plan.hdr_args.extend(crate::web::mpv_header_args(&stream));
         self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
@@ -561,19 +584,22 @@ impl Player {
     /// Input from the app (touchpad, keys, text).
     /// Answers clicks, keys and text with the text field the focus is in
     /// afterwards ("text", "password"), so the app can open its keyboard.
-    pub async fn web_input(&self, input: WebInput) -> Result<Option<String>, PlayerError> {
+    /// Send one input and answer the text field the focus is in then
+    /// (after a click, a release, a key or text) and the page's zoom (after
+    /// a zoom).
+    pub async fn web_input(&self, input: WebInput) -> Result<(Option<String>, Option<u32>), PlayerError> {
         let focus = input.may_focus();
-        self.web_send(input).await?;
+        let zoom = self.web_send(input).await?;
         if !focus {
-            return Ok(None);
+            return Ok((None, zoom));
         }
         // The page moves the focus in its click handler.
         tokio::time::sleep(FOCUS_SETTLE).await;
-        Ok(self.web_field().await)
+        Ok((self.web_field().await, zoom))
     }
 
-    /// Send one input to the page.
-    pub async fn web_send(&self, input: WebInput) -> Result<(), PlayerError> {
+    /// Send one input to the page; a zoom answers the page's zoom (percent).
+    pub async fn web_send(&self, input: WebInput) -> Result<Option<u32>, PlayerError> {
         let s = self.web_session().ok_or(PlayerError::NoSuchItem)?;
         let b = &s.browser;
         let r = match input {
@@ -594,8 +620,12 @@ impl Player {
             }
             WebInput::Back => b.back().await,
             WebInput::Reload => b.reload().await,
+            WebInput::Zoom(step) => {
+                let z = b.zoom(step).await.map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+                return Ok(Some(z));
+            }
         };
-        r.map_err(|e| PlayerError::BadRequest(e.to_string()))
+        r.map(|_| None).map_err(|e| PlayerError::BadRequest(e.to_string()))
     }
 
     /// The kind of text field the page's focus is in ("text", "password").
@@ -650,4 +680,6 @@ pub enum WebInput {
     Navigate(String),
     Back,
     Reload,
+    /// Zoom the page (or only tell its zoom).
+    Zoom(crate::web::ZoomStep),
 }

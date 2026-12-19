@@ -2,7 +2,7 @@
 # OpenRC service for prmpd. Settings: /etc/conf.d/prmpd.
 
 name="prmpd"
-description="prmp music player daemon"
+description="prmp media player daemon"
 supervisor="supervise-daemon"
 command="/usr/bin/prmpd"
 command_args="--config ${PRMPD_CONFIG:-/etc/prmp/prmp.toml} ${PRMPD_OPTS}"

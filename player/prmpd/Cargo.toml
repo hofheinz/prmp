@@ -1,6 +1,6 @@
 [package]
 name = "prmpd"
-description = "prmp music player daemon"
+description = "prmp media player daemon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -692,6 +692,14 @@ class ApiClient(val server: ServerConfig) {
         (ApiJson.parseToJsonElement(call("POST", url("web/input"), input)) as? JsonObject)
             ?.get("field")?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content
 
+    /**
+     * The page's size (the browser's zoom, remembered for the site): "in",
+     * "out", "reset" (the default) or "get". Answers the zoom in percent.
+     */
+    suspend fun webZoom(step: String): Int? =
+        (ApiJson.parseToJsonElement(call("POST", url("web/input"), buildJsonObject { put("zoom", step) })) as? JsonObject)
+            ?.get("zoom")?.let { it as? JsonPrimitive }?.content?.toIntOrNull()
+
     /** Watch the video chosen on the page: the player takes it over (full screen, or its stream to mpv). */
     suspend fun webWatch(): PlayerStatus = send("POST", "web/watch")
     suspend fun webText(text: String) = webInput(buildJsonObject { put("text", text) })
