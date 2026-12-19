@@ -329,7 +329,7 @@ impl<'a, R: Read + Seek> Udf<'a, R> {
 fn dstring(b: &[u8]) -> String {
     match b.split_first() {
         Some((8, rest)) => rest.iter().map(|&c| c as char).collect(),
-        Some((16, rest)) => char::decode_utf16(rest.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])))
+        Some((16, rest)) => char::decode_utf16(rest.as_chunks::<2>().0.iter().map(|&c| u16::from_be_bytes(c)))
             .map(|c| c.unwrap_or('\u{fffd}'))
             .collect(),
         _ => String::new(),

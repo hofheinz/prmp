@@ -32,7 +32,7 @@ pub fn read(card: &Path, connector: &str) -> Option<Vec<u8>> {
 pub fn hdr(edid: &[u8]) -> Hdr {
     let mut out = Hdr::default();
     // After the 128-byte base block, the extensions, 128 bytes each.
-    for ext in edid.chunks_exact(128).skip(1) {
+    for ext in edid.as_chunks::<128>().0.iter().skip(1) {
         // CTA-861 extension: tag 2; data blocks from byte 4 up to the
         // offset of the detailed timings (byte 2).
         if ext[0] != 0x02 {

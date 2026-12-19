@@ -451,7 +451,7 @@ fn read_movie(path: &Path, f: &mut File) -> Result<Movie> {
     // Chapters: a text track referenced by `tref/chap`, else Nero `chpl`.
     let mut starts: Vec<(u64, String)> = Vec::new();
     let chap_ids: Vec<u32> = boxpath(audio, &[b"tref", b"chap"])
-        .map(|c| c.chunks_exact(4).map(|b| u32::from_be_bytes(b.try_into().unwrap())).collect())
+        .map(|c| c.as_chunks::<4>().0.iter().map(|&b| u32::from_be_bytes(b)).collect())
         .unwrap_or_default();
     if let Some(text) = traks.iter().find(|t| track_id(t).is_some_and(|id| chap_ids.contains(&id))) {
         if let Ok((ts, _)) = Samples::parse(text) {
@@ -465,7 +465,7 @@ fn read_movie(path: &Path, f: &mut File) -> Result<Movie> {
                 let n = (u16::from_be_bytes([b[0], b[1]]) as usize).min(b.len() - 2);
                 let raw = &b[2..2 + n];
                 let title = if raw.starts_with(&[0xfe, 0xff]) {
-                    let u: Vec<u16> = raw[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                    let u: Vec<u16> = raw[2..].as_chunks::<2>().0.iter().map(|&c| u16::from_be_bytes(c)).collect();
                     String::from_utf16_lossy(&u)
                 } else {
                     String::from_utf8_lossy(raw).into_owned()

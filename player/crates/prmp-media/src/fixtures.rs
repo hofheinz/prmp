@@ -159,7 +159,7 @@ fn ffmpeg_decode(path: &Path, extra: &[&str]) -> Vec<f32> {
     let o = out.to_str().unwrap();
     args.extend_from_slice(&["-i", p, "-f", "f32le", "-ac", "2", o]);
     ffmpeg(&args);
-    std::fs::read(out).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
+    std::fs::read(out).unwrap().as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect()
 }
 
 #[test]

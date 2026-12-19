@@ -91,7 +91,7 @@ impl F32Frames {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<f32> {
         self.rest.extend_from_slice(bytes);
         let whole = self.rest.len() / 8 * 8;
-        let out = self.rest[..whole].chunks_exact(4).map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let out = self.rest[..whole].as_chunks::<4>().0.iter().map(|&b| f32::from_ne_bytes(b)).collect();
         self.rest.drain(..whole);
         out
     }

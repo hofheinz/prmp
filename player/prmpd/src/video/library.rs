@@ -247,8 +247,10 @@ pub fn parse_nfo(text: &str) -> Option<Nfo> {
 pub fn decode_text(b: &[u8]) -> String {
     let utf16 = |b: &[u8], le: bool| {
         let units: Vec<u16> = b
-            .chunks_exact(2)
-            .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| if le { u16::from_le_bytes(c) } else { u16::from_be_bytes(c) })
             .collect();
         String::from_utf16_lossy(&units)
     };

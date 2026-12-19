@@ -109,8 +109,10 @@ fn text(enc: u8, b: &[u8]) -> String {
                 }
             }
             let units: Vec<u16> = b
-                .chunks_exact(2)
-                .map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| if be { u16::from_be_bytes(c) } else { u16::from_le_bytes(c) })
                 .collect();
             // UTF-16 values after a NUL may carry their own BOM.
             String::from_utf16_lossy(&units).replace(['\u{feff}', '\u{fffe}'], "")
@@ -122,8 +124,11 @@ fn text(enc: u8, b: &[u8]) -> String {
 /// Split a NUL-terminated string in encoding `enc` off the front of `b`.
 fn split_terminated(enc: u8, b: &[u8]) -> (String, &[u8]) {
     let wide = enc == 1 || enc == 2;
-    let end =
-        if wide { b.chunks_exact(2).position(|c| c == [0, 0]).map(|i| i * 2) } else { b.iter().position(|&c| c == 0) };
+    let end = if wide {
+        b.as_chunks::<2>().0.iter().position(|c| c == &[0, 0]).map(|i| i * 2)
+    } else {
+        b.iter().position(|&c| c == 0)
+    };
     match end {
         Some(e) => (text(enc, &b[..e]), &b[e + if wide { 2 } else { 1 }..]),
         None => (text(enc, b), &[]),

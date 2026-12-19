@@ -48,7 +48,7 @@ fn intermediate(activation: [u8; 4]) -> ([u8; 16], [u8; 16], [u8; 20]) {
 
 fn cbc_decrypt(key: &[u8; 16], iv: &[u8; 16], data: &mut [u8]) {
     let mut d = Dec::new(key.into(), iv.into());
-    for block in data.chunks_exact_mut(16) {
+    for block in data.as_chunks_mut::<16>().0 {
         d.decrypt_block_mut(GenericArray::from_mut_slice(block));
     }
 }
@@ -89,7 +89,7 @@ pub(crate) mod testing {
 
     fn cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], data: &mut [u8]) {
         let mut e = cbc::Encryptor::<Aes128>::new(key.into(), iv.into());
-        for block in data.chunks_exact_mut(16) {
+        for block in data.as_chunks_mut::<16>().0 {
             e.encrypt_block_mut(GenericArray::from_mut_slice(block));
         }
     }

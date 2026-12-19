@@ -522,7 +522,7 @@ impl Upmixer {
     /// RR) to `out`. Output lags input by the transform latency until
     /// [`flush`](Self::flush).
     pub fn process(&mut self, stereo: &[f32], out: &mut Vec<f32>) {
-        for lr in stereo.chunks_exact(2) {
+        for lr in stereo.as_chunks::<2>().0 {
             self.in_l.pop_front();
             self.in_l.push_back(lr[0]);
             self.in_r.pop_front();
@@ -690,7 +690,7 @@ mod tests {
 
     /// RMS per output channel over the second half (after the smoothing settled).
     fn rms(out: &[f32]) -> [f32; 6] {
-        let frames: Vec<&[f32]> = out.chunks_exact(6).collect();
+        let frames: Vec<&[f32]> = out.as_chunks::<6>().0.iter().map(|f| f.as_slice()).collect();
         let half = &frames[frames.len() / 2..];
         let mut r = [0f32; 6];
         for f in half {
@@ -784,7 +784,7 @@ mod tests {
         input.extend(std::iter::repeat_n(0.0, 2 * 96_000));
         let out = run(p, &input);
         let energy = |from: usize, to: usize| -> f32 {
-            out.chunks_exact(6).skip(from).take(to - from).map(|f| f[4] * f[4] + f[5] * f[5]).sum::<f32>()
+            out.as_chunks::<6>().0.iter().skip(from).take(to - from).map(|f| f[4] * f[4] + f[5] * f[5]).sum::<f32>()
                 / (to - from) as f32
         };
         let early = energy(9_600, 19_200); // 0.2–0.4 s
@@ -792,7 +792,7 @@ mod tests {
         assert!(early > 1e-5, "reverb heard: {early}");
         assert!(late < early / 300.0, "decays by ~ −30 dB or more: {early} → {late}");
         // Fronts untouched (room_front 0).
-        assert!(out.chunks_exact(6).skip(9_600).take(9_600).all(|f| f[0].abs() < 1e-3), "fronts dry");
+        assert!(out.as_chunks::<6>().0.iter().skip(9_600).take(9_600).all(|f| f[0].abs() < 1e-3), "fronts dry");
     }
 
     #[test]
