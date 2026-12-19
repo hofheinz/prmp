@@ -21,7 +21,7 @@ The last 20 stations played, newest first. The menu removes one. **Clear the lis
 ## While a station plays
 [Now playing](now-playing) shows the station, its logo and what it plays now (if the station says so). It has these buttons:
 - **Play/pause**: pausing stops the stream, because radio cannot be paused. Play tunes in again.
-- **Previous** and **Next**: the previous or next favourite.
+- **Previous favourite** and **Next favourite** switch to the previous or next favourite.
 - The star: keeps the station as a favourite, or removes it.
 - **Stop** ends the radio.
 

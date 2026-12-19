@@ -3631,7 +3631,10 @@ show.
 **Names.**
 - Settings has an *Online* section (lyrics, MusicBrainz pages, the TV
   guide, fetching details, metadata files); what happens when the TV
-  switches off and on sits under *Behaviour*, as the help says.
+  switches off and on sits under *Behaviour*, as the help says. A note
+  under a section heading says where its settings live (*Sound* and
+  *Video*: on the player, for all devices; *Appearance*: this device);
+  the two TV items in *Behaviour* add "for all devices" to their value.
 - `[recordings] enabled` (config version 19): every part with a tab is
   switched on by `enabled`, as the example's header says; 18 → 19 sets
   it from the path (a section without a path stays off). Config errors
@@ -3645,8 +3648,10 @@ show.
   full screen), 400 for a poster size not offered (as for covers), 403
   before a body is read on admin routes, 500 `internal` when a paired
   device cannot be stored (was 403 `no_pairing`, counted as a failed
-  attempt). `POST …/scenes` takes no `capture` (it always stores the
-  state now). The API keeps its own names where the UI says otherwise
+  attempt). Zigbee failures are `zigbee_unreachable`, `zigbee_timeout`
+  and `zigbee_error` for the stick and for Zigbee2MQTT alike (were
+  `no_broker`, `z2m_timeout`, `z2m_error`). `POST …/scenes` takes no
+  `capture` (it always stores the state now). The API keeps its own names where the UI says otherwise
   (`bookmarks` for saved pages, `select` for OK): they are not shown.
 
 **Security** (§5 is rewritten as built): the Landlock sandbox now covers

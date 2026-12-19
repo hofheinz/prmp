@@ -99,14 +99,14 @@ fun TvPowerSettings() {
     if ("tv_standby" in caps) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_tv_standby)) },
-            supportingContent = { Text(stringResource(tvStandbyLabel(st.tvStandby))) },
+            supportingContent = { Text(stringResource(tvStandbyLabel(st.tvStandby)) + " · " + stringResource(R.string.settings_for_all_devices)) },
             modifier = Modifier.clickable { dialog = "tv" },
         )
     }
     if ("tv_on" in caps) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_tv_on)) },
-            supportingContent = { Text(stringResource(tvOnLabel(st.tvOn))) },
+            supportingContent = { Text(stringResource(tvOnLabel(st.tvOn)) + " · " + stringResource(R.string.settings_for_all_devices)) },
             modifier = Modifier.clickable { dialog = "tv_on" },
         )
     }

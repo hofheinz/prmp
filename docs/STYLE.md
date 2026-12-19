@@ -76,3 +76,7 @@ volume keys, the queue beside other screens, **When the TV switches off …**,
 lyrics, MusicBrainz in the app, TV guide, fetch all missing details, export
 metadata files); **Music library**; **Paired devices**; **This device**; **About**.
 Help and docs name settings by these sections ("Settings → Online → **TV guide**").
+Under a section heading, a note says where its settings live: **Sound** and
+**Video** "Stored on the player, for all devices", **Appearance** "For this
+device only". In **Behaviour**, the two TV items are stored on the player and
+show "· for all devices" after their value. Item texts do not repeat this.

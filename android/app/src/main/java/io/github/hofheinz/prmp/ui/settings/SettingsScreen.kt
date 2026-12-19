@@ -137,11 +137,11 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 supportingContent = { Text(if (s.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control)) },
             )
 
-            Section(stringResource(R.string.settings_sound))
+            Section(stringResource(R.string.settings_sound), stringResource(R.string.settings_scope_player))
             SoundSettings(onSurround, onLights)
 
             if ("subtitle_default" in snap?.status?.server?.capabilities.orEmpty()) {
-                Section(stringResource(R.string.settings_videos))
+                Section(stringResource(R.string.settings_videos), stringResource(R.string.settings_scope_player))
                 VideoSettings()
             }
 
@@ -154,7 +154,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 modifier = Modifier.clickable(onClick = onSmartShuffle),
             )
 
-            Section(stringResource(R.string.settings_appearance))
+            Section(stringResource(R.string.settings_appearance), stringResource(R.string.settings_scope_device))
             AppearanceSettings()
 
             Section(stringResource(R.string.settings_behaviour))
@@ -291,13 +291,22 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     }
 }
 
+/** A section heading; [note] says where its settings apply (the player, or this device). */
 @Composable
-private fun Section(title: String) {
+private fun Section(title: String, note: String? = null) {
     HorizontalDivider(Modifier.padding(top = 8.dp))
     Text(
         title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = if (note == null) 4.dp else 0.dp),
     )
+    if (note != null) {
+        Text(
+            note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        )
+    }
 }
