@@ -286,19 +286,23 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     }
     val layout = navigationLayout(tabs.size)
     val labels = allLabelsFit(layout, tabs.size)
+    val names = tabs.associateWith { stringResource(it.label) }
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             tabs.forEach { t ->
+                val name = names.getValue(t)
                 item(
                     selected = t == selected,
                     onClick = {
                         if (t == selected) nav.backToTop(t) else nav.goTop(t.route)
                         tab = t
                     },
-                    icon = { Icon(t.icon, null) },
-                    label = { Text(stringResource(t.label), maxLines = 1) },
+                    // Without its label (a narrow bar shows only the selected
+                    // tab's), the icon names the tab for TalkBack.
+                    icon = { Icon(t.icon, if (labels || t == selected) null else name) },
+                    label = { Text(name, maxLines = 1) },
                     alwaysShowLabel = labels,
                 )
             }

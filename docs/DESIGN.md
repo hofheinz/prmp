@@ -3684,15 +3684,16 @@ neither TV nor soundbar takes CEC volume; web streams are capped at the
 TV's largest mode; other outputs are switched off for the browser.
 
 **Other Android devices.** Navigation is a bar when the tabs do not fit
-the rail's height, labels show only where they fit; keyboard and gesture
-insets; landscape *Now playing* by aspect ratio (foldables, small
-tablets); the interface size keeps Android 14's non-linear font scaling;
-blocked permissions lead to the app's settings; times follow the 12/24
-hour setting; arrow keys stay left-to-right in right-to-left languages;
-devices without a file picker or browser get a message. Not done:
-plurals beyond `settings_smart_detail` (lint lists 34 candidates; English
-and German read well without), mouse-wheel scrolling on the touchpad,
-OEM battery savers (documented in the help), IPv6 zone indices.
+the rail's height, labels show only where they fit (the icons then name
+the tabs for TalkBack); keyboard and gesture insets; landscape *Now
+playing* by aspect ratio (foldables, small tablets); the interface size
+keeps Android 14's non-linear font scaling; blocked permissions lead to
+the app's settings; times follow the 12/24 hour setting; arrow keys stay
+left-to-right in right-to-left languages; devices without a file picker
+or browser get a message. Not done: plurals beyond
+`settings_smart_detail` (lint lists 34 candidates; English and German
+read well without), mouse-wheel scrolling on the touchpad, OEM battery
+savers (documented in the help), IPv6 zone indices.
 
 ### 8.14 Versions
 
