@@ -692,8 +692,9 @@ the picture is HDR (HDR10 metadata, BT.2020), with
 the on-screen display, on a plane above. For these films prmpd sets
 `--vo=gpu` itself, whatever `[mpv] args` say.
 
-prmpd does this only if the TV announces HDR10 in its EDID and the mpv in
-use has the option. Otherwise the film is converted as before, and the
+prmpd does this only if the TV announces that kind of HDR in its EDID
+(HDR10 for films, HLG for HLG videos such as broadcast HDR) and the mpv in
+use has the option. Otherwise the video is converted as before, and the
 log says why. Other videos are not affected. The log shows
 `profiles hevc+hdr-passthrough`.
 
@@ -771,6 +772,93 @@ state folder. To move from one to the other, copy the state folder
 (`[state] dir`) and, if it is elsewhere, the metadata folder
 (`[metadata] path`).
 
+## Other TVs, monitors and sound systems
+
+prmp is developed with a Samsung S90C TV and a Samsung Q800B soundbar on
+eARC. Other TVs, monitors and sound systems work too; this section
+collects what differs between them.
+
+### CEC: switching the TV on, the TV remote
+
+- Turn on CEC in the TV's settings. Its name differs by brand: Anynet+
+  (Samsung), SimpLink (LG), Bravia Sync (Sony), EasyLink (Philips),
+  Viera Link (Panasonic), Aquos Link (Sharp), Regza Link (Toshiba); else
+  look for "HDMI control" or "CEC". It is often off by default. Some TVs
+  have a separate setting for being switched on by a device ("auto power
+  on").
+- A TV without CEC, or with CEC off: prmpd plays without switching the
+  TV on, and the log says `CEC: cannot wake the TV`. A display that never
+  takes part in CEC, such as a computer monitor, is noticed after the
+  first try, and prmpd does not wait for it again.
+- The TV remote: which keys a TV passes on differs by brand and model.
+  Some pass only the arrow keys, OK and back, or only while their own
+  menus are closed. The app is the remote that always works.
+- Some TVs go to standby without saying so on the CEC bus and only switch
+  off the Pi's HDMI input (hotplug). prmpd then pauses as for the TV's
+  own standby once the input has been gone for 8 seconds
+  (`CEC: no hotplug for 8 s: the TV is off`).
+- A TV's own timer (standby after some hours without a key press) can
+  end a long film. With `[cec] on_tv_standby = "rewake"`, prmpd switches
+  the TV on again; set `rewake_min_on_minutes` a little below the TV's
+  timer ([Switching the TV off and on](#switching-the-tv-off-and-on)).
+
+### Picture
+
+- 4K at 50 or 60 Hz and HDR need the TV's enhanced mode on the Pi's HDMI
+  input: *Input Signal Plus* (Samsung), *HDMI Ultra HD Deep Colour* (LG),
+  *HDMI signal format: Enhanced* (Sony); other brands have a similar
+  setting. Without it, the TV offers no 4K modes above 30 Hz and no HDR.
+- The display mode *Auto* chooses among the modes the TV announces, in
+  the shape of its screen (16:9, 16:10, 21:9). It works with TVs that
+  have no 1080p (720p panels) and with 60 Hz-only TVs. If a TV or
+  monitor scales a mode badly, set a fixed one (`prmpctl video mode`
+  lists them).
+- Web pages: `[web] mode = "1920x1080@50"` suits European TVs. A TV
+  without that mode gets the nearest one (the same size at another rate,
+  else the largest smaller mode), and the log says which
+  (`web: the TV has no mode …`). In 60 Hz regions, set
+  `mode = "1920x1080@60"`.
+- HDR (`[mpv] hdr_mode = "passthrough"`): HDR10 films need a TV that
+  announces HDR10, HLG videos (broadcast HDR) one that announces HLG.
+  Otherwise prmpd converts them to SDR.
+- Two displays connected (a monitor and a TV, or both HDMI ports): set
+  `[display] connector` to the TV's port. If the name does not exist,
+  the log lists the names there are. On the second port
+  (`connector = "HDMI-A-2"`), with the audio and CEC devices at their
+  defaults, prmpd takes the sound and CEC of that port itself.
+- Without CEC, prmpd checks every 30 seconds whether a display has been
+  connected or switched on, and then shows its black screen (with CEC,
+  the TV says so at once).
+- A TV behind an HDMI switch or a long cable may announce no modes or
+  wrong ones (its EDID). Connect it directly once and save its EDID:
+  `ls /sys/class/drm` shows the output's name, e.g. `card1-HDMI-A-1`;
+  `cat /sys/class/drm/card1-HDMI-A-1/edid > /lib/firmware/edid/tv.bin`
+  (as root, after `mkdir -p /lib/firmware/edid`). Then add
+  `drm.edid_firmware=HDMI-A-1:edid/tv.bin` to the line in `cmdline.txt`
+  and reboot. `edid-decode` (package `v4l-utils`) shows what an EDID
+  contains.
+
+### Sound
+
+- Through the TV (ARC): the TV passes on stereo and the compressed
+  formats AC-3 and E-AC-3, but often announces more than the soundbar
+  behind it takes. If a film stays silent, set
+  `[mpv] audio_passthrough = "ac3,eac3"`. Music in 5.1 needs eARC.
+- eARC, or a receiver between the Pi and the TV: multichannel PCM and
+  the formats the device announces. prmpd passes through only those
+  (the HDMI device's ELD) and lets mpv decode the rest. `truehd` and
+  `dts-hd` in `audio_passthrough` are not tested on the Pi 5; with
+  `dts` alone, a receiver gets only the DTS core of DTS-HD tracks.
+- Volume (`[audio] volume = "auto"`): the app's buttons send CEC volume
+  keys to the TV (`[cec] volume_target = "tv"`) or to the soundbar or
+  receiver (`"audio_system"`), and to the other one if the first does
+  not answer. If neither answers, the player's own volume stands in
+  until one does. For active speakers or a monitor, set
+  `volume = "software"`.
+- A USB sound card or DAC: set `[audio] device`, e.g.
+  `"plughw:CARD=Device,DEV=0"` (`aplay -L` lists them). The player plays
+  at 48 kHz; `plughw:` converts for devices that need another rate.
+
 ## Troubleshooting
 
 - *"Landlock not available: running without sandbox"*: prmpd works
@@ -807,23 +895,20 @@ state folder. To move from one to the other, copy the state folder
   hotplug in standby, so the Pi has no CEC address. prmpd then wakes it as
   "unregistered" (`waking the TV (no CEC address yet …)`) and takes the
   address once the TV is on.
-- *Another TV or soundbar, or a TV without one* (0.7.19): turn on CEC in
-  the TV's settings (Anynet+ on Samsung, Bravia Sync on Sony, SimpLink on
-  LG, EasyLink on Philips, Viera Link on Panasonic; often off by
-  default). Without it the log warns `CEC: cannot wake the TV (…: CEC
-  off on the TV?)` and prmpd plays without switching the TV on; the
-  volume buttons need it too (`neither the TV nor a soundbar takes
-  volume commands over CEC`). The volume goes to the TV first and to a
-  soundbar (audio system) if the TV does not take it (`CEC volume: no
-  answer from the TV; sending to the soundbar`).
+- *Another TV or soundbar, or a TV without one*: see
+  [Other TVs, monitors and sound systems](#other-tvs-monitors-and-sound-systems).
+  Without CEC the log warns `CEC: cannot wake the TV (…: CEC off on the
+  TV?)` and prmpd plays without switching the TV on. The volume goes to
+  the TV first and to a soundbar (audio system) if the TV does not take
+  it (`CEC volume: no answer from the TV; sending to the soundbar`); if
+  neither does, the player's own volume stands in
+  (`CEC volume: neither the TV nor a soundbar takes it; the player's own
+  volume stands in`).
   A TV without a 5.1 soundbar takes stereo only: prmpd then plays music
   in stereo (`the output device takes 2 channels: stereo instead of
-  …`), and a TV that does
-  not announce its formats gets only AC-3 passed through. On the Pi's
-  second HDMI port set `display.connector = "HDMI-A-2"`; with the audio
-  and CEC devices at their defaults, prmpd takes `vc4hdmi1` and that
-  port's CEC device itself. Behind a receiver (Pi → receiver → TV) the
-  TV switching to the receiver counts as showing the player.
+  …`), and a TV that does not announce its formats gets only AC-3 passed
+  through. Behind a receiver (Pi → receiver → TV) the TV switching to
+  the receiver counts as showing the player.
 - *Running as a user, videos load for ever and the TV stays off*: look
   for warnings about `/dev/dri/…`, `/dev/snd/…` or `/dev/cec0` at the
   start of the log, and for `mpv:` lines; see

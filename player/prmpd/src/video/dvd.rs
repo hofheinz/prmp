@@ -230,6 +230,7 @@ pub fn source<R: Read + Seek>(r: &mut R, title: Option<i64>) -> Option<super::pi
         interlaced: true,
         codec: Some(if a >> 6 == 0 { "mpeg1video" } else { "mpeg2video" }.into()),
         hdr: Some(false),
+        hlg: false,
     })
 }
 

@@ -11,6 +11,8 @@ A secure network media player in Rust for the Raspberry Pi 5 that drives a TV an
 
 Security comes first: TLS and authentication are always on, each device is paired (with a role), only clients on the local network are accepted, and prmpd runs sandboxed as an unprivileged user (it can also run under your own account). Each part can be switched off in the configuration, and the app shows tabs only for the parts that are on. Data fetched online is kept in one metadata folder on the player. The app is in English and German and has help on every screen. The design is described in [docs/DESIGN.md](docs/DESIGN.md).
 
+Tested with a Samsung S90C TV and a Samsung Q800B soundbar on eARC, and the app on a Samsung Galaxy S24+ and Tab S7+. Other TVs, monitors and sound systems are covered in [deploy/INSTALL.md](deploy/INSTALL.md#other-tvs-monitors-and-sound-systems); the app runs on Android 10 and later.
+
 - **Player** on Alpine Linux: build it with `make apk` or download it, see [deploy/INSTALL.md](deploy/INSTALL.md).
 - **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk), see [android/README.md](android/README.md).
 

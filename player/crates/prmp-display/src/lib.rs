@@ -112,6 +112,25 @@ impl Mode {
     }
 }
 
+/// Clear what a video player may have left set on the connector (0.8.6):
+/// HDR metadata and a colour space, which would keep the TV in HDR for the
+/// black screen and the web pages after an HDR film. A driver without
+/// these properties is fine; failures are only logged.
+fn reset_hdr(card: &Card, connector: connector::Handle) {
+    let Ok(props) = card.get_properties(connector) else { return };
+    for (&prop, &value) in props.iter() {
+        let Ok(info) = card.get_property(prop) else { continue };
+        let name = info.name().to_string_lossy();
+        // Both default to 0: no metadata blob, the "Default" colour space.
+        if (name == "HDR_OUTPUT_METADATA" || name == "Colorspace") && value != 0 {
+            match card.set_property(connector, prop, 0) {
+                Ok(()) => tracing::info!("display: {name} reset (left over from a video)"),
+                Err(e) => tracing::debug!("display: could not reset {name}: {e}"),
+            }
+        }
+    }
+}
+
 /// A connected HDMI output: its card, connector and modes.
 #[derive(Debug, Clone)]
 pub struct Output {
@@ -133,6 +152,25 @@ fn cards() -> Result<Vec<PathBuf>> {
         .collect();
     cards.sort();
     Ok(cards)
+}
+
+/// The names of all HDMI connectors (e.g. `HDMI-A-1`, `HDMI-A-2`), with
+/// whether a display is connected, on every DRM device: for telling the
+/// user which names a setting may take. Needs no DRM master.
+pub fn hdmi_connectors() -> Vec<(String, bool)> {
+    let mut all = Vec::new();
+    for path in cards().unwrap_or_default() {
+        let Ok(f) = OpenOptions::new().read(true).open(&path) else { continue };
+        let card = Card(f);
+        let Ok(res) = card.resource_handles() else { continue };
+        for &h in res.connectors() {
+            let Ok(info) = card.get_connector(h, false) else { continue };
+            if is_hdmi(&info) {
+                all.push((connector_name(&info), info.state() == connector::State::Connected));
+            }
+        }
+    }
+    all
 }
 
 /// The connected HDMI output (optionally the one named), as
@@ -215,6 +253,7 @@ impl BlackScreen {
         if let Err(e) = drm::Device::acquire_master_lock(&card) {
             tracing::debug!("could not become DRM master ({e}); trying anyway");
         }
+        reset_hdr(&card, info.handle());
         let mut s = BlackScreen {
             card,
             path: path.to_path_buf(),
@@ -286,6 +325,12 @@ impl BlackScreen {
     /// Re-apply the black picture, e.g. after a hotplug event.
     pub fn refresh(&mut self) -> Result<()> {
         self.apply()
+    }
+
+    /// Whether a display is plugged in (and on, for TVs that drop hotplug
+    /// in standby) at this output, as the kernel last saw it.
+    pub fn connected(&self) -> bool {
+        self.card.get_connector(self.connector, false).is_ok_and(|i| i.state() == connector::State::Connected)
     }
 
     /// Stop sending a picture (the CRTC is switched off; the TV sees no

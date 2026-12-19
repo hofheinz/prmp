@@ -396,6 +396,8 @@ impl StreamVideo {
             interlaced,
             codec: codec.map(str::to_string),
             hdr: Some(self.dynamic_range.is_some_and(|d| d != 0)),
+            // UHD discs: HDR10 or Dolby Vision, both PQ.
+            hlg: false,
         })
     }
 }

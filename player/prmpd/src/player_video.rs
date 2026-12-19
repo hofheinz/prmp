@@ -66,7 +66,7 @@ impl Player {
     /// the level on top, full scale unless changed).
     pub(super) fn mpv_volume(&self) -> Option<(f64, bool)> {
         let st = self.state.lock().unwrap();
-        let (level, muted) = st.player_volume(self.volume_kind);
+        let (level, muted) = st.player_volume(self.volume_kind());
         Some((mpv_volume(volume_gain(level, false)), muted))
     }
 

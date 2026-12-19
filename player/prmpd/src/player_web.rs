@@ -341,11 +341,13 @@ impl Player {
                 .and_then(|r| r.ok())
                 .unwrap_or_default()
         };
-        // Within [web] stream_limit: by default, what the Pi decodes in
-        // software (all but HEVC) up to 1080p.
+        // Within [web] stream_limit: by default, up to the TV's largest
+        // mode (0.8.6), and what the Pi decodes in software (all but HEVC)
+        // up to 1080p.
         let limit = self.web.as_ref().map(|w| w.cfg.stream_limit).unwrap_or_default();
+        let display = videos.output().await.and_then(|o| crate::video::picture::largest_mode(&o.modes));
         let chosen = crate::web::pick_variant(&variants, |s| {
-            limit.allows(s.width, s.height, s.fps, videos.decodes_in_hardware(s.codec.as_deref()))
+            limit.allows(s.width, s.height, s.fps, videos.decodes_in_hardware(s.codec.as_deref()), display)
         });
         let mut more_args = Vec::new();
         let source = chosen.map(|(v, limited)| {
@@ -471,7 +473,7 @@ impl Player {
     /// than full).
     pub(super) async fn web_apply_volume(&self) {
         let Some(s) = self.web_session() else { return };
-        let (level, muted) = self.state.lock().unwrap().player_volume(self.volume_kind);
+        let (level, muted) = self.state.lock().unwrap().player_volume(self.volume_kind());
         s.browser.volume(volume_gain(level, false) as f64, muted).await;
     }
 

@@ -154,13 +154,13 @@ impl<'de> Deserialize<'de> for PageZoom {
     }
 }
 
-/// The largest picture of a web page's stream that mpv plays: "auto" (any
-/// size for what the Pi decodes in hardware, HEVC; up to 1920x1080 for the
-/// rest, decoded in software), "none" (the best the stream has) or a size,
+/// The largest picture of a web page's stream that mpv plays: "auto" (up
+/// to the TV's largest mode, and up to 1920x1080 for what the Pi decodes
+/// in software, all but HEVC), "none" (the best the stream has) or a size,
 /// "WxH" or "WxH@R" (R: the highest frame rate).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum StreamLimit {
-    /// Any size in hardware, up to 1920x1080 in software.
+    /// Up to the display, and up to 1920x1080 in software.
     #[default]
     Auto,
     /// No limit.
@@ -190,8 +190,16 @@ impl StreamLimit {
     }
 
     /// Whether mpv may play a picture of this size, rate and codec
-    /// (`hardware`: decoded in hardware).
-    pub fn allows(self, width: u32, height: u32, fps: Option<f64>, hardware: bool) -> bool {
+    /// (`hardware`: decoded in hardware) on a display whose largest mode
+    /// is `display` (`None`: not known).
+    pub fn allows(
+        self,
+        width: u32,
+        height: u32,
+        fps: Option<f64>,
+        hardware: bool,
+        display: Option<(u32, u32)>,
+    ) -> bool {
         let within = |w: u32, h: u32, r: Option<f64>| {
             // Either orientation of the frame (a portrait stream fits too).
             let size = (width <= w && height <= h) || (width <= h && height <= w);
@@ -202,7 +210,9 @@ impl StreamLimit {
         };
         match self {
             StreamLimit::None => true,
-            StreamLimit::Auto => hardware || within(1920, 1080, None),
+            StreamLimit::Auto => {
+                (hardware || within(1920, 1080, None)) && display.is_none_or(|(w, h)| within(w, h, None))
+            }
             StreamLimit::Max { width: w, height: h, fps: r } => within(w, h, r),
         }
     }
@@ -1911,12 +1921,19 @@ mod tests {
         assert_eq!(PageZoom::Auto.percent(1440), 175);
         let limit = web("stream_limit = \"1280x720@30\"").unwrap().stream_limit;
         assert_eq!(limit, StreamLimit::Max { width: 1280, height: 720, fps: Some(30.0) });
-        assert!(limit.allows(1280, 720, Some(29.97), false) && !limit.allows(1280, 720, Some(50.0), false));
-        assert!(!limit.allows(1920, 1080, None, true));
+        assert!(limit.allows(1280, 720, Some(29.97), false, None) && !limit.allows(1280, 720, Some(50.0), false, None));
+        assert!(!limit.allows(1920, 1080, None, true, None));
         assert!(web("stream_limit = \"big\"").is_err());
         let auto = StreamLimit::Auto;
-        assert!(auto.allows(1920, 1080, Some(60.0), false) && !auto.allows(3840, 2160, Some(50.0), false));
-        assert!(auto.allows(3840, 2160, Some(50.0), true) && StreamLimit::None.allows(7680, 4320, None, false));
+        assert!(auto.allows(1920, 1080, Some(60.0), false, None) && !auto.allows(3840, 2160, Some(50.0), false, None));
+        assert!(
+            auto.allows(3840, 2160, Some(50.0), true, None) && StreamLimit::None.allows(7680, 4320, None, false, None)
+        );
+        // "auto": not larger than the TV shows (0.8.6).
+        let hd = Some((1920, 1080));
+        assert!(!auto.allows(3840, 2160, Some(50.0), true, hd) && auto.allows(1920, 1080, Some(50.0), true, hd));
+        assert!(!auto.allows(1920, 1080, None, false, Some((1280, 720))));
+        assert!(StreamLimit::None.allows(3840, 2160, None, false, hd));
     }
 
     #[test]

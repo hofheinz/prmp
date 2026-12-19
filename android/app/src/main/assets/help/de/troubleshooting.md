@@ -16,7 +16,17 @@ Bis der Player zum ersten Mal geantwortet hat, zeigt die App nur [Läuft gerade]
 ## Der Fernseher schaltet sich nicht ein, oder die Lautstärke ändert sich nicht
 Der Player nutzt HDMI-CEC, um den Fernseher einzuschalten und auf seinen Eingang zu stellen. Über HDMI-CEC sendet er auch die Lautstärke an den Fernseher oder die Soundbar. Dazu muss HDMI-CEC in den Einstellungen des Fernsehers eingeschaltet sein. Je nach Hersteller heißt es Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips) oder VIERA Link (Panasonic).
 
-Ohne HDMI-CEC spielt der Player trotzdem. Schalte den Fernseher dann selbst ein und auf den Eingang des Players, und regle die Lautstärke mit der TV-Fernbedienung. Du kannst auch die Lautstärketasten dieses Geräts die eigene Lautstärke des Players ändern lassen ([Einstellungen](settings) → Bedienung → **Lautstärketasten**). Lautstärkebefehle gehen zuerst an den Fernseher. Nimmt er sie nicht an, gehen sie an die Soundbar.
+Ohne HDMI-CEC spielt der Player trotzdem. Schalte den Fernseher dann selbst ein und auf den Eingang des Players. Lautstärkebefehle gehen zuerst an den Fernseher. Nimmt er sie nicht an, gehen sie an die Soundbar. Nimmt keiner von beiden sie an (HDMI-CEC aus oder ein Computermonitor), ändern die Lautstärke-Schaltflächen stattdessen die eigene Lautstärke des Players, bis Fernseher oder Soundbar wieder antworten. Du kannst auch die Lautstärketasten dieses Geräts die eigene Lautstärke des Players ändern lassen ([Einstellungen](settings) → Bedienung → **Lautstärketasten**).
+
+## Kein Bild oder ein schlechtes Bild an einem anderen Fernseher oder Monitor
+- Bleibt das Bild dunkel oder skaliert der Fernseher es schlecht, wähle einen festen Modus unter [Einstellungen](settings) → Video → **Anzeigemodus**.
+- 4K mit 50 oder 60 Hz und HDR brauchen den erweiterten Modus des Fernsehers für den HDMI-Eingang des Players: Input Signal Plus (Samsung), HDMI Ultra HD Deep Colour (LG), HDMI-Signalformat: Erweitertes Format (Sony). Andere Hersteller haben eine ähnliche Einstellung.
+- Sind zwei Bildschirme angeschlossen, nennt die Konfiguration des Players den Anschluss des Fernsehers (**[display] connector**). Ist der Name falsch, listet das Protokoll des Players die richtigen auf.
+- Mehr steht in der Installationsanleitung auf dem Player (INSTALL.md, „Other TVs, monitors and sound systems“).
+
+## Ein Film bleibt stumm, oder es gibt kein 5.1
+- Eine Soundbar, die über den Fernseher angeschlossen ist (ARC), nimmt oft weniger Formate an, als der Fernseher meldet. Bleibt ein Film stumm, lass den Player den Ton selbst decodieren: **[mpv] audio_passthrough = "ac3,eac3"** in der Konfiguration des Players.
+- [Raumklang](surround) mit 5.1 für Musik braucht eARC oder einen Receiver zwischen Player und Fernseher. Über ARC spielt der Player Stereo.
 
 ## Ein Titel oder Album fehlt
 Prüfe, ob die Dateien im Musikordner liegen und ein unterstütztes Format haben (siehe [Musik](music)). Tippe dann in den [Einstellungen](settings) unter Musikbibliothek auf **Neu einlesen**.

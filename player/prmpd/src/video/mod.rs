@@ -386,13 +386,20 @@ impl Videos {
             }
             r => r?,
         };
-        // A stream: what it shows, for the display mode next time.
+        // A stream: what it shows, for the display mode (and HDR) next
+        // time; HDR is known once the first picture is decoded (0.8.6).
         if let Some(url) = url {
             let (m, streams) = (mpv.clone(), self.streams.clone());
             tokio::spawn(async move {
                 if m.wait_for(std::time::Duration::from_secs(60), |s| s.video_track.is_some() || s.end.is_some()).await
-                    && let Some(s) = m.state().video_track
+                    && let Some(mut s) = m.state().video_track
                 {
+                    let decoded = |s: &mpv::State| s.decoder.gamma.is_some() || s.end.is_some();
+                    if m.wait_for(std::time::Duration::from_secs(20), decoded).await {
+                        let d = m.state().decoder;
+                        s.hdr = d.hdr();
+                        s.hlg = d.hlg();
+                    }
                     tokio::task::spawn_blocking(move || streams.set(&url, s));
                 }
             });
@@ -488,12 +495,13 @@ impl Videos {
             && self.mpv.hdr_mode == crate::config::HdrMode::Passthrough
         {
             let tv = output.as_ref().map(|o| o.hdr).unwrap_or_default();
-            match picture::passthrough(tv, self.has_video_colorspace().await) {
+            let hlg = source.as_ref().is_some_and(|s| s.hlg);
+            match picture::passthrough(tv, hlg, self.has_video_colorspace().await) {
                 Ok(()) => {
                     plan.passthrough = true;
-                    plan.hdr_args = picture::PASSTHROUGH_ARGS.iter().map(|a| a.to_string()).collect();
+                    plan.hdr_args = picture::passthrough_args(hlg);
                 }
-                Err(why) => tracing::warn!("HDR film converted to SDR: {why} ({})", self.mpv.program.display()),
+                Err(why) => tracing::warn!("HDR video converted to SDR: {why} ({})", self.mpv.program.display()),
             }
         }
         // The profiles the kind of video calls for, as far as known now.
@@ -595,7 +603,9 @@ impl Videos {
             let decoded = |s: &mpv::State| s.decoder.gamma.is_some() || s.end.is_some();
             mpv.wait_for(std::time::Duration::from_secs(5), decoded).await;
             if let Some(f) = found.as_mut() {
-                f.hdr = mpv.state().decoder.hdr();
+                let d = mpv.state().decoder;
+                f.hdr = d.hdr();
+                f.hlg = d.hlg();
             }
         }
         mpv.quit().await;

@@ -49,6 +49,10 @@ struct PowerState {
     /// Where volume commands went last time it worked (0.7.19): the
     /// configured target, or the other one when that did not acknowledge.
     volume_to: Option<u8>,
+    /// We have had a CEC address at some point (0.8.6). A display that
+    /// never gives one (a monitor, a DVI adapter, a TV whose HDMI port
+    /// has no CEC) is not "off" for lack of it.
+    seen_address: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,6 +88,7 @@ impl Power {
                 idle_done: false,
                 tv_silent: false,
                 volume_to: None,
+                seen_address: false,
             }),
             display,
             idle_off_minutes,
@@ -106,14 +111,22 @@ impl Power {
 
     /// The TV is known to be off: it said it went to standby (or reported
     /// standby) and has not said otherwise since, or it dropped hotplug
-    /// (no CEC address). A video or the radio paused then is not on the
-    /// screen, so the TV must be woken before anything plays (0.7.17).
+    /// (no CEC address, after there was one). A video or the radio paused
+    /// then is not on the screen, so the TV must be woken before anything
+    /// plays (0.7.17). A display that has never given an address (no CEC
+    /// at all) is never "off" (0.8.6): waking it cannot work anyway.
     pub fn tv_off(&self) -> bool {
         let Some(cec) = &self.cec else { return false };
         if !cec.has_address() {
-            return true;
+            return self.state.lock().unwrap().seen_address;
         }
+        self.address_seen();
         matches!(cec.state().tv_power, Some(PowerStatus::Standby | PowerStatus::ToStandby))
+    }
+
+    /// Note that the bus has given us an address (see [`Power::tv_off`]).
+    pub fn address_seen(&self) {
+        self.state.lock().unwrap().seen_address = true;
     }
 
     /// Make sure the TV is on and shows the Pi. Blocks for up to ~25 s when
@@ -126,27 +139,46 @@ impl Power {
         let Some(cec) = &self.cec else { return Ok(()) };
         let tv = match cec.tv_power() {
             Ok(s) => {
-                self.state.lock().unwrap().tv_silent = false;
+                let mut st = self.state.lock().unwrap();
+                st.tv_silent = false;
+                st.seen_address = true;
                 s
             }
             Err(prmp_cec::Error::NotConnected) => {
                 // No address: usually a TV in standby that dropped hotplug.
+                // A display that has never given one and did not after
+                // being woken either has no CEC (a monitor): it is asked
+                // again, but nothing waits for it (0.8.6).
+                let no_cec = {
+                    let st = self.state.lock().unwrap();
+                    st.tv_silent && !st.seen_address
+                };
+                if no_cec {
+                    let _ = cec.wake_tv_unregistered();
+                    return Ok(());
+                }
                 tracing::info!("waking the TV (no CEC address yet: TV in standby?)");
                 if let Err(e) = cec.wake_tv_unregistered() {
                     tracing::warn!("CEC: cannot wake the TV ({e}); playing without power control");
                     return Ok(());
                 }
                 self.state.lock().unwrap().owned_tv = true;
+                let wait = Duration::from_secs(20);
                 // The TV turns on, raises hotplug, the kernel claims our
                 // address; then switch it to us.
-                let deadline = Instant::now() + Duration::from_secs(20);
+                let deadline = Instant::now() + wait;
                 while !cec.has_address() {
                     if Instant::now() > deadline {
-                        tracing::warn!("CEC: no address 20 s after waking the TV; continuing");
+                        tracing::warn!(
+                            "CEC: no address {} s after waking the TV (no CEC on this display?); continuing",
+                            wait.as_secs()
+                        );
+                        self.state.lock().unwrap().tv_silent = true;
                         return Ok(());
                     }
                     std::thread::sleep(Duration::from_millis(500));
                 }
+                self.address_seen();
                 let _ = cec.set_active_source();
                 std::thread::sleep(Duration::from_millis(self.cfg.power_on_delay_ms));
                 return Ok(());

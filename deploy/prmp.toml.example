@@ -85,7 +85,9 @@ layout = "stereo"
 # setting ("custom"), and play a speaker test.
 upmix = "natural"
 # Volume buttons in the app: "auto" (CEC if enabled and working, else
-# software), "cec", "software" (a level in the player) or "none".
+# software; while neither the TV nor a soundbar takes CEC volume, such as
+# a computer monitor, the player's own volume stands in), "cec",
+# "software" (a level in the player) or "none".
 volume = "auto"
 # Loudness normalisation from R128 tags: "auto" (album; track gain in
 # shuffle), "album", "track" or "off".
@@ -116,10 +118,11 @@ subtitle_languages = ""
 # and recordings (not live TV, radio or online videos); after the args above.
 # E.g. fewer, larger reads from a disk that is heard when it reads:
 # file_args = ["--cache=yes", "--demuxer-max-bytes=1GiB", "--demuxer-hysteresis-secs=30", "--demuxer-max-back-bytes=128MiB"]
-# HDR films (UHD Blu-ray): "convert" (mpv converts them to SDR) or
-# "passthrough" (the Raspberry Pi's video plane shows them unconverted and
-# the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1 or later and a TV
-# that announces HDR, else they are converted).
+# HDR videos (UHD Blu-ray, HLG broadcasts): "convert" (mpv converts them to
+# SDR) or "passthrough" (the Raspberry Pi's video plane shows them
+# unconverted and the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1
+# or later and a TV that announces that kind of HDR, HDR10 or HLG, else they
+# are converted).
 # hdr_mode = "convert"
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # "hevc" (hardware decoding on the Pi 5), "software" (other codecs),
@@ -273,7 +276,8 @@ tcp_ports = [80, 443]
 # The pages' size: "auto" (by the display's height: 125 % at 1080 lines,
 # 250 % at 2160) or a percentage; changed for each site from the app.
 # zoom = "auto"
-# The largest picture of a stream handed to mpv: "auto" (any size for HEVC,
-# which the Pi decodes in hardware; up to 1920x1080 for the rest), "none"
-# (the best the stream has) or a size, e.g. "1920x1080" or "1280x720@50".
+# The largest picture of a stream handed to mpv: "auto" (up to the TV's
+# largest mode; up to 1920x1080 for all but HEVC, which the Pi decodes in
+# software), "none" (the best the stream has) or a size, e.g. "1920x1080"
+# or "1280x720@50".
 # stream_limit = "auto"

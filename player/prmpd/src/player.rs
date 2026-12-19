@@ -366,7 +366,14 @@ pub struct Player {
     cfg: Config,
     tv: Mutex<TvWatch>,
     tv_back: Mutex<tvpower_ctl::TvBack>,
-    volume_kind: VolumeKind,
+    /// The volume control configured (`[audio] volume`; "auto": CEC if
+    /// the adapter opened, else software).
+    volume_cfg: VolumeKind,
+    /// `[audio] volume = "auto"` with CEC: when neither the TV nor a
+    /// soundbar takes volume commands, the player's own volume stands in
+    /// ([`Player::volume_kind`]) until one does again.
+    volume_auto: bool,
+    cec_volume_silent: std::sync::atomic::AtomicBool,
     display: Arc<crate::display::Display>,
     videos: Option<Arc<crate::video::Videos>>,
     /// The lights (when `[lights] enabled` and reachable).
@@ -453,6 +460,8 @@ enum Reaction {
 const REWAKE_GUARD: Duration = Duration::from_secs(10 * 60);
 /// How long to wait for the display after one video, before the next.
 const DISPLAY_SETTLE: Duration = Duration::from_secs(4);
+/// How long the hotplug line may stay down before the TV counts as off.
+const HOTPLUG_GONE: Duration = Duration::from_secs(8);
 
 fn standby_reaction(mode: OnTvStandby, tv: TvWatch, now: Instant, min_on: Duration) -> Reaction {
     match mode {
@@ -572,6 +581,7 @@ impl Player {
         if let Some(l) = &lights {
             engine.set_tap(Some(l.tap()));
         }
+        let volume_auto = !matches!(cfg.audio.volume.as_str(), "cec" | "software" | "none");
         let volume_kind = match cfg.audio.volume.as_str() {
             "cec" => VolumeKind::Cec,
             "software" => VolumeKind::Software,
@@ -601,7 +611,9 @@ impl Player {
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
             tv_back: Mutex::new(Default::default()),
-            volume_kind,
+            volume_cfg: volume_kind,
+            volume_auto,
+            cec_volume_silent: Default::default(),
             display,
             videos,
             lights,
@@ -723,9 +735,10 @@ impl Player {
         let track: Option<Track> = current.and_then(|c| st.track_of(c)).and_then(|t| self.lib.track(t).ok());
         let index = current.and_then(|c| st.items.iter().position(|i| i.id == c));
         let volume = {
-            let (level, muted) = st.player_volume(self.volume_kind);
+            let kind = self.volume_kind();
+            let (level, muted) = st.player_volume(kind);
             let player = json!({"level": level, "muted": muted});
-            match self.volume_kind {
+            match kind {
                 VolumeKind::Software => json!({"kind": "software", "level": level, "muted": muted, "player": player}),
                 k => json!({"kind": k, "player": player}),
             }
@@ -763,8 +776,28 @@ impl Player {
         })
     }
 
+    /// The volume control in use: the one configured, or with "auto" the
+    /// player's own while CEC volume finds no taker.
     pub fn volume_kind(&self) -> VolumeKind {
-        self.volume_kind
+        if self.volume_auto && self.cec_volume_silent.load(std::sync::atomic::Ordering::Relaxed) {
+            VolumeKind::Software
+        } else {
+            self.volume_cfg
+        }
+    }
+
+    /// Set the engine's, mpv's and the browser's gain to the volume of
+    /// `kind`, and tell the apps.
+    async fn apply_player_volume(&self) {
+        {
+            let st = self.state.lock().unwrap();
+            let (level, muted) = st.player_volume(self.volume_kind());
+            self.engine.set_volume(volume_gain(level, muted));
+        }
+        self.video_apply_volume().await;
+        self.web_apply_volume().await;
+        self.save();
+        self.emit_status();
     }
 
     /// Volume command: `up`, `down`, `mute` (toggle), `unmute`, or a level
@@ -772,7 +805,9 @@ impl Player {
     /// `player` (the player's own volume, also with CEC), or none: the
     /// configured volume control.
     pub async fn volume(&self, cmd: &str, target: Option<&str>) -> Result<(), PlayerError> {
-        let cec = match (target, self.volume_kind) {
+        use std::sync::atomic::Ordering;
+        let cec_set_up = self.volume_cfg == VolumeKind::Cec;
+        let cec = match (target, self.volume_cfg) {
             (Some("tv"), VolumeKind::Cec) => true,
             (Some("tv"), _) => return Err(PlayerError::BadRequest("the TV's volume is not controlled by CEC".into())),
             (Some("player"), _) => false,
@@ -781,29 +816,49 @@ impl Player {
             (None, VolumeKind::Software) => false,
             (None, VolumeKind::None) => return Err(PlayerError::BadRequest("no volume control configured".into())),
         };
-        if cec {
-            let c = match cmd {
-                "up" => crate::power::VolumeCmd::Up,
-                "down" => crate::power::VolumeCmd::Down,
-                "mute" => crate::power::VolumeCmd::Mute,
-                _ => return Err(PlayerError::BadRequest("CEC volume: up, down or mute".into())),
-            };
+        let step = match cmd {
+            "up" => Some(crate::power::VolumeCmd::Up),
+            "down" => Some(crate::power::VolumeCmd::Down),
+            "mute" => Some(crate::power::VolumeCmd::Mute),
+            _ => None,
+        };
+        // With "auto", the player's own volume stands in for CEC volume no
+        // device takes; a step is still tried on CEC first, to notice when
+        // one does again.
+        let standing_in = target.is_none() && self.volume_auto && cec_set_up;
+        if cec && let Some(c) = step {
             let power = self.power.clone();
-            tokio::task::spawn_blocking(move || power.volume_blocking(c))
+            let r = tokio::task::spawn_blocking(move || power.volume_blocking(c))
                 .await
-                .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
-            return Ok(());
+                .map_err(|e| PlayerError::BadRequest(e.to_string()))?;
+            match r {
+                Ok(()) => {
+                    if standing_in && self.cec_volume_silent.swap(false, Ordering::Relaxed) {
+                        tracing::info!("CEC volume answers again: the TV or soundbar sets the volume");
+                        self.apply_player_volume().await;
+                    }
+                    return Ok(());
+                }
+                Err(
+                    PowerError::NoVolume | PowerError::Unavailable | PowerError::Cec(prmp_cec::Error::NotConnected),
+                ) if standing_in => {
+                    if !self.cec_volume_silent.swap(true, Ordering::Relaxed) {
+                        tracing::warn!(
+                            "CEC volume: neither the TV nor a soundbar takes it; the player's own volume stands in \
+                             ([audio] volume = \"auto\")"
+                        );
+                    }
+                }
+                Err(e) => return Err(e.into()),
+            }
+        } else if cec && !(standing_in && self.volume_kind() == VolumeKind::Software) {
+            return Err(PlayerError::BadRequest("CEC volume: up, down or mute".into()));
         }
         {
             let mut st = self.state.lock().unwrap();
-            st.change_player_volume(self.volume_kind, cmd)?;
-            let (level, muted) = st.player_volume(self.volume_kind);
-            self.engine.set_volume(volume_gain(level, muted));
+            st.change_player_volume(self.volume_kind(), cmd)?;
         }
-        self.video_apply_volume().await;
-        self.web_apply_volume().await;
-        self.save();
-        self.emit_status();
+        self.apply_player_volume().await;
         Ok(())
     }
 
@@ -1498,6 +1553,7 @@ impl Player {
                 tv.on_since.get_or_insert_with(Instant::now);
             }
             BusEvent::Key(_) => self.tv.lock().unwrap().last_key = Some(Instant::now()),
+            BusEvent::AddressChanged(Some(_)) => self.power.address_seen(),
             _ => {}
         }
         // The TV back on after it went off while something was on.
@@ -1557,6 +1613,26 @@ impl Player {
                         return;
                     }
                     tracing::info!("CEC: standby from device {from}, the TV is off or silent");
+                    p.power.tv_went_off();
+                    p.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
+                });
+            }
+            // Hotplug dropped (0.8.6): some TVs go to standby without a
+            // word on the bus, only taking the hotplug line down (and with
+            // it our address, so their <Standby> could not reach us). If it
+            // is still down after a moment, the TV is off: pause (or stop)
+            // what plays, as for its standby, but never wake it again. A
+            // short drop (a mode change, an AV receiver switching) is not.
+            BusEvent::AddressChanged(None) if self.what_is_on().is_some() => {
+                let seen = self.tv.lock().unwrap().standbys;
+                let p = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(HOTPLUG_GONE).await;
+                    let back = p.power.cec().is_none_or(|c| c.has_address());
+                    if back || p.tv.lock().unwrap().standbys != seen || p.what_is_on().is_none() {
+                        return;
+                    }
+                    tracing::info!("CEC: no hotplug for {} s: the TV is off", HOTPLUG_GONE.as_secs());
                     p.power.tv_went_off();
                     p.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
                 });

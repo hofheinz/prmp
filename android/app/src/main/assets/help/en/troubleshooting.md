@@ -1,7 +1,7 @@
 # Troubleshooting
 
 ## The app cannot reach the player
-Until the player has answered once, the app shows only Now playing (which says that it is not connected) and Settings. The other tabs appear as soon as the player answers. A short loss of connection later keeps them, and a note at the top offers to retry.
+Until the player has answered once, the app shows only [Now playing](now-playing) (which says that it is not connected) and [Settings](settings). The other tabs appear as soon as the player answers. A short loss of connection later keeps them, and a note at the top offers to retry.
 
 - Is this device on the same network as the player?
 - Is the player switched on, and is prmpd running?
@@ -16,7 +16,17 @@ Until the player has answered once, the app shows only Now playing (which says t
 ## The TV does not switch on, or the volume buttons do nothing
 The player uses HDMI-CEC to switch the TV on and to its input, and to send the volume to the TV or the soundbar. HDMI-CEC must be on in the TV's settings. Its name depends on the maker: Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips), VIERA Link (Panasonic).
 
-Without HDMI-CEC the player still plays. Switch the TV on and to the player's input yourself, and use the TV remote for the volume. You can also let the volume keys of this device change the player's own volume ([Settings](settings) → Behaviour → **Volume keys**). Volume commands go to the TV first; if it does not take them, they go to the soundbar.
+Without HDMI-CEC the player still plays. Switch the TV on and to the player's input yourself. Volume commands go to the TV first; if it does not take them, they go to the soundbar. If neither takes them (HDMI-CEC off, or a computer monitor), the volume buttons change the player's own volume instead, until the TV or the soundbar answers again. You can also let the volume keys of this device change the player's own volume ([Settings](settings) → Behaviour → **Volume keys**).
+
+## No picture, or a poor one, on another TV or monitor
+- If the picture stays dark or the TV scales it badly, choose a fixed mode in [Settings](settings) → Video → **Display mode**.
+- 4K at 50 or 60 Hz and HDR need the TV's enhanced mode for the player's HDMI input: Input Signal Plus (Samsung), HDMI Ultra HD Deep Colour (LG), HDMI signal format: Enhanced (Sony). Other makers have a similar setting.
+- With two displays connected, the player's configuration names the TV's connection (**[display] connector**). If the name is wrong, the player's log lists the right ones.
+- The installation guide on the player (INSTALL.md, “Other TVs, monitors and sound systems”) has more.
+
+## A film is silent, or there is no 5.1
+- A soundbar connected through the TV (ARC) often takes fewer formats than the TV announces. If a film stays silent, let the player decode its sound: **[mpv] audio_passthrough = "ac3,eac3"** in the player's configuration.
+- [5.1 surround](surround) for music needs eARC, or a receiver between the player and the TV. Over ARC the player plays stereo.
 
 ## A track or album is missing
 Check that the files are in the music folder and in a supported format (see [Music](music)). Then tap **Rescan** in [Settings](settings) → Music library.

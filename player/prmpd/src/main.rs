@@ -137,6 +137,15 @@ fn main() -> anyhow::Result<()> {
     // A connector named in the configuration counts even while the TV is
     // off (or does not answer on HDMI), else the one a TV is plugged into.
     if !args.no_display {
+        // A mistyped name (0.8.6): say which there are.
+        if let Some(name) = &cfg.display.connector {
+            let all = prmp_display::hdmi_connectors();
+            if !all.is_empty() && !all.iter().any(|(n, _)| n == name) {
+                let names: Vec<String> =
+                    all.iter().map(|(n, on)| if *on { format!("{n} (connected)") } else { n.clone() }).collect();
+                tracing::warn!("[display] connector {name:?} does not exist; this Pi has {}", names.join(", "));
+            }
+        }
         let port = cfg.display.connector.clone().or_else(|| prmp_display::output(None).ok().map(|o| o.connector));
         if let Some(port) = port {
             let d = config::Config::default();
@@ -412,12 +421,18 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
     }
     {
         let power = power.clone();
+        let display = display.clone();
         tokio::spawn(async move {
             let mut t = tokio::time::interval(Duration::from_secs(30));
             loop {
                 t.tick().await;
                 let p = power.clone();
-                let _ = tokio::task::spawn_blocking(move || p.idle_tick_blocking()).await;
+                let d = display.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    p.idle_tick_blocking();
+                    d.check_hotplug();
+                })
+                .await;
             }
         });
     }

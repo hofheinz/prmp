@@ -36,6 +36,9 @@ pub struct Source {
     pub codec: Option<String>,
     /// HDR (PQ or HLG); `None`: not known yet.
     pub hdr: Option<bool>,
+    /// The HDR is HLG (broadcast HDR), not PQ (HDR10, discs) (0.8.6).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hlg: bool,
 }
 
 impl Source {
@@ -56,7 +59,7 @@ impl Source {
             s += &format!(" {c}");
         }
         if self.hdr == Some(true) {
-            s += " HDR";
+            s += if self.hlg { " HDR (HLG)" } else { " HDR" };
         }
         s
     }
@@ -175,6 +178,16 @@ pub fn choose_mode<'a>(modes: &'a [Mode], source: &Source) -> Option<&'a Mode> {
         .or(Some(preferred))
 }
 
+/// The largest picture the TV shows in a mode [`choose_mode`] may choose
+/// (progressive, up to 60 Hz): a larger picture is only scaled down.
+pub fn largest_mode(modes: &[Mode]) -> Option<(u32, u32)> {
+    modes
+        .iter()
+        .filter(|m| !m.interlaced && m.refresh <= MAX_RATE)
+        .map(|m| (m.width, m.height))
+        .max_by_key(|&(w, h)| w as u64 * h as u64)
+}
+
 /// A mode setting (`WxH@R`) among the TV's modes, within 0.01 Hz as mpv
 /// matches it.
 pub fn find_mode<'a>(modes: &'a [Mode], name: &str) -> Option<&'a Mode> {
@@ -206,8 +219,9 @@ pub const PASSTHROUGH: &str = "hdr-passthrough";
 /// mpv's options for that (`[mpv] hdr_mode = "passthrough"`), after all
 /// others: the decoded frames go to a plane of their own as they are (no
 /// conversion by the GPU, which draws only the on-screen display, on the
-/// plane above, converted to PQ so that its white is not the TV's peak),
-/// and the TV is told the video's colour space (prmp's mpv patch).
+/// plane above), and the TV is told the video's colour space (prmp's mpv
+/// patch). [`passthrough_args`] adds the transfer the on-screen display
+/// is drawn in.
 pub const PASSTHROUGH_ARGS: &[&str] = &[
     // The overlay path exists only in vo_gpu; gpu-next shows 10-bit video
     // pink on the Pi 5.
@@ -217,14 +231,26 @@ pub const PASSTHROUGH_ARGS: &[&str] = &[
     "--drm-draw-plane=overlay",
     "--drm-drmprime-video-plane=primary",
     "--drm-video-colorspace=yes",
-    "--target-trc=pq",
     "--target-prim=bt.2020",
 ];
 
-/// Whether an HDR film can go to the TV unconverted: the TV announces
-/// HDR10 and mpv has prmp's patch; else why not.
-pub fn passthrough(tv: prmp_display::Hdr, mpv_has_option: bool) -> Result<(), &'static str> {
-    if !tv.pq {
+/// [`PASSTHROUGH_ARGS`] for a video in PQ or (`hlg`) HLG: the on-screen
+/// display is drawn in the same transfer as the video, so that its white
+/// is not the TV's peak and the TV reads both alike.
+pub fn passthrough_args(hlg: bool) -> Vec<String> {
+    let mut args: Vec<String> = PASSTHROUGH_ARGS.iter().map(|a| a.to_string()).collect();
+    args.push(format!("--target-trc={}", if hlg { "hlg" } else { "pq" }));
+    args
+}
+
+/// Whether an HDR video can go to the TV unconverted: the TV announces
+/// its kind of HDR (HDR10 for PQ, HLG for HLG; 0.8.6) and mpv has prmp's
+/// patch; else why not.
+pub fn passthrough(tv: prmp_display::Hdr, hlg: bool, mpv_has_option: bool) -> Result<(), &'static str> {
+    if hlg && !tv.hlg {
+        return Err("the TV announces no HLG (EDID)");
+    }
+    if !hlg && !tv.pq {
         return Err("the TV announces no HDR10 (EDID)");
     }
     if !mpv_has_option {
@@ -413,12 +439,27 @@ mod tests {
     }
 
     #[test]
+    fn largest_mode_of_the_tv() {
+        assert_eq!(largest_mode(&tv()), Some((3840, 2160)));
+        // A mode above 60 Hz is not one the player chooses.
+        let hd = vec![m(1920, 1080, 60.0), m(3840, 2160, 120.0), m(1280, 720, 60.0)];
+        assert_eq!(largest_mode(&hd), Some((1920, 1080)));
+        assert_eq!(largest_mode(&[]), None);
+    }
+
+    #[test]
     fn hdr_passthrough() {
         let hdr10 = prmp_display::Hdr { pq: true, hlg: false };
-        assert_eq!(passthrough(hdr10, true), Ok(()));
-        assert!(passthrough(hdr10, false).unwrap_err().contains("drm-video-colorspace"));
-        assert!(passthrough(prmp_display::Hdr { pq: false, hlg: true }, true).is_err());
-        assert!(passthrough(Default::default(), true).unwrap_err().contains("EDID"));
+        let hlg = prmp_display::Hdr { pq: false, hlg: true };
+        assert_eq!(passthrough(hdr10, false, true), Ok(()));
+        assert!(passthrough(hdr10, false, false).unwrap_err().contains("drm-video-colorspace"));
+        assert!(passthrough(hlg, false, true).is_err());
+        assert!(passthrough(Default::default(), false, true).unwrap_err().contains("EDID"));
+        // HLG needs a TV that announces HLG; the menu is drawn in HLG.
+        assert_eq!(passthrough(hlg, true, true), Ok(()));
+        assert!(passthrough(hdr10, true, true).unwrap_err().contains("HLG"));
+        assert!(passthrough_args(true).contains(&"--target-trc=hlg".to_string()));
+        assert!(passthrough_args(false).contains(&"--target-trc=pq".to_string()));
         // Passed through: no tone mapping, also not once mpv reports HDR.
         let plan = Plan { passthrough: true, ..Default::default() };
         let d = super::super::mpv::Decoder { gamma: Some("pq".into()), ..Default::default() };

@@ -103,9 +103,13 @@ can be accepted, because the player handles it:
   needed. If that ever changes (e.g. after a TV firmware update), the fix is to
   force the connector on (`video=HDMI-A-1:…D`) and load a fixed EDID
   (`drm.edid_firmware=HDMI-A-1:edid/prmp.bin`).
-- The player takes DRM master on `/dev/dri/card*` (Rust `drm` crate), sets a
-  1080p mode, and scans out a single black dumb buffer. This removes the
-  console, the cursor and any boot messages. Later this surface could show
+- The player takes DRM master on `/dev/dri/card*` (Rust `drm` crate), keeps
+  the mode the output already has (else the TV's preferred one), and scans
+  out a single black dumb buffer. This removes the console, the cursor and
+  any boot messages. Taking the output back after a video also clears HDR
+  metadata and a colour space mpv may have left set (0.8.6). Without CEC
+  (which reports hotplug as an address change), a check every 30 s shows the
+  black screen once a display is connected. Later this surface could show
   "now playing" or a pairing QR code (§5.3), off by default.
 - Audio goes directly to ALSA on the vc4hdmi card of the connected port
   (`vc4hdmi0` or `vc4hdmi1`). PipeWire and PulseAudio are not used, for

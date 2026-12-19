@@ -244,6 +244,11 @@ impl Decoder {
         self.gamma.as_deref().map(|g| g == "pq" || g == "hlg")
     }
 
+    /// The HDR is HLG (broadcast HDR) rather than PQ.
+    pub fn hlg(&self) -> bool {
+        self.gamma.as_deref() == Some("hlg")
+    }
+
     /// Decoded in software (or not known to be in hardware).
     pub fn software(&self) -> bool {
         self.hwdec.as_deref().is_none_or(|h| h.is_empty() || h == "no")
@@ -590,6 +595,7 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
                         interlaced: false,
                         codec: t["codec"].as_str().map(str::to_string),
                         hdr: None,
+                        hlg: false,
                     })
                 });
             st.tracks = data

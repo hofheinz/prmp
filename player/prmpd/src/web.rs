@@ -617,7 +617,13 @@ impl Web {
         let log = std::fs::File::create(self.dir.join("browser.log")).map_err(|e| WebError::Spawn(e.to_string()))?;
         // The display mode is set inside the compositor, then the browser
         // replaces the shell; arguments are passed, never interpolated.
+        // With more than one display connected, the others are switched
+        // off (0.8.6): the compositor would stretch the page across all.
         const SCRIPT: &str = r#"out="$1"; mode="$2"; randr="$3"; shift 3
+if [ -n "$randr" ]; then
+  names=$("$randr" 2>/dev/null | while IFS= read -r l; do case "$l" in ""|" "*|"	"*) ;; *) echo "${l%% *}";; esac; done)
+  case " $(echo $names) " in *" $out "*) for o in $names; do [ "$o" = "$out" ] || "$randr" --output "$o" --off; done;; esac
+fi
 if [ -n "$mode" ]; then "$randr" --output "$out" --mode "$mode" || "$randr" --output "$out" --mode "${mode%@*}" || echo "prmp: could not set the mode $mode on $out" >&2; fi
 exec "$@""#;
         let mut cmd = tokio::process::Command::new(&self.cfg.compositor);
@@ -2210,6 +2216,7 @@ pub fn manifest_variants(text: &str) -> Vec<StreamVariant> {
                 interlaced: false,
                 codec: codec.map(str::to_string),
                 hdr,
+                hlg: v.range.as_deref() == Some("HLG"),
             };
             StreamVariant { source, bandwidth: v.bandwidth }
         })

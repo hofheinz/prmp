@@ -20,6 +20,8 @@ struct Screen {
     blanked: bool,
     /// Given to mpv ([`Display::release`]) and not taken back since.
     released: bool,
+    /// The output was connected at the last [`Display::check_hotplug`].
+    connected: bool,
 }
 
 pub struct Display {
@@ -65,6 +67,7 @@ impl Display {
         if s.black.is_none() {
             s.black = Some(prmp_display::BlackScreen::new(self.connector.as_deref())?);
             s.blanked = false;
+            s.connected = true;
             self.worked.store(true, Ordering::SeqCst);
         }
         Ok(())
@@ -184,6 +187,7 @@ impl Display {
             None if self.enabled && !released => match prmp_display::BlackScreen::new(self.connector.as_deref()) {
                 Ok(b) => {
                     s.black = Some(b);
+                    s.connected = true;
                     self.worked.store(true, Ordering::SeqCst);
                     tracing::info!("black screen shown (the TV is there now)");
                 }
@@ -191,6 +195,43 @@ impl Display {
             },
             None => {}
         }
+    }
+
+    /// Called every half minute (0.8.6): show black once a TV is plugged
+    /// in or switched on, and again when it comes back after dropping
+    /// hotplug. With CEC, the bus says so sooner ([`Display::refresh`]);
+    /// this is for displays and set-ups without it. Does nothing while
+    /// mpv has the output or the picture is off.
+    pub fn check_hotplug(&self) {
+        let mut s = self.screen.lock().unwrap();
+        if !self.enabled || s.released || s.blanked {
+            return;
+        }
+        let was = s.connected;
+        s.connected = match s.black.as_mut() {
+            None => match prmp_display::BlackScreen::new(self.connector.as_deref()) {
+                Ok(b) => {
+                    s.black = Some(b);
+                    self.worked.store(true, Ordering::SeqCst);
+                    tracing::info!("black screen shown (a display is connected now)");
+                    true
+                }
+                Err(e) => {
+                    tracing::trace!("black screen: {e}");
+                    false
+                }
+            },
+            Some(d) => {
+                let now = d.connected();
+                if now && !was {
+                    match d.refresh() {
+                        Ok(()) => tracing::info!("the display is back: black screen again"),
+                        Err(e) => tracing::debug!("display refresh: {e}"),
+                    }
+                }
+                now
+            }
+        };
     }
 
     /// Switch the picture off (idle): the TV sees no signal.
