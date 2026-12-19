@@ -62,7 +62,9 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
         )
         // Joining a network (coming home: the phone moves to the Wi-Fi the
         // player is on): fresh states, after a moment for the network to
-        // settle. A refresh that failed before (away) left them unknown.
+        // settle. A refresh that failed before (away) left them unknown. A
+        // connection to the player that is down tries again at once rather
+        // than after its back-off (up to 30 s).
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
                 object : android.net.ConnectivityManager.NetworkCallback() {
@@ -70,6 +72,9 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
                         scope.launch {
                             kotlinx.coroutines.delay(3000)
                             io.github.hofheinz.prmp.widget.LightsWidget.refreshAll(this@PrmpApp)
+                            if (repository.connection.value != io.github.hofheinz.prmp.data.Connection.CONNECTED) {
+                                repository.reconnect()
+                            }
                         }
                     }
                 },

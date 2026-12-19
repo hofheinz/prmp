@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.radio
 
+import androidx.compose.ui.text.style.TextAlign
 import android.app.Application
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -343,7 +344,7 @@ fun RadioScreen() {
         )
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             RadioTab.entries.forEach { t ->
-                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.label), maxLines = 1) })
+                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.label), maxLines = 2, textAlign = TextAlign.Center) })
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }

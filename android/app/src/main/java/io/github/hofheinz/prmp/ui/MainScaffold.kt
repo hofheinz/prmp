@@ -1,5 +1,13 @@
 package io.github.hofheinz.prmp.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.LocalActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.width
@@ -31,6 +39,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowSize
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -193,12 +210,29 @@ fun MainScaffold(onPairAgain: () -> Unit) {
 
     // Android 17+: without local network access the player cannot be reached.
     val ctx = LocalContext.current
+    val activity = LocalActivity.current
     var networkMissing by remember { mutableStateOf(LocalNetwork.missing(ctx)) }
+    // Refused for good: Android no longer asks; the banner opens the app's settings.
+    var networkBlocked by remember { mutableStateOf(false) }
+    // Answered (or never needed): then, and only then, notifications are
+    // asked for (Android drops a second request made at the same time).
+    var networkAnswered by rememberSaveable { mutableStateOf(!networkMissing) }
     val askNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         networkMissing = !ok
+        networkAnswered = true
+        networkBlocked = !ok && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, LocalNetwork.PERMISSION)
         if (ok) repo.reconnect()
     }
     LaunchedEffect(Unit) { if (networkMissing) askNetwork.launch(LocalNetwork.PERMISSION) }
+    // Back from the app's settings: allowed there meanwhile?
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (networkMissing && !LocalNetwork.missing(ctx)) {
+            networkMissing = false
+            repo.reconnect()
+        }
+    }
+    NotificationPermission(ready = networkAnswered)
 
     // A link shared to the app: the Online videos tab looks it up.
     val shared by repo.sharedLink.collectAsStateWithLifecycle()
@@ -234,25 +268,29 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         }
     }
 
+    // Every part only when the player offers it (each can be switched off in
+    // its config); nothing but Now playing and Settings until the player has
+    // answered (Now playing says so, Settings can pair another).
+    val caps = snap?.status?.server?.capabilities.orEmpty()
+    val tabs = Top.entries.filter {
+        when (it) {
+            Top.MUSIC -> "library" in caps
+            Top.RADIO -> "radio" in caps
+            Top.VIDEO -> "video" in caps
+            Top.TV -> "tv" in caps
+            Top.ONLINE -> "online_video" in caps
+            Top.WEB -> "web" in caps
+            Top.LIGHTS -> "lights" in caps
+            else -> true
+        }
+    }
+    val layout = navigationLayout(tabs.size)
+    val labels = allLabelsFit(layout, tabs.size)
+
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            // Every part only when the player offers it (each can be switched
-            // off in its config); nothing but Now playing and Settings until the
-            // player has answered (Now playing says so, Settings can pair another).
-            val caps = snap?.status?.server?.capabilities.orEmpty()
-            Top.entries.filter {
-                when (it) {
-                    Top.MUSIC -> "library" in caps
-                    Top.RADIO -> "radio" in caps
-                    Top.VIDEO -> "video" in caps
-                    Top.TV -> "tv" in caps
-                    Top.ONLINE -> "online_video" in caps
-                    Top.WEB -> "web" in caps
-                    Top.LIGHTS -> "lights" in caps
-                    else -> true
-                }
-            }.forEach { t ->
+            tabs.forEach { t ->
                 item(
                     selected = t == selected,
                     onClick = {
@@ -261,9 +299,11 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                     },
                     icon = { Icon(t.icon, null) },
                     label = { Text(stringResource(t.label), maxLines = 1) },
+                    alwaysShowLabel = labels,
                 )
             }
         },
+        layoutType = layout,
     ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
@@ -276,13 +316,15 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 }
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            // The padding is taken (a screen's own top bar adds no second
+            // status bar gap); the keyboard pushes the screen up.
+            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                 when {
                     unauthorized -> Banner(stringResource(R.string.banner_unauthorized), stringResource(R.string.action_pair_again), onPairAgain)
-                    networkMissing -> Banner(
+                    networkMissing && connection != Connection.CONNECTED -> Banner(
                         stringResource(R.string.banner_local_network),
-                        stringResource(R.string.action_allow),
-                    ) { askNetwork.launch(LocalNetwork.PERMISSION) }
+                        stringResource(if (networkBlocked) R.string.action_open_app_settings else R.string.action_allow),
+                    ) { if (networkBlocked) openAppSettings(ctx) else askNetwork.launch(LocalNetwork.PERMISSION) }
                     connection != Connection.CONNECTED -> Banner(
                         stringResource(R.string.banner_disconnected, server?.host.orEmpty()),
                         stringResource(R.string.action_retry),
@@ -448,5 +490,58 @@ private fun Banner(text: String, action: String, onAction: () -> Unit) {
             Spacer(Modifier.padding(4.dp))
             TextButton(onClick = onAction) { Text(action) }
         }
+    }
+}
+
+/** Height of a navigation rail item with its label, and the gap to the next. */
+private val RAIL_ITEM = 64.dp
+
+/** The navigation rail's own padding, above and below its items. */
+private val RAIL_PADDING = 8.dp
+
+/**
+ * How the [tabs] tabs are shown: as Material chooses for the window (a bar at
+ * the bottom on phones, a rail at the side of wider windows), but a bar where
+ * a rail would not fit them all in the window's height (a phone or a tablet
+ * in landscape, a short window in DeX or split screen): its last tabs would
+ * be cut off, out of reach.
+ */
+@Composable
+private fun navigationLayout(tabs: Int): NavigationSuiteType {
+    val preferred = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    if (preferred != NavigationSuiteType.NavigationRail) return preferred
+    val density = LocalDensity.current
+    val bars = WindowInsets.systemBars
+    val height = with(density) { (currentWindowSize().height - bars.getTop(density) - bars.getBottom(density)).toDp() }
+    return if (RAIL_ITEM * tabs + RAIL_PADDING * 2 <= height) preferred else NavigationSuiteType.NavigationBar
+}
+
+/**
+ * Whether every tab of a navigation bar shows its label: not where the
+ * window is too narrow for all of them (a phone with many tabs), which
+ * then label only the selected one, as Material recommends, rather than
+ * cutting every label short.
+ */
+@Composable
+private fun allLabelsFit(layout: NavigationSuiteType, tabs: Int): Boolean {
+    if (layout != NavigationSuiteType.NavigationBar || tabs == 0) return true
+    val width = with(LocalDensity.current) { currentWindowSize().width.toDp() }
+    return width / tabs >= 64.dp
+}
+
+/**
+ * Android 13+: asks once for permission to show notifications (the playback
+ * controls outside the app), when [ready]: after the local network request,
+ * as Android drops a second request made while one is open.
+ */
+@Composable
+private fun NotificationPermission(ready: Boolean) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val ctx = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(ready) {
+        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (ready && !granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

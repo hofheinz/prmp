@@ -1,5 +1,10 @@
 package io.github.hofheinz.prmp.ui.pairing
 
+import androidx.activity.compose.LocalActivity
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.hofheinz.prmp.ui.openAppSettings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Log
@@ -108,12 +113,24 @@ fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var denied by remember { mutableStateOf(false) }
+    // Refused for good ("don't ask again", or twice): Android no longer asks,
+    // so the button opens the app's settings instead.
+    var blocked by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    val activity = LocalActivity.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
         denied = !ok
+        blocked = !ok && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     }
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
+    // Back from the app's settings: the camera may be allowed now.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (!granted && ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            granted = true
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -136,14 +153,23 @@ fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        cameraError ?: stringResource(if (denied) R.string.scan_permission_denied else R.string.scan_permission),
+                        cameraError ?: stringResource(
+                            when {
+                                blocked -> R.string.scan_permission_blocked
+                                denied -> R.string.scan_permission_denied
+                                else -> R.string.scan_permission
+                            },
+                        ),
                         color = Color.White,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     if (!granted) {
-                        Button(onClick = { ask.launch(Manifest.permission.CAMERA) }, modifier = Modifier.padding(top = 16.dp)) {
-                            Text(stringResource(R.string.scan_allow_camera))
+                        Button(
+                            onClick = { if (blocked) openAppSettings(ctx) else ask.launch(Manifest.permission.CAMERA) },
+                            modifier = Modifier.padding(top = 16.dp),
+                        ) {
+                            Text(stringResource(if (blocked) R.string.action_open_app_settings else R.string.scan_allow_camera))
                         }
                     }
                 }

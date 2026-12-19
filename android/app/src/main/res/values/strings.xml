@@ -107,6 +107,9 @@
     <string name="scan_permission">The camera is needed to scan the pairing QR code.</string>
     <string name="scan_permission_denied">Camera access was refused. Allow it, or enter the code manually.</string>
     <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_permission_blocked">Camera access is turned off for prmp. Turn it on in the app settings, or enter the code manually.</string>
+    <string name="action_open_app_settings">Open app settings</string>
+    <string name="no_file_picker">This device has no app for choosing or saving files.</string>
     <string name="scan_camera_error">The camera could not be started: %1$s</string>
     <string name="pair_error_local_network">prmp is not allowed to use the local network. Allow “Nearby devices” or local network access for prmp in the system settings.</string>
     <string name="pair_error_detail">Details: %1$s</string>

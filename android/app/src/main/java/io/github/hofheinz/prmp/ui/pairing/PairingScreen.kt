@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.pairing
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,6 +70,8 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     // A link may come from any app or web page: pair only once confirmed
     // (a code scanned in the app is the user's own choice).
     var offered by rememberSaveable(stateSaver = PairingInfoSaver) { mutableStateOf<PairingInfo?>(null) }
+    // Back (gesture or key) returns to the current pairing, rather than closing the app.
+    BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
     LaunchedEffect(link) {
         if (link != null) {
             offered = link

@@ -125,7 +125,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
             Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.nav_queue), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CustomizeButton(onCustomize, Modifier.align(Alignment.TopEnd).zIndex(1f))
-        val wide = maxWidth > maxHeight && maxWidth > 700.dp
+        // Landscape: cover and controls side by side, the controls scrolling
+        // if need be (a phone on its side has too little height for both
+        // one above the other).
+        val wide = maxWidth > maxHeight * 1.2f
         if (track == null) {
             Text(
                 stringResource(R.string.now_nothing),

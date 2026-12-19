@@ -385,16 +385,21 @@ impl Link {
     /// As [`Link::send`]; while the stick has no free slot, try `busy_tries`
     /// times, 50 ms apart.
     pub async fn send_with(&self, mut req: ApsRequest, wait: Duration, busy_tries: u32) -> Result<(), LinkError> {
-        let id = loop {
-            let id = self.request_id.fetch_add(1, Ordering::Relaxed);
-            if !self.confirms.lock().unwrap().contains_key(&id) {
-                break id;
-            }
+        // A request ID no frame in flight has, taken under one lock (so two
+        // callers cannot take the same one). With all 256 in flight, the
+        // stick is as busy as if it had said so (status 2).
+        let (tx, rx) = oneshot::channel();
+        let id = {
+            let mut confirms = self.confirms.lock().unwrap();
+            let free = (0..=u8::MAX)
+                .map(|_| self.request_id.fetch_add(1, Ordering::Relaxed))
+                .find(|id| !confirms.contains_key(id));
+            let Some(id) = free else { return Err(LinkError::Status(2)) };
+            confirms.insert(id, tx);
+            id
         };
         req.request_id = id;
         req.tx_options |= proto::tx::NWK_SECURITY;
-        let (tx, rx) = oneshot::channel();
-        self.confirms.lock().unwrap().insert(id, tx);
         // No free slot: wait a little and try again.
         let mut tries = 0;
         let sent = loop {

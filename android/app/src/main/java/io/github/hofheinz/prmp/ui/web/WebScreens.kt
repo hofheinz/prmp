@@ -1,5 +1,8 @@
 package io.github.hofheinz.prmp.ui.web
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import android.app.Application
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -645,10 +648,14 @@ fun WebRemote(onClose: () -> Unit) {
                     KeyButton(Icons.Filled.ZoomIn, R.string.web_zoom_in) { zoomBy("in") }
                     KeyButton(Icons.AutoMirrored.Filled.KeyboardReturn, R.string.web_key_enter) { send { webKey("Enter") } }
                     KeyButton(Icons.AutoMirrored.Filled.Backspace, R.string.web_key_backspace) { send { webKey("Backspace") } }
-                    KeyButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, R.string.web_key_left) { send { webKey("ArrowLeft") } }
-                    KeyButton(Icons.Filled.KeyboardArrowUp, R.string.web_key_up) { send { webKey("ArrowUp") } }
-                    KeyButton(Icons.Filled.KeyboardArrowDown, R.string.web_key_down) { send { webKey("ArrowDown") } }
-                    KeyButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, R.string.web_key_right) { send { webKey("ArrowRight") } }
+                    // The page's arrow keys point as on a keyboard, also in a
+                    // right-to-left layout (where these icons would be mirrored).
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        KeyButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, R.string.web_key_left) { send { webKey("ArrowLeft") } }
+                        KeyButton(Icons.Filled.KeyboardArrowUp, R.string.web_key_up) { send { webKey("ArrowUp") } }
+                        KeyButton(Icons.Filled.KeyboardArrowDown, R.string.web_key_down) { send { webKey("ArrowDown") } }
+                        KeyButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, R.string.web_key_right) { send { webKey("ArrowRight") } }
+                    }
                     OutlinedButton(onClick = { send { webKey("Tab") } }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.web_key_tab)) }
                     OutlinedButton(onClick = { send { webKey("Escape") } }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.web_key_esc)) }
                     val fs = web?.fullscreen == true

@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.online
 
+import androidx.compose.ui.text.style.TextAlign
 import io.github.hofheinz.prmp.ui.videos.rememberHere
 import io.github.hofheinz.prmp.ui.videos.hereNote
 import io.github.hofheinz.prmp.ui.videos.RowPlayButton
@@ -393,7 +394,7 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
         )
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             OnlineTab.entries.forEach { t ->
-                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.label), maxLines = 1) })
+                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.label), maxLines = 2, textAlign = TextAlign.Center) })
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }

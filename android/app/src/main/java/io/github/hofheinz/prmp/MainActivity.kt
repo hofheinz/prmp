@@ -1,17 +1,12 @@
 package io.github.hofheinz.prmp
 
-import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -20,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -114,6 +108,12 @@ class MainActivity : ComponentActivity() {
     /** The last volume key press, for the note on screen. */
     private var volumePress by mutableStateOf<VolumePress?>(null)
 
+    override fun onResume() {
+        super.onResume()
+        // 12 or 24 hours, as set in Android (it may have changed meanwhile).
+        io.github.hofheinz.prmp.ui.tv.clock24 = android.text.format.DateFormat.is24HourFormat(this)
+    }
+
     /**
      * Volume keys in the app go to the player as set in Settings (by
      * default its own volume), or are left to this device. The screen's
@@ -146,20 +146,8 @@ class MainActivity : ComponentActivity() {
                 onCancel = if (server != null) ({ pairingOver = null }) else null,
             )
         } else {
-            NotificationPermission()
             MainScaffold(onPairAgain = { pairingOver = key })
             VolumeFlash(volumePress, repo)
-        }
-    }
-
-    @Composable
-    private fun NotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        LaunchedEffect(Unit) {
-            val granted = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

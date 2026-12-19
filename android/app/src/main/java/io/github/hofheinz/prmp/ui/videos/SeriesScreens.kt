@@ -695,7 +695,8 @@ private fun TitleEpisodeDialog(
     val listed = guide.filter { it.season == season }.sortedBy { it.number }
     // On small screens the dialog scrolls as a whole (so its buttons stay
     // reachable) and the list of episodes takes at most a third of it.
-    val listHeight = minOf(260, androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / 3).dp
+    val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    val listHeight = minOf(260.dp, with(androidx.compose.ui.platform.LocalDensity.current) { windowHeight.toDp() } / 3)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.video_episode_number_title, label)) },

@@ -106,6 +106,12 @@ impl<S: Source> Decoder for Trimmed<S> {
                 // Skip to `pos` (a gap in the source's positions is output
                 // from where the source is).
                 let lo = self.pos.max(chunk_start);
+                if lo >= end {
+                    // The source jumped past the end of the segment: it is
+                    // over, and the chunk stays for a following segment.
+                    self.pos = end;
+                    return Ok(false);
+                }
                 let hi = chunk_end.min(end);
                 let a = self.pending_off + 2 * (lo - chunk_start) as usize;
                 let b = self.pending_off + 2 * (hi - chunk_start) as usize;
@@ -256,6 +262,44 @@ pub(crate) mod tests {
         assert!(d.continue_to(None));
         assert_eq!(drain(d.as_mut()).len(), 400);
         assert!(!d.continue_to(None));
+    }
+
+    /// A source with a gap: samples 0…99, then 500…599 (as after a damaged
+    /// frame or a timestamp jump).
+    struct Gap {
+        at: u64,
+    }
+
+    impl Source for Gap {
+        fn sample_rate(&self) -> u32 {
+            1000
+        }
+        fn total(&self) -> Option<u64> {
+            Some(600)
+        }
+        fn seek(&mut self, _target: u64) -> Result<()> {
+            Ok(())
+        }
+        fn next(&mut self, out: &mut Vec<f32>) -> Result<Option<(u64, usize)>> {
+            let start = match self.at {
+                0 => 0,
+                100 => 500,
+                _ => return Ok(None),
+            };
+            out.extend((start..start + 100).flat_map(|i| [i as f32, i as f32]));
+            self.at += 100;
+            Ok(Some((start, 100)))
+        }
+    }
+
+    #[test]
+    fn a_gap_past_the_segment_end_ends_it() {
+        let mut d = Trimmed::open(Gap { at: 0 }, 0, Some(300), 0).unwrap();
+        let got = drain(d.as_mut());
+        assert_eq!(got, (0..100).map(|i| i as f32).collect::<Vec<_>>());
+        // The next segment starts with what the source has.
+        assert!(d.continue_to(None));
+        assert_eq!(drain(d.as_mut()), (500..600).map(|i| i as f32).collect::<Vec<_>>());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 package io.github.hofheinz.prmp.ui.videos
 
-import android.content.Intent
+import io.github.hofheinz.prmp.ui.openUrl
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,7 +62,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
@@ -527,10 +526,10 @@ private fun VideoBody(
         Spacer(Modifier.height(8.dp))
         Row {
             d.wikipediaUrl?.let { url ->
-                TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }) { Text(stringResource(R.string.video_wikipedia)) }
+                TextButton(onClick = { openUrl(ctx, url) }) { Text(stringResource(R.string.video_wikipedia)) }
             }
             (v.imdb ?: d.imdb)?.let { id ->
-                TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, "https://www.imdb.com/title/$id/".toUri())) }) { Text("IMDb") }
+                TextButton(onClick = { openUrl(ctx, "https://www.imdb.com/title/$id/") }) { Text("IMDb") }
             }
         }
         Text(stringResource(R.string.video_details_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

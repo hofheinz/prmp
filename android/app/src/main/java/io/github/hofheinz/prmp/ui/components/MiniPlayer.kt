@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -34,7 +35,7 @@ import io.github.hofheinz.prmp.data.StatusSnapshot
 @Composable
 private fun VideoBar(v: VideoNow, position: Long, onOpen: () -> Unit, onToggle: () -> Unit) {
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Column {
+        Column(Modifier.navigationBarsPadding()) {
             val dur = v.durationMs
             if (dur != null && dur > 0) {
                 LinearProgressIndicator(
@@ -69,7 +70,10 @@ private fun VideoBar(v: VideoNow, position: Long, onOpen: () -> Unit, onToggle: 
 @Composable
 private fun RadioBar(r: RadioNow, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             StationLogo(r.station, 48.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(r.station.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
@@ -98,7 +102,9 @@ private fun RadioBar(r: RadioNow, onOpen: () -> Unit, onToggle: () -> Unit, onNe
  * radio, a web page or the current track, in that order; nothing without a
  * status or anything current. [position] is the position in ms (see
  * [rememberPosition]); [onOpen] opens the matching "Now playing", [onToggle]
- * plays or pauses, [onNext] skips (music, radio).
+ * plays or pauses, [onNext] skips (music, radio). Each bar keeps its content
+ * clear of the system navigation bar, which lies under it beside a
+ * navigation rail (under the app's navigation bar, that bar has taken it).
  */
 @Composable
 fun MiniPlayer(
@@ -123,7 +129,7 @@ fun MiniPlayer(
     }
     val track = s.current?.track ?: return
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Column {
+        Column(Modifier.navigationBarsPadding()) {
             val dur = s.durationMs ?: track.durationMs
             if (dur != null && dur > 0) {
                 LinearProgressIndicator(

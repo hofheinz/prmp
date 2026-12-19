@@ -32,6 +32,7 @@ import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.GuideSource
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.DEFAULT_GUIDE_URL
+import io.github.hofheinz.prmp.ui.tv.clock
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -42,7 +43,7 @@ import java.util.Date
 private val INTERVALS = listOf(3, 6, 12, 24, 48, 168)
 
 private fun dateTime(unixSeconds: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(unixSeconds * 1000))
+    DateFormat.getDateInstance(DateFormat.SHORT).format(Date(unixSeconds * 1000)) + " " + clock(unixSeconds)
 
 /**
  * Settings → Online: where the player fetches its TV guide (0.6.14), when,

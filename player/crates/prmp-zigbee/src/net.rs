@@ -395,6 +395,10 @@ pub struct Network {
     diag: Arc<Diag>,
     /// Per light or group: changes waiting for the one being sent.
     lanes: Lanes,
+    /// The store exists but could not be read: Zigbee stays off and the
+    /// file is not written, so that neither it nor the stick's network
+    /// (with every paired device) is replaced by a new one.
+    frozen: bool,
 }
 
 /// How a change is sent.
@@ -456,6 +460,9 @@ impl Network {
     /// Load the store and keep (re)connecting to the stick.
     pub fn start(cfg: Config) -> Arc<Network> {
         let net = Network::new(cfg);
+        if net.frozen {
+            return net;
+        }
         let n = net.clone();
         tokio::spawn(async move {
             let mut warned = false;
@@ -481,12 +488,21 @@ impl Network {
 
     /// Without a connection (tests start sessions themselves).
     pub fn new(cfg: Config) -> Arc<Network> {
-        let store = match std::fs::read(&cfg.store) {
-            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
-                tracing::warn!("zigbee: {} unreadable ({e}); starting afresh", cfg.store.display());
-                Store::default()
-            }),
-            Err(_) => Store::default(),
+        let read = std::fs::read(&cfg.store)
+            .map_err(|e| e.to_string())
+            .and_then(|b| serde_json::from_slice::<Store>(&b).map_err(|e| e.to_string()));
+        let (store, frozen) = match read {
+            Ok(s) => (s, false),
+            Err(_) if !cfg.store.exists() => (Store::default(), false),
+            Err(e) => {
+                tracing::error!(
+                    "zigbee: {} is unreadable ({e}); Zigbee stays off so that the stick's network and its \
+                     devices are kept. Repair the file, or delete it to start a new network (every device \
+                     must then be paired again), and restart prmpd",
+                    cfg.store.display()
+                );
+                (Store::default(), true)
+            }
         };
         let (events, _) = broadcast::channel(64);
         Arc::new(Network {
@@ -502,6 +518,7 @@ impl Network {
             interviewing: Mutex::default(),
             diag: Arc::default(),
             lanes: Arc::default(),
+            frozen,
         })
     }
 
@@ -555,6 +572,9 @@ impl Network {
     /// Start the stick's network: ours if it already runs, else formed
     /// from the stored (or new) parameters.
     async fn bring_up(self: Arc<Self>, link: &Arc<Link>) -> Result<(), NetError> {
+        if self.frozen {
+            return Err(NetError::Failed("the Zigbee store is unreadable; the network is left alone".into()));
+        }
         let version = link.version().await?;
         let mac = link.read_param(param::MAC_ADDRESS, &[]).await?;
         let mac = u64::from_le_bytes(mac.get(..8).and_then(|b| b.try_into().ok()).ok_or(LinkError::Malformed)?);
@@ -727,6 +747,9 @@ impl Network {
     }
 
     fn save(&self) {
+        if self.frozen {
+            return;
+        }
         let text = {
             let s = self.store.lock().unwrap();
             match serde_json::to_vec_pretty(&*s) {

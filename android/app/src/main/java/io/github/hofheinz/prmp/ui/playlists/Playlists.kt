@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.playlists
 
+import io.github.hofheinz.prmp.ui.launchPicker
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -180,6 +181,7 @@ fun PlaylistsList(onOpen: (Long) -> Unit, search: ListSearch) {
     val vm: PlaylistsViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     var newDialog by rememberSaveable { mutableStateOf(false) }
+    val ctx = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::import) }
 
     Column(Modifier.fillMaxSize()) {
@@ -188,7 +190,7 @@ fun PlaylistsList(onOpen: (Long) -> Unit, search: ListSearch) {
                 Icon(Icons.Filled.Add, null)
                 Text(stringResource(R.string.playlist_new), Modifier.padding(start = 4.dp))
             }
-            OutlinedButton(onClick = { pick.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream")) }) {
+            OutlinedButton(onClick = { pick.launchPicker(ctx, arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream")) }) {
                 Icon(Icons.Filled.FileUpload, null)
                 Text(stringResource(R.string.playlist_import), Modifier.padding(start = 4.dp))
             }
@@ -415,7 +417,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
                         MenuItem(R.string.action_add_to_queue, Icons.Filled.Queue, go { vm.queue(AddMode.END, null) })
                         MenuItem(R.string.action_replace_with_queue, Icons.AutoMirrored.Filled.QueueMusic, go(vm::replaceWithQueue))
                         MenuItem(R.string.action_rename, Icons.Filled.Edit, go { renameDialog = true })
-                        MenuItem(R.string.action_export, Icons.Filled.FileDownload, go { export.launch("${detail?.playlist?.name ?: "playlist"}.m3u8") })
+                        MenuItem(R.string.action_export, Icons.Filled.FileDownload, go { export.launchPicker(ctx, "${detail?.playlist?.name ?: "playlist"}.m3u8") })
                         MenuItem(R.string.action_delete, Icons.Filled.Delete, go { deleteDialog = true })
                     }
                 }

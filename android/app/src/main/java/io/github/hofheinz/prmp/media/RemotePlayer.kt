@@ -105,6 +105,20 @@ class RemotePlayer(
         COMMAND_SET_REPEAT_MODE,
     ).build()
 
+    /** A web page: as the radio, without next and previous (nothing to step through). */
+    private val webCommands = radioCommands.buildUpon().removeAll(
+        COMMAND_SEEK_TO_NEXT,
+        COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+        COMMAND_SEEK_TO_PREVIOUS,
+        COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+    ).build()
+    private val webVolumeCommands = radioVolumeCommands.buildUpon().removeAll(
+        COMMAND_SEEK_TO_NEXT,
+        COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+        COMMAND_SEEK_TO_PREVIOUS,
+        COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+    ).build()
+
     /** Remote playback with a volume of 0…100: the system sends the volume keys here. */
     private val remoteInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(100).build()
     /** Local playback: the volume keys stay with this device. */
@@ -211,7 +225,7 @@ class RemotePlayer(
                 .setIsDynamic(true)
                 .build()
             return builder
-                .setAvailableCommands(if (keys != null) radioVolumeCommands else radioCommands)
+                .setAvailableCommands(if (keys != null) webVolumeCommands else webCommands)
                 .setPlaylist(listOf(item))
                 .setCurrentMediaItemIndex(0)
                 .setContentPositionMs(0)

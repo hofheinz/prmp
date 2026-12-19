@@ -1,5 +1,7 @@
 package io.github.hofheinz.prmp.ui.smart
 
+import androidx.compose.ui.text.style.TextAlign
+import io.github.hofheinz.prmp.ui.launchPicker
 import io.github.hofheinz.prmp.ui.theme.fold
 import io.github.hofheinz.prmp.ui.theme.unfold
 import android.net.Uri
@@ -102,7 +104,7 @@ fun SmartShuffleScreen(onBack: () -> Unit) {
         )
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             SmartTab.entries.forEach { t ->
-                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.label)) })
+                Tab(selected = t == tab, onClick = { tab = t }, text = { Text(stringResource(t.label), maxLines = 2, textAlign = TextAlign.Center) })
             }
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -393,8 +395,8 @@ private fun HistoryTab() {
                 )
                 Text(pluralStringResource(R.plurals.settings_smart_detail, total, total), style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { exportJson.launch("prmp-history.json") }, enabled = total > 0) { Text(stringResource(R.string.smart_export_json)) }
-                    OutlinedButton(onClick = { exportCsv.launch("prmp-history.csv") }, enabled = total > 0) { Text(stringResource(R.string.smart_export_csv)) }
+                    OutlinedButton(onClick = { exportJson.launchPicker(ctx, "prmp-history.json") }, enabled = total > 0) { Text(stringResource(R.string.smart_export_json)) }
+                    OutlinedButton(onClick = { exportCsv.launchPicker(ctx, "prmp-history.csv") }, enabled = total > 0) { Text(stringResource(R.string.smart_export_csv)) }
                     OutlinedButton(onClick = { confirm = true }, enabled = total > 0) { Text(stringResource(R.string.smart_delete)) }
                 }
                 if (plays.isNotEmpty()) {

@@ -105,6 +105,9 @@
     <string name="scan_permission">prmp braucht die Kamera, um den QR-Code zum Koppeln zu scannen.</string>
     <string name="scan_permission_denied">Der Kamerazugriff wurde verweigert. Erlaube ihn oder gib den Code von Hand ein.</string>
     <string name="scan_allow_camera">Kamera erlauben</string>
+    <string name="scan_permission_blocked">Der Kamerazugriff ist für prmp ausgeschaltet. Schalte ihn in den App-Einstellungen ein oder gib den Code von Hand ein.</string>
+    <string name="action_open_app_settings">App-Einstellungen öffnen</string>
+    <string name="no_file_picker">Auf diesem Gerät gibt es keine App zum Auswählen oder Speichern von Dateien.</string>
     <string name="scan_camera_error">Die Kamera konnte nicht gestartet werden: %1$s</string>
     <string name="pair_error_local_network">prmp darf das lokale Netzwerk nicht verwenden. Erlaube prmp in den Systemeinstellungen den Zugriff auf „Geräte in der Nähe“ oder auf das lokale Netzwerk.</string>
     <string name="pair_error_detail">Details: %1$s</string>

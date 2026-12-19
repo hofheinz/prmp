@@ -1,7 +1,7 @@
 package io.github.hofheinz.prmp.ui.settings
 
+import io.github.hofheinz.prmp.ui.openUrl
 import android.app.Application
-import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -220,7 +219,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 modifier = Modifier.padding(bottom = 16.dp),
                 trailingContent = {
                     TextButton(onClick = {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/hofheinz/prmp".toUri()))
+                        openUrl(ctx, "https://github.com/hofheinz/prmp")
                     }) { Text(stringResource(R.string.settings_source)) }
                 },
             )

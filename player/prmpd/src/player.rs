@@ -1119,6 +1119,10 @@ impl Player {
         self.emit_status();
     }
 
+    /// The next of whatever plays: the next channel on live TV, the next
+    /// online item, the next chapter or episode of a video, the next radio
+    /// favourite, or the next track of the queue (stopping after the last
+    /// unless the queue repeats). Nothing on a web page.
     pub async fn next(self: &Arc<Self>) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {
@@ -1132,6 +1136,11 @@ impl Player {
         }
         if let Some(r) = self.radio_next_locked(1).await {
             return r;
+        }
+        // A web page has nothing to step through (and the music queue,
+        // not playing, stays as it is).
+        if self.web_session().is_some() {
+            return Ok(());
         }
         let (status, next) = {
             let st = self.state.lock().unwrap();
@@ -1152,6 +1161,8 @@ impl Player {
         Ok(())
     }
 
+    /// As [`next`](Self::next), backwards; a track more than 3 s in starts
+    /// again instead.
     pub async fn previous(self: &Arc<Self>) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         if let Some(a) = self.active_video() {
@@ -1165,6 +1176,11 @@ impl Player {
         }
         if let Some(r) = self.radio_next_locked(-1).await {
             return r;
+        }
+        // A web page has nothing to step through (and the music queue,
+        // not playing, stays as it is).
+        if self.web_session().is_some() {
+            return Ok(());
         }
         let (status, cur, pos) = {
             let st = self.state.lock().unwrap();

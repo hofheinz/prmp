@@ -70,8 +70,26 @@ fun rememberNow(everyMs: Long = 30_000): Long {
     return now
 }
 
-/** Time of day of [t] (Unix seconds), short, in this device's format and time zone. */
-fun clock(t: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(t * 1000))
+/**
+ * Whether times are shown with 24 hours, as set in Android (Settings →
+ * Date & time), which the language's own format does not follow; set by
+ * the app when it starts or comes back to the front.
+ */
+@Volatile
+var clock24: Boolean? = null
+
+/** Time of day of [t] (Unix seconds), short, in this device's format (12 or 24 hours) and time zone. */
+fun clock(t: Long): String {
+    val locale = java.util.Locale.getDefault()
+    val fmt = when (clock24) {
+        null -> DateFormat.getTimeInstance(DateFormat.SHORT, locale)
+        else -> java.text.SimpleDateFormat(
+            android.text.format.DateFormat.getBestDateTimePattern(locale, if (clock24 == true) "Hm" else "hm"),
+            locale,
+        )
+    }
+    return fmt.format(Date(t * 1000))
+}
 
 private fun dayStart(t: Long): Long = Calendar.getInstance().run {
     timeInMillis = t * 1000
@@ -83,7 +101,10 @@ private fun dayStart(t: Long): Long = Calendar.getInstance().run {
 private fun dayLabel(day: Long, today: Long): String = when ((day - today + 3600) / 86400) {
     0L -> stringResource(R.string.tv_guide_today)
     1L -> stringResource(R.string.tv_guide_tomorrow)
-    else -> java.text.SimpleDateFormat("EEE d. MMM", androidx.compose.ui.platform.LocalLocale.current.platformLocale).format(Date(day * 1000))
+    else -> androidx.compose.ui.platform.LocalLocale.current.platformLocale.let { locale ->
+        // "Mon 12 Jan", "Mo., 12. Jan.": as the language writes it.
+        java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale).format(Date(day * 1000))
+    }
 }
 
 /** How far the programme has run at [now] (Unix seconds): 0…1. */

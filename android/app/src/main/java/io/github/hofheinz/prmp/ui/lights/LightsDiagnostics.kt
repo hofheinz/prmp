@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -253,7 +254,9 @@ private fun stateText(state: String): String = when (state) {
     else -> stringResource(R.string.lights_diag_state_running)
 }
 
-private val Bad = Color(0xFFD32F2F)
+/** Errors: the theme's error colour, readable in light and dark themes. */
+private val Bad: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
 
 @Composable
 private fun StepLines(s: TestStep, showRate: Boolean) {

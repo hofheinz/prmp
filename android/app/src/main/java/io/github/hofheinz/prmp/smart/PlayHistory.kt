@@ -106,12 +106,20 @@ class PlayHistory(context: Context) : SQLiteOpenHelper(context, "history.db", nu
             "started", "title", "artist", "album", "genre", "year", "duration_s", "played_s", "outcome", "key", "album_id",
         )
 
-        private fun csvField(s: String): String =
-            if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+        /** Characters that make a spreadsheet read a cell as a formula. */
+        private const val FORMULA_START = "=+-@\t\r"
+
+        private fun csvField(raw: String): String {
+            // A title such as "=HYPERLINK(…)" stays text in a spreadsheet.
+            val s = if (raw.firstOrNull()?.let { it in FORMULA_START } == true) "'$raw" else raw
+            return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+        }
 
         /**
          * [plays] as CSV (RFC 4180, CRLF, a header line): times ISO-8601 UTC,
-         * durations in whole seconds.
+         * durations in whole seconds. A text that starts as a formula would
+         * (`=`, `+`, `-`, `@`) gets a leading `'`, so that spreadsheets show
+         * it instead of running it; the JSON export keeps texts as they are.
          */
         fun toCsv(plays: List<Play>): String = buildString {
             append(CSV_HEADER.joinToString(",")).append("\r\n")

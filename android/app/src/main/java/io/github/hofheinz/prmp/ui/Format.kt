@@ -18,3 +18,29 @@ fun openUrl(ctx: android.content.Context, url: String) {
         android.widget.Toast.makeText(ctx, url, android.widget.Toast.LENGTH_LONG).show()
     }
 }
+
+/** Open this app's page in Android's settings, where a permission refused for good can be turned on. */
+fun openAppSettings(ctx: android.content.Context) {
+    val intent = android.content.Intent(
+        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.fromParts("package", ctx.packageName, null),
+    )
+    try {
+        ctx.startActivity(intent)
+    } catch (_: android.content.ActivityNotFoundException) {
+        // No such page (some TV boxes and custom ROMs): nothing to open.
+    }
+}
+
+/**
+ * Open a system picker (choose or save a file). Some devices have none
+ * (TV boxes, stripped-down builds): that is said instead of the app
+ * crashing.
+ */
+fun <I> androidx.activity.result.ActivityResultLauncher<I>.launchPicker(ctx: android.content.Context, input: I) {
+    try {
+        launch(input)
+    } catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(ctx, ctx.getString(io.github.hofheinz.prmp.R.string.no_file_picker), android.widget.Toast.LENGTH_LONG).show()
+    }
+}

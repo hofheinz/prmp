@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Palette
@@ -30,12 +32,31 @@ import io.github.hofheinz.prmp.data.ThemeMode
 import io.github.hofheinz.prmp.data.UiPrefs
 import io.github.hofheinz.prmp.data.UiScale
 
-/** Grows (or shrinks) everything, dp and sp alike, by the "Interface size" setting. */
+/**
+ * Grows (or shrinks) everything, dp and sp alike, by the "Interface size"
+ * setting. Text keeps Android's own font scaling (non-linear since Android
+ * 14: large text grows less than small text), with the factor on top.
+ */
 @Composable
 fun ScaledUi(scale: UiScale, content: @Composable () -> Unit) {
     val d = LocalDensity.current
     val factor = scale.factor ?: UiScale.auto(LocalConfiguration.current.smallestScreenWidthDp)
-    CompositionLocalProvider(LocalDensity provides Density(d.density * factor, d.fontScale), content = content)
+    if (factor == 1f) {
+        content()
+        return
+    }
+    val scaled = remember(d, factor) { ScaledDensity(d, factor) }
+    CompositionLocalProvider(LocalDensity provides scaled, content = content)
+}
+
+/** [base] with every size times [factor]; text through [base]'s own font scaling. */
+private class ScaledDensity(private val base: Density, private val factor: Float) : Density {
+    override val density: Float = base.density * factor
+    override val fontScale: Float = base.fontScale
+
+    override fun TextUnit.toDp(): Dp = with(base) { this@toDp.toDp() }
+
+    override fun Dp.toSp(): TextUnit = with(base) { this@toSp.toSp() }
 }
 
 /** Whether the app is dark, as set in Settings → Appearance. */

@@ -201,6 +201,21 @@ async fn channel_follows_the_configuration_while_nothing_is_paired() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unreadable_store_leaves_the_stick_and_the_file_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("zigbee.json");
+    std::fs::write(&store, b"{\"version\": 2, \"network\": {\"pan_id\"").unwrap();
+    let cfg = Config { device: "/dev/null".into(), channel: 20, store: store.clone(), log_frames: false };
+    let net = Network::new(cfg);
+    let (sim, session) = connect(&net);
+    let r = tokio::time::timeout(Duration::from_secs(5), session).await.unwrap().unwrap();
+    assert!(r.is_err(), "no network is formed");
+    assert!(!net.connected());
+    assert_eq!(sim.network_state(), 0, "the stick is not touched");
+    assert_eq!(std::fs::read(&store).unwrap(), b"{\"version\": 2, \"network\": {\"pan_id\"");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deliveries_are_counted_and_problems_reported() {
     let dir = tempfile::tempdir().unwrap();
     let cfg =

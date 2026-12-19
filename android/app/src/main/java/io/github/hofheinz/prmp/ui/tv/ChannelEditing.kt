@@ -1,5 +1,7 @@
 package io.github.hofheinz.prmp.ui.tv
 
+import androidx.compose.ui.platform.LocalContext
+import io.github.hofheinz.prmp.ui.launchPicker
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -91,6 +93,7 @@ fun TvChannelsScreen(onBack: () -> Unit) {
     var url by rememberSaveable { mutableStateOf("") }
     var add by rememberSaveable { mutableStateOf(true) }
     val addMode = canEdit && add
+    val ctx = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFromFile(it, addMode) } }
     // The channel being edited (id 0: a new one).
     var editing by remember { mutableStateOf<Channel?>(null) }
@@ -157,7 +160,7 @@ fun TvChannelsScreen(onBack: () -> Unit) {
                             onClick = { vm.importFromUrl(url, addMode) },
                             enabled = !state.importing && (url.startsWith("https://") || url.startsWith("http://")),
                         ) { Text(stringResource(R.string.tv_import_download)) }
-                        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !state.importing) {
+                        OutlinedButton(onClick = { pick.launchPicker(ctx, arrayOf("*/*")) }, enabled = !state.importing) {
                             Text(stringResource(R.string.tv_import_file))
                         }
                         if (state.importing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
