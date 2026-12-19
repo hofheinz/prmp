@@ -53,6 +53,8 @@ import io.github.hofheinz.prmp.app
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.github.hofheinz.prmp.ui.plural
+import androidx.compose.ui.res.pluralStringResource
 
 /** A failure kind from the player, in words. */
 @Composable
@@ -118,7 +120,7 @@ fun LightsDiagnosticsScreen(onBack: () -> Unit) {
                         supportingContent = {
                             val left = d.debugLeftS
                             Text(
-                                if (d.debug && left != null) stringResource(R.string.lights_diag_debug_left, ((left + 59) / 60).toInt())
+                                if (d.debug && left != null) plural(R.plurals.lights_diag_debug_left, ((left + 59) / 60).toInt())
                                 else stringResource(R.string.lights_diag_debug_text),
                             )
                         },
@@ -185,7 +187,13 @@ fun LightsDiagnosticsScreen(onBack: () -> Unit) {
                             headlineContent = { Text(dev.name) },
                             supportingContent = {
                                 Column {
-                                    Text(stringResource(R.string.lights_diag_device, dev.sent, dev.delivered, dev.failed) +
+                                    Text(
+                                        stringResource(
+                                            R.string.lights_diag_device,
+                                            plural(R.plurals.diag_sent, dev.sent),
+                                            plural(R.plurals.diag_acknowledged, dev.delivered),
+                                            plural(R.plurals.diag_failed, dev.failed),
+                                        ) +
                                         (dev.latency.medianMs?.let { " · " + stringResource(R.string.lights_diag_median, it) } ?: ""))
                                     if (dev.lqi != null) {
                                         Text(stringResource(R.string.lights_diag_device_link, dev.lqi, dev.rssi ?: 0, dev.heardSAgo ?: 0))
@@ -234,7 +242,7 @@ private fun TestCard(
             if (test != null) {
                 if (mine && test.changes > 0) {
                     LinearProgressIndicator(progress = { test.done.toFloat() / test.changes }, modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.lights_diag_progress, test.done, test.changes), style = MaterialTheme.typography.bodySmall)
+                    Text(pluralStringResource(R.plurals.lights_diag_progress, test.changes, test.done, test.changes), style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text(stateText(test.state), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -266,8 +274,8 @@ private fun StepLines(s: TestStep, showRate: Boolean) {
         Text((if (showRate) "$rate/s: " else "") + stringResource(R.string.lights_diag_unconfirmed), style = small)
     } else {
         Text(
-            if (showRate) stringResource(R.string.lights_diag_step, rate, s.delivered, s.due)
-            else stringResource(R.string.lights_diag_step_sync, s.delivered, s.due),
+            if (showRate) pluralStringResource(R.plurals.lights_diag_step, s.due, rate, s.delivered, s.due)
+            else pluralStringResource(R.plurals.lights_diag_step_sync, s.due, s.delivered, s.due),
             style = MaterialTheme.typography.bodyMedium,
             color = if (s.failed > 0 || s.missed > 0) Bad else Color.Unspecified,
         )
@@ -276,9 +284,12 @@ private fun StepLines(s: TestStep, showRate: Boolean) {
     val max = s.latency.maxMs
     if (median != null && max != null) Text(stringResource(R.string.lights_diag_latency, median, max), style = small)
     if (s.failed > 0) {
-        Text(stringResource(R.string.lights_diag_step_failed, s.failed, s.errors.keys.map { kindText(it) }.joinToString(", ")), style = small, color = Bad)
+        Text(stringResource(R.string.lights_diag_step_failed, plural(R.plurals.diag_failed, s.failed), s.errors.keys.map { kindText(it) }.joinToString(", ")), style = small, color = Bad)
     }
-    if (s.late > 0 || s.missed > 0) Text(stringResource(R.string.lights_diag_step_late, s.late, s.missed), style = small)
+    if (s.late > 0 || s.missed > 0) Text(
+        stringResource(R.string.lights_diag_step_late, plural(R.plurals.diag_sent_late, s.late), plural(R.plurals.diag_skipped_too_late, s.missed)),
+        style = small,
+    )
     s.readback.forEach { r ->
         when {
             r.level == null -> Text(stringResource(R.string.lights_diag_readback_none, r.light, kindText(r.error ?: "")), style = small, color = Bad)
@@ -295,19 +306,47 @@ private fun MusicCard(m: MusicStats, onReset: () -> Unit) {
             Text(stringResource(R.string.lights_diag_music), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.lights_diag_music_text), style = MaterialTheme.typography.bodySmall)
             val e = m.effect
-            Text(stringResource(R.string.lights_diag_music_onsets, m.seconds, e.onsets, e.strongOnsets))
+            Text(
+                stringResource(
+                    R.string.lights_diag_music_onsets,
+                    m.seconds,
+                    plural(R.plurals.diag_onsets, e.onsets),
+                    plural(R.plurals.diag_strong_onsets, e.strongOnsets),
+                ),
+            )
             val g = m.grid
             Text(
                 if (g == null) stringResource(R.string.lights_diag_music_no_tempo)
                 else stringResource(R.string.lights_diag_music_tempo, g.bpm.roundToInt(), (g.confidence * 100).roundToInt()),
             )
-            Text(stringResource(R.string.lights_diag_music_pulses, e.gridPulses, e.onsetPulses, e.onsetPulsesBehind, e.tooClose))
             Text(
-                stringResource(R.string.lights_diag_music_sent, m.sent, m.droppedLate, m.droppedBudget, m.deferred),
+                stringResource(
+                    R.string.lights_diag_music_pulses,
+                    plural(R.plurals.diag_pulses_beats, e.gridPulses),
+                    plural(R.plurals.diag_pulses_onsets, e.onsetPulses),
+                    plural(R.plurals.diag_pulses_behind, e.onsetPulsesBehind),
+                    plural(R.plurals.diag_pulses_close, e.tooClose),
+                ),
+            )
+            Text(
+                stringResource(
+                    R.string.lights_diag_music_sent,
+                    plural(R.plurals.diag_sent, m.sent),
+                    plural(R.plurals.diag_dropped_late, m.droppedLate),
+                    plural(R.plurals.diag_dropped_many, m.droppedBudget),
+                    plural(R.plurals.diag_delayed, m.deferred),
+                ),
                 color = if (m.droppedLate + m.droppedBudget > 0) Bad else Color.Unspecified,
             )
             if (m.droppedPace + m.slowed > 0) {
-                Text(stringResource(R.string.lights_diag_music_pace, m.droppedPace, m.slowed, m.paceMs))
+                Text(
+                    stringResource(
+                        R.string.lights_diag_music_pace,
+                        plural(R.plurals.diag_dropped_not_ready, m.droppedPace),
+                        plural(R.plurals.diag_slowed, m.slowed),
+                        m.paceMs,
+                    ),
+                )
             }
             OutlinedButton(onClick = onReset) { Text(stringResource(R.string.lights_diag_reset)) }
         }
@@ -320,7 +359,13 @@ private fun ZigbeeSummary(z: ZigbeeDiag) {
         if (!z.connected) Text(stringResource(R.string.lights_diag_zigbee_disconnected), color = Bad)
         val failed = z.failed.values.sum()
         Text(
-            stringResource(R.string.lights_diag_zigbee_summary, z.seconds, z.sent, z.delivered, failed),
+            stringResource(
+                R.string.lights_diag_zigbee_summary,
+                z.seconds,
+                plural(R.plurals.diag_frames_sent, z.sent),
+                plural(R.plurals.diag_acknowledged, z.delivered),
+                plural(R.plurals.diag_failed, failed),
+            ),
             color = if (failed > 0) Bad else Color.Unspecified,
         )
         if (failed > 0) {
@@ -330,9 +375,12 @@ private fun ZigbeeSummary(z: ZigbeeDiag) {
         if (l.medianMs != null && l.p90Ms != null && l.maxMs != null) {
             Text(stringResource(R.string.lights_diag_zigbee_latency, l.medianMs, l.p90Ms, l.maxMs), style = MaterialTheme.typography.bodySmall)
         }
-        Text(stringResource(R.string.lights_diag_zigbee_busy, z.slotWaits, z.disconnects), style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.lights_diag_zigbee_busy, plural(R.plurals.diag_stick_busy, z.slotWaits), plural(R.plurals.diag_disconnected, z.disconnects)),
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (z.merged > 0) {
-            Text(stringResource(R.string.lights_diag_zigbee_merged, z.merged), style = MaterialTheme.typography.bodySmall)
+            Text(plural(R.plurals.lights_diag_zigbee_merged, z.merged), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

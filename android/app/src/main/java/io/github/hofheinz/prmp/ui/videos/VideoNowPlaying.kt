@@ -77,6 +77,7 @@ import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 import java.util.Locale
+import io.github.hofheinz.prmp.ui.plural
 
 /** Now playing while mpv shows a video on the TV: transport, tracks, chapters, titles. */
 @Composable
@@ -117,7 +118,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
             Text(
                 listOfNotNull(
                     (v.episodeSeason ?: v.season)?.let { stringResource(R.string.video_season_episode, it, v.episode) } ?: stringResource(R.string.video_episode_n, v.episode),
-                    if (v.episodesLeft > 0) stringResource(R.string.video_next_episodes, v.episodesLeft) else null,
+                    if (v.episodesLeft > 0) plural(R.plurals.video_next_episodes, v.episodesLeft) else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,

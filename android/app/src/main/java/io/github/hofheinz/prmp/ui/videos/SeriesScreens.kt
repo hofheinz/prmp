@@ -79,6 +79,7 @@ import io.github.hofheinz.prmp.ui.formatDuration
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.hofheinz.prmp.ui.plural
 
 /**
  * One entry of the video grid: a film, or the videos of one work
@@ -595,7 +596,12 @@ private fun GuideSeasonsNote(v: Video, t: DiscTitles, details: VideoDetails?) {
         val onDiscs = order.seasons.lastOrNull()?.getOrNull(2)
         when {
             onDiscs == null || order.seasons.none { it.firstOrNull() == season } -> stringResource(R.string.video_guide_order_gap, seasons)
-            else -> stringResource(R.string.video_guide_order, seasons, onDiscs, order.guide) +
+            else -> stringResource(
+                R.string.video_guide_order,
+                seasons,
+                plural(R.plurals.count_episodes, onDiscs),
+                plural(R.plurals.count_episodes, order.guide),
+            ) +
                 (if (!order.exact) " " + stringResource(R.string.video_guide_order_estimated) else "")
         }
     } else {

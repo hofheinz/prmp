@@ -117,7 +117,7 @@ fun AddDeviceScreen(onBack: () -> Unit) {
                         if (searching && left > 0) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 CircularProgressIndicator(Modifier.size(24.dp))
-                                Text(stringResource(R.string.light_add_searching, left / 60, left % 60), modifier = Modifier.weight(1f))
+                                Text(stringResource(R.string.light_add_searching, "%d:%02d".format(left / 60, left % 60)), modifier = Modifier.weight(1f))
                                 OutlinedButton(onClick = stop) { Text(stringResource(R.string.light_add_stop)) }
                             }
                         } else {

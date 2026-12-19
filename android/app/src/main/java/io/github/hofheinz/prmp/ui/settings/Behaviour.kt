@@ -89,6 +89,7 @@ import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.theme.listsMove
+import io.github.hofheinz.prmp.ui.plural
 
 fun TapAction.label(): Int = when (this) {
     TapAction.PLAY_FROM_HERE -> R.string.tap_play_from_here
@@ -550,8 +551,7 @@ private fun MetadataExportItem() {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
-    val done = stringResource(R.string.video_export_done)
-    val failed = stringResource(R.string.video_export_failed)
+    val res = androidx.compose.ui.platform.LocalResources.current
     ListItem(
         headlineContent = { Text(stringResource(if (running) R.string.video_export_running else R.string.video_export_metadata)) },
         supportingContent = { Text(result ?: stringResource(R.string.video_export_metadata_text)) },
@@ -560,9 +560,17 @@ private fun MetadataExportItem() {
             scope.launch {
                 try {
                     val r = repo.api?.exportVideoMetadata() ?: return@launch
-                    result = done.format(r.written, r.unchanged, r.folder) +
-                        (r.failed.firstOrNull()?.let { "\n" + failed.format(r.failed.size, "${it.video}: ${it.error}") } ?: "")
-                    repo.message(done.format(r.written, r.unchanged, r.folder))
+                    val done = res.getString(
+                        R.string.video_export_done,
+                        res.plural(R.plurals.export_written, r.written),
+                        res.plural(R.plurals.export_unchanged, r.unchanged),
+                        r.folder,
+                    )
+                    val failed = r.failed.firstOrNull()?.let {
+                        res.getQuantityString(R.plurals.video_export_failed, r.failed.size, r.failed.size, "${it.video}: ${it.error}")
+                    }
+                    result = done + (failed?.let { "\n" + it } ?: "")
+                    repo.message(done)
                 } catch (e: io.github.hofheinz.prmp.api.ApiException) {
                     repo.report(e)
                 } catch (e: java.io.IOException) {
@@ -588,7 +596,12 @@ private fun MetadataFillItem() {
                     when {
                         fill.running -> stringResource(R.string.settings_fill_progress, fill.done, fill.total)
                         fill.error != null -> stringResource(R.string.settings_fill_failed, fill.error.orEmpty())
-                        fill.finished -> stringResource(R.string.settings_fill_done, fill.videos, fill.lyrics, fill.failed) +
+                        fill.finished -> stringResource(
+                            R.string.settings_fill_done,
+                            plural(R.plurals.fill_videos, fill.videos),
+                            plural(R.plurals.count_tracks, fill.lyrics),
+                            plural(R.plurals.fill_failed, fill.failed),
+                        ) +
                             if (fill.artists > 0) "\n" + pluralStringResource(R.plurals.settings_fill_artists, fill.artists, fill.artists) else ""
                         else -> stringResource(R.string.settings_fill_text) + " " + stringResource(R.string.settings_fill_artists_text)
                     } + if (fill.downloadsOff) "\n" + stringResource(R.string.video_downloads_off) else "",

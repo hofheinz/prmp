@@ -75,6 +75,7 @@ import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.components.searchWords
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.plural
 
 /**
  * The channel list (admin devices): playlists imported into it (added to
@@ -171,9 +172,21 @@ fun TvChannelsScreen(onBack: () -> Unit) {
                         Card(Modifier.fillMaxWidth()) {
                             Text(
                                 if (state.importedAdd) {
-                                    stringResource(R.string.tv_added, r.channels, r.added, r.kept, r.skipped)
+                                    stringResource(
+                                        R.string.tv_added,
+                                        plural(R.plurals.count_channels, r.channels),
+                                        plural(R.plurals.tv_added_n, r.added),
+                                        plural(R.plurals.tv_in_list, r.kept),
+                                        plural(R.plurals.tv_entries_skipped, r.skipped),
+                                    )
                                 } else {
-                                    stringResource(R.string.tv_imported, r.channels, r.kept, r.removed, r.skipped)
+                                    stringResource(
+                                        R.string.tv_imported,
+                                        plural(R.plurals.count_channels, r.channels),
+                                        plural(R.plurals.tv_known_before, r.kept),
+                                        plural(R.plurals.tv_removed_n, r.removed),
+                                        plural(R.plurals.tv_entries_skipped, r.skipped),
+                                    )
                                 },
                                 modifier = Modifier.padding(12.dp),
                             )

@@ -21,6 +21,11 @@ technical knowledge for setup (config file, shell), none needed for daily use.
 - Numbers with units: "10 s", "1 min", "5 minutes" in running text is fine; be
   consistent within a page. Percent with a space: "125 %" (de) / "125 %" (en, as
   the app shows it).
+- Counts in the app: a number with a word that follows it ("3 tracks", "1
+  entry skipped") is a `<plurals>` resource, so every language picks its own
+  form. A text with several counts is put together from one plural per count
+  (`plural()` in `ui/Format.kt`). Labels and units ("Season 3", "40 ms",
+  "128 kbit/s") stay plain texts.
 - Links: [Page title](page) using the target page's title (or a natural phrase).
 
 ## English

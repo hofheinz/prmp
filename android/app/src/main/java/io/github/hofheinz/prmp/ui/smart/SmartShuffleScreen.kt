@@ -84,6 +84,7 @@ import io.github.hofheinz.prmp.smart.Scoring
 import io.github.hofheinz.prmp.smart.Stat
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import kotlinx.coroutines.launch
+import io.github.hofheinz.prmp.ui.plural
 
 private enum class SmartTab(val label: Int) {
     SHUFFLE(R.string.smart_tab_shuffle),
@@ -122,13 +123,18 @@ fun SmartShuffleScreen(onBack: () -> Unit) {
 // ---- formatting ----
 
 @Composable
-private fun counts(s: Stat): String = stringResource(R.string.smart_counts, s.finished, s.partial, s.skipped)
+private fun counts(s: Stat): String = stringResource(
+    R.string.smart_counts,
+    plural(R.plurals.smart_finished, s.finished),
+    plural(R.plurals.smart_partly, s.partial),
+    plural(R.plurals.smart_skipped, s.skipped),
+)
 
 @Composable
 private fun agoText(ms: Long): String = when {
     ms < Scoring.HOUR -> stringResource(R.string.ago_minutes, (ms / 60_000).coerceAtLeast(1))
     ms < 2 * Scoring.DAY -> stringResource(R.string.ago_hours, ms / Scoring.HOUR)
-    else -> stringResource(R.string.ago_days, ms / Scoring.DAY)
+    else -> plural(R.plurals.ago_days, ms / Scoring.DAY)
 }
 
 /** A score term such as "+0.80", in the current locale. */
@@ -149,7 +155,7 @@ fun reasonText(r: Reason): String {
         ReasonKind.FAV_ALBUM -> stringResource(R.string.reason_fav_album, r.subject)
         ReasonKind.FAV_ARTIST -> stringResource(R.string.reason_fav_artist, r.subject)
         ReasonKind.NEVER_PLAYED -> stringResource(R.string.reason_never_played)
-        ReasonKind.NOT_RECENT -> stringResource(R.string.reason_not_recent, (r.ago / Scoring.DAY).toInt())
+        ReasonKind.NOT_RECENT -> plural(R.plurals.reason_not_recent, (r.ago / Scoring.DAY).toInt())
         ReasonKind.RECENT -> stringResource(R.string.reason_recent, agoText(r.ago))
         ReasonKind.ARTIST_RECENT -> stringResource(R.string.reason_artist_recent, r.subject, agoText(r.ago))
     }

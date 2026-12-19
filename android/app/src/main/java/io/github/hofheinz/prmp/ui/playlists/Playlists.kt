@@ -102,6 +102,7 @@ import io.github.hofheinz.prmp.ui.components.ListSearch
 import io.github.hofheinz.prmp.ui.components.NoMatches
 import io.github.hofheinz.prmp.ui.components.SearchField
 import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.plural
 
 // ---- list of playlists ----
 
@@ -165,7 +166,14 @@ class PlaylistsViewModel(application: Application) : AndroidViewModel(applicatio
                 ?.takeIf { it.isNotBlank() && !text.contains("#PLAYLIST:") }
             repo.exec {
                 val r = importPlaylist(text, name)
-                repo.message(ctx.getString(R.string.playlist_imported, r.playlist.name, r.playlist.length, r.missing))
+                repo.message(
+                    ctx.getString(
+                        R.string.playlist_imported,
+                        r.playlist.name,
+                        ctx.plural(R.plurals.playlist_imported_entries, r.playlist.length),
+                        ctx.plural(R.plurals.playlist_imported_missing, r.missing),
+                    ),
+                )
             }
         }
     }

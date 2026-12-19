@@ -3690,10 +3690,22 @@ playing* by aspect ratio (foldables, small tablets); the interface size
 keeps Android 14's non-linear font scaling; blocked permissions lead to
 the app's settings; times follow the 12/24 hour setting; arrow keys stay
 left-to-right in right-to-left languages; devices without a file picker
-or browser get a message. Not done: plurals beyond
-`settings_smart_detail` (lint lists 34 candidates; English and German
-read well without), mouse-wheel scrolling on the touchpad, OEM battery
-savers (documented in the help), IPv6 zone indices.
+or browser get a message. Not done: plurals (done in 0.8.7, §8.13zk),
+mouse-wheel scrolling on the touchpad, OEM battery savers (documented in
+the help), IPv6 zone indices.
+
+### 8.13zk Plurals (0.8.7)
+
+Every count shown with a word is a `<plurals>` resource, so "1 track" and
+"3 tracks" each read right, and a language with more forms (Polish,
+Russian, Arabic) can be added without changing the code. A text with
+several counts ("3 artists, 1 album, 12 tracks", the light diagnostics'
+lines) is a template whose parts are plurals of their own, put together by
+`plural()` (`ui/Format.kt`); the noun of "N of M changes" follows M.
+Numbers that count nothing (a season, a brightness, kbit/s, ms) stay plain
+texts, marked for lint. `StringsTest` checks that every language has the
+same texts and plurals with the same placeholders, and that every plural
+has its "other" form.
 
 ### 8.14 Versions
 

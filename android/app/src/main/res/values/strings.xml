@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">prmp</string>
 
     <!-- Navigation -->
@@ -160,8 +160,27 @@
     </plurals>
 
     <!-- Queue -->
-    <string name="queue_count">%1$d tracks</string>
-    <string name="queue_count_shuffled">%1$d tracks, shuffled</string>
+    <plurals name="count_tracks">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <plurals name="count_artists">
+        <item quantity="one">%1$d artist</item>
+        <item quantity="other">%1$d artists</item>
+    </plurals>
+    <plurals name="count_albums">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="count_channels">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
+    <plurals name="count_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="queue_count_shuffled">%1$s, shuffled</string>
     <string name="queue_empty">The queue is empty.</string>
     <string name="queue_current">Current track</string>
     <string name="queue_missing_track">Missing track</string>
@@ -180,7 +199,15 @@
     <string name="playlist_name">Name</string>
     <string name="playlist_import">Import M3U</string>
     <string name="playlist_import_too_big">The file is too large for a playlist.</string>
-    <string name="playlist_imported">Imported “%1$s”: %2$d entries, %3$d not in the music library.</string>
+    <string name="playlist_imported">Imported “%1$s”: %2$s, %3$s.</string>
+    <plurals name="playlist_imported_entries">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+    <plurals name="playlist_imported_missing">
+        <item quantity="one">%1$d not in the music library</item>
+        <item quantity="other">%1$d not in the music library</item>
+    </plurals>
     <string name="playlist_exported">Playlist exported.</string>
     <string name="playlists_empty">No playlists yet. Create one, import an M3U file, or save the queue.</string>
     <string name="playlist_empty">This playlist is empty. Add tracks from the music library with “Add to playlist…”.</string>
@@ -286,7 +313,7 @@
     <string name="settings_role">Role of this device</string>
     <string name="role_admin">Administrator</string>
     <string name="role_control">Control</string>
-    <string name="settings_library_counts">%1$d artists, %2$d albums, %3$d tracks</string>
+    <string name="settings_library_counts">%1$s, %2$s, %3$s</string>
     <string name="settings_scanning">Scanning…</string>
     <string name="settings_devices">Paired devices</string>
     <string name="device_this">%1$s (this device)</string>
@@ -406,7 +433,19 @@
     <string name="smart_score">Score %1$s</string>
     <string name="smart_no_reasons">Nothing special: a random pick.</string>
     <string name="smart_needs_player">This version of the player is too old for smart shuffle. Update the player.</string>
-    <string name="smart_counts">%1$d finished, %2$d partly, %3$d skipped</string>
+    <string name="smart_counts">%1$s, %2$s, %3$s</string>
+    <plurals name="smart_finished">
+        <item quantity="one">%1$d finished</item>
+        <item quantity="other">%1$d finished</item>
+    </plurals>
+    <plurals name="smart_partly">
+        <item quantity="one">%1$d partly</item>
+        <item quantity="other">%1$d partly</item>
+    </plurals>
+    <plurals name="smart_skipped">
+        <item quantity="one">%1$d skipped</item>
+        <item quantity="other">%1$d skipped</item>
+    </plurals>
     <string name="reason_track">This track: %1$s</string>
     <string name="reason_album">Album “%1$s”: %2$s</string>
     <string name="reason_artist">Artist “%1$s”: %2$s</string>
@@ -416,12 +455,18 @@
     <string name="reason_fav_album">From a favourite album (%1$s)</string>
     <string name="reason_fav_artist">By a favourite artist (%1$s)</string>
     <string name="reason_never_played">Not played yet</string>
-    <string name="reason_not_recent">Not played for %1$d days</string>
+    <plurals name="reason_not_recent">
+        <item quantity="one">Not played for %1$d day</item>
+        <item quantity="other">Not played for %1$d days</item>
+    </plurals>
     <string name="reason_recent">Played %1$s ago</string>
     <string name="reason_artist_recent">%1$s played %2$s ago</string>
     <string name="ago_minutes">%1$d min</string>
     <string name="ago_hours">%1$d h</string>
-    <string name="ago_days">%1$d days</string>
+    <plurals name="ago_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <plurals name="smart_summary">
         <item quantity="one">%1$d play recorded since %2$s.</item>
         <item quantity="other">%1$d plays recorded since %2$s.</item>
@@ -691,7 +736,7 @@
     <string name="light_add_other_steps">Plugs, switches and sensors join the same way. Tap Search, then put the device into pairing mode. See its manual: often you hold a button for five seconds. Plugs can be switched and put into rooms like lights.</string>
     <string name="light_add_search">Search</string>
     <string name="light_add_search_again">Search again</string>
-    <string name="light_add_searching">Searching… %1$d:%2$02d left</string>
+    <string name="light_add_searching">Searching… %1$s left</string>
     <string name="light_add_stop">Stop</string>
     <string name="light_add_waiting">Waiting for the device… Joining can take up to a minute. If nothing happens, reset the device again.</string>
     <string name="light_add_interviewing">Joined, getting to know it…</string>
@@ -795,7 +840,8 @@
     <string name="video_numbering_guessed">The numbers assume that the earlier discs of this season hold as many episodes. Tap to correct them.</string>
     <string name="video_set_first_episode">Number the episodes…</string>
     <string name="video_first_episode_title">First episode on this disc</string>
-    <string name="video_first_episode_text">Which episode of season %1$d comes first on this disc?</string>
+    <!-- A season number, not a count. -->
+    <string name="video_first_episode_text" tools:ignore="PluralsCandidate">Which episode of season %1$d comes first on this disc?</string>
     <string name="video_count_again">Count automatically</string>
     <string name="video_titles_unknown">The titles of this disc are not known yet. They are read when it plays.</string>
     <string name="video_titles_loading">Reading the disc…</string>
@@ -804,7 +850,10 @@
     <string name="video_episodes_source">Episodes: TVmaze (CC BY-SA)</string>
     <string name="video_lookup_series">Look up details and episodes</string>
     <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The player makes the requests and stores the results for all discs of the series.</string>
-    <string name="video_next_episodes">Then %1$d more</string>
+    <plurals name="video_next_episodes">
+        <item quantity="one">Then %1$d more</item>
+        <item quantity="other">Then %1$d more</item>
+    </plurals>
     <string name="videos_films">Films &amp; series</string>
     <string name="tv_title">Live TV</string>
     <string name="tv_manage">Channels</string>
@@ -824,11 +873,31 @@
     <string name="tv_import_add">Add to the list</string>
     <string name="tv_import_replace">Replace the list</string>
     <string name="tv_import_add_text">Adding keeps the list and puts the playlist\'s new channels at its end. Replacing makes the playlist the new list. Channels in both keep their settings.</string>
-    <string name="tv_added">%1$d channels in the playlist: %2$d added, %3$d in the list already, %4$d entries skipped.</string>
+    <string name="tv_added">%1$s in the playlist: %2$s, %3$s, %4$s.</string>
+    <plurals name="tv_added_n">
+        <item quantity="one">%1$d added</item>
+        <item quantity="other">%1$d added</item>
+    </plurals>
+    <plurals name="tv_in_list">
+        <item quantity="one">%1$d in the list already</item>
+        <item quantity="other">%1$d in the list already</item>
+    </plurals>
+    <plurals name="tv_entries_skipped">
+        <item quantity="one">%1$d entry skipped</item>
+        <item quantity="other">%1$d entries skipped</item>
+    </plurals>
     <string name="tv_import_url">Playlist address (https://…)</string>
     <string name="tv_import_download">Download</string>
     <string name="tv_import_file">From file…</string>
-    <string name="tv_imported">%1$d channels imported (%2$d known before, %3$d removed, %4$d entries skipped).</string>
+    <string name="tv_imported">%1$s imported (%2$s, %3$s, %4$s).</string>
+    <plurals name="tv_known_before">
+        <item quantity="one">%1$d known before</item>
+        <item quantity="other">%1$d known before</item>
+    </plurals>
+    <plurals name="tv_removed_n">
+        <item quantity="one">%1$d removed</item>
+        <item quantity="other">%1$d removed</item>
+    </plurals>
     <string name="tv_shown">Channel list</string>
     <string name="tv_list_text">Drag a channel by its handle to move it. The switch shows or hides it. Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
     <string name="tv_add_channel">Add a channel</string>
@@ -883,8 +952,15 @@
     <string name="settings_tv_guide_auto">Update automatically</string>
     <string name="settings_tv_guide_auto_text">The player fetches the guide again whenever it is older than the interval.</string>
     <string name="settings_tv_guide_interval">Interval</string>
-    <string name="settings_tv_guide_every">Every %1$d hours</string>
-    <string name="settings_tv_guide_last_ok">Updated %1$s: %2$d programmes for %3$d channels</string>
+    <plurals name="settings_tv_guide_every">
+        <item quantity="one">Every hour</item>
+        <item quantity="other">Every %1$d hours</item>
+    </plurals>
+    <string name="settings_tv_guide_last_ok">Updated %1$s: %2$s for %3$s</string>
+    <plurals name="guide_programmes">
+        <item quantity="one">%1$d programme</item>
+        <item quantity="other">%1$d programmes</item>
+    </plurals>
     <string name="settings_tv_guide_fetched">Guide from %1$s</string>
     <string name="settings_tv_guide_next">Next update around %1$s</string>
     <string name="settings_tv_guide_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it fetches no guide.</string>
@@ -897,7 +973,15 @@
     <string name="settings_fill_running">Fetching missing details…</string>
     <string name="settings_fill_text">Once for the whole library. The player downloads details and posters of films and series with an IMDb ID. If “Lyrics from LRCLIB” is on, this device fetches the lyrics of all tracks. Everything is kept in the player\'s metadata folder, for all devices. This device keeps nothing. Lyrics take about a second per track.</string>
     <string name="settings_fill_progress">%1$d of %2$d</string>
-    <string name="settings_fill_done">Done: details for %1$d films or series, lyrics for %2$d tracks (%3$d failed).</string>
+    <string name="settings_fill_done">Done: details for %1$s, lyrics for %2$s (%3$s).</string>
+    <plurals name="fill_videos">
+        <item quantity="one">%1$d film or series</item>
+        <item quantity="other">%1$d films or series</item>
+    </plurals>
+    <plurals name="fill_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
     <string name="settings_fill_failed">Stopped: %1$s</string>
     <string name="rec_title">Recordings</string>
     <string name="rec_planned">Will be recorded: %1$s</string>
@@ -939,7 +1023,10 @@
     <string name="lights_diag_intro">The tests play clicks through the speakers and change the lights chosen for the music with them. Playback pauses during the tests.</string>
     <string name="lights_diag_debug">Report Zigbee problems</string>
     <string name="lights_diag_debug_text">Shows every failed or slow delivery as a message as it happens (for 30 minutes at most).</string>
-    <string name="lights_diag_debug_left">On for %1$d more minutes</string>
+    <plurals name="lights_diag_debug_left">
+        <item quantity="one">On for %1$d more minute</item>
+        <item quantity="other">On for %1$d more minutes</item>
+    </plurals>
     <string name="lights_diag_problem">Zigbee: %1$s: %2$s</string>
     <string name="lights_diag_sync">Timing (sync test)</string>
     <string name="lights_diag_sync_text">A click and a flash every second for a minute. Move the slider until flash and click come together: flash too late → more, too early → less. A change applies from the next flash.</string>
@@ -947,40 +1034,132 @@
     <string name="lights_diag_rate_text">1, 2, 4 and 8 changes per second, each with a click. The light confirms each change, and after each step the player asks it for its brightness. The light flickers quickly. Do not run this test if flashing light bothers anyone in the room.</string>
     <string name="lights_diag_start">Start</string>
     <string name="lights_diag_stop">Stop</string>
-    <string name="lights_diag_progress">%1$d of %2$d changes</string>
+    <plurals name="lights_diag_progress">
+        <item quantity="one">%1$d of %2$d change</item>
+        <item quantity="other">%1$d of %2$d changes</item>
+    </plurals>
     <string name="lights_diag_state_running">Running…</string>
     <string name="lights_diag_state_done">Finished.</string>
     <string name="lights_diag_state_stopped">Stopped.</string>
     <string name="lights_diag_state_interrupted">Interrupted (music, a video or other lights).</string>
     <string name="lights_diag_state_no_sound">No sound reached the player\'s output.</string>
     <string name="lights_diag_state_no_lights">Choose the lights for the music first.</string>
-    <string name="lights_diag_step">%1$s per second: %2$d of %3$d changes acknowledged</string>
-    <string name="lights_diag_step_sync">%1$d of %2$d changes acknowledged</string>
-    <string name="lights_diag_step_failed">%1$d failed: %2$s</string>
-    <string name="lights_diag_step_late">%1$d sent late, %2$d skipped (too late)</string>
+    <plurals name="lights_diag_step">
+        <item quantity="one">%1$s per second: %2$d of %3$d change acknowledged</item>
+        <item quantity="other">%1$s per second: %2$d of %3$d changes acknowledged</item>
+    </plurals>
+    <plurals name="lights_diag_step_sync">
+        <item quantity="one">%1$d of %2$d change acknowledged</item>
+        <item quantity="other">%1$d of %2$d changes acknowledged</item>
+    </plurals>
+    <string name="lights_diag_step_failed">%1$s: %2$s</string>
+    <plurals name="diag_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
+    <plurals name="diag_sent">
+        <item quantity="one">%1$d sent</item>
+        <item quantity="other">%1$d sent</item>
+    </plurals>
+    <plurals name="diag_acknowledged">
+        <item quantity="one">%1$d acknowledged</item>
+        <item quantity="other">%1$d acknowledged</item>
+    </plurals>
+    <string name="lights_diag_step_late">%1$s, %2$s</string>
+    <plurals name="diag_sent_late">
+        <item quantity="one">%1$d sent late</item>
+        <item quantity="other">%1$d sent late</item>
+    </plurals>
+    <plurals name="diag_skipped_too_late">
+        <item quantity="one">%1$d skipped (too late)</item>
+        <item quantity="other">%1$d skipped (too late)</item>
+    </plurals>
     <string name="lights_diag_latency">Acknowledged after %1$d ms (median), %2$d ms at most</string>
     <string name="lights_diag_median">median %1$d ms</string>
     <string name="lights_diag_unconfirmed">sent without acknowledgement (Zigbee2MQTT)</string>
     <string name="lights_diag_readback_ok">%1$s reports brightness %2$d, as sent</string>
-    <string name="lights_diag_readback_bad">%1$s reports brightness %2$d, but %3$d was sent last: it missed a change</string>
+    <!-- Brightness values, not counts. -->
+    <string name="lights_diag_readback_bad" tools:ignore="PluralsCandidate">%1$s reports brightness %2$d, but %3$d was sent last: it missed a change</string>
     <string name="lights_diag_readback_none">%1$s did not answer (%2$s)</string>
     <string name="lights_diag_music">Music analysis</string>
     <string name="lights_diag_music_text">Counted while music plays with the lights following it.</string>
-    <string name="lights_diag_music_onsets">In %1$d s: %2$d onsets, %3$d of them strong</string>
+    <!-- In %1$d s: s is the unit (seconds). -->
+    <string name="lights_diag_music_onsets" tools:ignore="PluralsCandidate">In %1$d s: %2$s, %3$s</string>
+    <plurals name="diag_onsets">
+        <item quantity="one">%1$d onset</item>
+        <item quantity="other">%1$d onsets</item>
+    </plurals>
+    <plurals name="diag_strong_onsets">
+        <item quantity="one">%1$d of them strong</item>
+        <item quantity="other">%1$d of them strong</item>
+    </plurals>
     <string name="lights_diag_music_tempo">Tempo %1$d BPM, certainty %2$d %% (beats are used from 30 %%)</string>
     <string name="lights_diag_music_no_tempo">No tempo found (yet)</string>
-    <string name="lights_diag_music_pulses">Pulses: %1$d on beats, %2$d on onsets (%3$d of them later than the lead), %4$d skipped as too close</string>
-    <string name="lights_diag_music_pace">Pacing: %1$d dropped (light not ready), slowed down %2$d×, widest gap now %3$d ms</string>
-    <string name="lights_diag_music_sent">Commands: %1$d sent, %2$d dropped (too late), %3$d dropped (too many), %4$d delayed</string>
+    <string name="lights_diag_music_pulses">Pulses: %1$s, %2$s (%3$s), %4$s</string>
+    <plurals name="diag_pulses_beats">
+        <item quantity="one">%1$d on beats</item>
+        <item quantity="other">%1$d on beats</item>
+    </plurals>
+    <plurals name="diag_pulses_onsets">
+        <item quantity="one">%1$d on onsets</item>
+        <item quantity="other">%1$d on onsets</item>
+    </plurals>
+    <plurals name="diag_pulses_behind">
+        <item quantity="one">%1$d of them later than the lead</item>
+        <item quantity="other">%1$d of them later than the lead</item>
+    </plurals>
+    <plurals name="diag_pulses_close">
+        <item quantity="one">%1$d skipped as too close</item>
+        <item quantity="other">%1$d skipped as too close</item>
+    </plurals>
+    <!-- ms is the unit (milliseconds). -->
+    <string name="lights_diag_music_pace" tools:ignore="PluralsCandidate">Pacing: %1$s, %2$s, widest gap now %3$d ms</string>
+    <plurals name="diag_dropped_not_ready">
+        <item quantity="one">%1$d dropped (light not ready)</item>
+        <item quantity="other">%1$d dropped (light not ready)</item>
+    </plurals>
+    <plurals name="diag_slowed">
+        <item quantity="one">slowed down once</item>
+        <item quantity="other">slowed down %1$d times</item>
+    </plurals>
+    <string name="lights_diag_music_sent">Commands: %1$s, %2$s, %3$s, %4$s</string>
+    <plurals name="diag_dropped_late">
+        <item quantity="one">%1$d dropped (too late)</item>
+        <item quantity="other">%1$d dropped (too late)</item>
+    </plurals>
+    <plurals name="diag_dropped_many">
+        <item quantity="one">%1$d dropped (too many)</item>
+        <item quantity="other">%1$d dropped (too many)</item>
+    </plurals>
+    <plurals name="diag_delayed">
+        <item quantity="one">%1$d delayed</item>
+        <item quantity="other">%1$d delayed</item>
+    </plurals>
     <string name="lights_diag_reset">Count afresh</string>
     <string name="lights_diag_zigbee">Zigbee</string>
     <string name="lights_diag_zigbee_none">Delivery statistics need prmp\'s own Zigbee stick (not Zigbee2MQTT).</string>
     <string name="lights_diag_zigbee_disconnected">The Zigbee stick is not connected.</string>
-    <string name="lights_diag_zigbee_summary">In %1$d s: %2$d frames sent, %3$d acknowledged, %4$d failed</string>
+    <!-- s is the unit (seconds). -->
+    <string name="lights_diag_zigbee_summary" tools:ignore="PluralsCandidate">In %1$d s: %2$s, %3$s, %4$s</string>
+    <plurals name="diag_frames_sent">
+        <item quantity="one">%1$d frame sent</item>
+        <item quantity="other">%1$d frames sent</item>
+    </plurals>
     <string name="lights_diag_zigbee_latency">Acknowledged after %1$d ms (median), %2$d ms (90 %%), %3$d ms at most</string>
-    <string name="lights_diag_zigbee_busy">Stick busy %1$d times, disconnected %2$d times</string>
-    <string name="lights_diag_zigbee_merged">%1$d changes merged with the next one (the light was still busy)</string>
-    <string name="lights_diag_device">%1$d sent, %2$d acknowledged, %3$d failed</string>
+    <string name="lights_diag_zigbee_busy">%1$s, %2$s</string>
+    <plurals name="diag_stick_busy">
+        <item quantity="one">Stick busy once</item>
+        <item quantity="other">Stick busy %1$d times</item>
+    </plurals>
+    <plurals name="diag_disconnected">
+        <item quantity="one">disconnected once</item>
+        <item quantity="other">disconnected %1$d times</item>
+    </plurals>
+    <plurals name="lights_diag_zigbee_merged">
+        <item quantity="one">%1$d change merged with the next one (the light was still busy)</item>
+        <item quantity="other">%1$d changes merged with the next one (the light was still busy)</item>
+    </plurals>
+    <string name="lights_diag_device">%1$s, %2$s, %3$s</string>
     <string name="lights_diag_device_link">Link quality %1$d/255, %2$d dBm, last heard %3$d s ago</string>
     <string name="lights_diag_problems">Recent problems</string>
     <string name="lights_diag_problems_none">No problems.</string>
@@ -1007,8 +1186,19 @@
     <string name="video_export_metadata">Export metadata files</string>
     <string name="video_export_metadata_text">Writes one file per video (NAME.prmp.toml) with its details, season, disc and episodes into the player\'s metadata folder. Copied next to the videos, they replace .nfo files and keep everything over a fresh install.</string>
     <string name="video_export_running">Exporting metadata files…</string>
-    <string name="video_export_done">%1$d metadata files written, %2$d unchanged, in %3$s on the player. Copy them next to the videos (see Help).</string>
-    <string name="video_export_failed">%1$d metadata files could not be written: %2$s</string>
+    <string name="video_export_done">%1$s, %2$s, in %3$s on the player. Copy each next to its video (see Help).</string>
+    <plurals name="export_written">
+        <item quantity="one">%1$d metadata file written</item>
+        <item quantity="other">%1$d metadata files written</item>
+    </plurals>
+    <plurals name="export_unchanged">
+        <item quantity="one">%1$d unchanged</item>
+        <item quantity="other">%1$d unchanged</item>
+    </plurals>
+    <plurals name="video_export_failed">
+        <item quantity="one">%1$d metadata file could not be written: %2$s</item>
+        <item quantity="other">%1$d metadata files could not be written: %2$s</item>
+    </plurals>
 
     <!-- Online videos -->
     <string name="nav_online">Online videos</string>
@@ -1122,7 +1312,7 @@
     </plurals>
     <string name="video_other_titles_show">Show other titles</string>
     <string name="video_other_titles_hide">Hide other titles</string>
-    <string name="video_guide_order">The episode guide numbers this series\' seasons %1$s, not as the discs do. Its episodes are matched to your discs in broadcast order: the discs hold %2$d episodes, the guide lists %3$d.</string>
+    <string name="video_guide_order">The episode guide numbers this series\' seasons %1$s, not as the discs do. Its episodes are matched to your discs in broadcast order: the discs hold %2$s, the guide lists %3$s.</string>
     <string name="video_guide_order_estimated">Some episode numbers are estimated, so names may be off.</string>
     <string name="video_guide_order_gap">The episode guide numbers this series\' seasons %1$s, not as the discs do. Its episodes are matched to the discs in broadcast order, but only up to the first season that has no discs in the library.</string>
     <string name="video_guide_no_season">The episode guide has no season %1$d (its seasons: %2$s), so the episodes have no names here.</string>
@@ -1176,7 +1366,8 @@
     <string name="radio_station_name">Name</string>
     <string name="radio_stream_address">Stream address (http or https)</string>
     <string name="radio_stream_address_hint">The address of the stream itself or of a playlist (.m3u, .pls), as stations give it on their web pages.</string>
-    <string name="radio_kbps">%1$d kbit/s</string>
+    <!-- A unit, not a count. -->
+    <string name="radio_kbps" tools:ignore="PluralsCandidate">%1$d kbit/s</string>
     <string name="radio_live">Internet radio</string>
     <string name="radio_state_loading">Tuning in…</string>
     <string name="radio_state_buffering">Buffering…</string>

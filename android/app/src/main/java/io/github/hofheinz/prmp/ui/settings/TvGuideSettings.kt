@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
+import io.github.hofheinz.prmp.ui.plural
 
 /** Intervals offered for automatic updates (hours). */
 private val INTERVALS = listOf(3, 6, 12, 24, 48, 168)
@@ -118,7 +119,7 @@ internal fun TvGuideSettings() {
         if (s.auto) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_tv_guide_interval)) },
-                supportingContent = { Text(stringResource(R.string.settings_tv_guide_every, s.everyHours)) },
+                supportingContent = { Text(plural(R.plurals.settings_tv_guide_every, s.everyHours)) },
                 modifier = Modifier.clickable(enabled = admin) { dialog = "every" },
             )
         }
@@ -135,7 +136,12 @@ internal fun TvGuideSettings() {
                             color = MaterialTheme.colorScheme.error,
                         )
                         last != null -> Text(
-                            stringResource(R.string.settings_tv_guide_last_ok, dateTime(last.at), last.programmes, last.channels),
+                            stringResource(
+                                R.string.settings_tv_guide_last_ok,
+                                dateTime(last.at),
+                                plural(R.plurals.guide_programmes, last.programmes),
+                                plural(R.plurals.count_channels, last.channels),
+                            ),
                         )
                         s.fetched > 0 -> Text(stringResource(R.string.settings_tv_guide_fetched, dateTime(s.fetched)))
                     }
@@ -172,7 +178,7 @@ internal fun TvGuideSettings() {
             R.string.settings_tv_guide_interval,
             (INTERVALS + s.everyHours).distinct().sorted(),
             s.everyHours,
-            { stringResource(R.string.settings_tv_guide_every, it) },
+            { plural(R.plurals.settings_tv_guide_every, it) },
             { dialog = null },
         ) { v -> change { setGuideSource(everyHours = v) } }
     }

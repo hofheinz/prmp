@@ -59,6 +59,7 @@ import io.github.hofheinz.prmp.ui.components.SwipeRow
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.reorderableItem
+import io.github.hofheinz.prmp.ui.plural
 
 /**
  * The queue: a tab of Music ([inMusic]: its actions in a bar of its own
@@ -133,7 +134,8 @@ fun QueueScreen(inMusic: Boolean = false) {
         if (i > 0) list.scrollToItem(i - 1)
     }
 
-    val count = if (shuffled) stringResource(R.string.queue_count_shuffled, entries.size) else stringResource(R.string.queue_count, entries.size)
+    val tracks = plural(R.plurals.count_tracks, entries.size)
+    val count = if (shuffled) stringResource(R.string.queue_count_shuffled, tracks) else tracks
     val actions: @Composable () -> Unit = {
         IconButton(onClick = nav::smartShuffle) {
             Icon(Icons.Filled.AutoAwesome, stringResource(R.string.smart_title))

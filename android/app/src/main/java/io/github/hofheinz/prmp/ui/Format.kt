@@ -1,5 +1,33 @@
 package io.github.hofheinz.prmp.ui
 
+import androidx.annotation.PluralsRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.res.pluralStringResource
+
+/**
+ * A count in its words: [id]'s form for [n] ("1 track", "3 tracks"), with
+ * [n] as the text's first argument. Texts with several counts put
+ * together one such piece per count.
+ */
+@Composable
+@ReadOnlyComposable
+fun plural(@PluralsRes id: Int, n: Int): String = pluralStringResource(id, n, n)
+
+/** [plural] for a count kept as a [Long] (the player's statistics). */
+@Composable
+@ReadOnlyComposable
+fun plural(@PluralsRes id: Int, n: Long): String = pluralStringResource(id, quantity(n), n)
+
+/** [plural] outside composition. */
+fun android.content.res.Resources.plural(@PluralsRes id: Int, n: Int): String = getQuantityString(id, n, n)
+
+/** [plural] outside composition, from a context (a view model's application). */
+fun android.content.Context.plural(@PluralsRes id: Int, n: Int): String = resources.plural(id, n)
+
+/** A count as a plural quantity; past [Int.MAX_VALUE] it stays "many". */
+private fun quantity(n: Long): Int = n.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+
 /** "3:07", or "1:02:03" for an hour or more. */
 fun formatDuration(ms: Long?): String {
     if (ms == null || ms < 0) return "–:––"

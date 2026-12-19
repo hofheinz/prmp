@@ -51,6 +51,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import io.github.hofheinz.prmp.ui.plural
+import androidx.compose.ui.res.pluralStringResource
 
 /** Library counts and the paired devices for the settings; refreshed when either changes. */
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -167,7 +169,14 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
             ListItem(
                 headlineContent = {
                     Text(
-                        stats?.let { stringResource(R.string.settings_library_counts, it.artists, it.albums, it.tracks) } ?: "…",
+                        stats?.let {
+                            stringResource(
+                                R.string.settings_library_counts,
+                                plural(R.plurals.count_artists, it.artists),
+                                plural(R.plurals.count_albums, it.albums),
+                                plural(R.plurals.count_tracks, it.tracks),
+                            )
+                        } ?: "…",
                     )
                 },
                 supportingContent = { if (scanning) Text(stringResource(R.string.settings_scanning)) },
