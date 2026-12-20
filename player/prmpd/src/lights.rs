@@ -7,6 +7,8 @@
 //!   scenes saved per room in `lights.json` in the state folder.
 //! - Atmospheres: a room's lights drift through a palette without music
 //!   (palettes of one's own and the running atmosphere in `lights.json`).
+//! - Routines ([`routines`]): a wake-up light, going to sleep, a scene, an
+//!   atmosphere or off, at a time of day or started by hand.
 //!
 //! Files: the music-following settings under the key `lights` in
 //! `state.db`; `state_dir/lights.json` (rooms, scenes, palettes, the
@@ -29,6 +31,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
+
+mod routines;
+
+pub use routines::RoutineReq;
 
 const KEY: &str = "lights";
 /// Colours taken from a cover.
@@ -87,6 +93,12 @@ pub struct LightsCtl {
     events: OnceLock<broadcast::Sender<Value>>,
     /// Debug mode (problems are sent to the app) until then.
     debug_until: Mutex<Option<Instant>>,
+    /// Routines under way, by routine ID.
+    runs: Mutex<BTreeMap<u32, routines::Active>>,
+    /// Fades last given to the runtime.
+    applied_fades: Mutex<Option<BTreeMap<u32, prmp_lights::routine::FadeRun>>>,
+    /// Whether the clock is synchronised, as last looked at.
+    clock: Mutex<Option<bool>>,
 }
 
 /// Debug mode ends by itself after this long.
@@ -144,6 +156,9 @@ impl LightsCtl {
             applied_atmospheres: Mutex::new(None),
             events: OnceLock::new(),
             debug_until: Mutex::new(None),
+            runs: Mutex::new(BTreeMap::new()),
+            applied_fades: Mutex::new(None),
+            clock: Mutex::new(routines::clock_synced()),
         })))
     }
 
@@ -171,6 +186,8 @@ impl LightsCtl {
     /// remote buttons, changed devices and groups.
     pub fn attach(self: &Arc<Self>, events: broadcast::Sender<Value>) {
         let _ = self.events.set(events);
+        self.resume_runs();
+        self.schedule_routines();
         let me = self.clone();
         let mut rx = self.lights.z2m().subscribe();
         tokio::spawn(async move {
@@ -184,6 +201,7 @@ impl LightsCtl {
                     ZEvent::Changed => {
                         me.apply_music();
                         me.apply_atmospheres();
+                        me.apply_fades();
                         me.emit(json!({"type": "lights"}));
                         continue;
                     }
@@ -305,6 +323,11 @@ impl LightsCtl {
         }
         let Some(group) = room else { return };
         let Some(g) = self.lights.z2m().group(group) else { return };
+        // A routine under way in the room: "on" brings a wake-up light to
+        // its end; any other button stops the routine.
+        if self.routine_remote(group, action) {
+            return;
+        }
         // The room's atmosphere: off stops it, the brightness buttons set
         // its brightness (the scenes stop it too, in `send_scene`).
         let any_on = || {
@@ -594,6 +617,8 @@ impl LightsCtl {
             "devices": devs,
             "groups": grps,
             "palettes": palettes_json(&setup),
+            "routines": self.routines_json(),
+            "clock": self.clock_json(),
         })
     }
 
@@ -634,6 +659,7 @@ impl LightsCtl {
     /// room's atmosphere stops when the room is switched off or coloured,
     /// and takes the brightness it is dimmed to.
     fn follow_control(&self, target: &str, p: &Value) {
+        self.stop_runs_in(&self.rooms_of(target), None);
         let z = self.lights.z2m();
         let groups = z.groups();
         {
@@ -784,10 +810,13 @@ impl LightsCtl {
         if let Some(r) = room {
             let mut setup = self.setup.lock().unwrap().clone();
             setup.meta_mut(id).room = r;
-            // Atmospheres (and their shortcuts) are for rooms only.
+            // Atmospheres (and their shortcuts) and routines are for rooms only.
             if !r {
                 setup.meta_mut(id).atmosphere = None;
                 setup.meta_mut(id).shortcuts.clear();
+                for rt in &mut setup.routines {
+                    rt.rooms.retain(|g| *g != id);
+                }
             }
             self.save_setup(&setup)?;
             *self.setup.lock().unwrap() = setup;
@@ -825,6 +854,9 @@ impl LightsCtl {
         let mut setup = self.setup.lock().unwrap().clone();
         let remotes = setup.meta(id).remotes;
         setup.groups.remove(&id);
+        for rt in &mut setup.routines {
+            rt.rooms.retain(|g| *g != id);
+        }
         self.save_setup(&setup)?;
         *self.setup.lock().unwrap() = setup;
         // The room's remotes keep their binding to a group that is gone: drop it.
@@ -931,6 +963,7 @@ impl LightsCtl {
     /// A scene replaces the room's atmosphere.
     fn send_scene(&self, group: u32, id: u32) -> Res<()> {
         let sc = self.setup.lock().unwrap().scene(group, id).cloned().ok_or(LightsError::NotFound("scene"))?;
+        self.stop_runs_in(&[group], None);
         let stopped = self.stop_atmosphere(group);
         let lights = self.lights.clone();
         let send = move || {
@@ -987,6 +1020,7 @@ impl LightsCtl {
         if !g.members.iter().any(|m| z.device(m).is_some_and(|d| d.is_light())) {
             return bad("the room has no lights");
         }
+        self.stop_runs_in(&[group], None);
         tracing::info!(
             "lights: atmosphere {} in {} (speed {}: a change every {:.1} s)",
             p.name,

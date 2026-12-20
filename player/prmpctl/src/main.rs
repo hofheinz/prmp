@@ -378,6 +378,34 @@ enum LightsCmd {
         #[command(subcommand)]
         cmd: Option<AtmosphereCmd>,
     },
+    /// Routines: a wake-up light, going to sleep, or a scene, atmosphere or
+    /// off at a time (without a command: the routines, their next run and
+    /// what runs now). Routines are made in the app.
+    Routines {
+        #[command(subcommand)]
+        cmd: Option<RoutineCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RoutineCmd {
+    /// The routines, their next run and what runs now.
+    List,
+    /// Start a routine now (by name or ID), whether its lights are on or not.
+    Start { routine: String },
+    /// Try a routine: a fade in 30 seconds (else 10 seconds of the scene,
+    /// atmosphere or off), then the lights are put back as they were.
+    Try { routine: String },
+    /// Stop a routine under way: the lights stay as they are (after a try
+    /// they are put back).
+    Stop { routine: String },
+    /// Skip a routine's next run.
+    Skip {
+        routine: String,
+        /// Run it after all (undo the skip).
+        #[arg(long)]
+        undo: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -920,6 +948,90 @@ fn when(t: &Value) -> String {
         .unwrap_or_else(|| t.to_string())
 }
 
+/// The routines (`GET /lights/routines`), readably.
+fn print_routines(a: &Value) {
+    if a["clock"]["synced"] == false {
+        println!("Warning: the player's clock is not synchronised; routines may run at the wrong time.");
+    }
+    let rooms = a["rooms"].as_array().cloned().unwrap_or_default();
+    let room =
+        |id: &Value| rooms.iter().find(|r| &r["id"] == id).and_then(|r| r["name"].as_str()).unwrap_or("?").to_string();
+    let routines = a["routines"].as_array().cloned().unwrap_or_default();
+    if routines.is_empty() {
+        println!("No routines (make them in the app: Lights, menu, Routines).");
+        return;
+    }
+    for r in routines {
+        let act = &r["action"];
+        let what = match act["kind"].as_str().unwrap_or("") {
+            "wake_up" => format!("wake-up light, {} min", act["minutes"]),
+            "sleep" => format!("go to sleep, {} min", act["minutes"]),
+            "scene" => {
+                let scene = rooms
+                    .iter()
+                    .flat_map(|g| g["scenes"].as_array().cloned().unwrap_or_default())
+                    .find(|s| s["id"] == act["scene"])
+                    .and_then(|s| s["name"].as_str().map(str::to_string))
+                    .unwrap_or_else(|| act["scene"].to_string());
+                format!("scene {scene}")
+            }
+            "atmosphere" => format!("atmosphere {}", act["palette"].as_str().unwrap_or("?")),
+            "off" => "off".into(),
+            k => k.into(),
+        };
+        let rooms: Vec<String> = r["rooms"].as_array().into_iter().flatten().map(room).collect();
+        let days: Vec<&str> = r["days"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d.as_u64())
+            .filter_map(|d| ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].get(d as usize - 1).copied())
+            .collect();
+        let schedule = match (r["time"].as_str(), r["date"].as_str()) {
+            (Some(t), Some(d)) => format!("{d} {t}"),
+            (Some(t), None) if days.len() == 7 => format!("daily {t}"),
+            (Some(t), None) => format!("{} {t}", days.join(",")),
+            _ => "by hand".into(),
+        };
+        let mut notes = Vec::new();
+        if r["enabled"] == false {
+            notes.push("off".to_string());
+        }
+        if r["only_if_off"] == true {
+            notes.push("only if the lights are off".into());
+        }
+        if let Some(m) = r["off_after"].as_u64() {
+            notes.push(format!("off after {m} min"));
+        }
+        println!(
+            "{:>4}  {:<20} {what}; {}; {schedule}{}",
+            r["id"],
+            r["name"].as_str().unwrap_or("?"),
+            rooms.join(", "),
+            if notes.is_empty() { String::new() } else { format!(" ({})", notes.join(", ")) }
+        );
+        if let Some(t) = r["next"]["at"].as_i64() {
+            if r["skipped"] == true {
+                let after = r["after"]["at"].as_i64().map(control::fmt_time).unwrap_or_else(|| "-".into());
+                println!("        next: {} skipped; then {after}", control::fmt_time(t));
+            } else {
+                println!("        next: {}", control::fmt_time(t));
+            }
+        }
+        let run = &r["running"];
+        if run.is_object() {
+            let mut line = format!("        running ({:.0} %)", run["progress"].as_f64().unwrap_or(0.0) * 100.0);
+            if run["try"] == true {
+                line.push_str(", a try");
+            }
+            if let Some(off) = run["off_ms"].as_i64() {
+                line.push_str(&format!(", off at {}", control::fmt_time(off / 1000)));
+            }
+            println!("{line}");
+        }
+    }
+}
+
 /// The guide's source and status (`GET /tv/guide/source`), readably.
 fn print_guide(r: &Value) {
     match r["url"].as_str() {
@@ -1434,6 +1546,64 @@ fn main() -> anyhow::Result<()> {
                 AtmosphereCmd::Restore => {
                     request(&args.socket, "POST", "/admin/api/lights/palettes/restore")?;
                     println!("Built-in palettes restored.");
+                }
+            }
+        }
+        Cmd::Lights(LightsCmd::Routines { cmd }) => {
+            let a = request(&args.socket, "GET", "/admin/api/lights/routines")?;
+            let routines = a["routines"].as_array().cloned().unwrap_or_default();
+            let find = |key: &str| -> anyhow::Result<Value> {
+                routines
+                    .iter()
+                    .find(|x| x["id"].as_u64().is_some_and(|i| i.to_string() == key))
+                    .or_else(|| {
+                        routines.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(key)))
+                    })
+                    .cloned()
+                    .with_context(|| format!("no routine \"{key}\""))
+            };
+            let name = |r: &Value| r["name"].as_str().unwrap_or("?").to_string();
+            match cmd.unwrap_or(RoutineCmd::List) {
+                RoutineCmd::List => print_routines(&a),
+                RoutineCmd::Start { routine } => {
+                    let r = find(&routine)?;
+                    request_with(
+                        &args.socket,
+                        "POST",
+                        &format!("/admin/api/lights/routines/{}/start", r["id"]),
+                        b"{}",
+                    )?;
+                    println!("Routine {} started.", name(&r));
+                }
+                RoutineCmd::Try { routine } => {
+                    let r = find(&routine)?;
+                    request_with(
+                        &args.socket,
+                        "POST",
+                        &format!("/admin/api/lights/routines/{}/start", r["id"]),
+                        br#"{"try":true}"#,
+                    )?;
+                    println!("Trying routine {}: the lights are put back after it.", name(&r));
+                }
+                RoutineCmd::Stop { routine } => {
+                    let r = find(&routine)?;
+                    request(&args.socket, "POST", &format!("/admin/api/lights/routines/{}/stop", r["id"]))?;
+                    println!("Routine {} stopped.", name(&r));
+                }
+                RoutineCmd::Skip { routine, undo } => {
+                    let r = find(&routine)?;
+                    let body = serde_json::json!({"skip": !undo}).to_string();
+                    request_with(
+                        &args.socket,
+                        "POST",
+                        &format!("/admin/api/lights/routines/{}/skip", r["id"]),
+                        body.as_bytes(),
+                    )?;
+                    if undo {
+                        println!("Routine {} runs next time after all.", name(&r));
+                    } else {
+                        println!("Routine {}: the next run is skipped.", name(&r));
+                    }
                 }
             }
         }

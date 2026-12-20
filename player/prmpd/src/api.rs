@@ -323,6 +323,16 @@ pub fn lights_atmosphere_routes() -> Router<AppState> {
         .route("/lights/palettes/restore", post(lights_palettes_restore))
 }
 
+/// Routines (also on the admin socket, for prmpctl; §8.13zq).
+pub fn lights_routine_routes() -> Router<AppState> {
+    Router::new()
+        .route("/lights/routines", get(lights_routines).post(lights_routine_add))
+        .route("/lights/routines/{id}", put(lights_routine_put).delete(lights_routine_delete))
+        .route("/lights/routines/{id}/start", post(lights_routine_start))
+        .route("/lights/routines/{id}/stop", post(lights_routine_stop))
+        .route("/lights/routines/{id}/skip", post(lights_routine_skip))
+}
+
 /// Playing and recording from the player itself (`prmpctl play`,
 /// `prmpctl recordings`, …; 0.7.6): the admin socket's counterparts of
 /// the app's routes, which need no device.
@@ -511,6 +521,7 @@ pub fn router(app: AppState) -> Router {
         .route("/lights/groups/{id}/scenes/{sid}/recall", post(lights_scene_recall))
         .route("/lights/groups/{id}/next-scene", post(lights_scene_step))
         .merge(lights_atmosphere_routes())
+        .merge(lights_routine_routes())
         .route("/lights/palettes", post(lights_palette_add))
         .route("/lights/palettes/{id}", put(lights_palette_put).delete(lights_palette_delete))
         .route("/lights/palettes/{id}/restore", post(lights_palette_restore))
@@ -3705,6 +3716,75 @@ async fn lights_atmosphere_start(State(app): State<AppState>, Path(id): Path<u32
 async fn lights_atmosphere_stop(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
     let l = lights(&app)?;
     l.stop_atmosphere(id);
+    Ok(Json(l.json()))
+}
+
+/// The routines alone (prmpctl), with the rooms and scenes to name them.
+async fn lights_routines(State(app): State<AppState>) -> ApiResult {
+    let l = lights(&app)?;
+    let v = l.json();
+    Ok(Json(json!({
+        "routines": v["routines"],
+        "clock": v["clock"],
+        "rooms": v["groups"].as_array().map(|g| g.iter().filter(|g| g["room"] == true)
+            .map(|g| json!({"id": g["id"], "name": g["name"], "scenes": g["scenes"]})).collect::<Vec<_>>()),
+    })))
+}
+
+async fn lights_routine_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: crate::lights::RoutineReq = body_req(&b)?;
+    let l = lights(&app)?;
+    let id = l.add_routine(r)?;
+    let mut v = l.json();
+    v["routine"] = id.into();
+    Ok(Json(v))
+}
+
+async fn lights_routine_put(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: crate::lights::RoutineReq = body_req(&b)?;
+    let l = lights(&app)?;
+    l.update_routine(id, r)?;
+    Ok(Json(l.json()))
+}
+
+async fn lights_routine_delete(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
+    let l = lights(&app)?;
+    l.delete_routine(id)?;
+    Ok(Json(l.json()))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RoutineStartReq {
+    /// A short try (a fade in 30 s); the lights are put back after it.
+    #[serde(rename = "try", default)]
+    try_it: bool,
+}
+
+async fn lights_routine_start(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: RoutineStartReq = if b.is_empty() { RoutineStartReq::default() } else { body_req(&b)? };
+    let l = lights(&app)?;
+    l.start_routine(id, r.try_it)?;
+    Ok(Json(l.json()))
+}
+
+async fn lights_routine_stop(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
+    let l = lights(&app)?;
+    l.stop_routine(id);
+    Ok(Json(l.json()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoutineSkipReq {
+    /// Skip the next run (false: run it after all).
+    skip: bool,
+}
+
+async fn lights_routine_skip(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
+    let r: RoutineSkipReq = body_req(&b)?;
+    let l = lights(&app)?;
+    l.skip_routine(id, r.skip)?;
     Ok(Json(l.json()))
 }
 

@@ -483,7 +483,7 @@ migrated. Where things are (system service; as a user, the XDG folders,
 | TV guide | `tv/guide.json` in the metadata folder (before 0.6.0 `state_dir/tv-guide.json`, moved when found) | a downloaded copy, fetched again |
 | Where the guide comes from | `state_dir/tv-guide-source.json` | `FILE_VERSION` in `tv_guide_update.rs` (1) |
 | Web bookmarks | `state_dir/web.json` | `STORE_VERSION` in `web.rs` (2) |
-| Lights setup | `state_dir/lights.json` | `SETUP_VERSION` in `prmp-lights` (5) |
+| Lights setup | `state_dir/lights.json` | `SETUP_VERSION` in `prmp-lights` (6) |
 | Zigbee network | `state_dir/zigbee.json` | `STORE_VERSION` in `prmp-zigbee` (2) |
 | Video metadata files | `<video>.prmp.toml` next to a video | `format` key, `FORMAT` in `video/metafile.rs` (1) |
 | Fetched data (posters, details, lyrics, pictures) | the metadata folder (§8.8) | plain files, rebuilt on request |
@@ -3995,6 +3995,87 @@ to the old default is removed (its two options are now the two
 profiles), any other `software-hd` gets `software-hd-local = []`, so that
 it alone still covers all HD, as before.
 
+### 8.13zq Light routines (0.8.13)
+
+Lights that change by themselves at set times, first of all a wake-up
+light in the bedroom: from dark to bright over some minutes, as a gentle
+alarm. Routines run in prmpd (the phone may be off), in the player's
+local time.
+
+*Kinds* (`prmp_lights::routine::Action`): `wake_up` (fade in over 1–120
+minutes, ending at the set time at a brightness and white), `sleep` (the
+lights that are on fade out from the set time, then go off), `scene`
+(one room's), `atmosphere`, `off`. A routine has rooms, a time `HH:MM`
+with ISO weekdays or a single date, or no time (only by hand); options
+`only_if_off` (does not run if a light of its rooms is on; on by default
+for a wake-up light; ignored when started by hand) and `off_after`
+(minutes after the end the rooms go off, unless touched).
+
+*Schedule* (`Routine::due`, `next`): an occurrence has `at` (the set
+time), `start` and `end`; a wake-up light runs `at − minutes … at`, going
+to sleep `at … at + minutes`, the switching kinds within a window of two
+minutes after `at` (prmpd looks every 10 s). `last` records the
+occurrence that ran (or was skipped), so each runs once; occurrences
+missed while prmpd was not running are not made up. Local time goes
+through `mktime`/`localtime_r` (`Zone`); a time that does not exist on
+the day the clocks change is taken as `mktime` resolves it (the
+wake-up light still ends at the set time). Tests use fixed and switching zones.
+`skip` holds the next occurrence to leave out. `prmpd` reads whether the
+kernel's clock is synchronised (`adjtimex`, `TIME_ERROR`) and reports
+it as `clock.synced`, so the app can warn.
+
+*Fades* run in the lights runtime (`Input::Fades`, `routine::Fade`) as
+one more source next to the music and atmospheres, through the same
+paced queue (about two fade commands per second over all lights, each
+light every 2–20 s: length/120, at least lights/rate), each step a
+transition to the curve's value at the next step. Brightness follows
+gamma 2 (the eye sees small levels as larger steps). A wake-up light
+starts very warm: colour lights go along a sunrise from orange
+(`xy` 0.60/0.38) to the Planckian locus and on to the chosen white; white
+lights from 500 mired to the chosen white; dimmable lights only change
+brightness. A light that is off gets its start colour first *while off*
+(`while_off`: ZCL ExecuteIfOff, options `0x01/0x01`; Zigbee2MQTT gets the
+plain fields) and only then the level, so most bulbs do not flash in the
+last colour they had; whether a bulb honours ExecuteIfOff is up to its
+firmware. A light already brighter stays at its level; one switched off
+during the fade stays off. Lights that follow the music or a test wait,
+as for atmospheres. A fade under way is kept in `lights.json`
+(`running`) and resumes after a restart at the point the clock says.
+
+*Who wins.* A change by hand always wins: switching, dimming or
+colouring a light or room, a scene, an atmosphere (from the app, the
+widget or prmpctl) stops the run in its rooms; so do a remote's buttons,
+except **On** during a wake-up light, which brings the lights to the end
+at once. A wake-up light or going to sleep stops an atmosphere in its
+rooms; one run per room (a new one stops the other).
+
+*Started by hand.* Every routine can be started at any time (`POST
+/lights/routines/{id}/start`; the widget's routine buttons; `prmpctl
+lights routines start`): a fade begins now and takes its full length;
+`only_if_off` does not apply. A *try* (`{"try": true}`, "Try it" in the
+app) shows the routine in short form (a fade of 30 s, else 10 s) and
+then puts the rooms' lights back as they were (captured before as `set`
+payloads); a try is not kept in `lights.json`.
+
+*Storage and API.* `lights.json` is format 6: `routines`, `next_routine`,
+`running` (a version 5 file loads as it is, with none). `GET /lights`
+lists `routines` (with `next`, `skipped`, `after` and a run under way as
+`running`, with its `progress`) and `clock`; routes under
+`/lights/routines` create, change, delete, start, stop and skip them
+(also on the admin socket for `prmpctl lights routines`).
+
+*App.* The Lights tab's menu leads to **Routines**: the list (switch,
+next run, start, try, skip, edit), and an editor starting from a
+template per kind (rooms, scene or palette, fade length, brightness and
+white at the end, brightness at the start, weekdays or a date or only by
+hand, options, Try it, Start now). A room's page and card show a running
+routine with Stop. The widget gets routine buttons (start, stop; amber
+while it runs); the widget's store keeps format 3, as older buttons are
+unchanged.
+
+Not done (yet): a global pause for all routines (switching each off does
+it), sunrise or sunset times, routines for other things than lights.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -4075,6 +4156,11 @@ Not yet confirmed on the hardware, or waiting for the owner's judgement:
 - Lights from the music (§8.4) are experimental and to be judged by eye
   on the real bulbs; smart shuffle (§8.2) is a prototype to be tuned with
   real listening histories.
+- **Light routines (0.8.13, §8.13zq)**: does the wake-up light look
+  smooth on the real bulbs (the lowest levels, the step period), do they
+  honour ExecuteIfOff (no flash of the old colour when switched on), and
+  does a fade after a restart resume where it was? `prmpctl lights
+  routines try NAME` shows one in 30 s.
 - Optional: run the last B experiment (§2.5).
 
 Not built (see also §5.5): mDNS discovery, a pairing QR code on the TV,

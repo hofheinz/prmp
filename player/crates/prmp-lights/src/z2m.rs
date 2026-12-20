@@ -473,7 +473,17 @@ impl Mqtt {
     /// Publishes a `set` command (QoS 0) for a device or group; `false` if it
     /// could not be queued.
     pub fn set(&self, target: &str, payload: &impl Serialize) -> bool {
-        let Ok(body) = serde_json::to_vec(payload) else { return false };
+        let Ok(mut v) = serde_json::to_value(payload) else { return false };
+        // prmp's own key (a colour set while off): Zigbee2MQTT sets that
+        // per device (`color_options`), not per message.
+        if let Some(o) = v.as_object_mut()
+            && o.remove("while_off").is_some()
+            && !o.contains_key("state")
+            && !o.contains_key("brightness")
+        {
+            return true;
+        }
+        let Ok(body) = serde_json::to_vec(&v) else { return false };
         self.client.try_publish(format!("{}/{target}/set", self.base), QoS::AtMostOnce, false, body).is_ok()
     }
 

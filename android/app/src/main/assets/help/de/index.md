@@ -27,6 +27,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Lampen und Fernbedienungen hinzufügen](lights-add)
 - [Räume und Szenen](lights-rooms)
 - [Atmosphären](lights-atmospheres): wandernde Farben ohne Musik
+- [Routinen](lights-routines): ein Lichtwecker und andere Änderungen zu festen Zeiten
 - [Gruppen](lights-groups)
 - [Fernbedienungen](lights-remotes)
 - [Geräte](lights-devices)

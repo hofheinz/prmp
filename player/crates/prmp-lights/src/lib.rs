@@ -11,7 +11,9 @@
 //!
 //! Without music, a room can have an atmosphere ([`atmosphere`]): its lights
 //! drift slowly through a palette. The music takes over lights it shares
-//! with an atmosphere, which goes on when they are given back.
+//! with an atmosphere, which goes on when they are given back. A routine's
+//! fade ([`routine`]: a wake-up light, going to sleep) steps lights from one
+//! brightness and colour to another over minutes; lights the music has wait.
 //!
 //! [`Z2m`] is the network in Zigbee2MQTT's terms (devices by friendly name,
 //! `set` payloads, bridge requests), whichever way it is reached; [`Setup`]
@@ -32,6 +34,7 @@ pub mod atmosphere;
 pub mod effects;
 pub mod native;
 pub mod palette;
+pub mod routine;
 pub mod setup;
 pub mod testrun;
 pub mod z2m;
@@ -40,7 +43,8 @@ pub use analysis::{Analyzer, Frame, Grid};
 pub use atmosphere::{Atmosphere, Palette, Speed};
 pub use effects::{Effect, Effects, Settings};
 pub use palette::Rgb;
-pub use setup::{Scene, Setup};
+pub use routine::Routine;
+pub use setup::{RoutineRun, Scene, Setup};
 pub use testrun::{Plan, TestKind};
 pub use z2m::{COORDINATOR, Device, Group, Kind, MqttConfig, RequestError, Z2m, ZEvent};
 
@@ -62,6 +66,8 @@ const BURST: f64 = 6.0;
 /// Changes a second all atmospheres together send at most: a third of
 /// [`RATE`] (each change is two frames), leaving room for the rest.
 const ATMOSPHERE_RATE: f64 = 4.0;
+/// Steps a second all routines' fades send at most (each up to two frames).
+const FADE_RATE: f64 = 2.0;
 /// Changes that follow the music, per light: at least this far apart; the
 /// gap grows (up to the most) while the light is still busy with the
 /// previous one, and shrinks again while it keeps up.
@@ -95,6 +101,8 @@ enum Input {
     ResetStats,
     /// The atmospheres to run, by room (group ID).
     Atmospheres(BTreeMap<u32, atmosphere::Run>),
+    /// The fades to run, by routine ID.
+    Fades(BTreeMap<u32, routine::FadeRun>),
 }
 
 /// Follows the music on the lights; see the [crate documentation](crate).
@@ -185,6 +193,13 @@ impl Lights {
         let _ = self.tx.send(Input::Atmospheres(runs));
     }
 
+    /// Run these routines' fades (by routine ID); others stop (the lights
+    /// stay as they are). A fade given again unchanged goes on; a finished
+    /// one is not begun again while it is given.
+    pub fn fades(&self, runs: BTreeMap<u32, routine::FadeRun>) {
+        let _ = self.tx.send(Input::Fades(runs));
+    }
+
     /// The network the lights are driven through.
     pub fn z2m(&self) -> &Z2m {
         &self.z2m
@@ -267,6 +282,8 @@ struct Runtime {
     stats: Stats,
     /// Atmospheres running, by room.
     drifts: BTreeMap<u32, atmosphere::Drift>,
+    /// Routines' fades, by routine ID (kept when finished, until no longer given).
+    fades: BTreeMap<u32, routine::Fade>,
     seed: u64,
 }
 
@@ -398,6 +415,43 @@ impl Runtime {
         }
     }
 
+    /// The fades' steps that are due, except for lights the music (or a
+    /// test) has.
+    fn fade(&mut self, now: Instant) {
+        if self.fades.is_empty() {
+            return;
+        }
+        let driven: Vec<String> = if self.saved.is_some() || self.test.is_some() { self.targets() } else { vec![] };
+        let z2m = self.z2m.clone();
+        let queue = &self.queue;
+        let mut due = Vec::new();
+        for f in self.fades.values_mut().filter(|f| !f.finished()) {
+            due.extend(f.tick(
+                now,
+                |l| z2m.state(l),
+                |l| driven.iter().any(|n| n == l),
+                |l| queue.waiting(l) || z2m.busy(l),
+            ));
+        }
+        for s in due {
+            self.queue.push(Msg { at: s.at, target: s.target, payload: s.payload, droppable: false });
+        }
+    }
+
+    fn set_fades(&mut self, runs: BTreeMap<u32, routine::FadeRun>, now: Instant) {
+        self.fades.retain(|id, f| runs.get(id).is_some_and(|r| r == f.run()));
+        for (id, run) in runs {
+            if let std::collections::btree_map::Entry::Vacant(e) = self.fades.entry(id) {
+                tracing::info!(
+                    "lights: routine {id} fades {} lights over {:.0} s",
+                    run.lights.len(),
+                    run.length.as_secs_f64()
+                );
+                e.insert(routine::Fade::new(run, now, FADE_RATE));
+            }
+        }
+    }
+
     fn set_atmospheres(&mut self, mut runs: BTreeMap<u32, atmosphere::Run>, now: Instant) {
         self.drifts.retain(|room, _| runs.contains_key(room));
         atmosphere::within_rate(runs.values_mut(), ATMOSPHERE_RATE);
@@ -439,6 +493,12 @@ impl Runtime {
                 "paused": d.paused(),
                 "sent": d.sent,
                 "waited": d.waited,
+            }))).collect::<serde_json::Map<String, Value>>(),
+            "fades": self.fades.iter().map(|(id, f)| (id.to_string(), json!({
+                "progress": (f.progress(now) * 1000.0).round() / 1000.0,
+                "finished": f.finished(),
+                "sent": f.sent,
+                "step_s": f.period().as_secs_f64(),
             }))).collect::<serde_json::Map<String, Value>>(),
         });
     }
@@ -502,6 +562,7 @@ async fn run(
         test: None,
         stats: Stats::default(),
         drifts: BTreeMap::new(),
+        fades: BTreeMap::new(),
         seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64),
     };
     rt.z2m.request_state(&rt.effects.settings.lights);
@@ -602,6 +663,11 @@ async fn run(
                         rt.drift(now);
                         rt.update_status(now);
                     }
+                    Input::Fades(runs) => {
+                        rt.set_fades(runs, now);
+                        rt.fade(now);
+                        rt.update_status(now);
+                    }
                 }
             }
             _ = async { tokio::time::sleep_until(wake.unwrap()).await }, if wake.is_some() => {}
@@ -617,6 +683,7 @@ async fn run(
                     next_poll = now + Duration::from_secs(10);
                 }
                 rt.drift(now);
+                rt.fade(now);
                 rt.update_status(now);
             }
         }

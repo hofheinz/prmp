@@ -51,11 +51,12 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.lights.paletteName
+import io.github.hofheinz.prmp.ui.lights.routineSummary
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import io.github.hofheinz.prmp.ui.theme.SystemBarsLikeTheme
 import kotlinx.coroutines.launch
 
-/** Choose (and order) the lights, rooms, groups, scenes and atmospheres of a lights widget. */
+/** Choose (and order) the lights, rooms, groups, scenes, atmospheres and routines of a lights widget. */
 class LightsWidgetConfigure : ComponentActivity() {
     private var widget = AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -136,7 +137,7 @@ class LightsWidgetConfigure : ComponentActivity() {
                     } + l.devices.filter { it.switchable }.sortedBy { it.name.lowercase() }.map {
                         WidgetButton(WidgetButton.LIGHT, it.ieee, it.name) to stringResource(R.string.widget_lights_light)
                     }
-                    // Sections: switches, then each group's scenes, then each room's atmospheres.
+                    // Sections: switches, then each group's scenes, each room's atmospheres, then routines.
                     val sceneKind = stringResource(R.string.widget_lights_scene)
                     val atmosphereKind = stringResource(R.string.widget_lights_atmosphere)
                     val sections = buildList {
@@ -156,6 +157,13 @@ class LightsWidgetConfigure : ComponentActivity() {
                                     },
                                 )
                             }
+                        }
+                        if (l.routines.isNotEmpty()) {
+                            add(
+                                stringResource(R.string.widget_lights_routines) to l.routines.map { r ->
+                                    WidgetButton.routine(r.id, r.name) to routineSummary(l, r)
+                                },
+                            )
                         }
                     }
                     val options = sections.flatMap { it.second }

@@ -95,6 +95,7 @@ fun RoomScreen(id: Long, onBack: () -> Unit, onDevice: (String) -> Unit, onPalet
             }
             val lights = g.members.mapNotNull { i.byName(it) }
             LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                i.runningIn(g.id)?.let { run -> item(key = "routine") { RoutineRunningCard(vm, i, run) } }
                 item {
                     var colour by rememberSaveable { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically) {

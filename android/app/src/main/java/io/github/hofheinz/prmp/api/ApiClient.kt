@@ -493,6 +493,47 @@ class ApiClient(val server: ServerConfig) {
     suspend fun setAtmosphereShortcuts(group: Long, palettes: List<String>): LightsInfo =
         send("PUT", "lights/groups/$group/shortcuts", buildJsonObject { put("palettes", JsonArray(palettes.map(::JsonPrimitive))) })
 
+    private fun routineBody(r: LightRoutine) = buildJsonObject {
+        put("name", r.name)
+        put("enabled", r.enabled)
+        put("rooms", JsonArray(r.rooms.map(::JsonPrimitive)))
+        put("action", buildJsonObject {
+            val a = r.action
+            put("kind", a.kind)
+            a.minutes?.let { put("minutes", it) }
+            a.brightness?.let { put("brightness", it) }
+            a.colorTemp?.let { put("color_temp", it) }
+            a.startBrightness?.let { put("start_brightness", it) }
+            a.scene?.let { put("scene", it) }
+            a.palette?.let { put("palette", it) }
+        })
+        r.time?.let { put("time", it) }
+        if (r.days.isNotEmpty()) put("days", JsonArray(r.days.map(::JsonPrimitive)))
+        r.date?.let { put("date", it) }
+        put("only_if_off", r.onlyIfOff)
+        r.offAfter?.let { put("off_after", it) }
+    }
+
+    /** `POST /lights/routines`: a new routine; [LightsInfo.routine] is its ID. */
+    suspend fun createRoutine(r: LightRoutine): LightsInfo = send("POST", "lights/routines", routineBody(r))
+
+    /** `PUT /lights/routines/{id}`: the routine as it is now. */
+    suspend fun updateRoutine(r: LightRoutine): LightsInfo = send("PUT", "lights/routines/${r.id}", routineBody(r))
+
+    /** `DELETE /lights/routines/{id}`. */
+    suspend fun deleteRoutine(id: Long): LightsInfo = send("DELETE", "lights/routines/$id")
+
+    /** `POST /lights/routines/{id}/start`: now, by hand; [tryIt]: a short try, the lights put back after it. */
+    suspend fun startRoutine(id: Long, tryIt: Boolean = false): LightsInfo =
+        send("POST", "lights/routines/$id/start", buildJsonObject { put("try", tryIt) })
+
+    /** `POST /lights/routines/{id}/stop`: the lights stay as they are (a try's are put back). */
+    suspend fun stopRoutine(id: Long): LightsInfo = send("POST", "lights/routines/$id/stop", buildJsonObject { })
+
+    /** `POST /lights/routines/{id}/skip`: skip the next run ([skip] false: run it after all). */
+    suspend fun skipRoutine(id: Long, skip: Boolean): LightsInfo =
+        send("POST", "lights/routines/$id/skip", buildJsonObject { put("skip", skip) })
+
     /**
      * `POST /video/select`: changes to the playing video; null leaves a part
      * as it is. [audio] and [sub]: a track id, "no" or "auto"; [chapter]

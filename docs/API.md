@@ -447,7 +447,7 @@ the MQTT broker), 504 `zigbee_timeout`, 502 `zigbee_error`.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /lights` | — | `{enabled, room, settings, status, permit_join, devices, groups, palettes}` |
+| `GET /lights` | — | `{enabled, room, settings, status, permit_join, devices, groups, palettes, routines, clock}` |
 | `PUT /lights` | `{enabled, room, effect, intensity, lights, group, lead_ms}` (following the music) | The setup |
 | `POST /lights/identify` | `{lights: [name]}` (1–32) | `{"ok": true}`: each blinks once, in order |
 | `POST /lights/control` | `{target, …state}` (Zigbee2MQTT `set` fields: `state`, `brightness`, `color`, …) | `{"ok": true}` |
@@ -471,10 +471,33 @@ the MQTT broker), 504 `zigbee_timeout`, 502 `zigbee_error`.
 | `PUT /lights/palettes/{id}` | The same | The setup |
 | `DELETE /lights/palettes/{id}` | — | The setup |
 | `POST /lights/palettes/{id}/restore`, `POST /lights/palettes/restore` | — | Reset one built-in palette, or bring all back. The setup |
+| `GET /lights/routines` | — | `{routines, clock, rooms}` (`rooms`: IDs, names and scenes, for prmpctl) |
+| `POST /lights/routines` | A routine (below) | The setup with `routine` (its ID) |
+| `PUT /lights/routines/{id}` | A routine | The setup; a skipped run stays skipped while the schedule is the same |
+| `DELETE /lights/routines/{id}` | — | The setup |
+| `POST /lights/routines/{id}/start` | Body optional: `{try}` | The setup: started now by hand; `try`: in short form, the lights put back after it |
+| `POST /lights/routines/{id}/stop` | — | The setup (the lights stay; a try's are put back) |
+| `POST /lights/routines/{id}/skip` | `{skip}` | The setup; 400 if no run is planned |
 | `POST /lights/test` | `{kind: "sync" \| "rate" \| "stop", force}` | Diagnostics |
 | `GET /lights/diagnostics` | — | Diagnostics (`debug`, `settings`, `status`, `music`, `test`, `zigbee`, …) |
 | `POST /lights/diagnostics/reset` | — | Diagnostics |
 | `POST /lights/debug` | `{on}` | Diagnostics; while on, `lights_problem` events are sent |
+
+A routine (DESIGN §8.13zq): `{name, enabled?, rooms: [group ID], action,
+time?, days?, date?, only_if_off?, off_after?}`. `action` is
+`{kind: "wake_up", minutes, brightness, color_temp, start_brightness?}`
+(minutes 1–120, brightness 1–254, `color_temp` 153–500 mired,
+`start_brightness` 1 by default), `{kind: "sleep", minutes}`,
+`{kind: "scene", scene}` (one room), `{kind: "atmosphere", palette}` or
+`{kind: "off"}`. `time` is `"HH:MM"` (local time) with `days` (ISO
+weekdays, 1 = Monday) or `date` (`"YYYY-MM-DD"`, once); without `time`
+the routine runs only when started. `off_after`: minutes (1–1440) after
+the end after which the rooms go off, unless their lights were changed.
+In `GET /lights` each routine adds `id`, `last`, `skip`, `next: {at,
+start}` (Unix seconds; `start` is when a fade begins), `skipped` and
+`after` (the run after the skipped one), and while it runs `running:
+{start_ms, end_ms, off_ms, try, progress}`. `clock: {synced, now}`:
+whether the player's clock is synchronised (null: unknown).
 
 ## Admin socket
 
@@ -512,6 +535,6 @@ there):
   (`/web…`);
 - lights: `/lights/test`, `/lights/diagnostics…`, `/lights/debug`,
   `/lights/atmospheres`, `/lights/groups/{id}/atmosphere`,
-  `/lights/palettes/restore`;
+  `/lights/palettes/restore`, `/lights/routines…`;
 - pictures of artists: `/library/artist`, `/library/artists/image…`,
   `/library/artists/images_missing`.

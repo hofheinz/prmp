@@ -7,7 +7,7 @@ prmp controls Zigbee lights, remotes and plugs through a Zigbee USB stick on the
 - Below are the room's scenes and the [atmospheres](lights-atmospheres) you chose for this tab. A tap recalls a scene or starts an atmosphere; a tap on the running atmosphere stops it.
 - Lights not in any room are listed below the rooms.
 - **Add device** guides you through [adding bulbs and remotes](lights-add).
-- The menu leads to [Groups](lights-groups), to **Atmospheres** (the palettes for [atmospheres](lights-atmospheres)) and to [Music lights](lights-music).
+- The menu leads to [Groups](lights-groups), to **Atmospheres** (the palettes for [atmospheres](lights-atmospheres)), to [Routines](lights-routines) (such as a wake-up light) and to [Music lights](lights-music).
 
 ## Getting started
 - [Add](lights-add) your bulbs, and give each a clear name (“Sofa”, “Shelf”).
@@ -24,6 +24,7 @@ Add the **prmp lights** widget to your home screen (long-press the home screen �
 - **Lights, rooms and groups**: a tap switches them on or off. Lit buttons are amber.
 - **Scenes** of a room or group: a tap recalls the scene. The scene recalled last is amber. **Next scene** steps through the scenes, like a remote's arrows.
 - **Atmospheres** of a room: a tap starts the [atmosphere](lights-atmospheres) (amber while it runs), and another tap stops it.
+- **Routines**: a tap starts the [routine](lights-routines) now (amber while it runs), and another tap stops it.
 
 To change the buttons, tap the widget's edge or, on most phones, long-press it and choose its settings. The cross removes a button. Buttons whose light, room or scene no longer exists on the player are dropped, and renamed ones show their new names.
 

@@ -7,7 +7,7 @@ prmp steuert Zigbee-Lampen, -Fernbedienungen und -Steckdosen über einen Zigbee-
 - Auf der Karte stehen auch die Szenen des Raums und die [Atmosphären](lights-atmospheres), die du für die Übersicht gewählt hast. Ein Tippen ruft eine Szene ab oder startet eine Atmosphäre. Ein Tippen auf die laufende Atmosphäre beendet sie.
 - Lampen, die zu keinem Raum gehören, stehen unter den Räumen.
 - **Gerät hinzufügen** führt dich Schritt für Schritt durch das Koppeln (siehe [Lampen und Fernbedienungen hinzufügen](lights-add)).
-- Das Menü führt zu den [Gruppen](lights-groups), zu den Paletten der [Atmosphären](lights-atmospheres) und zum [Licht zur Musik](lights-music).
+- Das Menü führt zu den [Gruppen](lights-groups), zu den Paletten der [Atmosphären](lights-atmospheres), zu den [Routinen](lights-routines) (etwa einem Lichtwecker) und zum [Licht zur Musik](lights-music).
 
 ## Erste Schritte
 - Füge deine Lampen hinzu (siehe [Lampen und Fernbedienungen hinzufügen](lights-add)). Gib jeder Lampe einen eindeutigen Namen, z. B. „Sofa“ oder „Regal“.
@@ -29,6 +29,7 @@ Lege das Widget **prmp-Licht** auf deinen Startbildschirm. Halte dazu eine freie
 - **Lampen, Räume und Gruppen**: Ein Tippen schaltet sie ein oder aus. Die Schaltflächen eingeschalteter Lampen, Räume und Gruppen sind bernsteinfarben.
 - **Szenen** eines Raums oder einer Gruppe: Ein Tippen ruft die Szene ab. Die zuletzt abgerufene Szene ist bernsteinfarben. **Nächste Szene** schaltet durch die Szenen, wie die Pfeiltasten einer Fernbedienung.
 - **Atmosphären** eines Raums: Ein Tippen startet die [Atmosphäre](lights-atmospheres), ein weiteres beendet sie. Solange sie läuft, ist die Schaltfläche bernsteinfarben.
+- **Routinen**: Ein Tippen startet die [Routine](lights-routines) jetzt, ein weiteres beendet sie. Solange sie läuft, ist die Schaltfläche bernsteinfarben.
 
 Um die Schaltflächen zu ändern, tippe auf den Rand des Widgets. Auf den meisten Geräten kannst du das Widget auch gedrückt halten und seine Einstellungen wählen. Das Kreuz entfernt eine Schaltfläche. Schaltflächen für Lampen, Räume oder Szenen, die es auf dem Player nicht mehr gibt, verschwinden aus dem Widget. Umbenannte zeigen ihren neuen Namen.
 

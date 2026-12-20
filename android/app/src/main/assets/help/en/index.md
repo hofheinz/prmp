@@ -27,6 +27,7 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 - [Adding bulbs and remotes](lights-add)
 - [Rooms and scenes](lights-rooms)
 - [Atmospheres](lights-atmospheres): colours drifting without music
+- [Routines](lights-routines): a wake-up light and other changes at set times
 - [Groups](lights-groups)
 - [Remotes](lights-remotes)
 - [Devices](lights-devices)

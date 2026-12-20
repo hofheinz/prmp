@@ -53,7 +53,7 @@ import io.github.hofheinz.prmp.ui.help.HelpAction
 /** The Lights tab: rooms with switch, brightness, scenes and atmosphere shortcuts; lights in no room. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> Unit, onGroups: () -> Unit, onMusic: () -> Unit, onAtmospheres: () -> Unit = {}) {
+fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> Unit, onGroups: () -> Unit, onMusic: () -> Unit, onAtmospheres: () -> Unit = {}, onRoutines: () -> Unit = {}) {
     val vm: LightsModel = viewModel()
     val info by vm.info.collectAsStateWithLifecycle()
     PollLights(vm)
@@ -71,6 +71,7 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
                     DropdownMenuItem(text = { Text(stringResource(R.string.lights_title)) }, onClick = { menu = false; onMusic() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.light_groups)) }, onClick = { menu = false; onGroups() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.light_atmospheres)) }, onClick = { menu = false; onAtmospheres() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.routines)) }, onClick = { menu = false; onRoutines() })
                     if (vm.admin) DropdownMenuItem(text = { Text(stringResource(R.string.light_new_room)) }, onClick = { menu = false; newRoom = true })
                 }
             },
@@ -134,6 +135,13 @@ private fun RoomCard(vm: LightsModel, i: LightsInfo, r: LightGroup, onOpen: () -
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    i.runningIn(r.id)?.let { run ->
+                        Text(
+                            stringResource(R.string.light_room_routine, run.name),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     r.atmosphere?.let { a ->
                         Text(
                             stringResource(R.string.light_room_atmosphere, i.paletteName(a.palette, a.name)),

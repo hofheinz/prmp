@@ -27,14 +27,15 @@ import kotlinx.serialization.json.Json
 
 /**
  * A button on the widget: switch a group (or room, by ID) or a light (by IEEE
- * address); recall a scene of a group, step to its next scene, or start and
- * stop an atmosphere in a room ([group], [scene], [palette]).
+ * address); recall a scene of a group, step to its next scene, start and
+ * stop an atmosphere in a room ([group], [scene], [palette]), or start and
+ * stop a routine ([routine]).
  */
 @Serializable
 data class WidgetButton(
-    /** [GROUP], [LIGHT], [SCENE], [NEXT_SCENE] or [ATMOSPHERE]; stored as is. */
+    /** [GROUP], [LIGHT], [SCENE], [NEXT_SCENE], [ATMOSPHERE] or [ROUTINE]; stored as is. */
     val kind: String,
-    /** Unique per kind: the group or light; "group:scene"; "group:palette". */
+    /** Unique per kind: the group or light; "group:scene"; "group:palette"; the routine. */
     val id: String,
     /** The name when chosen; shown while the player cannot be asked (else its current name). */
     val label: String,
@@ -42,6 +43,8 @@ data class WidgetButton(
     val group: Long? = null,
     val scene: Long? = null,
     val palette: String? = null,
+    /** The routine (routines, since 0.8.13; the format stays 3: older apps skip these buttons). */
+    val routine: Long? = null,
 ) {
     /** Switches on and off (rather than acting once). */
     val switches: Boolean get() = kind == GROUP || kind == LIGHT
@@ -52,11 +55,13 @@ data class WidgetButton(
         const val SCENE = "scene"
         const val NEXT_SCENE = "next_scene"
         const val ATMOSPHERE = "atmosphere"
+        const val ROUTINE = "routine"
 
         fun scene(group: Long, scene: Long, label: String) = WidgetButton(SCENE, "$group:$scene", label, group = group, scene = scene)
         fun nextScene(group: Long, label: String) = WidgetButton(NEXT_SCENE, "$group", label, group = group)
         fun atmosphere(group: Long, palette: String, label: String) =
             WidgetButton(ATMOSPHERE, "$group:$palette", label, group = group, palette = palette)
+        fun routine(id: Long, label: String) = WidgetButton(ROUTINE, "$id", label, routine = id)
     }
 }
 
@@ -150,12 +155,14 @@ fun LightsInfo.lit(b: WidgetButton): Lit = when (b.kind) {
     WidgetButton.NEXT_SCENE -> groupOf(b)?.takeIf { it.scenes.isNotEmpty() }?.let { Lit.OFF }
     WidgetButton.ATMOSPHERE -> groupOf(b)?.takeIf { b.palette != null && palette(b.palette) != null }
         ?.let { if (it.atmosphere?.palette == b.palette) Lit.ON else Lit.OFF }
+    WidgetButton.ROUTINE -> b.routine?.let(::routineById)?.let { if (it.running != null) Lit.ON else Lit.OFF }
     else -> null
 } ?: Lit.UNKNOWN
 
 /** The name the player's control endpoint knows [b] by; null: gone. */
 fun LightsInfo.target(b: WidgetButton): String? = when (b.kind) {
     WidgetButton.LIGHT -> devices.firstOrNull { it.ieee == b.id }?.name
+    WidgetButton.ROUTINE -> b.routine?.let(::routineById)?.name
     else -> groupOf(b)?.name
 }
 
@@ -178,7 +185,7 @@ fun WidgetButton.text(context: Context, info: LightsInfo? = null): String {
 /**
  * The home-screen widget: one button per chosen light, room or group (a tap
  * switches it on or off on the player), scene (recalls it), "next scene" of
- * a group, or atmosphere of a room (starts or stops it). The buttons show
+ * a group, atmosphere of a room or routine (starts or stops it). The buttons show
  * the state as the player last reported it.
  *
  * The widget talks to the player it was set up for (also while the app
@@ -285,7 +292,7 @@ class LightsWidget : AppWidgetProvider() {
             }
         }
 
-        /** A tap: switch, recall a scene (or the next one), start or stop an atmosphere. */
+        /** A tap: switch, recall a scene (or the next one), start or stop an atmosphere or routine. */
         private suspend fun act(context: Context, widget: Int, b: WidgetButton) {
             val api = api(context, widget)
             val info = lights(context, widget)
@@ -297,7 +304,8 @@ class LightsWidget : AppWidgetProvider() {
                 return
             }
             // Scenes act once (shown as the one recalled); the others switch.
-            val on = (!b.switches && b.kind != WidgetButton.ATMOSPHERE) || lit != Lit.ON
+            val toggles = b.kind == WidgetButton.ATMOSPHERE || b.kind == WidgetButton.ROUTINE
+            val on = (!b.switches && !toggles) || lit != Lit.ON
             // Show the new state at once; the player's answer follows.
             draw(context, widget, info, b to (if (on) Lit.ON else Lit.OFF))
             try {
@@ -306,6 +314,9 @@ class LightsWidget : AppWidgetProvider() {
                     WidgetButton.NEXT_SCENE -> if (group != null) api.nextScene(group)
                     WidgetButton.ATMOSPHERE -> if (group != null && b.palette != null) {
                         if (lit == Lit.ON) api.stopAtmosphere(group) else api.startAtmosphere(group, b.palette)
+                    }
+                    WidgetButton.ROUTINE -> if (b.routine != null) {
+                        if (lit == Lit.ON) api.stopRoutine(b.routine) else api.startRoutine(b.routine)
                     }
                     else -> api.controlLight(target, on = on)
                 }
@@ -358,6 +369,8 @@ class LightsWidget : AppWidgetProvider() {
                         when {
                             b.kind == WidgetButton.ATMOSPHERE ->
                                 context.getString(if (lit == Lit.ON) R.string.widget_lights_atmosphere_on else R.string.widget_lights_atmosphere_off, text)
+                            b.kind == WidgetButton.ROUTINE ->
+                                context.getString(if (lit == Lit.ON) R.string.widget_lights_routine_on else R.string.widget_lights_routine_off, text)
                             !b.switches -> text
                             else -> context.getString(if (lit == Lit.ON) R.string.widget_lights_on else R.string.widget_lights_off, text)
                         },

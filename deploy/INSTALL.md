@@ -961,6 +961,14 @@ collects what differs between them.
   as "not acknowledged" or "no radio answer" under Zigbee point to
   reception: see the extension cable above. Switch on
   **Report Zigbee problems** to see each one in the app as it happens.
+- *Routines (such as a wake-up light) run at the wrong time, or the app
+  warns that the player's clock is not set*: routines run in the Pi's
+  local time, and the Pi has no battery-backed clock. Set the time zone
+  (`setup-timezone` on Alpine) and keep the clock synchronised over the
+  network: `setup-ntp` on Alpine sets that up (choose `chrony`).
+  `prmpctl lights routines` lists the
+  routines with their next run; `prmpctl lights routines try NAME` shows
+  one in short form.
 - *A Blu-ray of a series offers no episodes, or the wrong ones*: on the
   Pi, `prmpd --disc-titles /path/to/Disc.iso` lists the playlists prmpd
   reads from the image, their lengths, and what it takes them for

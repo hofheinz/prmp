@@ -434,7 +434,8 @@ fn merge_set(old: &Value, new: &Value) -> Option<Value> {
             || m.contains_key("brightness_step")
             || m.contains_key("brightness_move")
     };
-    if toggles(o) || toggles(n) {
+    // A colour set while off stays a change of its own.
+    if toggles(o) || toggles(n) || o.contains_key("while_off") || n.contains_key("while_off") {
         return None;
     }
     let mut m = o.clone();
@@ -1653,11 +1654,27 @@ impl SetJob {
 /// stops), `color`
 /// (`{"x", "y"}` or `{"hex": "#rrggbb"}`), `color_temp` (mireds) and
 /// `transition` (seconds, 0–600). `OFF` wins over everything else; a step
-/// or move is sent alone. Other keys are ignored; empty if nothing applies.
+/// or move is sent alone. `while_off` (true) with a colour and neither
+/// state nor brightness: the colour is set while the light is off (ZCL's
+/// ExecuteIfOff option; a light without it ignores the command while off,
+/// as it would anyway). Other keys are ignored; empty if nothing applies.
 pub fn set_commands(p: &Value) -> Vec<(u16, u8, Vec<u8>)> {
     let tenths = p["transition"].as_f64().map(|t| (t.clamp(0.0, 600.0) * 10.0).round() as u16).unwrap_or(0);
     let state = p["state"].as_str();
     let mut out = Vec::new();
+    if p["while_off"] == true && state.is_none() && p["brightness"].is_null() {
+        let colour = if let Some((x, y)) = xy_of(&p["color"]) {
+            Some(zcl::move_to_xy(x, y, 0))
+        } else {
+            p["color_temp"].as_u64().map(|t| zcl::move_to_color_temp(t.clamp(1, 0xFEFF) as u16, 0))
+        };
+        if let Some((c, mut pl)) = colour {
+            // Options mask and override: ExecuteIfOff.
+            pl.extend_from_slice(&[0x01, 0x01]);
+            out.push((cluster::COLOR, c, pl));
+        }
+        return out;
+    }
     if state == Some("OFF") {
         out.push((cluster::ON_OFF, zcl::on_off::OFF, vec![]));
         return out;
@@ -1713,6 +1730,14 @@ mod tests {
         assert_eq!(c[1].0, cluster::COLOR);
         assert_eq!(set_commands(&json!({"state": "OFF", "brightness": 5})), [(cluster::ON_OFF, 0, vec![])]);
         assert_eq!(set_commands(&json!({"state": "TOGGLE"})), [(cluster::ON_OFF, 2, vec![])]);
+        // A colour set while off: with ExecuteIfOff, no transition, nothing else.
+        assert_eq!(
+            set_commands(&json!({"color_temp": 370, "while_off": true})),
+            [(cluster::COLOR, 0x0A, vec![0x72, 0x01, 0, 0, 1, 1])]
+        );
+        // With a brightness it is an ordinary change.
+        let c = set_commands(&json!({"color_temp": 370, "brightness": 5, "while_off": true}));
+        assert_eq!((c.len(), c[1].2.len()), (2, 4));
         assert_eq!(
             set_commands(&json!({"brightness_step": -40, "transition": 0.3})),
             [(cluster::LEVEL, 0x06, vec![1, 40, 3, 0])]

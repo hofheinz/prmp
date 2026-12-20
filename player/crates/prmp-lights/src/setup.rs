@@ -1,10 +1,11 @@
 //! The lighting setup prmp keeps itself (in `lights.json` in the state
 //! folder): which Zigbee2MQTT groups are rooms, the remotes that belong to
-//! a room, saved scenes, the user's atmosphere palettes and the atmosphere
-//! running in a room. Group membership lives in Zigbee2MQTT alone, so the
-//! two can never disagree.
+//! a room, saved scenes, the user's atmosphere palettes, the atmosphere
+//! running in a room, and routines (with the runs under way). Group
+//! membership lives in Zigbee2MQTT alone, so the two can never disagree.
 
 use crate::atmosphere::{self, Atmosphere, Palette};
+use crate::routine::{self, Routine};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -33,6 +34,27 @@ pub struct Setup {
     pub palettes: Vec<Palette>,
     /// Number of the last palette of one's own (`custom-N`).
     pub next_palette: u32,
+    /// Routines, in order (at most [`routine::MAX_ROUTINES`]).
+    pub routines: Vec<Routine>,
+    /// The last routine ID given out (IDs are not reused).
+    pub next_routine: u32,
+    /// Routines under way (resumed when prmpd starts).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<RoutineRun>,
+}
+
+/// A routine under way: its fade, then until its rooms are switched off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoutineRun {
+    /// The routine's ID.
+    pub routine: u32,
+    /// When it began (unix milliseconds; a wake-up light's fade start).
+    pub start_ms: i64,
+    /// When its fade ends (the start for a routine without a fade).
+    pub end_ms: i64,
+    /// When its rooms are switched off ([`Routine::off_after`]), if.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_ms: Option<i64>,
 }
 
 /// Format 2 (0.6.10): prmp acts on a remote's buttons itself; remotes are
@@ -43,7 +65,9 @@ pub struct Setup {
 /// Format 5 (0.7.8): an atmosphere's `speed` is a number from 0 to 1
 /// ([`atmosphere::Speed`]); the names before (`slow`, `medium`, `fast`)
 /// are read as the same tempo.
-pub const SETUP_VERSION: u32 = 5;
+/// Format 6 (0.8.13): routines (wake-up light, going to sleep, switching at
+/// a time or by hand), and the runs under way.
+pub const SETUP_VERSION: u32 = 6;
 
 /// What prmp keeps about one Zigbee group.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -134,6 +158,7 @@ impl Setup {
         }
         // Version 5: the speed names were read as numbers already
         // (`Speed`'s deserializer); the file is written back with them.
+        // Version 6: routines are new (none; read as empty).
         self.version = SETUP_VERSION;
         true
     }
@@ -203,11 +228,85 @@ impl Setup {
         }
     }
 
-    /// Drop what belongs to groups that no longer exist.
+    /// Drop what belongs to groups that no longer exist (routines lose
+    /// those rooms).
     pub fn prune(&mut self, existing: &[u32]) -> bool {
         let before = self.groups.len();
         self.groups.retain(|g, _| existing.contains(g));
-        before != self.groups.len()
+        let mut changed = before != self.groups.len();
+        for r in &mut self.routines {
+            let n = r.rooms.len();
+            r.rooms.retain(|g| existing.contains(g));
+            changed |= n != r.rooms.len();
+        }
+        changed
+    }
+
+    /// A routine by ID.
+    pub fn routine(&self, id: u32) -> Option<&Routine> {
+        self.routines.iter().find(|r| r.id == id)
+    }
+
+    /// A routine by ID, to change.
+    pub fn routine_mut(&mut self, id: u32) -> Option<&mut Routine> {
+        self.routines.iter_mut().find(|r| r.id == id)
+    }
+
+    /// Add a routine (checked; its rooms must be rooms); its new ID.
+    pub fn add_routine(&mut self, mut r: Routine) -> Result<u32, String> {
+        if self.routines.len() >= routine::MAX_ROUTINES {
+            return Err("too many routines".into());
+        }
+        r.id = self.next_routine + 1;
+        self.check_routine(&mut r)?;
+        self.next_routine = r.id;
+        let id = r.id;
+        self.routines.push(r);
+        Ok(id)
+    }
+
+    /// Replace a routine (by its ID; checked).
+    pub fn update_routine(&mut self, mut r: Routine) -> Result<(), String> {
+        self.check_routine(&mut r)?;
+        match self.routine_mut(r.id) {
+            Some(o) => {
+                *o = r;
+                Ok(())
+            }
+            None => Err("no such routine".into()),
+        }
+    }
+
+    fn check_routine(&self, r: &mut Routine) -> Result<(), String> {
+        r.name = r.name.trim().to_string();
+        let mut rooms = Vec::new();
+        for g in &r.rooms {
+            if !self.is_room(*g) {
+                return Err(format!("group {g} is not a room"));
+            }
+            if !rooms.contains(g) {
+                rooms.push(*g);
+            }
+        }
+        r.rooms = rooms;
+        r.check()?;
+        match &r.action {
+            routine::Action::Scene { scene } if self.scene(r.rooms[0], *scene).is_none() => {
+                Err("no such scene in the room".into())
+            }
+            routine::Action::Atmosphere { palette } if self.palette(palette).is_none() => {
+                Err(format!("no palette {palette}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Delete a routine (and its run); whether it was there.
+    pub fn remove_routine(&mut self, id: u32) -> bool {
+        let before = self.routines.len();
+        self.routines.retain(|r| r.id != id);
+        self.running.retain(|r| r.routine != id);
+        before != self.routines.len()
     }
 
     /// Adds a scene to `group`; its new ID, or an error with [`MAX_SCENES`]
@@ -381,6 +480,51 @@ mod tests {
     }
 
     #[test]
+    fn routines_are_kept() {
+        let mut s: Setup = serde_json::from_str(
+            r#"{"version":5,"groups":{"3":{"room":true,"scenes":[{"id":4,"name":"Evening","states":{}}]},"5":{}}}"#,
+        )
+        .unwrap();
+        assert!(s.migrate());
+        assert_eq!((s.version, s.routines.len()), (6, 0));
+        s.palettes = atmosphere::builtin();
+        let r = |rooms: Vec<u32>, action: routine::Action| Routine {
+            id: 0,
+            name: " Morning ".into(),
+            enabled: true,
+            rooms,
+            action,
+            time: None,
+            days: vec![],
+            date: None,
+            only_if_off: false,
+            off_after: None,
+            skip: None,
+            last: None,
+        };
+        let id = s.add_routine(r(vec![3, 3], routine::Action::Scene { scene: 4 })).unwrap();
+        assert_eq!(
+            (id, s.routine(id).unwrap().name.as_str(), s.routine(id).unwrap().rooms.clone()),
+            (1, "Morning", vec![3])
+        );
+        assert!(s.add_routine(r(vec![5], routine::Action::Off)).is_err(), "not a room");
+        assert!(s.add_routine(r(vec![3], routine::Action::Scene { scene: 9 })).is_err(), "no such scene");
+        assert!(s.add_routine(r(vec![3], routine::Action::Atmosphere { palette: "nope".into() })).is_err());
+        let id2 = s.add_routine(r(vec![3], routine::Action::Atmosphere { palette: "ocean".into() })).unwrap();
+        assert_eq!(id2, 2, "a refusal takes no ID");
+        s.running.push(RoutineRun { routine: id2, start_ms: 1, end_ms: 2, off_ms: None });
+        // Stored and read back.
+        let again: Setup = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(again, s);
+        // A room that is gone: routines lose it.
+        assert!(s.prune(&[5]));
+        assert!(s.routine(id).unwrap().rooms.is_empty());
+        assert!(s.remove_routine(id2));
+        assert!(s.running.is_empty());
+        assert!(!s.remove_routine(id2));
+    }
+
+    #[test]
     fn version_2_gets_atmospheres() {
         let mut s: Setup = serde_json::from_str(
             r#"{"version":2,"groups":{"3":{"room":true,"remotes":[],"scenes":[{"id":1,"name":"Evening","states":{}}]}},"next_scene":1,"rebind":[]}"#,
@@ -459,7 +603,12 @@ mod tests {
         assert_eq!(period(s.palette("custom-1").unwrap().speed), 10.0);
         // Written back with numbers.
         let text = std::fs::read_to_string(&p).unwrap();
-        assert!(!text.contains("\"fast\"") && !text.contains("\"slow\"") && text.contains("\"version\": 5"), "{text}");
+        assert!(
+            !text.contains("\"fast\"")
+                && !text.contains("\"slow\"")
+                && text.contains(&format!("\"version\": {SETUP_VERSION}")),
+            "{text}"
+        );
         assert_eq!(Setup::load(&p).unwrap(), s);
         std::fs::remove_dir_all(&dir).ok();
     }

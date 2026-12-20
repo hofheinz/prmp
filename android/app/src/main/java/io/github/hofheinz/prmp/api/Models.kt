@@ -1224,6 +1224,12 @@ data class LightsInfo(
     val palettes: List<LightPalette> = emptyList(),
     /** After creating a palette: its ID. */
     val palette: String? = null,
+    /** Routines (players before 0.8.13: none). */
+    val routines: List<LightRoutine> = emptyList(),
+    /** After creating a routine: its ID. */
+    val routine: Long? = null,
+    /** The player's clock (players before 0.8.13: not sent). */
+    val clock: LightsClock? = null,
 ) {
     /** The groups that are rooms. */
     val rooms: List<LightGroup> get() = groups.filter { it.room }
@@ -1231,7 +1237,80 @@ data class LightsInfo(
     fun byName(name: String) = devices.firstOrNull { it.name == name }
     fun group(id: Long) = groups.firstOrNull { it.id == id }
     fun palette(id: String) = palettes.firstOrNull { it.id == id }
+    fun routineById(id: Long) = routines.firstOrNull { it.id == id }
+    /** The routine running in a room, if any. */
+    fun runningIn(room: Long) = routines.firstOrNull { it.running != null && room in it.rooms }
 }
+
+/** Whether the player's clock is synchronised ([synced] null: unknown), and its time now (Unix seconds). */
+@Serializable
+data class LightsClock(val synced: Boolean? = null, val now: Long = 0)
+
+/**
+ * A routine: [action] in [rooms] at [time] on [days] (ISO weekdays, 1 =
+ * Monday) or on [date]; without a time only by hand.
+ */
+@Serializable
+data class LightRoutine(
+    val id: Long = 0,
+    val name: String = "",
+    val enabled: Boolean = true,
+    val rooms: List<Long> = emptyList(),
+    val action: RoutineAction = RoutineAction(),
+    /** "HH:MM". */
+    val time: String? = null,
+    val days: List<Int> = emptyList(),
+    /** "YYYY-MM-DD": once. */
+    val date: String? = null,
+    @SerialName("only_if_off") val onlyIfOff: Boolean = false,
+    /** Minutes after the end after which the rooms go off, unless touched. */
+    @SerialName("off_after") val offAfter: Int? = null,
+    val next: RoutineNext? = null,
+    /** The next run is skipped; [after] is the one after it. */
+    val skipped: Boolean = false,
+    val after: RoutineNext? = null,
+    val running: RoutineRunning? = null,
+) {
+    val fades: Boolean get() = action.kind == RoutineAction.WAKE_UP || action.kind == RoutineAction.SLEEP
+}
+
+/**
+ * What a routine does: [kind] wake_up (fade in over [minutes] from
+ * [startBrightness] to [brightness] and [colorTemp] mired), sleep (fade
+ * out over [minutes]), scene ([scene]), atmosphere ([palette]) or off.
+ */
+@Serializable
+data class RoutineAction(
+    val kind: String = OFF,
+    val minutes: Int? = null,
+    val brightness: Int? = null,
+    @SerialName("color_temp") val colorTemp: Int? = null,
+    @SerialName("start_brightness") val startBrightness: Int? = null,
+    val scene: Long? = null,
+    val palette: String? = null,
+) {
+    companion object {
+        const val WAKE_UP = "wake_up"
+        const val SLEEP = "sleep"
+        const val SCENE = "scene"
+        const val ATMOSPHERE = "atmosphere"
+        const val OFF = "off"
+    }
+}
+
+/** A run: the fade's start and [at] its end (Unix seconds). */
+@Serializable
+data class RoutineNext(val at: Long = 0, val start: Long = 0)
+
+/** A run under way; [progress] 0–1 of the fade; [tryIt] a try, the lights are put back after it. */
+@Serializable
+data class RoutineRunning(
+    @SerialName("start_ms") val startMs: Long = 0,
+    @SerialName("end_ms") val endMs: Long = 0,
+    @SerialName("off_ms") val offMs: Long? = null,
+    @SerialName("try") val tryIt: Boolean = false,
+    val progress: Double = 0.0,
+)
 
 /**
  * How the lights follow the music: [effect] scene, ambient, pulse or mood;

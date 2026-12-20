@@ -4,6 +4,8 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.AtmosphereSpeed
 import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.api.RoutineAction
+import io.github.hofheinz.prmp.ui.lights.Routines
 import io.github.hofheinz.prmp.ui.lights.paletteNameRes
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -72,6 +74,55 @@ class WidgetStoreTest {
         assertEquals(R.string.palette_ocean, paletteNameRes(info.palette("ocean")!!))
         assertEquals(null, paletteNameRes(info.palette("fire")!!))
         assertEquals(null, paletteNameRes(info.palette("custom-1")!!))
+    }
+
+    @Test
+    fun routinesShowTheirState() {
+        // As the player sends them (0.8.13).
+        val info = ApiJson.decodeFromString(
+            LightsInfo.serializer(),
+            """{"groups":[{"id":3,"name":"Bedroom","members":[],"room":true,"scenes":[{"id":1,"name":"Evening"}]},
+                          {"id":4,"name":"Hall","members":[],"room":true}],
+               "routines":[{"id":1,"name":"Morning","enabled":true,"rooms":[3],
+                            "action":{"kind":"wake_up","minutes":20,"brightness":254,"color_temp":250,"start_brightness":1},
+                            "time":"06:45","days":[1,2,3,4,5],"only_if_off":true,"off_after":60,
+                            "next":{"at":1766209500,"start":1766208300},"skipped":true,"after":{"at":1766295900,"start":1766294700},
+                            "running":{"start_ms":1766208300000,"end_ms":1766209500000,"off_ms":null,"try":false,"progress":0.4}},
+                           {"id":2,"name":"Night","enabled":true,"rooms":[4],"action":{"kind":"off"},"only_if_off":false}],
+               "clock":{"synced":false,"now":1766208780}}""",
+        )
+        val morning = info.routineById(1)!!
+        assertEquals(RoutineAction.WAKE_UP, morning.action.kind)
+        assertEquals(true, morning.fades)
+        assertEquals(1766295900L, morning.after?.at)
+        assertEquals(0.4, morning.running?.progress)
+        assertEquals(null, morning.running?.offMs)
+        assertEquals(false, info.clock?.synced)
+        assertEquals(morning, info.runningIn(3))
+        assertEquals(null, info.runningIn(4))
+        assertEquals(RoutineAction.OFF, info.routineById(2)!!.action.kind, "a kind without fields")
+        assertEquals(null, info.routineById(2)!!.time, "only by hand")
+        assertEquals(Lit.ON, info.lit(WidgetButton.routine(1, "Morning")))
+        assertEquals(Lit.OFF, info.lit(WidgetButton.routine(2, "Night")))
+        assertEquals(Lit.UNKNOWN, info.lit(WidgetButton.routine(9, "Gone")))
+        assertEquals("Night", info.target(WidgetButton.routine(2, "Old name")))
+        // What the editor lets through.
+        assertEquals(null, Routines.problem(morning, info))
+        assertEquals(R.string.routine_need_room, Routines.problem(morning.copy(rooms = emptyList()), info))
+        assertEquals(R.string.routine_need_days, Routines.problem(morning.copy(days = emptyList()), info))
+        assertEquals(null, Routines.problem(morning.copy(days = emptyList(), date = "2026-12-24"), info), "once")
+        assertEquals(null, Routines.problem(morning.copy(days = emptyList(), time = null), info), "by hand")
+        val scene = morning.copy(action = RoutineAction(RoutineAction.SCENE, scene = 1))
+        assertEquals(null, Routines.problem(scene, info))
+        assertEquals(R.string.routine_need_scene, Routines.problem(scene.copy(rooms = listOf(3, 4)), info))
+        assertEquals(R.string.routine_need_scene, Routines.problem(scene.copy(action = RoutineAction(RoutineAction.SCENE, scene = 7)), info))
+        assertEquals(R.string.routine_need_palette, Routines.problem(morning.copy(action = RoutineAction(RoutineAction.ATMOSPHERE, palette = "gone")), info))
+        assertEquals(4000, Routines.kelvin(250))
+        assertEquals(2000, Routines.kelvin(Routines.MIRED_WARM))
+        val t = Routines.template(RoutineAction.WAKE_UP, "Wake-up light", info)
+        assertEquals(listOf(1, 2, 3, 4, 5), t.days)
+        assertEquals(emptyList<Long>(), t.rooms, "two rooms: none chosen")
+        assertEquals(true, t.onlyIfOff)
     }
 
     private fun assertEquals(expected: Any?, actual: Any?, message: String) = org.junit.Assert.assertEquals(message, expected, actual)

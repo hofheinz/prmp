@@ -126,6 +126,8 @@ import kotlin.reflect.KClass
 @Serializable object MusicLightsRoute
 @Serializable object LightsDiagnosticsRoute
 @Serializable object LightAtmospheresRoute
+@Serializable object LightRoutinesRoute
+@Serializable data class LightRoutineRoute(val id: Long, val kind: String)
 @Serializable object LightAddRoute
 @Serializable object LightGroupsRoute
 @Serializable data class LightRoomRoute(val id: Long)
@@ -419,7 +421,15 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             onGroups = { nav.navigate(LightGroupsRoute) },
                             onMusic = { nav.navigate(MusicLightsRoute) },
                             onAtmospheres = { nav.navigate(LightAtmospheresRoute) },
+                            onRoutines = { nav.navigate(LightRoutinesRoute) },
                         )
+                    }
+                    composable<LightRoutinesRoute> {
+                        io.github.hofheinz.prmp.ui.lights.RoutinesScreen(onBack = nav::popBackStack, onEdit = { id, kind -> nav.navigate(LightRoutineRoute(id, kind)) })
+                    }
+                    composable<LightRoutineRoute> {
+                        val r = it.toRoute<LightRoutineRoute>()
+                        io.github.hofheinz.prmp.ui.lights.RoutineEditor(r.id, r.kind, onBack = nav::popBackStack)
                     }
                     composable<MusicLightsRoute> {
                         io.github.hofheinz.prmp.ui.lights.MusicLightsScreen(onBack = nav::popBackStack, onDiagnostics = { nav.navigate(LightsDiagnosticsRoute) })
