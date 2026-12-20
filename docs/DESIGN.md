@@ -3950,6 +3950,16 @@ and switches between them.
   it; a button copies it), a forward button next to back, and disables
   back and forward when they lead nowhere.
 
+### 8.13zo Channel numbers on one line (0.8.11)
+
+In the app's channel list, a three-digit number wrapped onto two lines
+("10" above "2"): its column was a fixed 32 dp, 24 dp of it for the text.
+The column now takes the width of the list's longest number, measured in
+the font and size it is shown in (so also with a large font set in
+Android), and the number neither wraps nor is cut; channels without a
+number leave it empty instead of showing 0. The guide drawn on the TV
+(`screen_guide.rs`) never wraps and has room for four digits.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

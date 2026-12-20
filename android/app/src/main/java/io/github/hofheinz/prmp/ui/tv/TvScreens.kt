@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -311,6 +314,16 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
                     (group == null || c.group == group) &&
                         (matchesWords(words, c.name) || words.singleOrNull() == c.number.toString())
                 }
+                // The numbers' column fits the longest number of the list
+                // (three or four digits too) in the font as shown, so a
+                // number never wraps and the names stay aligned.
+                val numberStyle = MaterialTheme.typography.labelLarge
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val digits = remember(visible) { visible.maxOfOrNull { it.number.toString().length } ?: 1 }
+                val numberWidth = remember(digits, numberStyle, density) {
+                    with(density) { measurer.measure("8".repeat(digits), numberStyle).size.width.toDp() }
+                }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                         items(shown, key = { it.id }) { c ->
@@ -319,10 +332,12 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
                                 leadingContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            c.number.toString(),
-                                            style = MaterialTheme.typography.labelLarge,
+                                            if (c.number > 0) c.number.toString() else "",
+                                            style = numberStyle,
                                             textAlign = TextAlign.End,
-                                            modifier = Modifier.width(32.dp).padding(end = 8.dp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.width(numberWidth + 8.dp).padding(end = 8.dp),
                                         )
                                         ChannelLogo(c)
                                     }
