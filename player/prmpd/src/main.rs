@@ -263,7 +263,7 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
     if cfg.downloads.enabled {
         connect_tcp.extend(&cfg.downloads.tcp_ports);
     }
-    // Web pages (§8.15): the browser and its compositor get a narrower
+    // Web pages (§8.13zd): the browser and its compositor get a narrower
     // sandbox of their own (`web::browser_paths`) inside this one, so this
     // one must allow what that one does.
     if cfg.web.enabled {

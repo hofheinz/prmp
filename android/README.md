@@ -184,9 +184,10 @@ One Gradle module, `app`, in packages:
 - `api`: models, and the HTTP client (OkHttp) with certificate pinning
   (`PinnedTls.kt`: the player's self-signed certificate is trusted only
   if its SHA-256 matches the fingerprint from pairing).
-- `data`: the paired player (its token encrypted with an Android Keystore
-  key, no backups) and `PlayerRepository`: WebSocket events, status,
-  queue, commands.
+- `data`: the paired players (`ServerStore`: their tokens encrypted with
+  an Android Keystore key, no backups; one of them active) and
+  `PlayerRepository`: WebSocket events, status, queue, commands for the
+  active player.
 - `media`: a Media3 `SimpleBasePlayer` that mirrors the remote player in
   a `MediaSessionService` (notification, lock screen, remote volume).
 - `smart`: smart shuffle and the listening history, kept only on this
@@ -196,3 +197,6 @@ One Gradle module, `app`, in packages:
   phones, a rail on tablets), and the help viewer. All text is in
   `res/values/strings.xml` (German: `res/values-de/`) and the help pages
   in `assets/help/` (`en`, `de`), for translation.
+
+A table of the packages, and of what the app stores with its format
+versions, is in [docs/DESIGN.md §6](../docs/DESIGN.md#6-android-app).

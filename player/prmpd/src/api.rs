@@ -302,7 +302,7 @@ pub fn radio_routes() -> Router<AppState> {
         .route("/radio/stop", post(radio_stop))
 }
 
-/// Web pages on the TV (§8.15).
+/// Web pages on the TV (§8.13zd).
 pub fn web_routes() -> Router<AppState> {
     Router::new()
         .route("/web/bookmarks", get(web_bookmarks).post(web_bookmark_add))

@@ -1,4 +1,4 @@
-//! Web pages on the TV (§8.15): bookmarks, and a browser (Chromium) shown
+//! Web pages on the TV (§8.13zd): bookmarks, and a browser (Chromium) shown
 //! full screen by a kiosk compositor (cage), which prmpd controls through
 //! the DevTools protocol over a pipe (`--remote-debugging-pipe`: no port,
 //! nothing else can connect).

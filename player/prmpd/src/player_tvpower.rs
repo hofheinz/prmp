@@ -29,7 +29,7 @@ pub enum WasOn {
     Radio,
     /// A film, a recording or music.
     Stored,
-    /// A web page (or its stream in mpv, §8.15).
+    /// A web page (or its stream in mpv, §8.13zd).
     Web,
 }
 

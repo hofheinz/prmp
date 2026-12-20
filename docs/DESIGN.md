@@ -1,4 +1,4 @@
-# prmp — design document (v0.1, draft)
+# prmp — design document
 
 A secure network media player for a Raspberry Pi 5 that drives a TV +
 soundbar over HDMI/CEC, plus an extensible Android remote control app.
@@ -6,7 +6,25 @@ soundbar over HDMI/CEC, plus an extensible Android remote control app.
 films and series, live TV, radio, online video, web pages and lights came
 later, each a part that can be switched off: §8.)
 
-Status: draft for review. Hardware test results are in §2.5.
+Status: describes the code as of 0.8.10 (December 2026). To work on the
+project, start with [`HANDOVER.md`](HANDOVER.md): how to build, test and
+release, the conventions, and the current state.
+
+How this document is organised:
+
+- §1–§7: the design as built: goals, hardware, the player's architecture
+  (crates, modules, stored data), the network API, security, the Android
+  app, the repository.
+- §8: the parts added after the first music player (§8.1–§8.13: lyrics,
+  smart shuffle, formats and video, lights, Zigbee, help, live TV, …),
+  then one record per version (§8.13a–§8.13zn): what changed and *why*,
+  newest last. §8.15 maps each part to its code and documents.
+- §8.14: versions of the software and of the configuration file.
+- §9: open questions and things not yet confirmed on the hardware.
+
+Where an early section and a later record disagree, the later record is
+right; the early sections have been kept up to date where they describe
+something that still exists.
 
 ---
 
@@ -274,33 +292,68 @@ workaround. Given that, and the missing 5.1 in B, A stays the default.
 
 ## 3. Player architecture (Rust)
 
-```
-                ┌───────────────────── prmpd ─────────────────────┐
-  HTTPS/WSS ───▶│ api (axum + rustls) ── auth ── netfilter guard  │
-                │      │                                           │
-                │      ▼                                           │
-                │  core: queue, playlists, favorites, state, events│
-                │      │                 │              │          │
-                │  library (SQLite)   player engine    cec         │
-                │  scanner+inotify    decode→DSP→ALSA  /dev/cec0   │
-                │  covers/thumbnails  gapless, R128    power, vol  │
-                │                     display (DRM black)          │
-                └──────────────────────────────────────────────────┘
-```
+prmpd is one process (tokio, multi-threaded). In outline:
+
+- **Network side**: `netfilter.rs` drops connections from outside the
+  local subnets before TLS (`tls.rs`, rustls); `api.rs` (axum) serves
+  `/api/v1`, checks the bearer token (`auth.rs`) and the role, and keeps
+  the event WebSockets; `admin.rs` serves `prmpctl` on a Unix socket.
+- **The player** (`player.rs` and `player_*.rs`) is the hub. It owns the
+  queue and transport, and decides which *mode* has the TV and the sound:
+  `music` (prmpd's own engine, `prmp-audio` → ALSA), or one of the modes
+  that hand the display and the sound to another program: `video`
+  (films, live TV, recordings, online videos: one mpv process controlled
+  over its JSON IPC socket, `video/mpv.rs`), `radio` (mpv, sound only) and
+  `web` (cage + Chromium, driven over the DevTools protocol, `web.rs`).
+  Starting one mode stops the other; the player hands the display back
+  to the black screen (`display.rs`, `prmp-display`) afterwards. Every
+  change ends in `emit_status()`, which sends the full status to every
+  connected app.
+- **The TV** (`power.rs` on top of `prmp-cec`): wake and claim the TV
+  before playing, the idle switch-off, volume; the CEC receive thread
+  reports bus events (standby, active source, remote keys) to
+  `Player::on_bus_event` (`player.rs`), which pauses, wakes or maps keys
+  (`player_remote.rs`, `player_tvpower.rs`).
+- **Background work**: library scans and inotify watches (`scan.rs`,
+  `watch.rs`), the TV guide and downloads (`tv_guide_update.rs`, `net.rs`),
+  recordings (`recordings.rs`), lights (`lights.rs` → `prmp-lights` →
+  `prmp-zigbee` or MQTT), and a 30-second tick (`main.rs`) for the idle
+  switch-off and the display's hotplug check.
+- Blocking work (CEC, SQLite, files) runs in `spawn_blocking`; shared state
+  sits behind `std::sync::Mutex`es that are never held across an `.await`.
 
 Cargo workspace `player/` with crates:
 
 | Crate          | Responsibility |
 |----------------|----------------|
-| `prmpd`        | Binary: config, player/queue, state, HTTPS/WebSocket API, TLS, auth and pairing, netfilter guard, admin socket, power policy, Landlock |
+| `prmpd`        | The daemon: configuration, player and modes, stores, HTTPS/WebSocket API, TLS, pairing, netfilter guard, admin socket, power policy, Landlock, mpv and browser control, live TV, radio, online video, recordings |
+| `prmpctl`      | Local admin CLI over the admin socket (pairing, devices and roles, rescans, playlists, channel lists, recordings, status) |
 | `prmp-ogg`     | Ogg page reader, Opus header/tags, exact granule seeking, embedded pictures |
-| `prmp-library` | Scanner, SQLite index (FTS5), covers and thumbnails |
-| `prmp-audio`   | Opus decoding, gapless engine, gain/limiter/DSP chain, 5.1 upmix, ALSA output |
-| `prmp-cec`     | Linux CEC ioctl wrapper (no libcec, no cec-ctl), bus state |
-| `prmp-display` | DRM black screen |
-| `prmp-lights`  | Lights from the music: analysis, cover palettes, effects; Zigbee front (built-in or Zigbee2MQTT over MQTT) |
+| `prmp-media`   | Audio files: format probing, tags (Vorbis comments, ID3v2, MP4 atoms), covers, chapters, CUE sheets, sample-exact decoding (Opus, FLAC, Vorbis, MP3, AAC, AAX) |
+| `prmp-library` | Scanner, SQLite index (FTS5), covers and thumbnails, pictures of artists |
+| `prmp-audio`   | Gapless engine, resampler to 48 kHz, gain/limiter/DSP chain, 5.1 upmix, ALSA output |
+| `prmp-cec`     | Linux CEC ioctl wrapper (no libcec, no cec-ctl), bus state, receive thread |
+| `prmp-display` | DRM black screen, display modes, EDID, HDR metadata |
+| `prmp-lights`  | Lights from the music: analysis, cover palettes, effects, atmospheres, rooms and scenes; Zigbee front (built-in or Zigbee2MQTT over MQTT) |
 | `prmp-zigbee`  | Built-in Zigbee coordinator for ConBee II/III (deCONZ serial protocol), with a simulated stick for tests |
-| `prmpctl`      | Local admin CLI (pairing, revocation, rescan, status) |
+
+### 3.0 prmpd's modules
+
+Each file starts with a `//!` comment saying what it does; the larger ones
+also say why. A map:
+
+| Area | Files |
+|---|---|
+| Start-up, paths, configuration | `main.rs` (start-up order, Landlock before the runtime, background tasks), `places.rs` (system or user paths), `config.rs` (every setting, defaults, validation, the step-by-step migration of old files), `devices.rs` (start-up checks of devices), `sandbox.rs` |
+| Network, security | `api.rs` (all routes, error codes, the status JSON, events), `auth.rs`, `tls.rs`, `netfilter.rs`, `admin.rs` |
+| Player | `player.rs` (queue, transport, modes, status, CEC events), `player_video.rs` (hand-over between the engine and mpv), `player_tv.rs`, `player_radio.rs`, `player_online.rs`, `player_web.rs`, `player_guide.rs` and `screen_guide.rs` (the programme guide drawn on the TV), `player_remote.rs` (TV remote keys), `player_tvpower.rs` (the TV switched off and on) |
+| TV and display | `power.rs` (CEC policy), `display.rs` (the black screen and who holds the display) |
+| Music | `scan.rs`, `watch.rs`, `playlists.rs`, `lyrics.rs`, `artist_images.rs` |
+| Videos | `video/mod.rs` (overview), `video/library.rs` (scan, `.nfo`, database), `video/bluray.rs`, `video/dvd.rs`, `video/series.rs` (episodes on discs), `video/metafile.rs` (`.prmp.toml` files), `video/lookup.rs` (details online), `video/mpv.rs`, `video/picture.rs` (display mode, HDR), `video/view.rs`, `video/card.rs` (messages on the TV), `video/wake.rs` (sleeping disks) |
+| Live TV | `tv.rs` (the channel list), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `recordings.rs` |
+| Radio, online video, web | `radio.rs`, `online.rs`, `web.rs` |
+| Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
+| Persistent state | `state.rs` (`state.db`) |
 
 ### 3.1 Key dependencies and licences
 
@@ -408,6 +461,35 @@ State machine per device (TV = logical address 0, audio system = 5):
   player does not: no device here answered.)
 - Watch other devices' `<Active Source>`, `<Standby>` and `<Routing Change>`
   messages and pause when the user switches away.
+
+### 3.5 Stored data and its versions
+
+The owner's rule: whatever is stored carries a format version, and a newer
+prmp migrates older data when it meets it (step by step, never discarding
+settings). Interfaces need not stay compatible; stored data must be
+migrated. Where things are (system service; as a user, the XDG folders,
+§8.9):
+
+| What | Where | Format version and migration |
+|---|---|---|
+| Configuration | `/etc/prmp/prmp.toml` | `version` key, `CONFIG_VERSION` in `config.rs` (19); migrated in memory when read, rewritten by `prmpd --migrate-config` (§8.14) |
+| Devices, queue, settings, playlists, favourites | `state_dir/state.db` | SQLite `user_version` = number of steps of `MIGRATIONS` in `state.rs` applied; JSON values in `kv` take new fields with serde defaults |
+| Music index | `cache_dir/library.db` | `SCHEMA_VERSION` in `prmp-library` (a cache: rebuilt by a rescan when the schema changes) |
+| Videos | `state_dir/videos.db` | columns added when missing; `user_version` = the `.nfo` reader's version (`NFO_READER`), a newer one re-reads all `.nfo` files |
+| Channels | `state_dir/tv.db` | tables created if missing, columns added when missing |
+| Recordings | `state_dir/recordings.db` | tables created if missing (no change of schema yet) |
+| Radio favourites, online videos | `state_dir/radio.db`, `online.db` | `user_version` steps (`MIGRATIONS` in `radio.rs`, `online.rs`) |
+| TV guide | `tv/guide.json` in the metadata folder (before 0.6.0 `state_dir/tv-guide.json`, moved when found) | a downloaded copy, fetched again |
+| Where the guide comes from | `state_dir/tv-guide-source.json` | `FILE_VERSION` in `tv_guide_update.rs` (1) |
+| Web bookmarks | `state_dir/web.json` | `STORE_VERSION` in `web.rs` (2) |
+| Lights setup | `state_dir/lights.json` | `SETUP_VERSION` in `prmp-lights` (5) |
+| Zigbee network | `state_dir/zigbee.json` | `STORE_VERSION` in `prmp-zigbee` (2) |
+| Video metadata files | `<video>.prmp.toml` next to a video | `format` key, `FORMAT` in `video/metafile.rs` (1) |
+| Fetched data (posters, details, lyrics, pictures) | the metadata folder (§8.8) | plain files, rebuilt on request |
+| TLS key and certificate | `state_dir/tls/` | none; deleting it means pairing every device again |
+| Browser profile, cookies | `state_dir/web/`, `cache_dir/web/` | Chromium's own |
+
+The app's stored data is listed in §6.
 
 ## 4. Network API
 
@@ -605,9 +687,9 @@ playlists, streams and web pages).
     phone's hardware volume buttons map to CEC volume;
   - `ui` — now playing, library, queue, settings, pairing (Google code
     scanner, or manual entry with fingerprint comparison; `prmp://pair` links).
-- Navigation (since 0.7.1): the top-level items are Now playing, Music,
-  Radio, Films, TV, Online videos, Lights (each of these five only when the
-  player offers it) and Settings. Music has the tabs Albums, Artists,
+- Navigation (since 0.7.1, Web since 0.8.0): the top-level items are Now
+  playing, Music, Radio, Films, Live TV, Online videos, Web, Lights (each
+  of these only when the player offers it) and Settings. Music has the tabs Albums, Artists,
   Playlists, Favourites and Queue (the queue is music only; Now playing has
   a button that opens it).
 - Tablet layout (M5): on wide windows (≥ 960 dp, e.g. the Tab S7+ in
@@ -648,21 +730,50 @@ playlists, streams and web pages).
   capabilities are advertised in `GET /api/v1/status` → `capabilities[]`, so
   the app can hide features an older player doesn't support.
 
+**Packages** (`android/app/src/main/java/io/github/hofheinz/prmp/`):
+
+| Package | Contents |
+|---|---|
+| (root) | `PrmpApp` (the repository, crash log), `MainActivity` (one `PlayerViewModels` store per paired player, keyed by its id) |
+| `api` | `ApiClient` (every route, OkHttp), `Models` (hand-written against API.md), `PinnedTls` |
+| `data` | `PlayerRepository` (the active player: status from the events WebSocket, commands, `exec` with error reporting; switching players), `ServerStore`/`ServerConfig` (paired players), `UiSettings` (the app's settings), lyrics, MusicBrainz, TV guide cache |
+| `media` | `PlaybackService` and `RemotePlayer` (Media3 session: notification, lock screen, volume keys) |
+| `smart` | smart shuffle: play history, catalogue, scoring (§8.2) |
+| `widget` | the Lights home-screen widget |
+| `ui/…` | one package per area: `nowplaying`, `library`, `playlists`, `queue`, `info`, `lyrics`, `smart`, `videos`, `tv`, `radio`, `online`, `web`, `lights`, `settings`, `pairing`, `help`; shared `components` (reorderable lists, scrollbars, transport buttons) and `theme`; `MainScaffold.kt` holds the navigation |
+
+**The app's stored data** (all private, excluded from backups):
+
+| What | Where | Format version |
+|---|---|---|
+| Paired players (address, fingerprint, encrypted token, name, role; the active one) | shared preferences `servers` | `format` (2; migrated from the single `server` of 0.8.8 and earlier) |
+| App settings | shared preferences `ui` | `settings_version` (`UI_SETTINGS_VERSION` in `UiSettings.kt`, 6), migrated step by step when opened |
+| Lights widget (per widget: player, room) | shared preferences of the widget | `VERSION` in `LightsWidget.kt` (3) |
+| Play history (smart shuffle) | SQLite `history.db`, export as JSON `{"format": "prmp-history", "version": 1}` | SQLite version 1 |
+| Library catalogue for smart shuffle | `catalog-<player id>.json` in the app's files | rebuilt from the player |
+| Lyrics and MusicBrainz caches | the app's cache | caches only |
+
 ## 7. Repository layout and workflow
 
 ```
 prmp/
 ├── player/          Rust workspace (prmpd, prmpctl, crates)
 ├── android/         Gradle project
-├── docs/            DESIGN.md, API.md (the network API), tests/
+├── docs/            HANDOVER.md (start here), DESIGN.md, API.md (the network API),
+│                    STYLE.md (tone, glossary, German), tests/ (hardware test script)
 ├── deploy/          INSTALL.md, Alpine package (OpenRC service), config example, channel lists
-├── ci/              scripts for the CI's end-to-end tests
+├── ci/              scripts for the CI's end-to-end tests (a test player, test media,
+│                    a fake Zigbee2MQTT, the Android smoke test)
 ├── .github/workflows/  CI: Rust (fmt, clippy, test, cargo audit), Alpine packages
 │                       (aarch64, mpv for the Pi), Android (lint, unit tests,
 │                       release APK, emulator test against prmpd), release
 └── LICENSE          MIT
 ```
 
+- The repository uses SHA-256 object IDs; CI checks out by hand, as
+  `actions/checkout` does not support them.
+- How to build, test and release, and the conventions for a revision:
+  [`HANDOVER.md`](HANDOVER.md).
 - Releases: each push to `main` that passes CI publishes release
   `vX.Y.Z` (the version in `player/Cargo.toml`) as the latest, with the
   Alpine package (`prmp-alpine-aarch64.apk`), mpv for the Pi
@@ -733,7 +844,17 @@ prmp/
     eye on the real bulbs): Zigbee bulbs through a ConBee III and
     Zigbee2MQTT; colours from the cover, brightness from the loudness or
     pulses on predicted beats, sent ahead by a calibrated lead; lights
-    restored after the music and during videos.
+    restored after the music and during videos. Since 0.3.0 prmpd drives
+    the ConBee itself (§8.5), Zigbee2MQTT stays an option.
+13. **M12 – live TV** (implemented, §8.7): IPTV channels in mpv, the
+    TV guide, recordings.
+
+After M12 the work went by version instead of milestone: each version's
+record is in §8.13a–§8.13zn. Larger parts added that way: internet radio
+(§8.13f), online video (§8.13e), the programme guide on the TV (§8.13v),
+HDR (§8.13za), web pages (§8.13zd–§8.13zi), several players in one app
+(§8.13zm). The audit before 1.0 (§8.13zj) reviewed naming, security, other
+TVs and Android devices.
 
 ### 8.1 Lyrics (M6)
 
@@ -3875,13 +3996,39 @@ and switches between them.
   the same step-by-step migration; the databases migrate their schema when
   opened.
 
+### 8.15 Where each part lives
+
+Each part can be switched off in the configuration (`enabled`), and the
+app shows its tab only when the player lists its capability.
+
+| Part | Configuration | prmpd | App (`ui/…`) | Design | Help (`assets/help/…`) | INSTALL.md |
+|---|---|---|---|---|---|---|
+| Music | `[music]`, `[audio]`, `[audible]` | `player.rs`, `scan.rs`, `playlists.rs`; `prmp-media`, `prmp-library`, `prmp-audio` | `library`, `playlists`, `queue`, `nowplaying`, `info`, `lyrics`, `smart` | §2.4, §3.2–§3.3, §4.1, §8.1–§8.3 | `music`, `queue`, `playlists`, `lyrics`, `smart-shuffle`, `surround` | Music |
+| Films and series | `[video]`, `[mpv]`, `[display]` | `video/*`, `player_video.rs` | `videos` | §8.3, §8.10, §8.13d, §8.13h, §8.13za | `videos`, `videos-series` | Films and series, Video performance |
+| Live TV, guide, recordings | `[live_tv]`, `[recordings]`, `[downloads]` | `tv*.rs`, `xmltv.rs`, `recordings.rs`, `player_tv.rs`, `screen_guide.rs` | `tv` | §8.7, §8.13u, §8.13v, §8.13w | `tv`, `recordings` | Live TV |
+| Internet radio | `[radio]` | `radio.rs`, `player_radio.rs` | `radio` | §8.13f | `radio` | Internet radio |
+| Online videos | `[online_video]` | `online.rs`, `player_online.rs` | `online` | §8.13e, §8.13t | `online` | Online videos |
+| Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13zd–§8.13zi, §8.13zn | `web` | Web pages on the TV |
+| Lights, Zigbee | `[lights]` | `lights.rs`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.4, §8.5, §8.13, §8.13c | `lights*` | Lights |
+| TV power, CEC, remote | `[cec]`, `[display]` | `power.rs`, `player_remote.rs`, `player_tvpower.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §3.4, §8.13w, §8.13zb, §8.13zn | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
+| Pairing, devices, security | `[network]`, `[security]` | `auth.rs`, `tls.rs`, `netfilter.rs`, `admin.rs`, `sandbox.rs` | `pairing`, `settings` | §5, §8.13zm | `pairing` | After installing |
+
 ## 9. Open questions
 
+Not yet confirmed on the hardware, or waiting for the owner's judgement:
+
+- **Idle standby (0.8.10, §8.13zn)**: does the TV now go to standby after
+  the idle time instead of showing "no signal"? If not, the log line
+  `idle: CEC …` says which way the decision went.
 - Does the CEC re-wake work after the TV's 4-hour *auto*-standby (§2.2)? This
   will show up in normal use.
-- Optional: run the last B experiment (§2.5).
 - Upmix listening test on the Q800B (§2.4): which presets work in the
   soundbar's "Standard" mode, and do they sound different from its own
   "Surround" mode?
-- M9–M11 (§8.3, §8.4): which formats exist in the library besides Opus;
-  is a Hue bridge available, or should the lighting use a Zigbee stick?
+- Lights from the music (§8.4) are experimental and to be judged by eye
+  on the real bulbs; smart shuffle (§8.2) is a prototype to be tuned with
+  real listening histories.
+- Optional: run the last B experiment (§2.5).
+
+Not built (see also §5.5): mDNS discovery, a pairing QR code on the TV,
+lyrics on the TV, seccomp, fuzzing, signed Alpine packages.

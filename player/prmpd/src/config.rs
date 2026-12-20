@@ -69,7 +69,7 @@ impl Default for RadioConfig {
     }
 }
 
-/// Web pages on the TV (since config version 17, §8.15): a browser
+/// Web pages on the TV (since config version 17, §8.13zd): a browser
 /// (Chromium) full screen in a kiosk compositor (cage), controlled by
 /// prmpd; for sites with live streams of their own, such as sports.
 #[derive(Debug, Clone, Deserialize)]

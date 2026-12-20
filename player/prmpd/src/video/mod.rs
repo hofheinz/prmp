@@ -104,7 +104,7 @@ pub struct Active {
     pub recording: Option<i64>,
     /// The online video and the list it is part of, when one plays.
     pub online: Option<crate::player::online_ctl::OnlineNow>,
-    /// The web page whose stream mpv plays (§8.15).
+    /// The web page whose stream mpv plays (§8.13zd).
     pub web: Option<crate::web::Bookmark>,
     /// A Blu-ray whose playlists are known: they are its titles (mpv's
     /// own list, from libbluray, may miss some and counts differently).
