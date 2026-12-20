@@ -33,8 +33,9 @@ something that still exists.
 **Goals**
 
 - One room, one shared play queue that every client sees and controls.
-- Play a local library of tagged `.opus` files (~15 000 files on a USB SSD,
-  layout `$LIBRARY/$ARTIST_ALBUM/$FILE`, `cover.jpg` per album folder).
+- Play a local library of tagged `.opus` files (tens of thousands of files
+  on a USB disk, layout `$LIBRARY/$ARTIST_ALBUM/$FILE`, `cover.jpg` per
+  album folder).
 - Browse by tags (artist / album artist / album / release group / genre / year),
   with folders only as a fallback.
 - Control TV and soundbar power and volume over HDMI-CEC; show only a black
@@ -61,7 +62,7 @@ something that still exists.
 | Role        | Device                                                     |
 |-------------|------------------------------------------------------------|
 | Player      | Raspberry Pi 5, Alpine Linux aarch64 (kernel 6.18 rpi), Ethernet |
-| Library     | USB SSD, mounted read-only for the player                  |
+| Library     | A USB disk, mounted read-only for the player               |
 | Display/hub | A 4K TV (eARC on one HDMI port)                            |
 | Speakers    | A 5.1.2 soundbar, connected to the TV only, via eARC       |
 | Client      | An Android phone and an Android tablet (the oldest: Android 10) |
@@ -382,7 +383,7 @@ to them would have to be published), while prmp's code keeps its licence.
 ### 3.2 Library
 
 - An SQLite index stored in `/var/lib/prmp/` (on the SD card or the SSD,
-  configurable). The first scan of 15 000 files reads only the Ogg headers and
+  configurable). The first scan of a large library reads only the Ogg headers and
   comment packets (a few KB per file), so it is fast even on USB.
   - Rescans are incremental, by (path, size, mtime). `inotify` picks up
     changes while running.
@@ -841,7 +842,7 @@ prmp/
     prmpd's control (display, audio and remote hand-over, tracks,
     chapters, resume), details and posters looked up by IMDb ID on request.
 12. **M11 – lighting** (implemented, experimental, §8.4; to be judged by
-    eye on the real bulbs): Zigbee bulbs through a ConBee III and
+    eye on the real bulbs): Zigbee bulbs through a Zigbee stick and
     Zigbee2MQTT; colours from the cover, brightness from the loudness or
     pulses on predicted beats, sent ahead by a calibrated lead; lights
     restored after the music and during videos. Since 0.3.0 prmpd drives
@@ -1461,10 +1462,10 @@ stick: per-track colour scenes, then loudness, then beats with the
 calibrated offset; judge by eye whether the beats look right before
 building the full settings.
 
-**Implemented (M11)**. The hardware at hand is IKEA Tradfri bulbs, a
-Tradfri gateway and a ConBee III stick; no Hue bridge. The gateway is too
-slow for rhythm, so the bulbs are re-paired to **Zigbee2MQTT** on the Pi
-(ConBee III, adapter `deconz`), with Mosquitto on `127.0.0.1` as broker.
+**Implemented (M11)**. The design assumes Zigbee bulbs and a Zigbee USB
+stick on the Pi, without a Hue bridge. A vendor's gateway is too slow for
+rhythm, so the bulbs are paired to **Zigbee2MQTT** on the Pi (a ConBee
+stick, adapter `deconz`), with Mosquitto on `127.0.0.1` as broker.
 The crate `prmp-lights` does the rest:
 
 - *Tap*: the engine's output thread hands each block (before the software
@@ -1543,7 +1544,7 @@ now need strength 0.35 and, when analysed too late for the full lead, go
 out at once (counted as "behind the lead") rather than being dropped.
 
 **Prompt delivery (0.6.9).** The diagnostics on a real ConBee III with
-an IKEA bulb next to it showed lost frames, changes not confirmed, the
+a bulb next to it showed lost frames, changes not confirmed, the
 bulb taking no changes for seconds, and single changes late. In the
 driver: each change was its own task, all sent with an APS
 acknowledgement; a frame held its slot in the stick until the bulb's
