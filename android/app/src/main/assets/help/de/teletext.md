@@ -1,0 +1,31 @@
+# Videotext
+
+Viele Sender senden noch Videotext: Nachrichten, Sportergebnisse, das TV-Programm und mehr, auf nummerierten Seiten von 100 bis 899. Der Player liest ihn für den laufenden Sender und zeigt ihn auf dem Fernseher und in dieser App.
+
+## Woher die Seiten kommen
+- **Sender deines Anbieters** (zum Beispiel von einem Kabel-Router, der Fernsehsender weitergibt) enthalten den Videotext in ihrer Sendung. Der Player öffnet dafür eine zweite Verbindung zum Sender und braucht dazu **ffmpeg**. Die Seiten kommen, wie sie gesendet werden: die ersten nach wenigen Sekunden, alle nach bis zu einer halben Minute. Manche Router erlauben nur eine begrenzte Zahl gleichzeitiger Verbindungen. Bleibt der Videotext leer, kann das der Grund sein.
+- **Das Erste** kommt von der Webseite von ARD Text, auch wenn der Sender aus dem Internet läuft. Diese Seiten sind sofort da.
+- Andere Internet-Streams enthalten meist keinen Videotext. Die App sagt das dann.
+
+Einige Minuten, nachdem du zuletzt in den Videotext geschaut hast, hört der Player auf, ihn zu empfangen.
+
+## In der App
+Während ein Sender läuft, öffnen die Seiten-Schaltfläche im Tab [Fernsehen](tv) und die Schaltfläche **Videotext** in [Läuft gerade](now-playing) den Videotext:
+- Tippe eine Seitennummer ein oder nimm die Pfeile daneben für die vorherige und nächste Seite. Tippst du auf eine Seitennummer auf der Seite, springst du dorthin.
+- Seiten mit mehreren Unterseiten (z. B. 1/3) haben dafür ebenfalls Pfeile.
+- Die vier farbigen Schaltflächen führen dorthin, wohin die farbigen Verweise der Seite zeigen.
+- Die Augen-Schaltfläche zeigt verdeckten Text (zum Beispiel Lösungen eines Rätsels).
+- Die Fernseher-Schaltfläche zeigt dieselbe Seite auf dem Fernseher.
+
+## Auf dem Fernseher
+Während ein Sender läuft, zeigt die **Text**-Taste der TV-Fernbedienung oder eine der **Farbtasten** den Videotext auf dem Fernseher (wenn der Fernseher diese Tasten an den Player weitergibt). Dann:
+- Die **Zifferntasten** wählen eine Seite. Ihre Ziffern stehen beim Tippen oben.
+- **Nach oben** und **Nach unten** oder **CH+** und **CH−** zeigen die nächste und vorherige Seite. **Links** und **Rechts** zeigen die anderen Unterseiten.
+- Die **Farbtasten** folgen den farbigen Verweisen unten auf der Seite.
+- **OK** zeigt die Seite über dem Bild und wieder davor. **Text** tut dasselbe und schließt den Videotext beim zweiten Mal.
+- **Zurück** oder **Exit** schließt den Videotext, ebenso jede andere Taste.
+
+Unter [Einstellungen](settings) → Video → **Tasten der TV-Fernbedienung** kannst du außerdem einer Taste *Videotext auf dem Fernseher* zuweisen, für Fernseher, die die Text-Taste für sich behalten.
+
+## Einrichten
+Der Videotext ist an, solange das Fernsehen an ist. In der Konfiguration des Players schaltet **teletext = false** im Abschnitt **[live_tv]** ihn aus.

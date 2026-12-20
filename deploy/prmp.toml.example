@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 20
+version = 21
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -57,6 +57,10 @@ enabled = false
 # TCP ports mpv may connect to for http://, https:// or rtsp:// channels
 # (the sandbox blocks all others). For both of the above: [443, 554].
 tcp_ports = []
+# Teletext for the channel playing, in the app and on the TV (0.8.16): read
+# from the channel's stream over a second connection (needs ffmpeg), for Das
+# Erste from ARD Text on the web (needs [downloads]). false: none.
+# teletext = true
 
 [online_video]
 # Online videos (YouTube and every other site yt-dlp supports), searched

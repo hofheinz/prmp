@@ -547,6 +547,25 @@ enum TvCmd {
         #[arg(value_enum, default_value = "toggle")]
         key: ScreenKey,
     },
+    /// Teletext of the channel playing (or --channel): print a page (the
+    /// broadcaster's first without one), or show it on the TV.
+    #[command(visible_alias = "text")]
+    Teletext {
+        page: Option<u16>,
+        #[arg(long)]
+        channel: Option<String>,
+        #[arg(long)]
+        sub: Option<u16>,
+        /// Show the page on the TV (over the channel playing).
+        #[arg(long, conflicts_with = "hide")]
+        show: bool,
+        /// With --show: over the picture instead of on black.
+        #[arg(long, requires = "show")]
+        mix: bool,
+        /// Close teletext on the TV.
+        #[arg(long)]
+        hide: bool,
+    },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -1984,6 +2003,54 @@ fn main() -> anyhow::Result<()> {
             let open = r["open"].as_bool().unwrap_or(false);
             println!("{}", if open { "The guide is on the TV." } else { "The guide is closed." });
         }
+        Cmd::LiveTv(TvCmd::Teletext { page, channel, sub, show, mix, hide }) => {
+            if hide {
+                request(&args.socket, "POST", "/admin/api/tv/teletext/hide")?;
+                println!("Teletext is closed.");
+                return Ok(());
+            }
+            if show {
+                let mode = if mix { "mix" } else { "page" };
+                let body = serde_json::json!({"page": page, "sub": sub, "mode": mode});
+                let r = request_with(&args.socket, "POST", "/admin/api/tv/teletext/show", body.to_string().as_bytes())?;
+                println!("Teletext page {} is on the TV.", r["shown"]["page"]);
+                return Ok(());
+            }
+            let id = match channel {
+                Some(c) => Some(tv_channel(&args.socket, &c)?["id"].clone()),
+                None => None,
+            };
+            let q = |extra: &str| match &id {
+                Some(id) => format!("?channel={id}{extra}"),
+                None => extra.replacen('&', "?", 1),
+            };
+            let info = request(&args.socket, "GET", &format!("/admin/api/tv/teletext{}", q("")))?;
+            let number = page.or(info["initial_page"].as_u64().map(|n| n as u16)).unwrap_or(100);
+            let extra = sub.map(|s| format!("&sub={s}")).unwrap_or_default();
+            let r = request(&args.socket, "GET", &format!("/admin/api/tv/teletext/page/{number}{}", q(&extra)))?;
+            for row in r["rows"].as_array().cloned().unwrap_or_default() {
+                println!("{}", teletext_plain(row["text"].as_str().unwrap_or("")));
+            }
+            let source = if info["source"] == "web" { "ARD Text on the web" } else { "the stream" };
+            let pages = info["pages"].as_array().map_or(0, |p| p.len());
+            println!();
+            println!(
+                "{}, from {source}: {} ({pages} pages so far)",
+                info["name"].as_str().unwrap_or("?"),
+                r["state"].as_str().unwrap_or("?")
+            );
+            if let Some(m) = r["message"].as_str() {
+                println!("{m}");
+            }
+            if r["found"] != true {
+                match r["next"].as_u64() {
+                    Some(n) => println!("There is no page {number}; the next is {n}."),
+                    None => println!("Page {number} has not come yet; try again in a moment."),
+                }
+            } else if let Some(subs) = r["subpages"].as_array().filter(|s| !s.is_empty()) {
+                println!("Subpage {} of {}.", r["sub"], subs.len());
+            }
+        }
         Cmd::LiveTv(TvCmd::List) => {
             let r = request(&args.socket, "GET", "/admin/api/tv/channels")?;
             let list = r["channels"].as_array().cloned().unwrap_or_default();
@@ -2358,4 +2425,24 @@ fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// A teletext row for the terminal: block mosaics (private use characters
+/// U+E200 to U+E27F, 6 bits) as the nearest block character.
+fn teletext_plain(text: &str) -> String {
+    text.chars()
+        .map(|c| match u32::from(c) {
+            m @ 0xE200..=0xE27F => {
+                let bits = (m & 0x3f) as u8;
+                match (bits & 0b11 != 0, bits & 0b11_0000 != 0, bits) {
+                    (_, _, 0) => ' ',
+                    (_, _, 63) => '█',
+                    (true, false, _) => '▀',
+                    (false, true, _) => '▄',
+                    _ => '▒',
+                }
+            }
+            _ => c,
+        })
+        .collect()
 }

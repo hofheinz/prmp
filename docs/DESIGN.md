@@ -2673,12 +2673,13 @@ without going online unless asked:
   They hold for the running mpv; the status reports `video.view`. mpv
   confirms each change on the TV (`show-text`).
 - *Remote keys* (player state `remote_keys`, capability `remote_keys`):
-  the CEC keys up, down, left, right, select, volume up/down and mute can
-  each be given an action: none, play_pause, stop, next, previous,
+  the CEC keys up, down, left, right, select, volume up/down, mute and
+  the colour keys (red, green, yellow, blue; since 0.8.16) can each be
+  given an action: none, play_pause, stop, next, previous,
   seek_back, seek_forward, seek_back_minute,
   seek_forward_minute, volume_up, volume_down, mute, channel_up,
   channel_down, picture, subtitles, audio_track, deinterlace, aspect,
-  zoom, quality, info, osd, shuffle, repeat. Keys not assigned do what
+  zoom, quality, info, osd, shuffle, repeat, guide, teletext. Keys not assigned do what
   they did. Many TVs keep the volume keys for themselves or the soundbar
   and never pass them on over CEC.
 - *Disc titles* (`video/library.rs`): a title can hold several episodes
@@ -4127,6 +4128,70 @@ protocols) are passed too, and while it plays the first 10 of its
 messages a minute go to the usual log (`Said`), the rest to the debug
 log, with their number logged when the next minute begins. The cause can
 be found next time it happens; a fix follows from that.
+
+### 8.13zt Teletext (0.8.16)
+
+Teletext of the channel playing, on the TV and in the app (capability
+`teletext`, `[live_tv] teletext`, default on; config 21 adds the key
+with its comment).
+
+*Decoding* (`crates/prmp-teletext`, no dependencies but serde): a
+transport stream demultiplexer that finds the teletext PIDs in the PMT
+(stream type 6 with descriptor 0x56) or takes PES with a data identifier
+of 0x10–0x1F on any PID; a PES ends at its declared length or at the
+next unit start. Data units 2 and 3 carry 42-byte packets (bits reversed
+on the wire), Hamming 8/4 for addresses and controls, odd parity for
+text. Packets X/0 to X/24 make pages per magazine (parallel and serial
+transmission), X/27/0 the Fastext links. Pages are kept per subpage
+(up to 99 of a page). Rendering follows level 1.5: colours, block
+mosaics (contiguous and separated, held), double height, flash,
+conceal, and the Latin national option subsets by the header's C12–C14
+(English, German, Swedish/Finnish, Italian, French, Spanish/Portuguese,
+Czech/Slovak). Mosaic cells are Unicode private-use
+characters U+E200 + mask (contiguous) and U+E240 + mask (separated),
+mask bit 0 top left to bit 5 bottom right; a row is sent as `text` and
+one hex digit per cell for `fg`, `bg` and `flags` (1 double height, 2
+lower half of one, 4 flash, 8 conceal).
+
+*Sources* (`prmpd/src/teletext.rs`): one session at a time, for one
+channel, ended 3 minutes after its pages were last asked for (and when
+another channel's teletext is asked for).
+- Stream: a second connection to the channel through ffmpeg (`-map 0:s?
+  -c copy -f mpegts pipe:1`), demultiplexed as it comes. ffmpeg's stream
+  list on stderr tells which PIDs are teletext. A FRITZ!Box URL with
+  `pids=` names the PIDs it sends; when no teletext arrives within 12 s,
+  the teletext PID ffmpeg reported is added to it and ffmpeg starts once
+  more. Without any teletext the state is `no_teletext`; when ffmpeg
+  ends, `ended` with its last error, and a new start after 30 s on the
+  next request. How many sessions a router allows at once is up to it.
+- Web: Das Erste (by name) comes from ARD Text (`www.ard-text.de`,
+  needs `[downloads] enabled`), whatever its URL. A page there is HTML
+  with a span per run of cells (`fg<c> bg<c>`) and GIFs for mosaics
+  (`g1<colour><hex>.gif`, the colour of the image winning); a missing
+  page answers 302 to the next one, which is shown as `next`. Pages are
+  fetched when asked for and kept for a minute (missing ones for 10).
+  ZDF stopped its web teletext; ZDF and the others come only from the
+  stream.
+
+*On the TV* (`player_teletext.rs`): an mpv OSD overlay (ASS, id 48; the
+guide is 47) of 40×25 cells, 32×40 px on 1920×1080, drawn again only
+when the page changes, checked every second. `page` mode on black,
+`mix` over the picture (backgrounds translucent, text outlined). Keys
+while it shows: digits type a page (the digits in the header), up/down
+and CH+/CH− the next or previous page there is, left/right the
+subpages, the colour keys the Fastext links (red and green without
+links: previous and next page), OK switches page and mix, Text the
+same and then closes, Back and Exit and any other key close. Text
+(CEC 0x76) and the colour keys (0x71–0x74) open it while a channel
+plays, if not given another action, and so does the remote action
+`teletext`. The words shown while a page is looked for are German when
+`[mpv] audio_languages` starts with German. Showing the TV guide closes
+teletext and the other way round.
+
+*App*: a screen per channel (from the TV tab's top bar and from Now
+playing) drawing the cells itself (monospace, mosaics as rectangles),
+asking for the page every 2 s while it is shown; tapping a page number
+goes there; reveal; show on the TV.
 
 ### 8.14 Versions
 

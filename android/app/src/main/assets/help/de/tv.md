@@ -38,6 +38,7 @@ Mit der TV-Fernbedienung (HDMI-CEC, siehe auch [Einstellungen](settings) → Vid
 - Die **Zifferntasten** wählen einen Sender über seine Nummer. Warte nach der letzten Ziffer einen Moment.
 - Die Tasten für Wiedergabe, Pause und Stopp funktionieren wie bei Filmen. Zum Pausieren des Fernsehens siehe unten.
 - **OK** zeigt das Programm auf dem Fernseher (siehe unten). **Info** zeigt Sender und Sendung noch einmal an.
+- **Text** und die **Farbtasten** zeigen den [Videotext](teletext) des Senders auf dem Fernseher.
 
 Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter. Die Pfeiltasten funktionieren meist.
 

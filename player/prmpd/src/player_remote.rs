@@ -1,6 +1,6 @@
 //! The TV remote's keys (by CEC), as the user assigns them (0.7.3): the
-//! arrow keys, the center key and the volume keys can do what a button of
-//! the app's Now playing screen does; unassigned keys do what they always
+//! arrow keys, the center key, the volume keys and (0.8.16) the colour keys
+//! can do what a button of the app's Now playing screen does; unassigned keys do what they always
 //! did (see [`Player::on_bus_event`]). Also the picture settings of the
 //! video playing (deinterlacing, aspect, zoom, quality).
 
@@ -16,6 +16,10 @@ pub const KEYS: &[(&str, u8)] = &[
     ("volume_up", key::VOLUME_UP),
     ("volume_down", key::VOLUME_DOWN),
     ("mute", key::MUTE),
+    ("red", key::F2_RED),
+    ("green", key::F3_GREEN),
+    ("yellow", key::F4_YELLOW),
+    ("blue", key::F1_BLUE),
 ];
 
 /// What a key can do.
@@ -35,6 +39,7 @@ pub const ACTIONS: &[&str] = &[
     "channel_up",
     "channel_down",
     "guide",
+    "teletext",
     "picture",
     "subtitles",
     "audio_track",
@@ -137,6 +142,7 @@ impl Player {
                 }
             }
             "guide" => self.screen_guide_toggle().await,
+            "teletext" => self.teletext_toggle().await,
             "picture" => {
                 let off = self.videos.as_ref().is_some_and(|v| v.picture_off.load(std::sync::atomic::Ordering::SeqCst));
                 self.video_picture(off).await
@@ -221,7 +227,8 @@ mod tests {
         let m = |k: &str, a: &str| std::collections::BTreeMap::from([(k.to_string(), a.to_string())]);
         assert!(check_keys(&m("up", "zoom")).is_ok());
         assert!(check_keys(&m("select", "default")).is_ok());
-        assert!(check_keys(&m("red", "zoom")).is_err());
+        assert!(check_keys(&m("red", "teletext")).is_ok());
+        assert!(check_keys(&m("purple", "zoom")).is_err());
         assert!(check_keys(&m("up", "launch")).is_err());
         assert_eq!(key_name(key::VOLUME_UP), Some("volume_up"));
         assert_eq!(key_name(key::PLAY), None);

@@ -840,6 +840,25 @@ class ApiClient(val server: ServerConfig) {
             put("force", force)
         })
 
+    // ---- teletext (0.8.16, capability `teletext`) ----
+    /** `GET /tv/teletext`: the teletext of [channel] (null: the one playing), started if need be. */
+    suspend fun teletext(channel: Long? = null): TeletextInfo = get("tv/teletext", "channel" to channel)
+    /** `GET /tv/teletext/page/{n}`: page [number], subpage [sub] (null: the newest). */
+    suspend fun teletextPage(number: Int, channel: Long? = null, sub: Int? = null): TeletextPage =
+        get("tv/teletext/page/$number", "channel" to channel, "sub" to sub)
+    /** `GET /tv/teletext/step`: the page after ([up]) or before [from] that there is. */
+    suspend fun teletextStep(from: Int, up: Boolean, channel: Long? = null): TeletextStep =
+        get("tv/teletext/step", "channel" to channel, "from" to from, "dir" to if (up) "up" else "down")
+    /** `POST /tv/teletext/show`: the page on the TV, on black ([mix] false) or over the picture. */
+    suspend fun teletextShow(page: Int?, sub: Int? = null, mix: Boolean = false): TeletextShowResult =
+        send("POST", "tv/teletext/show", buildJsonObject {
+            page?.let { put("page", it) }
+            sub?.let { put("sub", it) }
+            put("mode", if (mix) "mix" else "page")
+        })
+    /** `POST /tv/teletext/hide`: teletext off the TV. */
+    suspend fun teletextHide(): TeletextShowResult = send("POST", "tv/teletext/hide")
+
     // ---- online videos ----
     /** `GET /online/search`: videos, or ([kind] "playlist") online playlists. */
     suspend fun onlineSearch(q: String, kind: String = "video", limit: Int? = null): OnlineSearch =

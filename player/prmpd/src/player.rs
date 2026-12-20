@@ -399,6 +399,10 @@ pub struct Player {
     /// Web pages (when `[web] enabled`), and the one open on the TV.
     web: Option<Arc<crate::web::Web>>,
     web_now: Mutex<Option<Arc<web_ctl::WebSession>>>,
+    /// Teletext of the channel playing (0.8.16), and the page on the TV.
+    pub teletext: Arc<crate::teletext::Teletext>,
+    teletext_screen: Mutex<Option<ttx_ctl::Shown>>,
+    teletext_shows: std::sync::atomic::AtomicU64,
 }
 
 /// While a video, channel or recording is being started (waking the TV,
@@ -433,6 +437,8 @@ pub mod online_ctl;
 pub mod radio_ctl;
 #[path = "player_remote.rs"]
 pub mod remote_ctl;
+#[path = "player_teletext.rs"]
+pub mod ttx_ctl;
 #[path = "player_tv.rs"]
 pub mod tv_ctl;
 #[path = "player_tvpower.rs"]
@@ -636,6 +642,13 @@ impl Player {
                 }
             }),
             web_now: Mutex::new(None),
+            teletext: Arc::new(crate::teletext::Teletext::new(
+                cfg.live_tv.enabled && cfg.live_tv.teletext,
+                cfg.downloads.enabled,
+                crate::recordings::find_program("ffmpeg"),
+            )),
+            teletext_screen: Mutex::new(None),
+            teletext_shows: Default::default(),
         });
         (p, erx)
     }
@@ -1583,10 +1596,13 @@ impl Player {
             BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false).await,
             _ => {}
         }
-        // The guide on the TV takes its keys while open; a web page takes
-        // them while shown.
+        // The guide and teletext on the TV take their keys while open; a
+        // web page takes them while shown.
         if let BusEvent::Key(k) = ev {
             if self.cfg.cec.remote_keys && self.screen_guide_remote(k).await {
+                return;
+            }
+            if self.cfg.cec.remote_keys && self.teletext_remote(k).await {
                 return;
             }
             if let Some(s) = self.web_session().filter(|_| self.cfg.cec.remote_keys)
@@ -1677,6 +1693,10 @@ impl Player {
                     // (Samsung) show the guide on the TV; the guide key
                     // also starts TV.
                     key::SELECT if tv_on => self.screen_guide_show().await,
+                    // The teletext key and the colour keys open teletext.
+                    k if tv_on && ttx_ctl::opens_teletext(k) && self.teletext.enabled() => {
+                        self.teletext_show(None, None, None).await
+                    }
                     key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
                         self.screen_guide_show().await
                     }

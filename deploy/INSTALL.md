@@ -310,6 +310,21 @@ choose is still updated. A guide you make yourself works the same way,
 for example with the grabbers of [iptv-org/epg](https://github.com/iptv-org/epg)
 or WebGrab+Plus, on any computer that serves the file over http.
 
+### Teletext
+
+prmpd shows the teletext of the channel playing on the TV (the remote's
+Text and colour keys) and in the app. It is on with live TV;
+`[live_tv] teletext = false` switches it off.
+
+- Channels whose broadcast carries teletext (cable, satellite, DVB-T
+  through a router or a tuner) need ffmpeg (`doas apk add ffmpeg`):
+  prmpd opens a second connection to the channel for it while you look
+  at teletext, and closes it 3 minutes after. A router with a limited
+  number of tuners or sessions may refuse that second connection; then
+  teletext stays empty (the app says so), and the picture goes on.
+- Das Erste's teletext comes from ARD Text on the web (needs
+  `[downloads] enabled`). Other internet streams usually carry none.
+
 ### Recordings
 
 Set `[recordings] enabled = true` and `[recordings] path` to a folder

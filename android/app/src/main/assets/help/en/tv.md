@@ -38,6 +38,7 @@ With the TV remote (HDMI-CEC; see also [Settings](settings) → Video → **TV r
 - The **number keys** choose a channel by its number. Wait a moment after the last digit.
 - **Play**, **pause** and **stop** work as for videos. For pausing live TV, see below.
 - **OK** shows the TV guide on the TV (see below). **Info** shows the channel and its programme again.
+- **Text** and the **colour keys** show the channel's [teletext](teletext) on the TV.
 
 Not every TV passes the channel and number keys on to the player; the arrows usually work.
 

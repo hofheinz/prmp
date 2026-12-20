@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 20;
+pub const CONFIG_VERSION: u32 = 21;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -360,7 +360,7 @@ impl Config {
 }
 
 /// Live TV (IPTV): channels from an M3U playlist, played by mpv.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LiveTvConfig {
     /// Default false. Off: no Live TV tab, and `/tv` routes answer 404
@@ -369,6 +369,15 @@ pub struct LiveTvConfig {
     /// TCP ports mpv may connect to for http(s)/rtsp channels; the sandbox
     /// blocks all others. Multicast channels (udp://, rtp://) need none.
     pub tcp_ports: Vec<u16>,
+    /// Teletext (since config version 21; default on): from the stream
+    /// (ffmpeg) or, for Das Erste, from ARD Text on the web.
+    pub teletext: bool,
+}
+
+impl Default for LiveTvConfig {
+    fn default() -> Self {
+        LiveTvConfig { enabled: false, tcp_ports: Vec::new(), teletext: true }
+    }
 }
 
 /// Zigbee lights that follow what plays: either prmpd's own coordinator on
@@ -989,7 +998,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 14 → 15: [mpv] hdr_mode is new (optional); nothing renamed.
             // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
             // 17 → 18: [web] zoom and stream_limit are new (optional).
-            10 | 11 | 13 | 14 | 15 | 17 => {}
+            // 20 → 21: [live_tv] teletext is new (optional, on).
+            10 | 11 | 13 | 14 | 15 | 17 | 20 => {}
             // 18 → 19: [recordings] is switched on by `enabled`, like the
             // other parts; before, by its path.
             18 => {
@@ -1143,6 +1153,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             14 => out = add_to_section(&out, "mpv", HDR_MODE_COMMENT),
             15 => out = add_to_section(&out, "cec", TV_ON_COMMENT),
             17 => out = add_to_section(&out, "web", WEB_ZOOM_COMMENT),
+            20 => out = add_to_section(&out, "live_tv", TELETEXT_COMMENT),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
@@ -1381,6 +1392,15 @@ pub const WEB_ZOOM_COMMENT: &str = "\
 # in hardware), \"none\" (the best the stream has) or a size, e.g.
 # \"1920x1080\" or \"1280x720@50\".
 # stream_limit = \"auto\"
+";
+
+/// 20 → 21: `[live_tv] teletext`, documented (commented out) after the
+/// section's last setting.
+pub const TELETEXT_COMMENT: &str = "\
+# Teletext for the channel playing, in the app and on the TV (0.8.16): read
+# from the channel's stream over a second connection (needs ffmpeg), for Das
+# Erste from ARD Text on the web (needs [downloads]). false: none.
+# teletext = true
 ";
 
 /// 15 → 16: `[cec] tv_on` and `tv_on_wait_ms`, documented (commented out)
@@ -2107,7 +2127,7 @@ mod tests {
         let mut t: toml::Table = toml::from_str(own).unwrap();
         migrate_table_to(&mut t, 19, 20);
         assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
-        assert_eq!(migrate_text(&new, 20), new);
+        assert_eq!(migrate_text_to(&new, 19, 20), new);
     }
 
     #[test]
@@ -2119,6 +2139,21 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_20_to_21_documents_teletext() {
+        let old = "version = 20\n[live_tv]\nenabled = true\ntcp_ports = [554]\n\n[cec]\n";
+        let new = migrate_text_to(old, 20, 21);
+        assert_eq!(
+            new,
+            format!("version = 21\n[live_tv]\nenabled = true\ntcp_ports = [554]\n{TELETEXT_COMMENT}\n[cec]\n")
+        );
+        assert_eq!(migrate_text_to(&new, 20, 21), new);
+        assert!(Config::parse(old).unwrap().0.live_tv.teletext);
+        let off = new.replace("# teletext = true", "teletext = false");
+        assert!(!Config::parse(&off).unwrap().0.live_tv.teletext);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(TELETEXT_COMMENT));
     }
 
     #[test]

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
@@ -149,6 +150,13 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         }
         v.decoder?.let { DecoderLine(it, v.output) }
         if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
+        if (channel != null && s.server?.capabilities?.contains("teletext") == true) {
+            val nav = io.github.hofheinz.prmp.ui.LocalNavigator.current
+            androidx.compose.material3.TextButton(onClick = { nav.teletext(channel.id) }) {
+                Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.padding(end = 8.dp))
+                Text(stringResource(R.string.ttx_title))
+            }
+        }
         Spacer(Modifier.height(16.dp))
         if (channel == null) Column(Modifier.widthIn(max = 640.dp)) {
             val duration = v.durationMs ?: 0L

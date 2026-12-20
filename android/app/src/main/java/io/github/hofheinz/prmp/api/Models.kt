@@ -1774,3 +1774,53 @@ data class WebBookmark(
 /** The web bookmarks, in their order. */
 @Serializable
 data class WebBookmarks(val bookmarks: List<WebBookmark> = emptyList())
+
+/** `GET /tv/teletext` (0.8.16, capability `teletext`): a channel's teletext. */
+@Serializable
+data class TeletextInfo(
+    val channel: Long = 0,
+    val name: String = "",
+    /** `stream` (read from the channel's stream) or `web` (ARD Text on the web). */
+    val source: String = "stream",
+    /** `starting`, `receiving`, `no_teletext` or `ended` (then [message] says why). */
+    val state: String = "starting",
+    val message: String? = null,
+    @SerialName("initial_page") val initialPage: Int = 100,
+    /** The pages received (stream) or fetched (web) so far. */
+    val pages: List<Int> = emptyList(),
+    /** The page on the TV, if any. */
+    val shown: TeletextShown? = null,
+)
+
+@Serializable
+data class TeletextShown(val channel: Long = 0, val page: Int = 100, val sub: Int? = null, val mode: String = "page")
+
+/** A row: 40 characters, and per cell one hex digit each of foreground, background and flags. */
+@Serializable
+data class TeletextRow(val text: String = "", val fg: String = "", val bg: String = "", val flags: String = "")
+
+/** `GET /tv/teletext/page/{n}`: a page, or (`found` false) its header while it is looked for. */
+@Serializable
+data class TeletextPage(
+    val number: Int = 100,
+    val found: Boolean = false,
+    /** The subpage shown; 0: the page has none. */
+    val sub: Int = 0,
+    val subpages: List<Int> = emptyList(),
+    val rows: List<TeletextRow> = emptyList(),
+    /** Red, green, yellow, blue, index (null: none). */
+    val links: List<Int?> = emptyList(),
+    val version: Long = 0,
+    /** Not on the web: the next page there is. */
+    val next: Int? = null,
+    val channel: Long = 0,
+    val source: String = "stream",
+    val state: String = "starting",
+    val message: String? = null,
+)
+
+@Serializable
+data class TeletextStep(val page: Int? = null)
+
+@Serializable
+data class TeletextShowResult(val shown: TeletextShown? = null)

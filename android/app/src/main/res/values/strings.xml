@@ -627,7 +627,7 @@
     <string name="black_bars_dvd">Remove on DVDs</string>
     <string name="black_bars_always">Remove whenever possible</string>
     <string name="settings_remote_keys">TV remote keys</string>
-    <string name="settings_remote_keys_text">The arrow keys, OK and the volume keys can do what a button of Now playing does. Not every TV passes the volume keys on.</string>
+    <string name="settings_remote_keys_text">The arrow keys, OK, the volume keys and the colour keys can do what a button of Now playing does. Not every TV passes the volume and colour keys on.</string>
     <string name="settings_remote_key_action">Key does</string>
     <string name="remote_keys_as_usual">As usual</string>
     <string name="remote_key_up">Up</string>
@@ -638,6 +638,10 @@
     <string name="remote_key_volume_up">Volume up</string>
     <string name="remote_key_volume_down">Volume down</string>
     <string name="remote_key_mute">Mute</string>
+    <string name="remote_key_red">Red key</string>
+    <string name="remote_key_green">Green key</string>
+    <string name="remote_key_yellow">Yellow key</string>
+    <string name="remote_key_blue">Blue key</string>
     <string name="remote_action_default">As usual</string>
     <string name="remote_action_none">Nothing</string>
     <string name="remote_action_play_pause">Play/pause</string>
@@ -654,6 +658,7 @@
     <string name="remote_action_channel_up">Next channel or station</string>
     <string name="remote_action_channel_down">Previous channel or station</string>
     <string name="remote_action_guide">TV guide on the TV</string>
+    <string name="remote_action_teletext">Teletext on the TV</string>
     <string name="remote_action_picture">Picture off/on</string>
     <string name="remote_action_subtitles">Next subtitles</string>
     <string name="remote_action_audio_track">Next audio track</string>
@@ -1524,4 +1529,26 @@
     <string name="web_state_choosing">Choosing a video</string>
     <string name="web_choose_hint">Sign in and choose the video with the touchpad, then tap Watch on the TV. Until then, videos on the page (such as previews) are left alone.</string>
     <string name="web_choose_hint_mpv">Sign in and start the video with the touchpad, then tap Watch on the TV. The player then hands its stream to mpv.</string>
+    <string name="ttx_title">Teletext</string>
+    <string name="ttx_reveal">Reveal hidden text</string>
+    <string name="ttx_conceal">Hide revealed text</string>
+    <string name="ttx_show_on_tv">Show on the TV</string>
+    <string name="ttx_loading">Loading…</string>
+    <string name="ttx_starting">Receiving teletext. The pages arrive as they are broadcast, which can take up to half a minute.</string>
+    <string name="ttx_none">This channel sends no teletext.</string>
+    <string name="ttx_ended">Teletext stopped: %1$s</string>
+    <string name="ttx_missing">There is no page %1$d. The next one is %2$d.</string>
+    <string name="ttx_looking">Waiting for page %1$d…</string>
+    <string name="ttx_from_web">From the broadcaster\'s teletext website.</string>
+    <string name="ttx_from_stream">From the channel\'s broadcast.</string>
+    <string name="ttx_previous_page">Previous page</string>
+    <string name="ttx_next_page">Next page</string>
+    <string name="ttx_page">Page</string>
+    <string name="ttx_previous_subpage">Previous subpage</string>
+    <string name="ttx_next_subpage">Next subpage</string>
+    <string name="ttx_subpage">%1$d/%2$d</string>
+    <string name="ttx_red">Red</string>
+    <string name="ttx_green">Green</string>
+    <string name="ttx_yellow">Yellow</string>
+    <string name="ttx_blue">Blue</string>
 </resources>

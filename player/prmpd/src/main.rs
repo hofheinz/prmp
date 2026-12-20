@@ -47,6 +47,7 @@ mod sandbox;
 mod scan;
 mod screen_guide;
 mod state;
+mod teletext;
 mod tls;
 mod tv;
 mod tv_guide;
@@ -394,6 +395,17 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
 
     if let Some(l) = &player.lights {
         l.attach(player.events.clone());
+    }
+    // Teletext: stop collecting for channels no one looks at.
+    {
+        let p = player.clone();
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                t.tick().await;
+                p.teletext_sweep();
+            }
+        });
     }
 
     // Event loops.

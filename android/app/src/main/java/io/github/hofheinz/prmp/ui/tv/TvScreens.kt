@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -252,12 +253,18 @@ fun ChannelLogo(c: Channel, size: Int = 40) {
 /** The channel list: tap to watch on the TV. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecordings: () -> Unit = {}) {
+fun TvScreen(
+    header: @Composable () -> Unit = {},
+    onManage: () -> Unit,
+    onRecordings: () -> Unit = {},
+    onTeletext: (Long) -> Unit = {},
+) {
     val vm: TvViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
     val playing = snap?.status?.video?.channel?.id
     val recording = snap?.status?.server?.capabilities?.contains("recordings") == true
+    val teletext = snap?.status?.server?.capabilities?.contains("teletext") == true
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     val search = rememberListSearch()
     var guideFor by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -283,6 +290,10 @@ fun TvScreen(header: @Composable () -> Unit = {}, onManage: () -> Unit, onRecord
             actions = {
                 HelpAction("tv")
                 SearchAction(search)
+                // Teletext of the channel playing.
+                if (teletext && playing != null) {
+                    IconButton(onClick = { onTeletext(playing) }) { Icon(Icons.AutoMirrored.Filled.Article, stringResource(R.string.ttx_title)) }
+                }
                 if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
                 if (vm.admin) IconButton(onClick = onManage) { Icon(Icons.Filled.Edit, stringResource(R.string.tv_manage)) }
             },

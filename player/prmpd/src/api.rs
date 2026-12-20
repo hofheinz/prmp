@@ -348,6 +348,11 @@ pub fn control_routes() -> Router<AppState> {
         .route("/volume/{cmd}", post(volume))
         .route("/tv/play", post(tv_play))
         .route("/tv/screen-guide", post(tv_screen_guide))
+        .route("/tv/teletext", get(tv_teletext))
+        .route("/tv/teletext/page/{n}", get(tv_teletext_page))
+        .route("/tv/teletext/step", get(tv_teletext_step))
+        .route("/tv/teletext/show", post(tv_teletext_show))
+        .route("/tv/teletext/hide", post(tv_teletext_hide))
         .route("/tv/guide", get(tv_guide_get))
         .route("/recordings", get(rec_list).post(rec_add))
         .route("/recordings/{id}", delete(rec_delete))
@@ -503,6 +508,11 @@ pub fn router(app: AppState) -> Router {
         .route("/tv/guide/update", post(guide_update_api))
         .route("/tv/play", post(tv_play))
         .route("/tv/screen-guide", post(tv_screen_guide))
+        .route("/tv/teletext", get(tv_teletext))
+        .route("/tv/teletext/page/{n}", get(tv_teletext_page))
+        .route("/tv/teletext/step", get(tv_teletext_step))
+        .route("/tv/teletext/show", post(tv_teletext_show))
+        .route("/tv/teletext/hide", post(tv_teletext_hide))
         .route("/recordings", get(rec_list).post(rec_add))
         .route("/recordings/{id}", delete(rec_delete))
         .route("/recordings/{id}/stop", post(rec_stop))
@@ -710,6 +720,10 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("tv_edit".into());
         // The guide on the TV screen, driven by the remote (0.7.18).
         v["capabilities"].as_array_mut().unwrap().push("tv_screen_guide".into());
+        // Teletext of the channel playing, in the app and on the TV (0.8.16).
+        if app.player.teletext.enabled() {
+            v["capabilities"].as_array_mut().unwrap().push("teletext".into());
+        }
     }
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
@@ -2453,6 +2467,85 @@ async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
         }
     }
     Ok(Json(json!({"open": p.screen_guide_open()})))
+}
+
+// ---- teletext ----
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct TtxQ {
+    /// The channel (default: the one playing).
+    channel: Option<i64>,
+    sub: Option<u16>,
+}
+
+/// A channel's teletext (started if need be): its source, state, the pages
+/// there are and what the TV shows.
+async fn tv_teletext(State(app): State<AppState>, Query(q): Query<TtxQ>) -> ApiResult {
+    channels(&app)?;
+    let s = app.player.teletext_session(q.channel)?;
+    let mut v = s.json();
+    v["shown"] = app.player.teletext_shown();
+    Ok(Json(v))
+}
+
+/// A page: 25 rows of 40 cells (`text`, and per cell one hex digit each of
+/// `fg`, `bg` and `flags`), its subpages and links; `found: false` while
+/// it is looked for (the header row still comes).
+async fn tv_teletext_page(State(app): State<AppState>, Path(n): Path<u16>, Query(q): Query<TtxQ>) -> ApiResult {
+    channels(&app)?;
+    let (s, view) = app.player.teletext_page(q.channel, n, q.sub).await?;
+    let (state, message) = s.state();
+    let mut v = view.json();
+    v["channel"] = json!(s.channel);
+    v["source"] = json!(s.source);
+    v["state"] = json!(state);
+    v["message"] = json!(message);
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TtxStepQ {
+    channel: Option<i64>,
+    from: u16,
+    /// up or down.
+    dir: String,
+}
+
+/// The page after or before `from` that there is (`page`: null if none).
+async fn tv_teletext_step(State(app): State<AppState>, Query(q): Query<TtxStepQ>) -> ApiResult {
+    channels(&app)?;
+    let up = match q.dir.as_str() {
+        "up" => true,
+        "down" => false,
+        _ => return Err(ApiError::bad("dir must be up or down")),
+    };
+    Ok(Json(json!({"page": app.player.teletext_step(q.channel, q.from, up).await?})))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct TtxShowReq {
+    page: Option<u16>,
+    sub: Option<u16>,
+    /// page (on black) or mix (over the picture).
+    mode: Option<crate::teletext::draw::Mode>,
+}
+
+/// Show a page on the TV over the channel playing.
+async fn tv_teletext_show(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    let r: TtxShowReq = body(&b)?;
+    channels(&app)?;
+    app.player.teletext_show(r.page, r.sub, r.mode).await?;
+    Ok(Json(json!({"shown": app.player.teletext_shown()})))
+}
+
+/// Close the page on the TV.
+async fn tv_teletext_hide(State(app): State<AppState>) -> ApiResult {
+    channels(&app)?;
+    app.player.teletext_hide().await;
+    Ok(Json(json!({"shown": null})))
 }
 
 // ---- recordings ----

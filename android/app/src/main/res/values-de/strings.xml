@@ -625,7 +625,7 @@
     <string name="black_bars_dvd">Bei DVDs entfernen</string>
     <string name="black_bars_always">Wann immer möglich entfernen</string>
     <string name="settings_remote_keys">Tasten der TV-Fernbedienung</string>
-    <string name="settings_remote_keys_text">Die Pfeiltasten, OK und die Lautstärketasten können dasselbe tun wie eine Schaltfläche in „Läuft gerade“. Nicht jeder Fernseher gibt die Lautstärketasten weiter.</string>
+    <string name="settings_remote_keys_text">Die Pfeiltasten, OK, die Lautstärketasten und die Farbtasten können dasselbe tun wie eine Schaltfläche in „Läuft gerade“. Nicht jeder Fernseher gibt die Lautstärke- und Farbtasten weiter.</string>
     <string name="settings_remote_key_action">Taste bewirkt</string>
     <string name="remote_keys_as_usual">Wie üblich</string>
     <string name="remote_key_up">Nach oben</string>
@@ -636,6 +636,10 @@
     <string name="remote_key_volume_up">Lauter</string>
     <string name="remote_key_volume_down">Leiser</string>
     <string name="remote_key_mute">Stumm</string>
+    <string name="remote_key_red">Rote Taste</string>
+    <string name="remote_key_green">Grüne Taste</string>
+    <string name="remote_key_yellow">Gelbe Taste</string>
+    <string name="remote_key_blue">Blaue Taste</string>
     <string name="remote_action_default">Wie üblich</string>
     <string name="remote_action_none">Nichts</string>
     <string name="remote_action_play_pause">Abspielen/Pause</string>
@@ -652,6 +656,7 @@
     <string name="remote_action_channel_up">Nächster Sender</string>
     <string name="remote_action_channel_down">Vorheriger Sender</string>
     <string name="remote_action_guide">TV-Programm auf dem Fernseher</string>
+    <string name="remote_action_teletext">Videotext auf dem Fernseher</string>
     <string name="remote_action_picture">Bild aus/an</string>
     <string name="remote_action_subtitles">Nächste Untertitel</string>
     <string name="remote_action_audio_track">Nächste Tonspur</string>
@@ -1516,4 +1521,26 @@
     <string name="web_state_choosing">Auswahl des Videos</string>
     <string name="web_choose_hint">Melde dich mit dem Touchpad an, wähle das Video aus und tippe dann auf „Auf dem Fernseher ansehen“. Bis dahin bleiben Videos auf der Seite (etwa Vorschauen) unberührt.</string>
     <string name="web_choose_hint_mpv">Melde dich mit dem Touchpad an, starte das Video und tippe dann auf „Auf dem Fernseher ansehen“. Der Player übergibt den Stream dann an mpv.</string>
+    <string name="ttx_title">Videotext</string>
+    <string name="ttx_reveal">Verdeckten Text zeigen</string>
+    <string name="ttx_conceal">Text wieder verdecken</string>
+    <string name="ttx_show_on_tv">Auf dem Fernseher zeigen</string>
+    <string name="ttx_loading">Wird geladen …</string>
+    <string name="ttx_starting">Videotext wird empfangen. Die Seiten kommen, wie sie gesendet werden; das kann bis zu einer halben Minute dauern.</string>
+    <string name="ttx_none">Dieser Sender sendet keinen Videotext.</string>
+    <string name="ttx_ended">Videotext beendet: %1$s</string>
+    <string name="ttx_missing">Seite %1$d gibt es nicht, die nächste ist %2$d.</string>
+    <string name="ttx_looking">Warte auf Seite %1$d …</string>
+    <string name="ttx_from_web">Von der Videotext-Webseite des Senders.</string>
+    <string name="ttx_from_stream">Aus der Sendung des Senders.</string>
+    <string name="ttx_previous_page">Vorherige Seite</string>
+    <string name="ttx_next_page">Nächste Seite</string>
+    <string name="ttx_page">Seite</string>
+    <string name="ttx_previous_subpage">Vorherige Unterseite</string>
+    <string name="ttx_next_subpage">Nächste Unterseite</string>
+    <string name="ttx_subpage">%1$d/%2$d</string>
+    <string name="ttx_red">Rot</string>
+    <string name="ttx_green">Grün</string>
+    <string name="ttx_yellow">Gelb</string>
+    <string name="ttx_blue">Blau</string>
 </resources>

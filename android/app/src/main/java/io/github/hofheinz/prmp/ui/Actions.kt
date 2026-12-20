@@ -76,6 +76,8 @@ interface Navigator {
     fun queue()
     /** The help on [topic] (see `assets/help`). */
     fun help(topic: String)
+    /** Teletext of [channel] (0: the channel playing). */
+    fun teletext(channel: Long)
 }
 
 /** The [Navigator] of the main scaffold; outside it (previews, tests) every call does nothing. */
@@ -91,6 +93,7 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> {
         override fun lyrics(trackId: Long) {}
         override fun smartShuffle() {}
         override fun queue() {}
+        override fun teletext(channel: Long) {}
     }
 }
 

@@ -66,7 +66,7 @@ impl Player {
     }
 
     /// The channel playing and its mpv, if live TV is on the screen.
-    fn guide_target(&self) -> Option<(i64, Arc<Mpv>)> {
+    pub(super) fn guide_target(&self) -> Option<(i64, Arc<Mpv>)> {
         let a = self.active_video()?;
         let id = a.channel.as_ref()?.id;
         (!a.mpv.has_exited()).then_some((id, a.mpv))
@@ -87,7 +87,7 @@ impl Player {
     }
 
     /// Tell the TV (CEC) that a menu is shown, so it passes the keys on.
-    fn guide_menu(&self, on: bool) {
+    pub(super) fn guide_menu(&self, on: bool) {
         if let Some(cec) = self.power.cec()
             && let Err(e) = cec.set_menu(on)
         {
@@ -144,6 +144,9 @@ impl Player {
             self.tv_play(tv_ctl::Pick::Last, true).await?;
         }
         let (playing, mpv) = self.guide_target().ok_or_else(|| PlayerError::Video("no channel plays".into()))?;
+        if self.teletext_open() {
+            self.teletext_hide().await;
+        }
         let rows = self.guide_rows()?;
         if rows.is_empty() {
             return Err(PlayerError::BadRequest("no channels".into()));

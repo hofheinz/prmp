@@ -18,6 +18,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Filme und Serien](videos): DVD- und Blu-ray-Abbilder und Videodateien auf dem Fernseher
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
 - [Fernsehen](tv): die Sender deines Anbieters live auf dem Fernseher
+- [Videotext](teletext): die Videotext-Seiten der Sender, in der App und auf dem Fernseher
 - [Online-Videos](online): YouTube und andere Seiten, mit Suche, Favoriten und Playlists
 - [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
 - [Aufnahmen](recordings): Sendungen aufnehmen

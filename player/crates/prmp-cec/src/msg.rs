@@ -139,6 +139,16 @@ pub mod key {
     pub const POWER_OFF_FUNCTION: u8 = 0x6c;
     /// Power On Function.
     pub const POWER_ON_FUNCTION: u8 = 0x6d;
+    /// F1, the blue key.
+    pub const F1_BLUE: u8 = 0x71;
+    /// F2, the red key.
+    pub const F2_RED: u8 = 0x72;
+    /// F3, the green key.
+    pub const F3_GREEN: u8 = 0x73;
+    /// F4, the yellow key.
+    pub const F4_YELLOW: u8 = 0x74;
+    /// Data: the teletext key on many remotes.
+    pub const DATA: u8 = 0x76;
     /// Samsung's (Anynet+) Return key, as libcec names it.
     pub const AN_RETURN: u8 = 0x91;
     /// Samsung's (Anynet+) channel list key.
