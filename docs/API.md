@@ -339,13 +339,14 @@ Need the capability `teletext`. `channel` (a query parameter) is a
 channel ID; without it, the channel playing (400 if none plays). Asking
 starts receiving that channel's teletext (one channel at a time; it
 stops 3 minutes after the last request). 400 when the channel has no
-source for it (no ffmpeg on the player, or downloads off for a web
-source).
+source for it: no ffmpeg on the player, downloads off for a channel
+whose stream cannot carry teletext, or (0.8.17) an internet stream (HLS
+or DASH) of a channel without a teletext web site.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /tv/teletext` | `channel` | `{channel, name, source, state, message, initial_page, pages, shown}`: `source` `stream` (from the broadcast, through ffmpeg) or `web` (Das Erste, from ARD Text); `state` `starting`, `receiving`, `no_teletext` or `ended` (`message`: why); `pages`: the page numbers received so far (a web source: those fetched so far); `shown`: as the `teletext` event |
-| `GET /tv/teletext/page/{n}` | `channel`, `sub` | `{number, found, sub, subpages, rows, links, version, next, channel, source, state, message}`. `n` 100–899. `rows`: 25 rows of `{text, fg, bg, flags}`, 40 characters each, and per cell one hex digit of foreground and background colour (0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 white) and flags (1 double height, 2 lower half of a double-height row, 4 flash, 8 conceal); block mosaics are U+E200 + mask (contiguous) and U+E240 + mask (separated), mask bit 0 top left to bit 5 bottom right. `found: false`: not (yet) there, with the header row only; `next`: the next page a web source has. `sub`: the subpage shown (0: none); `links`: red, green, yellow, blue, index (page numbers or null); `version` rises when the page changes |
+| `GET /tv/teletext` | `channel` | `{channel, name, source, state, message, initial_page, pages, shown}`: `source` `stream` (from the broadcast, through ffmpeg) or `web` (from the broadcaster's web site, named in `site`: `ARD Text`, `WDR Text`, `NDR Text`, `SWR Text`, `SAARTEXT`, `ORF TEXT`; since 0.8.17 `site` is there, null for `stream`); `state` `starting`, `receiving`, `no_teletext` or `ended` (`message`: why); `pages`: the page numbers received so far (a web source: those fetched so far); `shown`: as the `teletext` event |
+| `GET /tv/teletext/page/{n}` | `channel`, `sub` | `{number, found, sub, subpages, rows, links, version, next, channel, source, state, message}`. `n` 100–899. `rows`: 25 rows of `{text, fg, bg, flags}`, 40 characters each, and per cell one hex digit of foreground and background colour (0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 white) and flags (1 double height, 2 lower half of a double-height row, 4 flash, 8 conceal); block mosaics are U+E200 + mask (contiguous) and U+E240 + mask (separated), mask bit 0 top left to bit 5 bottom right. `found: false`: not (yet) there, with the header row only; `next`: the next page a web source has. `sub`: the subpage shown (0: none); `links`: red, green, yellow, blue, index (page numbers or null; from a web site, red and green are the pages before and after where the site names them); `version` rises when the page changes |
 | `GET /tv/teletext/step` | `from`, `dir` (`up`, `down`), `channel` | `{page}`: the next page there is in that direction, or null |
 | `POST /tv/teletext/show` | Body optional: `{page?, sub?, mode?}`; `mode` `page` (on black) or `mix` (over the picture) | `{shown}`. Shows the page on the TV (without a page or mode: those shown now, else the start page in `page` mode); starts the last channel if none plays; closes the TV guide. Event `teletext` |
 | `POST /tv/teletext/hide` | — | `{"shown": null}`. Event `teletext` |

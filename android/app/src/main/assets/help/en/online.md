@@ -26,4 +26,6 @@ You can also share a video from the YouTube app or a browser to this app. The On
 While a list plays, the skip buttons in [Now playing](now-playing) go to the next or previous video, and the next one starts by itself at the end.
 
 ## When videos no longer play
-Sites like YouTube change often, and yt-dlp has to keep up. If searching or playing suddenly fails, **update yt-dlp on the player**: on Alpine with **apk upgrade yt-dlp**, or with the latest release from the yt-dlp project. Videos that need signing in, are age-restricted or are region-locked do not play. See also [Troubleshooting](troubleshooting).
+Sites like YouTube change often, and yt-dlp has to keep up. If searching or playing suddenly fails, **update yt-dlp on the player**: on Alpine with **apk upgrade yt-dlp**, or with the latest release from the yt-dlp project. Videos that need signing in, are age-restricted or are region-locked do not play.
+
+Sometimes YouTube asks the player to **"sign in to confirm you're not a bot"**, usually because of many requests from one internet connection. Then no YouTube video plays, and the app says so; the player does not skip through the list. This usually passes after some hours. The player's owner can also give yt-dlp a cookie file from a browser signed in to YouTube (**cookies** in the **[online_video]** section of the player's configuration; best from an extra Google account, as YouTube may block accounts it takes for downloaders). See also [Troubleshooting](troubleshooting).

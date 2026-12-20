@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 21;
+pub const CONFIG_VERSION: u32 = 22;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -285,6 +285,9 @@ pub struct OnlineVideoConfig {
     pub tcp_ports: Vec<u16>,
     /// Results of a search (default 20).
     pub search_results: u32,
+    /// A cookie file (Netscape format, exported from a browser signed in
+    /// to the site) for yt-dlp; "" (default): none (0.8.17).
+    pub cookies: String,
 }
 
 impl Default for OnlineVideoConfig {
@@ -295,6 +298,7 @@ impl Default for OnlineVideoConfig {
             format: ONLINE_VIDEO_FORMAT.into(),
             tcp_ports: vec![443, 80],
             search_results: 20,
+            cookies: String::new(),
         }
     }
 }
@@ -370,7 +374,7 @@ pub struct LiveTvConfig {
     /// blocks all others. Multicast channels (udp://, rtp://) need none.
     pub tcp_ports: Vec<u16>,
     /// Teletext (since config version 21; default on): from the stream
-    /// (ffmpeg) or, for Das Erste, from ARD Text on the web.
+    /// (ffmpeg) or from the broadcaster's web site.
     pub teletext: bool,
 }
 
@@ -999,7 +1003,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
             // 17 → 18: [web] zoom and stream_limit are new (optional).
             // 20 → 21: [live_tv] teletext is new (optional, on).
-            10 | 11 | 13 | 14 | 15 | 17 | 20 => {}
+            // 21 → 22: [online_video] cookies is new (optional).
+            10 | 11 | 13 | 14 | 15 | 17 | 20 | 21 => {}
             // 18 → 19: [recordings] is switched on by `enabled`, like the
             // other parts; before, by its path.
             18 => {
@@ -1154,6 +1159,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             15 => out = add_to_section(&out, "cec", TV_ON_COMMENT),
             17 => out = add_to_section(&out, "web", WEB_ZOOM_COMMENT),
             20 => out = add_to_section(&out, "live_tv", TELETEXT_COMMENT),
+            21 => out = add_to_section(&out, "online_video", COOKIES_COMMENT),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
@@ -1398,9 +1404,20 @@ pub const WEB_ZOOM_COMMENT: &str = "\
 /// section's last setting.
 pub const TELETEXT_COMMENT: &str = "\
 # Teletext for the channel playing, in the app and on the TV (0.8.16): read
-# from the channel's stream over a second connection (needs ffmpeg), for Das
-# Erste from ARD Text on the web (needs [downloads]). false: none.
+# from the channel's stream over a second connection (needs ffmpeg), or from
+# the broadcaster's web site where there is one (Das Erste, WDR, NDR, SWR, SR,
+# ORF; needs [downloads]). false: none.
 # teletext = true
+";
+
+/// 21 → 22: `[online_video] cookies`, documented (commented out).
+pub const COOKIES_COMMENT: &str = "\
+# A cookie file for yt-dlp (0.8.17), exported from a browser signed in to
+# YouTube (Netscape format, e.g. with a cookies.txt extension), for when
+# YouTube asks to \"sign in to confirm you're not a bot\". Best from an
+# account of its own: YouTube may block accounts it takes for downloaders.
+# prmpd hands yt-dlp a copy each time; the file itself is only read.
+# cookies = \"/etc/prmp/youtube-cookies.txt\"
 ";
 
 /// 15 → 16: `[cec] tv_on` and `tv_on_wait_ms`, documented (commented out)
@@ -1951,6 +1968,10 @@ impl Config {
             );
             anyhow::ensure!(!o.tcp_ports.contains(&0), "[online_video] tcp_ports: 1 to 65535");
             anyhow::ensure!((1..=50).contains(&o.search_results), "[online_video] search_results must be 1 to 50");
+            anyhow::ensure!(
+                o.cookies.trim().is_empty() || Path::new(o.cookies.trim()).is_absolute(),
+                "[online_video] cookies must be an absolute path (or \"\" for none)"
+            );
         }
         Ok(())
     }
@@ -2139,6 +2160,29 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_21_to_22_documents_cookies() {
+        let old = "version = 21\n[online_video]\nenabled = true\nsearch_results = 20\n\n[audio]\n";
+        let new = migrate_text_to(old, 21, 22);
+        assert_eq!(
+            new,
+            format!("version = 22\n[online_video]\nenabled = true\nsearch_results = 20\n{COOKIES_COMMENT}\n[audio]\n")
+        );
+        assert_eq!(migrate_text_to(&new, 21, 22), new);
+        assert_eq!(migrate_text(&new, 21), new);
+        assert_eq!(Config::parse(old).unwrap().0.online_video.cookies, "");
+        let set = new.replace("# cookies = ", "cookies = ");
+        let cfg = Config::parse(&set).unwrap().0;
+        assert_eq!(cfg.online_video.cookies, "/etc/prmp/youtube-cookies.txt");
+        assert!(cfg.validate().is_ok());
+        let rel = Config {
+            online_video: OnlineVideoConfig { enabled: true, cookies: "c.txt".into(), ..cfg.online_video.clone() },
+            ..cfg
+        };
+        assert!(rel.validate().is_err());
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(COOKIES_COMMENT));
     }
 
     #[test]

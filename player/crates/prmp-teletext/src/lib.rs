@@ -1,12 +1,18 @@
 //! Teletext for prmp: pages from a DVB transport stream (EN 300 472 for
 //! the stream, EN 300 706 level 1.5 for the pages), collected in the
-//! background like a TV's decoder does, and ARD Text's web pages
-//! ([`ard`]) in the same form.
+//! background like a TV's decoder does, and broadcasters' teletext web
+//! pages ([`web`]) in the same form.
 
 pub mod ard;
+pub mod ndr;
+pub mod orf;
 pub mod packet;
 pub mod page;
+pub mod sr;
+pub mod swr;
 pub mod ts;
+pub mod wdr;
+pub mod web;
 
 use packet::{Header, Packet};
 pub use page::{COLUMNS, Cell, Page, ROWS, Row, RowJson};

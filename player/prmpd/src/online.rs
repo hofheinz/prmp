@@ -353,7 +353,63 @@ fn error_line(stderr: &str) -> String {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let line = lines.iter().rev().find(|l| l.starts_with("ERROR:")).or(lines.last()).copied().unwrap_or("");
     let line = clip(line.trim_start_matches("ERROR:").trim(), 300);
-    if line.is_empty() { "yt-dlp failed".into() } else { line }
+    if line.is_empty() { "yt-dlp failed".into() } else { explain(&line) }
+}
+
+/// Whether yt-dlp's error is YouTube's bot check ("Sign in to confirm
+/// you're not a bot"): every video fails alike until it passes.
+pub fn is_bot_check(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("not a bot") || m.contains("sign in to confirm")
+}
+
+/// yt-dlp's error as told to the user: the bot check in plain words.
+pub fn explain(msg: &str) -> String {
+    if is_bot_check(msg) {
+        "YouTube asks to sign in to confirm this is not a bot. It usually passes after some hours; \
+         a cookie file ([online_video] cookies) gets past it"
+            .into()
+    } else {
+        msg.to_string()
+    }
+}
+
+/// The cookie file for yt-dlp (`[online_video] cookies`): a fresh copy of
+/// the user's file for each use, since yt-dlp writes the cookies back when
+/// it ends, and two at once would spoil a shared file (0.8.17).
+#[derive(Debug, Clone, Default)]
+pub struct Cookies {
+    source: Option<PathBuf>,
+}
+
+impl Cookies {
+    pub fn new(source: &str) -> Self {
+        Cookies { source: (!source.trim().is_empty()).then(|| PathBuf::from(source.trim())) }
+    }
+
+    /// Copy the file to `to` (readable only by us); `None` without a file,
+    /// or if it cannot be read (logged).
+    pub fn copy_to(&self, to: &Path) -> Option<PathBuf> {
+        let from = self.source.as_ref()?;
+        match std::fs::read(from).and_then(|data| write_private(to, &data)) {
+            Ok(()) => Some(to.to_path_buf()),
+            Err(e) => {
+                tracing::warn!("online: cookie file {}: {e}", from.display());
+                None
+            }
+        }
+    }
+}
+
+/// A file removed when dropped.
+struct TempFile(Option<PathBuf>);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
 }
 
 /// Runs yt-dlp.
@@ -361,18 +417,31 @@ pub struct YtDlp {
     program: String,
     cache_dir: PathBuf,
     slots: tokio::sync::Semaphore,
+    cookies: Cookies,
+    runs: std::sync::atomic::AtomicU64,
 }
 
 impl YtDlp {
-    pub fn new(program: &str, cache_dir: PathBuf) -> Self {
-        YtDlp { program: program.to_string(), cache_dir, slots: tokio::sync::Semaphore::new(PARALLEL) }
+    pub fn new(program: &str, cache_dir: PathBuf, cookies: Cookies) -> Self {
+        YtDlp {
+            program: program.to_string(),
+            cache_dir,
+            slots: tokio::sync::Semaphore::new(PARALLEL),
+            cookies,
+            runs: Default::default(),
+        }
     }
 
     async fn run(&self, args: Vec<String>, timeout: Duration) -> Result<Value, OnlineError> {
         use tokio::io::AsyncReadExt;
         let _slot = self.slots.acquire().await.map_err(|e| OnlineError::Failed(e.to_string()))?;
         let cache = self.cache_dir.display().to_string();
+        let n = self.runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let cookies = TempFile(self.cookies.copy_to(&self.cache_dir.join(format!("cookies-{n}.txt"))));
         let mut cmd = tokio::process::Command::new(&self.program);
+        if let Some(c) = &cookies.0 {
+            cmd.arg("--cookies").arg(c);
+        }
         cmd.args(&args)
             // Inside the sandbox only the cache directory is writable.
             .env("HOME", &cache)
@@ -919,7 +988,7 @@ impl Online {
         std::fs::create_dir_all(&cache)?;
         Ok(Online {
             cfg: cfg.clone(),
-            ytdlp: YtDlp::new(&cfg.yt_dlp, cache),
+            ytdlp: YtDlp::new(&cfg.yt_dlp, cache, Cookies::new(&cfg.cookies)),
             store: OnlineStore::open(&state_dir.join("online.db"))?,
         })
     }
@@ -955,12 +1024,17 @@ impl Online {
     /// format chosen, one video (not the playlist an address may also
     /// name), and our yt-dlp.
     pub fn mpv_args(&self) -> Vec<String> {
-        vec![
+        let mut a = vec![
             "--ytdl=yes".into(),
             format!("--ytdl-format={}", self.cfg.format),
             "--ytdl-raw-options=no-playlist=".into(),
             format!("--script-opts=ytdl_hook-ytdl_path={},ytdl_hook-try_ytdl_first=yes", self.cfg.yt_dlp),
-        ]
+        ];
+        // One mpv at a time: its own copy of the cookie file.
+        if let Some(c) = self.ytdlp.cookies.copy_to(&self.ytdlp.cache_dir.join("cookies-mpv.txt")) {
+            a.push(format!("--ytdl-raw-options-append=cookies={}", c.display()));
+        }
+        a
     }
 }
 
@@ -1144,6 +1218,38 @@ mod tests {
         let e = "WARNING: x\nERROR: [youtube] zzz: Video unavailable. This video is private\n";
         assert_eq!(error_line(e), "[youtube] zzz: Video unavailable. This video is private");
         assert_eq!(error_line(""), "yt-dlp failed");
+        let bot =
+            "ERROR: [youtube] 27is5tVlBHI: Sign in to confirm you’re not a bot. This helps protect our community.";
+        assert!(error_line(bot).starts_with("YouTube asks to sign in"));
+        assert!(is_bot_check("Sign in to confirm you're not a bot"));
+        assert!(!is_bot_check("Video unavailable"));
+    }
+
+    #[tokio::test]
+    async fn cookies_reach_yt_dlp() {
+        // A stand-in that answers with the cookie file it was given.
+        let dir = tempfile::tempdir().unwrap();
+        let prog = dir.path().join("fake-yt-dlp");
+        std::fs::write(
+            &prog,
+            "#!/bin/sh\n[ \"$1\" = --cookies ] || { echo 'ERROR: no cookies' >&2; exit 1; }\nprintf '{\"_type\":\"playlist\",\"entries\":[{\"url\":\"https://e.org/v\",\"title\":\"%s\"}]}' \"$(cat \"$2\")\"\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let source = dir.path().join("mine.txt");
+        std::fs::write(&source, "# Netscape HTTP Cookie File").unwrap();
+        let cache = dir.path().join("cache");
+        std::fs::create_dir(&cache).unwrap();
+        let y = YtDlp::new(&prog.display().to_string(), cache.clone(), Cookies::new(&source.display().to_string()));
+        let r = y.search("x", 1, Kind::Video).await.unwrap();
+        assert_eq!(r[0].title, "# Netscape HTTP Cookie File");
+        // The copy is gone afterwards; the user's file stays.
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);
+        assert!(source.exists());
+        // Without a readable file: no --cookies.
+        let y = YtDlp::new(&prog.display().to_string(), cache, Cookies::new("/nonexistent/cookies.txt"));
+        assert!(matches!(y.search("x", 1, Kind::Video).await, Err(OnlineError::Failed(m)) if m == "no cookies"));
     }
 
     #[tokio::test]
@@ -1158,14 +1264,14 @@ mod tests {
         .unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let y = YtDlp::new(&prog.display().to_string(), dir.path().to_path_buf());
+        let y = YtDlp::new(&prog.display().to_string(), dir.path().to_path_buf(), Cookies::default());
         let r = y.search("it's $(rm -rf /)", 2, Kind::Video).await.unwrap();
         assert_eq!(r[0].title, "ytsearch2:it's $(rm -rf /)");
         match y.resolve("https://e.org/nothing").await {
             Err(OnlineError::Failed(m)) => assert_eq!(m, "Unsupported URL"),
             other => panic!("{other:?}"),
         }
-        let missing = YtDlp::new("/nonexistent/yt-dlp", dir.path().to_path_buf());
+        let missing = YtDlp::new("/nonexistent/yt-dlp", dir.path().to_path_buf(), Cookies::default());
         assert!(matches!(missing.search("x", 1, Kind::Video).await, Err(OnlineError::Spawn(_))));
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "prmp-teletext"
-description = "DVB teletext decoder (EN 300 472, EN 300 706 level 1.5) and ARD Text web pages for prmp"
+description = "DVB teletext decoder (EN 300 472, EN 300 706 level 1.5) and broadcasters' teletext web pages for prmp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

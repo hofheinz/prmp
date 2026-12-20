@@ -2031,7 +2031,10 @@ fn main() -> anyhow::Result<()> {
             for row in r["rows"].as_array().cloned().unwrap_or_default() {
                 println!("{}", teletext_plain(row["text"].as_str().unwrap_or("")));
             }
-            let source = if info["source"] == "web" { "ARD Text on the web" } else { "the stream" };
+            let source = match info["site"].as_str() {
+                Some(site) if info["source"] == "web" => format!("{site} on the web"),
+                _ => "the stream".to_string(),
+            };
             let pages = info["pages"].as_array().map_or(0, |p| p.len());
             println!();
             println!(

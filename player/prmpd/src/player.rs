@@ -646,6 +646,7 @@ impl Player {
                 cfg.live_tv.enabled && cfg.live_tv.teletext,
                 cfg.downloads.enabled,
                 crate::recordings::find_program("ffmpeg"),
+                crate::recordings::find_program("ffprobe"),
             )),
             teletext_screen: Mutex::new(None),
             teletext_shows: Default::default(),

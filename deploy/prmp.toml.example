@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 21
+version = 22
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -58,8 +58,9 @@ enabled = false
 # (the sandbox blocks all others). For both of the above: [443, 554].
 tcp_ports = []
 # Teletext for the channel playing, in the app and on the TV (0.8.16): read
-# from the channel's stream over a second connection (needs ffmpeg), for Das
-# Erste from ARD Text on the web (needs [downloads]). false: none.
+# from the channel's stream over a second connection (needs ffmpeg), or from
+# the broadcaster's web site where there is one (Das Erste, WDR, NDR, SWR, SR,
+# ORF; needs [downloads]). false: none.
 # teletext = true
 
 [online_video]
@@ -79,6 +80,12 @@ format = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo
 tcp_ports = [443, 80]
 # Results of a search.
 search_results = 20
+# A cookie file for yt-dlp (0.8.17), exported from a browser signed in to
+# YouTube (Netscape format, e.g. with a cookies.txt extension), for when
+# YouTube asks to "sign in to confirm you're not a bot". Best from an
+# account of its own: YouTube may block accounts it takes for downloaders.
+# prmpd hands yt-dlp a copy each time; the file itself is only read.
+# cookies = "/etc/prmp/youtube-cookies.txt"
 
 [audio]
 # Music playback (prmpd's own audio engine); mpv uses the same device.

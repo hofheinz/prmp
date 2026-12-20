@@ -2466,8 +2466,17 @@ feature that makes the player itself go online, so it is strictly opt-in.
   plays, a playlist can be played or saved). Sharing a link from the
   YouTube app or a browser to prmp opens the same dialog. Now playing
   shows the thumbnail, the channel and the position in the list.
-- Not included: signing in to sites (no cookies; private or age-gated
-  videos fail with yt-dlp's message), downloads, and YouTube's
+- *Bot check and cookies* (0.8.17, §8.13zu): yt-dlp's `ERROR:` line
+  reaches the app also when mpv's hook ran yt-dlp (read from mpv's
+  stderr, `[ytdl_hook] ERROR: …`), and YouTube's "sign in to confirm
+  you're not a bot" is explained in plain words; a list is not skipped
+  through then. `[online_video] cookies` names a Netscape cookie file;
+  yt-dlp writes back the file it is given, so each run gets its own
+  copy in the cache directory (`--cookies`, removed afterwards), and mpv's
+  hook one copy (`--ytdl-raw-options-append=cookies=…`). The sandbox
+  reads the file itself.
+- Not included: signing in to sites (besides the cookie file; private or
+  age-gated videos fail with yt-dlp's message), downloads, and YouTube's
   recommendations or channel browsing (a channel's address plays its
   videos as a playlist).
 ### 8.13f Internet radio
@@ -4161,17 +4170,33 @@ another channel's teletext is asked for).
   list on stderr tells which PIDs are teletext. A FRITZ!Box URL with
   `pids=` names the PIDs it sends; when no teletext arrives within 12 s,
   the teletext PID ffmpeg reported is added to it and ffmpeg starts once
-  more. Without any teletext the state is `no_teletext`; when ffmpeg
+  more. Since 0.8.17 ffprobe looks at such a channel first (programs and
+  streams, at most 20 s, kept per URL while prmpd runs), and `pids=` is
+  narrowed to the PAT, the PMT and the teletext PIDs, so the second
+  session costs a few kB/s instead of a copy of the channel; a channel
+  without teletext gets no session. Internet streams (HLS, DASH) carry
+  none and get none (`NotInStream`). Without any teletext the state is `no_teletext`; when ffmpeg
   ends, `ended` with its last error, and a new start after 30 s on the
   next request. How many sessions a router allows at once is up to it.
-- Web: Das Erste (by name) comes from ARD Text (`www.ard-text.de`,
-  needs `[downloads] enabled`), whatever its URL. A page there is HTML
-  with a span per run of cells (`fg<c> bg<c>`) and GIFs for mosaics
-  (`g1<colour><hex>.gif`, the colour of the image winning); a missing
-  page answers 302 to the next one, which is shown as `next`. Pages are
-  fetched when asked for and kept for a minute (missing ones for 10).
-  ZDF stopped its web teletext; ZDF and the others come only from the
-  stream.
+- Web (`prmp_teletext::web::Site`, chosen by the channel's name; needs
+  `[downloads] enabled`, whatever the channel's URL; without downloads a
+  DVB stream is used instead): Das Erste from ARD Text
+  (`www.ard-text.de`), and since 0.8.17 WDR (`www1.wdr.de/wdrtext`), NDR
+  (`www.ndr.de/public/teletext`, no longer linked from ndr.de but
+  served), SWR BW and RP (`wraps.swr.de/videotext`), SR (SAARTEXT,
+  `www.saartext.de`, text only) and ORF 1, 2, III and Sport +
+  (`text.orf.at`). Each site has its own markup and its own module; all
+  give the same rows. Mosaics: ARD and ORF as GIF names or attributes
+  with colour and G1 code, WDR as a class per run (`gblue_7Fh`), SWR per
+  cell (`g1c<colour><code>`), NDR as characters of its font (U+E000 plus
+  the cells, the order ours has). Missing pages: ARD answers 302 to the
+  next page (shown as `next`), NDR and ORF 404, WDR shows page 100, SR
+  an empty page, SWR "0 subpages". Where a site names the pages before
+  and after, stepping follows them and they are the red and green
+  links. Pages are fetched when asked for and kept for a minute
+  (missing ones for 10). Gone: ZDF (a redirect to heute.de), 3sat (to
+  its home page), n-tv (since November 2025); KiKA and the private
+  channels show pictures only.
 
 *On the TV* (`player_teletext.rs`): an mpv OSD overlay (ASS, id 48; the
 guide is 47) of 40×25 cells, 32×40 px on 1920×1080, drawn again only
@@ -4192,6 +4217,26 @@ teletext and the other way round.
 playing) drawing the cells itself (monospace, mosaics as rectangles),
 asking for the page every 2 s while it is shown; tapping a page number
 goes there; reveal; show on the TV.
+
+### 8.13zu YouTube's bot check, teletext from more sites (0.8.17)
+
+- *Online video*: YouTube had started to answer the player's address
+  with "Sign in to confirm you're not a bot"; mpv then opened the page
+  itself and failed with "unrecognized file format", and a list skipped
+  through all its videos. Now mpv's stderr is read byte-wise (a line
+  that is not UTF-8 no longer ends the reader), the hook's yt-dlp error
+  is kept with the playback and shown instead of mpv's, the bot check is
+  explained (`online::explain`) and stops a list instead of skipping,
+  and `[online_video] cookies` (config 22, migrated with its comment)
+  hands yt-dlp a cookie file (§8.13e).
+- *Teletext*: web pages for WDR, NDR, SWR BW/RP, SR and ORF besides
+  ARD (§8.13zt), preferred for those channels whatever their source; no
+  second session for internet streams; for a FRITZ!Box one that asks
+  only for the teletext PIDs. Web pages give red and green as the pages
+  before and after. `GET /tv/teletext` has `site`.
+- *App*: the TV button of the teletext screen is a toggle (shown on the
+  TV: tap to take it off) and keeps the TV on the page turned to in the
+  app.
 
 ### 8.14 Versions
 

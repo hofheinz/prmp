@@ -6,6 +6,7 @@
 //! that does not exist is answered with a redirect to the next one.
 
 use crate::page::{COLUMNS, Cell, ROWS, Row, mosaic};
+use crate::web::{WebPage, attribute, entity};
 
 /// The address of a page.
 pub fn url(page: u16, sub: u16) -> String {
@@ -14,16 +15,6 @@ pub fn url(page: u16, sub: u16) -> String {
     } else {
         format!("https://www.ard-text.de/index.php?page={page}")
     }
-}
-
-/// A page read from the web view.
-#[derive(Debug, Clone, PartialEq)]
-pub struct WebPage {
-    /// 25 rows; row 0 (the header) and 24 (Fastext) are left empty.
-    pub rows: Vec<Row>,
-    /// The subpage shown and how many there are (1/1 for none).
-    pub sub: u16,
-    pub subpages: u16,
 }
 
 /// Read a page; `None` if the HTML has no page in it.
@@ -46,7 +37,7 @@ pub fn parse(html: &str) -> Option<WebPage> {
             Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
         })
         .unwrap_or((1, 1));
-    Some(WebPage { rows, sub, subpages })
+    Some(WebPage { rows, sub, subpages, next: None, prev: None })
 }
 
 /// A colour class's colour: `b` black, `r`, `g`, `y`, `bl` blue, `m`, `c`,
@@ -95,18 +86,6 @@ fn parse_row(html: &str) -> Row {
         *r = c;
     }
     row
-}
-
-/// The value of an attribute in a tag (quoted either way).
-fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    for q in ['\'', '"'] {
-        let key = format!("{name}={q}");
-        if let Some(i) = tag.find(&key) {
-            let v = &tag[i + key.len()..];
-            return v.find(q).map(|e| &v[..e]);
-        }
-    }
-    None
 }
 
 /// The cells of a run: text, entities and mosaic pictures; other tags
@@ -166,35 +145,6 @@ fn mosaic_picture(src: &str, fg: u8, bg: u8) -> Cell {
         Some((c, code)) => Cell { ch: mosaic(code, false), fg: c.unwrap_or(fg), bg, flags: 0 },
         None => Cell { ch: ' ', fg, bg, flags: 0 },
     }
-}
-
-fn entity(name: &str) -> Option<char> {
-    if let Some(n) = name.strip_prefix('#') {
-        let v = match n.strip_prefix(['x', 'X']) {
-            Some(h) => u32::from_str_radix(h, 16).ok()?,
-            None => n.parse().ok()?,
-        };
-        return char::from_u32(v).map(|c| if c == '\u{a0}' { ' ' } else { c });
-    }
-    Some(match name {
-        "nbsp" => ' ',
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "auml" => 'ä',
-        "ouml" => 'ö',
-        "uuml" => 'ü',
-        "Auml" => 'Ä',
-        "Ouml" => 'Ö',
-        "Uuml" => 'Ü',
-        "szlig" => 'ß',
-        "deg" => '°',
-        "sect" => '§',
-        "euro" => '€',
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

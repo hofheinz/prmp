@@ -1780,8 +1780,10 @@ data class WebBookmarks(val bookmarks: List<WebBookmark> = emptyList())
 data class TeletextInfo(
     val channel: Long = 0,
     val name: String = "",
-    /** `stream` (read from the channel's stream) or `web` (ARD Text on the web). */
+    /** `stream` (read from the channel's stream) or `web` (the broadcaster's web site, [site]). */
     val source: String = "stream",
+    /** The web service's name ("WDR Text"), for `web`. */
+    val site: String? = null,
     /** `starting`, `receiving`, `no_teletext` or `ended` (then [message] says why). */
     val state: String = "starting",
     val message: String? = null,

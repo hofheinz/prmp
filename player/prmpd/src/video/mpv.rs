@@ -355,6 +355,11 @@ pub struct State {
     /// Ended by us because playback never started (see `give_up`).
     #[serde(skip)]
     pub gave_up: bool,
+    /// yt-dlp's error in mpv's yt-dlp hook (an online video it could not
+    /// look up, 0.8.17): mpv then opens the page itself and fails with
+    /// "unrecognized file format", which says nothing.
+    #[serde(skip)]
+    pub ytdl_error: Option<String>,
     /// Since when mpv is paused, and how long it was paused before
     /// (0.7.20): a live channel is this far behind live.
     #[serde(skip)]
@@ -374,6 +379,19 @@ pub struct State {
     /// The audio codec (mpv's `audio-codec-name`, e.g. "mp3", "aac").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_codec: Option<String>,
+}
+
+/// yt-dlp's error in a line of mpv's yt-dlp hook (`[ytdl_hook] ERROR:
+/// [youtube] ID: …`), without the prefixes.
+fn ytdl_error(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("[ytdl_hook] ")?.trim().strip_prefix("ERROR:")?.trim();
+    // "[youtube] 27is5tVlBHI: Sign in …": the extractor and the ID.
+    let rest = match rest.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+        Some((_, r)) => r.split_once(": ").map_or(r, |(_, m)| m),
+        None => rest,
+    };
+    let rest: String = rest.chars().filter(|c| !c.is_control()).take(300).collect();
+    (!rest.trim().is_empty()).then(|| rest.trim().to_string())
 }
 
 impl State {
@@ -400,6 +418,9 @@ impl State {
 
     /// The message for a run that did not play.
     pub fn not_played(&self) -> String {
+        if let Some(e) = &self.ytdl_error {
+            return crate::online::explain(e);
+        }
         match (&self.error, self.failure()) {
             (Some(e), _) => e.clone(),
             (None, Some(m)) => format!("mpv could not play it: {m}"),
@@ -762,10 +783,18 @@ impl Mpv {
         if let Some(err) = child.stderr.take() {
             let state = state.clone();
             tokio::spawn(async move {
-                let mut lines = BufReader::new(err).lines();
+                let mut err = BufReader::new(err);
                 let mut said = Said::default();
-                while let Ok(Some(l)) = lines.next_line().await {
+                let mut buf = Vec::new();
+                // Lines as bytes: one that is not UTF-8 (a file name, a
+                // library's message) must not end the reading (0.8.17).
+                while err.read_until(b'\n', &mut buf).await.is_ok_and(|n| n > 0) {
+                    let l = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
+                    buf.clear();
                     let mut st = state.lock().unwrap();
+                    if let Some(e) = ytdl_error(&l) {
+                        st.ytdl_error = Some(e);
+                    }
                     // Once it plays, a damaged stream can make the decoder
                     // complain many times a second: only the first few a
                     // minute in the usual log, the rest in the debug log.
@@ -2439,6 +2468,18 @@ mod tests {
         mpv.choose_forced_subs(Some(2)).await;
         assert_eq!(get(&mpv, "sid").await, json!(1));
         mpv.quit().await;
+    }
+
+    #[test]
+    fn yt_dlp_errors_in_the_hook() {
+        let l = "[ytdl_hook] ERROR: [youtube] 27is5tVlBHI: Sign in to confirm you’re not a bot. Use --cookies";
+        assert_eq!(ytdl_error(l).as_deref(), Some("Sign in to confirm you’re not a bot. Use --cookies"));
+        assert_eq!(ytdl_error("[ytdl_hook] ERROR: Unsupported URL").as_deref(), Some("Unsupported URL"));
+        assert_eq!(ytdl_error("[ytdl_hook] youtube-dl failed: unexpected error occurred"), None);
+        assert_eq!(ytdl_error("[ffmpeg] tcp: Failed to resolve hostname"), None);
+        let st =
+            State { ytdl_error: ytdl_error(l), error: Some("unrecognized file format".into()), ..Default::default() };
+        assert!(st.not_played().starts_with("YouTube asks to sign in"), "{}", st.not_played());
     }
 
     #[test]

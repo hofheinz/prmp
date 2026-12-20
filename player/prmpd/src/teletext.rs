@@ -6,9 +6,17 @@
 //!   copies only its subtitle and teletext tracks as MPEG-TS to us), decoded
 //!   by `prmp-teletext` as the pages come by (a full cycle of a magazine
 //!   takes about 20–30 s). A FRITZ!Box names the PIDs it sends in the URL
-//!   (`pids=`); if the teletext PID is not among them it is added.
-//! - **ARD Text on the web** (`www.ard-text.de`) for Das Erste: pages
-//!   fetched as asked (with `[downloads] enabled`), kept a minute.
+//!   (`pids=`): ffprobe looks at the channel once for a few seconds, and
+//!   the session then asks for the PAT, the PMT and the teletext PIDs only
+//!   (a few kB/s instead of a second copy of the channel, 0.8.17). Streams
+//!   from the internet (HLS) carry no teletext and get no session.
+//! - **the broadcaster's web site** for the channels that have one
+//!   ([`Site`]: Das Erste, WDR, NDR, SWR BW and RP, SR, ORF 1, 2, III and
+//!   Sport +; 0.8.17
+//!   added all but Das Erste): pages fetched as asked (with
+//!   `[downloads] enabled`), kept a minute. Used whatever the channel's
+//!   source, as a page costs a few kB where the stream costs a second
+//!   copy of the channel.
 //!
 //! One channel at a time. A session starts when teletext is asked for and
 //! runs while it is used or while its channel plays (see [`Teletext::sweep`]).
@@ -16,7 +24,8 @@
 use crate::screen_guide::{esc, rect};
 use crate::tv::Channel;
 use prmp_teletext::page::{BELOW, CONCEAL, DOUBLE, text_row};
-use prmp_teletext::{COLUMNS, Cell, Decoder, ROWS, Row, RowJson, ard};
+use prmp_teletext::web::{Site, WebPage};
+use prmp_teletext::{COLUMNS, Cell, Decoder, ROWS, Row, RowJson};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -67,14 +76,16 @@ pub enum TtxError {
     Disabled,
     #[error("teletext needs ffmpeg on the player (apk add ffmpeg)")]
     NoFfmpeg,
-    #[error("ARD Text comes from the web: downloads are switched off ([downloads] enabled = false)")]
+    #[error("this channel's teletext comes from the web: downloads are switched off ([downloads] enabled = false)")]
     NoDownloads,
+    #[error("this channel comes from the internet (HLS), and such streams carry no teletext")]
+    NotInStream,
 }
 
 /// What the web view answered for a page.
 #[derive(Debug, Clone)]
 enum WebEntry {
-    Page(ard::WebPage),
+    Page(WebPage),
     /// No such page; the next one there is, if the site said.
     Missing(Option<u16>),
 }
@@ -84,6 +95,8 @@ pub struct Session {
     pub channel: i64,
     pub name: String,
     pub source: Source,
+    /// The web site, for [`Source::Web`].
+    pub site: Option<Site>,
     url: String,
     decoder: Mutex<Decoder>,
     web: Mutex<HashMap<(u16, u16), (Instant, WebEntry)>>,
@@ -94,12 +107,13 @@ pub struct Session {
 }
 
 impl Session {
-    fn new(ch: &Channel, source: Source) -> Session {
+    fn new(ch: &Channel, source: Source, site: Option<Site>) -> Session {
         let state = if source == Source::Web { State::Receiving } else { State::Starting };
         Session {
             channel: ch.id,
             name: ch.name.clone(),
             source,
+            site,
             url: ch.url.clone(),
             decoder: Mutex::new(Decoder::new()),
             web: Mutex::new(HashMap::new()),
@@ -119,6 +133,22 @@ impl Session {
             *self.ended_at.lock().unwrap() = Some(Instant::now());
         }
         *self.state.lock().unwrap() = (s, message);
+    }
+
+    /// The page after (`up`) or before `from` as the site links it, if
+    /// `from` was fetched lately.
+    fn web_link(&self, from: u16, up: bool) -> Option<u16> {
+        let web = self.web.lock().unwrap();
+        web.iter().find_map(|((n, _), (at, e))| match e {
+            WebEntry::Page(p) if *n == from && at.elapsed() < WEB_FRESH => {
+                if up {
+                    p.next
+                } else {
+                    p.prev
+                }
+            }
+            _ => None,
+        })
     }
 
     pub fn touch(&self) {
@@ -168,6 +198,7 @@ impl Session {
             "channel": self.channel,
             "name": self.name,
             "source": self.source,
+            "site": self.site.map(Site::name),
             "state": state,
             "message": message,
             "initial_page": self.initial_page(),
@@ -217,12 +248,15 @@ pub struct Teletext {
     enabled: bool,
     downloads: bool,
     ffmpeg: Option<PathBuf>,
+    ffprobe: Option<PathBuf>,
     agent: ureq::Agent,
     current: Mutex<Option<Arc<Session>>>,
+    /// What ffprobe found per channel URL (kept while prmpd runs).
+    probed: Arc<Mutex<HashMap<String, Probe>>>,
 }
 
 impl Teletext {
-    pub fn new(enabled: bool, downloads: bool, ffmpeg: Option<PathBuf>) -> Teletext {
+    pub fn new(enabled: bool, downloads: bool, ffmpeg: Option<PathBuf>, ffprobe: Option<PathBuf>) -> Teletext {
         let agent = ureq::Agent::config_builder()
             .user_agent(crate::net::user_agent())
             .timeout_global(Some(Duration::from_secs(15)))
@@ -232,7 +266,7 @@ impl Teletext {
             .max_redirects(0)
             .build()
             .new_agent();
-        Teletext { enabled, downloads, ffmpeg, agent, current: Mutex::new(None) }
+        Teletext { enabled, downloads, ffmpeg, ffprobe, agent, current: Mutex::new(None), probed: Arc::default() }
     }
 
     pub fn enabled(&self) -> bool {
@@ -244,8 +278,18 @@ impl Teletext {
         if !self.enabled {
             return Err(TtxError::Disabled);
         }
-        if is_das_erste(&ch.name) {
-            return if self.downloads { Ok(Source::Web) } else { Err(TtxError::NoDownloads) };
+        // The web site where there is one; without downloads, the stream
+        // where it can carry teletext.
+        if Site::for_channel(&ch.name).is_some() {
+            if self.downloads {
+                return Ok(Source::Web);
+            }
+            if !may_carry_teletext(&ch.url) || self.ffmpeg.is_none() {
+                return Err(TtxError::NoDownloads);
+            }
+        }
+        if !may_carry_teletext(&ch.url) {
+            return Err(TtxError::NotInStream);
         }
         if self.ffmpeg.is_none() {
             return Err(TtxError::NoFfmpeg);
@@ -276,12 +320,16 @@ impl Teletext {
         if let Some(old) = cur.take() {
             old.stop();
         }
-        let s = Arc::new(Session::new(ch, source));
-        tracing::info!("teletext: {} (from the {})", ch.name, if source == Source::Web { "web" } else { "stream" });
+        let site = if source == Source::Web { Site::for_channel(&ch.name) } else { None };
+        let s = Arc::new(Session::new(ch, source, site));
+        match site {
+            Some(site) => tracing::info!("teletext: {} (from the web: {})", ch.name, site.name()),
+            None => tracing::info!("teletext: {} (from the stream)", ch.name),
+        }
         if source == Source::Stream
             && let Some(ffmpeg) = self.ffmpeg.clone()
         {
-            tokio::spawn(run_stream(s.clone(), ffmpeg));
+            tokio::spawn(run_stream(s.clone(), ffmpeg, self.ffprobe.clone(), self.probed.clone()));
         }
         *cur = Some(s.clone());
         Ok(s)
@@ -327,7 +375,7 @@ impl Teletext {
             Source::Web => {
                 let sub = sub.unwrap_or(1).max(1);
                 match self.web_entry(s, number, sub).await {
-                    Ok(WebEntry::Page(p)) => web_view(number, p),
+                    Ok(WebEntry::Page(p)) => web_view(s.site.map_or("", Site::name), number, p),
                     Ok(WebEntry::Missing(next)) => View { next, ..View::waiting(number, None) },
                     Err(e) => {
                         s.set_state(State::Ended, Some(e));
@@ -343,6 +391,8 @@ impl Teletext {
         s.touch();
         match s.source {
             Source::Stream => s.decoder.lock().unwrap().step(from, up),
+            // The site's own links, where the page was fetched and has them.
+            Source::Web if s.web_link(from, up).is_some() => s.web_link(from, up),
             Source::Web if up => {
                 let n = if from >= 899 { 100 } else { from + 1 };
                 match self.web_entry(s, n, 1).await.ok()? {
@@ -374,8 +424,10 @@ impl Teletext {
             }
         }
         let agent = self.agent.clone();
-        let e =
-            tokio::task::spawn_blocking(move || fetch_web(&agent, number, sub)).await.map_err(|e| e.to_string())??;
+        let site = s.site.ok_or("no web site for this channel")?;
+        let e = tokio::task::spawn_blocking(move || fetch_web(&agent, site, number, sub))
+            .await
+            .map_err(|e| e.to_string())??;
         s.set_state(State::Receiving, None);
         let mut web = s.web.lock().unwrap();
         if web.len() >= WEB_MAX_ENTRIES {
@@ -386,32 +438,26 @@ impl Teletext {
     }
 }
 
-/// Das Erste, whose teletext (ARD Text) is on the web.
-pub fn is_das_erste(name: &str) -> bool {
-    let n = name.to_lowercase();
-    let n = n.trim().trim_end_matches(" hd").trim_end_matches(" sd").trim();
-    n.contains("das erste") || n == "ard"
-}
-
-/// One page from ARD Text's web view.
-fn fetch_web(agent: &ureq::Agent, number: u16, sub: u16) -> Result<WebEntry, String> {
+/// One page from a web site.
+fn fetch_web(agent: &ureq::Agent, site: Site, number: u16, sub: u16) -> Result<WebEntry, String> {
     use std::io::Read;
-    let url = ard::url(number, sub);
-    let resp = agent.get(&url).call().map_err(|e| format!("ARD Text: {e}"))?;
+    let url = site.url(number, sub);
+    let name = site.name();
+    let resp = agent.get(&url).call().map_err(|e| format!("{name}: {e}"))?;
     let status = resp.status().as_u16();
-    if (300..400).contains(&status) {
+    if (300..400).contains(&status) && site.redirects_missing() {
         let next = resp.headers().get("location").and_then(|l| l.to_str().ok()).and_then(page_in_url);
         return Ok(WebEntry::Missing(next.filter(|n| *n != number)));
     }
-    if status == 404 {
+    if status == 404 || status == 410 {
         return Ok(WebEntry::Missing(None));
     }
     if status != 200 {
-        return Err(format!("ARD Text: HTTP {status}"));
+        return Err(format!("{name}: HTTP {status}"));
     }
     let mut body = Vec::new();
-    resp.into_body().into_reader().take(WEB_MAX_BYTES).read_to_end(&mut body).map_err(|e| format!("ARD Text: {e}"))?;
-    Ok(match ard::parse(&String::from_utf8_lossy(&body)) {
+    resp.into_body().into_reader().take(WEB_MAX_BYTES).read_to_end(&mut body).map_err(|e| format!("{name}: {e}"))?;
+    Ok(match site.parse(&String::from_utf8_lossy(&body), number) {
         Some(p) => WebEntry::Page(p),
         None => WebEntry::Missing(None),
     })
@@ -422,11 +468,12 @@ fn page_in_url(l: &str) -> Option<u16> {
     l.split(['?', '&']).find_map(|kv| kv.strip_prefix("page=")?.parse().ok()).filter(|n| (100..=899).contains(n))
 }
 
-/// A web page as a view, with a header row of our own.
-fn web_view(number: u16, p: ard::WebPage) -> View {
+/// A web page as a view, with a header row of our own; red and green go
+/// to the pages before and after where the site says.
+fn web_view(name: &str, number: u16, p: WebPage) -> View {
     let mut rows = p.rows;
     let now = crate::tv_guide::now();
-    let mut head = format!(" {number:03}  ARD Text");
+    let mut head = format!(" {number:03}  {name}");
     while head.chars().count() < 34 {
         head.push(' ');
     }
@@ -439,17 +486,139 @@ fn web_view(number: u16, p: ard::WebPage) -> View {
     let sub = if p.subpages > 1 { p.sub } else { 0 };
     // The page changes with the minute (the clock) and its contents.
     let version = (now / 60) as u64;
-    View { number, found: true, sub, subpages, rows, links: [None; 5], version, next: None }
+    View { number, found: true, sub, subpages, rows, links: [p.prev, p.next, None, None, None], version, next: None }
 }
 
 /// The stream's teletext: ffmpeg copies the channel's subtitle and
 /// teletext tracks to us; restarted once with the teletext PID added if
 /// the URL leaves it out.
-async fn run_stream(s: Arc<Session>, ffmpeg: PathBuf) {
+/// Whether a channel's stream can carry teletext: DVB as MPEG-TS (rtsp,
+/// rtp, udp, http without a playlist). HLS and DASH from the internet
+/// carry none.
+pub fn may_carry_teletext(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    if ["rtsp://", "rtp://", "udp://"].iter().any(|p| l.starts_with(p)) {
+        return true;
+    }
+    let path = l.split(['?', '#']).next().unwrap_or("");
+    (l.starts_with("http://") || l.starts_with("https://"))
+        && ![".m3u8", ".m3u", ".mpd"].iter().any(|e| path.ends_with(e))
+        && !l.contains("m3u8")
+}
+
+/// A channel's PMT and teletext PIDs, as ffprobe found them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Probe {
+    pmt: u16,
+    teletext: Vec<u16>,
+}
+
+/// ffprobe's `-show_programs` JSON: the program with teletext (else the
+/// first one, with none).
+fn parse_probe(v: &Value) -> Option<Probe> {
+    let pid = |s: &Value| -> Option<u16> {
+        let t = s.as_str()?;
+        u16::from_str_radix(t.trim_start_matches("0x"), 16).ok()
+    };
+    let programs = v["programs"].as_array()?;
+    let found: Vec<Probe> = programs
+        .iter()
+        .filter_map(|p| {
+            let pmt = u16::try_from(p["pmt_pid"].as_u64()?).ok()?;
+            let teletext = p["streams"]
+                .as_array()
+                .map(|st| {
+                    st.iter()
+                        .filter(|s| s["codec_name"].as_str() == Some("dvb_teletext"))
+                        .filter_map(|s| pid(&s["id"]))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(Probe { pmt, teletext })
+        })
+        .collect();
+    found.iter().find(|p| !p.teletext.is_empty()).or(found.first()).cloned()
+}
+
+/// `url` with its `pids=` replaced by `pids`; `None` if it has none (or
+/// asks for all).
+fn only_pids(url: &str, pids: &[u16]) -> Option<String> {
+    let (base, query) = url.split_once('?')?;
+    let list = pids.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+    let mut found = false;
+    let parts: Vec<String> = query
+        .split('&')
+        .map(|kv| match kv.strip_prefix("pids=") {
+            Some(old) if !old.eq_ignore_ascii_case("all") => {
+                found = true;
+                format!("pids={list}")
+            }
+            _ => kv.to_string(),
+        })
+        .collect();
+    found.then(|| format!("{base}?{}", parts.join("&")))
+}
+
+/// Ask ffprobe for the channel's programs (a few seconds of the stream).
+async fn probe(ffprobe: &Path, url: &str) -> Result<Probe, String> {
+    let mut c = tokio::process::Command::new(ffprobe);
+    c.args(["-v", "error", "-rw_timeout", "15000000", "-analyzeduration", "3000000", "-show_programs"])
+        .args(["-show_entries", "program=pmt_pid:stream=id,codec_name", "-of", "json", url])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(20), c.output())
+        .await
+        .map_err(|_| "ffprobe took too long".to_string())?
+        .map_err(|e| format!("ffprobe: {e}"))?;
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    parse_probe(&v).ok_or_else(|| {
+        let err = String::from_utf8_lossy(&out.stderr);
+        format!("ffprobe: {}", err.lines().last().unwrap_or("no programs found").trim())
+    })
+}
+
+async fn run_stream(
+    s: Arc<Session>,
+    ffmpeg: PathBuf,
+    ffprobe: Option<PathBuf>,
+    probed: Arc<Mutex<HashMap<String, Probe>>>,
+) {
     use tokio::io::AsyncReadExt;
     let mut stop = s.stop.subscribe();
     let mut url = s.url.clone();
     let mut added = false;
+    // A URL that names its PIDs (a FRITZ!Box): only the teletext ones.
+    let mut narrowed = false;
+    if let (Some(fp), Some(_)) = (&ffprobe, only_pids(&s.url, &[])) {
+        let known = probed.lock().unwrap().get(&s.url).cloned();
+        let found = match known {
+            Some(p) => Ok(p),
+            None => tokio::select! {
+                _ = stop.changed() => return,
+                r = probe(fp, &s.url) => r,
+            },
+        };
+        match found {
+            Ok(p) if p.teletext.is_empty() => {
+                tracing::info!("teletext: {}: the channel carries none", s.name);
+                probed.lock().unwrap().insert(s.url.clone(), p);
+                s.set_state(State::NoTeletext, None);
+                return;
+            }
+            Ok(p) => {
+                let mut pids = vec![0, p.pmt];
+                pids.extend(&p.teletext);
+                if let Some(u) = only_pids(&s.url, &pids) {
+                    tracing::info!("teletext: {}: only PIDs {pids:?} of the channel", s.name);
+                    url = u;
+                    narrowed = true;
+                    added = true;
+                }
+                probed.lock().unwrap().insert(s.url.clone(), p);
+            }
+            Err(e) => tracing::info!("teletext: {}: {e}; the whole stream then", s.name),
+        }
+    }
     loop {
         if *stop.borrow() {
             return;
@@ -497,7 +666,13 @@ async fn run_stream(s: Arc<Session>, ffmpeg: PathBuf) {
                         let _ = child.kill().await;
                         break;
                     }
-                    _ => s.set_state(State::NoTeletext, None),
+                    _ => {
+                        if narrowed {
+                            // The channel may have changed its PIDs.
+                            probed.lock().unwrap().remove(&s.url);
+                        }
+                        s.set_state(State::NoTeletext, None)
+                    }
                 }
             }
         }
@@ -722,18 +897,54 @@ mod tests {
 
     #[test]
     fn sources() {
-        assert!(is_das_erste("Das Erste HD"));
-        assert!(is_das_erste("ARD"));
-        assert!(!is_das_erste("ARD-alpha"));
-        assert!(!is_das_erste("ZDF HD"));
-        let t = Teletext::new(true, true, Some("/usr/bin/ffmpeg".into()));
+        let t = Teletext::new(true, true, Some("/usr/bin/ffmpeg".into()), None);
         assert_eq!(t.source_for(&channel("Das Erste HD", "rtsp://x/")).unwrap(), Source::Web);
+        assert_eq!(t.source_for(&channel("WDR HD Köln", "https://x/master.m3u8")).unwrap(), Source::Web);
         assert_eq!(t.source_for(&channel("ZDF HD", "rtsp://x/")).unwrap(), Source::Stream);
-        let t = Teletext::new(true, false, None);
+        // Without downloads, a site's channel falls back to its stream.
+        let t = Teletext::new(true, false, Some("/usr/bin/ffmpeg".into()), None);
+        assert_eq!(t.source_for(&channel("NDR FS HH HD", "rtsp://x/")).unwrap(), Source::Stream);
+        assert!(matches!(t.source_for(&channel("ORF2", "https://x/a.m3u8")), Err(TtxError::NoDownloads)));
+        let t = Teletext::new(true, false, None, None);
         assert!(matches!(t.source_for(&channel("Das Erste", "rtsp://x/")), Err(TtxError::NoDownloads)));
         assert!(matches!(t.source_for(&channel("ZDF", "rtsp://x/")), Err(TtxError::NoFfmpeg)));
-        let t = Teletext::new(false, true, None);
+        let t = Teletext::new(false, true, None, None);
         assert!(matches!(t.source_for(&channel("ZDF", "rtsp://x/")), Err(TtxError::Disabled)));
+        // Internet streams (HLS) carry none: no second session for them.
+        let t = Teletext::new(true, true, Some("/usr/bin/ffmpeg".into()), None);
+        let hls = channel("ZDF", "https://zdf-hls-15.akamaized.net/hls/live/2016498/de/high/master.m3u8");
+        assert!(matches!(t.source_for(&hls), Err(TtxError::NotInStream)));
+        assert!(may_carry_teletext("rtsp://192.168.178.1:554/?avm=1&freq=450&pids=0,16,17"));
+        assert!(may_carry_teletext("udp://@239.0.0.1:5000"));
+        assert!(may_carry_teletext("http://tvh.local:9981/stream/channel/abc"));
+        assert!(!may_carry_teletext("https://example.org/live/index.m3u8?token=1"));
+        assert!(!may_carry_teletext("https://example.org/live/manifest.mpd"));
+    }
+
+    #[test]
+    fn only_the_teletext_pids() {
+        let url = "rtsp://192.168.178.1:554/?avm=1&freq=450&bw=8&msys=dvbc&pids=0,16,17,18,20,100,101,102,104";
+        assert_eq!(
+            only_pids(url, &[0, 100, 104]).as_deref(),
+            Some("rtsp://192.168.178.1:554/?avm=1&freq=450&bw=8&msys=dvbc&pids=0,100,104")
+        );
+        assert_eq!(only_pids("rtsp://x/?freq=1&pids=all", &[0]), None);
+        assert_eq!(only_pids("rtsp://x/?freq=1", &[0]), None);
+        let v: Value = serde_json::from_str(
+            r#"{"programs": [
+                {"pmt_pid": 99, "streams": []},
+                {"pmt_pid": 100, "streams": [
+                    {"codec_name": "mpeg2video", "id": "0x65"},
+                    {"codec_name": "dvb_teletext", "id": "0x68"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parse_probe(&v), Some(Probe { pmt: 100, teletext: vec![0x68] }));
+        let none: Value = serde_json::from_str(
+            r#"{"programs": [{"pmt_pid": 99, "streams": [{"codec_name": "h264", "id": "0x65"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parse_probe(&none), Some(Probe { pmt: 99, teletext: vec![] }));
+        assert_eq!(parse_probe(&json!({})), None);
     }
 
     #[test]
@@ -775,8 +986,8 @@ mod tests {
     /// A page from the stream, and one looked for.
     #[tokio::test]
     async fn stream_pages() {
-        let t = Teletext::new(true, true, None);
-        let s = Arc::new(Session::new(&channel("ZDF", "udp://@239.1.1.1:5000"), Source::Stream));
+        let t = Teletext::new(true, true, None, None);
+        let s = Arc::new(Session::new(&channel("ZDF", "udp://@239.1.1.1:5000"), Source::Stream, None));
         let packets = vec![
             header(1, 0, 0, 0, "ZDFtext"),
             row(1, 1, b"Hallo"),
@@ -811,14 +1022,24 @@ mod tests {
         }
         packets.push(header(1, 0, 9, 0, "ZDFtext"));
         std::fs::write(&file, stream(&packets, Some(100), 1)).unwrap();
-        let s = Arc::new(Session::new(&channel("ZDF", file.to_str().unwrap()), Source::Stream));
-        tokio::time::timeout(Duration::from_secs(30), run_stream(s.clone(), ffmpeg)).await.unwrap();
-        let d = s.decoder.lock().unwrap();
-        assert_eq!(d.pages(), [100, 101, 102]);
-        assert_eq!(d.info().initial_page, Some(100));
-        let text: String = d.page(102, None).unwrap().rows[1].iter().map(|c| c.ch).collect();
-        assert!(text.starts_with("Seite 2"), "{text}");
+        let s = Arc::new(Session::new(&channel("ZDF", file.to_str().unwrap()), Source::Stream, None));
+        tokio::time::timeout(Duration::from_secs(30), run_stream(s.clone(), ffmpeg, None, Arc::default()))
+            .await
+            .unwrap();
+        {
+            let d = s.decoder.lock().unwrap();
+            assert_eq!(d.pages(), [100, 101, 102]);
+            assert_eq!(d.info().initial_page, Some(100));
+            let text: String = d.page(102, None).unwrap().rows[1].iter().map(|c| c.ch).collect();
+            assert!(text.starts_with("Seite 2"), "{text}");
+        }
         assert_eq!(s.state(), (State::Ended, Some("the stream ended".into())));
+        // ffprobe finds the PMT and the teletext PID in it.
+        if let Some(ffprobe) = crate::recordings::find_program("ffprobe") {
+            let p = probe(&ffprobe, file.to_str().unwrap()).await.unwrap();
+            assert!(!p.teletext.is_empty(), "{p:?}");
+            assert_ne!(p.pmt, 0);
+        }
     }
 
     /// A local server stands in for the web view: a page, a redirect.
@@ -842,7 +1063,7 @@ mod tests {
                 s.write_all(r.as_bytes()).unwrap();
             }
         });
-        let t = Teletext::new(true, true, None);
+        let t = Teletext::new(true, true, None, None);
         let get = |path: &str| {
             let resp = t.agent.get(format!("http://127.0.0.1:{port}{path}")).call().unwrap();
             let status = resp.status().as_u16();
@@ -852,12 +1073,30 @@ mod tests {
         };
         let (status, _, body) = get("/index.php?page=170");
         assert_eq!(status, 200);
-        let p = web_view(170, ard::parse(&body).unwrap());
+        let p = web_view("ARD Text", 170, Site::Ard.parse(&body, 170).unwrap());
         let text: String = p.rows[1][1..7].iter().map(|c| c.ch).collect();
         assert_eq!(text, "Wetter");
         assert!(p.rows[0].iter().map(|c| c.ch).collect::<String>().starts_with(" 170  ARD Text"));
         let (status, loc, _) = get("/index.php?page=199");
         assert_eq!((status, loc.as_deref().and_then(page_in_url)), (302, Some(200)));
+    }
+
+    /// Stepping on the web follows the site's links where a page has them.
+    #[tokio::test]
+    async fn web_steps() {
+        let t = Teletext::new(true, true, None, None);
+        let s =
+            Arc::new(Session::new(&channel("WDR HD Köln", "rtsp://x/"), Source::Web, Site::for_channel("WDR HD Köln")));
+        assert_eq!(s.site, Some(Site::Wdr));
+        let mut p =
+            WebPage { rows: vec![[Cell::default(); COLUMNS]; ROWS], sub: 1, subpages: 1, next: Some(215), prev: None };
+        s.web.lock().unwrap().insert((210, 1), (Instant::now(), WebEntry::Page(p.clone())));
+        assert_eq!(t.step(&s, 210, true).await, Some(215));
+        p.prev = Some(209);
+        let v = web_view("WDR Text", 210, p);
+        assert_eq!(v.links[..2], [Some(209), Some(215)], "red and green");
+        assert!(v.rows[0].iter().map(|c| c.ch).collect::<String>().starts_with(" 210  WDR Text"));
+        assert_eq!(s.json()["site"], "WDR Text");
     }
 
     #[test]

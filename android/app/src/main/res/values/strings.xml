@@ -1533,6 +1533,7 @@
     <string name="ttx_reveal">Reveal hidden text</string>
     <string name="ttx_conceal">Hide revealed text</string>
     <string name="ttx_show_on_tv">Show on the TV</string>
+    <string name="ttx_hide_from_tv">Take teletext off the TV</string>
     <string name="ttx_loading">Loading…</string>
     <string name="ttx_starting">Receiving teletext. The pages arrive as they are broadcast, which can take up to half a minute.</string>
     <string name="ttx_none">This channel sends no teletext.</string>

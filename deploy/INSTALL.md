@@ -322,8 +322,16 @@ Text and colour keys) and in the app. It is on with live TV;
   at teletext, and closes it 3 minutes after. A router with a limited
   number of tuners or sessions may refuse that second connection; then
   teletext stays empty (the app says so), and the picture goes on.
-- Das Erste's teletext comes from ARD Text on the web (needs
-  `[downloads] enabled`). Other internet streams usually carry none.
+- Channels whose broadcaster has teletext on the web take it from there
+  (needs `[downloads] enabled`), whatever their source: Das Erste (ARD
+  Text), WDR, NDR, SWR (BW and RP), SR and ORF 1, 2, III and Sport +.
+  This costs a few kB per page instead of a second connection. The
+  channel's name decides ("WDR HD Köln", "ORF2E", "SWR RP HD").
+- Internet streams (HLS) carry no teletext; channels without a web
+  site get none from them.
+- For a FRITZ!Box (URLs with `pids=`), ffprobe (part of ffmpeg) looks
+  at the channel once for a few seconds; the second connection then
+  asks for the teletext alone, a few kB/s.
 
 ### Recordings
 
@@ -386,7 +394,27 @@ software. The default takes VP9 up to 1080p at 30 frames per second,
 which looks clearly better than YouTube's H.264, and H.264 up to 1080p
 otherwise (60 fps videos: VP9 at 60 fps and AV1 are more work). Until
 0.8.12 the default was H.264 only; `prmpd --migrate-config` replaces that
-old default. To check what a video offers, run `yt-dlp -F URL`. If a
+old default. To check what a video offers, run `yt-dlp -F URL`.
+
+When YouTube answers "Sign in to confirm you're not a bot" (it does so
+for an internet connection it sees many requests from; `yt-dlp -F URL`
+on the player shows it), no YouTube video plays until it lets go, often
+after some hours. The app then says so, and a list is not skipped
+through. To get past it, give yt-dlp the cookies of a browser signed in
+to YouTube: sign in with an account of its own (YouTube may block
+accounts it takes for downloaders), export the cookies for youtube.com
+in Netscape format (a "cookies.txt" browser extension does this), copy
+the file to the player, readable by the `prmp` user only, and set
+
+```toml
+[online_video]
+cookies = "/etc/prmp/youtube-cookies.txt"
+```
+
+then restart prmpd (also after replacing the file). prmpd hands yt-dlp
+a copy each time, as yt-dlp writes back the cookies it is given; the
+file itself is only read. Signed-in cookies expire after some weeks or
+when you sign out in that browser: export them again then. If a
 video stutters (dropped frames in the app's Now playing), use
 `height<=720` instead of `height<=1080`. With the sandbox on, prmpd lets mpv and yt-dlp
 connect only to the ports in `[online_video] tcp_ports` (443 and 80).

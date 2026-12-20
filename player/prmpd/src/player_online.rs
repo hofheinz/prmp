@@ -191,7 +191,10 @@ impl Player {
         let next = o.at(o.index + 1)?;
         let ended = fin.started && fin.end.as_deref() == Some("eof");
         let failed = !fin.started && !fin.gave_up && fin.end.as_deref() != Some("quit");
-        if !(ended || (failed && *skips < MAX_SKIPS)) {
+        // YouTube's bot check fails every next video alike, and each try
+        // makes it stricter: stop at the first (0.8.17).
+        let bot_check = fin.ytdl_error.as_deref().is_some_and(crate::online::is_bot_check);
+        if !(ended || (failed && !bot_check && *skips < MAX_SKIPS)) {
             return None;
         }
         if failed {

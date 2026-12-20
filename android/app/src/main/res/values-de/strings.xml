@@ -1525,6 +1525,7 @@
     <string name="ttx_reveal">Verdeckten Text zeigen</string>
     <string name="ttx_conceal">Text wieder verdecken</string>
     <string name="ttx_show_on_tv">Auf dem Fernseher zeigen</string>
+    <string name="ttx_hide_from_tv">Videotext vom Fernseher nehmen</string>
     <string name="ttx_loading">Wird geladen …</string>
     <string name="ttx_starting">Videotext wird empfangen. Die Seiten kommen, wie sie gesendet werden; das kann bis zu einer halben Minute dauern.</string>
     <string name="ttx_none">Dieser Sender sendet keinen Videotext.</string>

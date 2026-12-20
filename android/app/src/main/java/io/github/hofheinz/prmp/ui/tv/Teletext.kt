@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +78,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.TeletextInfo
 import io.github.hofheinz.prmp.api.TeletextPage
 import io.github.hofheinz.prmp.api.TeletextRow
+import io.github.hofheinz.prmp.api.TeletextShown
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import kotlinx.coroutines.delay
@@ -142,7 +144,12 @@ data class TeletextUi(
     val info: TeletextInfo? = null,
     val data: TeletextPage? = null,
     val error: String? = null,
-)
+    /** What the TV shows of teletext (any channel's), null: none. */
+    val shown: TeletextShown? = null,
+) {
+    /** This channel's teletext is on the TV: page changes here follow there. */
+    val onTv: Boolean get() = shown != null && shown.channel == info?.channel
+}
 
 class TeletextViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
@@ -162,7 +169,7 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
             try {
                 val info = repo.api!!.teletext(channel)
                 this@TeletextViewModel.channel = info.channel
-                _state.update { it.copy(info = info, error = null) }
+                _state.update { it.copy(info = info, shown = info.shown, error = null) }
                 if (!moved) go(info.shown?.takeIf { s -> s.channel == info.channel }?.page ?: info.initialPage, user = false)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -171,11 +178,15 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Fetch the page shown again (it may have come, or changed). */
+    /** Fetch the page shown again (it may have come, or changed), and what the TV shows. */
     fun refresh() {
         val s = _state.value
         viewModelScope.launch {
             try {
+                if (started && channel != null) {
+                    val info = repo.api!!.teletext(channel)
+                    _state.update { it.copy(info = info, shown = info.shown) }
+                }
                 val p = repo.api!!.teletextPage(s.page, channel, s.sub)
                 // Only if still the page asked for.
                 _state.update { if (it.page == p.number && it.sub == s.sub) it.copy(data = p, error = null) else it }
@@ -191,6 +202,7 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         if (user) moved = true
         _state.update { it.copy(page = n, sub = null, data = it.data?.takeIf { d -> d.number == n }) }
         refresh()
+        if (user) followOnTv()
     }
 
     /** The page after or before the one shown that there is. */
@@ -217,6 +229,7 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         val next = subs[(at + delta).mod(subs.size)]
         _state.update { it.copy(sub = next) }
         refresh()
+        followOnTv()
     }
 
     /** A colour key: the page's link; without links red and green step back and forward. */
@@ -229,9 +242,32 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun showOnTv() {
+    /** Show the page on the TV, or take teletext off it if this channel's is there. */
+    fun toggleTv() {
         val s = _state.value
-        repo.command { teletextShow(s.page, s.sub) }
+        viewModelScope.launch {
+            try {
+                val r = if (s.onTv) repo.api!!.teletextHide() else repo.api!!.teletextShow(s.page, s.sub, s.shown?.mode == "mix")
+                _state.update { it.copy(shown = r.shown) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _state.update { it.copy(error = e.message ?: e.toString()) }
+            }
+        }
+    }
+
+    /** While this channel's teletext is on the TV, the TV shows the page chosen here. */
+    private fun followOnTv() {
+        val s = _state.value
+        if (!s.onTv) return
+        viewModelScope.launch {
+            try {
+                val r = repo.api!!.teletextShow(s.page, s.sub, s.shown?.mode == "mix")
+                _state.update { it.copy(shown = r.shown) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
     }
 }
 
@@ -266,7 +302,10 @@ fun TeletextScreen(channel: Long, onBack: () -> Unit) {
                         stringResource(if (reveal) R.string.ttx_conceal else R.string.ttx_reveal),
                     )
                 }
-                IconButton(onClick = vm::showOnTv) { Icon(Icons.Filled.Tv, stringResource(R.string.ttx_show_on_tv)) }
+                // Highlighted while this channel's teletext is on the TV; a tap takes it off.
+                FilledIconToggleButton(checked = st.onTv, onCheckedChange = { vm.toggleTv() }) {
+                    Icon(Icons.Filled.Tv, stringResource(if (st.onTv) R.string.ttx_hide_from_tv else R.string.ttx_show_on_tv))
+                }
             },
         )
         Column(

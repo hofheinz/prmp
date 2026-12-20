@@ -3,9 +3,9 @@
 Many channels still send teletext: news, sport results, the TV guide and more, on numbered pages from 100 to 899. The player reads it for the channel playing and shows it on the TV and in this app.
 
 ## Where the pages come from
-- **Channels from your provider** (for example a cable router that passes on TV channels) carry teletext in their broadcast. The player opens a second connection to the channel for it, which needs **ffmpeg** on the player. Pages arrive as they are broadcast, so the first ones take a few seconds and all of them up to half a minute. Some routers allow only a limited number of connections at a time; if teletext stays empty, that may be the reason.
-- **Das Erste** comes from the ARD Text website, also when it plays from the internet. These pages are there at once.
-- Other internet streams usually carry no teletext. The app then says so.
+- **Broadcasters with teletext on the web** – Das Erste, WDR, NDR, SWR (Baden-Württemberg and Rheinland-Pfalz), SR and ORF 1, 2, III and Sport + – come from their websites, whether the channel plays from your provider or from the internet. These pages are there at once and cost hardly any data. The player recognises these channels by their names.
+- **Other channels from your provider** (for example a cable router that passes on TV channels) carry teletext in their broadcast. The player opens a second connection to the channel for it, which needs **ffmpeg** on the player. Pages arrive as they are broadcast, so the first ones take a few seconds and all of them up to half a minute. Some routers allow only a limited number of connections at a time; if teletext stays empty, that may be the reason. From a FRITZ!Box, the second connection carries only the teletext, a few kilobytes a second.
+- **Internet streams** carry no teletext. Channels without a teletext website, such as ZDF and 3sat, which no longer offer theirs, then have none; the app says so.
 
 The player stops receiving teletext a few minutes after you last looked at it.
 
@@ -15,7 +15,7 @@ While a channel plays, the page button in the [Live TV](tv) tab and the **Telete
 - Pages with several subpages (such as 1/3) have arrows for them as well.
 - The four coloured buttons go where the page's coloured links point.
 - The eye button reveals hidden text (for example quiz answers).
-- The TV button shows the same page on the TV.
+- The TV button shows the same page on the TV, and follows you as you turn pages here. Tap it again to take teletext off the TV.
 
 ## On the TV
 While a channel plays, the **Text** key of the TV remote or one of the **colour keys** shows teletext on the TV (where the TV passes these keys on to the player). Then:

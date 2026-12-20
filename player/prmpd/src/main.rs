@@ -239,6 +239,12 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
             ro.push(dir.to_path_buf());
         }
     }
+    // yt-dlp's cookie file (0.8.17), read-only: prmpd copies it into its
+    // cache for each use. A rule for the file itself (/etc is readable
+    // anyway); one put in place of it later needs a restart.
+    if cfg.online_video.enabled && !cfg.online_video.cookies.trim().is_empty() {
+        ro.push(PathBuf::from(cfg.online_video.cookies.trim()));
+    }
     // Fonts for mpv's on-screen display and the browser.
     if videos || cfg.web.enabled {
         ro.extend(sandbox::FONT_CACHES.map(PathBuf::from));
