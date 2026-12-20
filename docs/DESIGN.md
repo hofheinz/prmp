@@ -390,10 +390,11 @@ State machine per device (TV = logical address 0, audio system = 5):
 - **Idle timeout** (`[display] idle_off_minutes`, default 10 min after stop
   or pause, also right after start-up): the black screen's CRTC is switched
   off, so the TV sees no signal (TVs without CEC then go to sleep by
-  themselves), and `<Standby>` goes to the TV if the Pi is its active source,
-  whoever switched it on (or, with no active source known, if prmp switched
-  it on). Another active source is left alone. The next playback brings the
-  picture back. (Up to config version 2 this was `[cec]
+  themselves), and `<Standby>` goes to the TV first if the Pi is its active
+  source, whoever switched it on (or, with no active source known, if prmp
+  switched it on). Another active source is left alone. The next playback
+  brings the picture back. Since 0.8.10 the standby goes out before the
+  picture stops (see §8.13zn). (Up to config version 2 this was `[cec]
   idle_standby_minutes` and applied only to a TV prmp had switched on.)
 - **Volume**: `<User Control Pressed>` Volume Up/Down/Mute, followed at once by
   `<User Control Released>`. The target is configurable: TV (0) or audio
@@ -3787,6 +3788,45 @@ and switches between them.
   its player; a new widget takes the operated one.
 - **Pairing links**: a `prmp://pair` link names the player it would
   replace, or says that it is added and operated from then on.
+
+### 8.13zn Idle standby before the picture stops; web history (0.8.10)
+
+- **Idle standby.** A TV (with a soundbar on eARC) showed "no signal"
+  after the idle time instead of going to standby. The idle
+  switch-off stopped the picture first and sent `<Standby>` right after.
+  The likely cause (not confirmed on the bus): TVs that take `<Standby>`
+  only from the source they show no longer count an input without a
+  signal as shown; a stale active source (another device's
+  `<Active Source>` while idle) would have the same effect, which the new
+  log line tells apart.
+  `Power::idle_tick_blocking` now decides and sends the standby while the
+  picture is still there, then stops the picture (unless playback started
+  in the meantime). The decision is a pure function (`idle_decision`,
+  unit-tested): the TV already in standby → nothing; the Pi active, or the
+  active source a route to it (a soundbar or receiver it is plugged into)
+  → standby; another active source → left on; no active source → standby
+  if prmp switched the TV on and no other route is known, else
+  `<Request Active Source>` is broadcast and the answer awaited for 1 s
+  before deciding again. After `<Standby>` the TV has 4 s to say it went
+  off (its `<Standby>`, its power status, or hotplug dropping our address);
+  a TV that still reports "on" gets a second `<Standby>`. The decision and
+  what it rests on (active source, last route, our address, TV power,
+  whether prmp switched the TV on) are logged as `idle: CEC …`, so a TV
+  left on can be explained from the log.
+- **Web history.** The browser starts on `about:blank` and then opens the
+  address, so back from the first page led to the empty start page, from
+  which nothing led on (the TV shows no browser controls). `Browser::back`
+  and the new `Browser::forward` take the nearest history entry in their
+  direction that is a page (`history_target` skips `about:`, `chrome:`
+  and empty entries); with none, back closes a window the site opened, as
+  before. `POST /web/input` takes `{"forward": true}`.
+- **The page's address.** `status.web` gains `address` (the page's full
+  address; `page` and `url` stay without query and fragment, as in logs)
+  and `back`/`forward` (whether they lead anywhere, from
+  `Page.getNavigationHistory` at each look at the page). The app's
+  touchpad screen shows the address under the title (tap: edit and open
+  it; a button copies it), a forward button next to back, and disables
+  back and forward when they lead nowhere.
 
 ### 8.14 Versions
 

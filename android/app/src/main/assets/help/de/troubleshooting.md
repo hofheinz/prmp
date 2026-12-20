@@ -18,6 +18,9 @@ Der Player nutzt HDMI-CEC, um den Fernseher einzuschalten und auf seinen Eingang
 
 Ohne HDMI-CEC spielt der Player trotzdem. Schalte den Fernseher dann selbst ein und auf den Eingang des Players. Lautstärkebefehle gehen zuerst an den Fernseher. Nimmt er sie nicht an, gehen sie an die Soundbar. Nimmt keiner von beiden sie an (HDMI-CEC aus oder ein Computermonitor), ändern die Lautstärke-Schaltflächen stattdessen die eigene Lautstärke des Players, bis Fernseher oder Soundbar wieder antworten. Du kannst auch die Lautstärketasten dieses Geräts die eigene Lautstärke des Players ändern lassen ([Einstellungen](settings) → Bedienung → **Lautstärketasten**).
 
+## Der Fernseher zeigt „Kein Signal“, statt sich auszuschalten
+Nach 10 Minuten ohne Wiedergabe schaltet der Player den Fernseher über HDMI-CEC aus, wenn der Fernseher den Player zeigt, und hält danach das Bild an. Scheint der Fernseher ein anderes Gerät zu zeigen (eine Konsole, den eigenen Tuner oder seine Apps), lässt der Player ihn an und hält nur das Bild an. Der Fernseher zeigt dann „Kein Signal“ oder schaltet sich von selbst ab. Was der Player entschieden hat, steht in seinem Protokoll in einer Zeile, die mit „idle: CEC“ beginnt. Dazu muss HDMI-CEC in den Einstellungen des Fernsehers eingeschaltet sein (siehe oben).
+
 ## Kein Bild oder ein schlechtes Bild an einem anderen Fernseher oder Monitor
 - Bleibt das Bild dunkel oder skaliert der Fernseher es schlecht, wähle einen festen Modus unter [Einstellungen](settings) → Video → **Anzeigemodus**.
 - 4K mit 50 oder 60 Hz und HDR brauchen den erweiterten Modus des Fernsehers für den HDMI-Eingang des Players: Input Signal Plus (Samsung), HDMI Ultra HD Deep Colour (LG), HDMI-Signalformat: Erweitertes Format (Sony). Andere Hersteller haben eine ähnliche Einstellung.

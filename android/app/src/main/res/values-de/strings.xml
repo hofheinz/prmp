@@ -1407,6 +1407,9 @@
     <string name="web_type_hint">Text für die Seite (zuerst ein Feld anklicken)</string>
     <string name="web_type_send">Text senden</string>
     <string name="web_back">Zurück</string>
+    <string name="web_forward">Vorwärts</string>
+    <string name="web_copy_address">Adresse kopieren</string>
+    <string name="web_address_copied">Adresse kopiert</string>
     <string name="web_reload">Neu laden</string>
     <string name="web_zoom_out">Kleiner</string>
     <string name="web_zoom_in">Größer</string>

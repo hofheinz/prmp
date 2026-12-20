@@ -1415,6 +1415,9 @@
     <string name="web_type_hint">Text for the page (click a field first)</string>
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
+    <string name="web_forward">Forward</string>
+    <string name="web_copy_address">Copy the address</string>
+    <string name="web_address_copied">Address copied</string>
     <string name="web_reload">Reload</string>
     <string name="web_zoom_out">Smaller</string>
     <string name="web_zoom_in">Larger</string>

@@ -593,6 +593,9 @@ impl Player {
             "url": crate::web::short_url(&s.url),
             "title": page.title,
             "page": crate::web::short_url(&page.url),
+            "address": page.url,
+            "back": page.back,
+            "forward": page.forward,
             "media": page.media,
             "playing": page.playing,
             "paused": page.paused,
@@ -640,6 +643,7 @@ impl Player {
                 b.navigate(&url).await
             }
             WebInput::Back => b.back().await,
+            WebInput::Forward => b.forward().await,
             WebInput::Reload => b.reload().await,
             WebInput::Zoom(step) => {
                 let z = b.zoom(step).await.map_err(|e| PlayerError::Web(e.to_string()))?;
@@ -698,8 +702,10 @@ pub enum WebInput {
     Scroll { dx: f64, dy: f64 },
     /// Open this http(s) address in the page.
     Navigate(String),
-    /// The browser's back.
+    /// The browser's back (never to the empty start page).
     Back,
+    /// The browser's forward.
+    Forward,
     /// Load the page again.
     Reload,
     /// Zoom the page (or only tell its zoom).

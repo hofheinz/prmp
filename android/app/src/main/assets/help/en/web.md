@@ -32,8 +32,10 @@ The page is shown only on the TV, with a mouse pointer. **Touchpad** (in Now pla
 - **Two fingers** scroll the part of the page under the pointer, up and down or sideways (a row of matches). A flick keeps scrolling and slows down; touching the pad stops it.
 - **Press and hold** until the device vibrates, then move: the button stays pressed, to drag a slider or a seek bar.
 - **Type** in the field below the pad. The text goes to the field you clicked on the page, and **Enter** sends the form.
-- The buttons below the pad: back, reload, the page's size (**−**, **+**, and the percentage, which returns to the default size), Enter, delete a character, the arrow keys, Tab, Esc, and full screen on or off.
+- The buttons below the pad: back, forward, reload, the page's size (**−**, **+**, and the percentage, which returns to the default size), Enter, delete a character, the arrow keys, Tab, Esc, and full screen on or off.
 - At the top: **Watch** (until the player has taken over) and the link button, which opens another address in the same browser.
+- Below the title: the address of the page shown. Tap it to change it and open the result, or copy it with the button next to it.
+- **Back** goes to the previous page, but not past the first page opened; after that, a window the site opened closes. **Forward** returns to where you went back from.
 
 Sign-ins and cookies stay in the player's browser, so you usually sign in only once. Every paired device then uses these sign-ins too, so pair only devices whose users may use your accounts. The browser does not offer to translate pages or to save passwords and addresses, and sites cannot ask to show notifications, use a camera or microphone, or download files. Such questions would appear outside the page, where the pointer cannot reach them.
 

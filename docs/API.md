@@ -143,7 +143,7 @@ the same object. Keys:
 | `mode` | What has the TV and the sound: `music`, `radio`, `video` or `web` |
 | `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `recording`, `online`, `decoder`, `output`, `view`, … ; else null |
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
-| `web` | While a page is open: `{bookmark, name, url, title, page, media, playing, paused, fullscreen, watching, handoff}`; else null |
+| `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
 | `starting` | While something starts: `{kind, id, name, phase}` with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
 | `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none; always "prmp" before 0.8.9), which apps paired with several players show |
 | `library` | Only in `GET /status`: the music scan, `{scanning, last}` |
@@ -428,7 +428,7 @@ An input has exactly one of:
 | `key` | `Enter`, `Backspace`, `Tab`, `Escape`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End`, or one character |
 | `scroll` | `[dx, dy]` pixels where the pointer is, right and down positive (clamped to ±5000) |
 | `navigate` | An http(s) address |
-| `back`, `reload` | `true` |
+| `back`, `forward`, `reload` | `true`. Back never leads to the browser's empty start page; with no earlier page, it closes a window the site opened |
 | `zoom` | `in`, `out`, `reset` (to `[web] zoom`) or `get` |
 
 The player answers, as text messages: `{"field": …}` after a click, a

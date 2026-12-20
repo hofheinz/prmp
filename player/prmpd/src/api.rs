@@ -2957,6 +2957,8 @@ struct WebInputReq {
     #[serde(default)]
     back: bool,
     #[serde(default)]
+    forward: bool,
+    #[serde(default)]
     reload: bool,
     /// The page's zoom: "in", "out", "reset" (the default) or "get";
     /// answered with `{"zoom": percent}`.
@@ -3012,6 +3014,9 @@ fn web_input_of(r: WebInputReq) -> Result<crate::player::web_ctl::WebInput, ApiE
     if r.back {
         inputs.push(WebInput::Back);
     }
+    if r.forward {
+        inputs.push(WebInput::Forward);
+    }
     if r.reload {
         inputs.push(WebInput::Reload);
     }
@@ -3020,7 +3025,7 @@ fn web_input_of(r: WebInputReq) -> Result<crate::player::web_ctl::WebInput, ApiE
         inputs.push(WebInput::Zoom(step));
     }
     let [input] = <[WebInput; 1]>::try_from(inputs).map_err(|_| {
-        ApiError::bad("give one of move, click, button, text, key, scroll, navigate, back, reload or zoom")
+        ApiError::bad("give one of move, click, button, text, key, scroll, navigate, back, forward, reload or zoom")
     })?;
     Ok(input)
 }

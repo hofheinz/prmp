@@ -1659,9 +1659,14 @@ data class WebNow(
     val name: String = "",
     /** The address opened. */
     val url: String = "",
-    /** The page shown now: its title and address. */
+    /** The page shown now: its title and address (without query and fragment). */
     val title: String = "",
     val page: String = "",
+    /** The page's full address (0.8.10; empty from older players). */
+    val address: String = "",
+    /** Back and forward lead somewhere (0.8.10; older players: back always). */
+    val back: Boolean = true,
+    val forward: Boolean = false,
     /** A video (or audio) is on the page. */
     val media: Boolean = false,
     val playing: Boolean = false,

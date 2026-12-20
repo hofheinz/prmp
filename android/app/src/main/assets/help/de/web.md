@@ -32,8 +32,10 @@ Die Seite erscheint nur auf dem Fernseher, mit einem Mauszeiger. **Touchpad** ma
 - **Zwei Finger** blättern den Teil der Seite unter dem Zeiger, nach oben und unten oder seitwärts, etwa durch eine Reihe von Spielen. Nach einem schnellen Wischen läuft die Seite weiter und wird langsamer. Eine Berührung des Touchpads hält sie an.
 - **Langes Drücken**, bis das Gerät vibriert, und dann Bewegen hält die Maustaste gedrückt. So ziehst du einen Regler oder eine Zeitleiste.
 - **Text** gibst du im Feld unter dem Touchpad ein. Er geht in das Feld, das du auf der Seite angeklickt hast. **Eingabe** sendet das Formular ab.
-- Die Schaltflächen unter dem Touchpad: **Zurück**, **Neu laden**, die Größe der Seite (**−**, **+** und die Prozentangabe, die zur Standardgröße zurückkehrt), **Eingabe**, **Zeichen löschen**, die Pfeiltasten, **Tab**, **Esc** sowie **Vollbild** und **Vollbild verlassen**.
+- Die Schaltflächen unter dem Touchpad: **Zurück**, **Vorwärts**, **Neu laden**, die Größe der Seite (**−**, **+** und die Prozentangabe, die zur Standardgröße zurückkehrt), **Eingabe**, **Zeichen löschen**, die Pfeiltasten, **Tab**, **Esc** sowie **Vollbild** und **Vollbild verlassen**.
 - Oben: **Ansehen**, bis der Player übernommen hat, und die Link-Schaltfläche. Sie öffnet eine andere Adresse im selben Browser.
+- Unter dem Titel: die Adresse der angezeigten Seite. Tippe darauf, um sie zu ändern und zu öffnen, oder kopiere sie mit der Schaltfläche daneben.
+- **Zurück** geht zur vorigen Seite, aber nicht hinter die zuerst geöffnete Seite zurück; danach schließt sich ein Fenster, das die Seite geöffnet hat. **Vorwärts** kehrt dorthin zurück, wo du zurückgegangen bist.
 
 Anmeldungen und Cookies bleiben im Browser des Players gespeichert. Meist musst du dich daher nur einmal anmelden. Jedes gekoppelte Gerät nutzt diese Anmeldungen dann ebenfalls. Kopple also nur Geräte von Personen, die deine Konten nutzen dürfen. Der Browser bietet weder an, Seiten zu übersetzen, noch Passwörter und Adressen zu speichern. Seiten können auch keine Benachrichtigungen anfordern, keine Kamera und kein Mikrofon nutzen und keine Dateien herunterladen. Solche Rückfragen würden außerhalb der Seite erscheinen, wo der Zeiger sie nicht erreicht.
 

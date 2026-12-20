@@ -901,6 +901,35 @@ pub struct PageState {
     /// never): the one the user chose, over previews.
     #[serde(default)]
     pub recent: f64,
+    /// Back leads somewhere: an earlier page (not the browser's empty
+    /// start page), or a window the site opened closes (0.8.10).
+    #[serde(skip)]
+    pub back: bool,
+    /// Forward leads to a later page (0.8.10).
+    #[serde(skip)]
+    pub forward: bool,
+}
+
+/// Whether a history entry is not a page: the browser's empty start page
+/// (every session starts there before the address is opened) and its
+/// own pages.
+fn not_a_page(url: &str) -> bool {
+    url.is_empty() || url.starts_with("about:") || url.starts_with("chrome:") || url.starts_with("chrome-error:")
+}
+
+/// The history entry `step` (-1: back, 1: forward) leads to from
+/// `current`: the nearest page in that direction, skipping the empty start
+/// page (0.8.10; before, back from the first page went to it, and
+/// nothing led on from there).
+pub fn history_target(entries: &[(i64, String)], current: usize, step: i32) -> Option<i64> {
+    let mut i = current as i64;
+    loop {
+        i += i64::from(step.signum());
+        let (id, url) = entries.get(usize::try_from(i).ok()?)?;
+        if !not_a_page(url) {
+            return Some(*id);
+        }
+    }
 }
 
 /// The page script: one function called with a command and an argument.
@@ -1519,7 +1548,15 @@ impl Browser {
         let top = frames.first()?;
         let page: PageState = serde_json::from_value(self.eval_in(top, "state", &Value::Null).await.ok()?).ok()?;
         let main = self.main_frame().await.map(|(_, s)| s).unwrap_or_default();
-        Some(PageState { title: page.title, url: page.url, fullscreen: page.fullscreen || main.fullscreen, ..main })
+        let (back, forward) = self.can_go().await;
+        Some(PageState {
+            title: page.title,
+            url: page.url,
+            fullscreen: page.fullscreen || main.fullscreen,
+            back,
+            forward,
+            ..main
+        })
     }
 
     /// Play or pause the main video (`cmd`: toggle, play, pause).
@@ -1969,21 +2006,54 @@ impl Browser {
         self.cdp.call("Page.navigate", json!({"url": url}), Some(&page)).await.map(|_| ())
     }
 
-    /// Back in the page's history; a page the site opened is closed.
+    /// The page's history: its entries (id, address) and the current one.
+    async fn history(&self, session: &str) -> Result<(Vec<(i64, String)>, usize), WebError> {
+        let h = self.cdp.call("Page.getNavigationHistory", json!({}), Some(session)).await?;
+        let entries = h["entries"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|e| (e["id"].as_i64().unwrap_or(-1), e["url"].as_str().unwrap_or("").to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok((entries, h["currentIndex"].as_u64().unwrap_or(0) as usize))
+    }
+
+    /// Whether back and forward lead anywhere (see [`Browser::back`]).
+    pub async fn can_go(&self) -> (bool, bool) {
+        let (pages, page) = {
+            let p = self.pages.lock().unwrap();
+            (p.len(), p.last().map(|(_, s)| s.clone()))
+        };
+        let Some(session) = page else { return (false, false) };
+        let Ok((entries, i)) = self.history(&session).await else { return (pages > 1, false) };
+        (history_target(&entries, i, -1).is_some() || pages > 1, history_target(&entries, i, 1).is_some())
+    }
+
+    /// Back in the page's history, never to the empty start page; with
+    /// no earlier page, a window the site opened is closed.
     pub async fn back(&self) -> Result<(), WebError> {
         let (pages, page) = {
             let p = self.pages.lock().unwrap();
             (p.len(), p.last().cloned())
         };
         let Some((target, session)) = page else { return Err(WebError::Closed) };
-        let h = self.cdp.call("Page.getNavigationHistory", json!({}), Some(&session)).await?;
-        let i = h["currentIndex"].as_i64().unwrap_or(0);
-        if i > 0 {
-            if let Some(id) = h["entries"][(i - 1) as usize]["id"].as_i64() {
-                self.cdp.call("Page.navigateToHistoryEntry", json!({"entryId": id}), Some(&session)).await?;
-            }
+        let (entries, i) = self.history(&session).await?;
+        if let Some(id) = history_target(&entries, i, -1) {
+            self.cdp.call("Page.navigateToHistoryEntry", json!({"entryId": id}), Some(&session)).await?;
         } else if pages > 1 {
             self.cdp.call("Target.closeTarget", json!({"targetId": target}), None).await?;
+        }
+        Ok(())
+    }
+
+    /// Forward in the page's history (after back).
+    pub async fn forward(&self) -> Result<(), WebError> {
+        let session = self.page().ok_or(WebError::Closed)?;
+        let (entries, i) = self.history(&session).await?;
+        if let Some(id) = history_target(&entries, i, 1) {
+            self.cdp.call("Page.navigateToHistoryEntry", json!({"entryId": id}), Some(&session)).await?;
         }
         Ok(())
     }
@@ -2416,6 +2486,20 @@ pub fn short_url(url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_skips_the_start_page() {
+        let h: Vec<(i64, String)> = [(1, "about:blank"), (2, "https://a.example/"), (3, "https://a.example/b")]
+            .into_iter()
+            .map(|(i, u)| (i, u.to_string()))
+            .collect();
+        assert_eq!(history_target(&h, 2, -1), Some(2));
+        assert_eq!(history_target(&h, 1, -1), None, "not back to the empty page");
+        assert_eq!(history_target(&h, 1, 1), Some(3));
+        assert_eq!(history_target(&h, 2, 1), None);
+        assert_eq!(history_target(&h, 0, 1), Some(2));
+        assert_eq!(history_target(&[], 0, -1), None);
+    }
 
     #[test]
     fn pages_on_the_player_itself() {

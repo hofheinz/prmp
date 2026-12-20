@@ -27,6 +27,45 @@ pub enum PowerError {
 /// Waking a TV that does not report its power: this long before playing.
 const SILENT_WAKE: Duration = Duration::from_secs(6);
 
+/// After the idle `<Standby>`: this long for the TV to say it went off.
+const IDLE_STANDBY_WAIT: Duration = Duration::from_secs(4);
+
+/// What the idle switch-off does about the TV.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdleDecision {
+    /// It shows the player (or a receiver or soundbar the player is
+    /// plugged into), or nothing else is known while prmp switched it on.
+    Standby,
+    /// It is in standby already.
+    TvOff,
+    /// It shows another source.
+    Other,
+    /// Not known: ask who is shown.
+    Ask,
+}
+
+fn tv_going_off(p: Option<PowerStatus>) -> bool {
+    matches!(p, Some(PowerStatus::Standby | PowerStatus::ToStandby))
+}
+
+/// The idle switch-off's decision from what is known of the bus.
+fn idle_decision(st: &BusState, owned: bool) -> IdleDecision {
+    if tv_going_off(st.tv_power) {
+        return IdleDecision::TvOff;
+    }
+    if st.we_are_active() {
+        return IdleDecision::Standby;
+    }
+    match st.active_source {
+        // A route through a soundbar or receiver to the player counts as
+        // the player (`other_source` filters those).
+        Some(_) if st.other_source().is_none() => IdleDecision::Standby,
+        Some(_) => IdleDecision::Other,
+        None if owned && st.other_source().is_none() => IdleDecision::Standby,
+        None => IdleDecision::Ask,
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum VolumeCmd {
     Up,
@@ -271,9 +310,16 @@ impl Power {
         }
     }
 
-    /// Called periodically: after the idle time, stop the picture (the TV
-    /// sees no signal) and put the TV in standby if it shows prmp, whoever
-    /// switched it on; another active source is left alone.
+    /// Called periodically: after the idle time, put the TV in standby if
+    /// it shows prmp, whoever switched it on (another active source is
+    /// left alone), then stop the picture (a TV left on sees no signal).
+    ///
+    /// The standby goes out while the picture is still there (0.8.10):
+    /// some TVs seem to take `<Standby>` only from the source they show,
+    /// and one without a signal is not shown any more; before, the picture
+    /// went off first and such a TV stayed on with "no signal". The TV is asked first who it shows when that is not
+    /// known to be the player, and whether it went off afterwards; a TV
+    /// still on is asked once more.
     pub fn idle_tick_blocking(&self) {
         let minutes = self.idle_off_minutes;
         if minutes == 0 {
@@ -288,16 +334,75 @@ impl Power {
             s.idle_done = true;
             std::mem::take(&mut s.owned_tv)
         };
-        tracing::info!("idle for {minutes} min: switching the display off");
+        tracing::info!("idle for {minutes} min: switching the TV and the picture off");
+        if let Some(cec) = &self.cec {
+            self.idle_standby(cec, owned);
+        }
+        // Something may have started meanwhile (the standby takes seconds).
+        if self.state.lock().unwrap().idle_since.is_none() {
+            return;
+        }
         self.display.blank();
-        let Some(cec) = &self.cec else { return };
-        let st = cec.state();
-        if st.we_are_active() || (owned && st.active_source.is_none()) {
-            if let Err(e) = cec.standby(LA_TV) {
-                tracing::warn!("standby failed: {e}");
+    }
+
+    fn idle_standby(&self, cec: &Cec, owned: bool) {
+        if !cec.has_address() {
+            tracing::info!("idle: no CEC address (the TV is off or has no CEC): picture off only");
+            return;
+        }
+        let mut st = cec.state();
+        if idle_decision(&st, owned) == IdleDecision::Ask {
+            // Whoever is shown says so; the player answers itself when it
+            // is (its own receive thread does).
+            let _ = cec.request_active_source();
+            std::thread::sleep(Duration::from_millis(1000));
+            st = cec.state();
+        }
+        let decision = idle_decision(&st, owned);
+        tracing::info!(
+            "idle: CEC {decision:?} (shown: {}, last route: {}, player: {}, TV: {:?}, switched on by prmp: {owned})",
+            st.active_source.map_or("unknown".into(), prmp_cec::pa_string),
+            st.last_route.map_or("unknown".into(), prmp_cec::pa_string),
+            st.phys_addr.map_or("none".into(), prmp_cec::pa_string),
+            st.tv_power,
+        );
+        match decision {
+            IdleDecision::Standby => {}
+            IdleDecision::TvOff => return,
+            IdleDecision::Other | IdleDecision::Ask => {
+                tracing::info!("idle: the TV may show another source: leaving it on");
+                return;
             }
-        } else if st.active_source.is_some() {
-            tracing::info!("idle, but another source is active: leaving the TV on");
+        }
+        for attempt in 1..=2 {
+            if let Err(e) = cec.standby(LA_TV) {
+                tracing::warn!("idle: CEC standby failed: {e}");
+            }
+            // The TV says it goes off (`<Standby>`, or its power status),
+            // or drops hotplug and with it our address.
+            let deadline = Instant::now() + IDLE_STANDBY_WAIT;
+            while Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(500));
+                if !cec.has_address() || tv_going_off(cec.state().tv_power) {
+                    tracing::info!("idle: the TV went to standby");
+                    return;
+                }
+            }
+            match cec.tv_power() {
+                Ok(s) if s.is_on() => {
+                    tracing::warn!("idle: the TV is still on after <Standby> (attempt {attempt})");
+                }
+                Ok(s) if tv_going_off(Some(s)) => {
+                    tracing::info!("idle: the TV went to standby");
+                    return;
+                }
+                Ok(_) | Err(prmp_cec::Error::NotConnected) => return,
+                // A TV that does not report its power: nothing to check.
+                Err(e) => {
+                    tracing::info!("idle: the TV does not report its power ({e}); assuming it went off");
+                    return;
+                }
+            }
         }
     }
 
@@ -343,4 +448,52 @@ impl Power {
 
 fn la_name(la: u8) -> &'static str {
     if la == LA_TV { "the TV" } else { "the soundbar" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bus(active: Option<u16>, last: Option<u16>) -> BusState {
+        BusState {
+            phys_addr: Some(0x1000),
+            log_addr: Some(4),
+            active_source: active,
+            last_route: last,
+            tv_power: Some(PowerStatus::On),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn idle_standby_when_the_tv_shows_the_player() {
+        assert_eq!(idle_decision(&bus(Some(0x1000), Some(0x1000)), false), IdleDecision::Standby);
+        // Behind a receiver: its route leads to the player.
+        let mut st = bus(Some(0x1000), None);
+        st.phys_addr = Some(0x1100);
+        assert_eq!(idle_decision(&st, false), IdleDecision::Standby);
+    }
+
+    #[test]
+    fn idle_leaves_another_source_alone() {
+        assert_eq!(idle_decision(&bus(Some(0x2000), None), true), IdleDecision::Other);
+        assert_eq!(idle_decision(&bus(Some(0x0000), None), true), IdleDecision::Other, "the TV's own tuner");
+    }
+
+    #[test]
+    fn idle_unknown_source() {
+        // Switched on by prmp and nothing else seen since: the player.
+        assert_eq!(idle_decision(&bus(None, None), true), IdleDecision::Standby);
+        assert_eq!(idle_decision(&bus(None, Some(0x1000)), true), IdleDecision::Standby);
+        // Otherwise ask who is shown.
+        assert_eq!(idle_decision(&bus(None, None), false), IdleDecision::Ask);
+        assert_eq!(idle_decision(&bus(None, Some(0x2000)), true), IdleDecision::Ask);
+    }
+
+    #[test]
+    fn idle_tv_already_off() {
+        let mut st = bus(Some(0x1000), None);
+        st.tv_power = Some(PowerStatus::Standby);
+        assert_eq!(idle_decision(&st, true), IdleDecision::TvOff);
+    }
 }

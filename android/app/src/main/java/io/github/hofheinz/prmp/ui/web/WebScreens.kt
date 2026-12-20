@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import android.app.Application
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -30,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
@@ -89,6 +92,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -527,7 +532,10 @@ fun WebRemote(onClose: () -> Unit) {
     val web = snap?.status?.web
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf(false) }
+    // The address dialog, with what it starts with (null: closed).
+    var address by rememberSaveable { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboard.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     // The kind of text field the page's focus is in ("text", "password").
     var field by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -604,7 +612,7 @@ fun WebRemote(onClose: () -> Unit) {
                     navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.action_close)) } },
                     actions = {
                         HelpAction("web")
-                        IconButton(onClick = { address = true }) { Icon(Icons.Filled.Link, stringResource(R.string.web_open_address)) }
+                        IconButton(onClick = { address = "https://" }) { Icon(Icons.Filled.Link, stringResource(R.string.web_open_address)) }
                         if (web != null && !web.watching) {
                             FilledTonalButton(onClick = { scope.launch { if (repo.exec { webWatch() }) onClose() } }) {
                                 Icon(Icons.Filled.Tv, null)
@@ -613,6 +621,29 @@ fun WebRemote(onClose: () -> Unit) {
                         }
                     },
                 )
+                // The page's address: tap to change it, or copy it.
+                val shown = web?.address?.ifBlank { null } ?: web?.page.orEmpty()
+                if (shown.isNotBlank()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            shown,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).clickable { address = shown },
+                        )
+                        IconButton(onClick = {
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(shown, shown)))
+                                // Android 13 and later say so themselves.
+                                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                    android.widget.Toast.makeText(context, R.string.web_address_copied, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.web_copy_address)) }
+                    }
+                }
                 Touchpad(pad, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
                 // Typing: sent to wherever the page's focus is (click a field first).
                 val password = field == "password"
@@ -639,7 +670,8 @@ fun WebRemote(onClose: () -> Unit) {
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    KeyButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.web_back) { send { webBack() } }
+                    KeyButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.web_back, enabled = web?.back != false) { send { webBack() } }
+                    KeyButton(Icons.AutoMirrored.Filled.ArrowForward, R.string.web_forward, enabled = web?.forward == true) { send { webForward() } }
                     KeyButton(Icons.Filled.Refresh, R.string.web_reload) { send { webReload() } }
                     KeyButton(Icons.Filled.ZoomOut, R.string.web_zoom_out) { zoomBy("out") }
                     TextButton(onClick = { zoomBy("reset") }) {
@@ -667,9 +699,9 @@ fun WebRemote(onClose: () -> Unit) {
             }
         }
     }
-    if (address) {
-        AddressDialog(R.string.web_open_address, onDismiss = { address = false }) { u ->
-            address = false
+    address?.let { initial ->
+        AddressDialog(R.string.web_open_address, initial, onDismiss = { address = null }) { u ->
+            address = null
             send { webNavigate(u) }
         }
     }
@@ -906,6 +938,6 @@ private fun Touchpad(pad: PadSender, modifier: Modifier) {
 }
 
 @Composable
-private fun KeyButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(icon, stringResource(label)) }
+private fun KeyButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, stringResource(label)) }
 }

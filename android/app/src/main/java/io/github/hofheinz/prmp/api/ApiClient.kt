@@ -937,11 +937,12 @@ class ApiClient(val server: ServerConfig) {
      * stream on the page yet.
      */
     suspend fun webWatch(): PlayerStatus = send("POST", "web/watch")
-    /** [webInput] shortcuts: type [text], press [key], open [address], go back, reload. */
+    /** [webInput] shortcuts: type [text], press [key], open [address], go back or forward, reload. */
     suspend fun webText(text: String) = webInput(buildJsonObject { put("text", text) })
     suspend fun webKey(key: String) = webInput(buildJsonObject { put("key", key) })
     suspend fun webNavigate(address: String) = webInput(buildJsonObject { put("navigate", address) })
     suspend fun webBack() = webInput(buildJsonObject { put("back", true) })
+    suspend fun webForward() = webInput(buildJsonObject { put("forward", true) })
     suspend fun webReload() = webInput(buildJsonObject { put("reload", true) })
     /** `POST /web/fullscreen`: the page's video into full screen or out of it. */
     suspend fun webFullscreen(on: Boolean) { call("POST", url("web/fullscreen"), buildJsonObject { put("on", on) }) }

@@ -18,6 +18,9 @@ The player uses HDMI-CEC to switch the TV on and to its input, and to send the v
 
 Without HDMI-CEC the player still plays. Switch the TV on and to the player's input yourself. Volume commands go to the TV first; if it does not take them, they go to the soundbar. If neither takes them (HDMI-CEC off, or a computer monitor), the volume buttons change the player's own volume instead, until the TV or the soundbar answers again. You can also let the volume keys of this device change the player's own volume ([Settings](settings) → Behaviour → **Volume keys**).
 
+## The TV shows "no signal" instead of switching off
+After 10 minutes without playback, the player switches the TV off by HDMI-CEC if the TV shows the player, and then stops the picture. If the TV seems to show another device (a console, the TV's own tuner or apps), the player leaves it on and only stops the picture; the TV then shows "no signal" or goes to sleep by itself. The player's log says what it decided, in a line starting with "idle: CEC". HDMI-CEC must be on in the TV's settings (see above).
+
 ## No picture, or a poor one, on another TV or monitor
 - If the picture stays dark or the TV scales it badly, choose a fixed mode in [Settings](settings) → Video → **Display mode**.
 - 4K at 50 or 60 Hz and HDR need the TV's enhanced mode for the player's HDMI input: Input Signal Plus (Samsung), HDMI Ultra HD Deep Colour (LG), HDMI signal format: Enhanced (Sony). Other makers have a similar setting.
