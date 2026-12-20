@@ -10,7 +10,9 @@
 //! `hevc` (decoded in hardware on the Pi 5: cheap scaling, no debanding),
 //! `software` (any other codec: more decoder threads, frames dropped
 //! rather than late), `software-hd` (in addition for software-decoded HD
-//! and larger: faster, rougher decoding; SD would look blocky with it),
+//! and larger: faster decoding), `software-hd-local` (in addition for such
+//! files and discs: no deblocking, which their high bitrates need little;
+//! streams keep it, as SD does, they would look blocky without it),
 //! `hdr` (HDR on an SDR output: cheap tone mapping). `[mpv.profiles]` replaces their options; `[mpv] args`
 //! apply to every video and win over the profiles.
 
@@ -208,7 +210,8 @@ pub fn valid_setting(s: &str) -> bool {
 pub const PROFILES: &[(&str, &[&str])] = &[
     ("hevc", &["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]),
     ("software", &["--vd-lavc-threads=4", "--framedrop=decoder+vo"]),
-    ("software-hd", &["--vd-lavc-skiploopfilter=all", "--vd-lavc-fast"]),
+    ("software-hd", &["--vd-lavc-fast"]),
+    ("software-hd-local", &["--vd-lavc-skiploopfilter=all"]),
     ("hdr", &["--tone-mapping=clip", "--hdr-compute-peak=no"]),
 ];
 
@@ -270,6 +273,9 @@ pub struct Facts {
     pub height: Option<u32>,
     /// The output shows HDR itself (`[mpv] args` ask for a PQ/HLG target).
     pub hdr_output: bool,
+    /// A stream (live TV, online video, a web page's stream), not a file
+    /// or a disc: a low bitrate, where skipping the deblocking shows.
+    pub stream: bool,
 }
 
 /// The profiles for a video, in the order their options are given.
@@ -286,6 +292,9 @@ pub fn profiles_for(f: &Facts) -> Vec<&'static str> {
         });
         if !hardware && f.height.is_some_and(|h| h > 720) {
             out.push("software-hd");
+            if !f.stream {
+                out.push("software-hd-local");
+            }
         }
     }
     if f.hdr == Some(true) && !f.hdr_output {
@@ -373,6 +382,8 @@ pub struct Plan {
     /// Do not remember what the stream showed: its address is a new one
     /// each time (a web page's stream, with its token).
     pub once: bool,
+    /// The video is a stream ([`Facts::stream`]).
+    pub stream: bool,
 }
 
 impl Plan {
@@ -390,6 +401,7 @@ impl Plan {
             hdr: d.hdr(),
             height: d.height.map(|h| h as u32),
             hdr_output: hdr_output(&self.user) || self.passthrough,
+            stream: self.stream,
         };
         let new: Vec<&'static str> =
             profiles_for(&facts).into_iter().filter(|p| !self.picture.profiles.iter().any(|q| q == p)).collect();
@@ -572,10 +584,13 @@ mod tests {
             hdr,
             height: Some(1080),
             hdr_output: false,
+            stream: false,
         };
         assert_eq!(profiles_for(&f("hevc", None, Some(true))), ["hevc", "hdr"]);
-        assert_eq!(profiles_for(&f("hevc", Some(false), None)), ["software", "software-hd"]);
-        assert_eq!(profiles_for(&f("h264", None, None)), ["software", "software-hd"]);
+        assert_eq!(profiles_for(&f("hevc", Some(false), None)), ["software", "software-hd", "software-hd-local"]);
+        assert_eq!(profiles_for(&f("h264", None, None)), ["software", "software-hd", "software-hd-local"]);
+        // A stream keeps the deblocking (YouTube's H.264 looks blocky without).
+        assert_eq!(profiles_for(&Facts { stream: true, ..f("h264", None, None) }), ["software", "software-hd"]);
         // SD decoded in software: no rougher decoding (it would look blocky).
         assert_eq!(profiles_for(&Facts { height: Some(576), ..f("h264", None, None) }), ["software"]);
         assert_eq!(profiles_for(&f("h264", Some(true), None)), Vec::<&str>::new());
@@ -613,7 +628,7 @@ mod tests {
         assert_eq!(new, ["hdr"]);
         assert_eq!(sets[0], ("tone-mapping".to_string(), "clip".to_string()));
         // A stream, unknown before: decoded in software.
-        let plan = Plan::default();
+        let plan = Plan { stream: true, ..Default::default() };
         let d = super::super::mpv::Decoder {
             hwdec: Some("no".into()),
             codec: Some("h264".into()),

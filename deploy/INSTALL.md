@@ -365,10 +365,15 @@ point `[online_video] yt_dlp` at it. Newer yt-dlp versions need a
 JavaScript runtime for YouTube (`doas apk add deno`, or Node.js; see
 yt-dlp's documentation).
 
-`[online_video] format` chooses the stream. The default takes H.264 up to
-1080p, which the Pi 5 decodes in software (it decodes only HEVC in
-hardware). If 1080p stutters, use `height<=720` instead of
-`height<=1080` in it. With the sandbox on, prmpd lets mpv and yt-dlp
+`[online_video] format` chooses the stream. The Pi 5 decodes only HEVC
+in hardware, and YouTube offers none, so online videos are decoded in
+software. The default takes VP9 up to 1080p at 30 frames per second,
+which looks clearly better than YouTube's H.264, and H.264 up to 1080p
+otherwise (60 fps videos: VP9 at 60 fps and AV1 are more work). Until
+0.8.12 the default was H.264 only; `prmpd --migrate-config` replaces that
+old default. To check what a video offers, run `yt-dlp -F URL`. If a
+video stutters (dropped frames in the app's Now playing), use
+`height<=720` instead of `height<=1080`. With the sandbox on, prmpd lets mpv and yt-dlp
 connect only to the ports in `[online_video] tcp_ports` (443 and 80).
 
 Favourites, playlists and the history are kept on the player
@@ -622,9 +627,12 @@ does the app's Now playing:
   --cscale=bilinear --dscale=bilinear`;
 - `software` (every other codec: H.264, MPEG-2, VC-1):
   `--vd-lavc-threads=4 --framedrop=decoder+vo`;
-- `software-hd` (software decoding above 720 lines):
-  `--vd-lavc-skiploopfilter=all --vd-lavc-fast`, which trade some
-  picture quality for speed;
+- `software-hd` (software decoding above 720 lines): `--vd-lavc-fast`;
+- `software-hd-local` (in addition for such files and discs, not for
+  streams): `--vd-lavc-skiploopfilter=all`, which skips H.264's
+  deblocking filter. That costs little picture at the high bitrates of
+  discs; streams (live TV, online videos) keep the filter, their low
+  bitrates look blocky without it;
 - `hdr` (an HDR film, with mpv tone-mapping to SDR):
   `--tone-mapping=clip --hdr-compute-peak=no`. Not used when
   `[mpv] args` ask for an HDR output (`--target-trc=pq`).

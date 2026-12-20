@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 19
+version = 20
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -67,8 +67,10 @@ enabled = false
 # The yt-dlp program (a name is looked up in PATH).
 yt_dlp = "yt-dlp"
 # Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
-# in hardware; H.264 up to 1080p plays well, VP9 and AV1 do not.
-format = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]"
+# in hardware (YouTube has none), the others in software: VP9 up to 1080p at
+# 30 fps (looks better than YouTube's H.264), else H.264 up to 1080p.
+# AV1 and VP9 at 60 fps are more work.
+format = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]"
 # TCP ports mpv and yt-dlp may connect to (the sandbox blocks all others).
 tcp_ports = [443, 80]
 # Results of a search.
@@ -127,13 +129,16 @@ subtitle_languages = ""
 # hdr_mode = "convert"
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # "hevc" (hardware decoding on the Pi 5), "software" (other codecs),
-# "software-hd" (in addition for HD and larger), "hdr" (HDR on an SDR TV).
+# "software-hd" (in addition for HD and larger), "software-hd-local" (in
+# addition for HD files and discs: no deblocking; streams keep it, their
+# low bitrates would look blocky), "hdr" (HDR on an SDR TV).
 # A list here replaces prmpd's own; [] switches a profile off. The args
 # above apply to every video and win over these.
 # [mpv.profiles]
 # hevc = ["--deband=no", "--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear"]
 # software = ["--vd-lavc-threads=4", "--framedrop=decoder+vo"]
-# software-hd = ["--vd-lavc-skiploopfilter=all", "--vd-lavc-fast"]
+# software-hd = ["--vd-lavc-fast"]
+# software-hd-local = ["--vd-lavc-skiploopfilter=all"]
 # hdr = ["--tone-mapping=clip", "--hdr-compute-peak=no"]
 
 [display]

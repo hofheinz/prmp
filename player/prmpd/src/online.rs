@@ -1182,7 +1182,7 @@ mod tests {
             o.mpv_args(),
             [
                 "--ytdl=yes",
-                "--ytdl-format=bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]",
+                "--ytdl-format=bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]",
                 "--ytdl-raw-options=no-playlist=",
                 "--script-opts=ytdl_hook-ytdl_path=yt-dlp,ytdl_hook-try_ytdl_first=yes",
             ]

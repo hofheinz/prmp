@@ -458,8 +458,12 @@ impl Videos {
             Some(s) => Some(s),
             None => self.source(target).await,
         };
-        let mut plan =
-            picture::Plan { configured: self.mpv.profiles.clone(), user: user.clone(), ..Default::default() };
+        let mut plan = picture::Plan {
+            configured: self.mpv.profiles.clone(),
+            user: user.clone(),
+            stream: matches!(target, Target::Stream(_) | Target::Online(_)),
+            ..Default::default()
+        };
         plan.picture.setting = setting.clone();
         let output = self.output().await;
         if let Some(out) = &output {
@@ -512,6 +516,7 @@ impl Videos {
                 hdr: s.hdr,
                 height: Some(s.height),
                 hdr_output: picture::hdr_output(&user) || plan.passthrough,
+                stream: plan.stream,
             };
             let profiles = picture::profiles_for(&facts);
             plan.profile_args = picture::profile_args(&profiles, &self.mpv.profiles, &user);

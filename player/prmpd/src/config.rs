@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 19;
+pub const CONFIG_VERSION: u32 = 20;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -277,9 +277,8 @@ pub struct OnlineVideoConfig {
     pub enabled: bool,
     /// The yt-dlp program (a name is looked up in PATH).
     pub yt_dlp: String,
-    /// yt-dlp format selection for playback (mpv `--ytdl-format`). The
-    /// Pi 5 decodes only HEVC in hardware; H.264 up to 1080p plays well in
-    /// software, VP9 and AV1 do not.
+    /// yt-dlp format selection for playback (mpv `--ytdl-format`); by
+    /// default [`ONLINE_VIDEO_FORMAT`].
     pub format: String,
     /// TCP ports mpv and yt-dlp may connect to (the sandbox blocks all
     /// others).
@@ -293,7 +292,7 @@ impl Default for OnlineVideoConfig {
         OnlineVideoConfig {
             enabled: false,
             yt_dlp: "yt-dlp".into(),
-            format: "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]".into(),
+            format: ONLINE_VIDEO_FORMAT.into(),
             tcp_ports: vec![443, 80],
             search_results: 20,
         }
@@ -999,6 +998,26 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     r.entry("enabled").or_insert(toml::Value::Boolean(on));
                 }
             }
+            // 19 → 20: online videos in VP9 up to 1080p at 30 fps; HD
+            // streams keep the deblocking (profile "software-hd-local").
+            19 => {
+                if let Some(o) = t.get_mut("online_video").and_then(|o| o.as_table_mut())
+                    && o.get("format").and_then(|f| f.as_str()) == Some(ONLINE_VIDEO_FORMAT_19)
+                {
+                    o.insert("format".into(), toml::Value::String(ONLINE_VIDEO_FORMAT.into()));
+                }
+                if let Some(p) = t.get_mut("mpv").and_then(|m| m.get_mut("profiles")).and_then(|p| p.as_table_mut()) {
+                    match v20_software_hd(p) {
+                        V20SoftwareHd::Unset => {}
+                        V20SoftwareHd::Default => {
+                            p.remove("software-hd");
+                        }
+                        V20SoftwareHd::Own => {
+                            p.entry("software-hd-local").or_insert(toml::Value::Array(vec![]));
+                        }
+                    }
+                }
+            }
             // 16 → 17: [web] is new (the text gets it with comments).
             16 => {
                 if !t.contains_key("web")
@@ -1132,6 +1151,15 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
                     out = add_enabled(&out, "recordings", on, V19_RECORDINGS_COMMENT);
                 }
             }
+            19 => {
+                out = out.replace(ONLINE_VIDEO_FORMAT_COMMENT_19, ONLINE_VIDEO_FORMAT_COMMENT);
+                out = out.replace(
+                    &format!("format = \"{ONLINE_VIDEO_FORMAT_19}\""),
+                    &format!("format = \"{ONLINE_VIDEO_FORMAT}\""),
+                );
+                out = out.replace(MPV_PROFILES_COMMENT_12, &mpv_profiles_comment());
+                out = v20_profiles_text(&out);
+            }
             16 => {
                 if !out.lines().any(|l| l.trim_start().starts_with("[web]")) {
                     if !out.ends_with('\n') {
@@ -1163,6 +1191,86 @@ fn v13_lights_on(t: &toml::Table) -> bool {
     let l = t.get("lights");
     let set = |k: &str| l.and_then(|l| l.get(k)).and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty());
     set("zigbee_device") || set("mqtt_host")
+}
+
+/// The default `[online_video] format` (0.8.12): VP9 up to 1080p at
+/// 30 fps, which the Pi 5 decodes in software and which looks clearly
+/// better than YouTube's H.264; else H.264 up to 1080p (60 fps).
+pub const ONLINE_VIDEO_FORMAT: &str = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
+/// The default until version 19 (H.264 only); 19 → 20 replaces it.
+const ONLINE_VIDEO_FORMAT_19: &str = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
+const ONLINE_VIDEO_FORMAT_COMMENT_19: &str = "\
+# Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
+# in hardware; H.264 up to 1080p plays well, VP9 and AV1 do not.
+";
+const ONLINE_VIDEO_FORMAT_COMMENT: &str = "\
+# Which format to play (yt-dlp format selection). The Pi 5 decodes only HEVC
+# in hardware (YouTube has none), the others in software: VP9 up to 1080p at
+# 30 fps (looks better than YouTube's H.264), else H.264 up to 1080p.
+# AV1 and VP9 at 60 fps are more work.
+";
+
+/// 19 → 20: `[mpv.profiles] software-hd` until version 19 (the deblocking
+/// skipped for all software-decoded HD, streams too).
+const SOFTWARE_HD_19: [&str; 2] = ["--vd-lavc-skiploopfilter=all", "--vd-lavc-fast"];
+
+enum V20SoftwareHd {
+    Unset,
+    /// Set as prmpd had it: dropped (now split in two).
+    Default,
+    /// Set otherwise: it stands for all HD as before, so the new
+    /// "software-hd-local" adds nothing (`[]`).
+    Own,
+}
+
+fn v20_software_hd(profiles: &toml::Table) -> V20SoftwareHd {
+    match profiles.get("software-hd").and_then(|v| v.as_array()) {
+        None => V20SoftwareHd::Unset,
+        Some(a) if a.iter().map(|v| v.as_str()).eq(SOFTWARE_HD_19.iter().map(|s| Some(*s))) => V20SoftwareHd::Default,
+        Some(_) => V20SoftwareHd::Own,
+    }
+}
+
+/// 19 → 20 on the text: the `software-hd = …` line of `[mpv.profiles]`
+/// removed (prmpd's old value) or followed by `software-hd-local = []`.
+fn v20_profiles_text(text: &str) -> String {
+    let t: toml::Table = toml::from_str(text).unwrap_or_default();
+    let Some(p) = t.get("mpv").and_then(|m| m.get("profiles")).and_then(|p| p.as_table()) else {
+        return text.to_string();
+    };
+    let what = v20_software_hd(p);
+    if matches!(what, V20SoftwareHd::Unset)
+        || (matches!(what, V20SoftwareHd::Own) && p.contains_key("software-hd-local"))
+    {
+        return text.to_string();
+    }
+    let is_key = |l: &str, key: &str| {
+        let l = l.trim_start();
+        l.strip_prefix(key).is_some_and(|r| r.trim_start().starts_with('='))
+    };
+    let mut section = None;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(h) = header_name(line) {
+            section = Some(h);
+        }
+        if section.as_deref() == Some("mpv.profiles") && is_key(line, "software-hd") {
+            match what {
+                V20SoftwareHd::Default => continue,
+                _ => {
+                    out.push(line.to_string());
+                    out.push("software-hd-local = []".to_string());
+                    continue;
+                }
+            }
+        }
+        out.push(line.to_string());
+    }
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
 }
 
 /// 18 → 19: whether a file of version 18 recorded (a path), as `enabled`
@@ -1303,13 +1411,30 @@ const MPV_PROFILES_COMMENT_11: &str = "\
 # hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]
 ";
 
-/// 10 → 11 (and 11 → 12): the profiles, documented (commented out) in
+/// The comment on the profiles as versions 12 to 19 wrote it (19 → 20
+/// replaces it as a whole when unchanged).
+const MPV_PROFILES_COMMENT_12: &str = "\
+# Options per kind of video, chosen by prmpd (shown in the log and the app):
+# \"hevc\" (hardware decoding on the Pi 5), \"software\" (other codecs),
+# \"software-hd\" (in addition for HD and larger), \"hdr\" (HDR on an SDR TV).
+# A list here replaces prmpd's own; [] switches a profile off. The args
+# above apply to every video and win over these.
+# [mpv.profiles]
+# hevc = [\"--deband=no\", \"--scale=bilinear\", \"--cscale=bilinear\", \"--dscale=bilinear\"]
+# software = [\"--vd-lavc-threads=4\", \"--framedrop=decoder+vo\"]
+# software-hd = [\"--vd-lavc-skiploopfilter=all\", \"--vd-lavc-fast\"]
+# hdr = [\"--tone-mapping=clip\", \"--hdr-compute-peak=no\"]
+";
+
+/// 10 → 11 (and 11 → 12, 19 → 20): the profiles, documented (commented out) in
 /// `[mpv]`, from prmpd's own [`crate::video::picture::PROFILES`].
 pub fn mpv_profiles_comment() -> String {
     let mut s = String::from(
         "# Options per kind of video, chosen by prmpd (shown in the log and the app):\n\
          # \"hevc\" (hardware decoding on the Pi 5), \"software\" (other codecs),\n\
-         # \"software-hd\" (in addition for HD and larger), \"hdr\" (HDR on an SDR TV).\n\
+         # \"software-hd\" (in addition for HD and larger), \"software-hd-local\" (in\n\
+         # addition for HD files and discs: no deblocking; streams keep it, their\n\
+         # low bitrates would look blocky), \"hdr\" (HDR on an SDR TV).\n\
          # A list here replaces prmpd's own; [] switches a profile off. The args\n\
          # above apply to every video and win over these.\n\
          # [mpv.profiles]\n",
@@ -1943,6 +2068,46 @@ mod tests {
         // Edited by hand: left alone.
         let edited = old.replace("# hdr = [", "hdr = [");
         assert_eq!(migrate_text_to(&edited, 11, 12), edited.replace("version = 11", "version = 12"));
+    }
+
+    #[test]
+    fn migration_19_to_20_online_format_and_deblocking() {
+        // The old defaults, as version 19 wrote them: replaced.
+        let old = format!(
+            "version = 19\n[mpv]\nargs = []\n{MPV_PROFILES_COMMENT_12}\n[online_video]\n{ONLINE_VIDEO_FORMAT_COMMENT_19}format = \"{ONLINE_VIDEO_FORMAT_19}\"\n"
+        );
+        let new = migrate_text_to(&old, 19, 20);
+        assert_eq!(
+            new,
+            format!(
+                "version = 20\n[mpv]\nargs = []\n{}\n[online_video]\n{ONLINE_VIDEO_FORMAT_COMMENT}format = \"{ONLINE_VIDEO_FORMAT}\"\n",
+                mpv_profiles_comment()
+            )
+        );
+        assert!(new.contains("# software-hd-local = [\"--vd-lavc-skiploopfilter=all\"]"));
+        let (cfg, v) = Config::parse(&new).unwrap();
+        assert_eq!((v, cfg.online_video.format.as_str()), (20, ONLINE_VIDEO_FORMAT));
+        let mut t: toml::Table = toml::from_str(&old).unwrap();
+        migrate_table_to(&mut t, 19, 20);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        // An own format stays.
+        let own = "version = 19\n[online_video]\nformat = \"best\"\n";
+        assert_eq!(migrate_text_to(own, 19, 20), own.replace("19", "20"));
+        // software-hd as prmpd had it: dropped (now the two profiles).
+        let set = "version = 19\n[mpv.profiles]\nhdr = []\nsoftware-hd = [\"--vd-lavc-skiploopfilter=all\", \"--vd-lavc-fast\"]\n\n[display]\n";
+        let new = migrate_text_to(set, 19, 20);
+        assert_eq!(new, "version = 20\n[mpv.profiles]\nhdr = []\n\n[display]\n");
+        let mut t: toml::Table = toml::from_str(set).unwrap();
+        migrate_table_to(&mut t, 19, 20);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        // An own software-hd still covers all HD.
+        let own = "version = 19\n[mpv.profiles]\nsoftware-hd = [\"--vd-lavc-fast\"]\n";
+        let new = migrate_text_to(own, 19, 20);
+        assert_eq!(new, "version = 20\n[mpv.profiles]\nsoftware-hd = [\"--vd-lavc-fast\"]\nsoftware-hd-local = []\n");
+        let mut t: toml::Table = toml::from_str(own).unwrap();
+        migrate_table_to(&mut t, 19, 20);
+        assert_eq!(t, toml::from_str::<toml::Table>(&new).unwrap());
+        assert_eq!(migrate_text(&new, 20), new);
     }
 
     #[test]

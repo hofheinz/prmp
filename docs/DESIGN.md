@@ -473,7 +473,7 @@ migrated. Where things are (system service; as a user, the XDG folders,
 
 | What | Where | Format version and migration |
 |---|---|---|
-| Configuration | `/etc/prmp/prmp.toml` | `version` key, `CONFIG_VERSION` in `config.rs` (19); migrated in memory when read, rewritten by `prmpd --migrate-config` (§8.14) |
+| Configuration | `/etc/prmp/prmp.toml` | `version` key, `CONFIG_VERSION` in `config.rs` (20); migrated in memory when read, rewritten by `prmpd --migrate-config` (§8.14) |
 | Devices, queue, settings, playlists, favourites | `state_dir/state.db` | SQLite `user_version` = number of steps of `MIGRATIONS` in `state.rs` applied; JSON values in `kv` take new fields with serde defaults |
 | Music index | `cache_dir/library.db` | `SCHEMA_VERSION` in `prmp-library` (a cache: rebuilt by a rescan when the schema changes) |
 | Videos | `state_dir/videos.db` | columns added when missing; `user_version` = the `.nfo` reader's version (`NFO_READER`), a newer one re-reads all `.nfo` files |
@@ -2394,9 +2394,8 @@ feature that makes the player itself go online, so it is strictly opt-in.
   `yt_dlp` (default `yt-dlp` from PATH; Alpine package `yt-dlp`, kept up
   to date since sites change often); `format`, the yt-dlp format
   selection, by default
-  `bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]`:
-  the Pi 5 decodes only HEVC in hardware, H.264 up to 1080p plays well
-  in software, VP9 and AV1 do not; `tcp_ports` (443, 80) and
+  `bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]`
+  (H.264 only; since 0.8.12 VP9 up to 1080p at 30 fps first, §8.13zp); `tcp_ports` (443, 80) and
   `search_results` (20). Without `enabled` nothing changes: no capability,
   no routes that answer, no ports in the sandbox.
 - *Playback*: `Target::Online(url)` starts mpv as for a film, with
@@ -2647,7 +2646,9 @@ without going online unless asked:
   most 1000), and the next start of that channel uses it for the mode.
 - *software-hd*: with software decoding above 720 lines,
   `--vd-lavc-skiploopfilter=all --vd-lavc-fast` (until 0.7.2 in
-  `software`, so SD lost picture quality it did not need to).
+  `software`, so SD lost picture quality it did not need to; since
+  0.8.12 the deblocking is skipped only for files and discs, in
+  `software-hd-local`, §8.13zp).
 - *Black bars* (`video/view.rs`, `mpv.rs` `remove_black_bars`): mpv's
   `lavfi-cropdetect` filter is added under its own label while the video
   plays; prmpd reads `vf-metadata/<label>` every 2 s and crops
@@ -3960,6 +3961,40 @@ Android), and the number neither wraps nor is cut; channels without a
 number leave it empty instead of showing 0. The guide drawn on the TV
 (`screen_guide.rs`) never wraps and has room for four digits.
 
+### 8.13zp Online videos in VP9, deblocking kept for streams (0.8.12)
+
+YouTube videos looked clearly less sharp through prmpd than in a browser
+on a laptop. Two causes, both confirmed on the player by changing the
+configuration:
+
+- **Format.** The default `[online_video] format` took H.264 (`avc1`)
+  only, because the Pi 5 decodes only HEVC in hardware and H.264 is the
+  cheapest of the rest. YouTube offers H.264 only up to 1080p and encodes
+  it at a visibly lower quality than VP9 and AV1, which browsers get.
+  The new default (`config::ONLINE_VIDEO_FORMAT`)
+  `bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]`
+  takes VP9 up to 1080p at 30 fps (software decoding keeps up and the
+  picture is much better, as observed), else H.264 up to 1080p (60 fps
+  videos). Not taken: VP9 at 60 fps and AV1 (more decoding work, not
+  measured on the Pi), more than 1080p (software decoding).
+- **Deblocking.** `software-hd` skipped H.264's deblocking filter
+  (`--vd-lavc-skiploopfilter=all`) for every software-decoded HD video.
+  At disc bitrates that costs little; at YouTube's few Mbit/s the block
+  edges show. The profile is now split: `software-hd` keeps
+  `--vd-lavc-fast` for all software-decoded HD, and `software-hd-local`
+  adds the skipped deblocking only for files and discs
+  (`picture::Facts::stream`, from `Target::Stream`/`Target::Online`:
+  live TV, online videos, web page streams). Improved the picture a
+  little, as observed. Not taken: deciding by bitrate (not known before
+  mpv starts for files without probing more).
+
+Configuration version 20 (`prmpd --migrate-config`): a `format` equal to
+the old default becomes the new one, with its comment; the profiles'
+comment is replaced when unchanged; a `[mpv.profiles] software-hd` equal
+to the old default is removed (its two options are now the two
+profiles), any other `software-hd` gets `software-hd-local = []`, so that
+it alone still covers all HD, as before.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -3984,7 +4019,8 @@ number leave it empty instead of showing 0. The guide drawn on the TV
   `enabled` to `[music]`, `[video]` and `[lights]` (§8.13u); 14 added
   `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za); 16 `[cec] tv_on`,
   `tv_on_wait_ms` (§8.13zb); 17 `[web]` (§8.13zd); 18 `[web] zoom` and
-  `stream_limit`; 19 `[recordings] enabled` (§8.13zj).
+  `stream_limit`; 19 `[recordings] enabled` (§8.13zj); 20 the default
+  `[online_video] format` and the profile `software-hd-local` (§8.13zp).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was
