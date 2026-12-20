@@ -97,7 +97,8 @@
     <string name="pair_link_title">Pair with this player?</string>
     <string name="pair_link_text">Pair with the player at %1$s? Continue only if this link comes from the QR code that prmpctl pair shows on your player.</string>
     <string name="pair_link_fingerprint">Fingerprint: %1$s</string>
-    <string name="pair_link_replaces">This replaces the pairing with the player at %1$s.</string>
+    <string name="pair_link_replaces">This replaces the earlier pairing with %1$s.</string>
+    <string name="pair_link_adds">The player is added to your paired players, and the app operates it from then on.</string>
     <string name="pair_fp_title">Check the fingerprint</string>
     <string name="pair_fp_text">Pair only if this matches the fingerprint that prmpctl shows on the player:</string>
     <string name="pair_fp_match">It matches</string>
@@ -300,14 +301,16 @@
     <string name="now_up_next">Up next: %1$s – %2$s</string>
 
     <!-- Connection -->
-    <string name="banner_disconnected">Not connected to the player at %1$s. Retrying…</string>
+    <string name="banner_disconnected">Not connected to %1$s. Retrying…</string>
     <string name="banner_unauthorized">This device was removed from the player.</string>
     <string name="conn_connected">connected</string>
     <string name="conn_connecting">connecting</string>
     <string name="conn_disconnected">not connected</string>
 
     <!-- Settings -->
-    <string name="settings_player">Player</string>
+    <string name="settings_players">Players</string>
+    <string name="settings_players_note">The app operates one at a time; tap another to switch to it</string>
+    <string name="action_pair_another">Pair with another player</string>
     <string name="settings_player_info">prmpd %1$s, %2$s</string>
     <string name="settings_fingerprint">Certificate fingerprint</string>
     <string name="settings_role">Role of this device</string>
@@ -400,7 +403,7 @@
     <string name="settings_license">MIT licence</string>
     <string name="settings_source">Source code</string>
     <string name="unpair_title">Unpair this device?</string>
-    <string name="unpair_text">The player forgets this device. To use it again, pair it again with prmpctl pair.</string>
+    <string name="unpair_text">%1$s forgets this device. To use it again, pair it again with prmpctl pair.</string>
     <string name="devices_role_hint">Tap a device to change its role.</string>
     <string name="device_role_title">Role of “%1$s”</string>
     <string name="role_admin_text">Can also manage the paired devices and set up the lights.</string>
@@ -1000,6 +1003,7 @@
     <string name="widget_lights_text">Choose what the widget offers: lights, rooms and groups to switch, scenes to recall and atmospheres to start. Each gets a button.</string>
     <string name="widget_lights_empty">Tap to choose lights</string>
     <string name="widget_lights_unpaired">Pair this device with the player in the prmp app first.</string>
+    <string name="widget_lights_player">Player: %1$s</string>
     <string name="widget_lights_unreachable">The player cannot be reached: %1$s</string>
     <string name="widget_lights_none">No lights on the player yet.</string>
     <string name="widget_lights_room">Room</string>

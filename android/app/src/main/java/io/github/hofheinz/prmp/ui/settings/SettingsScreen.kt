@@ -10,6 +10,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.remember
+import io.github.hofheinz.prmp.ui.playlists.NameDialog
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -100,7 +108,10 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     val scanning by vm.repo.scanning.collectAsStateWithLifecycle()
     val stats by vm.stats.collectAsStateWithLifecycle()
     val devices by vm.devices.collectAsStateWithLifecycle()
-    var confirmUnpair by rememberSaveable { mutableStateOf(false) }
+    val servers by vm.repo.servers.collectAsStateWithLifecycle()
+    var unpairFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var renameFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var menuFor by remember { mutableStateOf<Long?>(null) }
     var revoke by rememberSaveable { mutableStateOf<Long?>(null) }
     var roleFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val ctx = LocalContext.current
@@ -111,25 +122,56 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
         TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { io.github.hofheinz.prmp.ui.help.HelpAction("settings") })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 840.dp)) {
-            Section(stringResource(R.string.settings_player))
-            ListItem(
-                headlineContent = { Text("${s.host}:${s.port}") },
-                supportingContent = {
-                    Text(
-                        stringResource(
-                            R.string.settings_player_info,
-                            snap?.status?.server?.version ?: "?",
-                            stringResource(
-                                when (connection) {
-                                    io.github.hofheinz.prmp.data.Connection.CONNECTED -> R.string.conn_connected
-                                    io.github.hofheinz.prmp.data.Connection.CONNECTING -> R.string.conn_connecting
-                                    io.github.hofheinz.prmp.data.Connection.DISCONNECTED -> R.string.conn_disconnected
-                                },
-                            ),
-                        ),
-                    )
-                },
-            )
+            // The paired players; the app operates one at a time.
+            Section(stringResource(R.string.settings_players), stringResource(R.string.settings_players_note))
+            servers.forEach { p ->
+                val active = p.id == s.id
+                val address = if (':' in p.host) "[${p.host}]:${p.port}" else "${p.host}:${p.port}"
+                ListItem(
+                    leadingContent = { RadioButton(selected = active, onClick = { vm.repo.switchTo(p.id) }) },
+                    headlineContent = { Text(p.title) },
+                    supportingContent = {
+                        if (active) {
+                            Text(
+                                address + " · " + stringResource(
+                                    R.string.settings_player_info,
+                                    snap?.status?.server?.version ?: "?",
+                                    stringResource(
+                                        when (connection) {
+                                            io.github.hofheinz.prmp.data.Connection.CONNECTED -> R.string.conn_connected
+                                            io.github.hofheinz.prmp.data.Connection.CONNECTING -> R.string.conn_connecting
+                                            io.github.hofheinz.prmp.data.Connection.DISCONNECTED -> R.string.conn_disconnected
+                                        },
+                                    ),
+                                ),
+                            )
+                        } else {
+                            Text(address)
+                        }
+                    },
+                    trailingContent = {
+                        Box {
+                            IconButton(onClick = { menuFor = p.id }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                            DropdownMenu(expanded = menuFor == p.id, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_rename)) },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                                    onClick = { menuFor = null; renameFor = p.id },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_unpair)) },
+                                    leadingIcon = { Icon(Icons.Filled.LinkOff, null) },
+                                    onClick = { menuFor = null; unpairFor = p.id },
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.clickable(enabled = !active) { vm.repo.switchTo(p.id) },
+                )
+            }
+            OutlinedButton(onClick = onPairAnother, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(stringResource(R.string.action_pair_another))
+            }
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_fingerprint)) },
                 supportingContent = { Text(PinnedTrustManager.short(s.fingerprint), fontFamily = FontFamily.Monospace) },
@@ -218,8 +260,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
 
             Section(stringResource(R.string.settings_this_device))
             Column(Modifier.padding(horizontal = 16.dp)) {
-                OutlinedButton(onClick = onPairAnother) { Text(stringResource(R.string.action_pair_again)) }
-                TextButton(onClick = { confirmUnpair = true }) {
+                TextButton(onClick = { unpairFor = s.id }) {
                     Text(stringResource(R.string.action_unpair), color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -239,19 +280,36 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
         }
     }
 
-    if (confirmUnpair) {
+    unpairFor?.let { id ->
+        val p = servers.firstOrNull { it.id == id }
+        if (p == null) {
+            unpairFor = null
+            return@let
+        }
         AlertDialog(
-            onDismissRequest = { confirmUnpair = false },
+            onDismissRequest = { unpairFor = null },
             title = { Text(stringResource(R.string.unpair_title)) },
-            text = { Text(stringResource(R.string.unpair_text)) },
+            text = { Text(stringResource(R.string.unpair_text, p.title)) },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmUnpair = false
-                    vm.repo.removeThisDevice()
+                    unpairFor = null
+                    vm.repo.removeThisDevice(id)
                 }) { Text(stringResource(R.string.action_unpair)) }
             },
-            dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text(stringResource(R.string.action_cancel)) } },
+            dismissButton = { TextButton(onClick = { unpairFor = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+    renameFor?.let { id ->
+        val p = servers.firstOrNull { it.id == id }
+        if (p == null) {
+            renameFor = null
+            return@let
+        }
+        NameDialog(R.string.action_rename, p.title, onDismiss = { renameFor = null }) { name ->
+            renameFor = null
+            // The player's own name (or its address) again: no name of this device's.
+            vm.repo.rename(id, if (name == p.name || name == p.host) "" else name)
+        }
     }
     roleFor?.let { id ->
         val d = devices.firstOrNull { it.id == id }

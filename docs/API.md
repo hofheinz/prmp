@@ -145,7 +145,7 @@ the same object. Keys:
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, media, playing, paused, fullscreen, watching, handoff}`; else null |
 | `starting` | While something starts: `{kind, id, name, phase}` with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
-| `server` | Only in `GET /status` and the first event: `{name: "prmp", version, api_version, capabilities}` |
+| `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none; always "prmp" before 0.8.9), which apps paired with several players show |
 | `library` | Only in `GET /status`: the music scan, `{scanning, last}` |
 
 ## Events WebSocket

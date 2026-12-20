@@ -511,8 +511,9 @@ playlists, streams and web pages).
     compared in constant time); 20 failed attempts within a minute from one
     address block it for 5 minutes.
 - Requests carry `Authorization: Bearer <token>`. The app keeps the token
-  encrypted (AES-256-GCM, with a key in the Android Keystore that cannot
-  be exported); app data is excluded from backups. Every connection to the
+  (one per paired player, §8.13zm) encrypted (AES-256-GCM, with a key in
+  the Android Keystore that cannot be exported); app data is excluded
+  from backups. Every connection to the
   player (API, both WebSockets, pictures, the widget) checks the pinned
   certificate; cleartext traffic is off.
 - **Roles**: `admin` and `control`. The first device is admin, later ones
@@ -595,7 +596,7 @@ playlists, streams and web pages).
   packages that can become modules when the app grows:
   - `api` — hand-written OkHttp + kotlinx.serialization client with
     certificate pinning (SHA-256 of the player's certificate), WebSocket events;
-  - `data` — paired server (token encrypted with an Android Keystore key),
+  - `data` — paired players (tokens encrypted with an Android Keystore key),
     `PlayerRepository` (status, queue, commands); a Room cache can follow;
   - `media` — **Media3 `SimpleBasePlayer`** that mirrors the remote
     player in a `MediaSessionService`. This gives the notification and
@@ -3740,6 +3741,52 @@ The queue button of Now playing switched to Music with its saved screens
 restored (as a tap on Music does), so it showed the album, artist or
 playlist Music was left on instead of the queue. It now closes them again
 and shows the Queue tab.
+
+### 8.13zm Several players in one app (0.8.9)
+
+One app can be paired with several players (a living room and a bedroom,
+say) and operates one of them at a time; Settings → Players lists them
+and switches between them.
+
+- **Storage** (`data/ServerStore.kt`, format 2): the private preferences
+  "servers" hold any number of pairings, each with a number of its own
+  (`id`), and `active`, the one operated. Pairing the same player again
+  (the same certificate fingerprint) replaces its pairing and keeps its
+  number; another player is added. Format 1, the one pairing of the
+  preferences "server" before 0.8.9, becomes pairing 1, operated, and the
+  old preferences are removed.
+- **One operated player** (`PlayerRepository.server`, one of `servers`):
+  its client (`api`), the event socket, status, queue and favourites are
+  the operated player's. Switching (`switchTo`) closes the socket, drops
+  that state and connects to the other player; answers and events of the
+  old one that arrive later are ignored (they come from another client).
+  Forgetting the operated player operates the first other one, or shows
+  the pairing screen when none is left.
+- **Screens start afresh.** `MainActivity` keys the main scaffold by the
+  pairing's number and gives it a `ViewModelStore` of its own
+  (`PlayerViewModels`, kept across rotation): on a switch the old
+  player's screens, navigation and view models are dropped, so nothing
+  loaded from one player shows with, or is sent to, another. The app then
+  shows Now playing of the new player.
+- **Names.** The player reports its host name as `server.name` (before
+  0.8.9 always "prmp"); the app keeps it with the pairing and shows it,
+  unless a name was given on this device (Rename, kept only here), else
+  the address.
+- **What is per player, what is shared.** Everything stored on a player
+  (library, playlists, lights, its settings) and this device's role
+  there are per player. The app's own settings ("For this device only")
+  apply to every player. The smart-shuffle history is one: plays are
+  matched by MusicBrainz recording id, else the path in the library, not
+  by the player's track ids. Its catalogue cache is per player
+  (`catalog-<id>.json`, dropped with the pairing; the old `catalog.json`
+  is deleted).
+- **Lights widget** (`WidgetStore` format 3): each widget stores the
+  pairing it was set up for (`p<widget id>`) and talks to that player
+  through `PlayerRepository.apiFor`, also while the app operates another;
+  widgets from before belong to pairing 1. Setting a widget up anew keeps
+  its player; a new widget takes the operated one.
+- **Pairing links**: a `prmp://pair` link names the player it would
+  replace, or says that it is added and operated from then on.
 
 ### 8.14 Versions
 

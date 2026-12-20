@@ -1,9 +1,12 @@
 # Einstellungen
 
 ## Player
-- Die Adresse des Players mit seiner Version (prmpd …) und ob dieses Gerät mit ihm verbunden ist.
-- **Fingerabdruck des Zertifikats**: der Fingerabdruck des Zertifikats des Players. Dieses Gerät hat ihn beim Koppeln geprüft.
-- **Rolle dieses Geräts**: **Administrator** oder **Steuerung** (siehe [Geräte koppeln und Rollen](pairing)).
+- Alle Player, mit denen dieses Gerät gekoppelt ist, mit Namen (ihrem Hostnamen oder dem Namen, den du ihnen gegeben hast) und Adresse. Die App bedient jeweils einen. Der Punkt markiert ihn, mit seiner Version (prmpd …) und ob dieses Gerät mit ihm verbunden ist.
+- Tippe auf einen anderen Player, um zu ihm zu wechseln. Die App zeigt dann „Läuft gerade“, die Bibliothek, das Licht und die Einstellungen dieses Players (siehe [Mehrere Player](pairing)).
+- Das Menü (⋮) eines Players: **Umbenennen** gibt ihm einen Namen, nur auf diesem Gerät. **Dieses Gerät entkoppeln**: Dieser Player vergisst dieses Gerät.
+- **Mit einem weiteren Player koppeln** öffnet das Koppeln. Koppelst du einen Player erneut (etwa nachdem er neu eingerichtet wurde), ersetzt das seine Kopplung.
+- **Fingerabdruck des Zertifikats**: der Fingerabdruck des Zertifikats des bedienten Players. Dieses Gerät hat ihn beim Koppeln geprüft.
+- **Rolle dieses Geräts**: auf dem bedienten Player, **Administrator** oder **Steuerung** (siehe [Geräte koppeln und Rollen](pairing)).
 
 ## Klang
 Die Einstellungen für den Klang liegen auf dem Player und gelten für alle Geräte.
@@ -55,8 +58,7 @@ Die Zahl der Interpreten, Alben und Titel. **Neu einlesen** durchsucht den Musik
 Diesen Abschnitt sehen nur Administrator-Geräte. Er zeigt alle Geräte, die den Player verwenden dürfen, mit ihren [Rollen](pairing) und wann sie zuletzt gesehen wurden. Tippe auf ein Gerät, um seine Rolle zu ändern. Der Papierkorb entfernt ein Gerät.
 
 ## Dieses Gerät
-- **Mit einem Player koppeln** öffnet das Koppeln, etwa nachdem der Player neu eingerichtet wurde.
-- **Dieses Gerät entkoppeln**: Der Player vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit **prmpctl pair**.
+- **Dieses Gerät entkoppeln**: Der bediente Player vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit **prmpctl pair**. Sind weitere Player gekoppelt, bedient die App danach den ersten von ihnen.
 
 ## Über
 Die Version und die Lizenz der App sowie ein Link zum **Quellcode**.

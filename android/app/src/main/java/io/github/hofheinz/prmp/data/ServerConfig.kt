@@ -4,8 +4,9 @@ import android.net.Uri
 
 /**
  * A paired player: where it is, which certificate it has, and our token.
- * Stored by [ServerStore] (the token encrypted); [PlayerRepository.server]
- * holds the current one. The token is a secret: never log or show it.
+ * Stored by [ServerStore] (the token encrypted), several at a time;
+ * [PlayerRepository.server] holds the one operated now. The token is a
+ * secret: never log or show it.
  */
 data class ServerConfig(
     /** Host name or IP address, IPv6 without brackets. */
@@ -20,7 +21,16 @@ data class ServerConfig(
     val deviceId: Long,
     /** "admin" or "control" as last seen; the player decides, this only hides what would be refused. */
     val role: String,
-)
+    /** This pairing's number on this device, given by [ServerStore.add] (0: not stored yet). */
+    val id: Long = 0,
+    /** The name the player gives itself (its host name), as last seen; "" until known. */
+    val name: String = "",
+    /** The name given on this device (Settings → Players); "" if none. */
+    val label: String = "",
+) {
+    /** What to call the player: the name given here, else its own, else its address. */
+    val title: String get() = label.ifBlank { name.ifBlank { host } }
+}
 
 /**
  * Contents of a `prmp://pair?h=…&p=…&fp=…&c=…` link (QR code of `prmpctl

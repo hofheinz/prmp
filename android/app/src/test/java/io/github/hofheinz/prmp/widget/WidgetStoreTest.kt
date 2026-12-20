@@ -15,6 +15,13 @@ class WidgetStoreTest {
     private val ser = ListSerializer(WidgetButton.serializer())
 
     @Test
+    fun widgetsBelongToTheFirstPairing() {
+        val p = io.github.hofheinz.prmp.data.MemoryPrefs("version" to 2, "w5" to "[]", "w9" to "[]")
+        WidgetStore.migrate(p)
+        assertEquals(mapOf("version" to WidgetStore.VERSION, "w5" to "[]", "w9" to "[]", "p5" to 1L, "p9" to 1L), p.map)
+    }
+
+    @Test
     fun version1ButtonsAreMigrated() {
         val v1 = """[{"kind":"group","id":"3","label":"Living room"},{"kind":"light","id":"0x01","label":"Sofa"}]"""
         val buttons = Json.decodeFromString(ser, WidgetStore.migrateButtons(v1, 1))

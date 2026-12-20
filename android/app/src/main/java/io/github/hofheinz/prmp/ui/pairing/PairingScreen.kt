@@ -57,7 +57,8 @@ import io.github.hofheinz.prmp.data.PairingInfo
  * Pairing by QR code or by hand. A [link] (from a prmp://pair address,
  * which any app or web page may open) is reported consumed and offered:
  * pairing starts only once confirmed. [onCancel], if given, goes back to
- * the current pairing.
+ * the player operated before. A new pairing is added to the paired players
+ * (one with the same player replaces its earlier pairing) and operated.
  */
 @Composable
 fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() -> Unit)? = null) {
@@ -101,7 +102,9 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     }
     offered?.let { info ->
         fun address(host: String, port: Int) = if (':' in host) "[$host]:$port" else "$host:$port"
-        val current = ctx.app.repository.server.collectAsStateWithLifecycle().value
+        val paired = ctx.app.repository.servers.collectAsStateWithLifecycle().value
+        // The same player paired again (same certificate) replaces its pairing; another one is added.
+        val same = paired.firstOrNull { it.fingerprint == info.fingerprint }
         AlertDialog(
             onDismissRequest = { offered = null },
             title = { Text(stringResource(R.string.pair_link_title)) },
@@ -111,7 +114,10 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
                     info.fingerprint?.let {
                         Text(stringResource(R.string.pair_link_fingerprint, PinnedTrustManager.short(it)), fontFamily = FontFamily.Monospace)
                     }
-                    current?.let { Text(stringResource(R.string.pair_link_replaces, address(it.host, it.port))) }
+                    when {
+                        same != null -> Text(stringResource(R.string.pair_link_replaces, same.title))
+                        paired.isNotEmpty() -> Text(stringResource(R.string.pair_link_adds))
+                    }
                 }
             },
             confirmButton = {

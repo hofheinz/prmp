@@ -32,7 +32,7 @@ Lege das Widget **prmp-Licht** auf deinen Startbildschirm. Halte dazu eine freie
 
 Um die Schaltflächen zu ändern, tippe auf den Rand des Widgets. Auf den meisten Geräten kannst du das Widget auch gedrückt halten und seine Einstellungen wählen. Das Kreuz entfernt eine Schaltfläche. Schaltflächen für Lampen, Räume oder Szenen, die es auf dem Player nicht mehr gibt, verschwinden aus dem Widget. Umbenannte zeigen ihren neuen Namen.
 
-Das Widget braucht wie die App eine Verbindung zum Player. Es zeigt die Zustände so, wie der Player sie zuletzt gemeldet hat. Diese Angaben werden aktualisiert:
+Sind mehrere Player gekoppelt, bleibt das Widget beim Player, den die App beim Einrichten bediente, auch wenn sie später einen anderen bedient. Das Widget braucht wie die App eine Verbindung zum Player. Es zeigt die Zustände so, wie der Player sie zuletzt gemeldet hat. Diese Angaben werden aktualisiert:
 - sofort bei Änderungen in der App oder mit einer Fernbedienung,
 - nach einem Tippen auf das Widget,
 - wenn du dieses Gerät entsperrst,

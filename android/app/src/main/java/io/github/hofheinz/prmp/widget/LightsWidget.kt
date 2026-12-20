@@ -66,16 +66,19 @@ enum class Lit { ON, OFF, UNKNOWN }
 /**
  * The buttons of each widget, kept on this device: private shared
  * preferences "lights_widget", key `w<widget id>`, a JSON list of
- * [WidgetButton]s, plus the format `version`. Blocking disk reads; any
- * thread.
+ * [WidgetButton]s, and `p<widget id>`, the pairing id of the player the
+ * widget was set up for (see `ServerStore`), plus the format `version`.
+ * Blocking disk reads; any thread.
  */
 object WidgetStore {
     private const val PREFS = "lights_widget"
     /**
      * Format of the stored buttons; older ones are migrated step by step
      * (none stored: 1). 2: scenes and atmospheres, buttons name their group.
+     * 3 (0.8.9): each widget names its player (several can be paired);
+     * earlier widgets belong to the one player paired then, pairing 1.
      */
-    const val VERSION = 2
+    const val VERSION = 3
     private val json = Json { ignoreUnknownKeys = true }
     private val ser = ListSerializer(WidgetButton.serializer())
 
@@ -88,7 +91,10 @@ object WidgetStore {
         if (from >= VERSION) return
         prefs.edit(commit = true) {
             prefs.all.forEach { (key, value) ->
-                if (key.startsWith("w") && value is String) putString(key, migrateButtons(value, from))
+                if (key.startsWith("w") && value is String) {
+                    putString(key, migrateButtons(value, from))
+                    if (from < 3) putLong("p" + key.removePrefix("w"), 1)
+                }
             }
             putInt("version", VERSION)
         }
@@ -113,14 +119,23 @@ object WidgetStore {
             ?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }
             .orEmpty()
 
-    /** Replace the buttons of [widget]. */
-    fun save(context: Context, widget: Int, buttons: List<WidgetButton>) {
-        prefs(context).edit { putString("w$widget", json.encodeToString(ser, buttons)) }
+    /** The pairing id of [widget]'s player; null if not set up yet. */
+    fun player(context: Context, widget: Int): Long? = prefs(context).getLong("p$widget", 0).takeIf { it > 0 }
+
+    /** Replace the buttons of [widget], for the player of pairing [player]. */
+    fun save(context: Context, widget: Int, buttons: List<WidgetButton>, player: Long) {
+        prefs(context).edit {
+            putString("w$widget", json.encodeToString(ser, buttons))
+            putLong("p$widget", player)
+        }
     }
 
     /** Forget [widget] (it was removed from the home screen). */
     fun delete(context: Context, widget: Int) {
-        prefs(context).edit { remove("w$widget") }
+        prefs(context).edit {
+            remove("w$widget")
+            remove("p$widget")
+        }
     }
 }
 
@@ -166,7 +181,8 @@ fun WidgetButton.text(context: Context, info: LightsInfo? = null): String {
  * a group, or atmosphere of a room (starts or stops it). The buttons show
  * the state as the player last reported it.
  *
- * The widget talks to the player through the app's paired client, without
+ * The widget talks to the player it was set up for (also while the app
+ * operates another one) through that pairing's client, without
  * the event socket: each refresh and tap asks `GET /lights` (9 s at most;
  * the receiver's process is kept alive meanwhile). It is drawn again by
  * Android every half hour (see `lights_widget_info.xml`), after a change
@@ -242,9 +258,13 @@ class LightsWidget : AppWidgetProvider() {
             if (android.os.SystemClock.elapsedRealtime() - refreshed > 3_000) refreshAll(context)
         }
 
-        /** The player's lights now, or null when not paired or out of reach. */
-        private suspend fun lights(context: Context): LightsInfo? = try {
-            context.app.repository.api?.lights()
+        /** The client of [widget]'s player; null when it is not paired (any more). */
+        private fun api(context: Context, widget: Int) =
+            WidgetStore.player(context, widget)?.let { context.app.repository.apiFor(it) }
+
+        /** The lights of [widget]'s player now, or null when not paired or out of reach. */
+        private suspend fun lights(context: Context, widget: Int): LightsInfo? = try {
+            api(context, widget)?.lights()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             null
@@ -257,15 +277,18 @@ class LightsWidget : AppWidgetProvider() {
         suspend fun refresh(context: Context, ids: IntArray) {
             // Drawn at once from what is known, then with the player's states.
             ids.forEach { draw(context, it, null) }
-            val info = lights(context) ?: return
-            refreshed = android.os.SystemClock.elapsedRealtime()
-            ids.forEach { draw(context, it, info) }
+            // One request per player, for all its widgets.
+            ids.groupBy { WidgetStore.player(context, it) }.forEach { (_, widgets) ->
+                val info = lights(context, widgets.first()) ?: return@forEach
+                refreshed = android.os.SystemClock.elapsedRealtime()
+                widgets.forEach { draw(context, it, info) }
+            }
         }
 
         /** A tap: switch, recall a scene (or the next one), start or stop an atmosphere. */
         private suspend fun act(context: Context, widget: Int, b: WidgetButton) {
-            val api = context.app.repository.api
-            val info = lights(context)
+            val api = api(context, widget)
+            val info = lights(context, widget)
             val target = info?.target(b)
             val lit = info?.lit(b) ?: Lit.UNKNOWN
             val group = b.group ?: b.id.substringBefore(':').toLongOrNull()
@@ -291,9 +314,9 @@ class LightsWidget : AppWidgetProvider() {
             }
             // Bulbs report their new state a moment later, some only after seconds.
             delay(600)
-            draw(context, widget, lights(context))
+            draw(context, widget, lights(context, widget))
             delay(2500)
-            draw(context, widget, lights(context))
+            draw(context, widget, lights(context, widget))
         }
 
         /**
@@ -304,7 +327,7 @@ class LightsWidget : AppWidgetProvider() {
             val buttons = WidgetStore.load(context, widget)
             val views = RemoteViews(context.packageName, R.layout.widget_lights)
             views.removeAllViews(R.id.widget_rows)
-            val paired = context.app.repository.api != null
+            val paired = api(context, widget) != null
             when {
                 !paired -> message(views, context.getString(R.string.widget_lights_unpaired))
                 buttons.isEmpty() -> message(views, context.getString(R.string.widget_lights_empty))

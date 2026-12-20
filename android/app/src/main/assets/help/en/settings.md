@@ -1,9 +1,12 @@
 # Settings
 
-## Player
-- The player's address, with its version (prmpd …) and whether this device is connected to it.
-- **Certificate fingerprint**: the fingerprint of the player's certificate, which this device checked when it was paired.
-- **Role of this device**: **Administrator** or **Control** (see [Pairing devices and roles](pairing)).
+## Players
+- Every player this device is paired with, by name (its host name, or the name you gave it) and address. The app operates one at a time; the dot marks it, with its version (prmpd …) and whether this device is connected to it.
+- Tap another player to switch to it. The app then shows that player's Now playing, library, lights and settings (see [Several players](pairing)).
+- A player's menu (⋮): **Rename** gives it a name on this device only. **Unpair this device**: that player forgets this device.
+- **Pair with another player** opens the pairing screen. Pairing a player again (for example after it was set up again) replaces its pairing.
+- **Certificate fingerprint**: the fingerprint of the operated player's certificate, which this device checked when it was paired.
+- **Role of this device**: on the operated player, **Administrator** or **Control** (see [Pairing devices and roles](pairing)).
 
 ## Sound
 The sound settings are stored on the player and apply to all devices.
@@ -55,8 +58,7 @@ The number of artists, albums and tracks. **Rescan** looks through the music fol
 Shown on administrator devices. It lists all devices that may use the player, with their [roles](pairing) and when they were last seen. Tap a device to change its role. The bin removes a device.
 
 ## This device
-- **Pair with a player** opens the pairing screen, for example after the player was set up again.
-- **Unpair this device**: the player forgets this device. To use it again, pair it again with **prmpctl pair**.
+- **Unpair this device**: the operated player forgets this device. To use it again, pair it again with **prmpctl pair**. If other players are paired, the app then operates the first of them.
 
 ## About
 The app's version and licence, and a link to the **Source code**.

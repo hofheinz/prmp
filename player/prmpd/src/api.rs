@@ -637,8 +637,23 @@ async fn device_delete(
 /// switched on in the configuration). Apps show a feature only when its
 /// capability is listed; a new feature adds a capability rather than a new
 /// API version.
+/// The player's name for its apps: the machine's host name (read once),
+/// "prmp" if it has none. An app paired with several players tells them
+/// apart by it (0.8.9; "prmp" before).
+fn player_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .or_else(|_| std::fs::read_to_string("/etc/hostname"))
+            .ok()
+            .map(|h| h.trim().chars().filter(|c| !c.is_control()).take(64).collect::<String>())
+            .filter(|h| !h.is_empty() && h != "localhost")
+            .unwrap_or_else(|| "prmp".into())
+    })
+}
+
 fn server_info(app: &AppState) -> Value {
-    let mut v = json!({"name": "prmp", "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
+    let mut v = json!({"name": player_name(), "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
            "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "upmix_custom", "speaker_test",
                             "software_volume"]});
     // The music library and what goes with it (`[music] enabled`, 0.7.17):

@@ -95,7 +95,8 @@
     <string name="pair_link_title">Mit diesem Player koppeln?</string>
     <string name="pair_link_text">Mit dem Player unter %1$s koppeln? Fahre nur fort, wenn dieser Link vom QR-Code stammt, den prmpctl pair auf deinem Player anzeigt.</string>
     <string name="pair_link_fingerprint">Fingerabdruck: %1$s</string>
-    <string name="pair_link_replaces">Das ersetzt die Kopplung mit dem Player unter %1$s.</string>
+    <string name="pair_link_replaces">Das ersetzt die frühere Kopplung mit %1$s.</string>
+    <string name="pair_link_adds">Der Player kommt zu deinen gekoppelten Playern hinzu, und die App bedient ihn von da an.</string>
     <string name="pair_fp_title">Fingerabdruck prüfen</string>
     <string name="pair_fp_text">Kopple nur, wenn der folgende Fingerabdruck mit dem übereinstimmt, den prmpctl auf dem Player anzeigt:</string>
     <string name="pair_fp_match">Stimmt überein</string>
@@ -298,14 +299,16 @@
     <string name="now_up_next">Als Nächstes: %1$s – %2$s</string>
 
     <!-- Connection -->
-    <string name="banner_disconnected">Keine Verbindung zum Player unter %1$s. Neuer Versuch…</string>
+    <string name="banner_disconnected">Keine Verbindung zu %1$s. Neuer Versuch…</string>
     <string name="banner_unauthorized">Dieses Gerät wurde vom Player entfernt.</string>
     <string name="conn_connected">verbunden</string>
     <string name="conn_connecting">wird verbunden</string>
     <string name="conn_disconnected">nicht verbunden</string>
 
     <!-- Settings -->
-    <string name="settings_player">Player</string>
+    <string name="settings_players">Player</string>
+    <string name="settings_players_note">Die App bedient jeweils einen; tippe auf einen anderen, um zu ihm zu wechseln</string>
+    <string name="action_pair_another">Mit einem weiteren Player koppeln</string>
     <string name="settings_player_info">prmpd %1$s, %2$s</string>
     <string name="settings_fingerprint">Fingerabdruck des Zertifikats</string>
     <string name="settings_role">Rolle dieses Geräts</string>
@@ -398,7 +401,7 @@
     <string name="settings_license">MIT-Lizenz</string>
     <string name="settings_source">Quellcode</string>
     <string name="unpair_title">Dieses Gerät entkoppeln?</string>
-    <string name="unpair_text">Der Player vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit prmpctl pair.</string>
+    <string name="unpair_text">%1$s vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit prmpctl pair.</string>
     <string name="devices_role_hint">Tippe auf ein Gerät, um seine Rolle zu ändern.</string>
     <string name="device_role_title">Rolle von „%1$s“</string>
     <string name="role_admin_text">Kann zusätzlich die gekoppelten Geräte verwalten und die Lampen einrichten.</string>
@@ -997,6 +1000,7 @@
     <string name="widget_lights_text">Wähle, was das Widget bietet: Lampen, Räume und Gruppen zum Schalten, Szenen zum Abrufen und Atmosphären zum Starten. Jedes Element bekommt eine eigene Schaltfläche.</string>
     <string name="widget_lights_empty">Tippe, um Lampen zu wählen</string>
     <string name="widget_lights_unpaired">Kopple dieses Gerät zuerst in der prmp-App mit dem Player.</string>
+    <string name="widget_lights_player">Player: %1$s</string>
     <string name="widget_lights_unreachable">Der Player ist nicht erreichbar: %1$s</string>
     <string name="widget_lights_none">Noch keine Lampen am Player.</string>
     <string name="widget_lights_room">Raum</string>

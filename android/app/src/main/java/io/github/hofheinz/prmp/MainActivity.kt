@@ -10,12 +10,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -130,9 +139,10 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         val server by repo.server.collectAsStateWithLifecycle()
         // Pairing screen open "on top of" the pairing identified by this key
-        // (a hash of the token, "" if none). A successful pairing changes the
-        // token and so closes the screen; rotation keeps it open.
-        val key = server?.token?.hashCode()?.toString() ?: ""
+        // (the player's number and a hash of the token, "" if none). A
+        // successful pairing (with this player again or another one) changes
+        // it and so closes the screen; rotation keeps it open.
+        val key = server?.let { "${it.id}:${it.token.hashCode()}" } ?: ""
         var pairingOver by rememberSaveable { mutableStateOf<String?>(null) }
         val pairing = pairingOver != null && pairingOver == key
         val pending = link
@@ -146,8 +156,45 @@ class MainActivity : ComponentActivity() {
                 onCancel = if (server != null) ({ pairingOver = null }) else null,
             )
         } else {
-            MainScaffold(onPairAgain = { pairingOver = key })
+            // Each player's screens start afresh, with view models of their
+            // own that are dropped when another player is operated.
+            val scopes: PlayerViewModels = viewModel()
+            val id = server?.id ?: 0
+            key(id) {
+                val owner = remember(id) {
+                    object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+                        override val viewModelStore: ViewModelStore = scopes.storeFor(id)
+                        override val defaultViewModelProviderFactory get() = this@MainActivity.defaultViewModelProviderFactory
+                        override val defaultViewModelCreationExtras get() = this@MainActivity.defaultViewModelCreationExtras
+                    }
+                }
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    MainScaffold(onPairAgain = { pairingOver = key })
+                }
+            }
             VolumeFlash(volumePress, repo)
         }
     }
+}
+
+/**
+ * The view models of one player's screens (kept across rotation, as the
+ * activity's): when another player is operated, they are cleared, so
+ * nothing loaded from the old player lingers or keeps listening.
+ */
+class PlayerViewModels : ViewModel() {
+    private var id: Long? = null
+    private var store = ViewModelStore()
+
+    /** The store for player [id]; a fresh one (the old cleared) when [id] changed. */
+    fun storeFor(id: Long): ViewModelStore {
+        if (id != this.id) {
+            store.clear()
+            store = ViewModelStore()
+            this.id = id
+        }
+        return store
+    }
+
+    override fun onCleared() = store.clear()
 }

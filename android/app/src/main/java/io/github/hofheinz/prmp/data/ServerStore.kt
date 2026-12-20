@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -12,59 +13,102 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores the paired player. The device token is encrypted with an AES key
- * that lives in the Android Keystore and cannot be exported; app data is
- * also excluded from backups.
+ * Stores the paired players (any number) and which one is operated. The
+ * device tokens are encrypted with an AES key that lives in the Android
+ * Keystore and cannot be exported; app data is also excluded from backups.
  *
- * Where: the private shared preferences "server" (host, port, fingerprint,
- * device id and role in plain text; the token as Base64 of a 12-byte GCM
- * IV followed by the AES-256-GCM ciphertext and tag), key alias
- * `prmp-token-key`. Writes are synchronous (`commit`), so call from a
- * background thread where it matters; the calls are cheap but touch disk
- * and the Keystore.
+ * Where: the private shared preferences "servers", format [FORMAT]:
+ * `format`, `active` (a pairing's id, 0: none), `next_id`, `ids` (the ids
+ * in the order paired, comma-separated) and per pairing `<id>.host`,
+ * `.port`, `.fingerprint`, `.device_id`, `.role`, `.name`, `.label` in
+ * plain text and `.token` as Base64 of a 12-byte GCM IV followed by the
+ * AES-256-GCM ciphertext and tag; key alias `prmp-token-key`.
+ *
+ * Format 1 (before 0.8.9) was the preferences "server" with the one
+ * pairing's fields without prefix; it becomes pairing 1, operated, and
+ * the old preferences are removed ([migrate]).
+ *
+ * Writes are synchronous (`commit`), so call from a background thread
+ * where it matters; the calls are cheap but touch disk and the Keystore.
  */
-class ServerStore(context: Context) {
-    private val prefs = context.getSharedPreferences("server", Context.MODE_PRIVATE)
+class ServerStore(private val context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("servers", Context.MODE_PRIVATE).also { migrate(it) }
+
+    /** Moves a format-1 pairing over, once. */
+    private fun migrate(p: SharedPreferences) = migrate(p, context.getSharedPreferences("server", Context.MODE_PRIVATE))
+
+    private fun ids(): List<Long> = prefs.getString("ids", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
     /**
-     * The stored pairing, or null if there is none or it cannot be used: a
+     * The pairing [id], or null if there is none or it cannot be used: a
      * missing field, or a token that does not decrypt (the Keystore key lost,
      * e.g. after a restore onto another device). The user then pairs again.
      */
-    fun load(): ServerConfig? {
-        val host = prefs.getString("host", null) ?: return null
-        val token = prefs.getString("token", null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: return null
+    fun load(id: Long): ServerConfig? {
+        val host = prefs.getString("$id.host", null) ?: return null
+        val token = prefs.getString("$id.token", null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: return null
         return ServerConfig(
             host = host,
-            port = prefs.getInt("port", PairingInfo.DEFAULT_PORT),
-            fingerprint = prefs.getString("fingerprint", null) ?: return null,
+            port = prefs.getInt("$id.port", PairingInfo.DEFAULT_PORT),
+            fingerprint = prefs.getString("$id.fingerprint", null) ?: return null,
             token = token,
-            deviceId = prefs.getLong("device_id", 0),
-            role = prefs.getString("role", "control") ?: "control",
+            deviceId = prefs.getLong("$id.device_id", 0),
+            role = prefs.getString("$id.role", "control") ?: "control",
+            id = id,
+            name = prefs.getString("$id.name", "").orEmpty(),
+            label = prefs.getString("$id.label", "").orEmpty(),
         )
     }
 
-    /** Replaces the stored pairing with [s], the token encrypted anew. */
-    fun save(s: ServerConfig) = prefs.edit(commit = true) {
-        putString("host", s.host)
-        putInt("port", s.port)
-        putString("fingerprint", s.fingerprint)
-        putString("token", encrypt(s.token))
-        putLong("device_id", s.deviceId)
-        putString("role", s.role)
+    /** Every usable pairing, in the order paired. */
+    fun all(): List<ServerConfig> = ids().mapNotNull(::load)
+
+    /** The id of the pairing operated now (0: none). */
+    val active: Long get() = prefs.getLong("active", 0)
+
+    /** Operate pairing [id] from now on. */
+    fun activate(id: Long) = prefs.edit(commit = true) { putLong("active", id) }
+
+    /**
+     * Stores a new pairing: one with the same player (the same certificate
+     * fingerprint) is replaced and keeps its id and name given here, else
+     * the pairing gets the next id. Returns it as stored.
+     */
+    fun add(s: ServerConfig): ServerConfig {
+        val same = all().firstOrNull { it.fingerprint == s.fingerprint }
+        val id = same?.id ?: prefs.getLong("next_id", 1)
+        val stored = s.copy(id = id, label = same?.label ?: s.label, name = s.name.ifEmpty { same?.name.orEmpty() })
+        prefs.edit(commit = true) {
+            write(stored)
+            if (same == null) {
+                putLong("next_id", id + 1)
+                putString("ids", (ids() + id).joinToString(","))
+            }
+        }
+        return stored
     }
 
-    /** Update only the address (e.g. the player got a new DHCP lease). */
-    fun updateAddress(host: String, port: Int) = prefs.edit(commit = true) {
-        putString("host", host)
-        putInt("port", port)
+    /** Writes [s]'s fields (its id must be stored), the token encrypted anew. */
+    fun update(s: ServerConfig) = prefs.edit(commit = true) { write(s) }
+
+    private fun SharedPreferences.Editor.write(s: ServerConfig) {
+        val id = s.id
+        putString("$id.host", s.host)
+        putInt("$id.port", s.port)
+        putString("$id.fingerprint", s.fingerprint)
+        putString("$id.token", encrypt(s.token))
+        putLong("$id.device_id", s.deviceId)
+        putString("$id.role", s.role)
+        putString("$id.name", s.name)
+        putString("$id.label", s.label)
     }
 
-    /** Update only the role (an admin or `prmpctl role` changed it). */
-    fun updateRole(role: String) = prefs.edit(commit = true) { putString("role", role) }
-
-    /** Forgets the pairing (the Keystore key stays, for the next one). */
-    fun clear() = prefs.edit(commit = true) { clear() }
+    /** Forgets pairing [id] (the Keystore key stays, for the others). Not the active one's choice: see [activate]. */
+    fun remove(id: Long) = prefs.edit(commit = true) {
+        prefs.all.keys.filter { it.startsWith("$id.") }.forEach { remove(it) }
+        putString("ids", ids().filter { it != id }.joinToString(","))
+        if (prefs.getLong("active", 0) == id) putLong("active", 0)
+    }
 
     /** The Keystore key, made on first use (AES-256, GCM, no padding; not exportable). */
     private fun key(): SecretKey {
@@ -95,7 +139,36 @@ class ServerStore(context: Context) {
         return String(c.doFinal(data, 12, data.size - 12))
     }
 
-    private companion object {
-        const val KEY_ALIAS = "prmp-token-key"
+    companion object {
+        /** Format of the stored pairings (see the class); 1 was the single pairing before 0.8.9. */
+        const val FORMAT = 2
+        private const val KEY_ALIAS = "prmp-token-key"
+
+        /**
+         * Brings [p] up to [FORMAT]: the format-1 pairing in [old] (the
+         * token as it is, still encrypted) becomes pairing 1, operated, and
+         * [old] is emptied. Nothing if [p] is up to date.
+         */
+        internal fun migrate(p: SharedPreferences, old: SharedPreferences) {
+            if (p.getInt("format", 0) >= FORMAT) return
+            p.edit(commit = true) {
+                val host = old.getString("host", null)
+                val token = old.getString("token", null)
+                val fingerprint = old.getString("fingerprint", null)
+                if (host != null && token != null && fingerprint != null) {
+                    putString("1.host", host)
+                    putInt("1.port", old.getInt("port", PairingInfo.DEFAULT_PORT))
+                    putString("1.fingerprint", fingerprint)
+                    putString("1.token", token)
+                    putLong("1.device_id", old.getLong("device_id", 0))
+                    putString("1.role", old.getString("role", "control"))
+                    putString("ids", "1")
+                    putLong("active", 1)
+                    putLong("next_id", 2)
+                }
+                putInt("format", FORMAT)
+            }
+            old.edit(commit = true) { clear() }
+        }
     }
 }

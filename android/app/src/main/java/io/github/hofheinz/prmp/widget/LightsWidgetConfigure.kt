@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -82,8 +83,11 @@ class LightsWidgetConfigure : ComponentActivity() {
         }
     }
 
+    /** The player the widget is set up for: its own, else the one the app operates. */
+    private val player: Long? by lazy { WidgetStore.player(this, widget) ?: app.repository.server.value?.id }
+
     private fun done(buttons: List<WidgetButton>) {
-        WidgetStore.save(this, widget, buttons)
+        WidgetStore.save(this, widget, buttons, player ?: return)
         lifecycleScope.launch {
             LightsWidget.refresh(applicationContext, intArrayOf(widget))
             setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
@@ -93,7 +97,7 @@ class LightsWidgetConfigure : ComponentActivity() {
 
     @Composable
     private fun Chooser(initial: List<WidgetButton>, onDone: (List<WidgetButton>) -> Unit, onCancel: () -> Unit) {
-        val api = app.repository.api
+        val api = player?.let { app.repository.apiFor(it) }
         val info by produceState<Result<LightsInfo>?>(null) {
             value = if (api == null) null else runCatching { api.lights() }
         }
@@ -102,6 +106,11 @@ class LightsWidgetConfigure : ComponentActivity() {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.widget_lights_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.widget_lights_text), style = MaterialTheme.typography.bodyMedium)
+            // With several players: which one the buttons are for.
+            val servers by app.repository.servers.collectAsStateWithLifecycle()
+            servers.firstOrNull { it.id == player }?.takeIf { servers.size > 1 }?.let {
+                Text(stringResource(R.string.widget_lights_player, it.title), style = MaterialTheme.typography.labelLarge)
+            }
             val result = info
             when {
                 api == null -> Text(stringResource(R.string.widget_lights_unpaired), color = MaterialTheme.colorScheme.error)

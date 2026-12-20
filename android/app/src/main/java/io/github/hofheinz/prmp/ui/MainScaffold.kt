@@ -334,7 +334,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         stringResource(if (networkBlocked) R.string.action_open_app_settings else R.string.action_allow),
                     ) { if (networkBlocked) openAppSettings(ctx) else askNetwork.launch(LocalNetwork.PERMISSION) }
                     connection != Connection.CONNECTED -> Banner(
-                        stringResource(R.string.banner_disconnected, server?.host.orEmpty()),
+                        stringResource(R.string.banner_disconnected, server?.title.orEmpty()),
                         stringResource(R.string.action_retry),
                         repo::reconnect,
                     )

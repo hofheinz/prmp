@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +53,12 @@ data class SmartState(
  * follows `UiPrefs.smartTopUp` (when at most [TOP_UP_WHEN_LEFT] tracks
  * are left, playing, without repeat: [TOP_UP_COUNT] more, once per queue
  * version). Suspend functions switch to IO or Default themselves.
+ *
+ * With several paired players, the history is one (it is the listener's;
+ * plays are matched by the recording's MusicBrainz id, else the file's
+ * path in the library, not by the player's track ids, so the same track
+ * on two players counts once); the catalogue is cached per player
+ * (`catalog-<pairing id>.json`) and dropped when the player is forgotten.
  */
 class SmartShuffle(
     context: Context,
@@ -59,7 +68,10 @@ class SmartShuffle(
 ) {
     val history = PlayHistory(context)
     private val tracker = PlayTracker()
-    private val catalogFile = File(context.filesDir, "catalog.json")
+    private val files = context.filesDir
+
+    /** The cached catalogue of the player operated now (each its own: track ids are the player's). */
+    private fun catalogFile(id: Long) = File(files, "catalog-$id.json")
     private val lock = Mutex()
     private var lastTopUpVersion = -1L
 
@@ -68,6 +80,22 @@ class SmartShuffle(
 
     /** Starts recording plays and topping up the queue; call once. */
     fun start() {
+        // Before 0.8.9 the one player's catalogue was "catalog.json"; it is only a cache.
+        File(files, "catalog.json").delete()
+        scope.launch {
+            // Another player operated: its own catalogue; the old one's stays cached.
+            repo.server.map { it?.id }.distinctUntilChanged().drop(1).collect {
+                lock.withLock { _state.value = _state.value.copy(catalog = null) }
+                lastTopUpVersion = -1L
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            // A player forgotten: its catalogue too.
+            repo.servers.collect { list ->
+                val ids = list.map { "catalog-${it.id}.json" }.toSet()
+                files.listFiles { f -> f.name.startsWith("catalog-") && f.name !in ids }?.forEach { it.delete() }
+            }
+        }
         scope.launch {
             repo.statusUpdates.collect { snap ->
                 val play = tracker.onStatus(snap.status, snap.receivedAt, System.currentTimeMillis()) ?: return@collect
@@ -105,6 +133,7 @@ class SmartShuffle(
      */
     suspend fun catalog(): Catalog = lock.withLock {
         val api = repo.api ?: error("not paired")
+        val catalogFile = catalogFile(repo.server.value?.id ?: 0)
         withContext(Dispatchers.IO) {
             val cached = _state.value.catalog ?: runCatching { Catalog.parse(catalogFile.readText()) }.getOrNull()
             val text = api.catalog(cached?.version)

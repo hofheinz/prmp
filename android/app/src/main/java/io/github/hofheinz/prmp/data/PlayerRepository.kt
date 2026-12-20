@@ -77,8 +77,9 @@ sealed interface UiEvent {
 }
 
 /**
- * The single source of truth for the paired player: connection, status,
- * queue. Holds a WebSocket to the player while anyone [acquire]s it.
+ * The single source of truth for the player operated now ([server], one of
+ * the paired [servers]): connection, status, queue. Holds a WebSocket to
+ * it while anyone [acquire]s it.
  *
  * One instance per app process (`PrmpApp.repository`), on the app's
  * [scope] (main thread, `Main.immediate`); its flows may be collected
@@ -100,14 +101,32 @@ sealed interface UiEvent {
  * another input.
  */
 class PlayerRepository(private val store: ServerStore, private val scope: CoroutineScope) {
-    private val _server = MutableStateFlow(store.load())
-    /** The paired player, null while none (the pairing screen shows). */
+    private val _servers = MutableStateFlow(store.all())
+    /** Every paired player, in the order paired (Settings → Players). */
+    val servers: StateFlow<List<ServerConfig>> = _servers.asStateFlow()
+
+    private val _server = MutableStateFlow(_servers.value.firstOrNull { it.id == store.active } ?: _servers.value.firstOrNull())
+    /** The player operated now, one of [servers]; null while none is paired (the pairing screen shows). */
     val server: StateFlow<ServerConfig?> = _server.asStateFlow()
 
-    /** The client of the paired player, null while none; replaced by [setServer]. Read it once per use. */
+    /** The client of the player operated now, null while none; replaced by [switchTo]. Read it once per use. */
     @Volatile
     var api: ApiClient? = _server.value?.let(::ApiClient)
         private set
+
+    /** Clients of the other paired players, made when first asked for ([apiFor]). */
+    private val others = java.util.concurrent.ConcurrentHashMap<Long, ApiClient>()
+
+    /**
+     * A client of paired player [id] whether operated or not (the lights
+     * widget keeps to the player it was set up for); null if it is not
+     * paired (any more).
+     */
+    fun apiFor(id: Long): ApiClient? {
+        if (id == _server.value?.id) return api
+        val s = _servers.value.firstOrNull { it.id == id } ?: return null
+        return others.getOrPut(id) { ApiClient(s) }
+    }
 
     private val _tvChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val _recordingsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -220,41 +239,81 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     // ---- pairing ----
 
     /**
-     * A new pairing: stores [config], replaces [api], forgets the old
-     * player's state and reconnects if anyone uses the connection. Writes to
-     * disk on the calling thread.
+     * A new pairing: stores [config] (replacing an earlier pairing with the
+     * same player) and operates that player from now on. Writes to disk on
+     * the calling thread.
      */
     fun setServer(config: ServerConfig) {
-        store.save(config)
+        val stored = store.add(config)
+        others.remove(stored.id)
+        _servers.value = store.all()
+        activate(stored)
+    }
+
+    /** Operate paired player [id] from now on (Settings → Players); nothing if it is the one operated. */
+    fun switchTo(id: Long) {
+        if (id == _server.value?.id) return
+        activate(_servers.value.firstOrNull { it.id == id } ?: return)
+    }
+
+    /**
+     * Operate [config] (or none): the old player's state is forgotten and
+     * the connection opened again if anyone uses it. Screens start afresh
+     * (the activity keys them by [ServerConfig.id]); caches of the app
+     * that belong to one player follow [server].
+     */
+    private fun activate(config: ServerConfig?) {
+        store.activate(config?.id ?: 0)
         disconnect()
-        api = ApiClient(config)
+        api = config?.let(::ApiClient)
         everConnected = false
         _server.value = config
         _unauthorized.value = false
         _status.value = null
         synchronized(this) { lastSeq = 0 }
         _queue.value = null
-        if (users > 0) connect()
+        _favorites.value = null
+        _scanning.value = false
+        if (config != null && users > 0) connect()
     }
 
-    /** Forget the pairing on this device only (the token stays valid on the player). */
+    /** Give player [id] the name [label] on this device ("": its own name again). */
+    fun rename(id: Long, label: String) {
+        val s = _servers.value.firstOrNull { it.id == id } ?: return
+        update(s.copy(label = label.trim()))
+    }
+
+    /** Store [s] (a stored pairing with new fields) and show it. */
+    private fun update(s: ServerConfig) {
+        store.update(s)
+        _servers.value = _servers.value.map { if (it.id == s.id) s else it }
+        if (_server.value?.id == s.id) _server.value = s
+    }
+
+    /**
+     * Forget pairing [id] on this device only (the token stays valid on the
+     * player). If it was operated, the first other paired player is
+     * operated now, or none (the pairing screen shows).
+     */
+    fun forget(id: Long) {
+        store.remove(id)
+        others.remove(id)
+        _servers.value = store.all()
+        if (_server.value?.id == id) activate(_servers.value.firstOrNull())
+    }
+
+    /** Forget the player operated now on this device only (see [forget]). */
     fun unpair() {
-        disconnect()
-        store.clear()
-        api = null
-        _server.value = null
-        _status.value = null
-        _queue.value = null
-        _unauthorized.value = false
+        _server.value?.let { forget(it.id) }
     }
 
-    /** Forget this device on the player too (best effort), then locally. */
-    fun removeThisDevice() {
-        val a = api
-        val id = _server.value?.deviceId
+    /** Remove this device from player [id] (best effort; default: the one operated), then forget it here. */
+    fun removeThisDevice(id: Long? = _server.value?.id) {
+        val s = _servers.value.firstOrNull { it.id == id } ?: return
+        val a = apiFor(s.id)
         scope.launch {
-            if (a != null && id != null) runCatching { a.revoke(id) }
-            unpair()
+            if (a != null) runCatching { a.revoke(s.deviceId) }
+            forget(s.id)
         }
     }
 
@@ -311,7 +370,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                             if (everConnected) catchUp()
                             everConnected = true
                         }
-                        is WsEvent.Text -> handle(ev.text)
+                        is WsEvent.Text -> if (a === api) handle(ev.text)
                         is WsEvent.Failure -> code = ev.code
                     }
                 }
@@ -351,10 +410,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         val a = api ?: return
         val me = runCatching { a.me() }.getOrNull() ?: return
         val cur = _server.value ?: return
-        if (me.id == cur.deviceId && me.role != cur.role) {
-            store.updateRole(me.role)
-            _server.value = cur.copy(role = me.role)
-        }
+        if (a === api && me.id == cur.deviceId && me.role != cur.role) update(cur.copy(role = me.role))
     }
 
     @Synchronized
@@ -499,6 +555,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         val s = if (status.server == null && prev?.server != null) status.copy(server = prev.server) else status
         val snap = StatusSnapshot(s)
         _status.value = snap
+        // The player's own name (its host name, since 0.8.9), kept with the pairing.
+        val name = status.server?.name
+        val cur = _server.value
+        if (name != null && cur != null && name != cur.name && name != "prmp") update(cur.copy(name = name))
         _statusUpdates.tryEmit(snap)
         if (first) scope.launch { refreshFavorites() }
         s.library?.let { _scanning.value = it.scanning }
@@ -508,14 +568,14 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Load the queue now; failures are ignored (the next event tries again). */
     suspend fun refreshQueue() {
         val a = api ?: return
-        runCatching { a.queue() }.onSuccess { _queue.value = it }
+        runCatching { a.queue() }.onSuccess { if (a === api) _queue.value = it }
     }
 
     /** Load the favourites now, unless the player lacks them; failures are ignored. */
     suspend fun refreshFavorites() {
         val a = api ?: return
         if (_status.value?.status?.server?.capabilities?.contains("favorites") == false) return
-        runCatching { a.favorites() }.onSuccess { _favorites.value = it }
+        runCatching { a.favorites() }.onSuccess { if (a === api) _favorites.value = it }
     }
 
     /** Whether [key] (a favourite key, e.g. [io.github.hofheinz.prmp.api.Track.favoriteKey]) is a favourite of [kind]. */
@@ -558,7 +618,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     suspend fun exec(block: suspend ApiClient.() -> Any?): Boolean {
         val a = api ?: return false
         return try {
-            (a.block() as? PlayerStatus)?.let(::applyStatus)
+            // Not after a switch to another player meanwhile.
+            (a.block() as? PlayerStatus)?.let { if (a === api) applyStatus(it) }
             true
         } catch (e: ApiException) {
             report(e)
@@ -579,7 +640,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     suspend fun execStart(block: suspend ApiClient.(force: Boolean) -> Any?) {
         val a = api ?: return
         try {
-            (a.block(false) as? PlayerStatus)?.let(::applyStatus)
+            (a.block(false) as? PlayerStatus)?.let { if (a === api) applyStatus(it) }
         } catch (e: ApiException) {
             if (e.code == "tv_in_use") {
                 _events.tryEmit(UiEvent.ConfirmTakeOver { exec { block(true) } })
