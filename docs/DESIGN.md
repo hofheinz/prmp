@@ -2644,6 +2644,7 @@ without going online unless asked:
   have no format before they play; once mpv reports the video track,
   prmpd keeps it per URL (`mpv/streams.json` in the cache folder, at
   most 1000), and the next start of that channel uses it for the mode.
+  Online videos are looked up before their first play (§8.13zr).
 - *software-hd*: with software decoding above 720 lines,
   `--vd-lavc-skiploopfilter=all --vd-lavc-fast` (until 0.7.2 in
   `software`, so SD lost picture quality it did not need to; since
@@ -4075,6 +4076,35 @@ unchanged.
 
 Not done (yet): a global pause for all routines (switching each off does
 it), sunrise or sunset times, routines for other things than lights.
+
+### 8.13zr Online videos: the picture before the start (0.8.14)
+
+A YouTube video at 25 fps played for the first time was shown at 60 Hz
+(2.4 refreshes per frame, an uneven 3:2 cadence that looks choppy
+although no frame is dropped): its picture was known only once mpv
+played it (`streams.json`, kept for the next play of the same URL), and
+the Automatic mode chose the region's default rate meanwhile. Most
+online videos are played once, so the mode was nearly always that
+default.
+
+Now `Videos::plan_for` asks yt-dlp first, for an online video not in
+`streams.json` (`Online::look_up`): the same question mpv's yt-dlp hook
+asks (`-J --flat-playlist --format <[online_video] format> --no-playlist
+…`, `online::look_up_args`), at most 30 s. `online::picture_of` reads
+the chosen video format (of `requested_formats`, or the one format with
+both): width, height, fps, codec (RFC 6381 names as mpv's: `vp09.…` is
+`vp9`), `dynamic_range` (HDR, HLG). With that the mode is chosen as for
+a file (25 fps: 50 Hz), and the profiles and HDR passthrough are planned
+from the start. The answer is written to `<cache>/yt-dlp/playing.json`
+(0600: it holds signed stream addresses) and given to mpv as
+`--ytdl-raw-options-append=load-info-json=<file>` (after
+`--ytdl-raw-options`, which it adds to): the hook's yt-dlp reads it in
+place of asking the site again and chooses the same formats from it, so
+the start takes about as long as before (one more Python start, well
+under a second on the Pi 5). Without an answer in time (or with no
+picture in it: a playlist, sound only), the hook asks itself as before.
+After the start mpv's picture goes into `streams.json` as before, and a
+later play of the URL uses it without asking yt-dlp.
 
 ### 8.14 Versions
 

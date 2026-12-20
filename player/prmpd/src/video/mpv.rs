@@ -712,6 +712,10 @@ impl Mpv {
             cmd.arg(format!("--volume={v:.1}")).arg(format!("--mute={}", if mute { "yes" } else { "no" }));
         }
         cmd.args(&spec.args);
+        // After `--ytdl-raw-options` there (which it adds to).
+        if let Some(info) = spec.picture.as_ref().and_then(|p| p.ytdl_info.as_ref()) {
+            cmd.arg(format!("--ytdl-raw-options-append=load-info-json={}", info.display()));
+        }
         // HDR passthrough: after `[mpv] args`, whose decoding and output
         // options it replaces for this film.
         if let Some(p) = &spec.picture {

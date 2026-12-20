@@ -384,6 +384,10 @@ pub struct Plan {
     pub once: bool,
     /// The video is a stream ([`Facts::stream`]).
     pub stream: bool,
+    /// yt-dlp's answer for an online video, asked before the start for
+    /// its picture: mpv's yt-dlp hook reads it in place of asking again
+    /// (0.8.14).
+    pub ytdl_info: Option<std::path::PathBuf>,
 }
 
 impl Plan {

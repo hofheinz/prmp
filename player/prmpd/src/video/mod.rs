@@ -442,26 +442,37 @@ impl Videos {
         self.plan_for(target, None).await
     }
 
-    /// As [`Videos::plan`], with what the picture is when it is known
-    /// otherwise (a web page's stream, from its manifest).
     /// Whether mpv decodes `codec` in hardware, as far as known before it
     /// plays: HEVC with prmp's mpv for the Raspberry Pi.
     pub fn decodes_in_hardware(&self, codec: Option<&str>) -> bool {
         codec == Some("hevc") && self.mpv.program.as_path() == std::path::Path::new(crate::config::RPI_MPV)
     }
 
+    /// As [`Videos::plan`], with what the picture is when it is known
+    /// otherwise (a web page's stream, from its manifest).
     pub async fn plan_for(&self, target: &Target, known: Option<picture::Source>) -> picture::Plan {
         let user = self.mpv.args.clone();
         let has = |p: &str| user.iter().any(|a| a.starts_with(p));
         let setting = self.video_mode.lock().unwrap().clone();
+        let mut ytdl_info = None;
         let source = match known {
             Some(s) => Some(s),
-            None => self.source(target).await,
+            None => match (self.source(target).await, target, &self.online) {
+                (Some(s), ..) => Some(s),
+                // An online video not played before: yt-dlp tells its
+                // picture (its rate above all) before mpv starts (0.8.14).
+                (None, Target::Online(url), Some(o)) => o.look_up(url).await.map(|(s, info)| {
+                    ytdl_info = Some(info);
+                    s
+                }),
+                _ => None,
+            },
         };
         let mut plan = picture::Plan {
             configured: self.mpv.profiles.clone(),
             user: user.clone(),
             stream: matches!(target, Target::Stream(_) | Target::Online(_)),
+            ytdl_info,
             ..Default::default()
         };
         plan.picture.setting = setting.clone();

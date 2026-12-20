@@ -2,13 +2,15 @@
 //! searching and expanding playlists with yt-dlp, and the favourites,
 //! playlists, history and resume positions that all apps share
 //! (`state_dir/online.db`). Playback is mpv with its yt-dlp hook (see
-//! `player_online.rs`).
+//! `player_online.rs`); prmpd asks yt-dlp first, for the display mode,
+//! and hands the answer to the hook ([`Online::look_up`], 0.8.14).
 //!
 //! yt-dlp is started directly (never through a shell); a query or URL is
 //! one argument after `--`, so it cannot be taken for an option. Only
 //! http(s) URLs are accepted.
 
 use crate::config::OnlineVideoConfig;
+use crate::video::picture::Source;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,6 +31,11 @@ pub const RESUME_LEN: usize = 500;
 pub const RESUME_MIN_DURATION_MS: u64 = 10 * 60_000;
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The longest wait for yt-dlp before a video plays; after it, mpv's hook
+/// asks again itself.
+const LOOK_UP_TIMEOUT: Duration = Duration::from_secs(30);
+/// yt-dlp's answer for the video about to play (in the yt-dlp cache).
+const LOOKED_UP: &str = "playing.json";
 /// Largest JSON read from yt-dlp (a long playlist, a video's formats).
 const MAX_OUTPUT: usize = 32 << 20;
 /// yt-dlp runs at the same time (each is a Python process).
@@ -184,6 +191,65 @@ pub fn resolve_args(cache_dir: &Path, url: &str) -> Result<Vec<String>, OnlineEr
     a.push("--".into());
     a.push(url.to_string());
     Ok(a)
+}
+
+/// Arguments to look up the video at `url` as mpv's yt-dlp hook does
+/// (mpv 0.40, `ytdl_hook.lua`, with `--ytdl-format` and `no-playlist`
+/// from [`Online::mpv_args`]): the hook reads the answer in place of its
+/// own (`load-info-json`), and chooses the same from it.
+pub fn look_up_args(cache_dir: &Path, url: &str, format: &str) -> Result<Vec<String>, OnlineError> {
+    if !valid_url(url) {
+        return Err(OnlineError::Bad("an http(s) address".into()));
+    }
+    let mut a: Vec<String> =
+        ["--no-warnings", "--no-progress", "-J", "--flat-playlist", "--sub-format", "ass/srt/best"]
+            .map(String::from)
+            .to_vec();
+    a.extend(["--format".into(), format.to_string(), "--no-playlist".into()]);
+    a.extend(["--sub-langs", "all", "--write-srt", "--socket-timeout", "15", "--cache-dir"].map(String::from));
+    a.push(cache_dir.display().to_string());
+    a.push("--".into());
+    a.push(url.to_string());
+    Ok(a)
+}
+
+/// The picture of a video as yt-dlp chose it (`-J` with a format): the
+/// video format of a pair, or the one format with both.
+pub fn picture_of(v: &Value) -> Option<Source> {
+    if v["_type"].as_str().is_some_and(|t| t != "video") {
+        return None;
+    }
+    let video = |f: &&Value| f["vcodec"].as_str().is_some_and(|c| c != "none");
+    let f = match v["requested_formats"].as_array() {
+        Some(list) => list.iter().find(video)?,
+        None => Some(v).filter(video)?,
+    };
+    let size = |k: &str| f[k].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
+    let range = f["dynamic_range"].as_str().or(v["dynamic_range"].as_str());
+    Some(Source {
+        width: size("width")?,
+        height: size("height")?,
+        fps: f["fps"].as_f64().filter(|r| r.is_finite() && *r > 0.0),
+        interlaced: false,
+        codec: f["vcodec"].as_str().and_then(codec_name),
+        hdr: range.map(|r| !r.eq_ignore_ascii_case("SDR")),
+        hlg: range.is_some_and(|r| r.eq_ignore_ascii_case("HLG")),
+    })
+}
+
+/// mpv's codec name for one in yt-dlp's (RFC 6381) form: `vp09.00.40.08`
+/// is `vp9`.
+fn codec_name(vcodec: &str) -> Option<String> {
+    let base = vcodec.split('.').next()?.to_ascii_lowercase();
+    let name = match base.as_str() {
+        "avc1" | "avc3" | "h264" => "h264",
+        "hev1" | "hvc1" | "hevc" | "h265" => "hevc",
+        "vp09" | "vp9" => "vp9",
+        "vp08" | "vp8" => "vp8",
+        "av01" | "av1" => "av1",
+        _ => return None,
+    };
+    Some(name.into())
 }
 
 /// Seconds (a number) as milliseconds.
@@ -365,6 +431,18 @@ impl YtDlp {
     pub async fn playlist(&self, url: &str) -> Result<(Item, Vec<Item>), OnlineError> {
         playlist_videos(self.resolve(url).await?)
     }
+}
+
+/// Replace the file at `p` with `data`, readable only by us (it holds
+/// signed stream addresses).
+fn write_private(p: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = p.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+    f.write_all(data)?;
+    std::fs::rename(&tmp, p)
 }
 
 /// An online playlist and its videos (playlists in it, as a channel's
@@ -846,6 +924,33 @@ impl Online {
         })
     }
 
+    /// The picture of the video at `url`, looked up with yt-dlp before it
+    /// plays, and the file with yt-dlp's answer for mpv's hook (see
+    /// [`look_up_args`]); `None` if yt-dlp found none in time (the hook
+    /// then asks itself).
+    pub async fn look_up(&self, url: &str) -> Option<(Source, PathBuf)> {
+        let began = std::time::Instant::now();
+        let args = look_up_args(&self.ytdlp.cache_dir, url, &self.cfg.format).ok()?;
+        let v = match self.ytdlp.run(args, LOOK_UP_TIMEOUT).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::info!("online: no answer from yt-dlp before the start ({e}); mpv asks itself");
+                return None;
+            }
+        };
+        let source = picture_of(&v)?;
+        let path = self.ytdlp.cache_dir.join(LOOKED_UP);
+        let json = serde_json::to_vec(&v).ok()?;
+        let p = path.clone();
+        let written = tokio::task::spawn_blocking(move || write_private(&p, &json)).await;
+        if let Err(e) = written.map_err(std::io::Error::other).and_then(|r| r) {
+            tracing::info!("online: {}: {e}", path.display());
+            return None;
+        }
+        tracing::info!("online: {} ({:.1} s)", source.describe(), began.elapsed().as_secs_f64());
+        Some((source, path))
+    }
+
     /// mpv options to play a page address through its yt-dlp hook: the
     /// format chosen, one video (not the playlist an address may also
     /// name), and our yt-dlp.
@@ -1188,5 +1293,61 @@ mod tests {
             ]
         );
         assert!(dir.path().join("yt-dlp").is_dir() && dir.path().join("online.db").is_file());
+    }
+
+    /// yt-dlp's `-J` answer with a format (2025), shortened: a VP9 picture
+    /// and Opus sound, chosen apart.
+    #[test]
+    fn picture_of_a_chosen_pair() {
+        let v = json!({
+            "id": "x", "_type": "video", "format_id": "248+251", "fps": 25,
+            "requested_formats": [
+                {"format_id": "248", "vcodec": "vp09.00.40.08", "acodec": "none",
+                 "width": 1920, "height": 1080, "fps": 25, "dynamic_range": "SDR"},
+                {"format_id": "251", "vcodec": "none", "acodec": "opus", "fps": null}
+            ]
+        });
+        let s = picture_of(&v).unwrap();
+        assert_eq!((s.width, s.height, s.fps, s.codec.as_deref()), (1920, 1080, Some(25.0), Some("vp9")));
+        assert_eq!((s.hdr, s.hlg, s.interlaced), (Some(false), false, false));
+        // One format with both; HDR.
+        let one = json!({"vcodec": "avc1.640028", "acodec": "mp4a.40.2", "width": 1280, "height": 720,
+                         "fps": 29.97, "dynamic_range": "HLG"});
+        let s = picture_of(&one).unwrap();
+        assert_eq!((s.codec.as_deref(), s.fps, s.hdr, s.hlg), (Some("h264"), Some(29.97), Some(true), true));
+        let hdr = json!({"requested_formats": [{"vcodec": "vp09.02.51.10", "width": 3840, "height": 2160,
+                         "fps": 60, "dynamic_range": "HDR10"}]});
+        assert_eq!(picture_of(&hdr).map(|s| (s.hdr, s.hlg)), Some((Some(true), false)));
+        // Unknown rate and codec, but a size: still a picture.
+        let bare = json!({"vcodec": "theora", "width": 640, "height": 360});
+        assert_eq!(picture_of(&bare).map(|s| (s.fps, s.codec)), Some((None, None)));
+        // Not a picture: sound only, no size, a playlist.
+        assert!(picture_of(&json!({"vcodec": "none", "acodec": "opus"})).is_none());
+        assert!(picture_of(&json!({"url": "https://example.org/v.mp4", "ext": "mp4"})).is_none());
+        assert!(picture_of(&json!({"_type": "playlist", "entries": []})).is_none());
+    }
+
+    #[test]
+    fn look_up_asks_as_mpv_does() {
+        let a = look_up_args(Path::new("/c/yt-dlp"), "https://example.org/v?x=1", "best[height<=1080]").unwrap();
+        let i = |s: &str| a.iter().position(|x| x == s).unwrap();
+        assert_eq!(a[i("--format") + 1], "best[height<=1080]");
+        assert_eq!(a[i("--cache-dir") + 1], "/c/yt-dlp");
+        assert!(
+            a.contains(&"-J".into()) && a.contains(&"--no-playlist".into()) && a.contains(&"--flat-playlist".into())
+        );
+        assert_eq!(&a[a.len() - 2..], ["--", "https://example.org/v?x=1"]);
+        assert!(look_up_args(Path::new("/c"), "-x", "best").is_err());
+    }
+
+    #[test]
+    fn looked_up_answer_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(LOOKED_UP);
+        write_private(&p, b"{}").unwrap();
+        write_private(&p, b"{\"a\":1}").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"{\"a\":1}");
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }
