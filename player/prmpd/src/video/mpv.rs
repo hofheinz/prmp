@@ -279,6 +279,37 @@ impl Decoder {
 /// mpv's last messages kept in [`State::messages`].
 const MESSAGES_KEPT: usize = 8;
 
+/// mpv's messages while it plays that go to the usual log, a minute.
+const MESSAGES_LOGGED: u32 = 10;
+
+/// How many of mpv's messages went to the usual log this minute.
+#[derive(Default)]
+struct Said {
+    since: Option<Instant>,
+    logged: u32,
+    left_out: u32,
+}
+
+impl Said {
+    /// Whether a message at `now` goes to the usual log; when a new minute
+    /// begins, how many did not in the one before is logged.
+    fn log(&mut self, now: Instant) -> bool {
+        if self.since.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(60)) {
+            if self.left_out > 0 {
+                tracing::info!("mpv: {} more messages in that minute (in the debug log)", self.left_out);
+            }
+            *self = Said { since: Some(now), ..Default::default() };
+        }
+        if self.logged < MESSAGES_LOGGED {
+            self.logged += 1;
+            true
+        } else {
+            self.left_out += 1;
+            false
+        }
+    }
+}
+
 /// What mpv reported last.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
@@ -679,10 +710,12 @@ impl Mpv {
         cmd.arg("--no-config")
             // Errors on stderr (logged, kept for `State::failure`), no
             // status line, no keys from the terminal. `--no-terminal` would
-            // silence the messages too.
+            // silence the messages too. Warnings of the streams too: a
+            // video or sound stream that fails while the other plays on
+            // (an HTTP error) is only a warning (0.8.15).
             .arg("--quiet")
             .arg("--input-terminal=no")
-            .arg("--msg-level=all=error,ao=warn,spdif=warn")
+            .arg("--msg-level=all=error,ao=warn,spdif=warn,stream=warn,ffmpeg=warn")
             .arg(format!("--input-ipc-server={}", spec.socket.display()))
             .arg("--idle=no")
             .arg("--keep-open=no")
@@ -730,14 +763,16 @@ impl Mpv {
             let state = state.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(err).lines();
+                let mut said = Said::default();
                 while let Ok(Some(l)) = lines.next_line().await {
                     let mut st = state.lock().unwrap();
                     // Once it plays, a damaged stream can make the decoder
-                    // complain many times a second: not in the usual log.
-                    if st.started {
-                        tracing::debug!("mpv: {l}");
-                    } else {
+                    // complain many times a second: only the first few a
+                    // minute in the usual log, the rest in the debug log.
+                    if !st.started || said.log(Instant::now()) {
                         tracing::info!("mpv: {l}");
+                    } else {
+                        tracing::debug!("mpv: {l}");
                     }
                     if st.messages.len() == MESSAGES_KEPT {
                         st.messages.remove(0);
@@ -2404,5 +2439,15 @@ mod tests {
         mpv.choose_forced_subs(Some(2)).await;
         assert_eq!(get(&mpv, "sid").await, json!(1));
         mpv.quit().await;
+    }
+
+    #[test]
+    fn messages_while_playing_are_limited() {
+        let t = std::time::Instant::now();
+        let mut said = Said::default();
+        let logged = (0..15).filter(|_| said.log(t)).count();
+        assert_eq!((logged, said.left_out), (MESSAGES_LOGGED as usize, 5));
+        assert!(said.log(t + Duration::from_secs(61)));
+        assert_eq!((said.logged, said.left_out), (1, 0));
     }
 }

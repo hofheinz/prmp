@@ -4106,6 +4106,28 @@ picture in it: a playlist, sound only), the hook asks itself as before.
 After the start mpv's picture goes into `streams.json` as before, and a
 later play of the URL uses it without asking yt-dlp.
 
+### 8.13zs mpv's stream warnings in the log (0.8.15)
+
+A YouTube video went black after some seeking, with sound and on-screen
+display going on; the picture switch, a seek exactly to the position
+(what switching the picture on does) and a new start at that position
+did not bring it back, and the log showed nothing. With separate video
+and sound streams (yt-dlp's `bestvideo+bestaudio`) the video stream can
+fail on its own, an HTTP error for its address, say, while the sound
+plays on; mpv reports that as a warning, and prmpd passed only errors
+(`--msg-level=all=error`) and, once playing, logged them only at debug
+level (a damaged stream can make the decoder complain many times a
+second). mpv's properties do not show it either (tried: `time-pos`,
+`avsync`, `estimated-vf-fps`, `video-params`, `eof-reached`,
+`core-idle` all look as in normal playback when the video stream ends
+early), so prmpd cannot notice it by itself.
+
+Now mpv's warnings of `stream` and `ffmpeg` (the demuxers and network
+protocols) are passed too, and while it plays the first 10 of its
+messages a minute go to the usual log (`Said`), the rest to the debug
+log, with their number logged when the next minute begins. The cause can
+be found next time it happens; a fix follows from that.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
