@@ -286,8 +286,8 @@ impl Cec {
         self.press_key(dest, key::MUTE)
     }
 
-    /// Ask `dest` for its audio status: (volume 0–100, muted). The Q800B did
-    /// not answer this in the M0 test, so callers must expect `Timeout`.
+    /// Ask `dest` for its audio status: (volume 0–100, muted). The soundbar
+    /// tested did not answer this in the M0 test, so callers must expect `Timeout`.
     pub fn audio_status(&self, dest: u8) -> Result<(u8, bool)> {
         let (me, _) = self.me()?;
         let r = self.inner.transmit_raw(

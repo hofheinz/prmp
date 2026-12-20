@@ -155,8 +155,8 @@ power_on_delay_ms = 3000
 # "pause", "stop" or "rewake". Live TV and radio always stop.
 on_tv_standby = "pause"
 # With "rewake", only a standby after this many minutes of the TV being on
-# without a remote key press counts as the automatic one (the S90C default is
-# 4 h); earlier ones are taken as the user switching off, and pause.
+# without a remote key press counts as the automatic one (TVs sold in the EU
+# default to 4 h); earlier ones are taken as the user switching off, and pause.
 rewake_min_on_minutes = 200
 # The TV switching to another input or one of its own apps counts as the TV
 # going off (live TV and radio stop, a film pauses), and showing the Pi again

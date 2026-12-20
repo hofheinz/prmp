@@ -39,7 +39,7 @@ something that still exists.
   with folders only as a fallback.
 - Control TV and soundbar power and volume over HDMI-CEC; show only a black
   screen while playing.
-- Optional upmix from stereo to 5.1 (the Q800B's channel layout).
+- Optional upmix from stereo to 5.1 (the soundbar's channel layout).
 - Strong security by default: TLS always on, authentication always on,
   per-device pairing, accept clients from the local network only.
 - Android app (Kotlin, Jetpack Compose) that is easy to extend.
@@ -62,9 +62,9 @@ something that still exists.
 |-------------|------------------------------------------------------------|
 | Player      | Raspberry Pi 5, Alpine Linux aarch64 (kernel 6.18 rpi), Ethernet |
 | Library     | USB SSD, mounted read-only for the player                  |
-| Display/hub | Samsung QE65S90C (eARC on one HDMI port)                   |
-| Speakers    | Samsung HW-Q800B (5.1.2), connected to the TV only, via eARC |
-| Client      | Samsung Galaxy S24 (reference), Galaxy Tab S7+ (oldest)    |
+| Display/hub | A 4K TV (eARC on one HDMI port)                            |
+| Speakers    | A 5.1.2 soundbar, connected to the TV only, via eARC       |
+| Client      | An Android phone and an Android tablet (the oldest: Android 10) |
 
 ### 2.1 Audio path profiles
 
@@ -103,7 +103,7 @@ can be accepted, because the player handles it:
 - If a *user* switches the TV off, the player always pauses. It never fights
   the user. The power key itself is not forwarded over CEC, so (implemented
   in M4) a standby counts as automatic only if the TV has been on for at least
-  `rewake_min_on_minutes` (default 200; the S90C's timer is 4 h) and no remote
+  `rewake_min_on_minutes` (default 200; the TV's timer is 4 h) and no remote
   key reached the player in that time. A second standby within 10 minutes of a
   re-wake is always taken as the user's. The re-wake waits 5 s for the TV to
   finish shutting down, and retries once 15 s later.
@@ -140,12 +140,12 @@ can be accepted, because the player handles it:
 ### 2.4 Multichannel output and upmix
 
 The Pi 5 HDMI output can carry up to 8 channels of LPCM. Whether 5.1 reaches
-the Q800B depends on the TV:
+the soundbar depends on the TV:
 
 - plain ARC carries only stereo PCM or compressed Dolby Digital/DTS;
 - **eARC** can carry 5.1/7.1 LPCM.
 
-**Confirmed by M0:** in setup A, the S90C passes **6-channel LPCM** through
+**Confirmed by M0:** in setup A, the TV passes **6-channel LPCM** through
 eARC, and each channel came from the right speaker. The TV's ELD towards the
 Pi lists LPCM 6 ch at up to 192 kHz. The upmix therefore outputs 5.1 LPCM at
 48 kHz, with no lossy step. The AC-3 bitstream fallback is no longer needed. It
@@ -190,7 +190,7 @@ planned.
   mono signal, hard-panned signals staying in the fronts, uncorrelated noise
   reaching the surrounds, LFE content, and frame-exact flush.
 - Still to do on the hardware: a listening test of the presets on the
-  Q800B.
+  soundbar.
 
 **Why the M4 upmix sounded subtle** (investigated after the first listening
 report). Three causes, the first two in our code:
@@ -204,7 +204,7 @@ report). Three causes, the first two in our code:
    less was classified as ambience. Also, a bin present in only one channel
    (hard-panned) has an undefined coherence that read as 0, i.e. as
    ambience.
-3. The Q800B: in its "Surround" (and with the TV, Q-Symphony) mode it
+3. The soundbar: in its "Surround" mode (and in the joint mode with the TV) it
    spreads *stereo* over all its speakers by itself. Comparing "stereo
    through the soundbar's upmix" with "our 5.1" therefore changes little.
    In "Standard" mode the soundbar plays discrete 5.1 as it comes.
@@ -671,7 +671,7 @@ playlists, streams and web pages).
 ## 6. Android app
 
 - **Kotlin, Jetpack Compose, Material 3**. `minSdk 29` (Android 10, the
-  version the Galaxy Tab S7+ shipped with, so it works even without updates),
+  version the oldest tablet in use shipped with, so it works even without updates),
   `targetSdk` the latest.
 - All UI strings in `strings.xml` from day one, so the app can be localised
   later.
@@ -692,7 +692,7 @@ playlists, streams and web pages).
   of these only when the player offers it) and Settings. Music has the tabs Albums, Artists,
   Playlists, Favourites and Queue (the queue is music only; Now playing has
   a button that opens it).
-- Tablet layout (M5): on wide windows (≥ 960 dp, e.g. the Tab S7+ in
+- Tablet layout (M5): on wide windows (≥ 960 dp, e.g. a large tablet in
   landscape) the queue stays visible as a side panel next to every other
   screen (can be switched off; hidden while the Queue tab of Music is open); albums show cover and details beside the
   track list (≥ 840 dp); "Now playing" puts the cover beside the controls;
@@ -810,7 +810,7 @@ prmp/
    wrapped on a phone).
    An in-app MusicBrainz browser belongs to M5 (online metadata).
 5. **M4 – upmix 5.1 and TV standby** (implemented; listening test on the
-   Q800B pending): STFT upmixer with three presets, switchable live from
+   soundbar pending): STFT upmixer with three presets, switchable live from
    the app; layout, preset, loudness normalisation and the TV-standby
    reaction as player options in the app's "Sound" settings; re-wake only
    after an automatic standby, with notices to the app (§2.2, §2.4).
@@ -3241,8 +3241,8 @@ so that it can be dropped without touching `main`.
 
 ### 8.13w Other TVs and soundbars; pausing live TV (0.7.19)
 
-prmp was built and tried on one setup (Samsung TV, Q800B soundbar on
-eARC, the Pi on the TV's first HDMI port). 0.7.19 went through what
+prmp was built and tried on one setup (a TV, a soundbar on its eARC
+port, the Pi on the TV's first HDMI port). 0.7.19 went through what
 relied on it, for another TV and soundbar or a TV without one.
 
 - *CEC off on the TV* (it is often off by default, and named Anynet+,
@@ -3256,14 +3256,14 @@ relied on it, for another TV and soundbar or a TV without one.
 - *Volume*: the configured target (TV, 0, by default) is tried first;
   when it does not acknowledge, the other one (audio system, 5) is tried,
   and the one that worked is kept (logged). With neither, the API says
-  that CEC on the TV is probably off. On the Samsung setup the TV
+  that CEC on the TV is probably off. On the original setup the TV
   answers as before.
 - *Audio layout*: a TV without a soundbar (or with a stereo one) has an
   ELD with 2 PCM channels. A 5.1 layout (`[audio] layout`, upmix) then
   played the front pair only or nothing; the engine now plays stereo when
   the HDMI device takes fewer channels than the layout (logged; the
-  sink factory reports the ELD's channel count). The Q800B's ELD has 6
-  channels, so 5.1 stays.
+  sink factory reports the ELD's channel count). The original setup's ELD has
+  6 channels, so 5.1 stays.
 - *Passthrough without an ELD*: if the device announces nothing (an old
   TV, a missing ELD) only AC-3 is passed through, which any ARC receiver
   decodes, instead of every configured format; an audio device that is
@@ -3291,7 +3291,7 @@ relied on it, for another TV and soundbar or a TV without one.
 - Not changed: the key mapping (Samsung's codes are in addition to the
   standard ones), `<Menu Status>` (sent only while the guide is open),
   `power_on_delay_ms` and `rewake_min_on_minutes` (kept; tuned on the
-  Samsung TV), volume kind `auto` (CEC whenever a CEC device opens).
+  original TV), volume kind `auto` (CEC whenever a CEC device opens).
 
 **Pausing live TV.** Pausing a channel left it to mpv's cache, which
 behaves differently per source (tried with mpv against local HLS, UDP and
@@ -3659,7 +3659,7 @@ pointer there (as with a phone used as a laptop's touchpad):
 ### 8.13zh A web stream's own display mode (0.8.4)
 
 A stream handed from a web page to mpv played in the TV's preferred mode
-(3840x2160@60 on the S90C): its address carries a new token each time,
+(3840x2160@60 on a 4K TV): its address carries a new token each time,
 so no picture was remembered for it, and the Automatic video mode stayed
 as it was. The Pi 5 then decodes H.264 in software *and* scales every
 frame to 4K, and drops frames.
@@ -4022,7 +4022,7 @@ Not yet confirmed on the hardware, or waiting for the owner's judgement:
   `idle: CEC …` says which way the decision went.
 - Does the CEC re-wake work after the TV's 4-hour *auto*-standby (§2.2)? This
   will show up in normal use.
-- Upmix listening test on the Q800B (§2.4): which presets work in the
+- Upmix listening test on the soundbar (§2.4): which presets work in the
   soundbar's "Standard" mode, and do they sound different from its own
   "Surround" mode?
 - Lights from the music (§8.4) are experimental and to be judged by eye

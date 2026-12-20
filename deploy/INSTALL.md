@@ -775,8 +775,8 @@ state folder. To move from one to the other, copy the state folder
 
 ## Other TVs, monitors and sound systems
 
-prmp is developed with a Samsung S90C TV and a Samsung Q800B soundbar on
-eARC. Other TVs, monitors and sound systems work too; this section
+prmp is developed with a TV and a 5.1 soundbar on the TV's eARC port.
+Other TVs, monitors and sound systems work too; this section
 collects what differs between them.
 
 ### CEC: switching the TV on, the TV remote
