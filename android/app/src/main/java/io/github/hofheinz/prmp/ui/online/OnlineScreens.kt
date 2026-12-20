@@ -688,7 +688,7 @@ private fun AddressDialog(vm: OnlineViewModel, initial: String, onDismiss: () ->
             when {
                 r == null -> TextButton(onClick = { lookUp() }, enabled = !busy && isWebAddress(url)) { Text(stringResource(R.string.online_look_up)) }
                 r.item.isPlaylist -> TextButton(onClick = {
-                    vm.repo.startCommand { force -> onlinePlayList(r.entries, r.start, r.item.title, force = force) }
+                    vm.repo.startCommand { force -> onlinePlayList(r.entries, r.start, r.item.title, force = force, isPlaylist = true) }
                     onDismiss()
                 }, enabled = r.entries.isNotEmpty()) { Text(stringResource(R.string.online_play_all)) }
                 else -> TextButton(onClick = { vm.play(r.item); onDismiss() }) { Text(stringResource(R.string.action_play)) }

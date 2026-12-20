@@ -23,7 +23,7 @@ You can also share a video from the YouTube app or a browser to this app. The On
 - **History** shows what was played last, most recent first. Long videos continue where you left them; the menu offers to play them from the start.
 - On these three tabs, the magnifier at the top filters the list by title and channel (playlists by name). A video tapped in a filtered list plays with the videos shown after it.
 
-While a list plays, the skip buttons in [Now playing](now-playing) go to the next or previous video, and the next one starts by itself at the end.
+While a list plays, the skip buttons in [Now playing](now-playing) go to the next or previous video. Only a **playlist** (your own, or one from YouTube or another site) goes on to its next video by itself; search results, favourites and history stop after each video. To stop that for playlists too, turn off **Autoplay** in Now playing or in Settings → Video.
 
 ## When videos no longer play
 Sites like YouTube change often, and yt-dlp has to keep up. If searching or playing suddenly fails, **update yt-dlp on the player**: on Alpine with **apk upgrade yt-dlp**, or with the latest release from the yt-dlp project. Videos that need signing in, are age-restricted or are region-locked do not play.

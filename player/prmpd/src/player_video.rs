@@ -50,6 +50,23 @@ impl Player {
         self.display.release();
     }
 
+    /// The next mpv run right after one ended (the next video of a list,
+    /// the next episode, another try): black while it is planned, the
+    /// display mode set on black, then the display handed over. Until
+    /// 0.8.18 the display was given up before planning, and an online
+    /// video's lookup (yt-dlp, seconds) left the console on the TV.
+    pub(super) async fn start_following(
+        &self,
+        videos: &crate::video::Videos,
+        target: &crate::video::Target,
+        start_ms: u64,
+    ) -> Result<Arc<crate::video::mpv::Mpv>, crate::video::mpv::MpvError> {
+        self.display_back().await;
+        let mut plan = videos.plan(target).await;
+        self.hand_over(videos, target, &mut plan).await;
+        videos.start_with(plan, target.clone(), start_ms, self.mpv_volume()).await
+    }
+
     pub fn videos(&self) -> Option<&Arc<Videos>> {
         self.videos.as_ref()
     }
@@ -238,8 +255,7 @@ impl Player {
                     a.video.path,
                     fin.failure().unwrap_or_else(|| "mpv quit at once".into())
                 );
-                self.display_free().await;
-                if let Ok(m) = videos.start(a.target.clone(), start, self.mpv_volume()).await {
+                if let Ok(m) = self.start_following(&videos, &a.target, start).await {
                     let next = Active { mpv: m, ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
                     if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
@@ -263,8 +279,7 @@ impl Player {
             if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
                 self.video_record(&videos, &a, &fin);
                 let target = a.target.with_title(a.next[0]);
-                self.display_free().await;
-                if let Ok(m) = videos.start(target.clone(), 0, self.mpv_volume()).await {
+                if let Ok(m) = self.start_following(&videos, &target, 0).await {
                     let next = Active { mpv: m, target, next: a.next[1..].to_vec(), ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
                     if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
@@ -289,8 +304,7 @@ impl Player {
             {
                 tried_other = true;
                 tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);
-                self.display_free().await;
-                if let Ok(m) = videos.start(other.clone(), start, self.mpv_volume()).await {
+                if let Ok(m) = self.start_following(&videos, &other, start).await {
                     let next = Active { mpv: m, target: other, ..a.clone() };
                     let mut cur = videos.active.lock().unwrap();
                     if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {

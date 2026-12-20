@@ -1204,6 +1204,9 @@
 
     <!-- Online-Videos -->
     <string name="nav_online">Online-Videos</string>
+    <string name="online_autoplay">Automatisch weiter</string>
+    <string name="settings_online_autoplay">Online-Playlists automatisch weiter</string>
+    <string name="settings_online_autoplay_text">Eine Playlist mit Online-Videos geht von selbst zum nächsten Video weiter. Suchergebnisse, Favoriten und der Verlauf halten nach jedem Video an.</string>
     <string name="online_title">Online-Videos</string>
     <string name="online_tab_search">Suche</string>
     <string name="online_tab_favorites">Favoriten</string>

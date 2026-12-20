@@ -1,8 +1,9 @@
 //! Online videos in the player (§8.13e): a video from the web plays in
 //! mpv like a film (display, audio device, power and lights are handed
 //! over the same way). A list of them (a playlist of ours, an online
-//! playlist, search results) plays one after the other; next and previous
-//! step through it.
+//! playlist, search results) can be stepped through with next and
+//! previous; a playlist also plays one video after the other, unless
+//! autoplay is off (0.8.18; before, any list did, search results too).
 
 use super::*;
 use crate::online::{Item, Online};
@@ -22,12 +23,15 @@ pub struct OnlineNow {
     pub name: Option<String>,
     /// Our playlist, when one of them plays.
     pub playlist: Option<i64>,
+    /// A playlist (ours or an online one), not search results, favourites
+    /// or the history: the next video follows by itself (with autoplay).
+    pub is_playlist: bool,
 }
 
 impl OnlineNow {
     /// One video.
     pub fn single(item: Item) -> Self {
-        OnlineNow { items: Arc::new(vec![item]), index: 0, name: None, playlist: None }
+        OnlineNow { items: Arc::new(vec![item]), index: 0, name: None, playlist: None, is_playlist: false }
     }
 
     pub fn item(&self) -> &Item {
@@ -51,11 +55,17 @@ impl OnlineNow {
             "count": self.items.len(),
             "list": self.name,
             "playlist": self.playlist,
+            "is_playlist": self.is_playlist,
         })
     }
 }
 
 impl Player {
+    /// Whether a playlist goes on to its next video by itself.
+    pub fn online_autoplay(&self) -> bool {
+        self.state.lock().unwrap().online_autoplay.unwrap_or(true)
+    }
+
     pub fn online(&self) -> Option<Arc<Online>> {
         self.videos.as_ref().and_then(|v| v.online.clone())
     }
@@ -177,8 +187,9 @@ impl Player {
         }
     }
 
-    /// After one mpv run of a list ended by itself (`eof`) or failed: the
-    /// next video of the list, if there is one. Returns the new run.
+    /// After one mpv run of a playlist ended by itself (`eof`) or failed:
+    /// the next video of the list, if there is one and autoplay is on.
+    /// Returns the new run.
     pub(super) async fn online_next(
         self: &Arc<Self>,
         videos: &Arc<Videos>,
@@ -187,6 +198,9 @@ impl Player {
         skips: &mut usize,
     ) -> Option<Active> {
         let o = a.online.as_ref()?;
+        if !o.is_playlist || !self.online_autoplay() {
+            return None;
+        }
         let online = videos.online.clone()?;
         let next = o.at(o.index + 1)?;
         let ended = fin.started && fin.end.as_deref() == Some("eof");
@@ -209,8 +223,7 @@ impl Player {
         let item = next.item().clone();
         let start = if item.live { 0 } else { online.store.resume(&item.url).ok().flatten().unwrap_or(0) };
         let target = Target::Online(item.url.clone());
-        self.display_free().await;
-        let m = videos.start(target.clone(), start, self.mpv_volume()).await.ok()?;
+        let m = self.start_following(videos, &target, start).await.ok()?;
         let run = Active {
             video: Video::for_stream(&item.title, &item.url),
             mpv: m,
@@ -241,5 +254,39 @@ impl Player {
     /// The `online` part of the video status.
     pub(super) fn online_status(a: &Active) -> Option<Value> {
         a.online.as_ref().map(OnlineNow::status)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(n: u32) -> Item {
+        Item { url: format!("https://example.org/v/{n}"), title: format!("Video {n}"), ..Default::default() }
+    }
+
+    /// Only playlists follow on by themselves (0.8.18): a single video and
+    /// a list of search results are not playlists; the flag stays with the
+    /// list as it is stepped through, and the status says it.
+    #[test]
+    fn playlists_and_other_lists() {
+        assert!(!OnlineNow::single(item(1)).is_playlist);
+        let list = OnlineNow {
+            items: Arc::new(vec![item(1), item(2)]),
+            index: 0,
+            name: Some("Mine".into()),
+            playlist: Some(3),
+            is_playlist: true,
+        };
+        let second = list.at(1).unwrap();
+        assert!(second.is_playlist);
+        assert_eq!(second.status()["is_playlist"], true);
+        assert_eq!(second.status()["index"], 1);
+        assert!(list.at(2).is_none());
+        // A state from before 0.8.18 has no setting: autoplay on.
+        let mut old = serde_json::to_value(PState::default()).unwrap();
+        old.as_object_mut().unwrap().remove("online_autoplay");
+        let st: PState = serde_json::from_value(old).unwrap();
+        assert_eq!(st.online_autoplay, None);
     }
 }

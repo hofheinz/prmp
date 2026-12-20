@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +54,15 @@ fun VideoSettings() {
     if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
     val caps = st.server?.capabilities.orEmpty()
     if ("remote_keys" in caps) RemoteKeysSetting(st.remoteKeys, guide = "tv_screen_guide" in caps, teletext = "teletext" in caps)
+    val autoplay = st.onlineAutoplay
+    if ("online_video" in caps && autoplay != null) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_online_autoplay)) },
+            supportingContent = { Text(stringResource(R.string.settings_online_autoplay_text)) },
+            trailingContent = { Switch(checked = autoplay, onCheckedChange = { v -> repo.command { setOptions(onlineAutoplay = v) } }) },
+            modifier = Modifier.clickable { repo.command { setOptions(onlineAutoplay = !autoplay) } },
+        )
+    }
 }
 
 private val BLACK_BARS = listOf("never", "dvd", "always")

@@ -1211,6 +1211,9 @@
 
     <!-- Online videos -->
     <string name="nav_online">Online videos</string>
+    <string name="online_autoplay">Autoplay</string>
+    <string name="settings_online_autoplay">Autoplay online playlists</string>
+    <string name="settings_online_autoplay_text">A playlist of online videos goes on to its next video by itself. Search results, favourites and history stop after each video.</string>
     <string name="online_title">Online videos</string>
     <string name="online_tab_search">Search</string>
     <string name="online_tab_favorites">Favourites</string>

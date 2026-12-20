@@ -311,6 +311,8 @@ data class PlayerStatus(
     @SerialName("black_bars") val blackBars: String = "dvd",
     /** Remote keys assigned to actions: key → action (capability `remote_keys`). */
     @SerialName("remote_keys") val remoteKeys: Map<String, String> = emptyMap(),
+    /** Whether a playlist of online videos goes on to its next video by itself (0.8.18; null on older players). */
+    @SerialName("online_autoplay") val onlineAutoplay: Boolean? = null,
     /** Rises with every status the player makes (absent on older players): the newest wins. */
     val seq: Long? = null,
     /** Changes with every change of the queue; compare with [Queue.version]. */
@@ -1589,6 +1591,8 @@ data class OnlineNow(
     val list: String? = null,
     /** One of the player's online playlists. */
     val playlist: Long? = null,
+    /** A playlist (the player's or an online one), not search results, favourites or recent videos: with autoplay, its videos follow each other. */
+    @SerialName("is_playlist") val isPlaylist: Boolean = false,
 )
 
 /** Search results of an online video site ([kind] video or playlist). */

@@ -136,6 +136,10 @@ pub struct PState {
     /// Remote keys assigned to actions (0.7.3): key name → action.
     #[serde(default)]
     pub remote_keys: std::collections::BTreeMap<String, String>,
+    /// Whether a playlist of online videos goes on to the next video by
+    /// itself (0.8.18; unset: yes). Other lists never do.
+    #[serde(default)]
+    pub online_autoplay: Option<bool>,
 }
 
 impl PState {
@@ -512,6 +516,7 @@ pub struct Options {
     pub black_bars: Option<crate::video::view::BlackBars>,
     /// Key → action; "default" gives a key its own function back.
     pub remote_keys: Option<std::collections::BTreeMap<String, String>>,
+    pub online_autoplay: Option<bool>,
 }
 
 /// Upmix settings as a JSON object (field name → value).
@@ -691,14 +696,6 @@ impl Player {
         let _ = tokio::task::spawn_blocking(move || d.acquire_settled(DISPLAY_SETTLE)).await;
     }
 
-    /// Between two mpv runs that follow each other directly (the next
-    /// episode, another try): wait until the first has let go of the
-    /// display, then leave it to the next.
-    pub(super) async fn display_free(&self) {
-        self.display_back().await;
-        self.display.release();
-    }
-
     /// Before something starts: the TV on and showing the player
     /// ([`crate::power::Power::prepare_blocking`]). Called before what
     /// plays is ended, so a refusal ("the TV shows another source")
@@ -779,6 +776,7 @@ impl Player {
             "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
             "black_bars": st.black_bars.unwrap_or_default(),
             "remote_keys": st.remote_keys,
+            "online_autoplay": st.online_autoplay.unwrap_or(true),
             // Rises with every status: an app keeps the newest when the
             // answer to a command and an event arrive out of order.
             "seq": self.status_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
@@ -1265,6 +1263,7 @@ impl Player {
             video_mode,
             black_bars,
             remote_keys,
+            online_autoplay,
         } = o;
         if let Some(m) = &remote_keys {
             remote_ctl::check_keys(m)?;
@@ -1361,6 +1360,9 @@ impl Player {
                     *v.black_bars.lock().unwrap() = b;
                 }
                 st.black_bars = Some(b);
+            }
+            if let Some(on) = online_autoplay {
+                st.online_autoplay = Some(on);
             }
             if let Some(m) = remote_keys {
                 for (k, a) in m {

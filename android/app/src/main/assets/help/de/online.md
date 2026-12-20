@@ -23,7 +23,7 @@ Du kannst ein Video auch aus der YouTube-App oder einem Browser an diese App tei
 - **Verlauf** zeigt, was zuletzt lief, das Neueste zuerst. Lange Videos laufen dort weiter, wo du aufgehört hast. Das Menü bietet an, sie von vorn abzuspielen.
 - In diesen drei Reitern filtert die Lupe oben die Liste: Videos nach Titel und Kanal, Playlists nach Name. Tippst du in einer gefilterten Liste auf ein Video, laufen danach die gezeigten Videos weiter.
 
-Während eine Liste läuft, springen **Nächstes Video** und **Vorheriges Video** in [Läuft gerade](now-playing) zum nächsten oder vorherigen Video. Am Ende eines Videos startet das nächste von selbst.
+Während eine Liste läuft, springen **Nächstes Video** und **Vorheriges Video** in [Läuft gerade](now-playing) zum nächsten oder vorherigen Video. Nur eine **Playlist** (deine eigene oder eine von YouTube oder einer anderen Seite) geht am Ende eines Videos von selbst zum nächsten weiter; Suchergebnisse, Favoriten und der Verlauf halten nach jedem Video an. Soll auch eine Playlist anhalten, schalte **Automatisch weiter** in Läuft gerade oder unter Einstellungen → Video aus.
 
 ## Wenn Videos nicht mehr laufen
 Seiten wie YouTube ändern sich oft, und yt-dlp muss mithalten. Funktioniert das Suchen oder Abspielen plötzlich nicht mehr, **aktualisiere yt-dlp auf dem Player**: unter Alpine mit **apk upgrade yt-dlp** oder mit der neuesten Version vom yt-dlp-Projekt. Videos, für die man sich anmelden muss, Videos mit Altersbeschränkung und Videos mit Ländersperre laufen nicht.

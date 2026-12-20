@@ -138,7 +138,7 @@ the same object. Keys:
 | `position_ms`, `duration_ms` | Of the current track |
 | `queue_version`, `queue_length` | The queue |
 | `shuffle`, `repeat` (`off`, `all`, `one`), `replaygain`, `layout`, `upmix`, `upmix_params` | Music settings |
-| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `remote_keys` | Player settings (see `PUT /player/options`) |
+| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `online_autoplay` (bool, default true), `remote_keys` | Player settings (see `PUT /player/options`) |
 | `power` | `{cec, tv, active_source, switched_on_by_us}` |
 | `volume` | `{kind: "cec" \| "software" \| "none", player: {level, muted}}`; with `software` also `level` and `muted` |
 | `mode` | What has the TV and the sound: `music`, `radio`, `video` or `web` |
@@ -203,7 +203,7 @@ the connection). Largest message accepted: 64 KiB.
 | `POST /player/pause`, `/player/stop`, `/player/next`, `/player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
 | `POST /player/toggle` | Body optional: `{force}` | Status. Play or pause |
 | `POST /player/seek` | `{"position_ms"}` | Status |
-| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`; actions as in DESIGN §8.13 *Remote keys*, among them `guide` and `teletext`) | Status. Shared by all apps and kept across restarts |
+| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`; actions as in DESIGN §8.13 *Remote keys*, among them `guide` and `teletext`) | Status. Shared by all apps and kept across restarts |
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
 | `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
@@ -375,7 +375,7 @@ Need `[online_video] enabled` (else 404 `no_online_video`). An item is
 |---|---|---|
 | `GET /online/search` | `q`, `limit` (1–50), `kind` (`video`, `playlist`) | `{query, kind, results}` |
 | `GET /online/resolve` | `url` | `{item, entries, start}` |
-| `POST /online/play` | One of `item`, `url`, `playlist` (ID), `entries` (with `index`, `name`); `resume`, `force` | Status |
+| `POST /online/play` | One of `item`, `url`, `playlist` (ID), `entries` (with `index`, `name`, `is_playlist`: an online playlist's videos, which follow each other with autoplay; otherwise each video stops at its end); `resume`, `force` | Status |
 | `GET /online/favorites` | — | `{favorites: [{fav_id, added, …item}]}` |
 | `POST /online/favorites` | An item | The favourite. Event `online` |
 | `DELETE /online/favorites/{id}` | — | `{"ok": true}` |

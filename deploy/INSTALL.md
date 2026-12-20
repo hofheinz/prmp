@@ -425,6 +425,12 @@ the player: `prmpctl online search WORDS`, `prmpctl online play URL`,
 `prmpctl online play --playlist ID`, `prmpctl online favourites`,
 `prmpctl online playlists [ID]` and `prmpctl online history`.
 
+Only a playlist (one of the player's or one from YouTube or another site)
+goes on to its next video by itself; search results, favourites and the
+history stop after each video. `prmpctl online autoplay off` stops that
+for playlists too (the app has the same switch in Now playing and in
+Settings → Video).
+
 ## Web pages on the TV
 
 Sites that stream live themselves (e.g. football by subscription) can be

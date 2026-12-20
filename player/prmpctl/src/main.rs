@@ -668,6 +668,10 @@ enum OnlineCmd {
     Playlists { id: Option<i64> },
     /// List the videos played lately.
     History,
+    /// Whether a playlist goes on to its next video by itself (default
+    /// on; search results, favourites and the history never do). Without
+    /// an argument: show the setting.
+    Autoplay { state: Option<OnOff> },
 }
 
 #[derive(Subcommand)]
@@ -2213,6 +2217,18 @@ fn main() -> anyhow::Result<()> {
             let r = request(&args.socket, "GET", &format!("/admin/api/online/playlists/{id}"))?;
             println!("{}", r["playlist"]["name"].as_str().unwrap_or("?"));
             print_videos(&r["entries"].as_array().cloned().unwrap_or_default());
+        }
+        Cmd::Online(OnlineCmd::Autoplay { state }) => {
+            if let Some(s) = state {
+                let body = serde_json::json!({ "online_autoplay": matches!(s, OnOff::On) }).to_string();
+                request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
+            }
+            let st = request(&args.socket, "GET", "/admin/status")?;
+            match st["online_autoplay"].as_bool() {
+                Some(true) => println!("Autoplay: on (a playlist plays one video after the other)."),
+                Some(false) => println!("Autoplay: off (each video plays by itself)."),
+                None => bail!("this player has no autoplay setting"),
+            }
         }
         Cmd::Online(OnlineCmd::History) => {
             let r = request(&args.socket, "GET", "/admin/api/online/history")?;

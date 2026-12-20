@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
@@ -114,6 +115,16 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                 online.list,
             ).joinToString(" · ")
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            // A playlist goes on by itself unless autoplay is off (0.8.18).
+            val autoplay = s.onlineAutoplay
+            if (online.isPlaylist && inList && autoplay != null) {
+                FilterChip(
+                    selected = autoplay,
+                    onClick = { repo.command { setOptions(onlineAutoplay = !autoplay) } },
+                    label = { Text(stringResource(R.string.online_autoplay)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null, Modifier.size(18.dp)) },
+                )
+            }
         }
         if (v.episode != null) {
             Text(

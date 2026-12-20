@@ -912,6 +912,8 @@ struct OptionsReq {
     black_bars: Option<crate::video::view::BlackBars>,
     /// Remote keys assigned (key → action, "default": its own function).
     remote_keys: Option<std::collections::BTreeMap<String, String>>,
+    /// Whether a playlist of online videos goes on by itself.
+    online_autoplay: Option<bool>,
 }
 
 async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
@@ -930,6 +932,7 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             video_mode: r.video_mode,
             black_bars: r.black_bars,
             remote_keys: r.remote_keys,
+            online_autoplay: r.online_autoplay,
         })
         .await?;
     Ok(Json(app.player.status()))
@@ -2717,6 +2720,10 @@ struct OnlinePlayReq {
     playlist: Option<i64>,
     /// A list from the app (search results, …), from `index`.
     entries: Option<Vec<crate::online::Item>>,
+    /// The entries are an online playlist's videos (looked up by the
+    /// app): they follow each other like a playlist's (0.8.18). Search
+    /// results, favourites and the history do not.
+    is_playlist: bool,
     index: usize,
     /// The list's name.
     name: Option<String>,
@@ -2731,13 +2738,13 @@ async fn online_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use crate::player::online_ctl::OnlineNow;
     let r: OnlinePlayReq = body_req(&b)?;
     let o = online(&app)?;
-    let list = |items: Vec<Item>, index: usize, name: Option<String>, playlist: Option<i64>| {
+    let list = |items: Vec<Item>, index: usize, name: Option<String>, playlist: Option<i64>, is_playlist: bool| {
         let items: Vec<Item> = items.into_iter().filter_map(Item::clean).take(crate::online::MAX_ENTRIES).collect();
         if items.is_empty() {
             return Err(ApiError::bad("nothing to play (http(s) addresses only)"));
         }
         let index = index.min(items.len() - 1);
-        Ok(OnlineNow { items: Arc::new(items), index, name, playlist })
+        Ok(OnlineNow { items: Arc::new(items), index, name, playlist, is_playlist })
     };
     let resolve = |url: String| {
         let o = o.clone();
@@ -2745,7 +2752,7 @@ async fn online_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
             let res = o.ytdlp.resolve(url.trim()).await?;
             if res.item.kind == Kind::Playlist {
                 let name = Some(res.item.title.clone());
-                list(res.entries, res.start, name, None)
+                list(res.entries, res.start, name, None, true)
             } else {
                 Ok(OnlineNow::single(res.item))
             }
@@ -2761,9 +2768,9 @@ async fn online_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
             let store = o.clone();
             let (info, entries) =
                 blocking(move || store.store.playlist(id).map_err(internal)?.ok_or_else(ApiError::not_found)).await?;
-            list(entries, r.index, Some(info.name), Some(id))?
+            list(entries, r.index, Some(info.name), Some(id), true)?
         }
-        (None, None, None, Some(entries)) => list(entries, r.index, r.name, None)?,
+        (None, None, None, Some(entries)) => list(entries, r.index, r.name, None, r.is_playlist)?,
         _ => return Err(ApiError::bad("give one of item, url, playlist or entries")),
     };
     app.player.online_play(now, r.resume.unwrap_or(true), r.force).await?;

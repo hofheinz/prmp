@@ -217,6 +217,7 @@ class ApiClient(val server: ServerConfig) {
         blackBars: String? = null,
         /** Key → action; "default" gives a key its own function back. */
         remoteKeys: Map<String, String>? = null,
+        onlineAutoplay: Boolean? = null,
     ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
             upmixParams?.let { m -> put("upmix_params", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
@@ -231,6 +232,7 @@ class ApiClient(val server: ServerConfig) {
             videoMode?.let { put("video_mode", it) }
             blackBars?.let { put("black_bars", it) }
             remoteKeys?.let { m -> put("remote_keys", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
+            onlineAutoplay?.let { put("online_autoplay", it) }
         })
 
     /** `GET /video/modes`: the TV's display modes and the setting (capability `video_mode`). */
@@ -885,12 +887,23 @@ class ApiClient(val server: ServerConfig) {
     /** `POST /online/play`: an address the player looks up first (a video, or a playlist's videos). */
     suspend fun onlinePlayUrl(url: String, force: Boolean = false): PlayerStatus =
         send("POST", "online/play", buildJsonObject { put("url", url); put("force", force) })
-    /** `POST /online/play`: [entries] from [index], as a list called [name]. */
-    suspend fun onlinePlayList(entries: List<OnlineItem>, index: Int, name: String?, resume: Boolean = true, force: Boolean = false): PlayerStatus =
+    /**
+     * `POST /online/play`: [entries] from [index], as a list called [name]; [isPlaylist] for an online
+     * playlist's videos (they then follow each other with autoplay), not for search results and the like.
+     */
+    suspend fun onlinePlayList(
+        entries: List<OnlineItem>,
+        index: Int,
+        name: String?,
+        resume: Boolean = true,
+        force: Boolean = false,
+        isPlaylist: Boolean = false,
+    ): PlayerStatus =
         send("POST", "online/play", buildJsonObject {
             items("entries", entries)
             put("index", index)
             name?.let { put("name", it) }
+            if (isPlaylist) put("is_playlist", true)
             put("resume", resume)
             put("force", force)
         })

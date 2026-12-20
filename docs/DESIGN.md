@@ -2406,12 +2406,18 @@ feature that makes the player itself go online, so it is strictly opt-in.
   and lights is the film path. The status has `mode: "video"`, so the
   app's video screen, seeking, pause and audio/subtitle tracks work;
   `video.online` adds `{url, channel, thumbnail, live, index, count, list,
-  playlist}`. A list (one of ours, an online playlist, search results)
-  plays one video after the other; next/previous step through it
-  (previous more than 5 s into a video goes back to its start); with a
-  single video they move by chapter as for films. A video of a list that
-  cannot be played is reported (`video_error`) and skipped (at most five
-  in a row). Where a video of at least 10 minutes stopped is kept (as for
+  playlist, is_playlist}`. Next/previous step through any list (previous
+  more than 5 s into a video goes back to its start); with a single video
+  they move by chapter as for films. Since 0.8.18 (§8.13zv) only a
+  playlist (`is_playlist`: one of ours, an online playlist resolved by
+  prmpd, or `entries` the app marks with `is_playlist`) goes on to its
+  next video by itself, and only while the player-wide option
+  `online_autoplay` (`PUT /player/options`, unset: on) is on; search
+  results, favourites and history stop after each video. A video of a
+  playlist that cannot be played is reported (`video_error`) and skipped
+  (at most five in a row). The next run after one ended (next video,
+  another try, next episode) keeps the display black while it is planned
+  (the yt-dlp lookup) and only then hands it to mpv. Where a video of at least 10 minutes stopped is kept (as for
   films: not in the first 30 s, forgotten in the last 5 %).
 - *yt-dlp from prmpd*: search is `yt-dlp --flat-playlist -J --
   "ytsearchN:<query>"`, and "what is this address" (`resolve`) is the same
@@ -4237,6 +4243,23 @@ goes there; reveal; show on the TV.
 - *App*: the TV button of the teletext screen is a toggle (shown on the
   TV: tap to take it off) and keeps the TV on the page turned to in the
   app.
+
+### 8.13zv Black between online videos, autoplay for playlists (0.8.18)
+
+- *Black screen*: after a video of a list ended, prmpd gave the display
+  up before planning the next one; an online video's lookup takes
+  seconds, so the console showed on the TV. `start_following` keeps the
+  display black while the next run is planned, sets the display mode on
+  black and then hands it to mpv, for the next video of a list, another
+  try and the next episode or disc format.
+- *Autoplay*: `OnlineNow.is_playlist` marks playlists (ours, online
+  playlists resolved by prmpd, `entries` with `is_playlist` from the
+  app). Only those go on by themselves, while `online_autoplay` (player
+  state, `PUT /player/options`, status `online_autoplay`, unset: on) is
+  on. Search results, favourites and history stop after each video;
+  next/previous still step through them. `prmpctl online autoplay
+  [on|off]`; in the app a chip in Now playing and a switch in Settings →
+  Video. No configuration change.
 
 ### 8.14 Versions
 
