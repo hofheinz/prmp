@@ -10,6 +10,10 @@
 # installed ([mpv] program = "auto"). Built by CI (job alpine-mpv-rpi) or
 # by hand: cd deploy/alpine/prmp-mpv-rpi && abuild -r
 #
+# Without Vulkan in FFmpeg, as in mpv (-Dvulkan=disabled): nothing uses
+# it on the Pi, and FFmpeg 7.1's Vulkan code no longer builds with Alpine
+# edge's Vulkan headers (VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME).
+#
 # mpv carries one patch of prmp's: --drm-video-colorspace, which tells the
 # TV the video's colour space (HDR) when the video bypasses the GPU
 # (--gpu-hwdec-interop=drmprime-overlay); see the patch's header.
@@ -19,7 +23,7 @@ _ffver=7.1.6
 _rpipatch=ffmpeg-7.1.6-rpi_31.patch
 # RPi-Distro/ffmpeg, branch pios/trixie (Debian 7.1.6-0+deb13u1+rpt1).
 _rpicommit=5acff286bae43cb76e471973fb6ff444d728cb9c
-pkgrel=1
+pkgrel=2
 pkgdesc="mpv with Raspberry Pi hardware video decoding (HEVC) for prmp"
 url="https://github.com/hofheinz/prmp"
 arch="aarch64"
@@ -78,6 +82,7 @@ build() {
 		--disable-doc \
 		--disable-debug \
 		--disable-epoxy \
+		--disable-vulkan \
 		--enable-gpl \
 		--enable-version3 \
 		--enable-openssl \
