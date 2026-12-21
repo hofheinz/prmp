@@ -1737,6 +1737,8 @@ turns it on; it works without a video library.
   1.5 s pause.
 - *Sandbox*: multicast needs no TCP; for http/rtsp channels the ports go
   into `[live_tv] tcp_ports` (Landlock allows connections only to listed ports).
+- *RTSP*: mpv runs with `--rtsp-transport=lavf` (since 0.8.19, §8.13zw):
+  RTP over UDP first, as a FRITZ!Box requires, TCP as ffmpeg falls back.
 - *App*: a top-level tab Live TV (0.6.0; before, a part of the Video tab):
   channels with logos, groups and search;
   admin devices import the list and choose the channels shown. Now playing
@@ -4260,6 +4262,27 @@ goes there; reveal; show on the TV.
   next/previous still step through them. `prmpctl online autoplay
   [on|off]`; in the app a chip in Now playing and a switch in Settings →
   Video. No configuration change.
+
+### 8.13zw FRITZ!Box channels over RTSP (0.8.19)
+
+- *Observed*: every FRITZ!Box channel failed with "unrecognized file
+  format", while `ffprobe` with the same address listed its streams. mpv
+  run by hand said `rtsp: CSeq 3 expected, 0 received` and `method SETUP
+  failed: 461Unkown`.
+- *Cause*: mpv's `--rtsp-transport` defaults to `tcp` (RTP interleaved in
+  the RTSP connection); a FRITZ!Box sends RTP over UDP only and refuses
+  that SETUP with 461 (Unsupported Transport, CSeq 0). ffmpeg's own
+  default (`lavf`) tries UDP first and TCP after a 461 or when no UDP
+  arrives. The SAT>IP-like server of the 0.7.19 tests (§8.13w) accepted
+  TCP, so this went unnoticed. Reproduced with a stand-in server that
+  answers like the box: mpv's default fails the same way, `lavf` plays.
+- *Changed*: every mpv run (playback and recordings without ffmpeg)
+  gets `--rtsp-transport=lavf`; `[mpv] args` can still choose.
+- *Messages*: mpv's end-file error for a stream it cannot open
+  ("unrecognized file format", "loading failed") says nothing; the
+  error now carries the last messages before it, without mpv's generic
+  lines and ffmpeg's module prefix (`unrecognized file format: rtsp:
+  method SETUP failed: 461Unkown`).
 
 ### 8.14 Versions
 

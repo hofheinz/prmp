@@ -734,6 +734,7 @@ fn copier(ffmpeg: Option<&Path>, mpv: &Path, url: &str, file: &Path, subtitles: 
         None => {
             let mut c = tokio::process::Command::new(mpv);
             c.args(["--no-config", "--really-quiet", "--vo=null", "--ao=null", "--vd-lavc-skipframe=nonkey"])
+                .arg(format!("--rtsp-transport={}", crate::video::mpv::RTSP_TRANSPORT))
                 .arg(format!("--stream-record={}", file.display()))
                 .arg("--")
                 .arg(url);

@@ -224,7 +224,9 @@ of the TV remote.
 
 A FRITZ!Box Cable (6591, 6660 or 6690, e.g. on Vodafone's cable network)
 tunes the unencrypted DVB-C channels and streams them over RTSP. The
-picture arrives as RTP over UDP, so no firewall on the Pi may block it.
+picture arrives as RTP over UDP, so no firewall on the Pi may block it
+(the box refuses RTP over TCP; prmpd tells mpv to let ffmpeg choose,
+`--rtsp-transport=lavf`, as mpv's own default is TCP).
 The box's cable TV (DVB-C) function must be on and must have searched
 for channels; AVM's help for your model says where to find this in the
 box's settings. Add port 554 to `[live_tv] tcp_ports` and import the

@@ -276,6 +276,26 @@ impl Decoder {
     }
 }
 
+/// How mpv receives RTSP streams: ffmpeg's choice (see [`Mpv::start`]).
+pub const RTSP_TRANSPORT: &str = "lavf";
+
+/// mpv's own words when a file or stream cannot be opened, which say
+/// nothing of why: the lines before them do (0.8.19).
+const SAYS_NOTHING: [&str; 4] =
+    ["[lavf] avformat_open_input() failed", "Failed to recognize file format.", "Exiting...", "Failed to open"];
+
+/// mpv's end-file errors that only say that opening failed.
+const OPENING_FAILED: [&str; 2] = ["unrecognized file format", "loading failed"];
+
+/// A message of mpv without its ffmpeg module (`[ffmpeg/demuxer] rtsp: …`
+/// → `rtsp: …`; ffmpeg names its own part). mpv's own modules stay.
+fn without_module(m: &str) -> &str {
+    match m.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+        Some((module, rest)) if module == "ffmpeg" || module.starts_with("ffmpeg/") => rest,
+        _ => m,
+    }
+}
+
 /// mpv's last messages kept in [`State::messages`].
 const MESSAGES_KEPT: usize = 8;
 
@@ -405,15 +425,23 @@ impl State {
     }
 
     /// Why mpv ended without playing: its `end-file` error, else its last
-    /// error messages (the ALSA library's own chatter left out).
+    /// error messages (the ALSA library's own chatter left out). When the
+    /// error only says that opening failed ("unrecognized file format"),
+    /// the messages before it say why (0.8.19: an RTSP server's refusal).
     pub fn failure(&self) -> Option<String> {
-        if let Some(e) = &self.error {
-            return Some(e.clone());
-        }
-        let said: Vec<&str> =
-            self.messages.iter().map(|m| m.trim()).filter(|m| !m.is_empty() && !m.starts_with("ALSA lib")).collect();
+        let said: Vec<&str> = self
+            .messages
+            .iter()
+            .map(|m| m.trim())
+            .filter(|m| !m.is_empty() && !m.starts_with("ALSA lib") && !SAYS_NOTHING.iter().any(|n| m.starts_with(n)))
+            .collect();
         let last = &said[said.len().saturating_sub(2)..];
-        (!last.is_empty()).then(|| last.join(" "))
+        let why = (!last.is_empty()).then(|| last.iter().map(|m| without_module(m)).collect::<Vec<_>>().join("; "));
+        match (&self.error, why) {
+            (Some(e), Some(why)) if OPENING_FAILED.contains(&e.as_str()) => Some(format!("{e}: {why}")),
+            (Some(e), _) => Some(e.clone()),
+            (None, why) => why,
+        }
     }
 
     /// The message for a run that did not play.
@@ -422,7 +450,8 @@ impl State {
             return crate::online::explain(e);
         }
         match (&self.error, self.failure()) {
-            (Some(e), _) => e.clone(),
+            (Some(_), Some(m)) => m,
+            (Some(e), None) => e.clone(),
             (None, Some(m)) => format!("mpv could not play it: {m}"),
             (None, None) => "mpv could not play it".into(),
         }
@@ -742,7 +771,12 @@ impl Mpv {
             .arg("--keep-open=no")
             .arg("--input-default-bindings=no")
             .arg("--input-vo-keyboard=no")
-            .arg("--save-position-on-quit=no");
+            .arg("--save-position-on-quit=no")
+            // RTSP as ffmpeg chooses (0.8.19): UDP first, TCP if the server
+            // wants it. mpv's own default is TCP only (RTP inside the RTSP
+            // connection), which a FRITZ!Box refuses ("461 Unsupported
+            // Transport"). `[mpv] args` can still choose.
+            .arg(format!("--rtsp-transport={RTSP_TRANSPORT}"));
         if spec.window {
             warn_without_fonts();
             cmd.arg("--fullscreen")
@@ -1748,10 +1782,17 @@ mod tests {
         ];
         assert_eq!(
             st.failure().as_deref(),
-            Some("[vo/gpu] Failed initializing any suitable GPU context! Error opening/initializing the VO window.")
+            Some("[vo/gpu] Failed initializing any suitable GPU context!; Error opening/initializing the VO window.")
         );
         st.error = Some("loading failed".into());
-        assert_eq!(st.failure().as_deref(), Some("loading failed"));
+        assert_eq!(
+            st.failure().as_deref(),
+            Some(
+                "loading failed: [vo/gpu] Failed initializing any suitable GPU context!; Error opening/initializing the VO window."
+            )
+        );
+        st.error = Some("audio device underrun".into());
+        assert_eq!(st.failure().as_deref(), Some("audio device underrun"));
     }
 
     #[test]
@@ -2480,6 +2521,39 @@ mod tests {
         let st =
             State { ytdl_error: ytdl_error(l), error: Some("unrecognized file format".into()), ..Default::default() };
         assert!(st.not_played().starts_with("YouTube asks to sign in"), "{}", st.not_played());
+    }
+
+    #[test]
+    fn why_opening_failed() {
+        // A FRITZ!Box refusing RTP over TCP (mpv's own default until 0.8.19).
+        let messages = [
+            "[ffmpeg/demuxer] rtsp: CSeq 3 expected, 0 received.",
+            "[ffmpeg/demuxer] rtsp: method SETUP failed: 461Unkown",
+            "[lavf] avformat_open_input() failed",
+            "Failed to recognize file format.",
+            "Exiting... (Errors when loading file)",
+        ];
+        let st = State {
+            error: Some("unrecognized file format".into()),
+            messages: messages.map(String::from).to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(
+            st.not_played(),
+            "unrecognized file format: rtsp: CSeq 3 expected, 0 received.; rtsp: method SETUP failed: 461Unkown"
+        );
+        // Nothing said before: the error alone.
+        let st = State { error: Some("unrecognized file format".into()), ..Default::default() };
+        assert_eq!(st.not_played(), "unrecognized file format");
+        // An error that says why already stays as it is.
+        let st = State {
+            error: Some("audio output initialization failed".into()),
+            messages: vec!["[ao/alsa] Playback open error: Device or resource busy".into()],
+            ..Default::default()
+        };
+        assert_eq!(st.failure().as_deref(), Some("audio output initialization failed"));
+        assert_eq!(without_module("[ffmpeg] tcp: Connection refused"), "tcp: Connection refused");
+        assert_eq!(without_module("[vo/gpu] x"), "[vo/gpu] x");
     }
 
     #[test]
