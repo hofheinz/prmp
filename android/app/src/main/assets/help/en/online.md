@@ -7,6 +7,17 @@ The Online videos tab. The player plays videos from YouTube and many other sites
 ## Searching
 Type in the search field and press the search key on the keyboard. The results show the picture, title, channel and length. Tap a video to play it; the videos below it then play one after another. The menu next to a video, or a long press, adds it to the favourites or to a playlist.
 
+## Mediatheken
+Below the search field, **Mediatheken** searches the programmes of the public broadcasters: ARD with its regional channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more. The player asks the index of MediathekViewWeb (mediathekviewweb.de), which lists what the broadcasters offer, newest first. The programmes then play straight from the broadcasters, without yt-dlp, often in 1080p. The results show the channel, the programme (such as Tatort), the day it was broadcast and the length. **About this programme** in a programme's menu shows its description.
+
+Words are looked for in titles and topics. Some signs narrow the search:
+- **!ard**, **!zdf**, **!arte**: one channel only.
+- **#tatort**: the topic (the programme's series).
+- **+word**: the title; ***word**: the description.
+- **>60**: longer than 60 minutes; **<30**: shorter than 30.
+
+For example, **#tatort !ard >80** lists the latest Tatort episodes of the ARD. Versions with audio description or sign language are left out unless you search for them (**audiodeskription**, **gebärdensprache**). Some programmes may be watched only in Germany (or Austria, Switzerland). The search can be switched off on the player (**[online_video] mediathek = false**).
+
 ## YouTube playlists
 Below the search field, switch from **Videos** to **Playlists** to search the playlists that channels publish on YouTube. To find a channel's playlists, put the channel's name in the search. Tap a playlist to play all its videos.
 

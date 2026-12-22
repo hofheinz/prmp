@@ -862,9 +862,11 @@ class ApiClient(val server: ServerConfig) {
     suspend fun teletextHide(): TeletextShowResult = send("POST", "tv/teletext/hide")
 
     // ---- online videos ----
-    /** `GET /online/search`: videos, or ([kind] "playlist") online playlists. */
-    suspend fun onlineSearch(q: String, kind: String = "video", limit: Int? = null): OnlineSearch =
-        get("online/search", "q" to q, "kind" to kind, "limit" to limit)
+    /** `GET /online/search`: videos, or ([kind] "playlist") online playlists; [source] "mediathek": the broadcasters' Mediatheken. */
+    suspend fun onlineSearch(q: String, kind: String = "video", limit: Int? = null, source: String = "youtube"): OnlineSearch =
+        get("online/search", "q" to q, "kind" to kind, "limit" to limit, "source" to source)
+    /** `GET /online/picture`: the picture of a Mediathek programme's [page], fetched by the player. */
+    fun onlinePictureUrl(page: String): String = url("online/picture", "page" to page).toString()
     /** `GET /online/resolve` (slow): what an address is, a video or a playlist with its videos. */
     suspend fun onlineResolve(url: String): OnlineResolved =
         ApiJson.decodeFromString(OnlineResolved.serializer(), call("GET", url("online/resolve", "url" to url), slow = true))

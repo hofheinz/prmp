@@ -41,6 +41,14 @@ const MAX_OUTPUT: usize = 32 << 20;
 /// yt-dlp runs at the same time (each is a Python process).
 const PARALLEL: usize = 2;
 
+/// The address of a video file or stream itself (not a page): mpv plays
+/// it without yt-dlp, which would only find the same (0.8.25).
+pub fn is_media(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    valid_url(url)
+        && [".mp4", ".m4v", ".mkv", ".webm", ".mov", ".ts", ".m3u8", ".mpd"].iter().any(|e| path.ends_with(e))
+}
+
 /// An http(s) URL we let yt-dlp and mpv open.
 pub fn valid_url(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else { return false };
@@ -98,6 +106,16 @@ pub struct Item {
     /// Where it was left (filled in by the player; ignored when sent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_ms: Option<u64>,
+    /// When it was broadcast (Unix seconds; Mediathek programmes, 0.8.25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aired: Option<i64>,
+    /// What it is about (Mediathek programmes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The programme's page (Mediathek programmes; its picture comes from
+    /// there, see `mediathek.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
 }
 
 impl Item {
@@ -116,6 +134,8 @@ impl Item {
         self.channel = clip_opt(self.channel.as_deref(), 200);
         self.thumbnail = self.thumbnail.filter(|t| valid_url(t));
         self.resume_ms = None;
+        self.description = clip_opt(self.description.as_deref(), 2000);
+        self.page = self.page.filter(|p| valid_url(p));
         Some(self)
     }
 }
@@ -300,7 +320,7 @@ pub fn parse_item(v: &Value) -> Option<Item> {
         thumbnail: thumbnail(v),
         kind,
         live: v["live_status"].as_str() == Some("is_live") || v["is_live"].as_bool() == Some(true),
-        resume_ms: None,
+        ..Item::default()
     }
     .clean()
 }
@@ -980,6 +1000,8 @@ pub struct Online {
     pub cfg: OnlineVideoConfig,
     pub ytdlp: YtDlp,
     pub store: OnlineStore,
+    /// The Mediathek search, unless switched off (0.8.25).
+    pub mediathek: Option<std::sync::Arc<crate::mediathek::Mediathek>>,
 }
 
 impl Online {
@@ -990,6 +1012,7 @@ impl Online {
             cfg: cfg.clone(),
             ytdlp: YtDlp::new(&cfg.yt_dlp, cache, Cookies::new(&cfg.cookies)),
             store: OnlineStore::open(&state_dir.join("online.db"))?,
+            mediathek: cfg.mediathek.then(|| std::sync::Arc::new(crate::mediathek::Mediathek::new())),
         })
     }
 
@@ -1022,8 +1045,12 @@ impl Online {
 
     /// mpv options to play a page address through its yt-dlp hook: the
     /// format chosen, one video (not the playlist an address may also
-    /// name), and our yt-dlp.
-    pub fn mpv_args(&self) -> Vec<String> {
+    /// name), and our yt-dlp. A video file's or stream's own address (a
+    /// Mediathek programme) mpv opens itself (0.8.25).
+    pub fn mpv_args(&self, url: &str) -> Vec<String> {
+        if is_media(url) {
+            return vec!["--ytdl=no".into()];
+        }
         let mut a = vec![
             "--ytdl=yes".into(),
             format!("--ytdl-format={}", self.cfg.format),
@@ -1389,8 +1416,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = OnlineVideoConfig { enabled: true, ..OnlineVideoConfig::default() };
         let o = Online::open(&cfg, dir.path(), dir.path()).unwrap();
+        assert_eq!(o.mpv_args("https://cdn.example.org/a/b_hd.mp4?x=1"), ["--ytdl=no"]);
+        assert!(is_media("https://cdn.example.org/hls/index.m3u8"));
+        assert!(!is_media("https://www.youtube.com/watch?v=x.mp4"));
+        assert!(!is_media("https://www.example.org/video/x.mp4/page"));
         assert_eq!(
-            o.mpv_args(),
+            o.mpv_args("https://www.youtube.com/watch?v=x"),
             [
                 "--ytdl=yes",
                 "--ytdl-format=bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]",

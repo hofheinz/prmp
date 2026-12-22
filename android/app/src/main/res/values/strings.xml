@@ -1225,6 +1225,10 @@
     <string name="online_search_playlists">Playlists</string>
     <string name="online_search_intro">Search for videos, or play an address (link button above). They play on the TV, like your own films.</string>
     <string name="online_search_playlists_intro">Search for playlists that channels publish on YouTube. Tap one to play it, or keep it with “Save as playlist” in its menu.</string>
+    <string name="online_search_mediathek">Mediatheken</string>
+    <string name="online_search_mediathek_hint">Search the Mediatheken, e.g. tatort !ard</string>
+    <string name="online_search_mediathek_intro">Search the programmes of ARD, ZDF, arte, 3sat, the regional channels, ORF, SRF and more, newest first. Words are looked for in titles and topics. !zdf limits the search to one channel, #tatort to a topic, >60 to programmes longer than 60 minutes (&lt;30: shorter than 30).</string>
+    <string name="online_about">About this programme</string>
     <string name="online_search_none">Nothing found.</string>
     <string name="online_search_list">Search: %1$s</string>
     <string name="online_error_hint">If this keeps happening, yt-dlp on the player may need an update.</string>

@@ -390,6 +390,15 @@ and restart prmpd:
 doas apk add mpv yt-dlp
 ```
 
+The tab also searches the public broadcasters' Mediatheken (ARD with its
+regional channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more):
+prmpd asks the public index of MediathekViewWeb (`mediathekviewweb.de`)
+and plays the programmes in mpv straight from the broadcasters (no
+yt-dlp needed for them). Their pictures come from the programmes' pages,
+fetched by prmpd for the app. `[online_video] mediathek = false` switches
+this search off. The Mediatheken also open as pages in the Web tab (see
+below), but this search is quicker.
+
 Sites change often, and an older yt-dlp then stops working for them:
 searches or videos fail with an `ERROR:` from yt-dlp. Keep yt-dlp updated
 with `doas apk upgrade yt-dlp`. If Alpine's package lags behind, install

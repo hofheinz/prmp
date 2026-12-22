@@ -10,6 +10,8 @@ Im Reiter Web öffnet der Player Webseiten auf dem Fernseher, in seinem eigenen 
 - Starte das gewünschte Video oder klicke es an. Tippe dann auf **Auf dem Fernseher ansehen**. Du kannst auch **▶** auf der TV-Fernbedienung drücken.
 - Der Player übernimmt. Er zeigt das gewählte Video im Vollbild. Ist **Stream an mpv übergeben** eingeschaltet, spielt er stattdessen den Stream des Videos mit mpv ab.
 
+Auch die Mediatheken der Sender (ARD, ZDF und andere) lassen sich als Seiten öffnen. Schneller durchsuchst du sie unter [Online-Videos](online) → **Mediatheken**, wo ihre Sendungen gleich mit mpv laufen.
+
 Als gewählt gilt das Video, das du zuletzt gestartet oder angeklickt hast. Gibt es keines, ist es das größte Video der Seite. Verlässt du das Vollbild, bist du wieder bei der Auswahl und kannst ein anderes Video wählen.
 
 ## Seiten

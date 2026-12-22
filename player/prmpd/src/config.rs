@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 23;
+pub const CONFIG_VERSION: u32 = 24;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -288,6 +288,9 @@ pub struct OnlineVideoConfig {
     /// A cookie file (Netscape format, exported from a browser signed in
     /// to the site) for yt-dlp; "" (default): none (0.8.17).
     pub cookies: String,
+    /// Search in the public broadcasters' Mediatheken through
+    /// MediathekViewWeb (default true, 0.8.25).
+    pub mediathek: bool,
 }
 
 impl Default for OnlineVideoConfig {
@@ -299,6 +302,7 @@ impl Default for OnlineVideoConfig {
             tcp_ports: vec![443, 80],
             search_results: 20,
             cookies: String::new(),
+            mediathek: true,
         }
     }
 }
@@ -1010,6 +1014,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 20 → 21: [live_tv] teletext is new (optional, on).
             // 21 → 22: [online_video] cookies is new (optional).
             10 | 11 | 13 | 14 | 15 | 17 | 20 | 21 => {}
+            // 23 → 24: [online_video] mediathek is new (optional, on).
+            23 => {}
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
             // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
             22 => {
@@ -1175,6 +1181,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             20 => out = add_to_section(&out, "live_tv", TELETEXT_COMMENT),
             21 => out = add_to_section(&out, "online_video", COOKIES_COMMENT),
             22 => out = auto_volume_target(&out),
+            23 => out = add_to_section(&out, "online_video", MEDIATHEK_COMMENT),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
@@ -1423,6 +1430,14 @@ pub const TELETEXT_COMMENT: &str = "\
 # the broadcaster's web site where there is one (Das Erste, WDR, NDR, SWR, SR,
 # ORF; needs [downloads]). false: none.
 # teletext = true
+";
+
+/// 23 → 24: `[online_video] mediathek`, documented (commented out).
+pub const MEDIATHEK_COMMENT: &str = "\
+# Search in the public broadcasters' Mediatheken (ARD, ZDF, arte, 3sat,
+# ORF, SRF and more, 0.8.25) through MediathekViewWeb's index
+# (mediathekviewweb.de); the programmes then play from the broadcasters.
+# mediathek = true
 ";
 
 /// 22 → 23: `[cec] volume_target = "tv"` becomes "auto", with its new
@@ -2208,6 +2223,18 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_23_to_24_documents_mediathek() {
+        let old = "version = 23\n[online_video]\nenabled = true\n\n[audio]\n";
+        let new = migrate_text_to(old, 23, 24);
+        assert_eq!(new, format!("version = 24\n[online_video]\nenabled = true\n{MEDIATHEK_COMMENT}\n[audio]\n"));
+        assert_eq!(migrate_text_to(&new, 23, 24), new);
+        assert!(Config::parse(old).unwrap().0.online_video.mediathek);
+        let off = new.replace("# mediathek = true", "mediathek = false");
+        assert!(!Config::parse(&off).unwrap().0.online_video.mediathek);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(MEDIATHEK_COMMENT));
     }
 
     #[test]

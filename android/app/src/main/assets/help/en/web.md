@@ -10,6 +10,8 @@ The Web tab. The player opens web pages on the TV, in its own browser (Chromium)
 - Start the video you want, or click it, then tap **Watch on the TV**. You can also press **▶** on the TV remote.
 - The player takes over. It plays the chosen video full screen or, if **Hand the stream to mpv** is set, plays its stream in mpv.
 
+The broadcasters' Mediatheken (ARD, ZDF and others) work as pages too. Searching them is quicker in [Online videos](online) → **Mediatheken**, which plays their programmes in mpv straight away.
+
 The chosen video is the one you started or clicked last. If there is none, it is the largest one on the page. Leaving full screen takes you back to choosing, so you can choose another video.
 
 ## Pages

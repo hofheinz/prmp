@@ -1218,6 +1218,10 @@
     <string name="online_search_playlists">Playlists</string>
     <string name="online_search_intro">Suche nach Videos oder spiele eine Adresse ab (Link-Schaltfläche oben). Sie laufen auf dem Fernseher, wie deine eigenen Filme.</string>
     <string name="online_search_playlists_intro">Suche nach Playlists, die Kanäle auf YouTube veröffentlichen. Tippe eine an, um sie abzuspielen. Mit „Als Playlist speichern“ in ihrem Menü behältst du sie.</string>
+    <string name="online_search_mediathek">Mediatheken</string>
+    <string name="online_search_mediathek_hint">In den Mediatheken suchen, z. B. tatort !ard</string>
+    <string name="online_search_mediathek_intro">Durchsuche die Sendungen von ARD, ZDF, arte, 3sat, den dritten Programmen, ORF, SRF und weiteren, die neuesten zuerst. Wörter werden in Titeln und Themen gesucht. !zdf beschränkt die Suche auf einen Sender, #tatort auf ein Thema, >60 auf Sendungen über 60 Minuten (&lt;30: unter 30).</string>
+    <string name="online_about">Über diese Sendung</string>
     <string name="online_search_none">Nichts gefunden.</string>
     <string name="online_search_list">Suche: %1$s</string>
     <string name="online_error_hint">Wenn das öfter passiert, braucht yt-dlp auf dem Player vielleicht ein Update.</string>

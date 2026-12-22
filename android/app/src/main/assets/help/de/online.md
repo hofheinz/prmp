@@ -7,6 +7,17 @@ Im Reiter Online-Videos spielt der Player Videos von YouTube und vielen anderen 
 ## Suchen
 Tippe in das Suchfeld und drücke die Suchtaste der Tastatur. Die Ergebnisse zeigen Vorschaubild, Titel, Kanal und Länge. Tippe auf ein Video, um es abzuspielen. Die Videos darunter laufen danach nacheinander. Über das Menü neben einem Video oder durch langes Drücken fügst du es zu den Favoriten oder zu einer Playlist hinzu.
 
+## Mediatheken
+Unter dem Suchfeld durchsucht **Mediatheken** die Sendungen der öffentlich-rechtlichen Sender: ARD mit den dritten Programmen, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF und weitere. Der Player fragt dazu den Index von MediathekViewWeb (mediathekviewweb.de), der auflistet, was die Sender anbieten, die neuesten Sendungen zuerst. Die Sendungen laufen dann direkt von den Sendern, ohne yt-dlp, oft in 1080p. Die Ergebnisse zeigen den Sender, die Sendereihe (etwa Tatort), den Tag der Ausstrahlung und die Länge. **Über diese Sendung** im Menü einer Sendung zeigt ihre Beschreibung.
+
+Wörter werden in Titeln und Themen gesucht. Einige Zeichen grenzen die Suche ein:
+- **!ard**, **!zdf**, **!arte**: nur ein Sender.
+- **#tatort**: das Thema (die Sendereihe).
+- **+wort**: der Titel; ***wort**: die Beschreibung.
+- **>60**: länger als 60 Minuten; **<30**: kürzer als 30.
+
+So zeigt **#tatort !ard >80** die neuesten Tatort-Folgen der ARD. Fassungen mit Audiodeskription oder Gebärdensprache bleiben weg, außer du suchst nach ihnen (**audiodeskription**, **gebärdensprache**). Manche Sendungen sind nur in Deutschland (oder Österreich, der Schweiz) abrufbar. Die Suche lässt sich auf dem Player ausschalten (**[online_video] mediathek = false**).
+
 ## YouTube-Playlists
 Wechsle unter dem Suchfeld von **Videos** zu **Playlists**, um nach Playlists zu suchen, die Kanäle auf YouTube veröffentlichen. Die Playlists eines Kanals findest du, wenn du seinen Namen in die Suche eingibst. Tippe auf eine Playlist, um alle ihre Videos abzuspielen.
 

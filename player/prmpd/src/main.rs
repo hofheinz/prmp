@@ -33,6 +33,7 @@ mod devices;
 mod display;
 mod lights;
 mod lyrics;
+mod mediathek;
 mod metadata;
 mod net;
 mod netfilter;

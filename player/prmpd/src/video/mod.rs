@@ -317,8 +317,8 @@ impl Videos {
         let cache = self.cache_dir.display().to_string();
         let mut env: Vec<(String, String)> = Vec::new();
         // A web page: mpv's yt-dlp hook finds the streams.
-        if let (Target::Online(_), Some(o)) = (&target, &self.online) {
-            args.extend(o.mpv_args());
+        if let (Target::Online(url), Some(o)) = (&target, &self.online) {
+            args.extend(o.mpv_args(url));
             env.push(("TMPDIR".into(), cache.clone()));
         }
         env.extend([
@@ -469,10 +469,13 @@ impl Videos {
                 (Some(s), ..) => Some(s),
                 // An online video not played before: yt-dlp tells its
                 // picture (its rate above all) before mpv starts (0.8.14).
-                (None, Target::Online(url), Some(o)) => o.look_up(url).await.map(|(s, info)| {
-                    ytdl_info = Some(info);
-                    s
-                }),
+                // A video file's own address: yt-dlp would know no more.
+                (None, Target::Online(url), Some(o)) if !crate::online::is_media(url) => {
+                    o.look_up(url).await.map(|(s, info)| {
+                        ytdl_info = Some(info);
+                        s
+                    })
+                }
                 _ => None,
             },
         };

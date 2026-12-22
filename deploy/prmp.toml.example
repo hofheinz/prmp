@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 23
+version = 24
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -86,6 +86,10 @@ search_results = 20
 # account of its own: YouTube may block accounts it takes for downloaders.
 # prmpd hands yt-dlp a copy each time; the file itself is only read.
 # cookies = "/etc/prmp/youtube-cookies.txt"
+# Search in the public broadcasters' Mediatheken (ARD, ZDF, arte, 3sat,
+# ORF, SRF and more, 0.8.25) through MediathekViewWeb's index
+# (mediathekviewweb.de); the programmes then play from the broadcasters.
+# mediathek = true
 
 [audio]
 # Music playback (prmpd's own audio engine); mpv uses the same device.

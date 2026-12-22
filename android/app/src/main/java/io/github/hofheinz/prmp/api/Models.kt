@@ -1574,6 +1574,12 @@ data class OnlineItem(
     @SerialName("fav_id") val favId: Long? = null,
     /** When it was played (history; Unix seconds). */
     val played: Long? = null,
+    /** When it was broadcast (Mediathek programmes; Unix seconds). */
+    val aired: Long? = null,
+    /** What it is about (Mediathek programmes). */
+    val description: String? = null,
+    /** The programme's page (Mediathek programmes); the player has its picture. */
+    val page: String? = null,
 ) {
     val isPlaylist: Boolean get() = kind == "playlist"
 }

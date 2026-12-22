@@ -616,17 +616,24 @@ enum OnOff {
 
 #[derive(Subcommand)]
 enum OnlineCmd {
-    /// Search (YouTube) and list the results: videos, or playlists.
+    /// Search (YouTube) and list the results: videos, or playlists; or
+    /// the broadcasters' Mediatheken.
     Search {
-        /// What to look for.
+        /// What to look for. In the Mediatheken also `!ard` (channel),
+        /// `#tatort` (topic), `+word` (title), `*word` (description), `>40`
+        /// and `<90` (minutes); quote `!` and `>` in the shell.
         #[arg(required = true, num_args = 1..)]
         query: Vec<String>,
         /// Number of results (1–50; default: [online_video] search_results).
         #[arg(long)]
         limit: Option<u32>,
         /// Search playlists (as channels publish them) instead of videos.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "mediathek")]
         playlists: bool,
+        /// Search the public broadcasters' Mediatheken (ARD, ZDF, arte,
+        /// 3sat, ORF, SRF and more), newest first.
+        #[arg(long)]
+        mediathek: bool,
     },
     /// Keep an online playlist (its address) as one of the player's
     /// playlists; `update` fetches it anew later.
@@ -1317,7 +1324,15 @@ fn print_videos(list: &[Value]) {
     for (i, v) in list.iter().enumerate() {
         let channel = v["channel"].as_str().map(|c| format!("  ({c})")).unwrap_or_default();
         let kind = if v["kind"].as_str() == Some("playlist") { "  [playlist]" } else { "" };
-        println!("{:>3}  {:>8}  {}{channel}{kind}", i + 1, duration(v), v["title"].as_str().unwrap_or("?"));
+        // A Mediathek programme's broadcast day.
+        let aired = v["aired"]
+            .as_i64()
+            .map(|t| {
+                let d = control::local(t);
+                format!("  {}-{:02}-{:02}", d.year, d.month, d.day)
+            })
+            .unwrap_or_default();
+        println!("{:>3}  {:>8}  {}{channel}{aired}{kind}", i + 1, duration(v), v["title"].as_str().unwrap_or("?"));
         println!("     {:>8}  {}", "", v["url"].as_str().unwrap_or(""));
     }
 }
@@ -2145,11 +2160,16 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         },
-        Cmd::Online(OnlineCmd::Search { query, limit, playlists }) => {
+        Cmd::Online(OnlineCmd::Search { query, limit, playlists, mediathek }) => {
             let q = percent_encode(&query.join(" "));
             let limit = limit.map(|n| format!("&limit={n}")).unwrap_or_default();
             let kind = if playlists { "playlist" } else { "video" };
-            let r = request(&args.socket, "GET", &format!("/admin/api/online/search?q={q}{limit}&kind={kind}"))?;
+            let source = if mediathek { "mediathek" } else { "youtube" };
+            let r = request(
+                &args.socket,
+                "GET",
+                &format!("/admin/api/online/search?q={q}{limit}&kind={kind}&source={source}"),
+            )?;
             let list = r["results"].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
                 println!("Nothing found.");

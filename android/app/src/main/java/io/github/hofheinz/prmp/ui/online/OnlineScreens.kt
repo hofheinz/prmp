@@ -1,6 +1,9 @@
 package io.github.hofheinz.prmp.ui.online
 
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Info
 import io.github.hofheinz.prmp.ui.videos.rememberHere
 import io.github.hofheinz.prmp.ui.videos.hereNote
 import io.github.hofheinz.prmp.ui.videos.RowPlayButton
@@ -140,7 +143,7 @@ private enum class OnlineTab(val label: Int) {
 data class OnlineUi(
     val searching: Boolean = false,
     val query: String = "",
-    /** What the search looks for: "video" or "playlist" (online playlists). */
+    /** What the search looks for: "video", "playlist" (online playlists) or "mediathek" (the broadcasters' Mediatheken). */
     val searchKind: String = "video",
     val results: List<OnlineItem>? = null,
     val searchError: String? = null,
@@ -196,7 +199,11 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(searching = true, query = query, searchKind = kind, searchError = null) }
         searching = viewModelScope.launch {
             try {
-                val r = repo.api!!.onlineSearch(query, kind)
+                val r = if (kind == "mediathek") {
+                    repo.api!!.onlineSearch(query, source = "mediathek")
+                } else {
+                    repo.api!!.onlineSearch(query, kind)
+                }
                 _state.update { it.copy(searching = false, results = r.results) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -287,11 +294,16 @@ fun Thumbnail(url: String?, width: Int = 112) {
     }
 }
 
-/** "Channel · 12:34", "Live", "Playlist", and where it was left. */
+/** A broadcast day, as the device writes dates. */
+private fun day(unixSeconds: Long): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(unixSeconds * 1000))
+
+/** "Channel · 20.12.26 · 12:34", "Live", "Playlist", and where it was left. */
 @Composable
 private fun details(i: OnlineItem, here: Here? = null): String = listOfNotNull(
     hereNote(here),
     i.channel,
+    i.aired?.let { day(it) },
     when {
         i.live -> stringResource(R.string.online_live)
         i.isPlaylist -> stringResource(R.string.online_playlist)
@@ -319,8 +331,12 @@ fun VideoRow(
     val state by vm.state.collectAsStateWithLifecycle()
     val favorite = state.favorites?.any { it.url == i.url } == true
     val here = rememberHere({ it.isOnline(i.url) }, { it.online?.url == i.url })
+    var about by remember { mutableStateOf(false) }
+    // A Mediathek programme's picture comes through the player.
+    val picture = i.thumbnail ?: i.page?.let { p -> vm.repo.api?.onlinePictureUrl(p) }
+    if (about) AboutDialog(i, picture) { about = false }
     ListItem(
-        leadingContent = { Thumbnail(i.thumbnail) },
+        leadingContent = { Thumbnail(picture) },
         headlineContent = { Text(i.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(
@@ -338,6 +354,7 @@ fun VideoRow(
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         fun go(f: () -> Unit) = { menu = false; f() }
                         MenuItem(R.string.action_play, Icons.Filled.PlayArrow, go(onPlay))
+                        if (i.description != null) MenuItem(R.string.online_about, Icons.Filled.Info, go { about = true })
                         if (i.resumeMs != null) MenuItem(R.string.video_from_start, Icons.Filled.Replay, go { vm.play(i, resume = false) })
                         if (favorite) {
                             MenuItem(R.string.action_unfavorite, Icons.Filled.Favorite, go { vm.setFavorite(i, false) })
@@ -360,6 +377,23 @@ fun VideoRow(
             onLongClick = { menu = true },
             onClick = { if (here is Here.Playing) vm.repo.togglePlay() else if (here == null) onPlay() },
         ),
+    )
+}
+
+/** A Mediathek programme's title, channel, day, length and description. */
+@Composable
+private fun AboutDialog(i: OnlineItem, picture: String?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(i.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (picture != null) Thumbnail(picture, width = 280)
+                Text(details(i), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                i.description?.let { Text(it) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
 }
 
@@ -448,11 +482,24 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
 private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (OnlineItem) -> Unit) {
     var query by rememberSaveable { mutableStateOf(state.query) }
     val playlists = state.searchKind == "playlist"
+    val mediathek = state.searchKind == "mediathek"
+    val snap by vm.repo.status.collectAsStateWithLifecycle()
+    val hasMediathek = "mediathek" in snap?.status?.server?.capabilities.orEmpty()
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(200) },
-            placeholder = { Text(stringResource(if (playlists) R.string.online_search_playlists_hint else R.string.online_search_hint)) },
+            placeholder = {
+                Text(
+                    stringResource(
+                        when {
+                            playlists -> R.string.online_search_playlists_hint
+                            mediathek -> R.string.online_search_mediathek_hint
+                            else -> R.string.online_search_hint
+                        },
+                    ),
+                )
+            },
             singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
@@ -462,11 +509,11 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
             keyboardActions = KeyboardActions(onSearch = { vm.search(query) }),
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
-        // Videos or playlists; switching searches again.
+        // Videos, playlists or the Mediatheken; switching searches again.
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = !playlists,
-                onClick = { if (playlists) vm.search(query, "video") },
+                selected = state.searchKind == "video",
+                onClick = { if (state.searchKind != "video") vm.search(query, "video") },
                 label = { Text(stringResource(R.string.online_search_videos)) },
             )
             FilterChip(
@@ -474,6 +521,13 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
                 onClick = { if (!playlists) vm.search(query, "playlist") },
                 label = { Text(stringResource(R.string.online_search_playlists)) },
             )
+            if (hasMediathek || mediathek) {
+                FilterChip(
+                    selected = mediathek,
+                    onClick = { if (!mediathek) vm.search(query, "mediathek") },
+                    label = { Text(stringResource(R.string.online_search_mediathek)) },
+                )
+            }
         }
         when {
             state.searching -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -483,7 +537,13 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
                 OutlinedButton(onClick = { vm.search(query) }) { Text(stringResource(R.string.action_retry)) }
             }
             state.results == null -> Text(
-                stringResource(if (playlists) R.string.online_search_playlists_intro else R.string.online_search_intro),
+                stringResource(
+                    when {
+                        playlists -> R.string.online_search_playlists_intro
+                        mediathek -> R.string.online_search_mediathek_intro
+                        else -> R.string.online_search_intro
+                    },
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),

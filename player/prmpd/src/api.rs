@@ -273,6 +273,7 @@ pub fn artist_image_routes() -> Router<AppState> {
 pub fn online_routes() -> Router<AppState> {
     Router::new()
         .route("/online/search", get(online_search))
+        .route("/online/picture", get(online_picture))
         .route("/online/resolve", get(online_resolve))
         .route("/online/play", post(online_play))
         .route("/online/favorites", get(online_favorites).post(online_favorite_add))
@@ -728,8 +729,12 @@ fn server_info(app: &AppState) -> Value {
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
     }
-    if app.player.online().is_some() {
+    if let Some(o) = app.player.online() {
         v["capabilities"].as_array_mut().unwrap().push("online_video".into());
+        // Search in the Mediatheken (0.8.25).
+        if o.mediathek.is_some() {
+            v["capabilities"].as_array_mut().unwrap().push("mediathek".into());
+        }
     }
     // Remote keys assigned to actions (`{remote_keys}` option, 0.7.3).
     if app.player.cfg_remote_keys() {
@@ -2680,15 +2685,81 @@ struct OnlineSearchQ {
     /// `video` (default) or `playlist`.
     #[serde(default)]
     kind: crate::online::Kind,
+    /// `youtube` (default) or `mediathek` (0.8.25).
+    #[serde(default)]
+    source: Option<String>,
 }
 
-/// Search videos or playlists (YouTube, through yt-dlp).
+impl From<crate::mediathek::MediathekError> for ApiError {
+    fn from(e: crate::mediathek::MediathekError) -> Self {
+        use crate::mediathek::MediathekError as E;
+        match e {
+            E::Bad(m) => Self::bad(m),
+            E::Failed(_) => Self::new(StatusCode::BAD_GATEWAY, "online_error", e.to_string()),
+        }
+    }
+}
+
+fn mediathek(o: &crate::online::Online) -> Result<Arc<crate::mediathek::Mediathek>, ApiError> {
+    o.mediathek.clone().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "no_mediathek",
+            "the Mediathek search is switched off on the player ([online_video] mediathek = false)",
+        )
+    })
+}
+
+/// Search videos or playlists (YouTube, through yt-dlp), or the
+/// Mediatheken (`source=mediathek`, through MediathekViewWeb).
 async fn online_search(State(app): State<AppState>, Query(q): Query<OnlineSearchQ>) -> ApiResult {
     let o = online(&app)?;
     let n = q.limit.unwrap_or(o.cfg.search_results).clamp(1, 50);
-    let results = o.ytdlp.search(&q.q, n, q.kind).await?;
-    let results = blocking(move || Ok(o.store.with_resume(results))).await?;
-    Ok(Json(json!({"query": q.q.trim(), "kind": q.kind, "results": results})))
+    match q.source.as_deref().unwrap_or("youtube") {
+        "youtube" => {
+            let results = o.ytdlp.search(&q.q, n, q.kind).await?;
+            let results = blocking(move || Ok(o.store.with_resume(results))).await?;
+            Ok(Json(json!({"query": q.q.trim(), "kind": q.kind, "source": "youtube", "results": results})))
+        }
+        "mediathek" => {
+            let m = mediathek(&o)?;
+            let text = q.q.clone();
+            let results = blocking(move || {
+                let r = m.search(&text, n as usize)?;
+                Ok(o.store.with_resume(r))
+            })
+            .await?;
+            Ok(Json(json!({"query": q.q.trim(), "kind": "video", "source": "mediathek", "results": results})))
+        }
+        other => Err(ApiError::bad(format!("source must be youtube or mediathek, not {other:?}"))),
+    }
+}
+
+#[derive(Deserialize)]
+struct OnlinePictureQ {
+    page: String,
+}
+
+/// The picture of a Mediathek programme, found on its page (0.8.25).
+async fn online_picture(State(app): State<AppState>, Query(q): Query<OnlinePictureQ>) -> Response {
+    let found = online(&app).and_then(|o| mediathek(&o));
+    let m = match found {
+        Ok(m) => m,
+        Err(e) => return e.into_response(),
+    };
+    match blocking(move || Ok(m.picture(&q.page)?)).await {
+        Ok(Some(p)) => {
+            ([(header::CONTENT_TYPE, p.mime), (header::CACHE_CONTROL, "private, max-age=86400".to_string())], p.bytes)
+                .into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        // A page or picture that did not load: none for now (asked again
+        // next time).
+        Err(e) => {
+            tracing::debug!("mediathek: no picture: {}", e.2);
+            ApiError::not_found().into_response()
+        }
+    }
 }
 
 #[derive(Deserialize)]

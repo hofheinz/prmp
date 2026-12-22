@@ -352,7 +352,7 @@ also say why. A map:
 | Music | `scan.rs`, `watch.rs`, `playlists.rs`, `lyrics.rs`, `artist_images.rs` |
 | Videos | `video/mod.rs` (overview), `video/library.rs` (scan, `.nfo`, database), `video/bluray.rs`, `video/dvd.rs`, `video/series.rs` (episodes on discs), `video/metafile.rs` (`.prmp.toml` files), `video/lookup.rs` (details online), `video/mpv.rs`, `video/picture.rs` (display mode, HDR), `video/view.rs`, `video/card.rs` (messages on the TV), `video/wake.rs` (sleeping disks) |
 | Live TV | `tv.rs` (the channel list), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `recordings.rs` |
-| Radio, online video, web | `radio.rs`, `online.rs`, `web.rs` |
+| Radio, online video, web | `radio.rs`, `online.rs`, `mediathek.rs` (the Mediathek search, 0.8.25), `web.rs` |
 | Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
 | Persistent state | `state.rs` (`state.db`) |
 
@@ -4418,6 +4418,41 @@ goes there; reveal; show on the TV.
 - *Browser as a user*: the browser's log is in the user's state folder
   (`~/.local/state/prmp/web/browser.log`); INSTALL lists the groups
   (seat, video, render) and that seatd must run.
+
+### 8.13zzc Mediathek search (0.8.25)
+
+- *Asked*: the ARD and ZDF Mediatheken in the Web tab, and a quicker,
+  searchable way.
+- *Web tab*: their sites are ordinary pages with unencrypted HLS or MP4
+  (no DRM), so they open as bookmarks like any other; "hand the stream to
+  mpv" catches their HLS manifests. Not tried end to end here (the test
+  machine cannot reach the sites' video servers).
+- *Search*: MediathekViewWeb's public API (`POST /api/query`, the JSON as
+  `text/plain`) indexes the programmes of ARD and its regional channels,
+  ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more (about 700,000) with
+  direct video addresses in three qualities. One index for all, rather
+  than each broadcaster's own API (ARD's page gateway, ZDF's API with a
+  token taken from its pages), which change and would each need code.
+  `mediathek.rs` reads its query syntax (`!channel`, `#topic`, `+title`,
+  `*description`, `>min`, `<min`; other words in title and topic), asks
+  for newest first, takes the best quality of each, drops versions with
+  audio description, sign language and the like unless asked, and one of
+  duplicate addresses.
+- *Playing*: results are online videos (`online::Item`, now with
+  `aired`, `description` and `page`), so favourites, playlists, history
+  and resume work unchanged. Their addresses are the video files or HLS
+  playlists themselves: `online::is_media` lets mpv open them with
+  `--ytdl=no`, and prmpd does not ask yt-dlp first (it would only find
+  the same file, a Python start later). The display mode is then planned
+  as for a first-played stream.
+- *Pictures*: the index has none. The app asks `/online/picture?page=`;
+  prmpd reads the ARD Mediathek's item API (its first image, 480 pixels
+  wide) or else the page's `og:image` (ZDF's at 384x216), downloads it
+  and keeps 400 pictures (40 MB at most) in memory; a page without one is
+  not asked again for an hour. Only https pages with a host name (no
+  address, no `.local`) are fetched, and only JPEG, PNG or WebP served.
+  The app loads it with its player client (token, pinned certificate).
+- *Config*: `[online_video] mediathek` (default true), format 24.
 
 ### 8.14 Versions
 

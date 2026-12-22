@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.24**, configuration format **23**, December 2026.
+State: version **0.8.25**, configuration format **24**, December 2026.
 
 ## 1. What prmp is
 
@@ -71,7 +71,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 102 as of 0.8.24, one skipped (`LiveServerTest`, which runs
+- Unit tests: 102 as of 0.8.25, one skipped (`LiveServerTest`, which runs
   the API client against a real player when `PRMP_E2E_URI` holds a
   pairing link; CI does that in the `android-e2e` job).
 - `NowLayoutDragTest` is the one Robolectric test. Robolectric downloads
@@ -79,7 +79,7 @@ cd android
   without that access, leave this test (and the Robolectric dependency)
   out of a local run, and let CI run it.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 14 issues as of
-  0.8.24 (known, accepted warnings). A change must not add any. Typical
+  0.8.25 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -108,7 +108,7 @@ cd android
    `deploy/INSTALL.md` for anything set up on the player.
 6. **Design record**: a new section `### 8.13… <title> (<version>)` in
    `DESIGN.md`, directly before `### 8.14 Versions` (the latest is
-   §8.13zzb for 0.8.24; the next is §8.13zzc). Say what was observed, what
+   §8.13zzc for 0.8.25; the next is §8.13zzd). Say what was observed, what
    the cause was (or is believed to be: say so when unconfirmed), what
    changed, and what was decided against. Update the earlier section that
    describes the same thing, and §9 if something remains to be confirmed.
@@ -119,7 +119,7 @@ cd android
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `0.8.24: <what changed, short>`, a blank line, then one
+   Message: `0.8.25: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing
