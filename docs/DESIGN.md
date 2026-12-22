@@ -354,6 +354,7 @@ also say why. A map:
 | Live TV | `tv.rs` (the channel list), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `recordings.rs` |
 | Radio, online video, web | `radio.rs`, `online.rs`, `mediathek.rs` (the Mediathek search, 0.8.25), `web.rs` |
 | Remote controls of the player's own | `input.rs` (Bluetooth and USB input devices, 0.8.27) |
+| ARD programme guide | `ard_guide.rs` (details and Mediathek videos for the ARD channels, 0.8.29) |
 | Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
 | Persistent state | `state.rs` (`state.db`) |
 
@@ -4526,6 +4527,50 @@ goes there; reveal; show on the TV.
   `KEY_CAMERA_ACCESS_DISABLE`/`_TOGGLE` (588, 589; top row) and
   `KEY_KBDILLUMUP`/`DOWN` (230, 229; bottom row), from their HID usages;
   they are app1–app4 in reading order without configuration.
+
+### 8.13zzf The ARD programme guide on top (0.8.29)
+
+- *Asked*: more about each programme than a free XMLTV guide has,
+  above all for the German public broadcasters.
+- *Sources looked at*: the ARD's programme guide (programm.ard.de, now
+  part of the ARD Mediathek) has a public JSON API behind it
+  (`programm-api.ard.de/program/api/program?day=&channelIds=&mode=channel`)
+  with every ARD channel and regional programme, ONE, ARD alpha,
+  tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, 8 to 9
+  days ahead: long synopses (cast, writer, director), pictures, subtitle
+  and audio description flags and the Mediathek page. ZDF's own guide
+  (`api.zdf.de`) answers only with the token its website embeds for
+  itself; not used. DVB EIT from the FRITZ!Box (the broadcasters' own
+  extended event texts) would cover ZDF too, but needs a tuner session
+  per multiplex; left for later.
+- *Fetching* (`ard_guide.rs`): with each guide update (an XMLTV address
+  is still needed), one request per day from yesterday to 8 days ahead
+  for all ARD channels the player has (about 2 MB a day for all of
+  them). Asked for several channels, the answer leaves out the
+  programme's `video` part (dates, episode numbers); the Mediathek id
+  still comes in `links.target.urlId`. A failed ARD guide keeps the XMLTV
+  guide alone (`ard_error` in the last attempt).
+- *Channels*: by name and guide id, normalised (umlauts, "HD", "FS",
+  "Fernsehen", ".de" dropped), against a table of the guide's channel and
+  region ids ("WDR HD Köln" is `wdr`/`wdrkoel`, "NDR FS HH HD"
+  `ndr`/`ndrhh`). Regional windows come as programmes of the region at
+  the same start; each player channel takes its region's, else the main
+  channel's, else the first region's (SWR has only regions), and a longer
+  programme ends where a window starts.
+- *Merging*: for each stretch the ARD guide covers (gaps under 30 min
+  joined), its programmes replace those of the XMLTV guide that lie
+  mostly inside; outside, the XMLTV guide stays. `Programme` gains
+  `image`, `subtitles`, `audio_description` and `mediathek` (id, and when
+  known, the dates); a programme's first line "Fernsehfilm Deutschland
+  2018" becomes category and year.
+- *Watching*: `GET /tv/guide/mediathek?id=` reads the Mediathek's item
+  (`api.ardmediathek.de/page-gateway/pages/ard/item/ID`) and answers an
+  online video with a direct address (HLS, else the largest MP4; the
+  original sound, or the audio description with `[mpv]
+  audio_description`), which the app plays with `/online/play`
+  (capability `guide_mediathek`: TV, online videos and downloads on).
+- *Setting*: `ard` in the guide source (`tv-guide-source.json`, default
+  on; app switch, `prmpctl live-tv guide set --ard on|off`).
 
 ### 8.14 Versions
 

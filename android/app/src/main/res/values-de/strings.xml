@@ -981,6 +981,13 @@
     <string name="settings_tv_guide_fetched">TV-Programm vom %1$s</string>
     <string name="settings_tv_guide_next">Nächste Aktualisierung gegen %1$s</string>
     <string name="settings_tv_guide_downloads_off">Downloads sind auf dem Player ausgeschaltet ([downloads] enabled = false). Deshalb holt er kein TV-Programm.</string>
+    <string name="settings_tv_guide_ard">Details aus dem ARD-Programm</string>
+    <string name="settings_tv_guide_ard_text">Für Das Erste, die Dritten Programme der ARD, ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo und ZDFneo holt der Player auch das Programm der ARD: ausführliche Beschreibungen mit Besetzung und Stab, Bilder, Untertitel und Audiodeskription. Sendungen, die schon liefen, kannst du in der ARD Mediathek ansehen.</string>
+    <string name="settings_tv_guide_ard_ok">ARD-Programm: Details für %1$s</string>
+    <string name="settings_tv_guide_ard_failed">Das ARD-Programm ließ sich nicht holen (das andere Programm bleibt): %1$s</string>
+    <string name="tv_guide_subtitles">Mit Untertiteln</string>
+    <string name="tv_guide_audio_description">Mit Audiodeskription</string>
+    <string name="tv_guide_watch_mediathek">In der Mediathek ansehen</string>
     <string name="settings_tv_guide_admin_only">Nur Administrator-Geräte können das TV-Programm ändern.</string>
     <string name="settings_tv_guide_old_player">Erst ab Version 0.6.14 holt der Player das TV-Programm selbst. Aktualisiere den Player.</string>
     <string name="video_nfo_none">Keine .nfo-Datei neben diesem Video.</string>

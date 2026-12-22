@@ -17,7 +17,7 @@ const KEEP_PAST_S: i64 = 12 * 3600;
 /// ...to this far ahead.
 const KEEP_AHEAD_S: i64 = 16 * 86400;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Programme {
     /// Unix time, seconds.
     pub start: i64,
@@ -34,6 +34,28 @@ pub struct Programme {
     pub episode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
+    /// A picture of it (an https address; from the ARD guide, 0.8.29).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Shown with subtitles; with audio description (ARD guide).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtitles: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_description: bool,
+    /// Its video in the ARD Mediathek (ARD guide).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mediathek: Option<MediathekRef>,
+}
+
+/// A programme's video in the ARD Mediathek: its id there, and when it
+/// can be watched (unix seconds; either may be unknown).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediathekRef {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<i64>,
 }
 
 /// Programmes per channel id (as in `/tv/channels`): read from a guide, or
@@ -104,6 +126,9 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
                     category: clip(p.category, 100),
                     episode: clip(p.episode, 50),
                     year: p.year.filter(|y| (1880..=2200).contains(y)),
+                    image: clip(p.image, 1000)
+                        .filter(|u| u.starts_with("https://") && !u.contains(char::is_whitespace)),
+                    mediathek: p.mediathek.filter(|m| crate::ard_guide::valid_id(&m.id)),
                     ..p
                 })
             })
@@ -195,16 +220,7 @@ mod tests {
     use super::*;
 
     fn p(start: i64, stop: i64, title: &str) -> Programme {
-        Programme {
-            start,
-            stop,
-            title: title.into(),
-            subtitle: None,
-            desc: None,
-            category: None,
-            episode: None,
-            year: None,
-        }
+        Programme { start, stop, title: title.into(), ..Default::default() }
     }
 
     #[test]

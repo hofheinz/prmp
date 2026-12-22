@@ -72,6 +72,12 @@ If a name differs from the guide's (a FRITZ!Box calls BR Fernsehen Süd "BR Süd
 
 With a guide, the channel list shows what runs now (with a progress bar) and next. The calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
 
+## Details from the ARD guide
+For Das Erste, the regional ARD channels (with their regional programmes, such as the Lokalzeit of WDR Köln), ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, the player also fetches the ARD's own programme guide, about a week ahead. Its programmes take the other guide's place for those channels: long descriptions with cast and crew, a picture, episode numbers, and whether a programme has subtitles or audio description. ZDF itself is not in it and keeps the other guide.
+- Tap a programme for all of it. A programme that has been on and is in the ARD Mediathek has **Watch in the Mediathek**: the player plays it like an online video.
+- The player knows the ARD channels by their names in your list ("WDR HD Köln", "BR Süd HD", "NDR FS HH HD" and the like). A channel it does not recognise keeps the other guide.
+- **Details from the ARD guide** in [Settings](settings) → Online → **TV guide** switches it off and on (on by default).
+
 ## Recording
 With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. See [Recordings](recordings).
 

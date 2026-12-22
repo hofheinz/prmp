@@ -600,6 +600,10 @@ enum GuideCmd {
         /// The interval in hours (3 to 168).
         #[arg(long)]
         every: Option<u32>,
+        /// Details for the ARD channels (and arte, 3sat, KiKA, phoenix,
+        /// ZDFinfo, ZDFneo) from the ARD programme guide, on top.
+        #[arg(long, value_enum)]
+        ard: Option<OnOff>,
     },
     /// Fetch the guide now and wait for the result.
     Update,
@@ -1076,6 +1080,7 @@ fn print_guide(r: &Value) {
         _ => "off".into(),
     };
     println!("Automatic updates: {auto}");
+    println!("Details from the ARD guide: {}", if r["ard"] == false { "off" } else { "on" });
     if r["downloads"] != true {
         println!("Downloads are switched off ([downloads] enabled = false): the player fetches no guide.");
     }
@@ -1094,6 +1099,11 @@ fn print_guide(r: &Value) {
                 last["channels"],
                 last["guide_channels"]
             );
+            if let Some(e) = last["ard_error"].as_str() {
+                println!("  The ARD guide failed: {e}");
+            } else if last["ard_channels"].as_u64().unwrap_or(0) > 0 {
+                println!("  Details from the ARD guide for {} channels", last["ard_channels"]);
+            }
         } else {
             println!("Last update: {}, failed: {}", when(&last["at"]), last["error"].as_str().unwrap_or("?"));
         }
@@ -2098,7 +2108,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::LiveTv(TvCmd::Guide { cmd }) => match cmd.unwrap_or(GuideCmd::Show) {
             GuideCmd::Show => print_guide(&request(&args.socket, "GET", "/admin/api/tv/guide/source")?),
-            GuideCmd::Set { url, auto, every } => {
+            GuideCmd::Set { url, auto, every, ard } => {
                 let mut body = serde_json::json!({});
                 if let Some(u) = url {
                     body["url"] = u.into();
@@ -2108,6 +2118,9 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Some(h) = every {
                     body["every_hours"] = h.into();
+                }
+                if let Some(a) = ard {
+                    body["ard"] = matches!(a, OnOff::On).into();
                 }
                 let r = request_with(&args.socket, "PUT", "/admin/api/tv/guide/source", body.to_string().as_bytes())?;
                 print_guide(&r);

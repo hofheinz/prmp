@@ -541,16 +541,7 @@ mod tests {
     use super::*;
 
     fn p(start: i64, stop: i64, title: &str) -> Programme {
-        Programme {
-            start,
-            stop,
-            title: title.into(),
-            subtitle: None,
-            desc: None,
-            category: None,
-            episode: None,
-            year: None,
-        }
+        Programme { start, stop, title: title.into(), ..Default::default() }
     }
 
     fn rows(n: i64) -> Vec<Row> {

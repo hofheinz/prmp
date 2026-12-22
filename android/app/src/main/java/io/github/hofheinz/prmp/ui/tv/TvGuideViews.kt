@@ -1,6 +1,10 @@
 package io.github.hofheinz.prmp.ui.tv
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -139,9 +143,24 @@ fun NowNext(list: List<Programme>, now: Long) {
 private fun Programme.details(): String? =
     listOfNotNull(episode, category, year?.toString()).joinToString(" · ").ifEmpty { null }
 
+/** "With subtitles · with audio description", if so. */
+@Composable
+private fun Programme.access(): String? = listOfNotNull(
+    stringResource(R.string.tv_guide_subtitles).takeIf { subtitles },
+    stringResource(R.string.tv_guide_audio_description).takeIf { audioDescription },
+).joinToString(" · ").ifEmpty { null }
+
 /** One programme; tap to show or hide its description. With [recordOn], a record button next to it. */
 @Composable
-private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, recordOn: Channel?, rec: Recording?, onToggle: () -> Unit) {
+private fun ProgrammeRow(
+    p: Programme,
+    now: Long,
+    expanded: Boolean,
+    recordOn: Channel?,
+    rec: Recording?,
+    mediathek: Boolean,
+    onToggle: () -> Unit,
+) {
     val on = p.runsAt(now)
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onToggle).animateContentSize().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -172,6 +191,9 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, recordOn: C
                         drawStopIndicator = {},
                     )
                 }
+                if (expanded && p.image != null) {
+                    Box(Modifier.padding(vertical = 6.dp)) { io.github.hofheinz.prmp.ui.online.Thumbnail(p.image, 240) }
+                }
                 val desc = p.desc
                 if (desc != null) {
                     Text(
@@ -182,9 +204,30 @@ private fun ProgrammeRow(p: Programme, now: Long, expanded: Boolean, recordOn: C
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (expanded) {
+                    p.access()?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (mediathek && p.inMediathek(now)) MediathekButton(p)
+                }
             }
             if (recordOn != null) RecordIconButton(recordOn, p, rec, now)
         }
+    }
+}
+
+/** Watch a programme that has been on in the ARD Mediathek (the player plays it as an online video). */
+@Composable
+private fun MediathekButton(p: Programme) {
+    val repo = LocalContext.current.app.repository
+    val id = p.mediathek?.id ?: return
+    OutlinedButton(
+        onClick = { repo.startCommand { force -> onlinePlay(guideMediathek(id), resume = true, force = force) } },
+        modifier = Modifier.padding(top = 6.dp),
+    ) {
+        Icon(Icons.Filled.OndemandVideo, null)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.tv_guide_watch_mediathek))
     }
 }
 
@@ -199,6 +242,9 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
     val repo = LocalContext.current.app.repository
     val now = rememberNow()
     val recordings = rememberActiveRecordings(canRecord)
+    val snap by repo.status.collectAsStateWithLifecycle()
+    val caps = snap?.status?.server?.capabilities.orEmpty()
+    val mediathek = "guide_mediathek" in caps
     val guide by produceState<List<Programme>?>(null, channel.id) {
         value = try {
             repo.api?.guide(channel.id)?.programmes.orEmpty()
@@ -271,7 +317,7 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                                 }
                             }
                             items(programmes, key = { it.start }, contentType = { "programme" }) { p ->
-                                ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p, list)) {
+                                ProgrammeRow(p, now, open == p.start, channel.takeIf { canRecord }, recordings.of(channel.id, p, list), mediathek) {
                                     open = if (open == p.start) null else p.start
                                 }
                             }

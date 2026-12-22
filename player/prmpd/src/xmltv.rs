@@ -550,6 +550,7 @@ fn programme<R: BufRead>(p: &mut Pull<R>, start: i64, stop: Option<i64>) -> anyh
         category: category.as_deref().and_then(clip),
         episode,
         year,
+        ..Default::default()
     }))
 }
 

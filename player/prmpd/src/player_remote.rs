@@ -120,6 +120,11 @@ pub fn check_keys(m: &std::collections::BTreeMap<String, String>) -> Result<(), 
 
 impl Player {
     /// The remote's keys reach the player (`[cec] remote_keys`).
+    /// Audio description preferred (`[mpv] audio_description`).
+    pub fn cfg_audio_description(&self) -> bool {
+        self.cfg.mpv.audio_description
+    }
+
     pub fn cfg_remote_input(&self) -> bool {
         self.cfg.input.enabled
     }

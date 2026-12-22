@@ -984,6 +984,13 @@
     <string name="settings_tv_guide_fetched">Guide from %1$s</string>
     <string name="settings_tv_guide_next">Next update around %1$s</string>
     <string name="settings_tv_guide_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it fetches no guide.</string>
+    <string name="settings_tv_guide_ard">Details from the ARD guide</string>
+    <string name="settings_tv_guide_ard_text">For Das Erste, the regional ARD channels, ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, the player also fetches the ARD programme guide: long descriptions with cast and crew, pictures, subtitles and audio description, and programmes that have been on can be watched in the ARD Mediathek.</string>
+    <string name="settings_tv_guide_ard_ok">ARD guide: details for %1$s</string>
+    <string name="settings_tv_guide_ard_failed">The ARD guide failed (the other guide is kept): %1$s</string>
+    <string name="tv_guide_subtitles">With subtitles</string>
+    <string name="tv_guide_audio_description">With audio description</string>
+    <string name="tv_guide_watch_mediathek">Watch in the Mediathek</string>
     <string name="settings_tv_guide_admin_only">Only administrator devices can change the TV guide.</string>
     <string name="settings_tv_guide_old_player">From version 0.6.14, the player fetches the guide itself. Update the player.</string>
     <string name="video_nfo_none">No .nfo file next to this video.</string>

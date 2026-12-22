@@ -49,11 +49,13 @@ pub struct Source {
     /// Fetch again by itself when the guide is older than `every_hours`.
     pub auto: bool,
     pub every_hours: u32,
+    /// The ARD programme guide on top (`ard_guide.rs`, 0.8.29; default on).
+    pub ard: bool,
 }
 
 impl Default for Source {
     fn default() -> Self {
-        Source { url: None, auto: false, every_hours: DEFAULT_EVERY_HOURS }
+        Source { url: None, auto: false, every_hours: DEFAULT_EVERY_HOURS, ard: true }
     }
 }
 
@@ -77,6 +79,12 @@ pub struct Attempt {
     /// Failed attempts in a row.
     #[serde(default)]
     pub failures: u32,
+    /// Of the player's channels, so many got programmes from the ARD
+    /// guide; why it failed (the XMLTV guide is kept then).
+    #[serde(default)]
+    pub ard_channels: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ard_error: Option<String>,
 }
 
 /// A change of the [`Source`] (`PUT /tv/guide/source`); what is left out
@@ -88,6 +96,7 @@ pub struct Change {
     pub url: Option<Option<String>>,
     pub auto: Option<bool>,
     pub every_hours: Option<u32>,
+    pub ard: Option<bool>,
 }
 
 /// A field that is there, even as null, is `Some`.
@@ -119,6 +128,9 @@ impl Source {
         }
         if let Some(a) = c.auto {
             s.auto = a;
+        }
+        if let Some(a) = c.ard {
+            s.ard = a;
         }
         if let Some(h) = c.every_hours {
             if !(MIN_EVERY_HOURS..=MAX_EVERY_HOURS).contains(&h) {
@@ -249,6 +261,7 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
         "url": src.url,
         "auto": src.auto,
         "every_hours": src.every_hours,
+        "ard": src.ard,
         "downloads": downloads,
         "running": ch.source.running(),
         "fetched": g.fetched,
@@ -280,14 +293,38 @@ pub fn fetch(
     Ok((Upload { source: Some(url.to_string()), channels }, found.guide_channels, found.listed))
 }
 
-fn update_blocking(ch: &Channels, net: &Net, url: &str, at: i64) -> anyhow::Result<(Stats, usize)> {
+/// What an update got: from the XMLTV guide, and from the ARD guide
+/// (how many channels, or why not).
+struct Got {
+    stats: Stats,
+    guide_channels: usize,
+    ard: Result<usize, String>,
+}
+
+fn update_blocking(ch: &Channels, net: &Net, url: &str, ard: bool, at: i64) -> anyhow::Result<Got> {
     let channels = ch.list()?;
-    let (up, guide_channels, listed) = fetch(net, url, &channels, at)?;
+    let (mut up, guide_channels, listed) = fetch(net, url, &channels, at)?;
+    let ard = if ard {
+        match crate::ard_guide::fetch(net, &channels, at) {
+            Ok(d) => {
+                let n = d.channels.len();
+                for (id, list) in d.channels {
+                    let xmltv = up.channels.remove(&id.to_string()).unwrap_or_default();
+                    up.channels.insert(id.to_string(), crate::ard_guide::merge(xmltv, list));
+                }
+                tracing::debug!("ARD guide: {n} of the player's {} ARD channels, {} days", d.known, d.days);
+                Ok(n)
+            }
+            Err(e) => Err(format!("{e:#}").chars().take(300).collect()),
+        }
+    } else {
+        Ok(0)
+    };
     let known: Vec<i64> = channels.iter().map(|c| c.id).collect();
     let mut g = crate::tv_guide::clean(up, &known, at)?;
     g.guide_channels = listed;
     anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
-    Ok((ch.guide.put(g)?, guide_channels))
+    Ok(Got { stats: ch.guide.put(g)?, guide_channels, ard })
 }
 
 /// Sends an event to the apps.
@@ -307,7 +344,9 @@ pub enum StartError {
 /// the background. Events: `{"type": "tv_guide", "running": …}` at the
 /// start and end, `{"type": "tv"}` when the guide changed.
 pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::JoinHandle<()>, StartError> {
-    let url = ch.source.get().0.url.ok_or(StartError::NoSource)?;
+    let src = ch.source.get().0;
+    let url = src.url.ok_or(StartError::NoSource)?;
+    let ard = src.ard;
     if !net.enabled() {
         return Err(NetError::Disabled.into());
     }
@@ -320,18 +359,23 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
         let at = now();
         let res = {
             let (ch, url) = (ch.clone(), url.clone());
-            tokio::task::spawn_blocking(move || update_blocking(&ch, &net, &url, at))
+            tokio::task::spawn_blocking(move || update_blocking(&ch, &net, &url, ard, at))
                 .await
                 .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")))
         };
         let failures = ch.source.get().1.filter(|a| a.url == url && !a.ok).map_or(0, |a| a.failures);
         let attempt = match res {
-            Ok((stats, guide_channels)) => {
+            Ok(Got { stats, guide_channels, ard }) => {
                 tracing::info!(
                     "tv guide from {url}: {} programmes for {} channels ({guide_channels} in the guide)",
                     stats.programmes,
                     stats.channels
                 );
+                match &ard {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!("tv guide: details for {n} channels from the ARD guide"),
+                    Err(e) => tracing::warn!("tv guide: the ARD guide: {e}"),
+                }
                 Attempt {
                     at,
                     url,
@@ -341,6 +385,8 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
                     programmes: stats.programmes,
                     guide_channels,
                     failures: 0,
+                    ard_channels: *ard.as_ref().unwrap_or(&0),
+                    ard_error: ard.err(),
                 }
             }
             Err(e) => {
@@ -355,6 +401,8 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
                     programmes: 0,
                     guide_channels: 0,
                     failures: failures + 1,
+                    ard_channels: 0,
+                    ard_error: None,
                 }
             }
         };
@@ -414,7 +462,8 @@ mod tests {
     use crate::config::DownloadsConfig;
 
     fn src(url: Option<&str>, auto: bool, every_hours: u32) -> Source {
-        Source { url: url.map(Into::into), auto, every_hours }
+        // Not the ARD guide: no network in tests.
+        Source { url: url.map(Into::into), auto, every_hours, ard: false }
     }
 
     fn failed(at: i64, url: &str, failures: u32) -> Attempt {
@@ -427,6 +476,8 @@ mod tests {
             programmes: 0,
             guide_channels: 0,
             failures,
+            ard_channels: 0,
+            ard_error: None,
         }
     }
 
@@ -472,12 +523,19 @@ mod tests {
     #[test]
     fn changes() {
         let s = Source::default();
-        let c: Change = serde_json::from_str(r#"{"url": " https://example.org/g.xml ", "auto": true}"#).unwrap();
+        assert!(s.ard, "the ARD guide is on by default");
+        let c: Change =
+            serde_json::from_str(r#"{"url": " https://example.org/g.xml ", "auto": true, "ard": false}"#).unwrap();
         let s = s.changed(c).unwrap();
         assert_eq!(s, src(Some("https://example.org/g.xml"), true, 12));
         let c: Change = serde_json::from_str(r#"{"every_hours": 24}"#).unwrap();
         let s = s.changed(c).unwrap();
         assert_eq!(s, src(Some("https://example.org/g.xml"), true, 24));
+        let s = s.changed(serde_json::from_str(r#"{"ard": true}"#).unwrap()).unwrap();
+        assert!(s.ard);
+        // A file from before 0.8.29: on.
+        let old: Source = serde_json::from_str(r#"{"url": null, "auto": false, "every_hours": 12}"#).unwrap();
+        assert!(old.ard);
         for bad in [
             r#"{"every_hours": 2}"#,
             r#"{"every_hours": 169}"#,

@@ -316,7 +316,17 @@ Free XMLTV guides for German channels are published, for example, by
 [epgshare01](https://epgshare01.online)
 (`https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz`, about four
 days ahead). Such free sources come and go, so check that the one you
-choose is still updated. A guide you make yourself works the same way,
+choose is still updated. For the ARD channels (Das Erste and the
+regional channels with their regional programmes, ONE, ARD alpha,
+tagesschau24, phoenix) and arte, 3sat, KiKA, ZDFinfo and ZDFneo, the
+player also fetches the ARD's own programme guide (from
+`programm-api.ard.de`, about a week ahead) and uses it in their place:
+long descriptions, pictures, subtitles and audio description, and the
+programme's video in the ARD Mediathek once it has been on. It knows the
+channels by their names ("WDR HD Köln", "BR Süd HD", "NDR FS HH HD");
+`prmpctl live-tv guide set --ard off` switches it off.
+
+A guide you make yourself works the same way,
 for example with the grabbers of [iptv-org/epg](https://github.com/iptv-org/epg)
 or WebGrab+Plus, on any computer that serves the file over http.
 

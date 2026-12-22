@@ -26,6 +26,7 @@
 
 mod admin;
 mod api;
+mod ard_guide;
 mod artist_images;
 mod auth;
 mod config;

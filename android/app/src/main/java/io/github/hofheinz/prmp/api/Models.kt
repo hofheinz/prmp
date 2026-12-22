@@ -1101,9 +1101,26 @@ data class Programme(
     /** As shown, e.g. "S2 E5". */
     val episode: String? = null,
     val year: Int? = null,
+    /** A picture of it (from the ARD guide, 0.8.29). */
+    val image: String? = null,
+    /** Shown with subtitles; with audio description. */
+    val subtitles: Boolean = false,
+    @SerialName("audio_description") val audioDescription: Boolean = false,
+    /** Its video in the ARD Mediathek. */
+    val mediathek: MediathekRef? = null,
 ) {
     fun runsAt(t: Long): Boolean = t in start until stop
+
+    /** Its video can be watched now: it has begun, and is (as far as known) in the Mediathek. */
+    fun inMediathek(t: Long): Boolean {
+        val m = mediathek ?: return false
+        return start <= t && (m.from ?: start) <= t && (m.to ?: Long.MAX_VALUE) > t
+    }
 }
+
+/** A programme's video in the ARD Mediathek: its id there, and when it can be watched (Unix seconds). */
+@Serializable
+data class MediathekRef(val id: String, val from: Long? = null, val to: Long? = null)
 
 /** When the player's guide was sent (Unix seconds; 0: no guide), and from where. */
 @Serializable
@@ -1134,6 +1151,9 @@ data class GuideAttempt(
     val programmes: Int = 0,
     /** ...of so many channels in the guide. */
     @SerialName("guide_channels") val guideChannels: Int = 0,
+    /** So many channels got programmes from the ARD guide, or why it failed (0.8.29). */
+    @SerialName("ard_channels") val ardChannels: Int = 0,
+    @SerialName("ard_error") val ardError: String? = null,
 )
 
 /** `GET /tv/guide/source` (0.6.14): where the player fetches its guide, and how that went. */
@@ -1144,6 +1164,8 @@ data class GuideSource(
     /** Fetch again whenever the guide is older than [everyHours]. */
     val auto: Boolean = false,
     @SerialName("every_hours") val everyHours: Int = 12,
+    /** Details from the ARD programme guide on top (0.8.29). */
+    val ard: Boolean = true,
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,

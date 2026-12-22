@@ -123,6 +123,14 @@ internal fun TvGuideSettings() {
                 modifier = Modifier.clickable(enabled = admin) { dialog = "every" },
             )
         }
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_tv_guide_ard)) },
+            supportingContent = { Text(stringResource(R.string.settings_tv_guide_ard_text)) },
+            trailingContent = {
+                Switch(checked = s.ard, enabled = admin, onCheckedChange = { v -> change { setGuideSource(ard = v) } })
+            },
+            modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(ard = !s.ard) } },
+        )
         val last = s.last
         ListItem(
             headlineContent = {
@@ -144,6 +152,15 @@ internal fun TvGuideSettings() {
                             ),
                         )
                         s.fetched > 0 -> Text(stringResource(R.string.settings_tv_guide_fetched, dateTime(s.fetched)))
+                    }
+                    if (last != null && last.ok && s.ard) {
+                        val e = last.ardError
+                        when {
+                            e != null -> Text(stringResource(R.string.settings_tv_guide_ard_failed, e), color = MaterialTheme.colorScheme.error)
+                            last.ardChannels > 0 -> Text(
+                                stringResource(R.string.settings_tv_guide_ard_ok, plural(R.plurals.count_channels, last.ardChannels)),
+                            )
+                        }
                     }
                     val next = s.next
                     if (s.auto && !s.running && next != null) {

@@ -72,6 +72,12 @@ Weicht ein Name von dem im TV-Programm ab (eine FRITZ!Box nennt das BR Fernsehen
 
 Mit TV-Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt. Die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen. Tippe auf eine Sendung, um ihre Beschreibung zu sehen, oder auf **Ansehen**, um zum Sender zu wechseln. [Läuft gerade](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt. Beim Umschalten blendet der Fernseher Sender und Sendung ein.
 
+## Details aus dem ARD-Programm
+Für Das Erste, die Dritten Programme der ARD (mit ihren Regionalsendungen, etwa der Lokalzeit von WDR Köln), ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo und ZDFneo holt der Player auch das eigene Programm der ARD, etwa eine Woche im Voraus. Für diese Sender tritt es an die Stelle des anderen TV-Programms: ausführliche Beschreibungen mit Besetzung und Stab, ein Bild, Folgennummern und ob eine Sendung Untertitel oder Audiodeskription hat. Das ZDF selbst ist nicht dabei und behält das andere TV-Programm.
+- Tippe auf eine Sendung, um alles zu sehen. Eine Sendung, die schon lief und in der ARD Mediathek ist, hat **In der Mediathek ansehen**: Der Player spielt sie wie ein Online-Video ab.
+- Der Player erkennt die ARD-Sender an ihren Namen in deiner Liste („WDR HD Köln“, „BR Süd HD“, „NDR FS HH HD“ und ähnlich). Ein Sender, den er nicht erkennt, behält das andere TV-Programm.
+- **Details aus dem ARD-Programm** in den [Einstellungen](settings) → Online → **TV-Programm** schaltet es aus und ein (anfangs ein).
+
 ## Aufnehmen
 Ist das Aufnehmen auf dem Player eingerichtet, hat das TV-Programm neben jeder Sendung eine Aufnahme-Schaltfläche. Auch [Läuft gerade](now-playing) hat eine für die laufende Sendung. Siehe [Aufnahmen](recordings).
 

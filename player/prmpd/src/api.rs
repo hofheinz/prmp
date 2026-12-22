@@ -507,6 +507,7 @@ pub fn router(app: AppState) -> Router {
         )
         .route("/tv/guide/source", get(guide_source_get).put(guide_source_put_api))
         .route("/tv/guide/update", post(guide_update_api))
+        .route("/tv/guide/mediathek", get(guide_mediathek))
         .route("/tv/play", post(tv_play))
         .route("/tv/screen-guide", post(tv_screen_guide))
         .route("/tv/teletext", get(tv_teletext))
@@ -734,6 +735,10 @@ fn server_info(app: &AppState) -> Value {
         // Search in the Mediatheken (0.8.25).
         if o.mediathek.is_some() {
             v["capabilities"].as_array_mut().unwrap().push("mediathek".into());
+        }
+        // Programmes of the ARD guide played from the Mediathek (0.8.29).
+        if app.player.tv_enabled() && app.net.enabled() {
+            v["capabilities"].as_array_mut().unwrap().push("guide_mediathek".into());
         }
     }
     // Remote keys assigned to actions (`{remote_keys}` option, 0.7.3).
@@ -2236,6 +2241,38 @@ async fn tv_guide_delete(State(app): State<AppState>, Extension(dev): Extension<
 }
 
 /// Where the guide comes from, its schedule and the last attempt.
+#[derive(Deserialize)]
+struct GuideMediathekQ {
+    id: String,
+}
+
+/// A programme's video in the ARD Mediathek (its id from the guide) as an
+/// online video, to play like a Mediathek search result (0.8.29).
+async fn guide_mediathek(State(app): State<AppState>, Query(q): Query<GuideMediathekQ>) -> ApiResult {
+    use crate::net::NetError;
+    if app.player.online().is_none() {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "no_online_video",
+            "online videos are switched off on the player ([online_video] enabled = false)",
+        ));
+    }
+    if !crate::ard_guide::valid_id(&q.id) {
+        return Err(ApiError::bad("not a Mediathek programme"));
+    }
+    let net = app.net.clone();
+    let accessible = app.player.cfg_audio_description();
+    let item = blocking(move || {
+        crate::ard_guide::video(&net, &q.id, accessible).map_err(|e| match e {
+            NetError::Disabled => downloads_off(),
+            NetError::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not_found", "no longer in the Mediathek"),
+            e => ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string()),
+        })
+    })
+    .await?;
+    Ok(Json(json!(item)))
+}
+
 async fn guide_source_get(State(app): State<AppState>) -> ApiResult {
     let ch = channels(&app)?;
     Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled())))
@@ -2246,8 +2283,8 @@ async fn guide_source_put_api(State(app): State<AppState>, Extension(dev): Exten
     guide_source_put(State(app), b).await
 }
 
-/// Set the guide's address and schedule (`{"url", "auto", "every_hours"}`,
-/// each optional).
+/// Set the guide's address and schedule (`{"url", "auto", "every_hours",
+/// "ard"}`, each optional).
 async fn guide_source_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let c: crate::tv_guide_update::Change = body_req(&b)?;
     let ch = channels(&app)?;
