@@ -4522,6 +4522,10 @@ goes there; reveal; show on the TV.
   every 200 ms.
 - *Config*: `[input]` (format 26; enabled by default, it takes only
   Bluetooth devices unless told otherwise).
+- *0.8.28*: the four app keys of some TV-box remotes come as
+  `KEY_CAMERA_ACCESS_DISABLE`/`_TOGGLE` (588, 589; top row) and
+  `KEY_KBDILLUMUP`/`DOWN` (230, 229; bottom row), from their HID usages;
+  they are app1–app4 in reading order without configuration.
 
 ### 8.14 Versions
 

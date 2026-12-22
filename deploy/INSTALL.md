@@ -852,7 +852,8 @@ the player does not know (such as a remote's app keys) is named in the
 log the first time it is pressed: `remote control "NAME": KEY_… (217)
 does nothing here`. `[input] keys` gives it one of the player's key
 names, e.g. `keys = { "217" = "app1" }`, which the app can then assign
-to an action.
+to an action. The four app keys of some TV-box remotes are known
+already: they are app1 to app4, in reading order.
 
 ## Running prmpd as your own user
 

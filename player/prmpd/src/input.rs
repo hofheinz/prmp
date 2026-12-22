@@ -87,6 +87,11 @@ const KEYS: &[(u16, &str, Option<u8>)] = &[
     (208, "KEY_FASTFORWARD", Some(key::FAST_FORWARD)),
     (217, "KEY_SEARCH", None),
     (226, "KEY_MEDIA", None),
+    // The four app keys of some TV-box remotes (Android TV), which their
+    // HID usages turn into these: in reading order app1, app2 (top),
+    // app3, app4 (bottom).
+    (229, "KEY_KBDILLUMDOWN", Some(APP_KEYS[3])),
+    (230, "KEY_KBDILLUMUP", Some(APP_KEYS[2])),
     (240, "KEY_UNKNOWN", None),
     (352, "KEY_OK", Some(key::SELECT)),
     (353, "KEY_SELECT", Some(key::SELECT)),
@@ -120,6 +125,8 @@ const KEYS: &[(u16, &str, Option<u8>)] = &[
     (580, "KEY_APPSELECT", None),
     (582, "KEY_VOICECOMMAND", None),
     (583, "KEY_ASSISTANT", None),
+    (588, "KEY_CAMERA_ACCESS_DISABLE", Some(APP_KEYS[0])),
+    (589, "KEY_CAMERA_ACCESS_TOGGLE", Some(APP_KEYS[1])),
 ];
 
 /// The Linux name of a key code (for the log), if known.
@@ -422,6 +429,16 @@ mod tests {
         let p = Press { device: "Remote".into(), code: 148, scan: Some(0xc0077), repeat: false };
         assert_eq!(p.describe(), "KEY_PROG1 (148), usage 0xc0077");
         assert_eq!(Press { code: 999, scan: None, ..p }.describe(), "key 999");
+    }
+
+    #[test]
+    fn app_keys() {
+        let map = KeyMap::new(&Default::default());
+        let got: Vec<_> = [588, 589, 230, 229].iter().map(|&c| map.get(c)).collect();
+        assert_eq!(got, APP_KEYS.map(Some));
+        // The configuration still decides.
+        let map = KeyMap::new(&[("229".to_string(), "info".to_string())].into());
+        assert_eq!(map.get(229), Some(key::DISPLAY_INFORMATION));
     }
 
     #[test]
