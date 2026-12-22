@@ -10,6 +10,11 @@
 //! known about the bus, how to answer each message, and which
 //! [`BusEvent`]s the player should react to.
 //!
+//! TVs that want more than the specification: a Panasonic TV gets the
+//! player answering as a Panasonic device, with the vendor command it
+//! needs before it passes on its remote's keys, and its own message for
+//! standby is understood ([`msg::panasonic_power`]).
+//!
 //! Addresses: logical addresses are 0–15 ([`LA_TV`], [`LA_AUDIO_SYSTEM`],
 //! [`LA_BROADCAST`]); physical addresses are `u16` with one nibble per
 //! level, `0x1000` = `1.0.0.0` ([`pa_string`]). Needs read and write

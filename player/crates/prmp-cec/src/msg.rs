@@ -225,6 +225,45 @@ pub fn pa_string(pa: u16) -> String {
     format!("{}.{}.{}.{}", pa >> 12, (pa >> 8) & 0xf, (pa >> 4) & 0xf, pa & 0xf)
 }
 
+/// Vendor IDs (IEEE OUIs) in `<Device Vendor ID>` and `<Vendor Command
+/// With ID>`.
+pub mod vendor {
+    /// Panasonic (VIERA Link).
+    pub const PANASONIC: u32 = 0x00_8045;
+}
+
+/// The `<Vendor Command>` a Panasonic TV wants from a device before its
+/// remote's keys go to it, beyond the play keys (0.8.20; the bytes that
+/// libcec sends, its "capabilities").
+pub const PANASONIC_CAPABILITIES: [u8; 12] = [0x10, 0x02, 0xff, 0xff, 0x00, 0x05, 0x05, 0x45, 0x55, 0x5c, 0x58, 0x32];
+
+/// The vendor ID at the start of `operands` (`<Device Vendor ID>`,
+/// `<Vendor Command With ID>`).
+fn vendor_id(operands: &[u8]) -> Option<u32> {
+    match operands {
+        [a, b, c, ..] => Some(u32::from_be_bytes([0, *a, *b, *c])),
+        _ => None,
+    }
+}
+
+/// A Panasonic TV's own word on its power (0.8.20): it sends no
+/// `<Standby>` but broadcasts `<Vendor Command With ID>` 0x008045 with
+/// 0x20 0x01 when it goes to standby and 0x20 0x00 when it comes on
+/// (0x06 0x05: on, too). `Some(true)`: on.
+pub fn panasonic_power(m: &Message) -> Option<bool> {
+    if m.initiator != LA_TV || m.opcode != Some(op::VENDOR_COMMAND_WITH_ID) {
+        return None;
+    }
+    if vendor_id(&m.operands) != Some(vendor::PANASONIC) {
+        return None;
+    }
+    match m.operands.get(3..5)? {
+        [0x20, 0x00] | [0x06, 0x05] => Some(true),
+        [0x20, 0x01] => Some(false),
+        _ => None,
+    }
+}
+
 /// A device's power state, as in `<Report Power Status>`. Serialised in
 /// snake case (`on`, `standby`, `to_on`, `to_standby`, `unknown`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -283,6 +322,9 @@ pub enum BusEvent {
     AddressChanged(Option<u16>),
     /// A remote-control key was pressed (RC passthrough from the TV).
     Key(u8),
+    /// The TV said who made it (`<Device Vendor ID>`, or a `<Vendor Command
+    /// With ID>` of its own), the first time or a different one.
+    TvVendor(u32),
 }
 
 /// What we know about the bus, kept up to date from received messages.
@@ -307,6 +349,8 @@ pub struct BusState {
     /// We show a menu (prmpd's guide on the TV): told the TV with
     /// `<Menu Status>`, so that it passes the remote's keys on.
     pub menu_active: bool,
+    /// Who made the TV (its vendor ID, see [`vendor`]), once it said so.
+    pub tv_vendor: Option<u32>,
 }
 
 /// Whether the physical address `route` is `to` or a device in front of
@@ -321,6 +365,14 @@ fn leads_to(route: u16, to: u16) -> bool {
 }
 
 impl BusState {
+    /// The TV's vendor ID, with an event the first time or when it differs.
+    fn learn_tv_vendor(&mut self, id: u32, events: &mut Vec<BusEvent>) {
+        if self.tv_vendor != Some(id) {
+            self.tv_vendor = Some(id);
+            events.push(BusEvent::TvVendor(id));
+        }
+    }
+
     /// Whether we are the active source, as far as known.
     pub fn we_are_active(&self) -> bool {
         self.phys_addr.is_some() && self.active_source == self.phys_addr
@@ -428,6 +480,45 @@ impl BusState {
                 }
                 events.push(BusEvent::Standby { from: m.initiator });
             }
+            // The TV's maker: some need to be answered in their own way.
+            op::DEVICE_VENDOR_ID => {
+                if m.initiator == LA_TV
+                    && let Some(id) = vendor_id(&m.operands)
+                {
+                    self.learn_tv_vendor(id, &mut events);
+                }
+            }
+            op::VENDOR_COMMAND_WITH_ID if m.initiator == LA_TV && vendor_id(&m.operands).is_some() => {
+                let id = vendor_id(&m.operands).unwrap_or_default();
+                self.learn_tv_vendor(id, &mut events);
+                match panasonic_power(m) {
+                    Some(true) if self.tv_power != Some(PowerStatus::On) => {
+                        self.tv_power = Some(PowerStatus::On);
+                        events.push(BusEvent::TvPower(PowerStatus::On));
+                    }
+                    // Its standby, as with `<Standby>`.
+                    Some(false) => {
+                        self.tv_power = Some(PowerStatus::Standby);
+                        self.active_source = None;
+                        events.push(BusEvent::TvPower(PowerStatus::Standby));
+                        events.push(BusEvent::Standby { from: LA_TV });
+                    }
+                    _ => {}
+                }
+                // A Panasonic TV asking for the capabilities this way.
+                if id == vendor::PANASONIC && !m.is_broadcast() && m.operands.get(3..5) == Some(&[0x10, 0x01][..]) {
+                    replies.push(reply(op::VENDOR_COMMAND, &PANASONIC_CAPABILITIES));
+                }
+            }
+            // A Panasonic TV asking for the capabilities.
+            op::VENDOR_COMMAND
+                if m.initiator == LA_TV
+                    && !m.is_broadcast()
+                    && self.tv_vendor == Some(vendor::PANASONIC)
+                    && m.operands.starts_with(&[0x10, 0x01]) =>
+            {
+                replies.push(reply(op::VENDOR_COMMAND, &PANASONIC_CAPABILITIES));
+            }
             op::REPORT_POWER_STATUS => {
                 if let Some(&b) = m.operands.first() {
                     let st = PowerStatus::from_byte(b);
@@ -453,7 +544,6 @@ impl BusState {
             op::USER_CONTROL_RELEASED
             | op::FEATURE_ABORT
             | op::REPORT_PHYSICAL_ADDR
-            | op::DEVICE_VENDOR_ID
             | op::SET_OSD_NAME
             | op::REPORT_AUDIO_STATUS
             | op::SET_SYSTEM_AUDIO_MODE
@@ -508,6 +598,42 @@ mod tests {
         assert!(!s.we_are_active());
         let (r, _) = s.handle(&Message::new(0, 15, op::REQUEST_ACTIVE_SOURCE, &[]));
         assert!(r.is_empty());
+    }
+
+    #[test]
+    fn panasonic_power_and_capabilities() {
+        let mut s = state();
+        let raw = |b: &[u8]| Message::from_bytes(b).unwrap();
+        // Coming on: a vendor command with ID, broadcast (no <Standby> to go off).
+        let (r, e) = s.handle(&raw(&[0x0f, 0xa0, 0x00, 0x80, 0x45, 0x20, 0x00, 0x00]));
+        assert!(r.is_empty());
+        assert_eq!(e, vec![BusEvent::TvVendor(vendor::PANASONIC), BusEvent::TvPower(PowerStatus::On)]);
+        assert_eq!(s.tv_vendor, Some(vendor::PANASONIC));
+        // Going to standby.
+        let (r, e) = s.handle(&raw(&[0x0f, 0xa0, 0x00, 0x80, 0x45, 0x20, 0x01, 0x10]));
+        assert!(r.is_empty());
+        assert_eq!(e, vec![BusEvent::TvPower(PowerStatus::Standby), BusEvent::Standby { from: LA_TV }]);
+        assert_eq!(s.tv_power, Some(PowerStatus::Standby));
+        assert_eq!(panasonic_power(&raw(&[0x0f, 0xa0, 0x00, 0x80, 0x45, 0x20, 0x01, 0x10])), Some(false));
+        assert_eq!(panasonic_power(&raw(&[0x0f, 0xa0, 0x00, 0x80, 0x45, 0x06, 0x05])), Some(true));
+        // Another maker's vendor command says nothing about power.
+        assert_eq!(panasonic_power(&raw(&[0x0f, 0xa0, 0x00, 0x00, 0xf0, 0x20, 0x01])), None);
+        // Asked for the capabilities, either way: the bytes go to the TV.
+        let caps = Message::new(4, 0, op::VENDOR_COMMAND, &PANASONIC_CAPABILITIES);
+        let (r, _) = s.handle(&raw(&[0x04, 0x89, 0x10, 0x01, 0x05]));
+        assert_eq!(r, vec![caps.clone()]);
+        assert_eq!(caps.to_bytes().len(), 14);
+        let (r, _) = s.handle(&raw(&[0x04, 0xa0, 0x00, 0x80, 0x45, 0x10, 0x01, 0x05]));
+        assert_eq!(r, vec![caps]);
+        // <Device Vendor ID> from the TV, the same maker: no event again.
+        let (_, e) = s.handle(&raw(&[0x0f, 0x87, 0x00, 0x80, 0x45]));
+        assert!(e.is_empty());
+        // Another TV maker: a vendor command to us is refused as before.
+        let mut s = state();
+        let (_, e) = s.handle(&raw(&[0x0f, 0x87, 0x00, 0x00, 0xf0]));
+        assert_eq!(e, vec![BusEvent::TvVendor(0x0000f0)]);
+        let (r, _) = s.handle(&raw(&[0x04, 0x89, 0x10, 0x01, 0x05]));
+        assert_eq!(r, vec![Message::new(4, 0, op::FEATURE_ABORT, &[0x89, ABORT_UNRECOGNIZED_OP])]);
     }
 
     #[test]

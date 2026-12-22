@@ -853,6 +853,12 @@ collects what differs between them.
 - The TV remote: which keys a TV passes on differs by brand and model.
   Some pass only the arrow keys, OK and back, or only while their own
   menus are closed. The app is the remote that always works.
+- Panasonic TVs (VIERA Link) pass on only the play keys of their remote
+  unless the device answers as a Panasonic device, and they announce
+  standby in a message of their own. prmpd does both when the TV says it
+  is a Panasonic (`CEC: a Panasonic TV (VIERA Link): answering as a
+  Panasonic device …` in the log). With VIERA Link off, or Power off Link
+  off, the TV does not say when it goes to standby.
 - Some TVs go to standby without saying so on the CEC bus and only switch
   off the Pi's HDMI input (hotplug). prmpd then pauses as for the TV's
   own standby once the input has been gone for 8 seconds

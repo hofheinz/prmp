@@ -4284,6 +4284,33 @@ goes there; reveal; show on the TV.
   lines and ffmpeg's module prefix (`unrecognized file format: rtsp:
   method SETUP failed: 461Unkown`).
 
+### 8.13zx Panasonic TVs: remote keys and standby (0.8.20)
+
+- *How these TVs behave* (as libcec's handler for them shows; the
+  protocol facts only, no libcec code in prmp): of the remote's keys,
+  only the play keys reach a device that does not answer as a Panasonic
+  device. The TV asks `<Give Device Vendor ID>` when a device claims its
+  address; with no vendor ID configured the kernel answers `<Feature
+  Abort>`. Keys beyond the play keys follow once the device answers
+  0x008045 and sends a fixed `<Vendor Command>`, the "capabilities"
+  (`10 02 ff ff 00 05 05 45 55 5c 58 32`). Standby comes as no
+  `<Standby>` but as a broadcast `<Vendor Command With ID>` 0x008045
+  with `20 01` (`20 00` when it comes on), and hotplug may stay up, so
+  the hotplug fallback (§8.13zj) does not see it either.
+- *Changed* (prmp-cec): the player asks the TV for its vendor ID when it
+  has an address; `<Device Vendor ID>` or a `<Vendor Command With ID>`
+  from the TV sets `BusState::tv_vendor` (event `TvVendor`). For a
+  Panasonic TV the logical address is claimed again with vendor ID
+  0x008045 (the kernel then answers the TV's question and announces it),
+  and the capabilities are sent 2 s later, 4 s after each time the TV
+  comes on, and whenever the TV asks (`<Vendor Command>` or `<Vendor
+  Command With ID>` with `10 01`). `20 01` counts as the TV's
+  `<Standby>`, `20 00` and `06 05` as it coming on.
+- *Not changed*: other TVs get no vendor ID, as before (a vendor ID of
+  their own could change what they do). Whether a Panasonic TV also
+  needs `<Menu Status>` for the arrow keys is not known; it is sent only
+  while the guide is open, as before.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
