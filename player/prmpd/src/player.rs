@@ -31,6 +31,7 @@
 //! caller; `op` is not re-entrant.
 
 use crate::config::{Config, OnTvStandby, TvOn};
+use crate::input;
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
 use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec, UpmixParams};
@@ -1578,11 +1579,121 @@ impl Player {
         }
     }
 
-    /// React to CEC bus events.
-    pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
+    /// A key of the TV remote (by CEC, `from` none) or of a remote control
+    /// connected to the player itself (`from` its name; see
+    /// [`crate::input`]), as a CEC key code: the guide and teletext on the
+    /// TV take it while open, a web page while shown; else what the user
+    /// assigned to it, else what it always does.
+    pub async fn remote_key(self: &Arc<Self>, k: u8, from: Option<&str>) {
+        if from.is_some() {
+            self.tv.lock().unwrap().last_key = Some(Instant::now());
+        }
+        // Volume (unless assigned otherwise) whatever the TV shows: it
+        // would close the guide or teletext.
+        if matches!(k, key::VOLUME_UP | key::VOLUME_DOWN | key::MUTE) && self.remote_action(k).is_none() {
+            let cmd = match k {
+                key::VOLUME_UP => "up",
+                key::VOLUME_DOWN => "down",
+                _ => "mute",
+            };
+            if let Err(e) = self.volume(cmd, None).await {
+                tracing::debug!("remote key {k:#x}: {e}");
+            }
+            return;
+        }
+        if self.screen_guide_remote(k).await || self.teletext_remote(k).await {
+            return;
+        }
+        if let Some(s) = self.web_session()
+            && self.web_remote(&s, k).await
+        {
+            return;
+        }
         let video = self.active_video();
         // The radio plays (or is paused): channel and number keys choose stations.
         let radio = video.is_none() && self.radio_session().is_some();
+        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
+        if let Some(action) = self.remote_action(k) {
+            if let Err(e) = self.remote_do(&action).await {
+                tracing::debug!("remote key {k:#x} ({action}): {e}");
+            }
+            return;
+        }
+        let r = match k {
+            // Live TV: OK, the guide key or the channel list key
+            // (Samsung) show the guide on the TV; the guide key
+            // also starts TV.
+            key::SELECT if tv_on => self.screen_guide_show().await,
+            // The teletext key and the colour keys open teletext.
+            k if tv_on && ttx_ctl::opens_teletext(k) && self.teletext.enabled() => {
+                self.teletext_show(None, None, None).await
+            }
+            key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
+                self.screen_guide_show().await
+            }
+            key::DISPLAY_INFORMATION if tv_on => {
+                self.tv_banner_again().await;
+                Ok(())
+            }
+            key::PLAY | key::PLAY_FUNCTION => self.play(None, true).await,
+            key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
+            key::STOP | key::STOP_FUNCTION => {
+                self.stop().await;
+                Ok(())
+            }
+            key::FORWARD | key::FAST_FORWARD => self.next().await,
+            key::BACKWARD | key::REWIND => self.previous().await,
+            // Radio: channel keys and up/down step through the
+            // favourites, number keys choose one.
+            key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN if radio => {
+                let step = if k == key::CHANNEL_UP || k == key::UP { 1 } else { -1 };
+                self.radio_play(radio_ctl::RadioPick::Step(step), true).await
+            }
+            key::NUMBER_0..=key::NUMBER_9 if radio => {
+                self.radio_digit(k - key::NUMBER_0);
+                Ok(())
+            }
+            // Live TV: channel keys, and up/down (not every TV
+            // passes the channel keys on); they also switch TV on.
+            key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
+                let step = if k == key::CHANNEL_UP { 1 } else { -1 };
+                self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
+            }
+            key::UP | key::DOWN if video.as_ref().is_some_and(|a| a.channel.is_some()) => {
+                self.tv_play(tv_ctl::Pick::Step(if k == key::UP { 1 } else { -1 }), true).await
+            }
+            key::NUMBER_0..=key::NUMBER_9 if self.tv_enabled() => {
+                self.tv_digit(k - key::NUMBER_0);
+                Ok(())
+            }
+            key::LEFT | key::RIGHT if video.as_ref().is_some_and(|a| a.channel.is_some()) => Ok(()),
+            key::LEFT | key::RIGHT if video.is_some() => {
+                self.video_nudge(video.as_ref().unwrap(), k == key::RIGHT).await;
+                Ok(())
+            }
+            // A remote control of the player's own (0.8.27): power and
+            // volume (a TV keeps its own keys for these), subtitles.
+            key::POWER | input::POWER_TOGGLE | key::POWER_OFF_FUNCTION | key::POWER_ON_FUNCTION if from.is_some() => {
+                self.tv_power(match k {
+                    key::POWER_OFF_FUNCTION => Some(false),
+                    key::POWER_ON_FUNCTION => Some(true),
+                    _ => None,
+                })
+                .await
+            }
+            input::SUBTITLES if video.is_some() => self.remote_do("subtitles").await,
+            _ => {
+                remote_ctl::unused_key(&[k], false, from);
+                Ok(())
+            }
+        };
+        if let Err(e) = r {
+            tracing::debug!("remote key {k:#x}: {e}");
+        }
+    }
+
+    /// React to CEC bus events.
+    pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
         match &ev {
             BusEvent::TvPower(PowerStatus::On) => {
                 let mut tv = self.tv.lock().unwrap();
@@ -1599,22 +1710,20 @@ impl Player {
             BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false).await,
             _ => {}
         }
-        // The guide and teletext on the TV take their keys while open; a
-        // web page takes them while shown.
+        // The TV remote's keys: as those of a remote control of the
+        // player's own (see `remote_key`).
         if let BusEvent::Key(k) = ev {
-            if self.cfg.cec.remote_keys && self.screen_guide_remote(k).await {
-                return;
+            if self.cfg.cec.remote_keys {
+                self.remote_key(k, None).await;
             }
-            if self.cfg.cec.remote_keys && self.teletext_remote(k).await {
-                return;
-            }
-            if let Some(s) = self.web_session().filter(|_| self.cfg.cec.remote_keys)
-                && self.web_remote(&s, k).await
-            {
-                return;
-            }
+            return;
         }
-        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
+        if let BusEvent::VendorKey(code) = &ev {
+            if self.cfg.cec.remote_keys {
+                remote_ctl::unused_key(code, true, None);
+            }
+            return;
+        }
         match ev {
             BusEvent::TvPower(PowerStatus::Standby) | BusEvent::Standby { from: LA_TV } => {
                 self.power.tv_went_off();
@@ -1684,75 +1793,6 @@ impl Player {
             {
                 self.on_tv_off(tvpower_ctl::Away::Input).await;
             }
-            BusEvent::Key(k) if self.cfg.cec.remote_keys && self.remote_action(k).is_some() => {
-                let action = self.remote_action(k).unwrap_or_default();
-                if let Err(e) = self.remote_do(&action).await {
-                    tracing::debug!("remote key {k:#x} ({action}): {e}");
-                }
-            }
-            BusEvent::Key(k) if self.cfg.cec.remote_keys => {
-                let r = match k {
-                    // Live TV: OK, the guide key or the channel list key
-                    // (Samsung) show the guide on the TV; the guide key
-                    // also starts TV.
-                    key::SELECT if tv_on => self.screen_guide_show().await,
-                    // The teletext key and the colour keys open teletext.
-                    k if tv_on && ttx_ctl::opens_teletext(k) && self.teletext.enabled() => {
-                        self.teletext_show(None, None, None).await
-                    }
-                    key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
-                        self.screen_guide_show().await
-                    }
-                    key::DISPLAY_INFORMATION if tv_on => {
-                        self.tv_banner_again().await;
-                        Ok(())
-                    }
-                    key::PLAY | key::PLAY_FUNCTION => self.play(None, true).await,
-                    key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
-                    key::STOP | key::STOP_FUNCTION => {
-                        self.stop().await;
-                        Ok(())
-                    }
-                    key::FORWARD | key::FAST_FORWARD => self.next().await,
-                    key::BACKWARD | key::REWIND => self.previous().await,
-                    // Radio: channel keys and up/down step through the
-                    // favourites, number keys choose one.
-                    key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN if radio => {
-                        let step = if k == key::CHANNEL_UP || k == key::UP { 1 } else { -1 };
-                        self.radio_play(radio_ctl::RadioPick::Step(step), true).await
-                    }
-                    key::NUMBER_0..=key::NUMBER_9 if radio => {
-                        self.radio_digit(k - key::NUMBER_0);
-                        Ok(())
-                    }
-                    // Live TV: channel keys, and up/down (not every TV
-                    // passes the channel keys on); they also switch TV on.
-                    key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
-                        let step = if k == key::CHANNEL_UP { 1 } else { -1 };
-                        self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
-                    }
-                    key::UP | key::DOWN if video.as_ref().is_some_and(|a| a.channel.is_some()) => {
-                        self.tv_play(tv_ctl::Pick::Step(if k == key::UP { 1 } else { -1 }), true).await
-                    }
-                    key::NUMBER_0..=key::NUMBER_9 if self.tv_enabled() => {
-                        self.tv_digit(k - key::NUMBER_0);
-                        Ok(())
-                    }
-                    key::LEFT | key::RIGHT if video.as_ref().is_some_and(|a| a.channel.is_some()) => Ok(()),
-                    key::LEFT | key::RIGHT if video.is_some() => {
-                        self.video_nudge(video.as_ref().unwrap(), k == key::RIGHT).await;
-                        Ok(())
-                    }
-                    _ => {
-                        remote_ctl::unused_key(&[k], false);
-                        Ok(())
-                    }
-                };
-                if let Err(e) = r {
-                    tracing::debug!("remote key {k:#x}: {e}");
-                }
-            }
-            BusEvent::VendorKey(code) if self.cfg.cec.remote_keys => remote_ctl::unused_key(&code, true),
             BusEvent::AddressChanged(_) | BusEvent::TvPower(_) | BusEvent::ActiveSource { .. } => {
                 self.emit_status();
             }

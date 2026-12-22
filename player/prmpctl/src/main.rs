@@ -323,10 +323,12 @@ enum VideoCmd {
         setting: ViewSetting,
         value: String,
     },
-    /// Assign a key of the TV remote (up, down, left, right, ok,
-    /// volume_up, volume_down, mute) to an action, e.g. zoom, deinterlace,
-    /// picture, subtitles, seek_back, play_pause; "default" gives it its
-    /// own function back. Without arguments: show the assignments.
+    /// Assign a key of the TV remote (up, down, left, right, select,
+    /// volume_up, volume_down, mute, red, green, yellow, blue) or of a
+    /// remote control of the player's own (also power, home, settings,
+    /// info, subtitles, app1 to app4) to an action, e.g. zoom, deinterlace,
+    /// picture, subtitles, seek_back, play_pause, tv_power; "default" gives
+    /// it its own function back. Without arguments: show the assignments.
     Key { key: Option<String>, action: Option<String> },
 }
 

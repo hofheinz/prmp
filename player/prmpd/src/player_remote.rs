@@ -20,6 +20,17 @@ pub const KEYS: &[(&str, u8)] = &[
     ("green", key::F3_GREEN),
     ("yellow", key::F4_YELLOW),
     ("blue", key::F1_BLUE),
+    // Keys of a remote control of the player's own (0.8.27, see
+    // `crate::input`); a TV keeps them for itself.
+    ("power", crate::input::POWER_TOGGLE),
+    ("home", key::ROOT_MENU),
+    ("settings", crate::input::SETUP_MENU),
+    ("info", key::DISPLAY_INFORMATION),
+    ("subtitles", crate::input::SUBTITLES),
+    ("app1", crate::input::APP_KEYS[0]),
+    ("app2", crate::input::APP_KEYS[1]),
+    ("app3", crate::input::APP_KEYS[2]),
+    ("app4", crate::input::APP_KEYS[3]),
 ];
 
 /// What a key can do.
@@ -48,15 +59,17 @@ pub const ACTIONS: &[&str] = &[
     "zoom",
     "quality",
     "info",
+    "tv_power",
     "osd",
     "shuffle",
     "repeat",
 ];
 
-/// Log a key from the TV that does nothing here (0.8.26), at info the
-/// first time each, so the log shows which keys a TV passes on: `vendor`
+/// Log a key that does nothing here (0.8.26), at info the first time
+/// each, so the log shows which keys a TV passes on (`from` none) or a
+/// remote control of the player's own sends (`from` its name): `vendor`
 /// for a key in the TV maker's own code.
-pub fn unused_key(code: &[u8], vendor: bool) {
+pub fn unused_key(code: &[u8], vendor: bool, from: Option<&str>) {
     static SEEN: std::sync::Mutex<std::collections::BTreeSet<(bool, Vec<u8>)>> =
         std::sync::Mutex::new(std::collections::BTreeSet::new());
     let hex = code.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
@@ -68,11 +81,20 @@ pub fn unused_key(code: &[u8], vendor: bool) {
         },
         (false, _) => format!("the key {hex}"),
     };
+    let line = match from {
+        None => format!("CEC: the TV passed on {what}; it does nothing here"),
+        Some(name) => format!("remote control \"{name}\": {what} does nothing here"),
+    };
     if SEEN.lock().unwrap().insert((vendor, code.to_vec())) {
-        tracing::info!("CEC: the TV passed on {what}; it does nothing here");
+        tracing::info!("{line}");
     } else {
-        tracing::debug!("CEC: the TV passed on {what}; it does nothing here");
+        tracing::debug!("{line}");
     }
+}
+
+/// The code of a key that can be assigned, by its name.
+pub fn key_code(name: &str) -> Option<u8> {
+    KEYS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
 /// The name of a key that can be assigned.
@@ -98,8 +120,14 @@ pub fn check_keys(m: &std::collections::BTreeMap<String, String>) -> Result<(), 
 
 impl Player {
     /// The remote's keys reach the player (`[cec] remote_keys`).
+    pub fn cfg_remote_input(&self) -> bool {
+        self.cfg.input.enabled
+    }
+
+    /// Remote keys reach the player: the TV's (`[cec] remote_keys`) or a
+    /// remote control's of its own (`[input]`).
     pub fn cfg_remote_keys(&self) -> bool {
-        self.cfg.cec.enabled && self.cfg.cec.remote_keys
+        (self.cfg.cec.enabled && self.cfg.cec.remote_keys) || self.cfg.input.enabled
     }
 
     /// The music library is on (`[music] enabled`).
@@ -186,6 +214,7 @@ impl Player {
                 self.emit_status();
                 Ok(())
             }
+            "tv_power" => self.tv_power(None).await,
             "osd" => {
                 let a = video.ok_or_else(no_video)?;
                 a.mpv.show_progress().await;
@@ -204,6 +233,45 @@ impl Player {
                 self.set_options(Options { repeat: Some(next), ..Default::default() }).await
             }
             a => Err(PlayerError::BadRequest(format!("no action {a}"))),
+        }
+    }
+
+    /// Switch the TV on (`Some(true)`), to standby (`Some(false)`) or the
+    /// other way round (`None`) by HDMI-CEC (0.8.27, a remote control's
+    /// power key). On: the TV shows the player. To standby: as when the
+    /// TV goes off by itself, what plays pauses or stops
+    /// (`[cec] on_tv_standby`).
+    pub async fn tv_power(self: &Arc<Self>, on: Option<bool>) -> Result<(), PlayerError> {
+        let Some(cec) = self.power.cec().cloned() else {
+            return Err(PlayerError::BadRequest("no HDMI-CEC: the TV cannot be switched".into()));
+        };
+        let c = cec.clone();
+        let is_on =
+            tokio::task::spawn_blocking(move || c.tv_power()).await.ok().is_some_and(|r| r.is_ok_and(|s| s.is_on()));
+        if on.unwrap_or(!is_on) {
+            if !is_on || !cec.state().we_are_active() {
+                tracing::info!("remote control: switching the TV on");
+                let power = self.power.clone();
+                let r = tokio::task::spawn_blocking(move || power.prepare_blocking(true)).await;
+                if let Ok(Err(e)) = r {
+                    tracing::warn!("remote control: switching the TV on: {e}");
+                }
+            }
+            return Ok(());
+        }
+        if !is_on {
+            return Ok(());
+        }
+        tracing::info!("remote control: switching the TV to standby");
+        let r = tokio::task::spawn_blocking(move || cec.standby(LA_TV)).await;
+        match r {
+            Ok(Ok(())) => {
+                self.power.tv_went_off();
+                self.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
+                Ok(())
+            }
+            Ok(Err(e)) => Err(PlayerError::Video(format!("CEC: the TV did not take the standby: {e}"))),
+            Err(e) => Err(PlayerError::Video(e.to_string())),
         }
     }
 
@@ -254,5 +322,11 @@ mod tests {
         assert!(check_keys(&m("up", "launch")).is_err());
         assert_eq!(key_name(key::VOLUME_UP), Some("volume_up"));
         assert_eq!(key_name(key::PLAY), None);
+        assert!(check_keys(&m("app1", "tv_power")).is_ok());
+        assert_eq!(key_code("subtitles"), Some(crate::input::SUBTITLES));
+        // Every name and code once.
+        let names: std::collections::BTreeSet<_> = KEYS.iter().map(|k| k.0).collect();
+        let codes: std::collections::BTreeSet<_> = KEYS.iter().map(|k| k.1).collect();
+        assert_eq!((names.len(), codes.len()), (KEYS.len(), KEYS.len()));
     }
 }

@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 25;
+pub const CONFIG_VERSION: u32 = 26;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -44,6 +44,29 @@ pub struct Config {
     pub downloads: DownloadsConfig,
     pub radio: RadioConfig,
     pub web: WebConfig,
+    pub input: InputConfig,
+}
+
+/// Remote controls connected to the player itself (since config version
+/// 26, 0.8.27): Bluetooth or USB input devices, read by prmpd (see
+/// [`crate::input`]).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct InputConfig {
+    /// Default true.
+    pub enabled: bool,
+    /// The devices to take, by (a part of) their names, case ignored;
+    /// empty: every Bluetooth input device.
+    pub devices: Vec<String>,
+    /// More keys: a Linux key name (`KEY_PROG1`) or number → one of
+    /// prmp's key names (e.g. `app1`, `home`, `subtitles`).
+    pub keys: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for InputConfig {
+    fn default() -> Self {
+        InputConfig { enabled: true, devices: Vec::new(), keys: Default::default() }
+    }
 }
 
 /// Internet radio (since config version 9): stations from the
@@ -921,6 +944,26 @@ args = []
 tcp_ports = [80, 443]
 "#;
 
+/// The `[input]` section, added by the migration to version 26 (and in
+/// the example configuration).
+pub const INPUT_SECTION: &str = r#"
+[input]
+# Remote controls connected to the player itself (0.8.27): a Bluetooth
+# remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
+# (the user it runs as needs the group "input"); they do what the TV
+# remote's keys do, and also switch the TV on and off (power), set the
+# volume and show subtitles. The app's Settings assign keys to actions.
+enabled = true
+# Which input devices: their names, or parts of them (the log names each
+# remote control it takes); empty: every Bluetooth input device.
+devices = []
+# Keys the player does not know by itself, such as a remote's app keys:
+# the log names each key that does nothing ("KEY_… (code)"); give it one of
+# the player's key names: app1 to app4, home, settings, info, subtitles,
+# power. E.g.:
+# keys = { KEY_PROG1 = "app1", "217" = "app2" }
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -1022,6 +1065,15 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 23 → 24: [online_video] mediathek is new (optional, on).
             // 24 → 25: [mpv] audio_description is new (optional, off).
             23 | 24 => {}
+            // 25 → 26: [input] is new (the text gets it with comments).
+            25 => {
+                if !t.contains_key("input")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(INPUT_SECTION)
+                    && let Some(v) = s.remove("input")
+                {
+                    t.insert("input".into(), v);
+                }
+            }
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
             // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
             22 => {
@@ -1189,6 +1241,14 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             22 => out = auto_volume_target(&out),
             23 => out = add_to_section(&out, "online_video", MEDIATHEK_COMMENT),
             24 => out = add_to_section(&out, "mpv", AUDIO_DESCRIPTION_COMMENT),
+            25 => {
+                if !out.lines().any(|l| l.trim() == "[input]") {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(INPUT_SECTION);
+                }
+            }
             18 => {
                 // A file without the section keeps recording off (the default).
                 if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
@@ -2241,6 +2301,22 @@ mod tests {
     }
 
     #[test]
+    fn migration_25_to_26_adds_input() {
+        let old = "version = 25\n[audio]\ndevice = \"x\"\n";
+        let new = migrate_text_to(old, 25, 26);
+        assert_eq!(new, format!("version = 26\n[audio]\ndevice = \"x\"\n{INPUT_SECTION}"));
+        assert_eq!(migrate_text_to(&new, 25, 26), new);
+        let (cfg, _) = Config::parse(&new).unwrap();
+        assert!(cfg.input.enabled && cfg.input.devices.is_empty() && cfg.input.keys.is_empty());
+        let set = new.replace("# keys = {", "keys = {").replace("devices = []", "devices = [\"Remote\"]");
+        let (cfg, _) = Config::parse(&set).unwrap();
+        assert_eq!(cfg.input.devices, ["Remote"]);
+        assert_eq!(cfg.input.keys.get("KEY_PROG1").map(String::as_str), Some("app1"));
+        assert_eq!(cfg.input.keys.get("217").map(String::as_str), Some("app2"));
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(INPUT_SECTION.trim_start()));
+    }
+
+    #[test]
     fn migration_24_to_25_documents_audio_description() {
         let old = "version = 24\n[mpv]\naudio_languages = \"de\"\n\n[audio]\n";
         let new = migrate_text_to(old, 24, 25);
@@ -2456,7 +2532,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -2473,7 +2549,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();

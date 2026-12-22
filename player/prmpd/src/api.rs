@@ -740,6 +740,10 @@ fn server_info(app: &AppState) -> Value {
     if app.player.cfg_remote_keys() {
         v["capabilities"].as_array_mut().unwrap().push("remote_keys".into());
     }
+    // A remote control of the player's own (0.8.27): more keys to assign.
+    if app.player.cfg_remote_input() {
+        v["capabilities"].as_array_mut().unwrap().push("remote_input".into());
+    }
     // Internet radio, played by the music engine (0.6.17).
     if app.player.radio().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("radio".into());

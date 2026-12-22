@@ -31,6 +31,7 @@ mod auth;
 mod config;
 mod devices;
 mod display;
+mod input;
 mod lights;
 mod lyrics;
 mod mediathek;
@@ -201,6 +202,11 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
         "/dev/dri".into(),
     ];
     rw.push(cfg.cec.device.clone());
+    // Remote controls of the player's own (0.8.27): their device nodes,
+    // read and taken (an ioctl, which Landlock counts as writing).
+    if cfg.input.enabled {
+        rw.push("/dev/input".into());
+    }
     if let Some(z) = zigbee {
         rw.push(z.to_path_buf());
     }
@@ -421,6 +427,33 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
         tokio::spawn(async move {
             while let Some(ev) = engine_rx.recv().await {
                 p.on_engine_event(ev).await;
+            }
+        });
+    }
+    // Remote controls of the player's own (0.8.27).
+    if cfg.input.enabled {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<input::Press>();
+        input::start(&cfg.input, tx);
+        let keys = input::KeyMap::new(&cfg.input.keys);
+        let p = player.clone();
+        tokio::spawn(async move {
+            let mut held = input::Repeats::default();
+            let mut unknown = std::collections::BTreeSet::new();
+            while let Some(press) = rx.recv().await {
+                let Some(k) = keys.get(press.code) else {
+                    if !press.repeat && unknown.insert(press.code) {
+                        tracing::info!(
+                            "remote control \"{}\": {} does nothing here; [input] keys can give it a meaning",
+                            press.device,
+                            press.describe()
+                        );
+                    }
+                    continue;
+                };
+                if held.pass(&press, k, std::time::Instant::now()) {
+                    tracing::debug!("remote control \"{}\": {}", press.device, press.describe());
+                    p.remote_key(k, Some(&press.device)).await;
+                }
             }
         });
     }

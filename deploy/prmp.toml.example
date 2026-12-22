@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 25
+version = 26
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -311,3 +311,19 @@ tcp_ports = [80, 443]
 # in hardware), "none" (the best the stream has) or a size, e.g.
 # "1920x1080" or "1280x720@50".
 # stream_limit = "auto"
+
+[input]
+# Remote controls connected to the player itself (0.8.27): a Bluetooth
+# remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
+# (the user it runs as needs the group "input"); they do what the TV
+# remote's keys do, and also switch the TV on and off (power), set the
+# volume and show subtitles. The app's Settings assign keys to actions.
+enabled = true
+# Which input devices: their names, or parts of them (the log names each
+# remote control it takes); empty: every Bluetooth input device.
+devices = []
+# Keys the player does not know by itself, such as a remote's app keys:
+# the log names each key that does nothing ("KEY_… (code)"); give it one of
+# the player's key names: app1 to app4, home, settings, info, subtitles,
+# power. E.g.:
+# keys = { KEY_PROG1 = "app1", "217" = "app2" }

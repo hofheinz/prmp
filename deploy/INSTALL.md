@@ -809,6 +809,51 @@ use 512–768 MiB instead. Raising the disk's read-ahead
 (`blockdev --setra 8192 /dev/sda`, again after each boot) makes each
 read larger.
 
+## A remote control of the player's own
+
+A Bluetooth remote, such as one left over from a streaming box, can work
+the player directly (0.8.27). Linux presents it as an input device, and
+prmpd takes its keys: arrows, OK, back, play and pause, the number,
+channel and colour keys do what the TV remote's keys do (the guide and
+teletext on the TV, web pages), and unlike those, power switches the TV
+on and off over CEC, the volume keys set the soundbar's volume, and the
+subtitle key switches subtitles. A voice (microphone) key does not work.
+The app's Settings → Video → **TV remote keys** assign the keys to other
+actions.
+
+Pair it once:
+
+```sh
+doas apk add bluez
+doas rc-update add bluetooth
+doas rc-service bluetooth start
+doas rfkill unblock bluetooth
+echo uhid | doas tee -a /etc/modules   # Bluetooth remotes need the uhid module,
+doas modprobe uhid                     # loaded before they connect
+bluetoothctl
+```
+
+In `bluetoothctl`: `power on`, `agent on`, `default-agent`, `scan on`;
+then put the remote into pairing mode (its manual says how, often by
+holding two keys until a light blinks; switch off the box it belonged to
+first, or it takes it back). When it shows up (`[NEW] Device …`):
+`pair ADDRESS`, `trust ADDRESS`, `connect ADDRESS`, `quit`.
+
+The user prmpd runs as needs the group `input` (the package adds `prmp`
+to it; for your own user: `doas addgroup $USER input`, then log in
+again). prmpd's log then says `remote control "NAME" connected`. The
+remote sleeps after a while and connects again at the next key press;
+prmpd finds it again by itself.
+
+By default prmpd takes every Bluetooth input device; `[input] devices`
+names the ones to take instead (parts of their names; a USB remote must
+be named), and `[input] enabled = false` leaves them all alone. A key
+the player does not know (such as a remote's app keys) is named in the
+log the first time it is pressed: `remote control "NAME": KEY_… (217)
+does nothing here`. `[input] keys` gives it one of the player's key
+names, e.g. `keys = { "217" = "app1" }`, which the app can then assign
+to an action.
+
 ## Running prmpd as your own user
 
 Besides the system service (user `prmp`, `/etc/prmp/prmp.toml`), prmpd
@@ -831,8 +876,9 @@ uses that socket if it exists, else `/run/prmp/admin.sock`; `--socket` or
 `PRMP_ADMIN_SOCKET` choose another.
 
 The user needs the groups `audio`, `video`, `render` (where it exists:
-it owns `/dev/dri/renderD*` on some systems, elsewhere `video` does) and
-`dialout` for a Zigbee stick. Log in again after adding them (`id` lists
+it owns `/dev/dri/renderD*` on some systems, elsewhere `video` does),
+`dialout` for a Zigbee stick and `input` for a remote control of the
+player's own. Log in again after adding them (`id` lists
 them). Port 7443 must be free, so do not run both at once.
 
 The service gives `/dev/cec0` to the group `video` when it starts.
@@ -882,7 +928,9 @@ collects what differs between them.
   first try, and prmpd does not wait for it again.
 - The TV remote: which keys a TV passes on differs by brand and model.
   Some pass only the arrow keys, OK and back, or only while their own
-  menus are closed. The app is the remote that always works.
+  menus are closed. The app is the remote that always works, and a
+  Bluetooth remote of the player's own has all its keys
+  ([A remote control of the player's own](#a-remote-control-of-the-players-own)).
 - Panasonic TVs (VIERA Link) pass on only the play keys of their remote
   unless the device answers as a Panasonic device and says that a menu
   of its own is shown, and they announce standby in a message of their

@@ -53,7 +53,9 @@ fun VideoSettings() {
     if ("video_mode" in st.server?.capabilities.orEmpty()) VideoModeSetting(st.videoMode)
     if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
     val caps = st.server?.capabilities.orEmpty()
-    if ("remote_keys" in caps) RemoteKeysSetting(st.remoteKeys, guide = "tv_screen_guide" in caps, teletext = "teletext" in caps)
+    if ("remote_keys" in caps) {
+        RemoteKeysSetting(st.remoteKeys, guide = "tv_screen_guide" in caps, teletext = "teletext" in caps, remote = "remote_input" in caps)
+    }
     val autoplay = st.onlineAutoplay
     if ("online_video" in caps && autoplay != null) {
         ListItem(
@@ -93,6 +95,9 @@ private fun BlackBarsSetting(current: String) {
 /** The TV remote's keys that can be assigned (as the player names them); the colour keys since 0.8.16. */
 internal val REMOTE_KEYS = listOf("up", "down", "left", "right", "select", "volume_up", "volume_down", "mute", "red", "green", "yellow", "blue")
 
+/** Keys of a remote control connected to the player itself (0.8.27; a TV keeps them for itself). */
+internal val REMOTE_INPUT_KEYS = listOf("power", "home", "settings", "info", "subtitles", "app1", "app2", "app3", "app4")
+
 /** The colour keys (players with teletext only). */
 internal val COLOUR_KEYS = listOf("red", "green", "yellow", "blue")
 
@@ -101,7 +106,7 @@ internal val REMOTE_ACTIONS = listOf(
     "default", "none", "play_pause", "stop", "next", "previous", "seek_back", "seek_forward",
     "seek_back_minute", "seek_forward_minute",
     "volume_up", "volume_down", "mute", "channel_up", "channel_down", "guide", "teletext", "picture", "subtitles", "audio_track",
-    "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat",
+    "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat", "tv_power",
 )
 
 internal fun remoteKeyLabel(k: String) = when (k) {
@@ -116,6 +121,15 @@ internal fun remoteKeyLabel(k: String) = when (k) {
     "green" -> R.string.remote_key_green
     "yellow" -> R.string.remote_key_yellow
     "blue" -> R.string.remote_key_blue
+    "power" -> R.string.remote_key_power
+    "home" -> R.string.remote_key_home
+    "settings" -> R.string.remote_key_settings
+    "info" -> R.string.remote_key_info
+    "subtitles" -> R.string.remote_key_subtitles
+    "app1" -> R.string.remote_key_app1
+    "app2" -> R.string.remote_key_app2
+    "app3" -> R.string.remote_key_app3
+    "app4" -> R.string.remote_key_app4
     else -> R.string.remote_key_mute
 }
 
@@ -147,16 +161,18 @@ internal fun remoteActionLabel(a: String) = when (a) {
     "osd" -> R.string.remote_action_osd
     "shuffle" -> R.string.remote_action_shuffle
     "repeat" -> R.string.remote_action_repeat
+    "tv_power" -> R.string.remote_action_tv_power
     else -> R.string.remote_action_default
 }
 
 /**
  * The TV remote's arrow, center, volume and colour keys, each assigned to an action (or what it always did);
- * the guide on the TV only with a player that has it ([guide]), the colour keys and teletext likewise ([teletext]).
+ * the guide on the TV only with a player that has it ([guide]), the colour keys and teletext likewise ([teletext]);
+ * the keys of a remote control of the player's own with a player that reads one ([remote]).
  */
 @Composable
-private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean) {
-    val keys = if (teletext) REMOTE_KEYS else REMOTE_KEYS - COLOUR_KEYS.toSet()
+private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean) {
+    val keys = (if (teletext) REMOTE_KEYS else REMOTE_KEYS - COLOUR_KEYS.toSet()) + if (remote) REMOTE_INPUT_KEYS else emptyList()
     val repo = LocalContext.current.app.repository
     var open by rememberSaveable { mutableStateOf(false) }
     var key by rememberSaveable { mutableStateOf<String?>(null) }
@@ -171,7 +187,10 @@ private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, tel
     }
     ListItem(
         headlineContent = { Text(stringResource(R.string.settings_remote_keys)) },
-        supportingContent = { Text(summary + "\n" + stringResource(R.string.settings_remote_keys_text)) },
+        supportingContent = {
+            val text = stringResource(R.string.settings_remote_keys_text)
+            Text(summary + "\n" + if (remote) text + " " + stringResource(R.string.settings_remote_keys_input) else text)
+        },
         modifier = Modifier.clickable { open = true },
     )
     if (open) {

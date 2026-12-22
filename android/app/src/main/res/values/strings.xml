@@ -629,6 +629,17 @@
     <string name="black_bars_always">Remove whenever possible</string>
     <string name="settings_remote_keys">TV remote keys</string>
     <string name="settings_remote_keys_text">The arrow keys, OK, the volume keys and the colour keys can do what a button of Now playing does. Not every TV passes the volume and colour keys on.</string>
+    <string name="settings_remote_keys_input">A remote control connected to the player (Bluetooth) adds its power, home, settings, info and subtitles keys and up to four app keys.</string>
+    <string name="remote_key_power">Power</string>
+    <string name="remote_key_home">Home</string>
+    <string name="remote_key_settings">Settings</string>
+    <string name="remote_key_info">Info</string>
+    <string name="remote_key_subtitles">Subtitles</string>
+    <string name="remote_key_app1">App key 1</string>
+    <string name="remote_key_app2">App key 2</string>
+    <string name="remote_key_app3">App key 3</string>
+    <string name="remote_key_app4">App key 4</string>
+    <string name="remote_action_tv_power">Switch the TV on or off</string>
     <string name="settings_remote_key_action">Key does</string>
     <string name="remote_keys_as_usual">As usual</string>
     <string name="remote_key_up">Up</string>

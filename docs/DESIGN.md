@@ -353,6 +353,7 @@ also say why. A map:
 | Videos | `video/mod.rs` (overview), `video/library.rs` (scan, `.nfo`, database), `video/bluray.rs`, `video/dvd.rs`, `video/series.rs` (episodes on discs), `video/metafile.rs` (`.prmp.toml` files), `video/lookup.rs` (details online), `video/mpv.rs`, `video/picture.rs` (display mode, HDR), `video/view.rs`, `video/card.rs` (messages on the TV), `video/wake.rs` (sleeping disks) |
 | Live TV | `tv.rs` (the channel list), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `recordings.rs` |
 | Radio, online video, web | `radio.rs`, `online.rs`, `mediathek.rs` (the Mediathek search, 0.8.25), `web.rs` |
+| Remote controls of the player's own | `input.rs` (Bluetooth and USB input devices, 0.8.27) |
 | Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
 | Persistent state | `state.rs` (`state.db`) |
 
@@ -4482,6 +4483,45 @@ goes there; reveal; show on the TV.
   nothing, and keys in the TV maker's own code (`<Vendor Remote Button
   Down>`, before answered with Feature Abort), so the log shows what a
   TV offers.
+
+### 8.13zze A remote control of the player's own (0.8.27)
+
+- *Asked*: a Bluetooth remote of a retired streaming box, paired with
+  the Pi (BlueZ; HID over GATT needs the kernel's `uhid` module loaded
+  before it connects), as a remote for prmpd: the TV keeps its own
+  remote's guide and volume keys (§8.13zzd).
+- *Reading* (`input.rs`): Linux input devices (`/dev/input/eventN`),
+  chosen from sysfs before opening (name, bus): every Bluetooth device,
+  or those `[input] devices` names. A thread looks for new ones every
+  2 s (a Bluetooth remote disconnects when it sleeps and comes back as a
+  new node); a thread per device reads `input_event`s until the node
+  goes away. `EVIOCGRAB` keeps the keys from the console and the web
+  browser (cage), which would act on them too. No crate: three ioctls'
+  worth of `libc`. The user needs the group `input` (the package adds
+  `prmp`); the sandbox gets `/dev/input` read-write (Landlock counts
+  device ioctls as writing).
+- *One key path*: each Linux key becomes the CEC code of the TV remote's
+  key that does the same (KEY_BACK → Exit, KEY_HOMEPAGE → Root Menu,
+  KEY_PLAYPAUSE → Pause-Play, the colour keys → F1–F4, …), and
+  `Player::remote_key` handles both sources: the guide and teletext on
+  the TV, web pages, the user's assignments, the defaults. Keys CEC lacks
+  get codes above its range (`0xe0` subtitles, `0xe1`–`0xe4` app keys).
+  New assignable keys (power, home, settings, info, subtitles, app1–4;
+  the app shows them with the capability `remote_input`) and the action
+  `tv_power`. Defaults new for both sources: the volume keys set the
+  volume (as the app's buttons; before, unassigned volume keys from a TV
+  did nothing), whatever the TV shows. Only for the remote: power toggles
+  the TV (on: `prepare_blocking`, the TV shows the player; off: CEC
+  standby to the TV, then as for the TV's own standby), the subtitle key
+  cycles subtitles.
+- *Unknown keys*: a remote's app keys send codes that differ by maker
+  (or `KEY_UNKNOWN` with a HID usage). The log names each the first time
+  (name, code, `MSC_SCAN` usage); `[input] keys` maps a Linux name or
+  number to one of prmp's key names. Held keys: the kernel repeats about
+  30 times a second; only arrows, volume and channel keys repeat, at most
+  every 200 ms.
+- *Config*: `[input]` (format 26; enabled by default, it takes only
+  Bluetooth devices unless told otherwise).
 
 ### 8.14 Versions
 

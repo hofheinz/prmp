@@ -627,6 +627,17 @@
     <string name="black_bars_always">Wann immer möglich entfernen</string>
     <string name="settings_remote_keys">Tasten der TV-Fernbedienung</string>
     <string name="settings_remote_keys_text">Die Pfeiltasten, OK, die Lautstärketasten und die Farbtasten können dasselbe tun wie eine Schaltfläche in „Läuft gerade“. Nicht jeder Fernseher gibt die Lautstärke- und Farbtasten weiter.</string>
+    <string name="settings_remote_keys_input">Eine Fernbedienung am Player (Bluetooth) bringt ihre Tasten Ein/Aus, Home, Einstellungen, Info und Untertitel sowie bis zu vier App-Tasten mit.</string>
+    <string name="remote_key_power">Ein/Aus</string>
+    <string name="remote_key_home">Home</string>
+    <string name="remote_key_settings">Einstellungen</string>
+    <string name="remote_key_info">Info</string>
+    <string name="remote_key_subtitles">Untertitel</string>
+    <string name="remote_key_app1">App-Taste 1</string>
+    <string name="remote_key_app2">App-Taste 2</string>
+    <string name="remote_key_app3">App-Taste 3</string>
+    <string name="remote_key_app4">App-Taste 4</string>
+    <string name="remote_action_tv_power">Fernseher ein- oder ausschalten</string>
     <string name="settings_remote_key_action">Taste bewirkt</string>
     <string name="remote_keys_as_usual">Wie üblich</string>
     <string name="remote_key_up">Nach oben</string>
