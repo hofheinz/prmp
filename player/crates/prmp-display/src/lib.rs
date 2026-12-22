@@ -322,6 +322,38 @@ impl BlackScreen {
         Ok(true)
     }
 
+    /// Let another program (mpv) take the output, keeping this black
+    /// picture and the device open (0.8.23). Removing the picture on
+    /// screen made the kernel switch the output off, and once no program
+    /// had the device open it brought its console back (in its own mode):
+    /// the TV resynced, two or three times per change of video. Kept, mpv
+    /// starts in the mode shown, and shows this picture again when it ends
+    /// (it restores what it found).
+    pub fn yield_output(&mut self) {
+        let _ = drm::Device::release_master_lock(&self.card);
+    }
+
+    /// Take the output back after [`BlackScreen::yield_output`], in the
+    /// mode it has now (no mode change if the program kept ours). Fails
+    /// ([`Error::Io`]) while the program still holds it.
+    pub fn take_back(&mut self) -> Result<()> {
+        drm::Device::acquire_master_lock(&self.card)?;
+        let now = self.card.get_crtc(self.crtc).ok().and_then(|c| c.mode());
+        if let Some(m) = now
+            && Mode::of(&m).name() != self.mode()
+        {
+            if let Some(fb) = self.fb.take() {
+                let _ = self.card.destroy_framebuffer(fb);
+            }
+            if let Some(db) = self.buffer.take() {
+                let _ = self.card.destroy_dumb_buffer(db);
+            }
+            self.mode = m;
+        }
+        reset_hdr(&self.card, self.connector);
+        self.apply()
+    }
+
     /// Re-apply the black picture, e.g. after a hotplug event.
     pub fn refresh(&mut self) -> Result<()> {
         self.apply()

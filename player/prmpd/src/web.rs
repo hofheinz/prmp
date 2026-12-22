@@ -689,6 +689,14 @@ exec "$@""#;
         };
         match tokio::time::timeout(START_TIMEOUT, opened).await {
             Ok(Ok(())) => Ok(browser),
+            // Ended at once (0.8.23): why, from its messages; before, the
+            // log said only "the browser has ended".
+            Ok(Err(WebError::Closed)) => {
+                browser.close().await;
+                let log = self.dir.join("browser.log");
+                let why = std::fs::read(&log).map(|b| last_lines(&String::from_utf8_lossy(&b))).unwrap_or_default();
+                Err(WebError::Spawn(format!("it ended at once: {why} (see {})", log.display())))
+            }
             Ok(Err(e)) => {
                 browser.close().await;
                 Err(e)
@@ -699,6 +707,18 @@ exec "$@""#;
             }
         }
     }
+}
+
+/// The last messages of the compositor and browser (at most three lines,
+/// 400 characters): why they ended, usually.
+fn last_lines(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut s = lines[lines.len().saturating_sub(3)..].join(" | ");
+    if s.chars().count() > 400 {
+        s = s.chars().skip(s.chars().count() - 400).collect();
+        s.insert(0, '…');
+    }
+    if s.is_empty() { "no messages".into() } else { s }
 }
 
 fn pipe() -> Result<(OwnedFd, OwnedFd), WebError> {
@@ -2486,6 +2506,21 @@ pub fn short_url(url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn why_the_browser_ended() {
+        let log = "a\n\n00:00:00.000 [ERROR] [libseat] [libseat.c:83] No backend was able to open a seat\n\
+            00:00:00.001 [ERROR] [backend/session/session.c:248] Unable to create the libseat session\n\
+            Unable to create the wlroots backend\n";
+        assert_eq!(
+            last_lines(log),
+            "00:00:00.000 [ERROR] [libseat] [libseat.c:83] No backend was able to open a seat | \
+             00:00:00.001 [ERROR] [backend/session/session.c:248] Unable to create the libseat session | \
+             Unable to create the wlroots backend"
+        );
+        assert_eq!(last_lines(""), "no messages");
+        assert!(last_lines(&"x".repeat(1000)).starts_with('…'));
+    }
 
     #[test]
     fn history_skips_the_start_page() {

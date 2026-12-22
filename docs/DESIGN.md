@@ -1129,7 +1129,8 @@ program, so prmp's licence is unaffected).
   videos or channels prmpd takes the black screen back at once, mpv opens
   its window immediately (`--force-window=immediate`), and the init
   script clears tty1 and hides its cursor, so a gap shows black rather
-  than the console.
+  than the console. Since 0.8.23 the black screen is kept (without DRM
+  master) while mpv plays, so the output stays on (§8.13zza).
 - *Audio after seeks and track changes*: vc4-hdmi can lose the IEC958
   framing when ALSA restarts the stream in place (a seek or an audio track
   switch: prepare/start without closing the PCM), which sounds like
@@ -4352,6 +4353,37 @@ goes there; reveal; show on the TV.
   switches (`loadfile`) would save its start (some 0.3 s) but not the
   source's share; not done. The display mode stays the same between
   channels of one frame rate (*Auto* uses 1080p and up).
+
+### 8.13zza One HDMI signal across videos; why the browser ended (0.8.23)
+
+- *Observed*: with each channel switch the TV showed its input popup
+  (input, resolution, rate): it had lost and found the signal.
+- *Cause* (from the kernel's behaviour; no DRM device to watch it here):
+  `Display::release` dropped the black screen. Removing the framebuffer
+  on screen (RMFB) makes the kernel switch the CRTC off, so mpv started
+  on a dark output and enabled it again: a full modeset. When mpv ended,
+  no process had the device open any more, so the kernel's last-close
+  restored its console (fbdev), possibly in another mode, before prmpd
+  showed black and set the mode again: two or three resyncs per switch.
+- *Changed* (prmp-display, prmpd `display.rs`): the black screen is kept
+  while mpv (or the browser's compositor) has the output.
+  `BlackScreen::yield_output` only drops DRM master: the device stays
+  open and its black framebuffer stays on screen until mpv shows its
+  own, in the same mode (no modeset). mpv restores the state it found
+  when it ends, which is this framebuffer, and the kernel's last-close
+  does not run. `take_back` sets master again (EBUSY while mpv still
+  holds it: retried as before), adopts the mode the CRTC has, resets the
+  HDR properties and shows black. A device that was never master gets
+  EACCES there (only a former master may set it again): then a new
+  black screen, as before. `refresh`, `blank`, `wake` and `switch_mode`
+  leave the output alone while it is yielded.
+- *Browser*: when the compositor or browser ended before the first page,
+  the log said only "the browser has ended". prmpd now quotes the last
+  three lines of `web/browser.log` (e.g. libseat's "No backend was able
+  to open a seat").
+- *Not changed*: one mpv across channel switches (`loadfile`) was
+  considered and not done: it would keep the signal only between
+  channels, and much of prmpd assumes one mpv per video.
 
 ### 8.14 Versions
 

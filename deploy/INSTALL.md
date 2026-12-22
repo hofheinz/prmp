@@ -469,9 +469,15 @@ the page full screen. Pages keep their sign-ins in `web/profile` in the
 state folder (by default `/var/lib/prmp/web/profile`). The browser's
 messages go to `web/browser.log` there.
 
-- **No picture, and `browser.log` says the seat could not be opened**:
-  seatd is not running, or the `prmp` user is not in the `seat` group.
-  After `addgroup`, restart prmpd (for your own user, log in again).
+- **The browser ends at once**: prmpd's log quotes the last lines of
+  `browser.log` ("the browser could not be started: it ended at once:
+  …").
+- **No picture, and `browser.log` says the seat could not be opened**
+  (libseat: "No backend was able to open a seat"): seatd is not running,
+  or the `prmp` user is not in the `seat` group. The package adds it
+  when it is installed or upgraded, if the group exists then; with
+  seatd installed later, run `doas addgroup prmp seat` (or upgrade
+  prmp). Then restart prmpd (for your own user, log in again).
 - **Chromium ends at once with a sandbox error**: prmpd's own sandbox
   forbids new privileges, so Chromium's setuid sandbox cannot start; its
   namespace sandbox needs unprivileged user namespaces (Alpine's kernels

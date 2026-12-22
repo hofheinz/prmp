@@ -18,7 +18,8 @@ struct Screen {
     black: Option<prmp_display::BlackScreen>,
     /// The picture is switched off (idle).
     blanked: bool,
-    /// Given to mpv ([`Display::release`]) and not taken back since.
+    /// Given to mpv ([`Display::release`]) and not taken back since; the
+    /// black screen is kept meanwhile (without the output, 0.8.23).
     released: bool,
     /// The output was connected at the last [`Display::check_hotplug`].
     connected: bool,
@@ -62,6 +63,25 @@ impl Display {
         let mut s = self.screen.lock().unwrap();
         if generation.is_some_and(|g| g != self.generation.load(Ordering::SeqCst)) {
             return Ok(());
+        }
+        // Kept under mpv (0.8.23): the output back, without the TV
+        // resyncing. Busy while mpv still holds it; another failure: a
+        // black screen anew, as before.
+        if s.released
+            && let Some(b) = s.black.as_mut()
+        {
+            match b.take_back() {
+                Ok(()) => {}
+                // Never master on this device (EACCES): the kernel gives it
+                // back only to a former master; a new one, below.
+                Err(prmp_display::Error::Io(e)) if e.kind() != std::io::ErrorKind::PermissionDenied => {
+                    return Err(e.into());
+                }
+                Err(e) => {
+                    tracing::debug!("black screen back: {e}");
+                    s.black = None;
+                }
+            }
         }
         s.released = false;
         if s.black.is_none() {
@@ -137,11 +157,14 @@ impl Display {
         });
     }
 
-    /// Give the display up (for mpv).
+    /// Give the display up (for mpv, or the browser), keeping the black
+    /// screen: see [`prmp_display::BlackScreen::yield_output`].
     pub fn release(&self) {
         let mut s = self.screen.lock().unwrap();
         self.generation.fetch_add(1, Ordering::SeqCst);
-        drop(s.black.take());
+        if let Some(b) = s.black.as_mut() {
+            b.yield_output();
+        }
         s.blanked = false;
         s.released = true;
     }
@@ -153,7 +176,7 @@ impl Display {
     /// there is no black screen).
     pub fn switch_mode(&self, name: &str) -> bool {
         let mut s = self.screen.lock().unwrap();
-        if s.blanked {
+        if s.blanked || s.released {
             return false;
         }
         let Some(d) = s.black.as_mut() else { return false };
@@ -179,6 +202,7 @@ impl Display {
         }
         let released = s.released;
         match s.black.as_mut() {
+            Some(_) if released => {}
             Some(d) => {
                 if let Err(e) = d.refresh() {
                     tracing::debug!("display refresh: {e}");
@@ -237,7 +261,7 @@ impl Display {
     /// Switch the picture off (idle): the TV sees no signal.
     pub fn blank(&self) {
         let mut s = self.screen.lock().unwrap();
-        if s.blanked {
+        if s.blanked || s.released {
             return;
         }
         if let Some(d) = s.black.as_mut() {
@@ -254,7 +278,7 @@ impl Display {
     /// The black picture again after [`Display::blank`].
     pub fn wake(&self) {
         let mut s = self.screen.lock().unwrap();
-        if !s.blanked {
+        if !s.blanked || s.released {
             return;
         }
         if let Some(d) = s.black.as_mut() {
