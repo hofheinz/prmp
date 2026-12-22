@@ -1743,12 +1743,16 @@ impl Player {
                         self.video_nudge(video.as_ref().unwrap(), k == key::RIGHT).await;
                         Ok(())
                     }
-                    _ => Ok(()),
+                    _ => {
+                        remote_ctl::unused_key(&[k], false);
+                        Ok(())
+                    }
                 };
                 if let Err(e) = r {
                     tracing::debug!("remote key {k:#x}: {e}");
                 }
             }
+            BusEvent::VendorKey(code) if self.cfg.cec.remote_keys => remote_ctl::unused_key(&code, true),
             BusEvent::AddressChanged(_) | BusEvent::TvPower(_) | BusEvent::ActiveSource { .. } => {
                 self.emit_status();
             }

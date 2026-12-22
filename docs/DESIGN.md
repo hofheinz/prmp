@@ -4454,6 +4454,35 @@ goes there; reveal; show on the TV.
   The app loads it with its player client (token, pinned certificate).
 - *Config*: `[online_video] mediathek` (default true), format 24.
 
+### 8.13zzd Audio description, keys the TV keeps (0.8.26)
+
+- *Observed*: live TV sometimes started with the audio description. DVB
+  flags it ("visual impaired commentary"), FFmpeg and mpv report the flag
+  (`visual-impaired` in `track-list`), but mpv's choice of audio track
+  ranks only the preferred language, the default flag and the order: an
+  audio description in the same language that comes first wins.
+- *Choice*: prmpd corrects it once at the start, before the forced
+  subtitles are chosen (they follow the sound): if mpv took an
+  accessible version (`mpv::accessible_version`: either flag, the codes
+  `qad`, `qks` or `mis` that German broadcasters use for audio
+  description and clear speech, or a title that says so) and an ordinary
+  track exists, `mpv::audio_version` picks the ordinary one in the first
+  preferred language, else in the language mpv took, else flagged
+  default, else the first. `[mpv] audio_description = true` (format 25)
+  turns this around. Not when `[mpv] args` sets `--aid`; the user's
+  later choice in the app is left alone. The app names such tracks
+  ("audio description"). Each file starts its own mpv, so a channel
+  switch is a new start.
+- *Remote keys*: CEC delivers only keys the TV passes on (a Panasonic TV
+  passes on more after its vendor command handshake, which prmp-cec
+  already answers). Its guide key and volume keys stay with the TV; the
+  volume goes from the TV to the soundbar as directed messages, which the
+  Pi's CEC adapter does not see (the vc4 driver has no "monitor all").
+  prmpd now logs, the first time each, a key the TV passes on that does
+  nothing, and keys in the TV maker's own code (`<Vendor Remote Button
+  Down>`, before answered with Feature Abort), so the log shows what a
+  TV offers.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

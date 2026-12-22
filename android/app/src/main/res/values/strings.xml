@@ -603,6 +603,7 @@
     <string name="video_next_chapter">Next chapter</string>
     <string name="video_back_10">Back 10 seconds</string>
     <string name="video_forward_10">Forward 10 seconds</string>
+    <string name="video_audio_accessible">audio description</string>
     <string name="video_audio">Audio</string>
     <string name="video_subtitles_off">No subtitles</string>
     <string name="video_chapters">Chapters</string>

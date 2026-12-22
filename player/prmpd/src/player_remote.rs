@@ -53,6 +53,28 @@ pub const ACTIONS: &[&str] = &[
     "repeat",
 ];
 
+/// Log a key from the TV that does nothing here (0.8.26), at info the
+/// first time each, so the log shows which keys a TV passes on: `vendor`
+/// for a key in the TV maker's own code.
+pub fn unused_key(code: &[u8], vendor: bool) {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<(bool, Vec<u8>)>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let hex = code.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    let what = match (vendor, code) {
+        (true, _) => format!("a key in the TV maker's own code ({hex})"),
+        (false, [k]) => match key_name(*k) {
+            Some(name) => format!("the key {name} (0x{hex})"),
+            None => format!("the key 0x{hex}"),
+        },
+        (false, _) => format!("the key {hex}"),
+    };
+    if SEEN.lock().unwrap().insert((vendor, code.to_vec())) {
+        tracing::info!("CEC: the TV passed on {what}; it does nothing here");
+    } else {
+        tracing::debug!("CEC: the TV passed on {what}; it does nothing here");
+    }
+}
+
 /// The name of a key that can be assigned.
 pub fn key_name(code: u8) -> Option<&'static str> {
     KEYS.iter().find(|(_, c)| *c == code).map(|(n, _)| *n)

@@ -857,6 +857,8 @@ data class VideoTrack(
     val selected: Boolean = false,
     val default: Boolean = false,
     val forced: Boolean = false,
+    /** An audio description or another version for accessibility (0.8.26). */
+    val accessible: Boolean = false,
 )
 
 /** A chapter of the playing video and where it starts. */

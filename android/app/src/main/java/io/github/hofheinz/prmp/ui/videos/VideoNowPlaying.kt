@@ -276,19 +276,21 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
             val audio = v.tracks.filter { it.type == "audio" }
             val subs = v.tracks.filter { it.type == "sub" }
+            val accessible = stringResource(R.string.video_audio_accessible)
+            val label = { t: VideoTrack -> trackLabel(t, accessible) }
             if (audio.size > 1) {
                 Picker(
                     Icons.Filled.Audiotrack,
-                    audio.firstOrNull { it.selected }?.let { trackLabel(it) } ?: stringResource(R.string.video_audio),
-                    audio.map { trackLabel(it) to it.selected },
+                    audio.firstOrNull { it.selected }?.let { label(it) } ?: stringResource(R.string.video_audio),
+                    audio.map { label(it) to it.selected },
                 ) { i -> repo.command { videoSelect(audio = audio[i].id.toString()) } }
             }
             if (subs.isNotEmpty()) {
                 val off = stringResource(R.string.video_subtitles_off)
                 Picker(
                     Icons.Filled.Subtitles,
-                    subs.firstOrNull { it.selected }?.let { trackLabel(it) } ?: off,
-                    listOf(off to subs.none { it.selected }) + subs.map { trackLabel(it) to it.selected },
+                    subs.firstOrNull { it.selected }?.let { label(it) } ?: off,
+                    listOf(off to subs.none { it.selected }) + subs.map { label(it) to it.selected },
                 ) { i -> repo.command { videoSelect(sub = if (i == 0) "no" else subs[i - 1].id.toString()) } }
             }
             if (v.chapters.size > 1) {
@@ -344,9 +346,11 @@ private fun DecoderLine(d: VideoDecoder, out: io.github.hofheinz.prmp.api.VideoO
     )
 }
 
-/** "Deutsch · AC3 5.1 · Commentary" */
-private fun trackLabel(t: VideoTrack): String {
-    val lang = t.lang?.let { code -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).takeIf { it.isNotBlank() && it != code } ?: code }
+/** "Deutsch · AC3 5.1 · Commentary"; [accessible] names an audio description. */
+private fun trackLabel(t: VideoTrack, accessible: String): String {
+    // The codes German broadcasters give their audio description and clear
+    // speech are no languages: the label says what they are.
+    val lang = t.lang?.takeUnless { t.accessible && it.lowercase() in setOf("qad", "qks", "mis") }?.let { code -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).takeIf { it.isNotBlank() && it != code } ?: code }
     val channels = when (t.channels) {
         null -> null
         1 -> "mono"
@@ -356,7 +360,15 @@ private fun trackLabel(t: VideoTrack): String {
         else -> "${t.channels} ch"
     }
     val codec = t.codec?.uppercase()?.replace("TRUEHD", "TrueHD")
-    val parts = listOfNotNull(lang, listOfNotNull(codec, channels).joinToString(" ").takeIf { it.isNotEmpty() }, t.title, if (t.forced) "forced" else null)
+    // mpv names flagged tracks "visual impaired" itself: in the app's language instead.
+    val title = t.title?.takeUnless { t.accessible && it.lowercase() in setOf("visual impaired", "hearing impaired") }
+    val parts = listOfNotNull(
+        lang,
+        listOfNotNull(codec, channels).joinToString(" ").takeIf { it.isNotEmpty() },
+        title,
+        if (t.accessible && title == null) accessible else null,
+        if (t.forced) "forced" else null,
+    )
     return parts.joinToString(" · ").ifEmpty { "#${t.id}" }
 }
 

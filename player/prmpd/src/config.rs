@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 24;
+pub const CONFIG_VERSION: u32 = 25;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -504,6 +504,10 @@ pub struct MpvConfig {
     /// Preferred subtitle languages (mpv `--slang`), as above. Whether
     /// subtitles show at all is a player setting (the app's Settings).
     pub subtitle_languages: String,
+    /// Start with the audio description (for the blind) where a video has
+    /// one, instead of the ordinary sound (0.8.26; default false: away
+    /// from one that mpv would choose).
+    pub audio_description: bool,
     /// Options per kind of video (`hevc`, `software`, `hdr`), replacing
     /// prmpd's own (see `video::picture::PROFILES`); `args` apply to every
     /// video and win over them.
@@ -553,6 +557,7 @@ impl Default for MpvConfig {
             audio_passthrough: "ac3,eac3,dts".into(),
             audio_languages: String::new(),
             subtitle_languages: String::new(),
+            audio_description: false,
             profiles: Default::default(),
         }
     }
@@ -1015,7 +1020,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 21 → 22: [online_video] cookies is new (optional).
             10 | 11 | 13 | 14 | 15 | 17 | 20 | 21 => {}
             // 23 → 24: [online_video] mediathek is new (optional, on).
-            23 => {}
+            // 24 → 25: [mpv] audio_description is new (optional, off).
+            23 | 24 => {}
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
             // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
             22 => {
@@ -1182,6 +1188,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             21 => out = add_to_section(&out, "online_video", COOKIES_COMMENT),
             22 => out = auto_volume_target(&out),
             23 => out = add_to_section(&out, "online_video", MEDIATHEK_COMMENT),
+            24 => out = add_to_section(&out, "mpv", AUDIO_DESCRIPTION_COMMENT),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
@@ -1433,6 +1440,14 @@ pub const TELETEXT_COMMENT: &str = "\
 ";
 
 /// 23 → 24: `[online_video] mediathek`, documented (commented out).
+pub const AUDIO_DESCRIPTION_COMMENT: &str = "\
+# Where a programme or film also has an audio description (for the blind)
+# or another version for accessibility, such as clear speech, it starts
+# with the ordinary sound; true starts with the audio description instead
+# (0.8.26). The sound can always be changed in the app while it plays.
+# audio_description = false
+";
+
 pub const MEDIATHEK_COMMENT: &str = "\
 # Search in the public broadcasters' Mediatheken (ARD, ZDF, arte, 3sat,
 # ORF, SRF and more, 0.8.25) through MediathekViewWeb's index
@@ -2223,6 +2238,21 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_24_to_25_documents_audio_description() {
+        let old = "version = 24\n[mpv]\naudio_languages = \"de\"\n\n[audio]\n";
+        let new = migrate_text_to(old, 24, 25);
+        assert_eq!(
+            new,
+            format!("version = 25\n[mpv]\naudio_languages = \"de\"\n{AUDIO_DESCRIPTION_COMMENT}\n[audio]\n")
+        );
+        assert_eq!(migrate_text_to(&new, 24, 25), new);
+        assert!(!Config::parse(old).unwrap().0.mpv.audio_description);
+        let on = new.replace("# audio_description = false", "audio_description = true");
+        assert!(Config::parse(&on).unwrap().0.mpv.audio_description);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(AUDIO_DESCRIPTION_COMMENT));
     }
 
     #[test]

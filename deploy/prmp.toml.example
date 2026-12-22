@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 24
+version = 25
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -132,6 +132,11 @@ audio_passthrough = "ac3,eac3,dts"
 # or with `prmpctl video subtitles`.
 audio_languages = ""
 subtitle_languages = ""
+# Where a programme or film also has an audio description (for the blind)
+# or another version for accessibility, such as clear speech, it starts
+# with the ordinary sound; true starts with the audio description instead
+# (0.8.26). The sound can always be changed in the app while it plays.
+# audio_description = false
 # Options only for videos from files: the library's films and disc images,
 # and recordings (not live TV, radio or online videos); after the args above.
 # E.g. fewer, larger reads from a disk that is heard when it reads:

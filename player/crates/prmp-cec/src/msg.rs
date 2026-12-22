@@ -50,6 +50,10 @@ pub mod op {
     pub const VENDOR_COMMAND: u8 = 0x89;
     /// `<Give Device Vendor ID>`.
     pub const GIVE_DEVICE_VENDOR_ID: u8 = 0x8c;
+    /// `<Vendor Remote Button Down>`: a key of the TV maker's own.
+    pub const VENDOR_REMOTE_BUTTON_DOWN: u8 = 0x8a;
+    /// `<Vendor Remote Button Up>`.
+    pub const VENDOR_REMOTE_BUTTON_UP: u8 = 0x8b;
     /// `<Menu Request>`.
     pub const MENU_REQUEST: u8 = 0x8d;
     /// `<Menu Status>`: 0 = a menu is shown, 1 = none.
@@ -322,6 +326,9 @@ pub enum BusEvent {
     AddressChanged(Option<u16>),
     /// A remote-control key was pressed (RC passthrough from the TV).
     Key(u8),
+    /// A key the TV passes on in its maker's own code (`<Vendor Remote
+    /// Button Down>`): the operands as sent.
+    VendorKey(Vec<u8>),
     /// The TV said who made it (`<Device Vendor ID>`, or a `<Vendor Command
     /// With ID>` of its own), the first time or a different one.
     TvVendor(u32),
@@ -560,8 +567,12 @@ impl BusState {
                     events.push(BusEvent::Key(k));
                 }
             }
+            op::VENDOR_REMOTE_BUTTON_DOWN if !m.operands.is_empty() => {
+                events.push(BusEvent::VendorKey(m.operands.clone()));
+            }
             // Messages we see but need not answer.
             op::USER_CONTROL_RELEASED
+            | op::VENDOR_REMOTE_BUTTON_UP
             | op::FEATURE_ABORT
             | op::REPORT_PHYSICAL_ADDR
             | op::SET_OSD_NAME
@@ -745,6 +756,11 @@ mod tests {
         assert!(r.is_empty(), "never abort an abort");
         let (_, e) = s.handle(&Message::new(0, 4, op::USER_CONTROL_PRESSED, &[key::PAUSE]));
         assert_eq!(e, vec![BusEvent::Key(key::PAUSE)]);
+        // A key in the TV maker's own code: reported, not refused.
+        let (r, e) = s.handle(&Message::new(0, 4, op::VENDOR_REMOTE_BUTTON_DOWN, &[0x12, 0x34]));
+        assert_eq!((r, e), (vec![], vec![BusEvent::VendorKey(vec![0x12, 0x34])]));
+        let (r, e) = s.handle(&Message::new(0, 4, op::VENDOR_REMOTE_BUTTON_UP, &[]));
+        assert!(r.is_empty() && e.is_empty());
         // The menu status follows prmpd's guide on the TV.
         let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[2]));
         assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[1])]);

@@ -40,7 +40,9 @@ Mit der TV-Fernbedienung (HDMI-CEC, siehe auch [Einstellungen](settings) → Vid
 - **OK** zeigt das Programm auf dem Fernseher (siehe unten). **Info** zeigt Sender und Sendung noch einmal an.
 - **Text** und die **Farbtasten** zeigen den [Videotext](teletext) des Senders auf dem Fernseher.
 
-Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter. Die Pfeiltasten funktionieren meist.
+Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter. Die Pfeiltasten funktionieren meist. Manche Tasten behält der Fernseher immer für sich, was der Player auch tut: seine eigene Programmtaste und bei vielen Fernsehern (etwa von Panasonic) die Lautstärketasten, die dann über den Fernseher die Lautstärke der Soundbar einstellen. Das Protokoll des Players nennt jede Taste, die der Fernseher weitergibt, die aber noch nichts tut („CEC: the TV passed on …“). Solche Tasten kannst du unter **Tasten der TV-Fernbedienung** belegen, wenn sie dort aufgeführt sind.
+
+Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player mit dem gewöhnlichen Ton. Die Audiodeskription kannst du in [Läuft gerade](now-playing) beim Ton wählen. Soll er immer mit der Audiodeskription beginnen, setze **[mpv] audio_description = true** in der Konfiguration des Players.
 
 ## Fernsehen pausieren
 **Pause** hält die Sendung an. Der Player behält, was inzwischen gesendet wird, in seinem Speicher. **Abspielen** macht dort weiter, wo du pausiert hast, und die Sendung läuft dann entsprechend zeitversetzt. Der Fernseher zeigt das an, z. B. „3 min zeitversetzt“.

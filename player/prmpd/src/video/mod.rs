@@ -275,6 +275,11 @@ impl Videos {
         if !self.mpv.audio_languages.trim().is_empty() {
             args.push(format!("--alang={}", self.mpv.audio_languages.replace(' ', "")));
         }
+        // The ordinary sound rather than an audio description, or the other
+        // way round (0.8.26), unless `mpv.args` chooses a track itself.
+        let alang: Vec<String> =
+            self.mpv.audio_languages.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let accessible_audio = (!has(&args, "--aid")).then_some((self.mpv.audio_description, alang));
         let slang: Vec<String> =
             self.mpv.subtitle_languages.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
         if !slang.is_empty() {
@@ -339,6 +344,7 @@ impl Videos {
             env,
             window: true,
             forced_subs,
+            accessible_audio,
             picture: None,
             black_bars: match *self.black_bars.lock().unwrap() {
                 view::BlackBars::Never => false,
@@ -616,6 +622,7 @@ impl Videos {
         let mut spec = self.spec(Target::File(path.to_path_buf()), 0, None);
         spec.args = ["--vo=null", "--ao=null", "--pause", "--aid=no", "--sid=no"].map(String::from).to_vec();
         spec.forced_subs = None;
+        spec.accessible_audio = None;
         spec.window = false;
         spec.socket = self.socket.with_file_name("mpv-probe.sock");
         let mpv = Mpv::start(&spec).await.ok()?;
@@ -680,6 +687,7 @@ impl Videos {
         let mut spec = self.spec(Target::Bluray(self.lib.absolute(v), None), 0, None);
         spec.args = vec!["--vo=null".into(), "--ao=null".into(), "--pause".into()];
         spec.forced_subs = None;
+        spec.accessible_audio = None;
         spec.socket = self.socket.with_file_name("mpv-probe.sock");
         let mpv = Mpv::start(&spec).await.ok()?;
         let mut ch = mpv.changes();

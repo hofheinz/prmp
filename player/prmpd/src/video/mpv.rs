@@ -169,6 +169,13 @@ pub struct Spec {
     /// Take the display (full screen, black at once); not for sound only
     /// (internet radio, where mpv writes the sound into a pipe).
     pub window: bool,
+    /// The sound to start with (0.8.26): `Some(false)` moves away from an
+    /// audio description (or another [`accessible_version`]) that mpv chose
+    /// when the ordinary sound is there too (mpv takes the first of tracks
+    /// in the same language, whatever their flags); `Some(true)` prefers
+    /// the audio description; `None` leaves mpv's choice. With the
+    /// preferred audio languages, which rank the tracks to switch to.
+    pub accessible_audio: Option<(bool, Vec<String>)>,
     /// Subtitles "only forced": mpv starts without subtitles (`--sid=no`)
     /// and prmpd picks a forced track itself once the tracks are known,
     /// in the language of the sound, else in these languages (in order).
@@ -196,6 +203,10 @@ pub struct TrackInfo {
     pub selected: bool,
     pub default: bool,
     pub forced: bool,
+    /// Audio description (for the blind), or another version for
+    /// accessibility, such as clear speech: see [`accessible_version`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub accessible: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -500,6 +511,8 @@ pub struct Mpv {
     last_vid: Mutex<Option<i64>>,
     /// See [`Spec::forced_subs`].
     forced_subs: Option<Vec<String>>,
+    /// See [`Spec::accessible_audio`].
+    accessible_audio: Option<(bool, Vec<String>)>,
     /// See [`Spec::picture`].
     plan: Mutex<Option<super::picture::Plan>>,
     /// mpv shows the picture (and its on-screen display).
@@ -695,6 +708,7 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
                                 selected: t["selected"].as_bool().unwrap_or(false),
                                 default: t["default"].as_bool().unwrap_or(false),
                                 forced: t["forced"].as_bool().unwrap_or(false),
+                                accessible: accessible_version(t),
                             })
                         })
                         .collect()
@@ -876,6 +890,7 @@ impl Mpv {
             ctl: tokio::sync::Mutex::new(()),
             last_vid: Mutex::new(None),
             forced_subs: spec.forced_subs.clone(),
+            accessible_audio: spec.accessible_audio.clone(),
             plan: Mutex::new(spec.picture.clone()),
             osd: spec.window,
             view: Mutex::new(super::view::View::from_args(&spec.args)),
@@ -933,8 +948,8 @@ impl Mpv {
             // Older mpv versions lack some properties; that is fine.
             let _ = mpv.command(json!(["observe_property", i + 1, p])).await;
         }
-        if mpv.forced_subs.is_some() {
-            tokio::spawn(mpv.clone().forced_subs_at_start());
+        if mpv.forced_subs.is_some() || mpv.accessible_audio.is_some() {
+            tokio::spawn(mpv.clone().tracks_at_start());
         }
         if spec.window {
             tokio::spawn(mpv.clone().report_decoder());
@@ -972,7 +987,10 @@ impl Mpv {
     /// choice if mpv's own selection came later. Always with the track
     /// list: a `playback-restart` seen before it would find nothing to
     /// choose from.
-    async fn forced_subs_at_start(self: Arc<Self>) {
+    ///
+    /// The sound first (see [`Spec::accessible_audio`]): the forced
+    /// subtitles follow its language.
+    async fn tracks_at_start(self: Arc<Self>) {
         let known = |s: &State| {
             s.end.is_some()
                 || (!s.tracks.is_empty()
@@ -981,6 +999,23 @@ impl Mpv {
                         || (s.started && !s.tracks.iter().any(|t| t.kind == "audio"))))
         };
         if !self.wait_for(Duration::from_secs(60), known).await || self.has_exited() {
+            return;
+        }
+        if let Some((want, langs)) = &self.accessible_audio {
+            let st = self.state();
+            if let Some(pick) = audio_version(&st.tracks, *want, langs) {
+                let from = st.tracks.iter().find(|t| t.kind == "audio" && t.selected);
+                tracing::info!(
+                    "sound: track {pick} instead of {} ({})",
+                    from.map_or(0, |t| t.id),
+                    if *want { "audio description preferred" } else { "not the audio description" }
+                );
+                let _ = self.set("aid", json!(pick)).await;
+                let taken = |s: &State| s.tracks.iter().any(|t| t.kind == "audio" && t.id == pick && t.selected);
+                self.wait_for(Duration::from_secs(1), taken).await;
+            }
+        }
+        if self.forced_subs.is_none() {
             return;
         }
         for _ in 0..3 {
@@ -1712,6 +1747,61 @@ pub fn forced_sub(tracks: &[TrackInfo], audio: Option<i64>, langs: &[String]) ->
     })
 }
 
+/// Whether a track of mpv's `track-list` is a version for accessibility
+/// rather than the ordinary one: an audio description (DVB's "visual
+/// impaired commentary", which FFmpeg and mpv flag), sound for the hard of
+/// hearing (clear speech), the language codes German broadcasters use for
+/// these (`qad`, `qks`, and `mis` for ARD's audio description), or a title
+/// that says so (HLS and files name them).
+pub fn accessible_version(t: &Value) -> bool {
+    if t["visual-impaired"].as_bool() == Some(true) || t["hearing-impaired"].as_bool() == Some(true) {
+        return true;
+    }
+    if t["lang"].as_str().is_some_and(|l| matches!(l.to_ascii_lowercase().as_str(), "qad" | "qks" | "mis")) {
+        return true;
+    }
+    let title = t["title"].as_str().unwrap_or_default().to_lowercase().replace(['-', '_'], " ");
+    [
+        "audiodeskription",
+        "audio deskription",
+        "audio description",
+        "audiodescription",
+        "hörfilm",
+        "hörfassung",
+        "klare sprache",
+        "clear speech",
+        "visual impaired",
+        "visually impaired",
+        "hearing impaired",
+        "audiodescrizione",
+        "audio descriptive",
+    ]
+    .iter()
+    .any(|w| title.contains(w))
+}
+
+/// The sound to switch to at the start (see [`Spec::accessible_audio`]):
+/// when the selected audio track is (`want` false) or is not (`want` true)
+/// an accessible version and another track is the other kind, the best of
+/// those: in the first preferred language, else the language of the
+/// selected track, else flagged default, else the first.
+pub fn audio_version(tracks: &[TrackInfo], want: bool, langs: &[String]) -> Option<i64> {
+    let audio = || tracks.iter().filter(|t| t.kind == "audio");
+    let now = audio().find(|t| t.selected)?;
+    if now.accessible == want {
+        return None;
+    }
+    let lang_rank = |t: &TrackInfo| {
+        let l = t.lang.as_deref().unwrap_or("");
+        langs.iter().position(|p| same_language(l, p)).unwrap_or(langs.len())
+    };
+    let same = |t: &TrackInfo| match (&t.lang, &now.lang) {
+        (Some(a), Some(b)) => !same_language(a, b),
+        _ => true,
+    };
+    audio().filter(|t| t.accessible == want).min_by_key(|t| (lang_rank(t), same(t), !t.default, t.id)).map(|t| t.id)
+}
+
 /// Whether two language codes (ISO 639-1 or -2, `de`, `deu`, `ger`,
 /// `de-CH`) name the same language.
 pub fn same_language(a: &str, b: &str) -> bool {
@@ -2016,6 +2106,7 @@ mod tests {
             env: vec![],
             window: true,
             forced_subs: None,
+            accessible_audio: None,
             picture: None,
             black_bars: false,
         };
@@ -2090,6 +2181,7 @@ mod tests {
             env: vec![],
             window: true,
             forced_subs: None,
+            accessible_audio: None,
             picture: None,
             black_bars: false,
         };
@@ -2146,6 +2238,88 @@ mod tests {
         assert_eq!(forced_sub(&bare, Some(1), &langs(&[])), Some(4));
         assert!(same_language("de-CH", "ger") && same_language("ENG", "en") && !same_language("de", "en"));
         assert!(!same_language("", "") && same_language("xyz", "xyz"));
+    }
+
+    #[test]
+    fn audio_description_versions() {
+        let v = |t: Value| accessible_version(&t);
+        assert!(v(json!({"lang": "deu", "visual-impaired": true})));
+        assert!(v(json!({"lang": "deu", "hearing-impaired": true})));
+        assert!(v(json!({"lang": "qad"})) && v(json!({"lang": "MIS"})) && v(json!({"lang": "qks"})));
+        assert!(v(json!({"lang": "de", "title": "Deutsch (Audiodeskription)"})));
+        assert!(v(json!({"title": "Audio-Description"})) && v(json!({"title": "Klare Sprache"})));
+        assert!(!v(json!({"lang": "deu", "title": "Deutsch", "visual-impaired": false})));
+        assert!(!v(json!({"lang": "eng", "title": "Original"})) && !v(json!({})));
+
+        let t = |id, lang: &str, accessible, selected, default| TrackInfo {
+            id,
+            kind: "audio".into(),
+            lang: Some(lang.into()),
+            accessible,
+            selected,
+            default,
+            ..Default::default()
+        };
+        let langs = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // A broadcast with the audio description first: the ordinary sound.
+        let tv =
+            vec![t(1, "deu", true, true, false), t(2, "deu", false, false, false), t(3, "eng", false, false, false)];
+        assert_eq!(audio_version(&tv, false, &langs(&["de"])), Some(2));
+        assert_eq!(audio_version(&tv, false, &langs(&[])), Some(2), "the language of mpv's choice");
+        assert_eq!(audio_version(&tv, false, &langs(&["en", "de"])), Some(3), "the preferred language first");
+        // Already ordinary, or wanted: nothing to change.
+        assert_eq!(audio_version(&tv, true, &langs(&["de"])), None);
+        let ordinary = vec![t(1, "deu", false, true, false), t(2, "deu", true, false, false)];
+        assert_eq!(audio_version(&ordinary, false, &langs(&["de"])), None);
+        assert_eq!(audio_version(&ordinary, true, &langs(&["de"])), Some(2), "audio description preferred");
+        // Only the audio description: it stays.
+        assert_eq!(audio_version(&[t(1, "deu", true, true, false)], false, &[]), None);
+        // The default flag decides between equals; nothing selected: nothing.
+        let two =
+            vec![t(1, "mis", true, true, false), t(2, "deu", false, false, false), t(3, "deu", false, false, true)];
+        assert_eq!(audio_version(&two, false, &langs(&["de"])), Some(3));
+        let none = vec![t(1, "deu", true, false, false), t(2, "deu", false, false, false)];
+        assert_eq!(audio_version(&none, false, &[]), None);
+    }
+
+    /// A broadcast whose first audio track is the audio description (flagged
+    /// as DVB does: "visual impaired"): mpv takes it, prmpd moves to the
+    /// ordinary sound at the start; with `audio_description` the other way.
+    #[tokio::test]
+    async fn real_mpv_skips_audio_description() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("ad.ts");
+        let st = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=25"])
+            .args(["-f", "lavfi", "-i", "sine=f=440", "-f", "lavfi", "-i", "sine=f=880", "-t", "4"])
+            .args(["-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "mpeg2video", "-c:a", "mp2"])
+            .args(["-metadata:s:a:0", "language=deu", "-metadata:s:a:1", "language=deu"])
+            .args(["-disposition:a:0", "visual_impaired", "-disposition:a:1", "0"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let selected = |s: &State| s.tracks.iter().find(|t| t.kind == "audio" && t.selected).map(|t| t.id);
+        for (want, expect) in [(None, 1), (Some(false), 2), (Some(true), 1)] {
+            let mut spec = test_spec(dir.path(), clip.clone(), &["--vo=null", "--ao=null", "--alang=de"]);
+            spec.accessible_audio = want.map(|w| (w, vec!["de".to_string()]));
+            let mpv = Mpv::start(&spec).await.unwrap();
+            until(&mpv, "tracks", |s| s.tracks.iter().any(|t| t.kind == "audio" && t.selected)).await;
+            let first = mpv.state().tracks.iter().find(|t| t.id == 1 && t.kind == "audio").cloned().unwrap();
+            assert!(first.accessible, "flagged: {first:?}");
+            if want == Some(false) {
+                until(&mpv, "switched", |s| selected(s) == Some(2)).await;
+            } else {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            assert_eq!(selected(&mpv.state()), Some(expect), "{want:?}");
+            mpv.quit().await;
+            mpv.wait().await;
+        }
     }
 
     #[test]
@@ -2208,6 +2382,7 @@ mod tests {
             env: vec![],
             window: true,
             forced_subs: None,
+            accessible_audio: None,
             picture: None,
             black_bars: false,
         }

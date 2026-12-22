@@ -40,7 +40,9 @@ With the TV remote (HDMI-CEC; see also [Settings](settings) → Video → **TV r
 - **OK** shows the TV guide on the TV (see below). **Info** shows the channel and its programme again.
 - **Text** and the **colour keys** show the channel's [teletext](teletext) on the TV.
 
-Not every TV passes the channel and number keys on to the player; the arrows usually work.
+Not every TV passes the channel and number keys on to the player; the arrows usually work. Some keys always stay with the TV, whatever the player does: its own guide key and the volume keys on many TVs (Panasonic, for example), which then set the soundbar's volume through the TV. The player's log names each key the TV passes on but which does nothing yet ("CEC: the TV passed on …"); such keys can be given an action in **TV remote keys**, if listed there.
+
+Where a channel also sends an audio description (for the blind), the player starts with the ordinary sound; the audio description can be chosen in [Now playing](now-playing) under the sound. To always start with the audio description, set **[mpv] audio_description = true** in the player's configuration.
 
 ## Pausing live TV
 **Pause** holds the programme. The player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live. The TV says so, for example "3 min behind live".

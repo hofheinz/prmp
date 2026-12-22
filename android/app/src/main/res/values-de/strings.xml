@@ -601,6 +601,7 @@
     <string name="video_next_chapter">Nächstes Kapitel</string>
     <string name="video_back_10">10 Sekunden zurück</string>
     <string name="video_forward_10">10 Sekunden vor</string>
+    <string name="video_audio_accessible">Audiodeskription</string>
     <string name="video_audio">Tonspur</string>
     <string name="video_subtitles_off">Keine Untertitel</string>
     <string name="video_chapters">Kapitel</string>

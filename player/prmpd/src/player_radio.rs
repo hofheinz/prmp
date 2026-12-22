@@ -380,6 +380,7 @@ impl Player {
                 .collect(),
             window: false,
             forced_subs: None,
+            accessible_audio: None,
             picture: None,
             black_bars: false,
         }
@@ -787,6 +788,7 @@ mod tests {
             env: vec![("HOME".into(), tmp.path().display().to_string())],
             window: false,
             forced_subs: None,
+            accessible_audio: None,
             picture: None,
             black_bars: false,
         };
