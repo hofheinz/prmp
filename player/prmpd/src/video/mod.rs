@@ -258,6 +258,14 @@ impl Videos {
             if !has(&args, "--demuxer-max-bytes") {
                 args.push(format!("--demuxer-max-bytes={}MiB", live_buffer_mib(mem_total_kib())));
             }
+            // A stream that lists a part which never sends (a DVB data
+            // service, an empty subtitle stream, as FRITZ!Box channels do)
+            // kept FFmpeg analysing for its full 5 s (7 s over HTTP) before
+            // mpv opened it; 1 s finds the picture and sound (0.8.22: the
+            // first picture after about 1.6 s instead of 5.7 s).
+            if !has(&args, "--demuxer-lavf-analyzeduration") {
+                args.push("--demuxer-lavf-analyzeduration=1".into());
+            }
         }
         let sink = if has(&args, "--audio-spdif") { None } else { prmp_audio::hdmi::hdmi_sink(&self.audio_device) };
         let passthrough = passthrough_for(&self.mpv.audio_passthrough, &self.audio_device, sink.as_ref());
@@ -879,6 +887,9 @@ mod tests {
         assert!(live.contains(&"--cache=yes".to_string()), "{live:?}");
         assert!(live.iter().any(|a| a.starts_with("--demuxer-max-bytes=")), "{live:?}");
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--cache=")));
+        // Streams open after a short analysis (0.8.22); files as mpv does.
+        assert!(live.contains(&"--demuxer-lavf-analyzeduration=1".to_string()), "{live:?}");
+        assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--demuxer-lavf-analyzeduration")));
         // No subtitles drawn on the black window.
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--sub-visibility=no".to_string()));
     }

@@ -258,6 +258,14 @@ If the provider moves channels, import the lists again. A channel at an
 address that is no longer sent stops working: remove it, or replace the
 list.
 
+Switching channels takes a second or two: the box tunes to the new
+frequency (faster for a channel on the same one) and the picture waits
+for the stream's next key frame. prmpd lets mpv analyse a stream for
+1 s only (`--demuxer-lavf-analyzeduration=1`; a value of your own in
+`[mpv] args` wins), as these channels list parts that never send and
+FFmpeg otherwise waits 5 s for them. The log says how long each switch
+took ("TV: "Das Erste HD" on screen after 2.1 s").
+
 ### The German public broadcasters' streams
 
 The German public broadcasters' own streams use https (port 443, which

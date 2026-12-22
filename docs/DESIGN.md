@@ -4331,6 +4331,28 @@ goes there; reveal; show on the TV.
   original TV passes its keys without one; one shown all the time might
   change what such a TV does with them).
 
+### 8.13zz Faster channel switches (0.8.22)
+
+- *Observed*: a switch between DVB-C channels from a FRITZ!Box took
+  several seconds. Reproduced with a stream whose PMT lists two
+  elementary streams that never send (PES private data and private
+  sections, as DVB data services and empty subtitle streams do; such
+  channels show "Unsupported codec … id 0" in ffprobe): FFmpeg's stream
+  analysis waits for their parameters until its limit, 5 s over RTSP
+  (7 s for MPEG-TS over HTTP). mpv's first picture came after 5.7 s over
+  RTSP (7.6 s over HTTP) instead of 1.4 s without those streams.
+- *Changed*: live streams (`Target::Stream`) get
+  `--demuxer-lavf-analyzeduration=1` unless `[mpv] args` set it: 1.6 s
+  over RTSP and HTTP, with a key frame every 2 s too (H.264 720p50 and
+  AC-3 found). 0.5 s was slower (2.5 s: mpv then waits for the picture's
+  parameters itself). Files and online videos keep mpv's default.
+- *Log*: `TV: "NAME" on screen after N.N s` for each channel started.
+- *Not changed*: the rest of a switch (the last mpv ended, black, a new
+  mpv, the box tuning and the next key frame). One mpv kept across
+  switches (`loadfile`) would save its start (some 0.3 s) but not the
+  source's share; not done. The display mode stays the same between
+  channels of one frame rate (*Auto* uses 1080p and up).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -92,6 +92,7 @@ impl Player {
         note: Option<&'static str>,
     ) -> Result<(), PlayerError> {
         let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
+        let begun = std::time::Instant::now();
         let starting = self.starting("channel", json!(channel.id), &channel.name);
         if !self.on_screen() {
             starting.phase("tv");
@@ -168,6 +169,11 @@ impl Player {
                     while !mpv.state().started && changes.changed().await.is_ok() {}
                 })
                 .await;
+                // How long the switch took (0.8.22): the source's share
+                // (the tuner, the stream) is most of it.
+                if mpv.state().started {
+                    tracing::info!("TV: \"{}\" on screen after {:.1} s", c.name, begun.elapsed().as_secs_f64());
+                }
                 tv_banner(&ch, &mpv, &c, lang, note).await;
             });
         }
