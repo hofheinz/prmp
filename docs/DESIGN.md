@@ -3250,7 +3250,8 @@ so that it can be dropped without touching `main`.
 - *CEC menu status*: while the guide is open prmpd tells the TV
   `<Menu Status> activated` (and answers `<Menu Request>` so), and
   `deactivated` when it closes; TVs pass the navigation keys on to a
-  device that shows a menu.
+  device that shows a menu. For a Panasonic TV the menu counts as shown
+  all the time (0.8.21, §8.13zy).
 - *API*: `POST /tv/screen-guide {"key": open|close|toggle|up|down|
   page_up|page_down|left|right|ok|back}` answers `{"open"}` (capability
   `tv_screen_guide`); `prmpctl live-tv screen KEY`. The app offers the
@@ -4307,9 +4308,28 @@ goes there; reveal; show on the TV.
   Command With ID>` with `10 01`). `20 01` counts as the TV's
   `<Standby>`, `20 00` and `06 05` as it coming on.
 - *Not changed*: other TVs get no vendor ID, as before (a vendor ID of
-  their own could change what they do). Whether a Panasonic TV also
-  needs `<Menu Status>` for the arrow keys is not known; it is sent only
-  while the guide is open, as before.
+  their own could change what they do). A Panasonic TV also needs the
+  menu shown: §8.13zy.
+
+### 8.13zy Panasonic TVs: the menu shown (0.8.21)
+
+- *Behaviour*: with the vendor ID and the capabilities of 0.8.20, a
+  Panasonic TV announces its power to the player, but passes its
+  remote's navigation, channel and colour keys only to a device that
+  says its menu is shown (`<Menu Status>` activated), and asks now and
+  then (`<Menu Request>`): told "deactivated", it stops passing them.
+- *libcec* reports its menu as activated by default, for every TV, and
+  follows the TV's `<Menu Request>` activate and deactivate.
+- *Changed* (prmp-cec): `BusState::menu_shown()`: shown while prmpd's
+  guide or teletext is on the TV (as before), else as the TV last asked
+  (`menu_by_tv`, forgotten when the TV comes on or selects the player),
+  else for a Panasonic TV only. `<Menu Request>` activate/deactivate
+  from any TV is followed now (before, only answered). For a Panasonic
+  TV, `<Menu Status>` goes with the capabilities and with each
+  `<Active Source>`; closing the guide leaves the menu shown.
+- *Not changed*: other TVs still see a menu only with the guide (the
+  original TV passes its keys without one; one shown all the time might
+  change what such a TV does with them).
 
 ### 8.14 Versions
 

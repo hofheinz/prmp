@@ -272,9 +272,22 @@ impl Cec {
     pub fn set_active_source(&self) -> Result<()> {
         let (me, pa) = self.me()?;
         self.transmit(&Message::new(me, LA_BROADCAST, op::ACTIVE_SOURCE, &pa_bytes(pa)))?;
-        let mut st = self.inner.state.lock().unwrap();
-        st.active_source = Some(pa);
-        st.last_route = Some(pa);
+        let panasonic = {
+            let mut st = self.inner.state.lock().unwrap();
+            st.active_source = Some(pa);
+            st.last_route = Some(pa);
+            let panasonic = st.tv_vendor == Some(vendor::PANASONIC);
+            if panasonic {
+                st.menu_by_tv = None;
+            }
+            panasonic
+        };
+        // A Panasonic TV passes the remote's keys to a device whose menu is
+        // shown (0.8.20): say so with each start, as libcec does.
+        if panasonic {
+            let shown = self.inner.state.lock().unwrap().menu_shown();
+            self.transmit(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!shown)]))?;
+        }
         Ok(())
     }
 
@@ -308,8 +321,12 @@ impl Cec {
     /// shown, TVs pass the remote's navigation keys on.
     pub fn set_menu(&self, active: bool) -> Result<()> {
         let (me, _) = self.me()?;
-        self.inner.state.lock().unwrap().menu_active = active;
-        self.transmit(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!active)]))
+        let shown = {
+            let mut st = self.inner.state.lock().unwrap();
+            st.menu_active = active;
+            st.menu_shown()
+        };
+        self.transmit(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!shown)]))
     }
 
     /// Presses Volume Up at `dest` (usually [`LA_AUDIO_SYSTEM`](crate::LA_AUDIO_SYSTEM) or [`LA_TV`]).
@@ -373,6 +390,11 @@ fn send_capabilities(inner: &Inner) -> bool {
     match inner.transmit_raw(&Message::new(me, LA_TV, op::VENDOR_COMMAND, &PANASONIC_CAPABILITIES), None, 0) {
         Ok(_) => tracing::info!("CEC: sent the Panasonic TV our capabilities (for its remote's keys)"),
         Err(e) => tracing::info!("CEC: sending the Panasonic TV our capabilities: {e}"),
+    }
+    // And that our menu is shown, so that it passes the keys on.
+    let shown = inner.state.lock().unwrap().menu_shown();
+    if let Err(e) = inner.transmit_raw(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!shown)]), None, 0) {
+        tracing::debug!("CEC: menu status: {e}");
     }
     true
 }

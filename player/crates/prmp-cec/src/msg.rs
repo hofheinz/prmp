@@ -351,6 +351,9 @@ pub struct BusState {
     pub menu_active: bool,
     /// Who made the TV (its vendor ID, see [`vendor`]), once it said so.
     pub tv_vendor: Option<u32>,
+    /// What the TV last asked of our menu (`<Menu Request>` activate or
+    /// deactivate), until it comes on or selects us again (0.8.20).
+    pub menu_by_tv: Option<bool>,
 }
 
 /// Whether the physical address `route` is `to` or a device in front of
@@ -371,6 +374,16 @@ impl BusState {
             self.tv_vendor = Some(id);
             events.push(BusEvent::TvVendor(id));
         }
+    }
+
+    /// Whether we tell the TV that a menu of ours is shown (`<Menu
+    /// Status>`): while prmpd's guide or teletext is on the TV, and else
+    /// as the TV last asked. A Panasonic TV passes its remote's keys only
+    /// to a device with a menu shown, so for one it is shown by default
+    /// (0.8.20; as libcec does for every TV). Other TVs: only with the
+    /// guide, as before.
+    pub fn menu_shown(&self) -> bool {
+        self.menu_active || self.menu_by_tv.unwrap_or(self.tv_vendor == Some(vendor::PANASONIC))
     }
 
     /// Whether we are the active source, as far as known.
@@ -532,8 +545,15 @@ impl BusState {
                 replies.push(reply(op::REPORT_POWER_STATUS, &[0]));
             }
             op::MENU_REQUEST if !m.is_broadcast() => {
+                // The TV asks us to activate (0) or deactivate (1) our menu,
+                // or what it is (2).
+                match m.operands.first() {
+                    Some(0) => self.menu_by_tv = Some(true),
+                    Some(1) => self.menu_by_tv = Some(false),
+                    _ => {}
+                }
                 // 0: activated (a menu on screen), 1: deactivated.
-                replies.push(reply(op::MENU_STATUS, &[u8::from(!self.menu_active)]));
+                replies.push(reply(op::MENU_STATUS, &[u8::from(!self.menu_shown())]));
             }
             op::USER_CONTROL_PRESSED => {
                 if let Some(&k) = m.operands.first() {
@@ -562,6 +582,10 @@ impl BusState {
         }
         if let Some(pa) = self.active_source {
             self.last_route = Some(pa);
+        }
+        // The TV on again, or showing us: our menu as by default again.
+        if events.iter().any(|e| matches!(e, BusEvent::TvPower(PowerStatus::On) | BusEvent::StreamPathToUs)) {
+            self.menu_by_tv = None;
         }
         (replies, events)
     }
@@ -726,6 +750,30 @@ mod tests {
         assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[1])]);
         s.menu_active = true;
         let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[2]));
+        assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[0])]);
+    }
+
+    #[test]
+    fn panasonic_menu_shown_by_default() {
+        let mut s = state();
+        let query = Message::new(0, 4, op::MENU_REQUEST, &[2]);
+        s.handle(&Message::new(0, 15, op::DEVICE_VENDOR_ID, &[0x00, 0x80, 0x45]));
+        assert!(s.menu_shown());
+        let (r, _) = s.handle(&query);
+        assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[0])]);
+        // The TV deactivates it: so until it selects us again.
+        let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[1]));
+        assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[1])]);
+        assert!(!s.menu_shown());
+        s.menu_active = true; // prmpd's guide on the TV
+        assert!(s.menu_shown());
+        s.menu_active = false;
+        s.handle(&Message::new(0, 15, op::SET_STREAM_PATH, &[0x40, 0x00]));
+        assert!(s.menu_shown());
+        // The TV activates it (any TV).
+        let mut s = state();
+        assert!(!s.menu_shown());
+        let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[0]));
         assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[0])]);
     }
 }
