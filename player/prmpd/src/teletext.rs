@@ -273,14 +273,15 @@ impl Teletext {
         self.enabled
     }
 
-    /// Where `ch`'s teletext would come from.
-    pub fn source_for(&self, ch: &Channel) -> Result<Source, TtxError> {
+    /// Where `ch`'s teletext would come from; `also`: the names of the
+    /// guide channel it is paired with (0.8.24).
+    pub fn source_for(&self, ch: &Channel, also: &[String]) -> Result<Source, TtxError> {
         if !self.enabled {
             return Err(TtxError::Disabled);
         }
         // The web site where there is one; without downloads, the stream
         // where it can carry teletext.
-        if Site::for_channel(&ch.name).is_some() {
+        if site_for(ch, also).is_some() {
             if self.downloads {
                 return Ok(Source::Web);
             }
@@ -304,7 +305,7 @@ impl Teletext {
 
     /// The session for `ch`: the one running, or a new one (which stops
     /// the one before). A stream that ended is opened again after [`RETRY`].
-    pub fn session(&self, ch: &Channel) -> Result<Arc<Session>, TtxError> {
+    pub fn session(&self, ch: &Channel, also: impl FnOnce() -> Vec<String>) -> Result<Arc<Session>, TtxError> {
         let mut cur = self.current.lock().unwrap();
         if let Some(s) = cur.as_ref()
             && s.channel == ch.id
@@ -316,15 +317,34 @@ impl Teletext {
                 return Ok(s.clone());
             }
         }
-        let source = self.source_for(ch)?;
+        let also = also();
+        let source = match self.source_for(ch, &also) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::info!("teletext for \"{}\": none ({e})", ch.name);
+                return Err(e);
+            }
+        };
         if let Some(old) = cur.take() {
             old.stop();
         }
-        let site = if source == Source::Web { Site::for_channel(&ch.name) } else { None };
+        let found = site_for(ch, &also);
+        let site = if source == Source::Web { found.as_ref().map(|f| f.0) } else { None };
         let s = Arc::new(Session::new(ch, source, site));
-        match site {
-            Some(site) => tracing::info!("teletext: {} (from the web: {})", ch.name, site.name()),
-            None => tracing::info!("teletext: {} (from the stream)", ch.name),
+        // Which source, and why (0.8.24).
+        match (&found, source) {
+            (Some((site, by)), Source::Web) => {
+                tracing::info!("teletext for \"{}\": from the web ({}, found by {by})", ch.name, site.name())
+            }
+            (Some((site, _)), _) => tracing::info!(
+                "teletext for \"{}\": from the stream (DVB teletext; {} not used: downloads are off)",
+                ch.name,
+                site.name()
+            ),
+            (None, _) => tracing::info!(
+                "teletext for \"{}\": from the stream (DVB teletext; no teletext web site for this channel)",
+                ch.name
+            ),
         }
         if source == Source::Stream
             && let Some(ffmpeg) = self.ffmpeg.clone()
@@ -378,6 +398,7 @@ impl Teletext {
                     Ok(WebEntry::Page(p)) => web_view(s.site.map_or("", Site::name), number, p),
                     Ok(WebEntry::Missing(next)) => View { next, ..View::waiting(number, None) },
                     Err(e) => {
+                        tracing::info!("teletext for \"{}\": the web site failed: {e}", s.name);
                         s.set_state(State::Ended, Some(e));
                         View::waiting(number, None)
                     }
@@ -600,7 +621,7 @@ async fn run_stream(
         };
         match found {
             Ok(p) if p.teletext.is_empty() => {
-                tracing::info!("teletext: {}: the channel carries none", s.name);
+                tracing::info!("teletext for \"{}\": the channel's program map lists no teletext", s.name);
                 probed.lock().unwrap().insert(s.url.clone(), p);
                 s.set_state(State::NoTeletext, None);
                 return;
@@ -609,7 +630,11 @@ async fn run_stream(
                 let mut pids = vec![0, p.pmt];
                 pids.extend(&p.teletext);
                 if let Some(u) = only_pids(&s.url, &pids) {
-                    tracing::info!("teletext: {}: only PIDs {pids:?} of the channel", s.name);
+                    tracing::info!(
+                        "teletext for \"{}\": teletext on PID {:?}; asking the box for PIDs {pids:?} only",
+                        s.name,
+                        p.teletext
+                    );
                     url = u;
                     narrowed = true;
                     added = true;
@@ -648,6 +673,11 @@ async fn run_stream(
                         let mut d = s.decoder.lock().unwrap();
                         d.push_ts(&buf[..n]);
                         if d.packets > 0 && s.state().0 != State::Receiving {
+                            tracing::info!(
+                                "teletext for \"{}\": receiving from the stream (after {:.1} s)",
+                                s.name,
+                                started.elapsed().as_secs_f64()
+                            );
                             s.set_state(State::Receiving, None);
                         }
                     }
@@ -671,6 +701,11 @@ async fn run_stream(
                             // The channel may have changed its PIDs.
                             probed.lock().unwrap().remove(&s.url);
                         }
+                        tracing::info!(
+                            "teletext for \"{}\": no teletext packets within {} s (teletext PIDs in the stream: {pids:?})",
+                            s.name,
+                            PID_WAIT.as_secs()
+                        );
                         s.set_state(State::NoTeletext, None)
                     }
                 }
@@ -689,10 +724,20 @@ async fn run_stream(
         } else {
             msg
         };
-        tracing::info!("teletext: {}: {msg}", s.name);
+        tracing::info!("teletext for \"{}\": {msg}", s.name);
         s.set_state(State::Ended, Some(msg));
         return;
     }
+}
+
+/// The teletext web site for `ch`: by its name, else by a name of the
+/// guide channel it is paired with ("WDR" for a channel named otherwise);
+/// with how it was found.
+fn site_for(ch: &Channel, also: &[String]) -> Option<(Site, String)> {
+    if let Some(s) = Site::for_channel(&ch.name) {
+        return Some((s, "the channel's name".into()));
+    }
+    also.iter().find_map(|n| Site::for_channel(n).map(|s| (s, format!("its guide channel \"{n}\""))))
 }
 
 fn ffmpeg_command(ffmpeg: &Path, url: &str) -> tokio::process::Command {
@@ -898,22 +943,27 @@ mod tests {
     #[test]
     fn sources() {
         let t = Teletext::new(true, true, Some("/usr/bin/ffmpeg".into()), None);
-        assert_eq!(t.source_for(&channel("Das Erste HD", "rtsp://x/")).unwrap(), Source::Web);
-        assert_eq!(t.source_for(&channel("WDR HD Köln", "https://x/master.m3u8")).unwrap(), Source::Web);
-        assert_eq!(t.source_for(&channel("ZDF HD", "rtsp://x/")).unwrap(), Source::Stream);
+        assert_eq!(t.source_for(&channel("Das Erste HD", "rtsp://x/"), &[]).unwrap(), Source::Web);
+        assert_eq!(t.source_for(&channel("WDR HD Köln", "https://x/master.m3u8"), &[]).unwrap(), Source::Web);
+        assert_eq!(t.source_for(&channel("ZDF HD", "rtsp://x/"), &[]).unwrap(), Source::Stream);
         // Without downloads, a site's channel falls back to its stream.
         let t = Teletext::new(true, false, Some("/usr/bin/ffmpeg".into()), None);
-        assert_eq!(t.source_for(&channel("NDR FS HH HD", "rtsp://x/")).unwrap(), Source::Stream);
-        assert!(matches!(t.source_for(&channel("ORF2", "https://x/a.m3u8")), Err(TtxError::NoDownloads)));
+        assert_eq!(t.source_for(&channel("NDR FS HH HD", "rtsp://x/"), &[]).unwrap(), Source::Stream);
+        assert!(matches!(t.source_for(&channel("ORF2", "https://x/a.m3u8"), &[]), Err(TtxError::NoDownloads)));
         let t = Teletext::new(true, false, None, None);
-        assert!(matches!(t.source_for(&channel("Das Erste", "rtsp://x/")), Err(TtxError::NoDownloads)));
-        assert!(matches!(t.source_for(&channel("ZDF", "rtsp://x/")), Err(TtxError::NoFfmpeg)));
+        assert!(matches!(t.source_for(&channel("Das Erste", "rtsp://x/"), &[]), Err(TtxError::NoDownloads)));
+        assert!(matches!(t.source_for(&channel("ZDF", "rtsp://x/"), &[]), Err(TtxError::NoFfmpeg)));
         let t = Teletext::new(false, true, None, None);
-        assert!(matches!(t.source_for(&channel("ZDF", "rtsp://x/")), Err(TtxError::Disabled)));
+        assert!(matches!(t.source_for(&channel("ZDF", "rtsp://x/"), &[]), Err(TtxError::Disabled)));
         // Internet streams (HLS) carry none: no second session for them.
         let t = Teletext::new(true, true, Some("/usr/bin/ffmpeg".into()), None);
         let hls = channel("ZDF", "https://zdf-hls-15.akamaized.net/hls/live/2016498/de/high/master.m3u8");
-        assert!(matches!(t.source_for(&hls), Err(TtxError::NotInStream)));
+        assert!(matches!(t.source_for(&hls, &[]), Err(TtxError::NotInStream)));
+        // A channel named otherwise finds its site by its guide channel
+        // (0.8.24).
+        let odd = channel("Lokal 7", "https://x/");
+        assert_eq!(site_for(&odd, &[]), None);
+        assert_eq!(site_for(&odd, &["WDR".into(), "WDR.de".into()]).map(|f| f.0), Some(Site::Wdr));
         assert!(may_carry_teletext("rtsp://192.168.178.1:554/?avm=1&freq=450&pids=0,16,17"));
         assert!(may_carry_teletext("udp://@239.0.0.1:5000"));
         assert!(may_carry_teletext("http://tvh.local:9981/stream/channel/abc"));

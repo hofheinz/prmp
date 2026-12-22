@@ -28,4 +28,6 @@ pub mod msg;
 mod sys;
 
 pub use device::{Cec, Error, EventFn, Result};
-pub use msg::{BusEvent, BusState, LA_AUDIO_SYSTEM, LA_BROADCAST, LA_TV, Message, PowerStatus, key, op, pa_string};
+pub use msg::{
+    BusEvent, BusState, LA_AUDIO_SYSTEM, LA_BROADCAST, LA_TV, Message, PowerStatus, key, op, pa_string, vendor,
+};

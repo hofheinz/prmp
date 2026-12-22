@@ -4385,6 +4385,40 @@ goes there; reveal; show on the TV.
   considered and not done: it would keep the signal only between
   channels, and much of prmpd assumes one mpv per video.
 
+### 8.13zzb Regional channel names; CEC volume with Panasonic TVs; teletext log (0.8.24)
+
+- *Guide*: a cable box names regional variants "WDR HD Köln", while
+  guides list "WDR" (and some "WDR Köln"). `xmltv::key` now drops the
+  quality words (hd, uhd, fhd, sd, 4k) anywhere, not only at the end.
+  A player channel that no guide channel matches by tvg-id or whole name
+  is paired with the guide channel named as the longest start of its
+  name ("wdr"; not a lone article such as "das"). This needs all of the
+  guide's channels at once (`Matcher::pair_all`), done at the first
+  `<programme>` (XMLTV lists the channels first) and for the app's list
+  of guide channels. A guide id set in the app comes first, as before;
+  it takes effect at the next guide reading, which follows two minutes
+  after an edit when updates are automatic.
+- *Teletext*: the web site is chosen by the channel's name, else by the
+  names of the guide channel it is paired with (`site_for`), so a manual
+  pairing also gives a channel its teletext site. The log says where a
+  channel's teletext comes from and why ("teletext for "…": from the web
+  (WDR Text, found by its guide channel "WDR")" or "from the stream
+  (DVB teletext; …)"), which PIDs carry it, when packets arrive, when
+  none arrive within 12 s, and when a web site fails. Checked here: a
+  stream whose PMT lists a teletext PID, remuxed by ffmpeg as prmpd does,
+  is decoded to its pages; a PMT entry without packets gives "no
+  teletext packets".
+- *CEC volume*: a Panasonic TV acknowledges `<User Control Pressed>`
+  volume keys from a player and does nothing, so the fallback to the
+  audio system (on no acknowledgement) never ran. `[cec] volume_target`
+  gets `"auto"` (default): the TV, but the audio system (logical address
+  5) first when the TV's vendor id is Panasonic's. Configuration format
+  23 turns `"tv"`, the old default, into `"auto"`, which is the same for
+  other TVs. The log names the target on first use.
+- *Browser as a user*: the browser's log is in the user's state folder
+  (`~/.local/state/prmp/web/browser.log`); INSTALL lists the groups
+  (seat, video, render) and that seatd must run.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -466,8 +466,15 @@ enabled = true
 Try it by hand first, as the `prmp` user or yourself, on the console with
 prmpd stopped: `cage -- chromium --kiosk https://example.org` should show
 the page full screen. Pages keep their sign-ins in `web/profile` in the
-state folder (by default `/var/lib/prmp/web/profile`). The browser's
-messages go to `web/browser.log` there.
+state folder (`[state] dir`: by default `/var/lib/prmp/web/profile`, or
+for prmpd run as your own user `~/.local/state/prmp/web/profile`). The
+browser's messages go to `web/browser.log` there.
+
+For prmpd run as your own user, the user needs the groups `seat` (seatd
+gives it the screen and input devices; no login session or elogind is
+needed), `video` and, where it exists, `render`. seatd must be running.
+Log in again after adding groups (`id` lists them); a prmpd started
+before that runs without them.
 
 - **The browser ends at once**: prmpd's log quotes the last lines of
   `browser.log` ("the browser could not be started: it ended at once:
@@ -932,7 +939,10 @@ collects what differs between them.
 - Volume (`[audio] volume = "auto"`): the app's buttons send CEC volume
   keys to the TV (`[cec] volume_target = "tv"`) or to the soundbar or
   receiver (`"audio_system"`), and to the other one if the first does
-  not answer. If neither answers, the player's own volume stands in
+  not answer. `"auto"` (the default) is `"tv"`, except with a Panasonic
+  TV: such TVs acknowledge volume keys from a player without acting on
+  them, so they go to the soundbar first. The log says where they go
+  ("CEC volume: to …"). If neither answers, the player's own volume stands in
   until one does. For active speakers or a monitor, set
   `volume = "software"`.
 - A USB sound card or DAC: set `[audio] device`, e.g.

@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 22;
+pub const CONFIG_VERSION: u32 = 23;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -633,6 +633,10 @@ impl AudibleConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeTarget {
+    /// `auto` (default, 0.8.24): the TV, except for a TV that takes
+    /// volume keys from players without acting on them (Panasonic's,
+    /// which only its own remote changes): its audio system first.
+    Auto,
     /// `tv`: the TV (which passes them on to its audio system, if any).
     Tv,
     /// `audio_system`: the soundbar or receiver directly.
@@ -684,7 +688,8 @@ pub struct CecConfig {
     /// The name the TV shows for the player (CEC allows up to 14 ASCII
     /// characters; default "prmp").
     pub osd_name: String,
-    /// Where volume keys go (the M0 test found the TV the more reliable).
+    /// Where volume keys go (the M0 test found the TV the more reliable;
+    /// `auto` keeps it, except for Panasonic TVs).
     pub volume_target: VolumeTarget,
     /// Wait this long after the TV reports "on" before starting audio, so the
     /// eARC link to the soundbar is up and the first second is not lost.
@@ -788,7 +793,7 @@ impl Default for CecConfig {
             enabled: true,
             device: "/dev/cec0".into(),
             osd_name: "prmp".into(),
-            volume_target: VolumeTarget::Tv,
+            volume_target: VolumeTarget::Auto,
             power_on_delay_ms: 3000,
             on_tv_standby: OnTvStandby::Pause,
             rewake_min_on_minutes: 200,
@@ -1005,6 +1010,15 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 20 → 21: [live_tv] teletext is new (optional, on).
             // 21 → 22: [online_video] cookies is new (optional).
             10 | 11 | 13 | 14 | 15 | 17 | 20 | 21 => {}
+            // 22 → 23: `[cec] volume_target = "tv"`, the old default,
+            // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
+            22 => {
+                if let Some(c) = t.get_mut("cec").and_then(|c| c.as_table_mut())
+                    && c.get("volume_target").and_then(|v| v.as_str()) == Some("tv")
+                {
+                    c.insert("volume_target".into(), toml::Value::String("auto".into()));
+                }
+            }
             // 18 → 19: [recordings] is switched on by `enabled`, like the
             // other parts; before, by its path.
             18 => {
@@ -1160,6 +1174,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             17 => out = add_to_section(&out, "web", WEB_ZOOM_COMMENT),
             20 => out = add_to_section(&out, "live_tv", TELETEXT_COMMENT),
             21 => out = add_to_section(&out, "online_video", COOKIES_COMMENT),
+            22 => out = auto_volume_target(&out),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
@@ -1409,6 +1424,39 @@ pub const TELETEXT_COMMENT: &str = "\
 # ORF; needs [downloads]). false: none.
 # teletext = true
 ";
+
+/// 22 → 23: `[cec] volume_target = "tv"` becomes "auto", with its new
+/// comment in place of the old one.
+fn auto_volume_target(text: &str) -> String {
+    let lines: Vec<String> = text.lines().map(String::from).collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len() + 3);
+    for (i, l) in lines.iter().enumerate() {
+        let in_cec = section_of(&lines, i).as_deref() == Some("cec");
+        if in_cec && l.trim() == VOLUME_TARGET_COMMENT_22 {
+            continue;
+        }
+        let is_tv = l
+            .split_once('=')
+            .is_some_and(|(k, v)| k.trim() == "volume_target" && v.split('#').next().unwrap_or("").trim() == "\"tv\"");
+        if in_cec && is_tv {
+            out.push(VOLUME_TARGET_COMMENT.to_string());
+            out.push("volume_target = \"auto\"".to_string());
+        } else {
+            out.push(l.clone());
+        }
+    }
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+const VOLUME_TARGET_COMMENT_22: &str = "# \"tv\" or \"audio_system\": where volume keys are sent.";
+const VOLUME_TARGET_COMMENT: &str = "\
+# Where volume keys are sent: \"tv\", \"audio_system\" (the soundbar or\n\
+# receiver), or \"auto\": the TV, but the audio system for a Panasonic TV,\n\
+# which takes volume keys from players without acting on them.";
 
 /// 21 → 22: `[online_video] cookies`, documented (commented out).
 pub const COOKIES_COMMENT: &str = "\
@@ -1986,7 +2034,7 @@ mod tests {
         let text = include_str!("../../../deploy/prmp.toml.example");
         let (cfg, from) = Config::parse(text).unwrap();
         assert_eq!(from, CONFIG_VERSION, "the example is in the current format");
-        assert_eq!(cfg.cec.volume_target, VolumeTarget::Tv);
+        assert_eq!(cfg.cec.volume_target, VolumeTarget::Auto);
     }
 
     #[test]
@@ -2163,6 +2211,28 @@ mod tests {
     }
 
     #[test]
+    fn migration_22_to_23_volume_target_auto() {
+        let old = format!(
+            "version = 22\n[cec]\nenabled = true\n{VOLUME_TARGET_COMMENT_22}\nvolume_target = \"tv\"\n\n[audio]\n"
+        );
+        let new = migrate_text_to(&old, 22, 23);
+        assert_eq!(
+            new,
+            format!(
+                "version = 23\n[cec]\nenabled = true\n{VOLUME_TARGET_COMMENT}\nvolume_target = \"auto\"\n\n[audio]\n"
+            )
+        );
+        assert_eq!(migrate_text_to(&new, 22, 23), new);
+        assert_eq!(Config::parse(&old).unwrap().0.cec.volume_target, VolumeTarget::Auto);
+        assert_eq!(Config::parse(&new).unwrap().0.cec.volume_target, VolumeTarget::Auto);
+        // A chosen soundbar stays.
+        let bar = old.replace("\"tv\"", "\"audio_system\"");
+        assert!(migrate_text_to(&bar, 22, 23).contains("volume_target = \"audio_system\""));
+        assert_eq!(Config::parse(&bar).unwrap().0.cec.volume_target, VolumeTarget::AudioSystem);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(VOLUME_TARGET_COMMENT));
+    }
+
+    #[test]
     fn migration_21_to_22_documents_cookies() {
         let old = "version = 21\n[online_video]\nenabled = true\nsearch_results = 20\n\n[audio]\n";
         let new = migrate_text_to(old, 21, 22);
@@ -2171,7 +2241,6 @@ mod tests {
             format!("version = 22\n[online_video]\nenabled = true\nsearch_results = 20\n{COOKIES_COMMENT}\n[audio]\n")
         );
         assert_eq!(migrate_text_to(&new, 21, 22), new);
-        assert_eq!(migrate_text(&new, 21), new);
         assert_eq!(Config::parse(old).unwrap().0.online_video.cookies, "");
         let set = new.replace("# cookies = ", "cookies = ");
         let cfg = Config::parse(&set).unwrap().0;

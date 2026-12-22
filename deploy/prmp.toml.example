@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 22
+version = 23
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -163,8 +163,10 @@ idle_off_minutes = 10
 enabled = true
 device = "/dev/cec0"
 osd_name = "prmp"
-# "tv" or "audio_system": where volume keys are sent.
-volume_target = "tv"
+# Where volume keys are sent: "tv", "audio_system" (the soundbar or
+# receiver), or "auto": the TV, but the audio system for a Panasonic TV,
+# which takes volume keys from players without acting on them.
+volume_target = "auto"
 # Wait after the TV is on before starting audio (eARC link start-up).
 power_on_delay_ms = 3000
 # When the TV goes to standby while a film, a recording or music plays:

@@ -3,11 +3,11 @@
 Viele Sender senden noch Videotext: Nachrichten, Sportergebnisse, das TV-Programm und mehr, auf nummerierten Seiten von 100 bis 899. Der Player liest ihn für den laufenden Sender und zeigt ihn auf dem Fernseher und in dieser App.
 
 ## Woher die Seiten kommen
-- **Sender mit Videotext im Web** – Das Erste, WDR, NDR, SWR (Baden-Württemberg und Rheinland-Pfalz), SR sowie ORF 1, 2, III und Sport + – kommen von deren Webseiten, egal ob der Sender von deinem Anbieter oder aus dem Internet läuft. Diese Seiten sind sofort da und brauchen kaum Daten. Der Player erkennt diese Sender an ihrem Namen.
+- **Sender mit Videotext im Web** – Das Erste, WDR, NDR, SWR (Baden-Württemberg und Rheinland-Pfalz), SR sowie ORF 1, 2, III und Sport + – kommen von deren Webseiten, egal ob der Sender von deinem Anbieter oder aus dem Internet läuft. Diese Seiten sind sofort da und brauchen kaum Daten. Der Player erkennt diese Sender an ihrem Namen oder an dem Sender des TV-Programms, dem sie zugeordnet sind (siehe [Fernsehen](tv)). Ein anders benannter Sender bekommt seinen Videotext also, sobald du ihn zuordnest.
 - **Andere Sender deines Anbieters** (zum Beispiel von einem Kabel-Router, der Fernsehsender weitergibt) enthalten den Videotext in ihrer Sendung. Der Player öffnet dafür eine zweite Verbindung zum Sender und braucht dazu **ffmpeg**. Die Seiten kommen, wie sie gesendet werden: die ersten nach wenigen Sekunden, alle nach bis zu einer halben Minute. Manche Router erlauben nur eine begrenzte Zahl gleichzeitiger Verbindungen. Bleibt der Videotext leer, kann das der Grund sein. Bei einer FRITZ!Box überträgt die zweite Verbindung nur den Videotext, wenige Kilobyte pro Sekunde.
 - **Internet-Streams** enthalten keinen Videotext. Sender ohne Videotext-Webseite, etwa ZDF und 3sat, die ihre nicht mehr anbieten, haben dann keinen; die App sagt das.
 
-Einige Minuten, nachdem du zuletzt in den Videotext geschaut hast, hört der Player auf, ihn zu empfangen.
+Einige Minuten, nachdem du zuletzt in den Videotext geschaut hast, hört der Player auf, ihn zu empfangen. Sein Protokoll sagt in Zeilen, die mit „teletext for“ beginnen, woher der Videotext eines Senders kommt und ob seine Ausstrahlung welchen enthält.
 
 ## In der App
 Während ein Sender läuft, öffnen die Seiten-Schaltfläche im Tab [Fernsehen](tv) und die Schaltfläche **Videotext** in [Läuft gerade](now-playing) den Videotext:

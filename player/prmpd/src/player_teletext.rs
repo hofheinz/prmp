@@ -147,7 +147,20 @@ impl Player {
     /// started if need be.
     pub fn teletext_session(&self, channel: Option<i64>) -> Result<Arc<Session>, PlayerError> {
         let ch = self.teletext_channel(channel)?;
-        self.teletext.session(&ch).map_err(|e| PlayerError::BadRequest(e.to_string()))
+        self.teletext.session(&ch, || self.guide_names(ch.id)).map_err(|e| PlayerError::BadRequest(e.to_string()))
+    }
+
+    /// The names of the guide channel `channel` is paired with (0.8.24):
+    /// its teletext site may be found by them.
+    fn guide_names(&self, channel: i64) -> Vec<String> {
+        let Ok(chs) = self.channels() else { return Vec::new() };
+        let guide = chs.guide.get();
+        if guide.guide_channels.is_empty() {
+            return Vec::new();
+        }
+        let list = chs.list().unwrap_or_default();
+        let paired = crate::xmltv::Matcher::new(&list).pair_all(&guide.guide_channels);
+        crate::xmltv::paired_names(&paired, &guide.guide_channels, channel)
     }
 
     /// A page of a channel's teletext.

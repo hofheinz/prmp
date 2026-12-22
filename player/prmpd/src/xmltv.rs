@@ -13,16 +13,22 @@ use std::io::{BufRead, BufReader, Read};
 const MAX_TEXT: usize = 2000;
 
 /// Pairs the player's channels with the channels of a guide: by the
-/// playlist's tvg-id, else by name ("SRF 1 HD" is "SRF 1").
+/// playlist's tvg-id (or the guide channel chosen in the app), else by
+/// name ("SRF 1 HD" is "SRF 1"), else, for a channel paired with none, by
+/// the start of its name ("WDR HD Köln" is "WDR", see [`Matcher::pair_all`]).
 pub struct Matcher {
     by_epg_id: HashMap<String, Vec<i64>>,
     by_key: HashMap<String, Vec<i64>>,
+    /// Per channel, the starts of its name, longest first ("wdr" for
+    /// "WDR HD Köln"): regional programmes the guide lists only once.
+    starts: Vec<(i64, Vec<String>)>,
 }
 
 impl Matcher {
     pub fn new(channels: &[Channel]) -> Matcher {
         let mut by_epg_id: HashMap<String, Vec<i64>> = HashMap::new();
         let mut by_key: HashMap<String, Vec<i64>> = HashMap::new();
+        let mut starts = Vec::new();
         for c in channels {
             let epg = c.epg_id.as_deref().map(str::trim).filter(|e| !e.is_empty());
             if let Some(e) = epg {
@@ -34,8 +40,43 @@ impl Matcher {
             for k in keys {
                 by_key.entry(k).or_default().push(c.id);
             }
+            let s = name_starts(&c.name);
+            if !s.is_empty() {
+                starts.push((c.id, s));
+            }
         }
-        Matcher { by_epg_id, by_key }
+        Matcher { by_epg_id, by_key, starts }
+    }
+
+    /// All of a guide's channels at once: each guide channel id with the
+    /// player's channels it shows. As [`Matcher::find`]; then a channel
+    /// paired with none takes the guide channel named as the start of its
+    /// name, the longest such ("WDR HD Köln": "WDR Köln", else "WDR"),
+    /// 0.8.24.
+    pub fn pair_all(&self, guide: &[GuideChannel]) -> HashMap<String, Vec<i64>> {
+        let mut out: HashMap<String, Vec<i64>> =
+            guide.iter().map(|g| (g.id.clone(), self.find(&g.id, &g.names))).collect();
+        let paired: HashSet<i64> = out.values().flatten().copied().collect();
+        let mut by_key: HashMap<String, Vec<&str>> = HashMap::new();
+        for g in guide {
+            for k in g.names.iter().map(String::as_str).chain([g.id.as_str()]).filter_map(key) {
+                let ids = by_key.entry(k).or_default();
+                if !ids.contains(&g.id.as_str()) {
+                    ids.push(&g.id);
+                }
+            }
+        }
+        for (channel, starts) in &self.starts {
+            if paired.contains(channel) {
+                continue;
+            }
+            if let Some(ids) = starts.iter().find_map(|k| by_key.get(k)) {
+                for id in ids {
+                    out.entry(id.to_string()).or_default().push(*channel);
+                }
+            }
+        }
+        out
     }
 
     /// The player's channels shown by guide channel `id` with display
@@ -56,6 +97,40 @@ impl Matcher {
     }
 }
 
+/// The names of the guide channels `channel` is paired with (for the
+/// teletext of a channel whose own name says nothing, 0.8.24).
+pub fn paired_names(paired: &HashMap<String, Vec<i64>>, guide: &[GuideChannel], channel: i64) -> Vec<String> {
+    guide
+        .iter()
+        .filter(|g| paired.get(&g.id).is_some_and(|ids| ids.contains(&channel)))
+        .flat_map(|g| g.names.iter().cloned().chain([g.id.clone()]))
+        .collect()
+}
+
+/// Words that say only the picture's quality.
+const QUALITY: [&str; 5] = ["hd", "uhd", "fhd", "sd", "4k"];
+
+/// The words of a name, as [`key`] compares them, without the quality.
+fn words(name: &str) -> Vec<String> {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !QUALITY.contains(w))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The starts of a name as keys, longest first, without the whole name:
+/// "WDR HD Köln" gives "wdr", "NDR FS NDS HD" "ndrfs" and "ndr". Not a
+/// lone article ("Das Erste" is not "Das").
+fn name_starts(name: &str) -> Vec<String> {
+    let w = words(name);
+    (1..w.len())
+        .rev()
+        .map(|n| w[..n].concat())
+        .filter(|k| k.chars().count() >= 2 && !matches!(k.as_str(), "das" | "der" | "die" | "the" | "tv" | "la" | "le"))
+        .collect()
+}
+
 /// A channel name to compare: lowercase letters and digits, without a
 /// trailing "hd"/"uhd"/"4k", without an "@SD"-like variant and without a
 /// ".ch"-like country (iptv-org ids: "ProSieben.ch").
@@ -66,7 +141,9 @@ pub fn key(name: &str) -> Option<String> {
     if b.len() >= 3 && b[b.len() - 3] == b'.' && b[b.len() - 2..].iter().all(u8::is_ascii_lowercase) {
         k = &k[..k.len() - 3];
     }
-    let mut k: String = k.chars().filter(|c| c.is_alphanumeric()).collect();
+    // Quality words anywhere ("WDR HD Köln"), unless that is all.
+    let w = words(k);
+    let mut k: String = if w.is_empty() { k.chars().filter(|c| c.is_alphanumeric()).collect() } else { w.concat() };
     for suffix in ["uhd", "hd", "4k"] {
         if k.chars().count() > suffix.len() + 1 && k.ends_with(suffix) {
             k.truncate(k.len() - suffix.len());
@@ -310,6 +387,10 @@ impl<R: BufRead> Pull<R> {
 pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::Result<Found> {
     let mut p = Pull::new(BufReader::with_capacity(64 * 1024, input));
     let mut matched: HashMap<String, Vec<i64>> = HashMap::new();
+    // The guide's channels (they come before its programmes): paired all
+    // at once at the first programme.
+    let mut all: Vec<GuideChannel> = Vec::new();
+    let mut resolved = false;
     // Per channel of the player, per guide channel: several guide channels
     // can match one channel by name ("SRF 1" and "SRF 1 HD"), each with
     // its own, slightly different times; only one of them is taken.
@@ -345,11 +426,18 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
                                 .collect();
                             listed.push(GuideChannel { id: id.chars().take(200).collect(), names });
                         }
+                        if all.len() < MAX_LISTED {
+                            all.push(GuideChannel { id: id.clone(), names: names.clone() });
+                        }
                         let ids = matcher.find(&id, &names);
                         matched.insert(id, ids);
                     }
                 }
                 b"programme" => {
+                    if !resolved {
+                        resolved = true;
+                        matched.extend(matcher.pair_all(&all));
+                    }
                     let ch = s.attr("channel").unwrap_or("");
                     let ids = matched.entry(ch.to_string()).or_insert_with(|| matcher.find(ch, &[])).clone();
                     let start = s.attr("start").and_then(time);
@@ -580,12 +668,52 @@ pub(crate) mod tests {
         assert_eq!(key("HD").as_deref(), Some("hd"));
         assert_eq!(key("3sat").as_deref(), Some("3sat"));
         assert_eq!(key(" - "), None);
+        // Quality anywhere (0.8.24).
+        assert_eq!(key("WDR HD Köln").as_deref(), Some("wdrköln"));
+        assert_eq!(name_starts("WDR HD Köln"), ["wdr"]);
+        assert_eq!(name_starts("NDR FS NDS HD"), ["ndrfs", "ndr"]);
+        assert!(name_starts("Das Erste HD").is_empty());
+        assert!(name_starts("ZDF").is_empty());
         let m = Matcher::new(&channels());
         // tvg-id first (any case), else names and the id as names.
         assert_eq!(m.find("zdf", &[]), [2]);
         assert_eq!(m.find("srf1", &["SRF 1".into()]), [1, 3]);
         assert_eq!(m.find("x", &["Zweites HD".into()]), [2]);
         assert!(m.find("other", &["Elsewhere".into()]).is_empty());
+    }
+
+    #[test]
+    fn regional_names() {
+        // "WDR HD Köln" (a FRITZ!Box's name) has the guide's "WDR"; "WDR
+        // HD Aachen" the guide's own "WDR Aachen"; a channel paired by
+        // name keeps its own; "Das Erste HD" never becomes "Das …".
+        let player = [
+            channel(1, "WDR HD Köln", None),
+            channel(2, "WDR HD Aachen", None),
+            channel(3, "ZDF HD", None),
+            channel(4, "Das Erste HD", None),
+        ];
+        let xml = r#"<tv>
+<channel id="WDR.de"><display-name>WDR</display-name></channel>
+<channel id="WDRAachen.de"><display-name>WDR Aachen</display-name></channel>
+<channel id="ZDF.de"><display-name>ZDF</display-name></channel>
+<channel id="Das.de"><display-name>Das</display-name></channel>
+<programme start="20261208180000 +0100" stop="20261208190000 +0100" channel="WDR.de"><title>Lokalzeit</title></programme>
+<programme start="20261208180000 +0100" stop="20261208190000 +0100" channel="WDRAachen.de"><title>Lokalzeit Aachen</title></programme>
+<programme start="20261208180000 +0100" stop="20261208190000 +0100" channel="ZDF.de"><title>heute</title></programme>
+<programme start="20261208180000 +0100" stop="20261208190000 +0100" channel="Das.de"><title>No</title></programme>
+</tv>"#;
+        let m = Matcher::new(&player);
+        let f = read(xml.as_bytes(), &m, 0, i64::MAX).unwrap();
+        let title = |id: i64| f.programmes.get(&id).map(|l| l[0].title.clone());
+        assert_eq!(title(1).as_deref(), Some("Lokalzeit"));
+        assert_eq!(title(2).as_deref(), Some("Lokalzeit Aachen"));
+        assert_eq!(title(3).as_deref(), Some("heute"));
+        assert_eq!(title(4), None);
+        // The guide's names of a channel (for its teletext).
+        let guide: Vec<GuideChannel> = f.listed.clone();
+        let paired = m.pair_all(&guide);
+        assert_eq!(paired_names(&paired, &guide, 1), ["WDR", "WDR.de"]);
     }
 
     #[test]

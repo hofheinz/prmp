@@ -64,7 +64,7 @@ The player fetches the TV guide itself, from an address set in [Settings](settin
 - The suggested address covers Swiss channels. Any XMLTV address (.xml or .xml.gz) works. For German channels, for example, use one of epgshare01's (https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz).
 - On the player, **prmpctl live-tv guide** shows the same and changes it.
 
-The guide's channels are paired with yours at every update. The player matches them by the channel's TV guide ID (the playlist's tvg-id), or else by name, ignoring case, spaces and "HD" ("Das Erste HD" is "Das Erste"). So channels you add get their programmes at the next update. With **Update automatically** on, the player reads the guide again a few minutes after you add or rename channels.
+The guide's channels are paired with yours at every update. The player matches them by the channel's TV guide ID (the playlist's tvg-id), or else by name, ignoring case, spaces and "HD" ("Das Erste HD" is "Das Erste"). A channel that matches none of them by its whole name gets the guide channel its name starts with: "WDR HD Köln" gets "WDR" (or "WDR Köln", where the guide lists it). So channels you add get their programmes at the next update. With **Update automatically** on, the player reads the guide again a few minutes after you add or rename channels.
 
 If a name differs from the guide's (a FRITZ!Box calls BR Fernsehen Süd "BR Süd HD"), edit the channel and tap the search button next to **TV guide ID**. It lists the guide's channels (after the first update). The one you choose is paired with the channel from the next update on.
 

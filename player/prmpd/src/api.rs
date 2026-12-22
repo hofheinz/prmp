@@ -2408,11 +2408,11 @@ async fn tv_guide_channels(State(app): State<AppState>, _: ListAdmin) -> ApiResu
         blocking(move || ch.list().map_err(internal)).await?
     };
     let guide = ch.guide.get();
-    let m = crate::xmltv::Matcher::new(&list);
+    let paired = crate::xmltv::Matcher::new(&list).pair_all(&guide.guide_channels);
     let out: Vec<Value> = guide
         .guide_channels
         .iter()
-        .map(|g| json!({"id": g.id, "names": g.names, "paired": m.find(&g.id, &g.names)}))
+        .map(|g| json!({"id": g.id, "names": g.names, "paired": paired.get(&g.id).cloned().unwrap_or_default()}))
         .collect();
     Ok(Json(json!({"channels": out, "fetched": guide.fetched, "source": guide.source})))
 }

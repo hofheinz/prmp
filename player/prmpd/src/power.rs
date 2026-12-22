@@ -420,6 +420,10 @@ impl Power {
         let configured = match self.cfg.volume_target {
             VolumeTarget::Tv => LA_TV,
             VolumeTarget::AudioSystem => LA_AUDIO_SYSTEM,
+            // A Panasonic TV acknowledges volume keys from a player and
+            // ignores them, so the soundbar never got them (0.8.24).
+            VolumeTarget::Auto if cec.state().tv_vendor == Some(prmp_cec::vendor::PANASONIC) => LA_AUDIO_SYSTEM,
+            VolumeTarget::Auto => LA_TV,
         };
         let first = self.state.lock().unwrap().volume_to.unwrap_or(configured);
         let other = if first == LA_TV { LA_AUDIO_SYSTEM } else { LA_TV };
@@ -434,6 +438,8 @@ impl Power {
                     let mut st = self.state.lock().unwrap();
                     if st.volume_to.unwrap_or(configured) != dest {
                         tracing::info!("CEC volume: no answer from {}; sending to {}", la_name(first), la_name(dest));
+                    } else if st.volume_to.is_none() {
+                        tracing::info!("CEC volume: to {}", la_name(dest));
                     }
                     st.volume_to = Some(dest);
                     return Ok(());
