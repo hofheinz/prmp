@@ -397,6 +397,7 @@ impl Player {
             episodes: Arc::default(),
             stopping: Arc::default(),
             channel: None,
+            previous_channel: None,
             recording: None,
             playlists: Arc::default(),
             online: None,

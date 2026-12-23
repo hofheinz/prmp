@@ -54,15 +54,32 @@ class UiSettingsTest {
         // Others wrap about as on a phone; unknown names are dropped.
         val own = MemoryPrefs("settings_version" to 3, "now_buttons" to "PREVIOUS,PLAY_PAUSE,NEXT,GONE,VOLUME,STOP")
         migrate(own)
-        assertEquals("PREVIOUS,PLAY_PAUSE,NEXT|VOLUME,STOP", own.map["now_rows"])
+        assertEquals("PREVIOUS,PLAY_PAUSE,NEXT|VOLUME,LAST_CHANNEL,STOP,TV_OFF", own.map["now_rows"])
+    }
+
+    @Test
+    fun arrangedRowsGetTheTvButtons() {
+        fun migrated(rows: String) = MemoryPrefs("settings_version" to 6, "now_rows" to rows).also { migrate(it) }.map["now_rows"]
+        // 6 -> 7: the last channel before stop, TV off at the end of its row.
+        assertEquals(
+            NowLayout.DEFAULT.encodeRows(),
+            migrated("SHUFFLE,PREVIOUS,PLAY_PAUSE,NEXT,REPEAT|FAVORITE,STOP,INFO,LYRICS|VOLUME"),
+        )
+        assertEquals("PLAY_PAUSE,LAST_CHANNEL,STOP,NEXT,TV_OFF||VOLUME", migrated("PLAY_PAUSE,STOP,NEXT||VOLUME"))
+        // Stop hidden: at the end of the last row.
+        assertEquals("PLAY_PAUSE|VOLUME,LAST_CHANNEL,TV_OFF", migrated("PLAY_PAUSE|VOLUME"))
+        // Never arranged: the default, not stored.
+        val p = MemoryPrefs("settings_version" to 6)
+        migrate(p)
+        assertFalse("now_rows" in p.map)
     }
 
     @Test
     fun layoutsStartAsTiles() {
         // 4 -> 5: nothing to change; the new keys are absent, so the views stay tiles.
-        val p = MemoryPrefs("settings_version" to 4, "tap" to "PLAY_NOW", "now_rows" to "PLAY_PAUSE")
+        val p = MemoryPrefs("settings_version" to 4, "tap" to "PLAY_NOW")
         migrate(p)
-        assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "now_rows" to "PLAY_PAUSE"), p.map)
+        assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW"), p.map)
         assertEquals(LibraryLayout.TILES, UiPrefs().albumLayout)
         assertEquals(LibraryLayout.TILES, UiPrefs().videoLayout)
         // A list chosen later is kept by a migration that runs again.
@@ -77,7 +94,7 @@ class UiSettingsTest {
         val p = MemoryPrefs("settings_version" to 5, "tap" to "PLAY_NOW", "album_layout" to "LIST")
         migrate(p)
         assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "album_layout" to "LIST"), p.map)
-        assertEquals(6, UI_SETTINGS_VERSION)
+        assertEquals(7, UI_SETTINGS_VERSION)
         val d = UiPrefs()
         assertEquals(ThemeMode.SYSTEM, d.themeMode)
         assertEquals(Palette.DYNAMIC, d.palette)

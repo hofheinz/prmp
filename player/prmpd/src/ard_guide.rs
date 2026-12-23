@@ -453,6 +453,12 @@ mod tests {
         ] {
             assert_eq!(channel(&ch(name, None)), want, "{name}");
         }
+        // The regions in deploy/channels/de-public.m3u, each its own.
+        let (e, _) = crate::tv::parse_m3u(include_str!("../../../deploy/channels/de-public.m3u"));
+        let wdr = e.iter().filter(|c| c.name.starts_with("WDR "));
+        let regions: std::collections::HashSet<_> =
+            wdr.map(|c| channel(&ch(&c.name, c.epg_id.as_deref())).and_then(|a| a.region)).collect();
+        assert!(regions.len() == 10 && !regions.contains(&None), "{regions:?}");
         // By its guide id when the name says nothing.
         assert_eq!(channel(&ch("Kanal 7", Some("BRFernsehenSüd.de"))), a("br", Some("brsued")));
         // Not another country's channel of the same name.

@@ -100,6 +100,8 @@ pub struct Active {
     pub stopping: Arc<std::sync::atomic::AtomicBool>,
     /// The TV channel, when live TV plays.
     pub channel: Option<crate::tv::Channel>,
+    /// The channel watched before it (0.8.33).
+    pub previous_channel: Option<crate::tv::Channel>,
     /// The recording, when one plays.
     pub recording: Option<i64>,
     /// The online video and the list it is part of, when one plays.

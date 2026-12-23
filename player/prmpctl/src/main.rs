@@ -84,6 +84,13 @@ enum Cmd {
         #[arg(value_enum)]
         cmd: VolumeArg,
     },
+    /// Switch the TV on (showing the player), to standby, or the other way
+    /// round, by HDMI-CEC. What plays stops or pauses when it goes off, as
+    /// with the TV's own remote.
+    TvPower {
+        #[arg(value_enum)]
+        cmd: PowerArg,
+    },
     /// Recordings of live TV ([recordings] folder): list them (without a
     /// command), plan, cancel, delete, play.
     #[command(visible_alias = "recording")]
@@ -160,6 +167,13 @@ enum VolumeArg {
     Up,
     Down,
     Mute,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum PowerArg {
+    On,
+    Off,
+    Toggle,
 }
 
 #[derive(Subcommand)]
@@ -523,6 +537,12 @@ enum TvCmd {
     #[command(alias = "watch")]
     Play {
         channel: String,
+        /// Switch the TV to the player even if it shows another input.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Back to the channel watched before (again: back and forth).
+    Previous {
         /// Switch the TV to the player even if it shows another input.
         #[arg(long)]
         force: bool,
@@ -1457,6 +1477,14 @@ fn main() -> anyhow::Result<()> {
             };
             request(&args.socket, "POST", &format!("/admin/api/volume/{cmd}"))?;
         }
+        Cmd::TvPower { cmd } => {
+            let cmd = match cmd {
+                PowerArg::On => "on",
+                PowerArg::Off => "off",
+                PowerArg::Toggle => "toggle",
+            };
+            request(&args.socket, "POST", &format!("/admin/api/tv-power/{cmd}"))?;
+        }
         Cmd::Recordings { cmd: None | Some(RecCmd::List) } => {
             control::print_recordings(&request(&args.socket, "GET", "/admin/api/recordings")?);
         }
@@ -1505,6 +1533,7 @@ fn main() -> anyhow::Result<()> {
             println!("{}", control::now_line(&st));
         }
         Cmd::LiveTv(TvCmd::Play { channel, force }) => control::watch(&args.socket, &channel, force)?,
+        Cmd::LiveTv(TvCmd::Previous { force }) => control::watch_previous(&args.socket, force)?,
         Cmd::LiveTv(TvCmd::Programmes { channel, hours }) => control::print_programmes(&args.socket, &channel, hours)?,
         Cmd::Devices => {
             let d = request(&args.socket, "GET", "/admin/devices")?;

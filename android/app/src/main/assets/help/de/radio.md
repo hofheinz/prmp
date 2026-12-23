@@ -24,6 +24,7 @@ Die letzten 20 gehörten Sender, die neuesten zuerst. Über das Menü entfernst 
 - **Vorheriger Favorit** und **Nächster Favorit** schalten zum vorherigen oder nächsten Favoriten.
 - Der Stern behält den Sender als Favoriten oder entfernt ihn wieder.
 - **Stopp** beendet das Radio.
+- **Fernseher aus** schaltet den Fernseher aus und beendet damit auch das Radio.
 
 Auch die TV-Fernbedienung funktioniert (HDMI-CEC):
 - **CH+** und **CH−** oder die Pfeiltasten **Nach oben** und **Nach unten** schalten zum nächsten oder vorherigen Favoriten.

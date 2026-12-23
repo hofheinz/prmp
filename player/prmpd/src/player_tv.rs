@@ -17,6 +17,9 @@ pub enum Pick {
     Step(i32),
     /// The channel watched last (or the first).
     Last,
+    /// The channel watched before the one playing (0.8.33); while none
+    /// plays, as `Last`.
+    Previous,
 }
 
 /// No picture this long after switching: tell the user.
@@ -45,12 +48,17 @@ impl Player {
     fn pick(&self, pick: Pick) -> Result<Channel, PlayerError> {
         let ch = self.channels()?;
         let err = |e: anyhow::Error| PlayerError::Video(e.to_string());
-        let current = self.active_video().and_then(|a| a.channel.map(|c| c.id)).or_else(|| ch.last());
+        let playing = self.active_video().and_then(|a| a.channel.map(|c| c.id));
+        let current = playing.or_else(|| ch.last());
         let found = match pick {
             Pick::Id(id) => ch.get(id).map_err(err)?,
             Pick::Number(n) => ch.by_number(n).map_err(err)?,
             Pick::Step(d) => ch.step(current, d).map_err(err)?,
-            Pick::Last => match current.map(|id| ch.get(id)).transpose().map_err(err)?.flatten() {
+            Pick::Previous if playing.is_some() => {
+                let c = ch.previous().map(|id| ch.get(id)).transpose().map_err(err)?.flatten();
+                return c.ok_or_else(|| PlayerError::BadRequest("no channel was watched before this one".into()));
+            }
+            Pick::Last | Pick::Previous => match current.map(|id| ch.get(id)).transpose().map_err(err)?.flatten() {
                 Some(c) => Some(c),
                 None => ch.step(None, 1).map_err(err)?,
             },
@@ -80,16 +88,18 @@ impl Player {
             }
             tracing::info!("TV: \"{}\" chosen again: from live", channel.name);
         }
-        self.tv_open_locked(channel, force, None).await
+        self.tv_open_locked(channel, force, None, matches!(pick, Pick::Step(_))).await
     }
 
     /// Start `channel` (anew, if it already plays), with `op` held. `note`:
-    /// a last line for the banner (why it started again).
+    /// a last line for the banner (why it started again); `stepped`: chosen
+    /// by channel up or down.
     pub(super) async fn tv_open_locked(
         self: &Arc<Self>,
         channel: Channel,
         force: bool,
         note: Option<&'static str>,
+        stepped: bool,
     ) -> Result<(), PlayerError> {
         let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
         let begun = std::time::Instant::now();
@@ -128,9 +138,10 @@ impl Player {
             }
         };
         if let Some(ch) = &videos.channels {
-            ch.set_last(channel.id);
+            ch.switched(channel.id, stepped);
         }
         tracing::info!("TV: channel {} \"{}\"", channel.number, channel.name);
+        let previous = videos.channels.as_ref().and_then(|ch| ch.get(ch.previous()?).ok().flatten());
         let active = Active {
             video: Video::for_stream(&channel.name, &channel.url),
             mpv,
@@ -139,6 +150,7 @@ impl Player {
             episodes: Arc::default(),
             stopping: Arc::default(),
             channel: Some(channel),
+            previous_channel: previous,
             recording: None,
             playlists: Arc::default(),
             online: None,
@@ -233,6 +245,7 @@ impl Player {
             episodes: Arc::default(),
             stopping: Arc::default(),
             channel: None,
+            previous_channel: None,
             recording: Some(id),
             playlists: Arc::default(),
             online: None,

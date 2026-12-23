@@ -46,7 +46,7 @@ On a TV, pages drawn as on a computer screen look small from the sofa. So the pl
 
 ## While a page is open
 [Now playing](now-playing) shows the page's name and its state. While you are choosing, it offers **Watch on the TV** and the **Touchpad**. Once the player has taken over, it offers the **Touchpad** and:
-- **Play/pause** for the video, **Stop** (closes the page) and the volume,
+- **Play/pause** for the video, **Stop** (closes the page), **TV off** and the volume,
 - **Full screen** on or off.
 
 The TV remote also works (HDMI-CEC):

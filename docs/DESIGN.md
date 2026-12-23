@@ -2695,13 +2695,13 @@ without going online unless asked:
   confirms each change on the TV (`show-text`).
 - *Remote keys* (player state `remote_keys`, capability `remote_keys`):
   the CEC keys up, down, left, right, select, volume up/down, mute and
-  the colour keys (red, green, yellow, blue; since 0.8.16) can each be
-  given an action: none, play_pause, stop, next, previous,
+  the colour keys (red, green, yellow, blue; since 0.8.16) and back
+  (since 0.8.33) can each be given an action: none, play_pause, stop, next, previous,
   seek_back, seek_forward, seek_back_minute,
   seek_forward_minute, volume_up, volume_down, mute, channel_up,
   channel_down, picture, subtitles, audio_track, deinterlace, aspect,
-  zoom, quality, info, osd, shuffle, repeat, guide, teletext. Keys not assigned do what
-  they did. Many TVs keep the volume keys for themselves or the soundbar
+  zoom, quality, info, osd, shuffle, repeat, guide, teletext,
+  tv_power, channel_previous. Keys not assigned do what they did. Many TVs keep the volume keys for themselves or the soundbar
   and never pass them on over CEC.
 - *Disc titles* (`video/library.rs`): a title can hold several episodes
   (`PUT /videos/{id}/titles/{title}/episode {episode, season?, count}`,
@@ -3150,7 +3150,8 @@ and `radio.m3u`; the frequencies differ by region, so prmp ships no
 FRITZ!Box list but points to these (INSTALL.md, the example
 configuration). The public broadcasters' own HLS streams (Das Erste, ZDF,
 3sat, arte, phoenix, KiKA, ZDFneo, ZDFinfo, tagesschau24, ARD alpha and
-the 17 regional programmes; addresses from the iptv-org list, all on the
+the 17 regional programmes, since 0.8.33 also WDR's ten regions besides
+Cologne; addresses from the iptv-org and Kodinerds lists, all on the
 broadcasters' CDNs) ship as `deploy/channels/de-public.m3u`, installed
 to `/usr/share/doc/prmp/channels/`, each with a `tvg-id` for the usual
 XMLTV guides and a group (Hauptprogramme, Dritte Programme). The list
@@ -4716,6 +4717,77 @@ goes there; reveal; show on the TV.
 - *Limit*: a TV that comes back on the player's input after showing
   another source, without telling anyone, starts nothing.
 
+### 8.13zzj Volume on the TV, TV off, the last channel (0.8.33)
+
+**The volume on the TV**
+
+- *Observed*: after a volume change by CEC some TVs show their own bar,
+  others show nothing.
+- *Built*: `[audio] volume_on_tv` (default true; player option, status
+  field, capability and app setting of the same name): each change shows
+  a card for 2 s, `Card::volume` over what mpv plays, and over a web page
+  the same drawn by `PAGE_JS`'s `volume` (in the top layer, so also above
+  full screen, as the pointer). It is shown whoever changed the volume:
+  the app, a remote, `prmpctl`.
+- *The level*: the player's own volume is known. By CEC only the key is
+  sent, so prmpd asks the device that took it (`<Give Audio Status>`)
+  150 ms later; if that was the TV and it does not say, the soundbar, but
+  only while System Audio Mode is on (else the TV plays its sound
+  itself). A device that refuses, or twice does not answer, is not asked
+  again until the TV was off, and the card says what was pressed
+  ("Louder", "Quieter", "Mute on or off"). While a key is held, one task
+  asks at a time and takes the later keys along.
+- *Not possible*: to tell whether the TV shows a bar of its own; hence a
+  setting. On by default, since a missing display is worse than a double
+  one.
+- *Limit*: music and radio have no picture (no mpv window), so nothing is
+  shown there.
+- *To confirm on real devices*: which TVs and soundbars say their level.
+
+**TV off**
+
+- *Asked for*: a button on Now playing that does what the TV remote's
+  off key does.
+- *Built*: `POST /tv-power/{on|off|toggle}` (capability `tv_power`) and
+  `prmpctl tv-power`, over the function the player's own remote uses
+  since 0.8.27; the button is there with HDMI-CEC, in every variant of
+  Now playing and also while nothing plays, and grey while the TV says it
+  is off. What plays stops or pauses as after the TV's own standby.
+- *Changed on the way*: off is now also sent to a TV that does not answer
+  the question for its state (before, nothing was sent), and it counts as
+  a key press, so `on_tv_standby = "rewake"` cannot undo it.
+
+**The last channel**
+
+- *Asked for*: a button and a remote key to go back and forth between two
+  channels.
+- *Built*: tv.db keeps the channel watched before the current one
+  (`previous` next to `last`). `POST /tv/play {"previous": true}`,
+  `prmpctl live-tv previous`, the remote action `channel_previous`, and a
+  button (⇄) for live TV, which names the channel to a screen reader
+  (status `video.previous_channel`).
+- *Which channel counts*: every one watched, except those only passed
+  through: reached by channel up or down and left the same way within
+  10 s. So after stepping from 1 to 5, the last channel is 1, not 4.
+- *Keys*: **Back** does it during live TV. It did nothing there before,
+  TVs pass it on, and it is what the key does on some TVs. The guide,
+  teletext and web pages still take Back first. A "last channel" key
+  works too where there is one (CEC 0x32, `KEY_LAST`). Back can be
+  assigned otherwise (key `back`).
+- *Names*: "previous channel" already means channel down in the app, so
+  this is "last channel" there.
+- *App settings version 7*: rows arranged before get both new buttons,
+  next to Stop.
+
+**WDR's regions**
+
+- *Asked for*: the regional variants of WDR, which neither a cable list
+  nor the shipped one has.
+- *Built*: `de-public.m3u` has the ten besides Cologne (which is "WDR").
+  The ARD guide knows each by name since 0.8.29, so its regional
+  programme follows. The addresses answer (an unknown region gets a 404,
+  these the refusal for viewers abroad), but were not played.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -4745,7 +4817,8 @@ goes there; reveal; show on the TV.
   21 `[live_tv] teletext` (§8.13zt); 22 `[online_video] cookies`
   (§8.13zu); 23 `[cec] volume_target` "auto" (§8.13zzb); 24
   `[online_video] mediathek` (§8.13zzc); 25 `[mpv] audio_description`
-  (§8.13zzd); 26 `[input]` (§8.13zze); 27 `[cec] tv_on_idle` (§8.13zzi).
+  (§8.13zzd); 26 `[input]` (§8.13zze); 27 `[cec] tv_on_idle` (§8.13zzi); 28
+  `[audio] volume_on_tv` (§8.13zzj).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

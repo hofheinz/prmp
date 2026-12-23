@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 27
+version = 28
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -112,6 +112,10 @@ volume = "auto"
 replaygain = "auto"
 target_lufs = -18.0
 untagged_gain_db = 0.0
+# Show the volume on the TV when it changes (0.8.33), over videos, live TV
+# and web pages; false for a TV that shows it by itself. The app can change
+# this too.
+# volume_on_tv = true
 
 [mpv]
 # mpv (apk add mpv) plays videos and live TV, and receives internet radio.

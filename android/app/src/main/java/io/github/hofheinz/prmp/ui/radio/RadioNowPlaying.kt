@@ -45,7 +45,9 @@ import io.github.hofheinz.prmp.data.NowButton
 import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
+import io.github.hofheinz.prmp.ui.components.TvOffButton
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
+import io.github.hofheinz.prmp.ui.components.tvOffWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.nowplaying.CustomizeButton
@@ -142,6 +144,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
                     NowButton.PLAY_PAUSE -> z.play
                     NowButton.STOP -> z.stop
                     NowButton.VOLUME -> volumeWidth(vol, z)
+                    NowButton.TV_OFF -> tvOffWidth(s, z)
                     else -> null
                 }
             },
@@ -182,6 +185,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
                 )
                 NowButton.STOP -> StopButton(z, onClick = { repo.command { radioStop() } })
                 NowButton.VOLUME -> VolumeButtons(vol, z)
+                NowButton.TV_OFF -> TvOffButton(s, z)
                 else -> {}
             }
         }

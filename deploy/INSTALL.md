@@ -117,8 +117,9 @@ UUID=…  /srv/music  ext4  ro,nosuid,nodev,noexec  0 2
 
 prmpctl also controls playback: `play`, `pause`, `toggle`, `stop`,
 `next`, `previous`, `seek 1:20:00` or `seek +5m`, `volume up|down|mute`,
-`video list|play` and `live-tv play CHANNEL` (`--force` takes the TV
-over from another source). `prmpctl status` shows the player's status,
+`video list|play`, `live-tv play CHANNEL` and `live-tv previous`
+(`--force` takes the TV over from another source), and
+`tv-power on|off|toggle` for the TV itself. `prmpctl status` shows the player's status,
 and `prmpctl rescan` rescans the libraries. `prmpctl help COMMAND`
 explains each command.
 
@@ -292,11 +293,14 @@ tagesschau24, ARD alpha and the regional programmes: BR Süd and Nord;
 hr; MDR Sachsen, Sachsen-Anhalt and Thüringen; NDR Hamburg,
 Mecklenburg-Vorpommern, Niedersachsen and Schleswig-Holstein; Radio
 Bremen; rbb Berlin and Brandenburg; SR; SWR Baden-Württemberg and
-Rheinland-Pfalz; WDR.
+Rheinland-Pfalz; WDR, and its regions Aachen, Bielefeld, Bonn, Dortmund,
+Duisburg, Düsseldorf, Essen, Münsterland, Siegen and Wuppertal (the same
+as WDR except while the *Lokalzeit* is on).
 
 `doas prmpctl live-tv import --add /usr/share/doc/prmp/channels/de-public.m3u`
 adds them; remove the ones you do not watch. The addresses come from the
-broadcasters (as listed by [iptv-org](https://github.com/iptv-org/iptv))
+broadcasters (as listed by [iptv-org](https://github.com/iptv-org/iptv)
+and, for WDR's regions, [Kodinerds](https://github.com/jnk22/kodinerds-iptv))
 and change now and then. Give a channel its new address with
 `prmpctl live-tv edit NAME --url URL`, or in the app.
 
@@ -775,7 +779,7 @@ after about 10 s. By default this happens for DVDs;
 decoded in software, not for HEVC decoded in hardware. Now playing has
 the same as a button (**Zoom**), along with aspect ratio, deinterlacing,
 picture quality, audio delay and mpv's statistics. The TV remote's
-arrow, OK and volume keys can be given these actions too
+arrow, OK, Back and volume keys can be given these actions too
 (**Settings → Video → TV remote keys**).
 
 If **jumping** in some recordings shows blocky artefacts for a moment,
@@ -855,7 +859,8 @@ read larger.
 
 A Bluetooth remote, such as one left over from a streaming box, can work
 the player directly (0.8.27). Linux presents it as an input device, and
-prmpd takes its keys: arrows, OK, back, play and pause, the number,
+prmpd takes its keys: arrows, OK, back (during live TV: the channel
+watched before), play and pause, the number,
 channel and colour keys do what the TV remote's keys do (the guide and
 teletext on the TV, web pages), and unlike those, power switches the TV
 on and off over CEC, the volume keys set the soundbar's volume, and the
@@ -1045,6 +1050,14 @@ collects what differs between them.
   ("CEC volume: to …"). If neither answers, the player's own volume stands in
   until one does. For active speakers or a monitor, set
   `volume = "software"`.
+- The volume on the TV: when it changes, a card shows it over the video
+  or web page (0.8.33). By CEC the player asks the TV or soundbar for its
+  level; many do not answer, and the card then says only "Louder",
+  "Quieter" or "Mute on or off" (the log says "CEC volume: … says its
+  level" for one that does). For a TV that shows its volume by itself,
+  switch the card off in the app (**Settings → Video → Show the volume on
+  the TV**) or with `[audio] volume_on_tv = false`. Music and radio have
+  no picture to show it on.
 - A USB sound card or DAC: set `[audio] device`, e.g.
   `"plughw:CARD=Device,DEV=0"` (`aplay -L` lists them). The player plays
   at 48 kHz; `plughw:` converts for devices that need another rate.

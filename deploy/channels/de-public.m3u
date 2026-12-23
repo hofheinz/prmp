@@ -2,6 +2,8 @@
 # German public broadcasters' own live streams (HLS over https), as listed
 # by the community-maintained iptv-org list (github.com/iptv-org/iptv,
 # streams/de.m3u) in December 2026; only the broadcasters' own addresses.
+# WDR's regions, which differ from WDR only while the Lokalzeit is on, as
+# listed by the Kodinerds list (github.com/jnk22/kodinerds-iptv).
 # Most are for viewers in Germany only (others get an error or a slate):
 # Das Erste also has .../hls/int/master.m3u8 for abroad.
 #
@@ -70,3 +72,23 @@ https://swrbwd-hls.akamaized.net/hls/live/2018672/swrbwd/master.m3u8
 https://swrrpd-hls.akamaized.net/hls/live/2018676/swrrpd/master.m3u8
 #EXTINF:-1 tvg-id="WDR.de" group-title="Dritte Programme",WDR
 https://wdr-live.ard-mcdn.de/wdr/live/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRAachen.de" group-title="Dritte Programme",WDR Aachen
+https://wdr-live.ard-mcdn.de/wdr/aachen/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRBielefeld.de" group-title="Dritte Programme",WDR Bielefeld
+https://wdr-live.ard-mcdn.de/wdr/bielefeld/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRBonn.de" group-title="Dritte Programme",WDR Bonn
+https://wdr-live.ard-mcdn.de/wdr/bonn/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRDortmund.de" group-title="Dritte Programme",WDR Dortmund
+https://wdr-live.ard-mcdn.de/wdr/dortmund/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRDuisburg.de" group-title="Dritte Programme",WDR Duisburg
+https://wdr-live.ard-mcdn.de/wdr/duisburg/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRDusseldorf.de" group-title="Dritte Programme",WDR Düsseldorf
+https://wdr-live.ard-mcdn.de/wdr/duesseldorf/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDREssen.de" group-title="Dritte Programme",WDR Essen
+https://wdr-live.ard-mcdn.de/wdr/essen/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRMunsterland.de" group-title="Dritte Programme",WDR Münsterland
+https://wdr-live.ard-mcdn.de/wdr/muensterland/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRSiegen.de" group-title="Dritte Programme",WDR Siegen
+https://wdr-live.ard-mcdn.de/wdr/siegen/hls/de/master.m3u8
+#EXTINF:-1 tvg-id="WDRWuppertal.de" group-title="Dritte Programme",WDR Wuppertal
+https://wdr-live.ard-mcdn.de/wdr/wuppertal/hls/de/master.m3u8

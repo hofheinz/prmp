@@ -36,6 +36,7 @@ Tap a channel to show it on the TV. The [Now playing](now-playing) screen then s
 With the TV remote (HDMI-CEC; see also [Settings](settings) → Video → **TV remote keys**):
 - **CH+** and **CH−**, or the **up** and **down** arrows while live TV plays, switch channels. **CH+** and **CH−** also start live TV with the channel watched last. While the [radio](radio) plays, they change the station instead.
 - The **number keys** choose a channel by its number. Wait a moment after the last digit.
+- **Back** goes back to the channel you watched before; pressed again, it switches back and forth between the two. A "last channel" key does the same, where the remote has one. Channels you only pass through with **CH+**, **CH−** or the arrows within a few seconds do not count. [Now playing](now-playing) has a button for it as well.
 - **Play**, **pause** and **stop** work as for videos. For pausing live TV, see below.
 - **OK** shows the TV guide on the TV (see below). **Info** shows the channel and its programme again.
 - **Text** and the **colour keys** show the channel's [teletext](teletext) on the TV.

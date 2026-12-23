@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.VolumeInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.NowButton
@@ -164,6 +166,24 @@ fun NowButtonRows(
             }
         }
     }
+}
+
+/** How wide [TvOffButton] is at sizes [z]; null if the player cannot switch the TV (no HDMI-CEC, or before 0.8.33). */
+fun tvOffWidth(s: PlayerStatus, z: TransportSizes): Dp? =
+    if (s.power.cec && "tv_power" in s.server?.capabilities.orEmpty()) z.other else null
+
+/** Switches the TV off, as its own remote does: what plays stops or pauses (the player's setting for that). */
+@Composable
+fun TvOffButton(s: PlayerStatus, z: TransportSizes) {
+    val repo = LocalContext.current.app.repository
+    TransportButton(
+        Icons.Filled.PowerSettingsNew,
+        stringResource(R.string.action_tv_off),
+        z.other,
+        z.otherIcon,
+        { repo.command { tvPower(false) } },
+        enabled = !s.power.tvOff,
+    )
 }
 
 /** How wide [VolumeButtons] are at sizes [z]; null if the volume cannot be changed. */

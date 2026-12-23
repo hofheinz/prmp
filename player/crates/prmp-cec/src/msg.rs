@@ -30,6 +30,11 @@ pub mod op {
     pub const SET_SYSTEM_AUDIO_MODE: u8 = 0x72;
     /// `<Report Audio Status>`: volume 0–100 in bits 0–6, mute in bit 7.
     pub const REPORT_AUDIO_STATUS: u8 = 0x7a;
+    /// `<Give System Audio Mode Status>`: does the audio system play the
+    /// TV's sound?
+    pub const GIVE_SYSTEM_AUDIO_MODE_STATUS: u8 = 0x7d;
+    /// `<System Audio Mode Status>`: 1 = on.
+    pub const SYSTEM_AUDIO_MODE_STATUS: u8 = 0x7e;
     /// `<Routing Change>`: old and new physical address.
     pub const ROUTING_CHANGE: u8 = 0x80;
     /// `<Routing Information>`: the physical address a switch shows.
@@ -107,6 +112,8 @@ pub mod key {
     pub const CHANNEL_UP: u8 = 0x30;
     /// Channel Down.
     pub const CHANNEL_DOWN: u8 = 0x31;
+    /// Previous Channel.
+    pub const PREVIOUS_CHANNEL: u8 = 0x32;
     /// Display Information (Info).
     pub const DISPLAY_INFORMATION: u8 = 0x35;
     /// Power (toggles).
@@ -578,6 +585,7 @@ impl BusState {
             | op::SET_OSD_NAME
             | op::REPORT_AUDIO_STATUS
             | op::SET_SYSTEM_AUDIO_MODE
+            | op::SYSTEM_AUDIO_MODE_STATUS
             | op::CEC_VERSION
             | op::IMAGE_VIEW_ON
             | op::TEXT_VIEW_ON => {}

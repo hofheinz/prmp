@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 27;
+pub const CONFIG_VERSION: u32 = 28;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -635,6 +635,10 @@ pub struct AudioConfig {
     pub target_lufs: f32,
     /// Extra gain (dB) for files without loudness tags.
     pub untagged_gain_db: f32,
+    /// The volume shown on the TV, over a video or web page, when it
+    /// changes (0.8.33). Also a player setting (`volume_on_tv` in the
+    /// status), which overrides this one.
+    pub volume_on_tv: bool,
 }
 
 /// Playing the user's own Audible `.aax` files.
@@ -832,6 +836,7 @@ impl Default for AudioConfig {
             replaygain: "auto".into(),
             target_lufs: -18.0,
             untagged_gain_db: 0.0,
+            volume_on_tv: true,
         }
     }
 }
@@ -1093,7 +1098,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                 }
             }
             // 26 → 27: [cec] tv_on_idle is new (optional, "blank").
-            26 => {}
+            // 27 → 28: [audio] volume_on_tv is new (optional, true).
+            26 | 27 => {}
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
             // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
             22 => {
@@ -1262,6 +1268,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             23 => out = add_to_section(&out, "online_video", MEDIATHEK_COMMENT),
             24 => out = add_to_section(&out, "mpv", AUDIO_DESCRIPTION_COMMENT),
             26 => out = add_tv_on_idle(&out),
+            27 => out = add_to_section(&out, "audio", VOLUME_ON_TV_COMMENT),
             25 => {
                 if !out.lines().any(|l| l.trim() == "[input]") {
                     if !out.ends_with('\n') {
@@ -1600,6 +1607,14 @@ pub const TV_ON_IDLE_COMMENT: &str = "\
 # screen), \"live_tv\" (live TV on the channel watched last, or the first one
 # of the list) or \"radio\" (the station played last, or the first favourite).
 # tv_on_idle = \"blank\"
+";
+
+/// 27 → 28: `[audio] volume_on_tv`, documented (commented out).
+pub const VOLUME_ON_TV_COMMENT: &str = "\
+# Show the volume on the TV when it changes (0.8.33), over videos, live TV
+# and web pages; false for a TV that shows it by itself. The app can change
+# this too.
+# volume_on_tv = true
 ";
 
 /// 26 → 27: right after `tv_on`, set or commented out as version 16 wrote
@@ -2349,6 +2364,21 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_27_to_28_documents_volume_on_tv() {
+        let old = "version = 27\n[audio]\nvolume = \"auto\"\n\n[mpv]\nprogram = \"auto\"\n";
+        let new = migrate_text_to(old, 27, 28);
+        assert_eq!(
+            new,
+            format!("version = 28\n[audio]\nvolume = \"auto\"\n{VOLUME_ON_TV_COMMENT}\n[mpv]\nprogram = \"auto\"\n")
+        );
+        assert_eq!(migrate_text_to(&new, 27, 28), new);
+        assert!(Config::parse(&new).unwrap().0.audio.volume_on_tv);
+        let off = new.replace("# volume_on_tv = true", "volume_on_tv = false");
+        assert!(!Config::parse(&off).unwrap().0.audio.volume_on_tv);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(VOLUME_ON_TV_COMMENT));
     }
 
     #[test]

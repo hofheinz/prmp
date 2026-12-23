@@ -36,6 +36,7 @@ Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Ansicht [Läuft 
 Mit der TV-Fernbedienung (HDMI-CEC, siehe auch [Einstellungen](settings) → Video → **Tasten der TV-Fernbedienung**):
 - **CH+** und **CH−** schalten um, ebenso die Pfeiltasten **Nach oben** und **Nach unten**, während das Fernsehen läuft. **CH+** und **CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender. Während das [Radio](radio) läuft, wechseln sie stattdessen den Radiosender.
 - Die **Zifferntasten** wählen einen Sender über seine Nummer. Warte nach der letzten Ziffer einen Moment.
+- **Zurück** führt zu dem Sender, den du davor gesehen hast. Drückst du die Taste noch einmal, schaltest du zwischen beiden hin und her. Eine Taste „Letzter Sender“ tut dasselbe, wenn die Fernbedienung eine hat. Sender, die du mit **CH+**, **CH−** oder den Pfeiltasten in wenigen Sekunden nur überspringst, zählen nicht. Auch [Läuft gerade](now-playing) hat dafür eine Schaltfläche.
 - Die Tasten für Wiedergabe, Pause und Stopp funktionieren wie bei Filmen. Zum Pausieren des Fernsehens siehe unten.
 - **OK** zeigt das Programm auf dem Fernseher (siehe unten). **Info** zeigt Sender und Sendung noch einmal an.
 - **Text** und die **Farbtasten** zeigen den [Videotext](teletext) des Senders auf dem Fernseher.

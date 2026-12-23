@@ -66,7 +66,7 @@ fn idle_decision(st: &BusState, owned: bool) -> IdleDecision {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VolumeCmd {
     Up,
     Down,
@@ -88,6 +88,10 @@ struct PowerState {
     /// Where volume commands went last time it worked (0.7.19): the
     /// configured target, or the other one when that did not acknowledge.
     volume_to: Option<u8>,
+    /// The volume level by CEC (0.8.33): how often in a row the TV and
+    /// the soundbar did not say it, and whether one has.
+    level_misses: [u8; 2],
+    level_known: bool,
     /// We have had a CEC address at some point (0.8.6). A display that
     /// never gives one (a monitor, a DVI adapter, a TV whose HDMI port
     /// has no CEC) is not "off" for lack of it.
@@ -127,6 +131,8 @@ impl Power {
                 idle_done: false,
                 tv_silent: false,
                 volume_to: None,
+                level_misses: [0; 2],
+                level_known: false,
                 seen_address: false,
             }),
             display,
@@ -410,7 +416,10 @@ impl Power {
 
     /// The TV went to standby by itself or by the user: it is no longer ours.
     pub fn tv_went_off(&self) {
-        self.state.lock().unwrap().owned_tv = false;
+        let mut st = self.state.lock().unwrap();
+        st.owned_tv = false;
+        // The next time it is on, its level is asked for again.
+        st.level_misses = [0; 2];
     }
 
     /// Volume up/down/mute by CEC: to the configured target (the TV, or the
@@ -452,6 +461,78 @@ impl Power {
         }
         Err(PowerError::NoVolume)
     }
+
+    /// Whether the volume level can be had by CEC: `None` until a device
+    /// was asked or while it may still answer.
+    pub fn volume_level_expected(&self) -> Option<bool> {
+        let st = self.state.lock().unwrap();
+        let mut asked = level_sources(st.volume_to?).iter();
+        if asked.all(|la| st.level_misses[miss(*la)] >= LEVEL_MISSES) {
+            Some(false)
+        } else {
+            st.level_known.then_some(true)
+        }
+    }
+
+    /// The volume level and mute (0.8.33), from the device that took the
+    /// last volume key, or from the soundbar when that was the TV and the
+    /// soundbar plays its sound. `None` if neither says: one that refuses
+    /// or repeatedly does not answer is not asked again until the TV was
+    /// off. Blocks up to 1 s for each device.
+    pub fn volume_level_blocking(&self) -> Option<(u8, bool)> {
+        let cec = self.cec.as_ref()?;
+        let to = self.state.lock().unwrap().volume_to?;
+        for &la in level_sources(to) {
+            if self.state.lock().unwrap().level_misses[miss(la)] >= LEVEL_MISSES {
+                continue;
+            }
+            let r = if la == to {
+                cec.audio_status(la)
+            } else {
+                match cec.system_audio_mode() {
+                    Ok(true) => cec.audio_status(la),
+                    // The TV plays its sound itself.
+                    Ok(false) => return None,
+                    Err(e) => Err(e),
+                }
+            };
+            let mut st = self.state.lock().unwrap();
+            match r {
+                // 127: the device does not know.
+                Ok((level, muted)) if level <= 100 => {
+                    if !st.level_known {
+                        tracing::info!("CEC volume: {} says its level", la_name(la));
+                    }
+                    st.level_misses[miss(la)] = 0;
+                    st.level_known = true;
+                    return Some((level, muted));
+                }
+                Ok(_) => st.level_misses[miss(la)] += 1,
+                Err(e) => {
+                    tracing::debug!("CEC volume: no level from {}: {e}", la_name(la));
+                    st.level_misses[miss(la)] += match e {
+                        prmp_cec::Error::FeatureAbort | prmp_cec::Error::Nack => LEVEL_MISSES,
+                        _ => 1,
+                    };
+                }
+            }
+        }
+        None
+    }
+}
+
+/// A device that has not said its volume level this often in a row is not
+/// asked any more.
+const LEVEL_MISSES: u8 = 2;
+
+/// Which devices may know the volume level when `to` takes the keys.
+fn level_sources(to: u8) -> &'static [u8] {
+    if to == LA_TV { &[LA_TV, LA_AUDIO_SYSTEM] } else { &[LA_AUDIO_SYSTEM] }
+}
+
+/// Its place in [`PowerState::level_misses`].
+fn miss(la: u8) -> usize {
+    usize::from(la != LA_TV)
 }
 
 fn la_name(la: u8) -> &'static str {

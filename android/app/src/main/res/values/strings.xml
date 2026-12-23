@@ -16,6 +16,7 @@
     <string name="action_play">Play</string>
     <string name="action_pause">Pause</string>
     <string name="action_stop">Stop</string>
+    <string name="action_tv_off">TV off</string>
     <string name="action_next">Next</string>
     <string name="action_previous">Previous</string>
     <string name="action_shuffle">Shuffle</string>
@@ -402,6 +403,7 @@
     <string name="now_buttons_hint">The buttons are shown row by row, as below. To change the order, drag a button by its handle, also into another row. Or tap a button to move it to a row. Untick a button to hide it. Tick one under “Not shown” to add it to the last row. Videos, live TV and radio use the same rows, with the buttons they have. On videos, the 10 s skips sit next to play/pause, and the picture switch next to the volume.</string>
     <string name="now_button_play_pause">Play/pause</string>
     <string name="now_button_volume">Volume (TV/soundbar)</string>
+    <string name="now_button_last_channel">Last channel (live TV)</string>
     <string name="settings_app_version">prmp for Android %1$s</string>
     <string name="settings_license">MIT licence</string>
     <string name="settings_source">Source code</string>
@@ -631,8 +633,10 @@
     <string name="black_bars_dvd">Remove on DVDs</string>
     <string name="black_bars_always">Remove whenever possible</string>
     <string name="settings_remote_keys">TV remote keys</string>
-    <string name="settings_remote_keys_text">The arrow keys, OK, the volume keys and the colour keys can do what a button of Now playing does. Not every TV passes the volume and colour keys on.</string>
+    <string name="settings_remote_keys_text">The arrow keys, OK, Back, the volume keys and the colour keys can do what a button of Now playing does. Not every TV passes the volume and colour keys on.</string>
     <string name="settings_remote_keys_input">A remote control connected to the player (Bluetooth) adds its power, home, settings, info and subtitles keys and up to four app keys.</string>
+    <string name="settings_volume_on_tv">Show the volume on the TV</string>
+    <string name="settings_volume_on_tv_text">When the volume changes, over videos, live TV and web pages. Switch this off if your TV shows the volume by itself. Many TVs and soundbars do not tell the player their level; then only “Louder” or “Quieter” appears.</string>
     <string name="remote_key_power">Power</string>
     <string name="remote_key_home">Home</string>
     <string name="remote_key_settings">Settings</string>
@@ -650,6 +654,7 @@
     <string name="remote_key_left">Left</string>
     <string name="remote_key_right">Right</string>
     <string name="remote_key_select">OK (centre)</string>
+    <string name="remote_key_back">Back</string>
     <string name="remote_key_volume_up">Volume up</string>
     <string name="remote_key_volume_down">Volume down</string>
     <string name="remote_key_mute">Mute</string>
@@ -672,6 +677,7 @@
     <string name="remote_action_mute">Mute</string>
     <string name="remote_action_channel_up">Next channel or station</string>
     <string name="remote_action_channel_down">Previous channel or station</string>
+    <string name="remote_action_channel_previous">Back to the last channel (live TV)</string>
     <string name="remote_action_guide">TV guide on the TV</string>
     <string name="remote_action_teletext">Teletext on the TV</string>
     <string name="remote_action_picture">Picture off/on</string>
@@ -887,6 +893,8 @@
     <string name="tv_tuning">Tuning in…</string>
     <string name="tv_channel_up">Next channel</string>
     <string name="tv_channel_down">Previous channel</string>
+    <string name="tv_last_channel">Back to the last channel</string>
+    <string name="tv_back_to">Back to %1$s</string>
     <string name="tv_no_signal">%1$s: no signal. Is the stream reaching the player?</string>
     <string name="tv_empty">No channels yet. An administrator device can import the channel list.</string>
     <string name="tv_empty_admin">No channels yet. Import your provider\'s channel list (an M3U playlist).</string>

@@ -99,13 +99,13 @@ show a feature only when `server.capabilities` lists it:
 
 | Capability | When |
 |---|---|
-| `cec_power`, `cec_volume`, `events`, `layout`, `upmix`, `upmix_custom`, `speaker_test`, `software_volume`, `tv_standby`, `tv_on`, `tv_on_idle` | Always |
+| `cec_power`, `cec_volume`, `events`, `layout`, `upmix`, `upmix_custom`, `speaker_test`, `software_volume`, `tv_standby`, `tv_on`, `tv_on_idle`, `tv_power` (since 0.8.33; needs `power.cec`), `volume_on_tv` (since 0.8.33) | Always |
 | `queue`, `library`, `covers`, `mbid_lookup`, `lyrics`, `catalog`, `playlists`, `favorites`, `formats`, `artist_images` | `[music] enabled` |
 | `video`, `title_episodes`, `metadata_files`, `title_names` | `[video] enabled` |
 | `video_picture`, `subtitle_default`, `video_mode`, `video_view` | `[video]`, `[live_tv]` or `[online_video]` enabled (mpv plays) |
 | `downloads` | `[downloads] enabled` |
 | `lights`, `lights_test` | `[lights] enabled` and the lights started |
-| `tv`, `tv_guide_source`, `tv_edit`, `tv_screen_guide` | `[live_tv] enabled` |
+| `tv`, `tv_guide_source`, `tv_edit`, `tv_screen_guide`, `tv_previous` (since 0.8.33) | `[live_tv] enabled` |
 | `teletext` | `[live_tv] enabled` and `teletext` (since 0.8.16) |
 | `recordings` | `[recordings] enabled` with a path (and live TV on) |
 | `online_video` | `[online_video] enabled` |
@@ -141,11 +141,11 @@ the same object. Keys:
 | `position_ms`, `duration_ms` | Of the current track |
 | `queue_version`, `queue_length` | The queue |
 | `shuffle`, `repeat` (`off`, `all`, `one`), `replaygain`, `layout`, `upmix`, `upmix_params` | Music settings |
-| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `tv_on_idle` (`blank`, `live_tv`, `radio`: when nothing was on before), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `online_autoplay` (bool, default true), `remote_keys` | Player settings (see `PUT /player/options`) |
+| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `tv_on_idle` (`blank`, `live_tv`, `radio`: when nothing was on before), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `online_autoplay` (bool, default true), `volume_on_tv` (bool: the volume is shown on the TV when it changes), `remote_keys` | Player settings (see `PUT /player/options`) |
 | `power` | `{cec, tv, active_source, switched_on_by_us}` |
 | `volume` | `{kind: "cec" \| "software" \| "none", player: {level, muted}}`; with `software` also `level` and `muted` |
 | `mode` | What has the TV and the sound: `music`, `radio`, `video` or `web` |
-| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `recording`, `online`, `decoder`, `output`, `view`, … ; else null |
+| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `decoder`, `output`, `view`, … ; else null |
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
 | `starting` | While something starts: `{kind, id, name, phase}` with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
@@ -206,10 +206,11 @@ the connection). Largest message accepted: 64 KiB.
 | `POST /player/pause`, `/player/stop`, `/player/next`, `/player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
 | `POST /player/toggle` | Body optional: `{force}` | Status. Play or pause |
 | `POST /player/seek` | `{"position_ms"}` | Status |
-| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `tv_on_idle`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`, and of a remote control of the player's own (`remote_input`) `power`, `home`, `settings`, `info`, `subtitles`, `app1`–`app4`; actions as in DESIGN §8.13 *Remote keys*, among them `guide`, `teletext` and `tv_power`) | Status. Shared by all apps and kept across restarts |
+| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `tv_on_idle`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `volume_on_tv` (bool), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `back`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`, and of a remote control of the player's own (`remote_input`) `power`, `home`, `settings`, `info`, `subtitles`, `app1`–`app4`; actions as in DESIGN §8.13 *Remote keys*, among them `guide`, `teletext`, `channel_previous` and `tv_power`) | Status. Shared by all apps and kept across restarts |
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
 | `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
+| `POST /tv-power/{cmd}` | `cmd`: `on` (the TV shows the player), `off` (standby) or `toggle`, by HDMI-CEC (since 0.8.33) | Status. `off` does what the TV's own remote does: what plays stops or pauses (`tv_standby`; never woken again). 400 without HDMI-CEC; 503 `video_error` if the TV did not take it |
 
 ## Queue
 
@@ -326,7 +327,7 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 | `PUT /tv/channels/{id}` **admin** | Any of `name`, `url`, `logo`, `group`, `epg_id`, `hidden` | `{"ok": true}`. Event `tv` |
 | `DELETE /tv/channels/{id}` **admin** | — | `{"ok": true}`. Event `tv` |
 | `POST /tv/channels/{id}/move` **admin** | `{to}` | `{"ok": true}`. Event `tv` |
-| `POST /tv/play` | Body optional, one of `{channel}` (ID), `{number}`, `{step: 1 \| -1}`, none (the last one); `force` | Status |
+| `POST /tv/play` | Body optional, one of `{channel}` (ID), `{number}`, `{step: 1 \| -1}`, `{previous: true}` (the channel watched before the one playing, since 0.8.33; while none plays, as none), none (the last one); `force` | Status; 400 for `previous` if there is none yet |
 | `POST /tv/screen-guide` | Body optional: `{key}`: `open`, `close`, `toggle` (default), `up`, `down`, `page_up`, `page_down`, `left`, `right`, `ok`, `back`, `info` (the details of the programme chosen, where `up`, `down` and the page keys scroll; again or `back`: the list) | `{open}` |
 | `GET /tv/guide` | `channel`, `from`, `to` (default: 3 hours ago to 8 days ahead) | `{channel, fetched, source, programmes: [{start, stop, title, subtitle?, desc?, category?, episode?, year?, image?, subtitles?, audio_description?, mediathek?}]}`; the last four since 0.8.29: `image` a picture's https address, `subtitles` and `audio_description` true or absent, `mediathek` `{id, from?, to?}` its video in the ARD Mediathek (`id` for `GET /tv/guide/mediathek`) and from when until when it is there (Unix seconds) |
 | `PUT /tv/guide` | `{source?, channels: {channel id: [programme]}}` (≤ 48 MiB): a guide prepared by an app | `{channels, programmes}`. Event `tv` |
@@ -551,7 +552,7 @@ there):
 
 - playlists and favourites (`/playlists…`, `/favorites…`);
 - transport: `/player/{play,pause,toggle,stop,next,previous,seek}`,
-  `PUT /player/options`, `/volume/{cmd}`;
+  `PUT /player/options`, `/volume/{cmd}`, `/tv-power/{cmd}`;
 - live TV: `/tv/channels…` (including import and editing),
   `/tv/guide/channels`, `GET /tv/guide`, `GET`/`PUT /tv/guide/source`,
   `POST /tv/guide/update`, `/tv/play`, `/tv/screen-guide`, and only here

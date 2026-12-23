@@ -60,7 +60,15 @@ enum class QueueLongPress {
 enum class SwipeAction { NONE, REMOVE, PLAY_NOW, PLAY_NEXT, MOVE_TO_END, FAVORITE, SHOW_INFO }
 
 /** Buttons of the "Now playing" screens (music, videos, live TV, radio); stored by name. */
-enum class NowButton { SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME, LYRICS }
+enum class NowButton {
+    SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME, LYRICS,
+
+    /** Live TV: back to the channel watched before (since 0.8.33). */
+    LAST_CHANNEL,
+
+    /** Switches the TV off (since 0.8.33). */
+    TV_OFF,
+}
 
 /**
  * Layout of the "Now playing" screen: the shown buttons, row by row (since
@@ -75,15 +83,37 @@ data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
     fun encodeRows(): String = rows.joinToString("|") { r -> r.joinToString(",") { it.name } }
 
     companion object {
-        /** Three rows: transport, favourite/stop/info/lyrics, volume; details shown. */
+        /** Three rows: transport, favourite/last channel/stop/info/lyrics/TV off, volume; details shown. */
         val DEFAULT = NowLayout(
             listOf(
                 listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT),
-                listOf(NowButton.FAVORITE, NowButton.STOP, NowButton.INFO, NowButton.LYRICS),
+                listOf(NowButton.FAVORITE, NowButton.LAST_CHANNEL, NowButton.STOP, NowButton.INFO, NowButton.LYRICS, NowButton.TV_OFF),
                 listOf(NowButton.VOLUME),
             ),
             details = true,
         )
+
+        /** [DEFAULT]'s rows until 0.8.32. */
+        private val DEFAULT_6 = DEFAULT.rows.map { r -> r - NowButton.LAST_CHANNEL - NowButton.TV_OFF }
+
+        /**
+         * Rows arranged before 0.8.33 with the two buttons new then: the
+         * last channel before stop and TV off at the end of stop's row, or
+         * both at the end of the last row if stop is hidden.
+         */
+        fun withTvButtons(rows: List<List<NowButton>>): List<List<NowButton>> {
+            var out = rows
+            val row = NowRows.rowOf(out, NowButton.STOP)
+            if (NowRows.rowOf(out, NowButton.LAST_CHANNEL) < 0) {
+                out = if (row < 0) NowRows.show(out, NowButton.LAST_CHANNEL) else out.mapIndexed { i, r ->
+                    if (i == row) r.flatMap { if (it == NowButton.STOP) listOf(NowButton.LAST_CHANNEL, it) else listOf(it) } else r
+                }
+            }
+            if (NowRows.rowOf(out, NowButton.TV_OFF) < 0) {
+                out = if (row < 0) NowRows.show(out, NowButton.TV_OFF) else NowRows.moveTo(out, NowButton.TV_OFF, row)
+            }
+            return out
+        }
 
         /** Rows stored by [encodeRows]; unknown or repeated buttons are left out. Null if there are none. */
         fun decodeRows(stored: String?): List<List<NowButton>>? {
@@ -97,10 +127,10 @@ data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
 
         /**
          * Rows for a list of buttons from before 0.6.15, about as they
-         * wrapped on a phone (the old default gets the new default's rows).
+         * wrapped on a phone (the default gets the default's rows).
          */
         fun rowsOf(buttons: List<NowButton>): List<List<NowButton>> {
-            if (buttons == DEFAULT.buttons) return DEFAULT.rows
+            if (buttons == DEFAULT_6.flatten()) return DEFAULT_6
             // Widths in dp at the roomy sizes, on a screen 360 dp wide.
             fun width(b: NowButton) = when (b) {
                 NowButton.PLAY_PAUSE -> 72
@@ -315,7 +345,7 @@ data class UiPrefs(
  * key is renamed or the meaning of a stored value changes; new keys with a
  * default that keeps the old behaviour need only the version (an empty step).
  */
-const val UI_SETTINGS_VERSION = 6
+const val UI_SETTINGS_VERSION = 7
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -324,6 +354,8 @@ const val UI_SETTINGS_VERSION = 6
 internal fun migrate(prefs: android.content.SharedPreferences) {
     val from = prefs.getInt("settings_version", 1)
     if (from >= UI_SETTINGS_VERSION) return
+    // As an earlier step leaves them (the edits show only once committed).
+    var nowRows = prefs.getString("now_rows", null)
     prefs.edit(commit = true) {
         for (v in from until UI_SETTINGS_VERSION) {
             when (v) {
@@ -354,7 +386,10 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                     if (prefs.getString("volume_keys", null) in listOf("PLAYER", "TV")) remove("volume_keys")
                     prefs.getString("now_buttons", null)?.let { stored ->
                         val buttons = stored.split(',').mapNotNull { v -> NowButton.entries.firstOrNull { it.name == v } }.distinct()
-                        if (buttons.isNotEmpty()) putString("now_rows", NowLayout(NowLayout.rowsOf(buttons), true).encodeRows())
+                        if (buttons.isNotEmpty()) {
+                            nowRows = NowLayout(NowLayout.rowsOf(buttons), true).encodeRows()
+                            putString("now_rows", nowRows)
+                        }
                         remove("now_buttons")
                     }
                 }
@@ -367,6 +402,12 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                 // looks and moves as until then (Android's light or dark
                 // mode, dynamic colour, the usual animations).
                 5 -> {}
+                // 6 -> 7 (0.8.33): "Now playing" has two more buttons, back
+                // to the last channel and TV off; rows arranged before get
+                // them too.
+                6 -> NowLayout.decodeRows(nowRows)?.let { rows ->
+                    putString("now_rows", NowLayout(NowLayout.withTvButtons(rows), true).encodeRows())
+                }
                 else -> {}
             }
         }

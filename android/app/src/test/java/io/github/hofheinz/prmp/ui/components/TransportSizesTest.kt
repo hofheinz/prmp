@@ -2,6 +2,7 @@ package io.github.hofheinz.prmp.ui.components
 
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.data.NowButton
+import io.github.hofheinz.prmp.data.NowLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,13 @@ class TransportSizesTest {
         val small = TransportSizes.forWidth(272.dp)
         assertEquals(TransportSizes.Compact, small)
         assertTrue(small.row <= 272.dp)
+    }
+
+    @Test
+    fun theSecondRowOfMusicFitsOnAPhone() {
+        // Favourite, stop, info, lyrics, TV off (the last channel is live TV's) on a 360 dp phone.
+        val row = NowLayout.DEFAULT.rows[1] - NowButton.LAST_CHANNEL
+        assertEquals(TransportSizes.Roomy, TransportSizes.forRows(312.dp, listOf(row)) { 0.dp })
     }
 
     @Test

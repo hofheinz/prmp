@@ -347,6 +347,7 @@ pub fn control_routes() -> Router<AppState> {
         .route("/player/previous", post(previous))
         .route("/player/seek", post(seek))
         .route("/volume/{cmd}", post(volume))
+        .route("/tv-power/{cmd}", post(tv_power))
         .route("/tv/play", post(tv_play))
         .route("/tv/screen-guide", post(tv_screen_guide))
         .route("/tv/teletext", get(tv_teletext))
@@ -457,6 +458,7 @@ pub fn router(app: AppState) -> Router {
         .route("/player/upmix", get(upmix_info))
         .route("/player/speaker-test", post(speaker_test))
         .route("/volume/{cmd}", post(volume))
+        .route("/tv-power/{cmd}", post(tv_power))
         .route("/queue", get(queue).post(queue_add).delete(queue_clear))
         .route("/queue/move", post(queue_move))
         .route("/queue/{item}", delete(queue_remove))
@@ -678,7 +680,7 @@ fn player_name() -> &'static str {
 
 fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": player_name(), "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "tv_on_idle", "upmix_custom", "speaker_test",
+           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "tv_on_idle", "tv_power", "volume_on_tv", "upmix_custom", "speaker_test",
                             "software_volume"]});
     // The music library and what goes with it (`[music] enabled`, 0.7.17):
     // without "library" the apps show no Music tab.
@@ -717,6 +719,7 @@ fn server_info(app: &AppState) -> Value {
     }
     if app.player.tv_enabled() {
         v["capabilities"].as_array_mut().unwrap().push("tv".into());
+        v["capabilities"].as_array_mut().unwrap().push("tv_previous".into());
         // The player fetches the guide from an address set by an admin (0.6.14).
         v["capabilities"].as_array_mut().unwrap().push("tv_guide_source".into());
         // One list from several playlists and single channels, edited (0.7.17).
@@ -920,6 +923,8 @@ struct OptionsReq {
     tv_standby: Option<crate::config::OnTvStandby>,
     tv_on: Option<crate::config::TvOn>,
     tv_on_idle: Option<crate::config::TvOnIdle>,
+    /// The volume shown on the TV when it changes.
+    volume_on_tv: Option<bool>,
     /// Subtitles at the start of a video: off, forced or on.
     subtitles: Option<crate::video::SubtitleMode>,
     /// Display mode for videos: "auto" or one of `GET /video/modes`.
@@ -945,6 +950,7 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             tv_standby: r.tv_standby,
             tv_on: r.tv_on,
             tv_on_idle: r.tv_on_idle,
+            volume_on_tv: r.volume_on_tv,
             subtitles: r.subtitles,
             video_mode: r.video_mode,
             black_bars: r.black_bars,
@@ -998,6 +1004,19 @@ struct VolumeQuery {
 async fn volume(State(app): State<AppState>, Path(cmd): Path<String>, Query(q): Query<VolumeQuery>) -> ApiResult {
     app.player.volume(&cmd, q.target.as_deref()).await?;
     ok()
+}
+
+/// The TV itself: `on` (showing the player), `off` (standby) or `toggle`,
+/// by HDMI-CEC (0.8.33).
+async fn tv_power(State(app): State<AppState>, Path(cmd): Path<String>) -> ApiResult {
+    let on = match cmd.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        "toggle" => None,
+        _ => return Err(ApiError::bad("on, off or toggle")),
+    };
+    app.player.tv_power(on).await?;
+    Ok(Json(app.player.status()))
 }
 
 // ---- queue ----
@@ -2502,10 +2521,12 @@ async fn tv_guide_channels(State(app): State<AppState>, _: ListAdmin) -> ApiResu
 #[serde(deny_unknown_fields, default)]
 struct TvPlayReq {
     /// A channel id; or its `number`; or a `step` up (1) or down (-1);
-    /// none of them: the channel watched last.
+    /// or `previous`; none of them: the channel watched last.
     channel: Option<i64>,
     number: Option<u32>,
     step: Option<i32>,
+    /// The channel watched before the one playing (0.8.33).
+    previous: bool,
     force: bool,
 }
 
@@ -2513,12 +2534,13 @@ async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use crate::player::tv_ctl::Pick;
     let r: TvPlayReq = body(&b)?;
     channels(&app)?;
-    let pick = match (r.channel, r.number, r.step) {
-        (Some(id), None, None) => Pick::Id(id),
-        (None, Some(n), None) => Pick::Number(n),
-        (None, None, Some(s)) if s != 0 => Pick::Step(s.signum()),
-        (None, None, None) => Pick::Last,
-        _ => return Err(ApiError::bad("give one of channel, number or step")),
+    let pick = match (r.channel, r.number, r.step, r.previous) {
+        (Some(id), None, None, false) => Pick::Id(id),
+        (None, Some(n), None, false) => Pick::Number(n),
+        (None, None, Some(s), false) if s != 0 => Pick::Step(s.signum()),
+        (None, None, None, true) => Pick::Previous,
+        (None, None, None, false) => Pick::Last,
+        _ => return Err(ApiError::bad("give one of channel, number, step or previous")),
     };
     app.player.tv_play(pick, r.force).await?;
     Ok(Json(app.player.status()))

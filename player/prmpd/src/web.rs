@@ -964,6 +964,59 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
     document.addEventListener('playing', (e) => { if (e.target) e.target.__prmpStarted = Date.now(); }, true);
     document.addEventListener('pointerdown', (e) => { window.__prmp.touch = e.target; window.__prmp.at = Date.now(); }, true);
   }
+  // Into the top layer, again after the page went full screen (later
+  // ones lie above earlier ones).
+  const raise = (c, key) => {
+    if (!c.showPopover) return;
+    try {
+      const p = window.__prmp;
+      const open = c.matches(':popover-open');
+      if (open && p[key] !== document.fullscreenElement) c.hidePopover();
+      if (!open || p[key] !== document.fullscreenElement) c.showPopover();
+      p[key] = document.fullscreenElement;
+    } catch (e) {}
+  };
+  if (cmd === 'volume') {
+    // The volume after a change (0.8.33), as the card over a video: a
+    // heading, the level or a word, and the level's bar.
+    const p = window.__prmp;
+    let c = p.volume;
+    if (!c || !c.isConnected) {
+      c = document.createElement('prmp-volume');
+      c.style.cssText = 'all: initial !important; position: fixed !important; left: 50vw !important; '
+        + 'top: auto !important; right: auto !important; bottom: 6.7vh !important; margin: 0 0 0 -16vw !important; '
+        + 'padding: 0 !important; border: 0 !important; background: transparent !important; '
+        + 'width: 32vw !important; height: auto !important; overflow: visible !important; '
+        + 'pointer-events: none !important; z-index: 2147483647 !important; display: block !important;';
+      const el = (style) => { const e = document.createElement('div'); e.style.cssText = style; return e; };
+      const card = el('box-sizing: border-box; border-left: 0.42vw solid #FFC800; border-radius: 0.9vw; '
+        + 'padding: 1.35vw 1.7vw; background: rgba(10, 12, 16, 0.87); font-family: sans-serif; font-weight: bold;');
+      const kicker = el('color: #FFC800; font-size: 1.15vw; line-height: 1.98vw; text-transform: uppercase;');
+      const row = el('display: flex; align-items: center; height: 3.2vw;');
+      const text = el('color: #FFFFFF; font-size: 2.1vw; min-width: 6vw; white-space: nowrap;');
+      const bar = el('flex: 1; height: 0.73vw; border-radius: 0.37vw; background: rgba(160, 160, 160, 0.44); overflow: hidden;');
+      const fill = el('height: 100%; background: #FFC800;');
+      bar.appendChild(fill);
+      row.append(text, bar);
+      card.append(kicker, row);
+      try { c.attachShadow({ mode: 'closed' }).appendChild(card); } catch (e) { c.appendChild(card); }
+      if (c.showPopover) c.setAttribute('popover', 'manual');
+      document.documentElement.appendChild(c);
+      p.volume = c;
+      p.volumeParts = { kicker, text, bar, fill };
+      p.volumeFs = undefined;
+    }
+    const v = p.volumeParts;
+    v.kicker.textContent = arg.kicker;
+    v.text.textContent = arg.text;
+    v.bar.style.visibility = arg.level === null ? 'hidden' : 'inherit';
+    v.fill.style.width = (arg.level || 0) + '%';
+    raise(c, 'volumeFs');
+    c.style.setProperty('visibility', 'visible', 'important');
+    clearTimeout(p.volumeHide);
+    p.volumeHide = setTimeout(() => c.style.setProperty('visibility', 'hidden', 'important'), arg.ms);
+    return true;
+  }
   if (cmd === 'cursor') {
     // The mouse pointer the app moves, drawn above the page (in the top
     // layer, so above full screen too) and hidden after a few seconds
@@ -1001,16 +1054,7 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
       p.cursor = c;
       p.cursorFs = undefined;
     }
-    // Into the top layer, again after the page went full screen (later
-    // ones lie above earlier ones).
-    if (c.showPopover) {
-      try {
-        const open = c.matches(':popover-open');
-        if (open && p.cursorFs !== document.fullscreenElement) c.hidePopover();
-        if (!open || p.cursorFs !== document.fullscreenElement) c.showPopover();
-        p.cursorFs = document.fullscreenElement;
-      } catch (e) {}
-    }
+    raise(c, 'cursorFs');
     c.style.setProperty('transform', 'translate(' + (arg.x - 6) + 'px, ' + (arg.y - 4) + 'px)', 'important');
     c.style.setProperty('visibility', 'visible', 'important');
     clearTimeout(p.cursorHide);
@@ -1792,10 +1836,24 @@ impl Browser {
         Ok(())
     }
 
-    /// Draw (or hide) the pointer: [`PAGE_JS`]'s `cursor` in the top frame,
-    /// through the function the script keeps there (not the whole script
-    /// each time) and in a world kept while it lasts. Answers the page's size.
+    /// Draw (or hide) the pointer. Answers the page's size.
     async fn draw_pointer(&self, arg: &Value) -> Result<Value, WebError> {
+        self.draw("cursor", arg).await
+    }
+
+    /// The volume after a change (0.8.33), over the page for `ms`: a
+    /// heading, the level or a word, and the level for its bar.
+    pub async fn show_volume(&self, kicker: &str, text: &str, level: Option<u8>, ms: u64) {
+        let arg = json!({"kicker": kicker, "text": text, "level": level, "ms": ms});
+        if let Err(e) = self.draw("volume", &arg).await {
+            tracing::debug!("web: showing the volume: {e}");
+        }
+    }
+
+    /// Draw over the page: [`PAGE_JS`]'s `cursor` or `volume` in the top
+    /// frame, through the function the script keeps there (not the whole
+    /// script each time) and in a world kept while it lasts.
+    async fn draw(&self, cmd: &str, arg: &Value) -> Result<Value, WebError> {
         let page = self.page().ok_or(WebError::Closed)?;
         for _ in 0..2 {
             let cached = self.top_world.lock().unwrap().clone().filter(|(s, _)| *s == page);
@@ -1817,7 +1875,7 @@ impl Browser {
                     ctx
                 }
             };
-            let quick = format!("window.__prmp && window.__prmp.run ? window.__prmp.run('cursor', {arg}) : 'load'");
+            let quick = format!("window.__prmp && window.__prmp.run ? window.__prmp.run('{cmd}', {arg}) : 'load'");
             let mut r = self
                 .cdp
                 .call(
@@ -1828,7 +1886,7 @@ impl Browser {
                 .await;
             if r.as_ref().is_ok_and(|v| v["result"]["value"] == "load") {
                 // A new document has no function yet: the whole script, once.
-                let expr = format!("({PAGE_JS})('cursor', {arg})");
+                let expr = format!("({PAGE_JS})('{cmd}', {arg})");
                 r = self
                     .cdp
                     .call(
@@ -1851,7 +1909,7 @@ impl Browser {
                 Err(e) => return Err(e),
             }
         }
-        Err(WebError::Protocol("no world for the pointer".into()))
+        Err(WebError::Protocol("no world to draw in".into()))
     }
 
     /// Press (`down`) or release the left button where the pointer is: a

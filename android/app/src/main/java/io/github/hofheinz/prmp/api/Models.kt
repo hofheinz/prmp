@@ -231,7 +231,14 @@ data class PowerInfo(
     val cec: Boolean = false,
     val tv: String? = null,
     @SerialName("active_source") val activeSource: Boolean = false,
-)
+) {
+    /** The TV says it is off. */
+    val tvOff: Boolean get() = tv == "standby" || tv == "to_standby"
+}
+
+/** The channel [ApiClient.tvPlay] goes back to with `previous`. */
+@Serializable
+data class PreviousChannel(val id: Long, val number: Int = 0, val name: String = "")
 
 /** The player's own volume: [level] 0–100 and mute. */
 @Serializable
@@ -305,6 +312,8 @@ data class PlayerStatus(
     @SerialName("tv_on") val tvOn: String = "live_tv",
     /** What starts when the TV comes on and nothing was on: blank, live_tv or radio (capability `tv_on_idle`). */
     @SerialName("tv_on_idle") val tvOnIdle: String = "blank",
+    /** The volume is shown on the TV when it changes (capability `volume_on_tv`). */
+    @SerialName("volume_on_tv") val volumeOnTv: Boolean = true,
     /** Subtitles at the start of a video: off, forced or on (capability `subtitle_default`). */
     val subtitles: String = "forced",
     /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00 (capability `video_mode`). */
@@ -927,6 +936,8 @@ data class VideoNow(
     @SerialName("episode_season") val episodeSeason: Int? = null,
     /** The TV channel, when live TV plays. */
     val channel: Channel? = null,
+    /** The channel watched before it (capability `tv_previous`; null: none yet). */
+    @SerialName("previous_channel") val previousChannel: PreviousChannel? = null,
     /** The online video (YouTube, …) and its list, when one plays. */
     val online: OnlineNow? = null,
     /** False: the picture is switched off, the sound plays on (capability `video_picture`). */

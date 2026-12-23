@@ -168,6 +168,13 @@ pub(crate) struct Words {
     pub no_bars: &'static str,
     pub fill: &'static str,
     pub normal: &'static str,
+    // The volume (0.8.33).
+    pub volume: &'static str,
+    pub player_volume: &'static str,
+    pub muted: &'static str,
+    pub louder: &'static str,
+    pub quieter: &'static str,
+    pub mute_key: &'static str,
 }
 
 const EN: Words = Words {
@@ -202,6 +209,12 @@ const EN: Words = Words {
     no_bars: "No black bars found",
     fill: "fill the screen",
     normal: "normal",
+    volume: "Volume",
+    player_volume: "Player volume",
+    muted: "Muted",
+    louder: "Louder",
+    quieter: "Quieter",
+    mute_key: "Mute on or off",
 };
 
 const DE: Words = Words {
@@ -236,6 +249,12 @@ const DE: Words = Words {
     no_bars: "Keine schwarzen Balken gefunden",
     fill: "Bild füllen",
     normal: "normal",
+    volume: "Lautstärke",
+    player_volume: "Lautstärke des Players",
+    muted: "Stumm",
+    louder: "Lauter",
+    quieter: "Leiser",
+    mute_key: "Stumm an oder aus",
 };
 
 /// The guide on the screen: the channels, the one highlighted and which

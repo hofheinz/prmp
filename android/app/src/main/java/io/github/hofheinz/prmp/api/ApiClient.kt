@@ -219,6 +219,7 @@ class ApiClient(val server: ServerConfig) {
         /** Key → action; "default" gives a key its own function back. */
         remoteKeys: Map<String, String>? = null,
         onlineAutoplay: Boolean? = null,
+        volumeOnTv: Boolean? = null,
     ): PlayerStatus =
         send("PUT", "player/options", buildJsonObject {
             upmixParams?.let { m -> put("upmix_params", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
@@ -235,6 +236,7 @@ class ApiClient(val server: ServerConfig) {
             blackBars?.let { put("black_bars", it) }
             remoteKeys?.let { m -> put("remote_keys", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
             onlineAutoplay?.let { put("online_autoplay", it) }
+            volumeOnTv?.let { put("volume_on_tv", it) }
         })
 
     /** `GET /video/modes`: the TV's display modes and the setting (capability `video_mode`). */
@@ -255,6 +257,9 @@ class ApiClient(val server: ServerConfig) {
     suspend fun volume(cmd: String, target: String? = null) {
         call("POST", if (target == null) url("volume/$cmd") else url("volume/$cmd", "target" to target))
     }
+
+    /** `POST /tv-power/{on|off}`: the TV on, showing the player, or to standby, by HDMI-CEC (capability `tv_power`). */
+    suspend fun tvPower(on: Boolean): PlayerStatus = send("POST", if (on) "tv-power/on" else "tv-power/off")
 
     // ---- videos ----
     /** `GET /videos`: the video library; [sort] title, added or year (newest first). */
@@ -846,11 +851,18 @@ class ApiClient(val server: ServerConfig) {
     suspend fun updateGuide(): GuideSource = send("POST", "tv/guide/update")
 
     /** `POST /tv/play`: channel [id], or the channel [number], or one [step] up (1) or down (−1); none: the last one. */
-    suspend fun tvPlay(id: Long? = null, number: Int? = null, step: Int? = null, force: Boolean = false): PlayerStatus =
+    suspend fun tvPlay(
+        id: Long? = null,
+        number: Int? = null,
+        step: Int? = null,
+        previous: Boolean = false,
+        force: Boolean = false,
+    ): PlayerStatus =
         send("POST", "tv/play", buildJsonObject {
             id?.let { put("channel", it) }
             number?.let { put("number", it) }
             step?.let { put("step", it) }
+            if (previous) put("previous", true)
             put("force", force)
         })
 

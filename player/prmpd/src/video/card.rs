@@ -16,6 +16,8 @@ pub struct Card {
     pub badge: Option<String>,
     pub kicker: Option<String>,
     pub title: String,
+    /// A bar next to the title (the volume), 0 to 100.
+    pub level: Option<u8>,
     pub detail: Option<String>,
     pub progress: Option<Progress>,
     pub more: Option<String>,
@@ -28,6 +30,7 @@ pub enum Icon {
     None,
     Play,
     Pause,
+    Speaker,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +46,11 @@ impl Card {
     pub fn notice(kicker: &str, value: &str) -> Card {
         Card { kicker: Some(kicker.to_string()), title: value.to_string(), ..Default::default() }
     }
+
+    /// The volume (0.8.33): `text` the level or a word, `level` the bar.
+    pub fn volume(kicker: &str, text: &str, level: Option<u8>) -> Card {
+        Card { icon: Icon::Speaker, level, ..Card::notice(kicker, text) }
+    }
 }
 
 /// The card is this wide, centred, its bottom this far above the screen's.
@@ -57,6 +65,8 @@ const DETAIL_H: i32 = 46;
 const BAR_H: i32 = 46;
 const MORE_H: i32 = 40;
 const NOTE_H: i32 = 42;
+/// Room for a level's number ("100") before its bar.
+const LEVEL_W: i32 = 116;
 /// The panel a little more transparent than the guide's: a message, not a page.
 const CARD_ALPHA: &str = "20";
 
@@ -100,6 +110,10 @@ pub fn render(c: &Card) -> String {
             out.extend(pause_icon(tx, cy));
             title_x += 62;
         }
+        Icon::Speaker => {
+            out.push(speaker_icon(tx, cy));
+            title_x += 62;
+        }
         Icon::None => {}
     }
     if let Some(b) = &c.badge {
@@ -111,6 +125,14 @@ pub fn render(c: &Card) -> String {
     }
     let chars = ((right - title_x) / 24).max(8) as usize;
     out.push(text(title_x, cy, Align::Left, 46, WHITE, &cut(&c.title, chars), Some((title_x, right)), true));
+    if let Some(l) = c.level {
+        let bx0 = title_x + LEVEL_W;
+        let done = i32::from(l.min(100)) * (right - bx0) / 100;
+        out.push(rounded(bx0, cy - 7, right, cy + 7, GREY, "90", 7));
+        if done > 0 {
+            out.push(rounded(bx0, cy - 7, bx0 + done, cy + 7, ACCENT, "00", 7));
+        }
+    }
     y += TITLE_H;
     if let Some(d) = &c.detail {
         out.push(text(tx, y + DETAIL_H / 2, Align::Left, 34, LIGHT, &cut(d, 62), Some((tx, right)), false));
@@ -186,6 +208,19 @@ fn pause_icon(x: i32, cy: i32) -> [String; 2] {
     [rect(x + 2, cy - 20, x + 14, cy + 20, WHITE, "00"), rect(x + 24, cy - 20, x + 36, cy + 20, WHITE, "00")]
 }
 
+/// A loudspeaker drawn, 40 px high.
+fn speaker_icon(x: i32, cy: i32) -> String {
+    format!(
+        "{{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H{WHITE}&\\1a&H00&\\p1}}m {x} {a} l {b} {a} {c} {d} {c} {e} {b} {f} {x} {f}{{\\p0}}",
+        a = cy - 9,
+        b = x + 14,
+        c = x + 34,
+        d = cy - 20,
+        e = cy + 20,
+        f = cy + 9,
+    )
+}
+
 /// "1:02:03" or "2:03".
 pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
@@ -221,6 +256,7 @@ mod tests {
             badge: Some("12".into()),
             kicker: Some("Paused".into()),
             title: "A {very} long title ".repeat(10),
+            level: None,
             detail: Some("Chapter 3 / 12".into()),
             progress: Some(Progress { done: 0.25, left: "0:30:00".into(), right: "2:00:00".into() }),
             more: Some("Next 20:15 News".into()),
@@ -252,6 +288,13 @@ mod tests {
         let x1 = (WIDTH - CARD_W) / 2 + CARD_W - PAD - 150;
         assert!(full.contains(&format!("m {} ", x0 + 5)), "{full}");
         let _ = x1;
+        // The volume: a narrow card with its level as a bar.
+        let vol = Card::volume("Volume", "40", Some(40));
+        assert_eq!(width(&vol), CARD_W / 2);
+        let vol = render(&vol);
+        assert_eq!(vol.matches(&format!("&H{ACCENT}&")).count(), 3, "stripe, heading, bar: {vol}");
+        let zero = render(&Card::volume("Volume", "0", Some(0)));
+        assert_eq!(zero.matches(&format!("&H{ACCENT}&")).count(), 2, "{zero}");
         // Nothing done: no accent bar.
         let none = render(&Card {
             title: "t".into(),
@@ -317,6 +360,8 @@ mod look {
                 },
             ),
             ("notice", Card::notice("Aspect ratio", "16:9")),
+            ("volume", Card::volume("Volume", "35", Some(35))),
+            ("muted", Card::volume("Volume", "Muted", None)),
         ];
         for (name, c) in cards {
             std::fs::write(format!("{dir}/{name}.ass"), render(&c)).unwrap();

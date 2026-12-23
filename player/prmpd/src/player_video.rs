@@ -180,6 +180,7 @@ impl Player {
             episodes: Arc::new(episodes),
             stopping: Arc::default(),
             channel: None,
+            previous_channel: None,
             recording: None,
             playlists: Arc::new(playlists),
             online: None,
@@ -471,7 +472,7 @@ impl Player {
         }
         if let Some(c) = a.channel.clone() {
             if self.power.tv_off() {
-                return self.tv_open_locked(c, force, None).await;
+                return self.tv_open_locked(c, force, None, false).await;
             }
             let paused = a.mpv.time_paused().as_secs_f64();
             match a.mpv.live_buffer().await {
@@ -486,7 +487,7 @@ impl Player {
                 }
                 None => {
                     tracing::info!("TV: \"{}\" paused longer than mpv keeps it ({paused:.0} s): from live", c.name);
-                    return self.tv_open_locked(c, force, Some(self.guide_lang().live_again())).await;
+                    return self.tv_open_locked(c, force, Some(self.guide_lang().live_again()), false).await;
                 }
             }
         }
@@ -695,6 +696,8 @@ impl Player {
             "disc_titles": if a.playlists.is_empty() { &st.disc_titles } else { a.playlists.as_ref() },
             "playlists": !a.playlists.is_empty(),
             "channel": a.channel,
+            // The channel "previous" goes back to (0.8.33).
+            "previous_channel": a.previous_channel.as_ref().map(|c| json!({"id": c.id, "number": c.number, "name": c.name})),
             "online": Self::online_status(&a),
             "recording": a.recording,
             "picture": !self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)),

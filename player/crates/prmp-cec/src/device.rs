@@ -357,6 +357,18 @@ impl Cec {
         Ok((b & 0x7f, b & 0x80 != 0))
     }
 
+    /// Ask the audio system whether it plays the TV's sound (System Audio
+    /// Mode).
+    pub fn system_audio_mode(&self) -> Result<bool> {
+        let (me, _) = self.me()?;
+        let r = self.inner.transmit_raw(
+            &Message::new(me, crate::LA_AUDIO_SYSTEM, op::GIVE_SYSTEM_AUDIO_MODE_STATUS, &[]),
+            Some(op::SYSTEM_AUDIO_MODE_STATUS),
+            1000,
+        )?;
+        Ok(r.msg[2] != 0)
+    }
+
     /// Is a device present at logical address `la`? (polls it)
     pub fn poll(&self, la: u8) -> bool {
         let Ok((me, _)) = self.me() else { return false };

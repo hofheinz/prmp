@@ -69,8 +69,11 @@ import io.github.hofheinz.prmp.ui.components.Cover
 import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
+import io.github.hofheinz.prmp.ui.components.TransportSizes
+import io.github.hofheinz.prmp.ui.components.TvOffButton
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.rememberPosition
+import io.github.hofheinz.prmp.ui.components.tvOffWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 
@@ -130,12 +133,14 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         // one above the other).
         val wide = maxWidth > maxHeight * 1.2f
         if (track == null) {
-            Text(
-                stringResource(R.string.now_nothing),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.now_nothing), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                // The TV may be on all the same.
+                if (tvOffWidth(s, TransportSizes.Roomy) != null && prefs.now.rows.any { NowButton.TV_OFF in it }) {
+                    Spacer(Modifier.height(16.dp))
+                    TvOffButton(s, TransportSizes.Roomy)
+                }
+            }
             return@BoxWithConstraints
         }
         val coverSize = if (wide) minOf(maxHeight, maxWidth / 2) else minOf(maxWidth, maxHeight * 0.5f)
@@ -246,7 +251,17 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
     }
     Spacer(Modifier.height(8.dp))
     val vol = s.volumeControl
-    NowButtonRows(rows, { b, z -> if (b == NowButton.VOLUME) volumeWidth(vol, z) else z.width(b) { 0.dp } }) { b, z ->
+    NowButtonRows(
+        rows,
+        { b, z ->
+            when (b) {
+                NowButton.VOLUME -> volumeWidth(vol, z)
+                NowButton.TV_OFF -> tvOffWidth(s, z)
+                NowButton.LAST_CHANNEL -> null
+                else -> z.width(b) { 0.dp }
+            }
+        },
+    ) { b, z ->
         when (b) {
             NowButton.SHUFFLE -> IconToggleButton(
                 checked = s.shuffle,
@@ -310,6 +325,8 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
                 { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
             )
             NowButton.VOLUME -> VolumeButtons(vol, z)
+            NowButton.TV_OFF -> TvOffButton(s, z)
+            NowButton.LAST_CHANNEL -> {}
         }
     }
 }

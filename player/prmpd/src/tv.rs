@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// At most this many channels are imported.
 pub const MAX_CHANNELS: usize = 3000;
@@ -245,8 +246,16 @@ fn touch(tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// A channel reached and left again by channel up or down within this time
+/// was only passed through on the way to another: it does not count as the
+/// previous channel (0.8.33).
+const PASSING: Duration = Duration::from_secs(10);
+
 pub struct Channels {
     conn: Mutex<Connection>,
+    /// When the channel playing was switched to, and whether by channel up
+    /// or down (see [`PASSING`]).
+    arrived: Mutex<Option<(Instant, bool)>>,
     pub guide: crate::tv_guide::GuideStore,
     /// Where the guide comes from (an address the player fetches).
     pub source: crate::tv_guide_update::SourceStore,
@@ -263,6 +272,7 @@ impl Channels {
         }
         Ok(Channels {
             conn: Mutex::new(conn),
+            arrived: Mutex::new(None),
             guide: crate::tv_guide::GuideStore::open(guide_dir, state_dir),
             source: crate::tv_guide_update::SourceStore::open(state_dir),
         })
@@ -488,19 +498,48 @@ impl Channels {
             .unwrap_or(0)
     }
 
-    /// The channel watched last.
+    /// The channel watched last (while one plays: that one).
     pub fn last(&self) -> Option<i64> {
+        self.kept("last")
+    }
+
+    /// The channel watched before [`last`](Self::last) (0.8.33).
+    pub fn previous(&self) -> Option<i64> {
+        self.kept("previous")
+    }
+
+    fn kept(&self, key: &str) -> Option<i64> {
         let conn = self.conn.lock().unwrap();
-        conn.query_row("SELECT value FROM kv WHERE key = 'last'", [], |r| r.get::<_, String>(0))
+        conn.query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get::<_, String>(0))
             .optional()
             .ok()
             .flatten()
             .and_then(|v| v.parse().ok())
     }
 
-    pub fn set_last(&self, id: i64) {
+    /// Channel `id` plays now, chosen by channel up or down (`stepped`) or
+    /// otherwise. The one before is the previous channel, unless it was
+    /// only passed through ([`PASSING`]): then the one before that stays.
+    pub fn switched(&self, id: i64, stepped: bool) {
+        self.switched_at(id, stepped, Instant::now());
+    }
+
+    fn switched_at(&self, id: i64, stepped: bool, now: Instant) {
+        let last = self.last();
+        if last == Some(id) {
+            return;
+        }
+        let arrived = self.arrived.lock().unwrap().replace((now, stepped));
+        let passed = stepped && arrived.is_some_and(|(at, s)| s && now.duration_since(at) < PASSING);
+        // Never the channel playing itself: stepping there and back again.
+        let previous = last.filter(|_| !passed || self.previous() == Some(id));
         let conn = self.conn.lock().unwrap();
-        let _ = conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('last', ?1)", [id.to_string()]);
+        for (key, value) in [("previous", previous), ("last", Some(id))] {
+            if let Some(v) = value {
+                let _ =
+                    conn.execute("INSERT OR REPLACE INTO kv(key, value) VALUES(?1, ?2)", [key.into(), v.to_string()]);
+            }
+        }
     }
 }
 
@@ -571,8 +610,41 @@ http://192.168.1.5:8001/1:0:19:1
         assert_eq!(l2[0].id, l[1].id);
         assert!(l2[0].hidden);
         assert_eq!(l2.iter().map(|c| c.number).collect::<Vec<_>>(), [0, 1, 2]);
-        ch.set_last(l2[1].id);
+        ch.switched(l2[1].id, false);
         assert_eq!(ch.last(), Some(l2[1].id));
+    }
+
+    #[test]
+    fn previous_channel() {
+        let dir = tempfile::tempdir().unwrap();
+        let ch = Channels::open(dir.path(), dir.path()).unwrap();
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let now = |ch: &Channels| (ch.previous(), ch.last());
+        ch.switched_at(1, false, at(0));
+        assert_eq!(now(&ch), (None, Some(1)));
+        // Back and forth, however quickly.
+        ch.switched_at(5, false, at(1));
+        assert_eq!(now(&ch), (Some(1), Some(5)));
+        ch.switched_at(1, false, at(2));
+        assert_eq!(now(&ch), (Some(5), Some(1)));
+        // The same channel again (from live) changes nothing.
+        ch.switched_at(1, false, at(3));
+        assert_eq!(now(&ch), (Some(5), Some(1)));
+        // Channel up to 4: those passed on the way do not count.
+        for (id, s) in [(2, 60), (3, 62), (4, 65)] {
+            ch.switched_at(id, true, at(s));
+            assert_eq!(now(&ch), (Some(1), Some(id)));
+        }
+        // Watched for a while, 4 counts.
+        ch.switched_at(5, true, at(90));
+        assert_eq!(now(&ch), (Some(4), Some(5)));
+        // One up and down again: the one looked at, not the one playing.
+        ch.switched_at(4, true, at(93));
+        assert_eq!(now(&ch), (Some(5), Some(4)));
+        // Kept over a restart.
+        drop(ch);
+        assert_eq!(now(&Channels::open(dir.path(), dir.path()).unwrap()), (Some(5), Some(4)));
     }
 
     #[test]
@@ -580,13 +652,13 @@ http://192.168.1.5:8001/1:0:19:1
         // deploy/channels/de-public.m3u: every entry a channel, https only,
         // each with a guide id and a group.
         let (e, skipped) = parse_m3u(include_str!("../../../deploy/channels/de-public.m3u"));
-        assert_eq!((e.len(), skipped), (27, 0));
+        assert_eq!((e.len(), skipped), (37, 0));
         assert!(e.iter().all(|c| c.url.starts_with("https://") && c.epg_id.is_some() && c.group.is_some()), "{e:?}");
         assert_eq!((e[0].name.as_str(), e[1].name.as_str()), ("Das Erste", "ZDF"));
         let mut urls: Vec<&str> = e.iter().map(|c| c.url.as_str()).collect();
         urls.sort();
         urls.dedup();
-        assert_eq!(urls.len(), 27);
+        assert_eq!(urls.len(), 37);
     }
 
     /// A FRITZ!Box Cable's playlist as it sends it (tvhd.m3u).

@@ -54,7 +54,21 @@ fun VideoSettings() {
     if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
     val caps = st.server?.capabilities.orEmpty()
     if ("remote_keys" in caps) {
-        RemoteKeysSetting(st.remoteKeys, guide = "tv_screen_guide" in caps, teletext = "teletext" in caps, remote = "remote_input" in caps)
+        RemoteKeysSetting(
+            st.remoteKeys,
+            guide = "tv_screen_guide" in caps,
+            teletext = "teletext" in caps,
+            remote = "remote_input" in caps,
+            lastChannel = "tv_previous" in caps,
+        )
+    }
+    if ("volume_on_tv" in caps && st.volumeControl.adjustable) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_volume_on_tv)) },
+            supportingContent = { Text(stringResource(R.string.settings_volume_on_tv_text)) },
+            trailingContent = { Switch(checked = st.volumeOnTv, onCheckedChange = { v -> repo.command { setOptions(volumeOnTv = v) } }) },
+            modifier = Modifier.clickable { repo.command { setOptions(volumeOnTv = !st.volumeOnTv) } },
+        )
     }
     val autoplay = st.onlineAutoplay
     if ("online_video" in caps && autoplay != null) {
@@ -93,7 +107,7 @@ private fun BlackBarsSetting(current: String) {
 }
 
 /** The TV remote's keys that can be assigned (as the player names them); the colour keys since 0.8.16. */
-internal val REMOTE_KEYS = listOf("up", "down", "left", "right", "select", "volume_up", "volume_down", "mute", "red", "green", "yellow", "blue")
+internal val REMOTE_KEYS = listOf("up", "down", "left", "right", "select", "back", "volume_up", "volume_down", "mute", "red", "green", "yellow", "blue")
 
 /** Keys of a remote control connected to the player itself (0.8.27; a TV keeps them for itself). */
 internal val REMOTE_INPUT_KEYS = listOf("power", "home", "settings", "info", "subtitles", "app1", "app2", "app3", "app4")
@@ -105,7 +119,7 @@ internal val COLOUR_KEYS = listOf("red", "green", "yellow", "blue")
 internal val REMOTE_ACTIONS = listOf(
     "default", "none", "play_pause", "stop", "next", "previous", "seek_back", "seek_forward",
     "seek_back_minute", "seek_forward_minute",
-    "volume_up", "volume_down", "mute", "channel_up", "channel_down", "guide", "teletext", "picture", "subtitles", "audio_track",
+    "volume_up", "volume_down", "mute", "channel_up", "channel_down", "channel_previous", "guide", "teletext", "picture", "subtitles", "audio_track",
     "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat", "tv_power",
 )
 
@@ -115,6 +129,7 @@ internal fun remoteKeyLabel(k: String) = when (k) {
     "left" -> R.string.remote_key_left
     "right" -> R.string.remote_key_right
     "select" -> R.string.remote_key_select
+    "back" -> R.string.remote_key_back
     "volume_up" -> R.string.remote_key_volume_up
     "volume_down" -> R.string.remote_key_volume_down
     "red" -> R.string.remote_key_red
@@ -148,6 +163,7 @@ internal fun remoteActionLabel(a: String) = when (a) {
     "mute" -> R.string.remote_action_mute
     "channel_up" -> R.string.remote_action_channel_up
     "channel_down" -> R.string.remote_action_channel_down
+    "channel_previous" -> R.string.remote_action_channel_previous
     "guide" -> R.string.remote_action_guide
     "teletext" -> R.string.remote_action_teletext
     "picture" -> R.string.remote_action_picture
@@ -168,11 +184,13 @@ internal fun remoteActionLabel(a: String) = when (a) {
 /**
  * The TV remote's arrow, center, volume and colour keys, each assigned to an action (or what it always did);
  * the guide on the TV only with a player that has it ([guide]), the colour keys and teletext likewise ([teletext]);
- * the keys of a remote control of the player's own with a player that reads one ([remote]).
+ * the keys of a remote control of the player's own with a player that reads one ([remote]);
+ * the Back key and the last channel with a player that knows it ([lastChannel]).
  */
 @Composable
-private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean) {
-    val keys = (if (teletext) REMOTE_KEYS else REMOTE_KEYS - COLOUR_KEYS.toSet()) + if (remote) REMOTE_INPUT_KEYS else emptyList()
+private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean, lastChannel: Boolean) {
+    val keys = REMOTE_KEYS.filter { (teletext || it !in COLOUR_KEYS) && (lastChannel || it != "back") } +
+        if (remote) REMOTE_INPUT_KEYS else emptyList()
     val repo = LocalContext.current.app.repository
     var open by rememberSaveable { mutableStateOf(false) }
     var key by rememberSaveable { mutableStateOf<String?>(null) }
@@ -212,7 +230,9 @@ private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, tel
         )
     }
     key?.let { k ->
-        val actions = REMOTE_ACTIONS.filter { (guide || it != "guide") && (teletext || it != "teletext") }
+        val actions = REMOTE_ACTIONS.filter {
+            (guide || it != "guide") && (teletext || it != "teletext") && (lastChannel || it != "channel_previous")
+        }
         Choice(R.string.settings_remote_key_action, actions, assigned[k] ?: "default", { stringResource(remoteActionLabel(it)) }, { key = null }) { a ->
             repo.command { setOptions(remoteKeys = mapOf(k to a)) }
         }

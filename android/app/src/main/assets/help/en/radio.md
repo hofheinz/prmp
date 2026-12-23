@@ -24,6 +24,7 @@ The last 20 stations played, newest first. The menu removes one. **Clear the lis
 - **Previous favourite** and **Next favourite** switch to the previous or next favourite.
 - The star: keeps the station as a favourite, or removes it.
 - **Stop** ends the radio.
+- **TV off** switches the TV off, which ends the radio too.
 
 The TV remote works too (HDMI-CEC):
 - **CH+** and **CH−**, or the arrows **up** and **down**, switch to the next or previous favourite.

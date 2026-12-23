@@ -117,6 +117,10 @@ pub struct PState {
     /// tv_on_idle` unless set).
     #[serde(default)]
     pub tv_on_idle: Option<TvOnIdle>,
+    /// The volume shown on the TV when it changes (`[audio] volume_on_tv`
+    /// unless set).
+    #[serde(default)]
+    pub volume_on_tv: Option<bool>,
     /// Software volume 0–100 (default 50) and mute.
     #[serde(default)]
     pub volume: Option<u8>,
@@ -379,6 +383,8 @@ pub struct Player {
     cfg: Config,
     tv: Mutex<TvWatch>,
     tv_back: Mutex<tvpower_ctl::TvBack>,
+    /// Volume keys whose level is being asked for (0.8.33).
+    volume_keys: Mutex<volume_ctl::VolumeKeys>,
     /// The volume control configured (`[audio] volume`; "auto": CEC if
     /// the adapter opened, else software).
     volume_cfg: VolumeKind,
@@ -454,6 +460,8 @@ pub mod tv_ctl;
 mod tvpower_ctl;
 #[path = "player_video.rs"]
 mod video_ctl;
+#[path = "player_volume.rs"]
+mod volume_ctl;
 #[path = "player_web.rs"]
 pub mod web_ctl;
 
@@ -517,6 +525,7 @@ pub struct Options {
     pub tv_standby: Option<OnTvStandby>,
     pub tv_on: Option<TvOn>,
     pub tv_on_idle: Option<TvOnIdle>,
+    pub volume_on_tv: Option<bool>,
     pub subtitles: Option<crate::video::SubtitleMode>,
     pub video_mode: Option<String>,
     pub black_bars: Option<crate::video::view::BlackBars>,
@@ -632,6 +641,7 @@ impl Player {
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
             tv_back: Mutex::new(Default::default()),
+            volume_keys: Mutex::new(Default::default()),
             volume_cfg: volume_kind,
             volume_auto,
             cec_volume_silent: Default::default(),
@@ -789,6 +799,7 @@ impl Player {
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "tv_on": st.tv_on.unwrap_or(self.cfg.cec.tv_on),
             "tv_on_idle": st.tv_on_idle.unwrap_or(self.cfg.cec.tv_on_idle),
+            "volume_on_tv": st.volume_on_tv.unwrap_or(self.cfg.audio.volume_on_tv),
             "subtitles": st.subtitles.unwrap_or_default(),
             "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
             "black_bars": st.black_bars.unwrap_or_default(),
@@ -837,7 +848,7 @@ impl Player {
     /// 0–100 (not for CEC). `target`: `tv` (the TV or soundbar by CEC),
     /// `player` (the player's own volume, also with CEC), or none: the
     /// configured volume control.
-    pub async fn volume(&self, cmd: &str, target: Option<&str>) -> Result<(), PlayerError> {
+    pub async fn volume(self: &Arc<Self>, cmd: &str, target: Option<&str>) -> Result<(), PlayerError> {
         use std::sync::atomic::Ordering;
         let cec_set_up = self.volume_cfg == VolumeKind::Cec;
         let cec = match (target, self.volume_cfg) {
@@ -870,6 +881,7 @@ impl Player {
                         tracing::info!("CEC volume answers again: the TV or soundbar sets the volume");
                         self.apply_player_volume().await;
                     }
+                    self.show_volume_key(c);
                     return Ok(());
                 }
                 Err(
@@ -892,6 +904,7 @@ impl Player {
             st.change_player_volume(self.volume_kind(), cmd)?;
         }
         self.apply_player_volume().await;
+        self.show_player_volume().await;
         Ok(())
     }
 
@@ -1271,6 +1284,7 @@ impl Player {
             tv_standby,
             tv_on,
             tv_on_idle,
+            volume_on_tv,
             subtitles,
             video_mode,
             black_bars,
@@ -1356,6 +1370,9 @@ impl Player {
             }
             if tv_on_idle.is_some() {
                 st.tv_on_idle = tv_on_idle;
+            }
+            if volume_on_tv.is_some() {
+                st.volume_on_tv = volume_on_tv;
             }
             if let Some(m) = subtitles {
                 st.subtitles = Some(m);
@@ -1599,6 +1616,8 @@ impl Player {
     /// TV take it while open, a web page while shown; else what the user
     /// assigned to it, else what it always does.
     pub async fn remote_key(self: &Arc<Self>, k: u8, from: Option<&str>) {
+        // Samsung's own code for Back.
+        let k = if k == key::AN_RETURN { key::EXIT } else { k };
         if from.is_some() {
             self.tv.lock().unwrap().last_key = Some(Instant::now());
         }
@@ -1673,6 +1692,10 @@ impl Player {
                 let step = if k == key::CHANNEL_UP { 1 } else { -1 };
                 self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
             }
+            // Back during live TV, or a "last channel" key: the channel
+            // watched before (0.8.33).
+            key::EXIT if tv_on => self.tv_play(tv_ctl::Pick::Previous, true).await,
+            key::PREVIOUS_CHANNEL if self.tv_enabled() && !radio => self.tv_play(tv_ctl::Pick::Previous, true).await,
             key::UP | key::DOWN if video.as_ref().is_some_and(|a| a.channel.is_some()) => {
                 self.tv_play(tv_ctl::Pick::Step(if k == key::UP { 1 } else { -1 }), true).await
             }

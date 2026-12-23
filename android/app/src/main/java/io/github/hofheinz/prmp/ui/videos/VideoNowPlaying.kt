@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TvOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,7 +76,9 @@ import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
+import io.github.hofheinz.prmp.ui.components.TvOffButton
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
+import io.github.hofheinz.prmp.ui.components.tvOffWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 import java.util.Locale
@@ -192,8 +195,9 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         Spacer(Modifier.height(8.dp))
         // The buttons as arranged for "Now playing" (its settings), those a
         // video has: previous/next (chapter, channel, video in a list),
-        // play/pause with the 10 s skips around it (not live TV), stop, the
-        // volume with the picture switch. Without the volume, the switch
+        // play/pause with the 10 s skips around it (not live TV), stop, back
+        // to the last channel (live TV only), TV off, the volume with the
+        // picture switch. Without the volume, the switch
         // gets a row of its own.
         val vol = s.volumeControl
         // Picture off, sound on (capability video_picture): next to mute, highlighted while off.
@@ -216,6 +220,8 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     NowButton.PREVIOUS, NowButton.NEXT -> z.skip
                     NowButton.PLAY_PAUSE -> if (channel == null) z.play + (z.skip + z.gap) * 2 else z.play
                     NowButton.STOP -> z.stop
+                    NowButton.LAST_CHANNEL -> z.other.takeIf { channel != null && "tv_previous" in s.server?.capabilities.orEmpty() }
+                    NowButton.TV_OFF -> tvOffWidth(s, z)
                     NowButton.VOLUME -> volumeWidth(vol, z)?.let { w -> if (pictureSwitch) w + 16.dp + z.other else w }
                     else -> null
                 }
@@ -261,6 +267,15 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     { repo.command { next() } },
                 )
                 NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } })
+                NowButton.LAST_CHANNEL -> TransportButton(
+                    Icons.Filled.SwapHoriz,
+                    v.previousChannel?.let { stringResource(R.string.tv_back_to, it.name) } ?: stringResource(R.string.tv_last_channel),
+                    z.other,
+                    z.otherIcon,
+                    { repo.startCommand { force -> tvPlay(previous = true, force = force) } },
+                    enabled = v.previousChannel != null,
+                )
+                NowButton.TV_OFF -> TvOffButton(s, z)
                 NowButton.VOLUME -> Row(verticalAlignment = Alignment.CenterVertically) {
                     VolumeButtons(vol, z)
                     if (pictureSwitch) {

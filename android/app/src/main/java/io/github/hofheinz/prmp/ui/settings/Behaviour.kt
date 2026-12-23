@@ -39,11 +39,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -136,6 +138,8 @@ fun NowButton.label(): Int = when (this) {
     NowButton.ADD_TO_PLAYLIST -> R.string.action_add_to_playlist
     NowButton.VOLUME -> R.string.now_button_volume
     NowButton.LYRICS -> R.string.action_lyrics
+    NowButton.LAST_CHANNEL -> R.string.now_button_last_channel
+    NowButton.TV_OFF -> R.string.action_tv_off
 }
 
 fun NowButton.icon(): ImageVector = when (this) {
@@ -150,6 +154,8 @@ fun NowButton.icon(): ImageVector = when (this) {
     NowButton.ADD_TO_PLAYLIST -> Icons.AutoMirrored.Filled.PlaylistAdd
     NowButton.VOLUME -> Icons.AutoMirrored.Filled.VolumeUp
     NowButton.LYRICS -> Icons.Filled.Lyrics
+    NowButton.LAST_CHANNEL -> Icons.Filled.SwapHoriz
+    NowButton.TV_OFF -> Icons.Filled.PowerSettingsNew
 }
 
 /** "Behaviour" settings: taps, swipes, the "Now playing" layout, volume keys, what happens when the TV switches off and on. */

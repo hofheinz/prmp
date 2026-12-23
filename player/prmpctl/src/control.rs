@@ -501,6 +501,14 @@ pub fn watch(socket: &PathBuf, channel: &str, force: bool) -> anyhow::Result<()>
     Ok(())
 }
 
+/// Back to the channel watched before, and say what plays now.
+pub fn watch_previous(socket: &PathBuf, force: bool) -> anyhow::Result<()> {
+    let body = json!({"previous": true, "force": force});
+    let st = request_with(socket, "POST", "/admin/api/tv/play", body.to_string().as_bytes()).map_err(tv_in_use)?;
+    println!("{}", now_line(&st));
+    Ok(())
+}
+
 /// "The TV shows another source" explained for the command line.
 pub fn tv_in_use(e: anyhow::Error) -> anyhow::Error {
     if e.to_string().contains("tv_in_use") {

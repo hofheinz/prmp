@@ -111,6 +111,7 @@ const KEYS: &[(u16, &str, Option<u8>)] = &[
     (401, "KEY_BLUE", Some(key::F1_BLUE)),
     (402, "KEY_CHANNELUP", Some(key::CHANNEL_UP)),
     (403, "KEY_CHANNELDOWN", Some(key::CHANNEL_DOWN)),
+    (405, "KEY_LAST", Some(key::PREVIOUS_CHANNEL)),
     (438, "KEY_CONTEXT_MENU", Some(SETUP_MENU)),
     (512, "KEY_NUMERIC_0", Some(key::NUMBER_0)),
     (513, "KEY_NUMERIC_1", Some(key::NUMBER_0 + 1)),
@@ -406,6 +407,7 @@ mod tests {
         assert_eq!(m.get(370), Some(SUBTITLES));
         assert_eq!(m.get(398), Some(key::F2_RED));
         assert_eq!(m.get(11), Some(key::NUMBER_0));
+        assert_eq!(m.get(405), Some(key::PREVIOUS_CHANNEL));
         assert_eq!(m.get(148), None, "app keys: only as configured");
         // No code twice in the table.
         let codes: BTreeSet<u16> = KEYS.iter().map(|k| k.0).collect();

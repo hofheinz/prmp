@@ -46,7 +46,7 @@ Auf einem Fernseher wirken Seiten, die wie auf einem Computerbildschirm dargeste
 
 ## Während eine Seite geöffnet ist
 [Läuft gerade](now-playing) zeigt den Namen der Seite und ihren Zustand. Während der Auswahl bietet die Ansicht **Auf dem Fernseher ansehen** und das **Touchpad**. Hat der Player übernommen, gibt es das **Touchpad** und:
-- **Abspielen/Pause** für das Video, **Stopp** (schließt die Seite) und die Lautstärke,
+- **Abspielen/Pause** für das Video, **Stopp** (schließt die Seite), **Fernseher aus** und die Lautstärke,
 - **Vollbild** und **Vollbild verlassen**.
 
 Auch die TV-Fernbedienung funktioniert (HDMI-CEC):
