@@ -78,6 +78,13 @@ For Das Erste, the regional ARD channels (with their regional programmes, such a
 - The player knows the ARD channels by their names in your list ("WDR HD Köln", "BR Süd HD", "NDR FS HH HD" and the like). A channel it does not recognise keeps the other guide.
 - **Details from the ARD guide** in [Settings](settings) → Online → **TV guide** switches it off and on (on by default).
 
+## Details from the cable signal
+The broadcasters send a guide along with their channels in the cable signal, usually a week ahead and with long descriptions. For channels from a FRITZ!Box Cable, the player reads it at each guide update: for ZDF, for example, and for every other channel the ARD guide does not cover. Its programmes take the other guide's place for those channels; what only the other guide knows (an episode number, a picture) is kept.
+- To read it, the player tunes each frequency of your channels for up to a minute and a quarter, one after the other. It does not while a recording runs or starts within ten minutes; those frequencies wait for the next update.
+- The box needs a free tuner for it. If none is free, the settings say so after the update.
+- Whether a channel's signal carries a guide, and how full it is, is up to the broadcaster. On the player, **prmpctl live-tv guide dvb CHANNEL** shows what the signal of a channel carries.
+- **Details from the cable signal** in [Settings](settings) → Online → **TV guide** switches it off and on (on by default).
+
 ## Recording
 With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. See [Recordings](recordings).
 

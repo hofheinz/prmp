@@ -15,6 +15,7 @@ prmp-display.workspace = true
 prmp-lights.workspace = true
 prmp-zigbee.workspace = true
 prmp-teletext.workspace = true
+prmp-dvb.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
@@ -48,5 +49,6 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 flate2 = "1"
 
 [dev-dependencies]
+prmp-dvb = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png"] }

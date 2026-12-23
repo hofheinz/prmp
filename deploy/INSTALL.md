@@ -326,6 +326,17 @@ programme's video in the ARD Mediathek once it has been on. It knows the
 channels by their names ("WDR HD Köln", "BR Süd HD", "NDR FS HH HD");
 `prmpctl live-tv guide set --ard off` switches it off.
 
+For channels from a FRITZ!Box Cable (or another SAT>IP server) the
+player also reads the guide the broadcasters send in the cable signal
+(the DVB event information table): for ZDF, for example, and every other
+channel the ARD guide does not cover. At each guide update it asks the
+box for that part of the signal only, one frequency after the other, for
+up to a minute and a quarter each; never while a recording runs or is due
+within ten minutes. This needs a free tuner on the box and, like the
+picture, RTP over UDP from the box (port 554 in `[live_tv] tcp_ports`).
+`prmpctl live-tv guide dvb CHANNEL` shows what a channel's signal
+carries; `prmpctl live-tv guide set --dvb off` switches it off.
+
 A guide you make yourself works the same way,
 for example with the grabbers of [iptv-org/epg](https://github.com/iptv-org/epg)
 or WebGrab+Plus, on any computer that serves the file over http.

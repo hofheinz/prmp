@@ -131,6 +131,14 @@ internal fun TvGuideSettings() {
             },
             modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(ard = !s.ard) } },
         )
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_tv_guide_dvb)) },
+            supportingContent = { Text(stringResource(R.string.settings_tv_guide_dvb_text)) },
+            trailingContent = {
+                Switch(checked = s.dvb, enabled = admin, onCheckedChange = { v -> change { setGuideSource(dvb = v) } })
+            },
+            modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(dvb = !s.dvb) } },
+        )
         val last = s.last
         ListItem(
             headlineContent = {
@@ -160,6 +168,14 @@ internal fun TvGuideSettings() {
                             last.ardChannels > 0 -> Text(
                                 stringResource(R.string.settings_tv_guide_ard_ok, plural(R.plurals.count_channels, last.ardChannels)),
                             )
+                        }
+                    }
+                    if (last != null && last.ok && s.dvb) {
+                        if (last.dvbChannels > 0) {
+                            Text(stringResource(R.string.settings_tv_guide_dvb_ok, plural(R.plurals.count_channels, last.dvbChannels)))
+                        }
+                        last.dvbError?.let {
+                            Text(stringResource(R.string.settings_tv_guide_dvb_failed, it), color = MaterialTheme.colorScheme.error)
                         }
                     }
                     val next = s.next

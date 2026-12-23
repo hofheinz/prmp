@@ -824,12 +824,19 @@ class ApiClient(val server: ServerConfig) {
     /** `GET /tv/guide/source`: where the player fetches its guide (0.6.14, capability `tv_guide_source`). */
     suspend fun guideSource(): GuideSource = get("tv/guide/source")
     /** `PUT /tv/guide/source`, admin: change what is given ([url] "" removes the address). */
-    suspend fun setGuideSource(url: String? = null, auto: Boolean? = null, everyHours: Int? = null, ard: Boolean? = null): GuideSource =
+    suspend fun setGuideSource(
+        url: String? = null,
+        auto: Boolean? = null,
+        everyHours: Int? = null,
+        ard: Boolean? = null,
+        dvb: Boolean? = null,
+    ): GuideSource =
         send("PUT", "tv/guide/source", buildJsonObject {
             url?.let { put("url", it) }
             auto?.let { put("auto", it) }
             everyHours?.let { put("every_hours", it) }
             ard?.let { put("ard", it) }
+            dvb?.let { put("dvb", it) }
         })
     /** `GET /tv/guide/mediathek` (capability `guide_mediathek`, 0.8.29): a programme's video in the ARD Mediathek, to play. */
     suspend fun guideMediathek(id: String): OnlineItem = get("tv/guide/mediathek", "id" to id)

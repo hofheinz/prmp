@@ -1154,6 +1154,9 @@ data class GuideAttempt(
     /** So many channels got programmes from the ARD guide, or why it failed (0.8.29). */
     @SerialName("ard_channels") val ardChannels: Int = 0,
     @SerialName("ard_error") val ardError: String? = null,
+    /** So many channels got programmes from the cable signal; what failed there (0.8.30). */
+    @SerialName("dvb_channels") val dvbChannels: Int = 0,
+    @SerialName("dvb_error") val dvbError: String? = null,
 )
 
 /** `GET /tv/guide/source` (0.6.14): where the player fetches its guide, and how that went. */
@@ -1166,6 +1169,8 @@ data class GuideSource(
     @SerialName("every_hours") val everyHours: Int = 12,
     /** Details from the ARD programme guide on top (0.8.29). */
     val ard: Boolean = true,
+    /** Details from the guide in the cable signal, for FRITZ!Box channels (0.8.30). */
+    val dvb: Boolean = true,
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,

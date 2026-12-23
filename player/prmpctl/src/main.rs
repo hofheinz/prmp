@@ -604,6 +604,17 @@ enum GuideCmd {
         /// ZDFinfo, ZDFneo) from the ARD programme guide, on top.
         #[arg(long, value_enum)]
         ard: Option<OnOff>,
+        /// Details for channels of a FRITZ!Box Cable from the guide the
+        /// broadcasters send in the cable signal.
+        #[arg(long, value_enum)]
+        dvb: Option<OnOff>,
+    },
+    /// What the cable signal of CHANNEL (a FRITZ!Box channel) carries of
+    /// the broadcasters' guide: tunes its transponder for up to about a
+    /// minute and a quarter and lists the services with their programmes.
+    Dvb {
+        /// The channel's number, id or name.
+        channel: String,
     },
     /// Fetch the guide now and wait for the result.
     Update,
@@ -1069,6 +1080,53 @@ fn print_routines(a: &Value) {
 }
 
 /// The guide's source and status (`GET /tv/guide/source`), readably.
+/// The report of `live-tv guide dvb`.
+fn print_dvb(r: &Value) {
+    println!(
+        "{:.1} s, {} kB in {} packets, {} sections ({} damaged); EIT of this transponder: {} now/next, {} schedule; of others: {}{}",
+        r["seconds"].as_f64().unwrap_or(0.0),
+        r["bytes"].as_u64().unwrap_or(0) / 1000,
+        r["packets"],
+        r["sections"],
+        r["crc_errors"],
+        r["present_following"],
+        r["schedule"],
+        r["other"],
+        if r["complete"] == true { "; complete" } else { "" }
+    );
+    for s in r["services"].as_array().into_iter().flatten() {
+        let range = match (s["first"].as_i64(), s["last"].as_i64()) {
+            (Some(_), Some(_)) => format!(", {} to {}", when(&s["first"]), when(&s["last"])),
+            _ => String::new(),
+        };
+        let ch = s["channel"].as_str().map(|c| format!("  → {c}")).unwrap_or_default();
+        println!(
+            "  {:>5} {}: {} programmes ({} with long texts){range}{ch}",
+            s["service"],
+            s["name"].as_str().unwrap_or("?"),
+            s["events"],
+            s["long_texts"]
+        );
+    }
+    let p = &r["sample"];
+    if p.is_object() {
+        println!();
+        println!("{}  {}", when(&p["start"]), p["title"].as_str().unwrap_or(""));
+        for k in ["subtitle", "category", "year"] {
+            if !p[k].is_null() {
+                println!("  {}", p[k].as_str().map_or_else(|| p[k].to_string(), str::to_string));
+            }
+        }
+        if let Some(d) = p["desc"].as_str() {
+            println!("  {}", d.replace('\n', "\n  "));
+        }
+    } else if r["service"].is_null() {
+        println!("The channel's service was not found in the signal.");
+    } else {
+        println!("No programmes for the channel in the signal.");
+    }
+}
+
 fn print_guide(r: &Value) {
     match r["url"].as_str() {
         Some(u) => println!("Address: {u}"),
@@ -1081,6 +1139,7 @@ fn print_guide(r: &Value) {
     };
     println!("Automatic updates: {auto}");
     println!("Details from the ARD guide: {}", if r["ard"] == false { "off" } else { "on" });
+    println!("Details from the cable signal: {}", if r["dvb"] == false { "off" } else { "on" });
     if r["downloads"] != true {
         println!("Downloads are switched off ([downloads] enabled = false): the player fetches no guide.");
     }
@@ -1103,6 +1162,12 @@ fn print_guide(r: &Value) {
                 println!("  The ARD guide failed: {e}");
             } else if last["ard_channels"].as_u64().unwrap_or(0) > 0 {
                 println!("  Details from the ARD guide for {} channels", last["ard_channels"]);
+            }
+            if last["dvb_channels"].as_u64().unwrap_or(0) > 0 {
+                println!("  Details from the cable signal for {} channels", last["dvb_channels"]);
+            }
+            if let Some(e) = last["dvb_error"].as_str() {
+                println!("  From the cable signal: {e}");
             }
         } else {
             println!("Last update: {}, failed: {}", when(&last["at"]), last["error"].as_str().unwrap_or("?"));
@@ -2108,7 +2173,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::LiveTv(TvCmd::Guide { cmd }) => match cmd.unwrap_or(GuideCmd::Show) {
             GuideCmd::Show => print_guide(&request(&args.socket, "GET", "/admin/api/tv/guide/source")?),
-            GuideCmd::Set { url, auto, every, ard } => {
+            GuideCmd::Set { url, auto, every, ard, dvb } => {
                 let mut body = serde_json::json!({});
                 if let Some(u) = url {
                     body["url"] = u.into();
@@ -2122,8 +2187,17 @@ fn main() -> anyhow::Result<()> {
                 if let Some(a) = ard {
                     body["ard"] = matches!(a, OnOff::On).into();
                 }
+                if let Some(d) = dvb {
+                    body["dvb"] = matches!(d, OnOff::On).into();
+                }
                 let r = request_with(&args.socket, "PUT", "/admin/api/tv/guide/source", body.to_string().as_bytes())?;
                 print_guide(&r);
+            }
+            GuideCmd::Dvb { channel } => {
+                let c = tv_channel(&args.socket, &channel)?;
+                println!("Reading the guide in the signal of {} (up to 75 s)…", c["name"].as_str().unwrap_or("?"));
+                let r = request(&args.socket, "GET", &format!("/admin/api/tv/guide/dvb?channel={}", c["id"]))?;
+                print_dvb(&r);
             }
             GuideCmd::Channels { words } => {
                 let r = request(&args.socket, "GET", "/admin/api/tv/guide/channels")?;

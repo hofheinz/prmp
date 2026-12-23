@@ -51,11 +51,14 @@ pub struct Source {
     pub every_hours: u32,
     /// The ARD programme guide on top (`ard_guide.rs`, 0.8.29; default on).
     pub ard: bool,
+    /// The guide in the cable signal for FRITZ!Box channels
+    /// (`dvb_guide.rs`, 0.8.30; default on).
+    pub dvb: bool,
 }
 
 impl Default for Source {
     fn default() -> Self {
-        Source { url: None, auto: false, every_hours: DEFAULT_EVERY_HOURS, ard: true }
+        Source { url: None, auto: false, every_hours: DEFAULT_EVERY_HOURS, ard: true, dvb: true }
     }
 }
 
@@ -85,6 +88,12 @@ pub struct Attempt {
     pub ard_channels: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ard_error: Option<String>,
+    /// Of the player's channels, so many got programmes from the cable
+    /// signal; what failed (some transponders, or all).
+    #[serde(default)]
+    pub dvb_channels: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dvb_error: Option<String>,
 }
 
 /// A change of the [`Source`] (`PUT /tv/guide/source`); what is left out
@@ -97,6 +106,7 @@ pub struct Change {
     pub auto: Option<bool>,
     pub every_hours: Option<u32>,
     pub ard: Option<bool>,
+    pub dvb: Option<bool>,
 }
 
 /// A field that is there, even as null, is `Some`.
@@ -128,6 +138,9 @@ impl Source {
         }
         if let Some(a) = c.auto {
             s.auto = a;
+        }
+        if let Some(d) = c.dvb {
+            s.dvb = d;
         }
         if let Some(a) = c.ard {
             s.ard = a;
@@ -262,6 +275,7 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
         "auto": src.auto,
         "every_hours": src.every_hours,
         "ard": src.ard,
+        "dvb": src.dvb,
         "downloads": downloads,
         "running": ch.source.running(),
         "fetched": g.fetched,
@@ -293,24 +307,38 @@ pub fn fetch(
     Ok((Upload { source: Some(url.to_string()), channels }, found.guide_channels, found.listed))
 }
 
-/// What an update got: from the XMLTV guide, and from the ARD guide
-/// (how many channels, or why not).
+/// What an update got: from the XMLTV guide, from the ARD guide (how
+/// many channels, or why not) and from the cable signal (how many
+/// channels, and what failed).
 struct Got {
     stats: Stats,
     guide_channels: usize,
     ard: Result<usize, String>,
+    dvb: (usize, Option<String>),
 }
 
-fn update_blocking(ch: &Channels, net: &Net, url: &str, ard: bool, at: i64) -> anyhow::Result<Got> {
+/// The XMLTV guide, then the cable signal's guide (`dvb`: what tells
+/// whether a recording needs the tuner) for the channels the ARD guide
+/// does not cover, and the ARD guide.
+fn update_blocking(
+    ch: &Channels,
+    net: &Net,
+    url: &str,
+    ard: bool,
+    dvb: Option<&crate::dvb_guide::Busy>,
+    at: i64,
+) -> anyhow::Result<Got> {
     let channels = ch.list()?;
     let (mut up, guide_channels, listed) = fetch(net, url, &channels, at)?;
+    let mut covered = std::collections::HashSet::new();
     let ard = if ard {
         match crate::ard_guide::fetch(net, &channels, at) {
             Ok(d) => {
                 let n = d.channels.len();
                 for (id, list) in d.channels {
+                    covered.insert(id);
                     let xmltv = up.channels.remove(&id.to_string()).unwrap_or_default();
-                    up.channels.insert(id.to_string(), crate::ard_guide::merge(xmltv, list));
+                    up.channels.insert(id.to_string(), crate::tv_guide::overlay(xmltv, list));
                 }
                 tracing::debug!("ARD guide: {n} of the player's {} ARD channels, {} days", d.known, d.days);
                 Ok(n)
@@ -320,11 +348,28 @@ fn update_blocking(ch: &Channels, net: &Net, url: &str, ard: bool, at: i64) -> a
     } else {
         Ok(0)
     };
+    let dvb = match dvb {
+        Some(busy) => match crate::dvb_guide::fetch(&channels, &covered, busy) {
+            Ok(d) => {
+                let n = d.channels.len();
+                tracing::debug!("DVB guide: {n} channels from {} of {} transponders", d.tuned, d.muxes);
+                for (id, mut list) in d.channels {
+                    let base = up.channels.remove(&id.to_string()).unwrap_or_default();
+                    crate::dvb_guide::fill(&base, &mut list);
+                    up.channels.insert(id.to_string(), crate::tv_guide::overlay(base, list));
+                }
+                (n, d.problems.first().cloned())
+            }
+            Err(e) => (0, Some(e)),
+        },
+        None => (0, None),
+    };
+    let dvb = (dvb.0, dvb.1.map(|e| e.chars().take(300).collect()));
     let known: Vec<i64> = channels.iter().map(|c| c.id).collect();
     let mut g = crate::tv_guide::clean(up, &known, at)?;
     g.guide_channels = listed;
     anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
-    Ok(Got { stats: ch.guide.put(g)?, guide_channels, ard })
+    Ok(Got { stats: ch.guide.put(g)?, guide_channels, ard, dvb })
 }
 
 /// Sends an event to the apps.
@@ -342,11 +387,18 @@ pub enum StartError {
 
 /// Start fetching the guide (unless that already runs); it goes on in
 /// the background. Events: `{"type": "tv_guide", "running": …}` at the
-/// start and end, `{"type": "tv"}` when the guide changed.
-pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::JoinHandle<()>, StartError> {
+/// start and end, `{"type": "tv"}` when the guide changed. `busy` says
+/// whether a recording needs a tuner (no cable guide then).
+pub fn start(
+    ch: &Arc<Channels>,
+    net: &Net,
+    emit: &Emit,
+    busy: &crate::dvb_guide::Busy,
+) -> Result<tokio::task::JoinHandle<()>, StartError> {
     let src = ch.source.get().0;
     let url = src.url.ok_or(StartError::NoSource)?;
     let ard = src.ard;
+    let dvb = src.dvb.then(|| busy.clone());
     if !net.enabled() {
         return Err(NetError::Disabled.into());
     }
@@ -359,13 +411,13 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
         let at = now();
         let res = {
             let (ch, url) = (ch.clone(), url.clone());
-            tokio::task::spawn_blocking(move || update_blocking(&ch, &net, &url, ard, at))
+            tokio::task::spawn_blocking(move || update_blocking(&ch, &net, &url, ard, dvb.as_ref(), at))
                 .await
                 .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")))
         };
         let failures = ch.source.get().1.filter(|a| a.url == url && !a.ok).map_or(0, |a| a.failures);
         let attempt = match res {
-            Ok(Got { stats, guide_channels, ard }) => {
+            Ok(Got { stats, guide_channels, ard, dvb }) => {
                 tracing::info!(
                     "tv guide from {url}: {} programmes for {} channels ({guide_channels} in the guide)",
                     stats.programmes,
@@ -375,6 +427,11 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
                     Ok(0) => {}
                     Ok(n) => tracing::info!("tv guide: details for {n} channels from the ARD guide"),
                     Err(e) => tracing::warn!("tv guide: the ARD guide: {e}"),
+                }
+                match &dvb {
+                    (0, None) => {}
+                    (n, None) => tracing::info!("tv guide: details for {n} channels from the cable signal"),
+                    (n, Some(e)) => tracing::warn!("tv guide: from the cable signal for {n} channels; {e}"),
                 }
                 Attempt {
                     at,
@@ -387,6 +444,8 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
                     failures: 0,
                     ard_channels: *ard.as_ref().unwrap_or(&0),
                     ard_error: ard.err(),
+                    dvb_channels: dvb.0,
+                    dvb_error: dvb.1,
                 }
             }
             Err(e) => {
@@ -403,6 +462,8 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
                     failures: failures + 1,
                     ard_channels: 0,
                     ard_error: None,
+                    dvb_channels: 0,
+                    dvb_error: None,
                 }
             }
         };
@@ -418,7 +479,7 @@ pub fn start(ch: &Arc<Channels>, net: &Net, emit: &Emit) -> Result<tokio::task::
 
 /// Fetch the guide whenever the schedule says so; never without an
 /// address, with automatic updates off or with downloads switched off.
-pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit) {
+pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_guide::Busy) {
     if !net.enabled() {
         return;
     }
@@ -450,7 +511,7 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit) {
         if !has_channels {
             continue;
         }
-        if let Ok(job) = start(&ch, &net, &emit) {
+        if let Ok(job) = start(&ch, &net, &emit, &busy) {
             let _ = job.await;
         }
     }
@@ -463,7 +524,7 @@ mod tests {
 
     fn src(url: Option<&str>, auto: bool, every_hours: u32) -> Source {
         // Not the ARD guide: no network in tests.
-        Source { url: url.map(Into::into), auto, every_hours, ard: false }
+        Source { url: url.map(Into::into), auto, every_hours, ard: false, dvb: false }
     }
 
     fn failed(at: i64, url: &str, failures: u32) -> Attempt {
@@ -478,6 +539,8 @@ mod tests {
             failures,
             ard_channels: 0,
             ard_error: None,
+            dvb_channels: 0,
+            dvb_error: None,
         }
     }
 
@@ -523,19 +586,20 @@ mod tests {
     #[test]
     fn changes() {
         let s = Source::default();
-        assert!(s.ard, "the ARD guide is on by default");
+        assert!(s.ard && s.dvb, "the ARD and cable guides are on by default");
         let c: Change =
-            serde_json::from_str(r#"{"url": " https://example.org/g.xml ", "auto": true, "ard": false}"#).unwrap();
+            serde_json::from_str(r#"{"url": " https://example.org/g.xml ", "auto": true, "ard": false, "dvb": false}"#)
+                .unwrap();
         let s = s.changed(c).unwrap();
         assert_eq!(s, src(Some("https://example.org/g.xml"), true, 12));
         let c: Change = serde_json::from_str(r#"{"every_hours": 24}"#).unwrap();
         let s = s.changed(c).unwrap();
         assert_eq!(s, src(Some("https://example.org/g.xml"), true, 24));
-        let s = s.changed(serde_json::from_str(r#"{"ard": true}"#).unwrap()).unwrap();
-        assert!(s.ard);
+        let s = s.changed(serde_json::from_str(r#"{"ard": true, "dvb": false}"#).unwrap()).unwrap();
+        assert!(s.ard && !s.dvb);
         // A file from before 0.8.29: on.
         let old: Source = serde_json::from_str(r#"{"url": null, "auto": false, "every_hours": 12}"#).unwrap();
-        assert!(old.ard);
+        assert!(old.ard && old.dvb);
         for bad in [
             r#"{"every_hours": 2}"#,
             r#"{"every_hours": 169}"#,
@@ -652,19 +716,20 @@ mod tests {
         let ev = events.clone();
         let emit: Emit = Arc::new(move |v| ev.lock().unwrap().push(v));
         let net = Net::new(&DownloadsConfig::default());
-        assert!(matches!(start(&ch, &net, &emit), Err(StartError::NoSource)));
+        let never: crate::dvb_guide::Busy = Arc::new(|| false);
+        assert!(matches!(start(&ch, &net, &emit, &never), Err(StartError::NoSource)));
 
         let url = serve(vec![None, Some(guide_now(at).into_bytes())]);
         ch.source.set(src(Some(&url), true, 12)).unwrap();
         // First a failure...
-        start(&ch, &net, &emit).unwrap().await.unwrap();
+        start(&ch, &net, &emit, &never).unwrap().await.unwrap();
         let last = ch.source.get().1.unwrap();
         assert_eq!((last.ok, last.failures), (false, 1));
         assert!(!due(&ch.source.get().0, Some(&last), 0, None, now()));
         assert_eq!(ch.guide.get().fetched, 0);
         // ...then the guide.
-        let job = start(&ch, &net, &emit).unwrap();
-        assert!(matches!(start(&ch, &net, &emit), Err(StartError::Busy)));
+        let job = start(&ch, &net, &emit, &never).unwrap();
+        assert!(matches!(start(&ch, &net, &emit, &never), Err(StartError::Busy)));
         job.await.unwrap();
         let last = ch.source.get().1.unwrap();
         assert_eq!((last.ok, last.channels, last.programmes, last.guide_channels), (true, 1, 2, 1));
@@ -683,7 +748,7 @@ mod tests {
         );
         // Switched off: no downloads at all.
         let off = Net::new(&DownloadsConfig { enabled: false, ..Default::default() });
-        assert!(matches!(start(&ch, &off, &emit), Err(StartError::Net(NetError::Disabled))));
+        assert!(matches!(start(&ch, &off, &emit, &never), Err(StartError::Net(NetError::Disabled))));
         assert_eq!(status(&ch, false)["next"], Value::Null);
     }
 }

@@ -32,9 +32,6 @@ const MAX_DAY: u64 = 24 << 20;
 const MAX_ITEM: u64 = 8 << 20;
 /// Pictures are asked for at this width.
 const PICTURE_WIDTH: &str = "640";
-/// Two programmes of the ARD guide this far apart still follow each other
-/// (else the XMLTV guide fills the gap).
-const GAP_S: i64 = 1800;
 
 /// An ARD channel: its id in the guide and, for a regional programme,
 /// the region's id.
@@ -173,7 +170,7 @@ fn text(v: &Value, path: &[&str]) -> Option<String> {
 
 /// A programme's kind and year from the first line of its description
 /// ("Fernsehfilm Deutschland 2018"), and the description without it.
-fn kind_and_year(desc: &str) -> Option<(String, i32, String)> {
+pub(crate) fn kind_and_year(desc: &str) -> Option<(String, i32, String)> {
     let (first, rest) = desc.split_once('\n').unwrap_or((desc, ""));
     let first = first.trim();
     if first.chars().count() > 60 {
@@ -283,32 +280,6 @@ pub fn pick(slots: &[Slot], ard: Ard) -> Vec<Programme> {
         }
     }
     out.retain(|p| p.stop > p.start);
-    out
-}
-
-/// The XMLTV guide's programmes of a channel with the ARD guide's in their
-/// place, for each stretch of time the ARD guide covers.
-pub fn merge(xmltv: Vec<Programme>, ard: Vec<Programme>) -> Vec<Programme> {
-    if ard.is_empty() {
-        return xmltv;
-    }
-    let mut spans: Vec<(i64, i64)> = Vec::new();
-    for p in &ard {
-        match spans.last_mut() {
-            Some(s) if p.start <= s.1 + GAP_S => s.1 = s.1.max(p.stop),
-            _ => spans.push((p.start, p.stop)),
-        }
-    }
-    // Kept: XMLTV programmes that mostly lie outside them.
-    let covered = |p: &Programme| {
-        spans.iter().any(|&(a, b)| {
-            let overlap = p.stop.min(b) - p.start.max(a);
-            overlap > 0 && overlap * 2 >= p.stop - p.start
-        })
-    };
-    let mut out: Vec<Programme> = xmltv.into_iter().filter(|p| !covered(p)).collect();
-    out.extend(ard);
-    out.sort_by_key(|p| p.start);
     out
 }
 
@@ -584,16 +555,6 @@ mod tests {
         // A window inside a longer programme ends it there.
         let br = pick(&slots, Ard { main: "br", region: Some("brsued") });
         assert_eq!(titles(br), [("Lang".into(), 0, 100), ("Süd".into(), 100, 150)]);
-    }
-
-    #[test]
-    fn merges() {
-        let xmltv =
-            vec![p(0, 100, "x1"), p(100, 200, "x2"), p(200, 300, "x3"), p(5000, 5100, "x4"), p(9000, 9100, "x5")];
-        let ard = vec![p(95, 205, "a1"), p(205, 290, "a2"), p(5000, 5100, "a3")];
-        let got: Vec<String> = merge(xmltv, ard).into_iter().map(|p| p.title).collect();
-        assert_eq!(got, ["x1", "a1", "a2", "a3", "x5"]);
-        assert_eq!(merge(vec![p(0, 1, "x")], vec![]).len(), 1);
     }
 
     /// The real guide and Mediathek (network; `cargo test -- --ignored`).

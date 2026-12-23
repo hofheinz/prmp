@@ -371,6 +371,7 @@ pub fn tv_admin_routes() -> Router<AppState> {
         .merge(tv_list_routes())
         .route("/tv/guide/source", get(guide_source_get).put(guide_source_put))
         .route("/tv/guide/update", post(guide_update))
+        .route("/tv/guide/dvb", get(guide_dvb_test))
 }
 
 /// The channel list, and editing it (admin devices and prmpctl only).
@@ -2300,6 +2301,37 @@ async fn guide_update_api(State(app): State<AppState>, Extension(dev): Extension
     guide_update(State(app)).await
 }
 
+/// What the cable signal of a channel's transponder carries of the guide
+/// (`prmpctl live-tv guide dvb CHANNEL`; up to about a minute and a
+/// quarter): to see whether the box passes it on.
+async fn guide_dvb_test(State(app): State<AppState>, Query(q): Query<DvbTestQ>) -> ApiResult {
+    let ch = channels(&app)?;
+    let id = q.channel;
+    let rec = app.player.videos().and_then(|v| v.recorder.clone());
+    blocking(move || {
+        let fail = |e: String| ApiError::new(StatusCode::BAD_GATEWAY, "dvb_failed", e);
+        if crate::dvb_guide::busy(rec)() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "busy",
+                "a recording runs or is due soon; try again after it",
+            ));
+        }
+        let all = ch.list().map_err(internal)?;
+        let c = all
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such channel"))?;
+        crate::dvb_guide::test(c, &all).map(Json).map_err(fail)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct DvbTestQ {
+    channel: i64,
+}
+
 /// Fetch the guide now; it goes on in the background (see the status's
 /// `running` and `last`, and the `tv_guide` events).
 async fn guide_update(State(app): State<AppState>) -> ApiResult {
@@ -2307,7 +2339,8 @@ async fn guide_update(State(app): State<AppState>) -> ApiResult {
     let ch = channels(&app)?;
     let p = app.player.clone();
     let emit: crate::tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
-    match crate::tv_guide_update::start(&ch, &app.net, &emit) {
+    let busy = crate::dvb_guide::busy(app.player.videos().and_then(|v| v.recorder.clone()));
+    match crate::tv_guide_update::start(&ch, &app.net, &emit, &busy) {
         Ok(_) => Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled()))),
         Err(e @ StartError::NoSource) => Err(ApiError::new(StatusCode::CONFLICT, "no_source", e.to_string())),
         Err(e @ StartError::Busy) => Err(ApiError::new(StatusCode::CONFLICT, "busy", e.to_string())),

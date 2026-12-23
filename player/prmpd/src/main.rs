@@ -32,6 +32,7 @@ mod auth;
 mod config;
 mod devices;
 mod display;
+mod dvb_guide;
 mod input;
 mod lights;
 mod lyrics;
@@ -520,7 +521,8 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
     if let Some(ch) = player.videos().and_then(|v| v.channels.clone()) {
         let p = player.clone();
         let emit: tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
-        tokio::spawn(tv_guide_update::schedule(ch, app.net.clone(), emit));
+        let busy = dvb_guide::busy(player.videos().and_then(|v| v.recorder.clone()));
+        tokio::spawn(tv_guide_update::schedule(ch, app.net.clone(), emit, busy));
     }
     let router = api::router(app.clone());
     let tls_cfg = identity.server_config()?;

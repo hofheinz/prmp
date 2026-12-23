@@ -1,0 +1,13 @@
+[package]
+name = "prmp-dvb"
+description = "DVB service information (PAT, SDT, EIT programme guide; EN 300 468) and a SAT>IP RTSP client for prmp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[features]
+# The test helpers (stream builders, a fake SAT>IP box) for prmpd's tests.
+test-support = []

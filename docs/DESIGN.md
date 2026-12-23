@@ -355,6 +355,7 @@ also say why. A map:
 | Radio, online video, web | `radio.rs`, `online.rs`, `mediathek.rs` (the Mediathek search, 0.8.25), `web.rs` |
 | Remote controls of the player's own | `input.rs` (Bluetooth and USB input devices, 0.8.27) |
 | ARD programme guide | `ard_guide.rs` (details and Mediathek videos for the ARD channels, 0.8.29) |
+| Guide in the cable signal | `dvb_guide.rs`, `crates/prmp-dvb` (DVB EIT over SAT>IP, 0.8.30) |
 | Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
 | Persistent state | `state.rs` (`state.db`) |
 
@@ -4572,6 +4573,62 @@ goes there; reveal; show on the TV.
 - *Setting*: `ard` in the guide source (`tv-guide-source.json`, default
   on; app switch, `prmpctl live-tv guide set --ard on|off`).
 
+### 8.13zzg The guide in the cable signal (0.8.30)
+
+- *Asked*: in-depth programme details for ZDF too, which the ARD guide
+  (§8.13zzf) leaves out; from the DVB signal, if the FRITZ!Box passes it
+  on.
+- *Source*: the event information table (EIT, EN 300 468) that every
+  DVB-C transport stream carries on PID 0x12: present/following (table
+  0x4E) and the schedule of the stream's own services (0x50…0x5F), with
+  short event (title, subtitle or short text), extended event (long text
+  and items such as "Regie"), content (genre), component (subtitles,
+  audio description) and parental rating descriptors. Other streams'
+  tables (0x4F, 0x60…) are counted but not used: every transponder with a
+  channel is tuned anyway.
+- *Reading it* (`crates/prmp-dvb`, no dependencies): sections from TS
+  packets (pointer field, sections across packets, continuity, CRC),
+  PAT, SDT and EIT; DVB strings (Annex A: the default table, ISO 6937
+  with the accent before the letter and the euro sign; ISO 8859 parts;
+  UTF-8; UCS-2; 0x8A as a line break); a collector that knows when each
+  service's schedule came whole (every table to `last_table_id`, every
+  segment to its `segment_last_section_number`).
+- *Getting it*: ffmpeg, which the teletext uses (§8.13zt), remuxes the
+  stream and drops the EIT, so prmpd speaks SAT>IP itself
+  (`prmp_dvb::rtsp`): OPTIONS, DESCRIBE (control address from the SDP,
+  joined as ffmpeg joins it), SETUP with RTP over UDP (the box refuses
+  RTP over TCP), PLAY, OPTIONS as keep-alive, TEARDOWN. The address is
+  the channel's with `pids=0,17,18`: PAT, SDT and EIT only. Packets from
+  any other address than the box's are dropped. TCP to port 554 needs it
+  in `[live_tv] tcp_ports` like the picture; Landlock does not restrict
+  UDP.
+- *When*: at each guide update (`dvb_guide.rs`), after the XMLTV and
+  the ARD guide, one transponder after the other (the channel's address
+  without `pids=`), only those with a visible channel the ARD guide did
+  not cover, at most 24. A transponder is done when its channels'
+  schedules are whole, or nothing new came for 15 s (after at least 10 s),
+  or after 75 s. Not while a recording runs or starts within 10 minutes
+  (the box's tuners are few); such transponders wait for the next update.
+- *Channels*: the box's playlists name each channel's PMT PID in `pids=`,
+  which the PAT ties to a service id; else the SDT's service name (case,
+  spaces, "HD" aside).
+- *Programmes*: a short text of up to 100 characters without a sentence
+  break is the subtitle, else part of the description; the extended text
+  is the description, its items follow as "Regie: …" lines; "Fernsehfilm
+  Deutschland 2024" (as subtitle or first line) gives kind and year, else
+  the content nibbles give a genre (German or English after the event's
+  language). They replace the XMLTV programmes as the ARD guide's do
+  (`tv_guide::overlay`, the rule moved there), and take what only those
+  had (episode, picture, …) from the one they mostly overlap.
+- *Setting and test*: `dvb` in the guide source (default on; app switch,
+  `prmpctl live-tv guide set --dvb on|off`); the last attempt keeps
+  `dvb_channels` and the first problem (`dvb_error`, also when other
+  transponders worked). `GET /tv/guide/dvb?channel=` on the admin socket
+  (`prmpctl live-tv guide dvb CHANNEL`) tunes one transponder and reports
+  what came: sections per kind, services with their events and long
+  texts, the channel's next programme. Not tried on a real box before the
+  release; that report is how to see what a box and network pass on.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -4657,6 +4714,11 @@ Not yet confirmed on the hardware, or waiting for the owner's judgement:
   honour ExecuteIfOff (no flash of the old colour when switched on), and
   does a fade after a restart resume where it was? `prmpctl lights
   routines try NAME` shows one in 30 s.
+- **The guide in the cable signal (0.8.30, §8.13zzg)**: does the FRITZ!Box
+  pass the EIT on (PID 18) in a session asking for PIDs 0, 17 and 18 only,
+  how full is ZDF's schedule, and do DESCRIBE and the control address work
+  as with ffmpeg? `prmpctl live-tv guide dvb CHANNEL` reports it; the log
+  says how long each transponder took.
 - Optional: run the last B experiment (§2.5).
 
 Not built (see also §5.5): mDNS discovery, a pairing QR code on the TV,
