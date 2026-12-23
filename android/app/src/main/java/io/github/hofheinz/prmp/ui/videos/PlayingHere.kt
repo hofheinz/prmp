@@ -134,7 +134,8 @@ fun hereNote(here: Here?): String? = when (here) {
 
 /**
  * Now playing while the player starts a video, channel or recording (waking
- * the TV, reading a disc, opening a stream take a few seconds).
+ * the TV, reading a disc, opening a stream take a few seconds), or only
+ * switches on the TV.
  */
 @Composable
 fun StartingView(s: Starting) {
@@ -161,12 +162,15 @@ fun StartingView(s: Starting) {
             color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.starting_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        // The TV alone: nothing need start then.
+        if (s.kind != "tv") {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.starting_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }

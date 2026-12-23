@@ -1187,6 +1187,8 @@ data class GuideSource(
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,
+    /** Of the update running: `download`, then `signal` (the cable signal, for minutes; the rest is there by then; 0.8.34). */
+    val stage: String? = null,
     /** When the stored guide was fetched (0: none), and from where. */
     val fetched: Long = 0,
     val source: String? = null,

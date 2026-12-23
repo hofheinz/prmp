@@ -139,7 +139,7 @@ fun NowButton.label(): Int = when (this) {
     NowButton.VOLUME -> R.string.now_button_volume
     NowButton.LYRICS -> R.string.action_lyrics
     NowButton.LAST_CHANNEL -> R.string.now_button_last_channel
-    NowButton.TV_OFF -> R.string.action_tv_off
+    NowButton.TV_OFF -> R.string.now_button_tv
 }
 
 fun NowButton.icon(): ImageVector = when (this) {

@@ -5,7 +5,7 @@ Diese Ansicht zeigt den laufenden Titel, sein Cover und die Schaltflächen für 
 - Der Start eines Films, einer Aufnahme, eines Online-Videos oder eines Senders kann ein paar Sekunden dauern: Der Fernseher wird eingeschaltet, eine Disc gelesen oder ein Stream geöffnet. Währenddessen zeigt diese Ansicht, was startet und welcher Schritt gerade läuft.
 - **Abspielen/Pause**, **Weiter** und **Zurück** steuern den Player, nicht dieses Gerät. Der Ton kommt aus dem Fernseher oder der Soundbar. Die Schaltfläche Abspielen/Pause wechselt erst, wenn der Player den Befehl ausgeführt hat. Bis dahin wartet sie.
 - **Stopp** (die große quadratische Schaltfläche) beendet die Wiedergabe. Bei Filmen, Online-Videos, Fernsehen und Radio liegt sie unter der Schaltfläche Abspielen/Pause.
-- **Fernseher aus** (das Ein/Aus-Symbol) schaltet den Fernseher über HDMI-CEC aus, wie seine eigene Fernbedienung. Fernsehen, Radio und Webseiten stoppen dabei. Ob ein Film oder Musik pausiert oder stoppt, legst du in den [Einstellungen](settings) unter Bedienung fest.
+- **Fernseher aus** und **Fernseher an** (das Ein/Aus-Symbol): Ist der Fernseher an, schaltet die Schaltfläche ihn über HDMI-CEC aus, wie seine eigene Fernbedienung. Fernsehen, Radio und Webseiten stoppen dabei. Ob ein Film oder Musik pausiert oder stoppt, legst du in den [Einstellungen](settings) unter Bedienung fest. Ist der Fernseher aus, schaltet dieselbe Schaltfläche ihn wieder ein, und er zeigt den Player. Dann startet, was in den [Einstellungen](settings) → Bedienung → **Wenn der Fernseher wieder angeht** steht, zum Beispiel das Fernsehen oder was vorher lief.
 - **Letzter Sender** (die zwei Pfeile, nur beim Fernsehen) führt zurück zu dem Sender, den du davor gesehen hast. Tippe noch einmal darauf, um zwischen zwei Sendern hin und her zu schalten.
 - **Zufällig** spielt die Warteschlange in zufälliger Reihenfolge. **Wiederholen** wiederholt die Warteschlange oder den Titel.
 - Die Schaltflächen für die Lautstärke ändern die Lautstärke des Ausgabegeräts. Mit HDMI-CEC ist das der Fernseher oder die Soundbar. Ohne HDMI-CEC ändern sie die Lautstärke des Players, und ihr Wert wird angezeigt. Fernseher und Soundbar haben zusätzlich eine eigene Lautstärke. Während ein Video oder eine Webseite läuft, zeigt auch der Fernseher jede Änderung an (siehe [Einstellungen](settings) → Video → **Lautstärke auf dem Fernseher anzeigen**).
@@ -37,8 +37,8 @@ Unter [Einstellungen](settings) → Bedienung → **Ansicht „Läuft gerade“*
 - Ist eine Reihe zu breit für den Bildschirm, werden alle Schaltflächen etwas kleiner.
 
 Dieselben Reihen gelten für Filme, Aufnahmen, Fernsehen, Online-Videos und Radio, jeweils mit den Schaltflächen, die es dort gibt:
-- bei einem Video: zurück und weiter (Kapitel, Sender oder Video), Abspielen/Pause mit den Sprüngen um 10 s auf beiden Seiten (nicht beim Fernsehen), Stopp, der letzte Sender (nur beim Fernsehen), Fernseher aus und die Lautstärke mit dem Bildschalter,
-- beim Radio: der Stern, voriger und nächster Favorit, Abspielen/Pause, Stopp, Fernseher aus und die Lautstärke.
+- bei einem Video: zurück und weiter (Kapitel, Sender oder Video), Abspielen/Pause mit den Sprüngen um 10 s auf beiden Seiten (nicht beim Fernsehen), Stopp, der letzte Sender (nur beim Fernsehen), Fernseher ein/aus und die Lautstärke mit dem Bildschalter,
+- beim Radio: der Stern, voriger und nächster Favorit, Abspielen/Pause, Stopp, Fernseher ein/aus und die Lautstärke.
 
 Die Schaltfläche zum Anpassen (oben rechts) ist immer da, egal was läuft.
 

@@ -70,10 +70,10 @@ import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
-import io.github.hofheinz.prmp.ui.components.TvOffButton
+import io.github.hofheinz.prmp.ui.components.TvPowerButton
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.rememberPosition
-import io.github.hofheinz.prmp.ui.components.tvOffWidth
+import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 
@@ -135,10 +135,10 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         if (track == null) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.now_nothing), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                // The TV may be on all the same.
-                if (tvOffWidth(s, TransportSizes.Roomy) != null && prefs.now.rows.any { NowButton.TV_OFF in it }) {
+                // The TV may be on all the same, or is to come on.
+                if (tvPowerWidth(s, TransportSizes.Roomy) != null && prefs.now.rows.any { NowButton.TV_OFF in it }) {
                     Spacer(Modifier.height(16.dp))
-                    TvOffButton(s, TransportSizes.Roomy)
+                    TvPowerButton(s, TransportSizes.Roomy)
                 }
             }
             return@BoxWithConstraints
@@ -256,7 +256,7 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
         { b, z ->
             when (b) {
                 NowButton.VOLUME -> volumeWidth(vol, z)
-                NowButton.TV_OFF -> tvOffWidth(s, z)
+                NowButton.TV_OFF -> tvPowerWidth(s, z)
                 NowButton.LAST_CHANNEL -> null
                 else -> z.width(b) { 0.dp }
             }
@@ -325,7 +325,7 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
                 { nav.addToPlaylist(PlaylistSource(tracks = listOf(track.id))) },
             )
             NowButton.VOLUME -> VolumeButtons(vol, z)
-            NowButton.TV_OFF -> TvOffButton(s, z)
+            NowButton.TV_OFF -> TvPowerButton(s, z)
             NowButton.LAST_CHANNEL -> {}
         }
     }

@@ -17,6 +17,7 @@
     <string name="action_pause">Pause</string>
     <string name="action_stop">Stop</string>
     <string name="action_tv_off">TV off</string>
+    <string name="action_tv_on">TV on</string>
     <string name="action_next">Next</string>
     <string name="action_previous">Previous</string>
     <string name="action_shuffle">Shuffle</string>
@@ -404,6 +405,7 @@
     <string name="now_button_play_pause">Play/pause</string>
     <string name="now_button_volume">Volume (TV/soundbar)</string>
     <string name="now_button_last_channel">Last channel (live TV)</string>
+    <string name="now_button_tv">TV on/off</string>
     <string name="settings_app_version">prmp for Android %1$s</string>
     <string name="settings_license">MIT licence</string>
     <string name="settings_source">Source code</string>
@@ -976,6 +978,7 @@
     <string name="settings_tv_guide_url_default">The suggested guide covers Swiss channels (TV7 EPG data, updated nightly). Any XMLTV address (.xml or .xml.gz) works. Channels are matched by their tvg-id or name. If the address is empty, the player fetches no guide.</string>
     <string name="settings_tv_guide_update">Update the guide now</string>
     <string name="settings_tv_guide_updating">Updating the guide…</string>
+    <string name="settings_tv_guide_signal">The guide is there. The player is still reading details from the cable signal, which can take several minutes.</string>
     <string name="settings_tv_guide_failed">Failed %1$s: %2$s</string>
     <string name="settings_tv_guide_clear">Remove the guide from the player</string>
     <string name="settings_tv_guide_url_none">None: the player fetches no guide</string>

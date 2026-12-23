@@ -76,9 +76,9 @@ import io.github.hofheinz.prmp.ui.components.Poster
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
-import io.github.hofheinz.prmp.ui.components.TvOffButton
+import io.github.hofheinz.prmp.ui.components.TvPowerButton
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
-import io.github.hofheinz.prmp.ui.components.tvOffWidth
+import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
 import java.util.Locale
@@ -221,7 +221,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     NowButton.PLAY_PAUSE -> if (channel == null) z.play + (z.skip + z.gap) * 2 else z.play
                     NowButton.STOP -> z.stop
                     NowButton.LAST_CHANNEL -> z.other.takeIf { channel != null && "tv_previous" in s.server?.capabilities.orEmpty() }
-                    NowButton.TV_OFF -> tvOffWidth(s, z)
+                    NowButton.TV_OFF -> tvPowerWidth(s, z)
                     NowButton.VOLUME -> volumeWidth(vol, z)?.let { w -> if (pictureSwitch) w + 16.dp + z.other else w }
                     else -> null
                 }
@@ -275,7 +275,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     { repo.startCommand { force -> tvPlay(previous = true, force = force) } },
                     enabled = v.previousChannel != null,
                 )
-                NowButton.TV_OFF -> TvOffButton(s, z)
+                NowButton.TV_OFF -> TvPowerButton(s, z)
                 NowButton.VOLUME -> Row(verticalAlignment = Alignment.CenterVertically) {
                     VolumeButtons(vol, z)
                     if (pictureSwitch) {

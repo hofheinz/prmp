@@ -471,6 +471,8 @@ struct TvWatch {
     on_since: Option<Instant>,
     last_key: Option<Instant>,
     last_rewake: Option<Instant>,
+    /// When it last took our `<Standby>` (0.8.34).
+    sent_off: Option<Instant>,
     /// Counts the TV's own standby reports (another device's `<Standby>`
     /// waits to see whether the TV's follows).
     standbys: u64,

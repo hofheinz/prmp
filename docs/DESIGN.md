@@ -4788,6 +4788,58 @@ goes there; reveal; show on the TV.
   programme follows. The addresses answer (an unknown region gets a 404,
   these the refusal for viewers abroad), but were not played.
 
+### 8.13zzk TV on, and the guide sooner (0.8.34)
+
+**TV on**
+
+- *Observed*: after "TV off" the button stayed as it was for some
+  seconds (the state changed only when the TV reported it), and pressed
+  again it did nothing.
+- *Built*: once the TV has acknowledged our `<Standby>`, its state counts
+  as "going to standby" (`Cec::assume_tv`), so the button becomes "TV on"
+  at once. It wakes the TV and starts what `[cec] tv_on` or `tv_on_idle`
+  says, over the same function as the comeback after the TV's own remote
+  (`come_back`), but without waiting for the TV's messages: here it is
+  known that the TV shows the player. `prmpctl tv-power on` and the power
+  key of the player's own remote do the same.
+- *The TV's shutdown*: for 5 s after our standby (`GOING_OFF`) the TV
+  counts as off whatever it says, and waking it waits until then: a TV
+  that is shutting down is expected to ignore it.
+- *Meanwhile* the status says `starting`, kind `tv`; the apps show
+  "Switching on the TV…", and a second press does nothing.
+- *If it does not come on*: an error (503), nothing starts, and what was
+  on is kept for the next time. Before, `on` always reported success. A
+  TV that takes the wake-up but never reports a power status counts as on.
+- *To confirm on real devices*: whether 5 s are enough, and whether they
+  are needed.
+
+**The TV guide sooner**
+
+- *Observed*: a channel added to the list had no guide for several
+  minutes, also with an update asked for.
+- *Cause*: an update stored everything at its end, after the cable
+  signal, which takes up to 75 s per transponder. By itself the player
+  looked for a changed list only every ten minutes. And an update under
+  way used the list from its beginning, while a second one was refused.
+- *Built*: the XMLTV guide and the ARD guide are stored before the cable
+  signal is read, and again after it. Until then, the channels to be read
+  keep what the signal gave the last time. `stage` in the guide's status
+  tells the two apart. `GuideStore::put_update` keeps the channels that
+  came in meanwhile.
+- *New channels*: 3 s after a change of the list (`SOON`), channels that
+  have no programmes and that the ARD guide knows get them from there
+  (`fill_blocking`), also while an update runs. Only with automatic
+  updates and the ARD guide on. The whole guide is read again later, as
+  before.
+- *Found on the way*: if the XMLTV address failed, the ARD guide was not
+  used either. Now it goes on top of the stored guide; the attempt still
+  counts as failed and is repeated. And a channel only the cable signal
+  has a guide for lost it when an update could not read the signal (a
+  recording needed the tuner); now it keeps what is still to come.
+- *Measured* (a real run with ARD's server and a cable box that does not
+  answer): a new channel had its guide 3 s after it was added, while the
+  update still ran.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

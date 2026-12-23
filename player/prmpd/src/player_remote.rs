@@ -246,10 +246,11 @@ impl Player {
 
     /// Switch the TV on (`Some(true)`), to standby (`Some(false)`) or the
     /// other way round (`None`) by HDMI-CEC (0.8.27, a remote control's
-    /// power key; since 0.8.33 also the app's "TV off"). On: the TV shows
-    /// the player. To standby: as when the TV goes off by itself, what
-    /// plays pauses or stops (`[cec] on_tv_standby`), but the TV is not
-    /// woken again.
+    /// power key; since 0.8.33 also the app's button). On: the TV shows
+    /// the player, and what `[cec] tv_on` or `tv_on_idle` says starts, as
+    /// when it is switched on with its own remote. To standby: as when the
+    /// TV goes off by itself, what plays pauses or stops
+    /// (`[cec] on_tv_standby`), but the TV is not woken again.
     pub async fn tv_power(self: &Arc<Self>, on: Option<bool>) -> Result<(), PlayerError> {
         let Some(cec) = self.power.cec().cloned() else {
             return Err(PlayerError::BadRequest("no HDMI-CEC: the TV cannot be switched".into()));
@@ -257,15 +258,13 @@ impl Player {
         let c = cec.clone();
         let state =
             tokio::task::spawn_blocking(move || c.tv_power()).await.map_err(|e| PlayerError::Video(e.to_string()))?;
-        let is_on = state.as_ref().is_ok_and(|s| s.is_on());
+        // Going off as we told it: it may still say it is on.
+        let going_off = self.tv.lock().unwrap().sent_off.map(|t| t.elapsed()).filter(|t| *t < tvpower_ctl::GOING_OFF);
+        let is_on = going_off.is_none() && state.as_ref().is_ok_and(|s| s.is_on());
         if on.unwrap_or(!is_on) {
             if !is_on || !cec.state().we_are_active() {
-                tracing::info!("switching the TV on, as asked");
-                let power = self.power.clone();
-                let r = tokio::task::spawn_blocking(move || power.prepare_blocking(true)).await;
-                if let Ok(Err(e)) = r {
-                    tracing::warn!("switching the TV on: {e}");
-                }
+                let wait = going_off.map_or(std::time::Duration::ZERO, |t| tvpower_ctl::GOING_OFF - t);
+                return self.tv_switch_on(!is_on, wait).await;
             }
             return Ok(());
         }
@@ -277,11 +276,16 @@ impl Player {
         tracing::info!("switching the TV to standby, as asked");
         // As after a key of its remote: `rewake` does not undo it.
         self.tv.lock().unwrap().last_key = Some(Instant::now());
-        let r = tokio::task::spawn_blocking(move || cec.standby(LA_TV)).await;
+        let c = cec.clone();
+        let r = tokio::task::spawn_blocking(move || c.standby(LA_TV)).await;
         match r {
             Ok(Ok(())) => {
+                // The apps show it at once, not when the TV says so.
+                cec.assume_tv(prmp_cec::PowerStatus::ToStandby);
+                self.tv.lock().unwrap().sent_off = Some(Instant::now());
                 self.power.tv_went_off();
                 self.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
+                self.emit_status();
                 Ok(())
             }
             Ok(Err(e)) => Err(PlayerError::Video(format!("CEC: the TV did not take the standby: {e}"))),

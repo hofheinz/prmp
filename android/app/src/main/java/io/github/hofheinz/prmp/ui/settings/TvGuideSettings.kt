@@ -146,6 +146,7 @@ internal fun TvGuideSettings() {
             },
             supportingContent = {
                 Column {
+                    if (s.stage == "signal") Text(stringResource(R.string.settings_tv_guide_signal))
                     when {
                         last != null && !last.ok -> Text(
                             stringResource(R.string.settings_tv_guide_failed, dateTime(last.at), last.error.orEmpty()),
@@ -161,7 +162,7 @@ internal fun TvGuideSettings() {
                         )
                         s.fetched > 0 -> Text(stringResource(R.string.settings_tv_guide_fetched, dateTime(s.fetched)))
                     }
-                    if (last != null && last.ok && s.ard) {
+                    if (last != null && (last.ok || last.ardChannels > 0) && s.ard) {
                         val e = last.ardError
                         when {
                             e != null -> Text(stringResource(R.string.settings_tv_guide_ard_failed, e), color = MaterialTheme.colorScheme.error)

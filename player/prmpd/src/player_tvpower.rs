@@ -79,6 +79,10 @@ const GRACE: Duration = Duration::from_millis(300);
 /// "off".
 const REPEAT: Duration = Duration::from_secs(30);
 
+/// So long after our `<Standby>` the TV may still say it is on, and
+/// ignores being woken.
+pub const GOING_OFF: Duration = Duration::from_secs(5);
+
 /// Why the TV no longer shows us.
 #[derive(Debug, Clone, Copy)]
 pub enum Away {
@@ -111,6 +115,14 @@ impl TvBack {
     /// Undo [`TvBack::take`], unless the TV went off again meanwhile.
     pub fn restore(&mut self, was: Option<WasOn>) {
         self.was = self.was.or(was);
+    }
+
+    /// The TV is being switched on by us: what was on, to come back once
+    /// it is, and nothing from the TV's own messages meanwhile. `off`: it
+    /// was off, so nothing noted means nothing was on.
+    fn switch_on(&mut self, off: bool) -> Option<WasOn> {
+        self.off_at = None;
+        self.take().or(off.then_some(WasOn::Nothing))
     }
 
     /// The TV went off (`standby`) or to another input, with `was` on, and
@@ -378,9 +390,46 @@ impl Player {
         }
     }
 
+    /// Switch the TV on after `wait` (it was `off`, or shows another
+    /// input), and start what its coming on starts: here at once, as the
+    /// player is shown for sure (0.8.34; before, once the TV said it was
+    /// on). Until it is on, the apps show that (`starting`); pressed again
+    /// meanwhile, nothing happens. If it does not come on, nothing starts,
+    /// and what was on comes back the next time.
+    pub(super) async fn tv_switch_on(self: &Arc<Self>, off: bool, wait: Duration) -> Result<(), PlayerError> {
+        if self.starting.lock().unwrap().is_some() {
+            return Ok(());
+        }
+        tracing::info!("switching the TV on, as asked");
+        let starting = self.starting("tv", serde_json::Value::Null, "");
+        starting.phase("tv");
+        let was = self.tv_back.lock().unwrap().switch_on(off);
+        tokio::time::sleep(wait).await;
+        let power = self.power.clone();
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || power.prepare_blocking(true)).await {
+            tracing::warn!("switching the TV on: {e}");
+        }
+        drop(starting);
+        if self.power.tv_off() {
+            self.tv_back.lock().unwrap().restore(was);
+            return Err(PlayerError::Video("CEC: the TV did not come on".into()));
+        }
+        if let Some(was) = was {
+            let p = self.clone();
+            tokio::spawn(async move { p.come_back(was).await });
+        }
+        Ok(())
+    }
+
     /// Start what was on, as `tv_on` says, or `tv_on_idle` if nothing was.
     async fn tv_comeback(self: &Arc<Self>) {
-        let Some(was) = self.tv_back.lock().unwrap().was.take() else { return };
+        let was = self.tv_back.lock().unwrap().was.take();
+        if let Some(was) = was {
+            self.come_back(was).await;
+        }
+    }
+
+    async fn come_back(self: &Arc<Self>, was: WasOn) {
         if self.something_plays() || self.starting.lock().unwrap().is_some() {
             tracing::info!("TV on: something plays or starts already; leaving it");
             return;
@@ -493,6 +542,23 @@ mod tests {
         // Changed while the TV is off: it counts.
         assert!(b.away(None, false, true, t));
         assert!(b.on(LiveTv).is_some());
+    }
+
+    #[test]
+    fn switched_on_by_us() {
+        let t = Instant::now();
+        let mut b = TvBack::default();
+        assert!(b.away(Some(WasOn::Live), true, true, t));
+        assert_eq!(b.switch_on(true), Some(WasOn::Live));
+        // The TV says it is on, and shows ours: started by us already.
+        assert_eq!(b.on(TvOnIdle::LiveTv), None);
+        assert!(!b.input(true, TvOnIdle::LiveTv));
+        // Off again right after: a new "off", not the one before repeated.
+        assert!(b.away(Some(WasOn::Live), true, true, t + Duration::from_secs(8)));
+        // Its going off was not seen (or prmpd started since).
+        assert_eq!(TvBack::default().switch_on(true), Some(WasOn::Nothing));
+        // On, but on another input: only what was on before comes back.
+        assert_eq!(TvBack::default().switch_on(false), None);
     }
 
     #[test]

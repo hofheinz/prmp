@@ -92,14 +92,14 @@ pub fn overlay(base: Vec<Programme>, over: Vec<Programme>) -> Vec<Programme> {
 
 /// Programmes per channel id (as in `/tv/channels`): read from a guide, or
 /// sent by an app.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Upload {
     #[serde(default)]
     pub source: Option<String>,
     pub channels: HashMap<String, Vec<Programme>>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Guide {
     /// When it was sent (unix seconds); 0: no guide.
     pub fetched: i64,
@@ -214,9 +214,38 @@ impl GuideStore {
 
     /// Replace the guide (and save it).
     pub fn put(&self, g: Guide) -> anyhow::Result<Stats> {
+        self.save(&mut self.guide.lock().unwrap(), g)
+    }
+
+    /// Replace the guide with an update made for the channels `known` (and
+    /// save it): what [`GuideStore::add_missing`] added meanwhile for
+    /// others stays.
+    pub fn put_update(&self, mut g: Guide, known: &[i64]) -> anyhow::Result<Stats> {
+        let mut now = self.guide.lock().unwrap();
+        for (id, l) in now.channels.iter().filter(|(id, _)| !known.contains(id)) {
+            g.channels.entry(*id).or_insert_with(|| l.clone());
+        }
+        self.save(&mut now, g)
+    }
+
+    /// Programmes for channels that have none (new ones): how many
+    /// channels got some.
+    pub fn add_missing(&self, channels: HashMap<i64, Vec<Programme>>) -> anyhow::Result<usize> {
+        let mut now = self.guide.lock().unwrap();
+        let new: Vec<_> = channels.into_iter().filter(|(id, _)| !now.channels.contains_key(id)).collect();
+        let n = new.len();
+        if n > 0 {
+            let mut g = Guide::clone(&now);
+            g.channels.extend(new);
+            self.save(&mut now, g)?;
+        }
+        Ok(n)
+    }
+
+    fn save(&self, now: &mut Arc<Guide>, g: Guide) -> anyhow::Result<Stats> {
         let stats = Stats { channels: g.channels.len(), programmes: g.channels.values().map(Vec::len).sum() };
         crate::metadata::write(&self.path, &serde_json::to_vec(&g)?)?;
-        *self.guide.lock().unwrap() = Arc::new(g);
+        *now = Arc::new(g);
         Ok(stats)
     }
 
@@ -263,6 +292,29 @@ mod tests {
         let got: Vec<String> = overlay(xmltv, ard).into_iter().map(|p| p.title).collect();
         assert_eq!(got, ["x1", "a1", "a2", "a3", "x5"]);
         assert_eq!(overlay(vec![p(0, 1, "x")], vec![]).len(), 1);
+    }
+
+    #[test]
+    fn updates_and_new_channels() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = GuideStore::open(dir.path(), dir.path());
+        let g = |ids: &[i64], t: &str| Guide {
+            fetched: 5,
+            channels: ids.iter().map(|&i| (i, vec![p(0, 100, t)])).collect(),
+            ..Default::default()
+        };
+        st.put(g(&[1, 2], "old")).unwrap();
+        // A new channel gets its programmes; one that has some keeps them.
+        assert_eq!(st.add_missing(g(&[2, 3], "new").channels).unwrap(), 1);
+        assert_eq!(st.add_missing(g(&[2, 3], "newer").channels).unwrap(), 0);
+        // An update that began before channel 3 was there: it stays, and
+        // channel 2, for which the update has nothing, does not.
+        assert_eq!(st.put_update(g(&[1], "update"), &[1, 2]).unwrap().channels, 2);
+        for st in [&st, &GuideStore::open(dir.path(), dir.path())] {
+            let g = st.get();
+            let title = |id: i64| g.channels.get(&id).map(|l| l[0].title.clone());
+            assert_eq!((title(1).as_deref(), title(2), title(3).as_deref()), (Some("update"), None, Some("new")));
+        }
     }
 
     #[test]

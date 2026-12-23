@@ -248,6 +248,12 @@ impl Cec {
         Ok(st)
     }
 
+    /// Take the TV's power status as `st` until it says otherwise: right
+    /// after it took our `<Standby>`, or was woken but reports no status.
+    pub fn assume_tv(&self, st: PowerStatus) {
+        self.inner.state.lock().unwrap().tv_power = Some(st);
+    }
+
     /// Wake the TV and make us the active source.
     pub fn wake_tv(&self) -> Result<()> {
         let Ok((me, _)) = self.me() else { return self.wake_tv_unregistered() };

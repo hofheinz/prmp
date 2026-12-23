@@ -148,7 +148,7 @@ the same object. Keys:
 | `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `decoder`, `output`, `view`, … ; else null |
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
-| `starting` | While something starts: `{kind, id, name, phase}` with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
+| `starting` | While something starts: `{kind, id, name, phase}` (`kind` `tv` with an empty `name`: only the TV is switched on, since 0.8.34) with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
 | `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none; always "prmp" before 0.8.9), which apps paired with several players show |
 | `library` | Only in `GET /status`: the music scan, `{scanning, last}` |
 
@@ -210,7 +210,7 @@ the connection). Largest message accepted: 64 KiB.
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
 | `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
-| `POST /tv-power/{cmd}` | `cmd`: `on` (the TV shows the player), `off` (standby) or `toggle`, by HDMI-CEC (since 0.8.33) | Status. `off` does what the TV's own remote does: what plays stops or pauses (`tv_standby`; never woken again). 400 without HDMI-CEC; 503 `video_error` if the TV did not take it |
+| `POST /tv-power/{cmd}` | `cmd`: `on` (the TV shows the player), `off` (standby) or `toggle`, by HDMI-CEC (since 0.8.33) | Status. `off` does what the TV's own remote does: what plays stops or pauses (`tv_standby`; never woken again), and `power.tv` is `to_standby` at once. `on` answers once the TV is on, up to 30 s later, with `starting` of kind `tv` meanwhile; then starts what `tv_on` or `tv_on_idle` says, as when the TV is switched on with its own remote (since 0.8.34). While something is `starting`, `on` does nothing. 400 without HDMI-CEC; 503 `video_error` if the TV did not take the standby or did not come on |
 
 ## Queue
 
@@ -334,7 +334,7 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 | `DELETE /tv/guide` **admin** | — | `{"ok": true}`. Event `tv` |
 | `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}`; `paired`: the IDs of the player's channels it is used for |
 | `GET /tv/guide/mediathek` | `id` (a programme's `mediathek.id`) | The programme's video as an online video item, for `POST /online/play`. 404 `not_found` (no longer there), 404 `no_online_video`, 502 `download_failed`, 503 `downloads_off` |
-| `GET /tv/guide/source` | — | `{url, auto, every_hours, ard, dvb, downloads, running, fetched, source, last, next}`. `ard`: details from the ARD programme guide (0.8.29); `dvb`: from the cable signal (0.8.30). `last` (the last attempt, or null): `{at, url, ok, error?, channels, programmes, guide_channels, failures, ard_channels, ard_error?, dvb_channels, dvb_error?}` |
+| `GET /tv/guide/source` | — | `{url, auto, every_hours, ard, dvb, downloads, running, stage, fetched, source, last, next}`. `stage` (since 0.8.34) while `running`: `download`, then `signal` (reading the cable signal, for minutes; the rest of the guide is stored by then, event `tv`); else null. `ard`: details from the ARD programme guide (0.8.29); `dvb`: from the cable signal (0.8.30). `last` (the last attempt, or null): `{at, url, ok, error?, channels, programmes, guide_channels, failures, ard_channels, ard_error?, dvb_channels, dvb_error?}`; `ok` false with `ard_channels` above 0: the address failed, and the ARD guide went on top of the stored guide |
 | `PUT /tv/guide/source` **admin** | Any of `url` (null or "": none), `auto`, `every_hours`, `ard`, `dvb` | As GET. Event `tv_guide` |
 | `POST /tv/guide/update` **admin** | — | As GET; the update runs in the background. 409 `no_source`, 409 `busy`, 503 `downloads_off`. Events `tv_guide`, `tv` |
 

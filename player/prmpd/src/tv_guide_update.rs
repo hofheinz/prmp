@@ -13,7 +13,7 @@ use crate::xmltv::{self, Limited, Matcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,6 +37,9 @@ const FILE_VERSION: u32 = 1;
 /// The channel list unchanged for this long before the guide is read again
 /// for it.
 const RELIST_S: i64 = 120;
+/// So long after a change of the list, new channels get the ARD guide's
+/// programmes.
+const SOON: Duration = Duration::from_secs(3);
 const MAX_URL: usize = 2048;
 
 /// The guide's address and schedule, as set by an admin device.
@@ -211,8 +214,9 @@ struct Saved {
 pub struct SourceStore {
     path: PathBuf,
     saved: Mutex<Saved>,
-    running: AtomicBool,
-    /// Look at the schedule now (the source changed).
+    /// The update under way: 0 none, else [`DOWNLOAD`] or [`SIGNAL`].
+    running: AtomicU8,
+    /// Look at the schedule now (the source or the channel list changed).
     pub wake: tokio::sync::Notify,
 }
 
@@ -226,7 +230,7 @@ impl SourceStore {
             }),
             Err(_) => Saved::default(),
         };
-        SourceStore { path, saved: Mutex::new(saved), running: AtomicBool::new(false), wake: Default::default() }
+        SourceStore { path, saved: Mutex::new(saved), running: AtomicU8::new(0), wake: Default::default() }
     }
 
     pub fn get(&self) -> (Source, Option<Attempt>) {
@@ -256,8 +260,22 @@ impl SourceStore {
         }
     }
 
+    /// Look at the schedule: the channel list changed.
+    pub fn list_changed(&self) {
+        self.wake.notify_one();
+    }
+
     pub fn running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
+        self.running.load(Ordering::SeqCst) != 0
+    }
+
+    /// What the update under way does, for the status.
+    fn stage(&self) -> Option<&'static str> {
+        match self.running.load(Ordering::SeqCst) {
+            DOWNLOAD => Some("download"),
+            SIGNAL => Some("signal"),
+            _ => None,
+        }
     }
 }
 
@@ -278,12 +296,19 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
         "dvb": src.dvb,
         "downloads": downloads,
         "running": ch.source.running(),
+        "stage": ch.source.stage(),
         "fetched": g.fetched,
         "source": g.source,
         "last": last,
         "next": next,
     })
 }
+
+/// What an update does now, for the apps (`stage` in the status):
+/// downloading, or reading the cable signal, which takes a minute or so
+/// per transponder (the rest of the guide is there by then).
+const DOWNLOAD: u8 = 1;
+const SIGNAL: u8 = 2;
 
 /// Fetch and read the guide at `url`: the programmes of `channels` for
 /// the coming days, and how many channels the guide has.
@@ -307,19 +332,24 @@ pub fn fetch(
     Ok((Upload { source: Some(url.to_string()), channels }, found.guide_channels, found.listed))
 }
 
-/// What an update got: from the XMLTV guide, from the ARD guide (how
-/// many channels, or why not) and from the cable signal (how many
-/// channels, and what failed).
+/// What an update got: from the XMLTV guide (how many channels it has, or
+/// why it failed), from the ARD guide (how many channels, or why not) and
+/// from the cable signal (how many channels, and what failed).
 struct Got {
     stats: Stats,
-    guide_channels: usize,
+    xmltv: Result<usize, String>,
     ard: Result<usize, String>,
     dvb: (usize, Option<String>),
 }
 
-/// The XMLTV guide, then the cable signal's guide (`dvb`: what tells
-/// whether a recording needs the tuner) for the channels the ARD guide
-/// does not cover, and the ARD guide.
+/// The XMLTV guide and the ARD guide, stored (and `stored` called) before
+/// the cable signal's guide (`dvb`: what tells whether a recording needs
+/// the tuner) is read for the channels the ARD guide does not cover: that
+/// takes minutes (0.8.34; before, all was stored at the end).
+///
+/// Without the XMLTV guide (its server does not answer) the ARD guide goes
+/// on top of the stored one, which keeps its date, so that the schedule
+/// tries again (0.8.34; before, neither was used).
 fn update_blocking(
     ch: &Channels,
     net: &Net,
@@ -327,9 +357,20 @@ fn update_blocking(
     ard: bool,
     dvb: Option<&crate::dvb_guide::Busy>,
     at: i64,
+    stored: &dyn Fn(),
 ) -> anyhow::Result<Got> {
     let channels = ch.list()?;
-    let (mut up, guide_channels, listed) = fetch(net, url, &channels, at)?;
+    let known: Vec<i64> = channels.iter().map(|c| c.id).collect();
+    let old = ch.guide.get();
+    let of_old = |id: i64| old.channels.get(&id).cloned();
+    let (mut up, xmltv, listed) = match fetch(net, url, &channels, at) {
+        Ok((up, n, listed)) => (up, Ok(n), listed),
+        Err(e) if !ard => return Err(e),
+        Err(e) => {
+            let channels = known.iter().filter_map(|&id| Some((id.to_string(), of_old(id)?))).collect();
+            (Upload { source: old.source.clone(), channels }, Err(e), old.guide_channels.clone())
+        }
+    };
     let mut covered = std::collections::HashSet::new();
     let ard = if ard {
         match crate::ard_guide::fetch(net, &channels, at) {
@@ -348,6 +389,46 @@ fn update_blocking(
     } else {
         Ok(0)
     };
+    // The guide with `up`'s programmes; its date stays the stored one's
+    // if the XMLTV guide failed.
+    let (failed, fetched) = (xmltv.is_err(), if xmltv.is_err() && old.fetched > 0 { old.fetched } else { at });
+    let store = |up: Upload| -> anyhow::Result<Stats> {
+        let mut g = crate::tv_guide::clean(up, &known, at)?;
+        g.guide_channels = listed.clone();
+        g.fetched = fetched;
+        anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
+        ch.guide.put_update(g, &known)
+    };
+    let xmltv = match xmltv {
+        Ok(n) => Ok(n),
+        Err(e) if covered.is_empty() => return Err(e),
+        Err(e) => Err(format!("{e:#}").chars().take(500).collect()),
+    };
+    // Not the cable signal after a failure: the next try is soon.
+    let dvb = dvb.filter(|_| !failed);
+    let muxes = if dvb.is_some() { crate::dvb_guide::muxes(&channels, &covered) } else { Vec::new() };
+    if muxes.is_empty() {
+        return Ok(Got { stats: store(up)?, xmltv, ard, dvb: (0, None) });
+    }
+    // Until the signal is read, what it gave the last time; and after, if
+    // it gives nothing now (a recording needs the tuner) and the XMLTV
+    // guide does not know the channel. After a change of the list (a
+    // channel may be paired anew) only until then, and only for channels
+    // the XMLTV guide does not know.
+    let mut first = up.clone();
+    let changed = ch.changed() > old.fetched;
+    for (id, l) in muxes.iter().flat_map(|m| &m.channels).filter_map(|c| Some((c.0.to_string(), of_old(c.0)?))) {
+        if changed {
+            first.channels.entry(id).or_insert(l);
+        } else {
+            up.channels.entry(id.clone()).or_insert_with(|| l.clone());
+            first.channels.insert(id, l);
+        }
+    }
+    if let Err(e) = store(first) {
+        tracing::debug!("tv guide: before the cable signal: {e:#}");
+    }
+    stored();
     let dvb = match dvb {
         Some(busy) => match crate::dvb_guide::fetch(&channels, &covered, busy) {
             Ok(d) => {
@@ -365,11 +446,25 @@ fn update_blocking(
         None => (0, None),
     };
     let dvb = (dvb.0, dvb.1.map(|e| e.chars().take(300).collect()));
-    let known: Vec<i64> = channels.iter().map(|c| c.id).collect();
-    let mut g = crate::tv_guide::clean(up, &known, at)?;
-    g.guide_channels = listed;
-    anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
-    Ok(Got { stats: ch.guide.put(g)?, guide_channels, ard, dvb })
+    Ok(Got { stats: store(up)?, xmltv, ard, dvb })
+}
+
+/// Programmes from the ARD guide for channels that have none yet (just
+/// added, or renamed to a name it knows): how many got some (0.8.34).
+fn fill_blocking(ch: &Channels, net: &Net, at: i64) -> anyhow::Result<usize> {
+    let guide = ch.guide.get();
+    let new: Vec<_> = ch
+        .list()?
+        .into_iter()
+        .filter(|c| !guide.channels.contains_key(&c.id) && crate::ard_guide::channel(c).is_some())
+        .collect();
+    if new.is_empty() {
+        return Ok(0);
+    }
+    let got = crate::ard_guide::fetch(net, &new, at)?;
+    let up = Upload { source: None, channels: got.channels.into_iter().map(|(id, l)| (id.to_string(), l)).collect() };
+    let ids: Vec<i64> = new.iter().map(|c| c.id).collect();
+    ch.guide.add_missing(crate::tv_guide::clean(up, &ids, at)?.channels)
 }
 
 /// Sends an event to the apps.
@@ -402,7 +497,7 @@ pub fn start(
     if !net.enabled() {
         return Err(NetError::Disabled.into());
     }
-    if ch.source.running.swap(true, Ordering::SeqCst) {
+    if ch.source.running.compare_exchange(0, DOWNLOAD, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Err(StartError::Busy);
     }
     emit(json!({"type": "tv_guide", "running": true}));
@@ -410,19 +505,31 @@ pub fn start(
     Ok(tokio::spawn(async move {
         let at = now();
         let res = {
-            let (ch, url) = (ch.clone(), url.clone());
-            tokio::task::spawn_blocking(move || update_blocking(&ch, &net, &url, ard, dvb.as_ref(), at))
-                .await
-                .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")))
+            let (ch, url, emit) = (ch.clone(), url.clone(), emit.clone());
+            let stored = move |ch: &Channels| {
+                ch.source.running.store(SIGNAL, Ordering::SeqCst);
+                emit(json!({"type": "tv"}));
+                emit(json!({"type": "tv_guide", "running": true}));
+            };
+            tokio::task::spawn_blocking(move || {
+                update_blocking(&ch, &net, &url, ard, dvb.as_ref(), at, &|| stored(&ch))
+            })
+            .await
+            .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")))
         };
         let failures = ch.source.get().1.filter(|a| a.url == url && !a.ok).map_or(0, |a| a.failures);
         let attempt = match res {
-            Ok(Got { stats, guide_channels, ard, dvb }) => {
-                tracing::info!(
-                    "tv guide from {url}: {} programmes for {} channels ({guide_channels} in the guide)",
-                    stats.programmes,
-                    stats.channels
-                );
+            Ok(Got { stats, xmltv, ard, dvb }) => {
+                match &xmltv {
+                    Ok(n) => tracing::info!(
+                        "tv guide from {url}: {} programmes for {} channels ({n} in the guide)",
+                        stats.programmes,
+                        stats.channels
+                    ),
+                    Err(e) => {
+                        tracing::warn!("tv guide from {url}: {e}; the ARD guide goes on top of the one from before")
+                    }
+                }
                 match &ard {
                     Ok(0) => {}
                     Ok(n) => tracing::info!("tv guide: details for {n} channels from the ARD guide"),
@@ -436,12 +543,12 @@ pub fn start(
                 Attempt {
                     at,
                     url,
-                    ok: true,
-                    error: None,
+                    ok: xmltv.is_ok(),
                     channels: stats.channels,
                     programmes: stats.programmes,
-                    guide_channels,
-                    failures: 0,
+                    guide_channels: *xmltv.as_ref().unwrap_or(&0),
+                    failures: if xmltv.is_ok() { 0 } else { failures + 1 },
+                    error: xmltv.err(),
                     ard_channels: *ard.as_ref().unwrap_or(&0),
                     ard_error: ard.err(),
                     dvb_channels: dvb.0,
@@ -467,9 +574,9 @@ pub fn start(
                 }
             }
         };
-        let ok = attempt.ok;
+        let ok = attempt.ok || attempt.ard_channels > 0;
         ch.source.record(attempt);
-        ch.source.running.store(false, Ordering::SeqCst);
+        ch.source.running.store(0, Ordering::SeqCst);
         if ok {
             emit(json!({"type": "tv"}));
         }
@@ -485,16 +592,31 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
     }
     // Not in the middle of starting up.
     let mut wait = Duration::from_secs(60);
+    let mut filled = now();
     loop {
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
-            _ = ch.source.wake.notified() => {}
+            // Several changes in a row: once.
+            _ = ch.source.wake.notified() => tokio::time::sleep(SOON).await,
         }
         wait = CHECK;
         let (src, last) = ch.source.get();
         let g = ch.guide.get();
         let c = ch.clone();
         let changed = tokio::task::spawn_blocking(move || c.changed()).await.unwrap_or(0);
+        // A new channel need not wait for the whole guide (0.8.34).
+        if src.auto && src.ard && src.url.is_some() && g.fetched > 0 && changed >= filled {
+            filled = now();
+            let (c, n) = (ch.clone(), net.clone());
+            match tokio::task::spawn_blocking(move || fill_blocking(&c, &n, now())).await {
+                Ok(Ok(0)) | Err(_) => {}
+                Ok(Ok(n)) => {
+                    tracing::info!("tv guide: {n} new channels from the ARD guide");
+                    emit(json!({"type": "tv"}));
+                }
+                Ok(Err(e)) => tracing::warn!("tv guide: new channels from the ARD guide: {e:#}"),
+            }
+        }
         if !due(&src, last.as_ref(), g.fetched, g.source.as_deref(), now())
             && !relist_due(&src, last.as_ref(), g.fetched, changed, now())
         {
@@ -511,9 +633,8 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
         if !has_channels {
             continue;
         }
-        if let Ok(job) = start(&ch, &net, &emit, &busy) {
-            let _ = job.await;
-        }
+        // Not awaited: channels added meanwhile are to get their guide.
+        let _ = start(&ch, &net, &emit, &busy);
     }
 }
 
@@ -521,6 +642,7 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
 mod tests {
     use super::*;
     use crate::config::DownloadsConfig;
+    use crate::tv_guide::{Guide, Programme};
 
     fn src(url: Option<&str>, auto: bool, every_hours: u32) -> Source {
         // Not the ARD guide: no network in tests.
@@ -750,5 +872,35 @@ mod tests {
         let off = Net::new(&DownloadsConfig { enabled: false, ..Default::default() });
         assert!(matches!(start(&ch, &off, &emit, &never), Err(StartError::Net(NetError::Disabled))));
         assert_eq!(status(&ch, false)["next"], Value::Null);
+    }
+
+    #[test]
+    fn guide_is_there_before_the_cable_signal() {
+        let at = now();
+        let dir = tempfile::tempdir().unwrap();
+        let ch = Channels::open(dir.path(), dir.path()).unwrap();
+        // A closed port instead of the cable box.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let list = format!(
+            "#EXTINF:-1 tvg-id=\"one.ch\",One\nhttp://example.org/one\n\
+             #EXTINF:-1,Cable\nrtsp://127.0.0.1:{port}/?freq=450&pids=0,17,18,100,101\n"
+        );
+        ch.import(&crate::tv::parse_m3u(&list).0, 0, crate::tv::ImportMode::Replace).unwrap();
+        let ids: Vec<i64> = ch.list().unwrap().iter().map(|c| c.id).collect();
+        // The guide from before has the cable channel's programmes.
+        let p = Programme { start: at, stop: at + 600, title: "Signal".into(), ..Default::default() };
+        let old = Guide { fetched: at + 1, channels: [(ids[1], vec![p])].into(), ..Default::default() };
+        ch.guide.put(old).unwrap();
+        let url = serve(vec![Some(guide_now(at).into_bytes())]);
+        let net = Net::new(&DownloadsConfig::default());
+        let never: crate::dvb_guide::Busy = Arc::new(|| false);
+        let titles = |i: usize| ch.guide.get().upcoming(ids[i], at, 5).into_iter().map(|p| p.title).collect::<Vec<_>>();
+        let seen = Mutex::new(Vec::new());
+        let stored = || seen.lock().unwrap().push((titles(0), titles(1)));
+        let got = update_blocking(&ch, &net, &url, false, Some(&never), at, &stored).unwrap();
+        assert!(got.xmltv.is_ok() && got.dvb.0 == 0 && got.dvb.1.is_some());
+        let both = (vec!["Now".to_string(), "Next".into()], vec!["Signal".to_string()]);
+        assert_eq!(seen.lock().unwrap()[..], *std::slice::from_ref(&both), "before the signal is read");
+        assert_eq!((titles(0), titles(1)), both, "no signal: what it gave before stays");
     }
 }

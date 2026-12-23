@@ -168,21 +168,25 @@ fun NowButtonRows(
     }
 }
 
-/** How wide [TvOffButton] is at sizes [z]; null if the player cannot switch the TV (no HDMI-CEC, or before 0.8.33). */
-fun tvOffWidth(s: PlayerStatus, z: TransportSizes): Dp? =
+/** How wide [TvPowerButton] is at sizes [z]; null if the player cannot switch the TV (no HDMI-CEC, or before 0.8.33). */
+fun tvPowerWidth(s: PlayerStatus, z: TransportSizes): Dp? =
     if (s.power.cec && "tv_power" in s.server?.capabilities.orEmpty()) z.other else null
 
-/** Switches the TV off, as its own remote does: what plays stops or pauses (the player's setting for that). */
+/**
+ * Switches the TV off, as its own remote does (what plays stops or pauses,
+ * by the player's setting), and on again while it is off (since 0.8.34):
+ * what the player is set to start then starts.
+ */
 @Composable
-fun TvOffButton(s: PlayerStatus, z: TransportSizes) {
+fun TvPowerButton(s: PlayerStatus, z: TransportSizes) {
     val repo = LocalContext.current.app.repository
+    val off = s.power.tvOff
     TransportButton(
         Icons.Filled.PowerSettingsNew,
-        stringResource(R.string.action_tv_off),
+        stringResource(if (off) R.string.action_tv_on else R.string.action_tv_off),
         z.other,
         z.otherIcon,
-        { repo.command { tvPower(false) } },
-        enabled = !s.power.tvOff,
+        { repo.command { tvPower(off) } },
     )
 }
 

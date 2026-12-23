@@ -66,7 +66,7 @@ enum class NowButton {
     /** Live TV: back to the channel watched before (since 0.8.33). */
     LAST_CHANNEL,
 
-    /** Switches the TV off (since 0.8.33). */
+    /** Switches the TV off (since 0.8.33) and on (since 0.8.34). */
     TV_OFF,
 }
 

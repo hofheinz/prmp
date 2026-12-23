@@ -78,11 +78,13 @@ Mit TV-Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken
 Für Das Erste, die Dritten Programme der ARD (mit ihren Regionalsendungen, etwa der Lokalzeit von WDR Köln), ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo und ZDFneo holt der Player auch das eigene Programm der ARD, etwa eine Woche im Voraus. Für diese Sender tritt es an die Stelle des anderen TV-Programms: ausführliche Beschreibungen mit Besetzung und Stab, ein Bild, Folgennummern und ob eine Sendung Untertitel oder Audiodeskription hat. Das ZDF selbst ist nicht dabei und behält das andere TV-Programm.
 - Tippe auf eine Sendung, um alles zu sehen. Eine Sendung, die schon lief und in der ARD Mediathek ist, hat **In der Mediathek ansehen**: Der Player spielt sie wie ein Online-Video ab.
 - Der Player erkennt die ARD-Sender an ihren Namen in deiner Liste („WDR HD Köln“, „BR Süd HD“, „NDR FS HH HD“ und ähnlich). Ein Sender, den er nicht erkennt, behält das andere TV-Programm.
+- Ein Sender, den du hinzufügst, bekommt seine Sendungen aus dem ARD-Programm in wenigen Sekunden, wenn das TV-Programm automatisch aktualisiert wird.
 - **Details aus dem ARD-Programm** in den [Einstellungen](settings) → Online → **TV-Programm** schaltet es aus und ein (anfangs ein).
 
 ## Details aus dem Kabelsignal
 Die Sender schicken mit ihrem Signal im Kabel ein Programm mit, meist eine Woche im Voraus und mit ausführlichen Beschreibungen. Für Sender von einer FRITZ!Box Cable liest der Player es bei jeder Aktualisierung des TV-Programms: etwa für das ZDF und für jeden anderen Sender, den das ARD-Programm nicht abdeckt. Für diese Sender tritt es an die Stelle des anderen TV-Programms. Was nur das andere kennt (eine Folgennummer, ein Bild), bleibt erhalten.
 - Dazu stellt der Player jede Frequenz deiner Sender bis zu eineinviertel Minuten ein, eine nach der anderen. Solange eine Aufnahme läuft oder in den nächsten zehn Minuten beginnt, tut er das nicht. Diese Frequenzen kommen bei der nächsten Aktualisierung dran.
+- Bei vielen Sendern dauert das mehrere Minuten. Das übrige TV-Programm ist schon da, bevor es beginnt.
 - Die Box braucht dafür einen freien Tuner. Ist keiner frei, steht das nach der Aktualisierung in den Einstellungen.
 - Ob das Signal eines Senders ein Programm mitbringt und wie ausführlich, liegt beim Sender. Auf dem Player zeigt **prmpctl live-tv guide dvb SENDER**, was das Signal eines Senders mitbringt.
 - **Details aus dem Kabelsignal** in den [Einstellungen](settings) → Online → **TV-Programm** schaltet es aus und ein (anfangs ein).

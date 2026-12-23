@@ -15,6 +15,7 @@
     <string name="action_pause">Pause</string>
     <string name="action_stop">Stopp</string>
     <string name="action_tv_off">Fernseher aus</string>
+    <string name="action_tv_on">Fernseher an</string>
     <string name="action_next">Weiter</string>
     <string name="action_previous">Zurück</string>
     <string name="action_shuffle">Zufällig</string>
@@ -402,6 +403,7 @@
     <string name="now_button_play_pause">Abspielen/Pause</string>
     <string name="now_button_volume">Lautstärke (Fernseher/Soundbar)</string>
     <string name="now_button_last_channel">Letzter Sender (Fernsehen)</string>
+    <string name="now_button_tv">Fernseher ein/aus</string>
     <string name="settings_app_version">prmp für Android %1$s</string>
     <string name="settings_license">MIT-Lizenz</string>
     <string name="settings_source">Quellcode</string>
@@ -973,6 +975,7 @@
     <string name="settings_tv_guide_url_default">Das vorgeschlagene TV-Programm umfasst Schweizer Sender (TV7-EPG-Daten, jede Nacht aktualisiert). Jede XMLTV-Adresse (.xml oder .xml.gz) funktioniert. Sender werden über ihre tvg-id oder ihren Namen zugeordnet. Ohne Adresse holt der Player kein TV-Programm.</string>
     <string name="settings_tv_guide_update">TV-Programm jetzt aktualisieren</string>
     <string name="settings_tv_guide_updating">TV-Programm wird aktualisiert…</string>
+    <string name="settings_tv_guide_signal">Das Programm ist da. Der Player liest noch Details aus dem Kabelsignal. Das kann mehrere Minuten dauern.</string>
     <string name="settings_tv_guide_failed">Fehlgeschlagen %1$s: %2$s</string>
     <string name="settings_tv_guide_clear">TV-Programm vom Player entfernen</string>
     <string name="settings_tv_guide_url_none">Keine: Der Player holt kein TV-Programm</string>

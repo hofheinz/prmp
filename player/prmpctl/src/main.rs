@@ -1166,7 +1166,8 @@ fn print_guide(r: &Value) {
         println!("Downloads are switched off ([downloads] enabled = false): the player fetches no guide.");
     }
     if r["fetched"].as_i64().unwrap_or(0) > 0 {
-        println!("Guide: from {}, {}", when(&r["fetched"]), r["source"].as_str().unwrap_or("?"));
+        let source = r["source"].as_str().map(|s| format!(", {s}")).unwrap_or_default();
+        println!("Guide: from {}{source}", when(&r["fetched"]));
     } else {
         println!("Guide: none");
     }
@@ -1180,11 +1181,6 @@ fn print_guide(r: &Value) {
                 last["channels"],
                 last["guide_channels"]
             );
-            if let Some(e) = last["ard_error"].as_str() {
-                println!("  The ARD guide failed: {e}");
-            } else if last["ard_channels"].as_u64().unwrap_or(0) > 0 {
-                println!("  Details from the ARD guide for {} channels", last["ard_channels"]);
-            }
             if last["dvb_channels"].as_u64().unwrap_or(0) > 0 {
                 println!("  Details from the cable signal for {} channels", last["dvb_channels"]);
             }
@@ -1194,8 +1190,16 @@ fn print_guide(r: &Value) {
         } else {
             println!("Last update: {}, failed: {}", when(&last["at"]), last["error"].as_str().unwrap_or("?"));
         }
+        // Also used if the address does not answer (0.8.34).
+        if let Some(e) = last["ard_error"].as_str() {
+            println!("  The ARD guide failed: {e}");
+        } else if last["ard_channels"].as_u64().unwrap_or(0) > 0 {
+            println!("  Details from the ARD guide for {} channels", last["ard_channels"]);
+        }
     }
-    if r["running"] == true {
+    if r["stage"] == "signal" {
+        println!("Updating now: reading the cable signal; the rest of the guide is there.");
+    } else if r["running"] == true {
         println!("Updating now.");
     } else if r["next"].is_i64() {
         println!("Next update: {}", when(&r["next"]));
@@ -2267,6 +2271,7 @@ fn main() -> anyhow::Result<()> {
                 // MAX_TUNE per transponder. prmpd always ends an update.
                 let start = Instant::now();
                 let mut minutes = 0;
+                let mut signal = false;
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let r = request(&args.socket, "GET", "/admin/api/tv/guide/source")?;
@@ -2276,6 +2281,10 @@ fn main() -> anyhow::Result<()> {
                             bail!("the guide could not be updated");
                         }
                         break;
+                    }
+                    if !signal && r["stage"] == "signal" {
+                        signal = true;
+                        println!("The guide is there. Reading details from the cable signal (some minutes)…");
                     }
                     if start.elapsed().as_secs() / 60 > minutes {
                         minutes += 1;

@@ -146,9 +146,12 @@ impl Power {
 
     pub fn status(&self) -> PowerStatusJson {
         let st: Option<BusState> = self.cec.as_ref().map(|c| c.state());
+        // Off as well if it dropped hotplug without a word.
+        let tv = st.as_ref().and_then(|s| s.tv_power);
+        let tv = if self.tv_off() && !tv_going_off(tv) { Some(PowerStatus::Standby) } else { tv };
         PowerStatusJson {
             cec: self.cec.is_some(),
-            tv: st.as_ref().and_then(|s| s.tv_power),
+            tv,
             active_source: st.as_ref().is_some_and(|s| s.we_are_active()),
             switched_on_by_us: self.state.lock().unwrap().owned_tv,
         }
@@ -226,6 +229,9 @@ impl Power {
                 self.address_seen();
                 let _ = cec.set_active_source();
                 std::thread::sleep(Duration::from_millis(self.cfg.power_on_delay_ms));
+                if cec.tv_power().is_err() {
+                    cec.assume_tv(PowerStatus::On);
+                }
                 return Ok(());
             }
             Err(e) => {
@@ -292,6 +298,9 @@ impl Power {
         }
         if answered {
             self.state.lock().unwrap().tv_silent = false;
+        } else {
+            // It took the wake-up, and it does not say what it does.
+            cec.assume_tv(PowerStatus::On);
         }
         // Re-assert: some TVs only switch inputs once fully on.
         let _ = cec.set_active_source();

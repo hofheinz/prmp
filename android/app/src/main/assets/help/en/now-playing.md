@@ -8,7 +8,7 @@ Shows the track that is playing, its cover and the playback buttons. For films, 
 - A second line shows the mode the TV plays the film in (see **Display mode** in [Settings](settings) → Video) and the player's profile for this kind of film: **hevc** (decoded in hardware), **software** (decoded by the processor), **software-hd** (an HD picture decoded by the processor, a little faster), **software-hd-local** (in addition for an HD file or disc: faster at a small cost in quality; not for live TV and online videos, which would look blocky) or **hdr** (an HDR film shown without HDR, with simpler tone mapping).
 - On the TV, the player's own display shows the position, and whether the film plays or is paused, for a moment after each jump, pause and continue.
 - **Stop** (the large square button) ends playback. For films, online videos, live TV and radio it is under the play button.
-- **TV off** (the power button) switches the TV off through HDMI-CEC, as its own remote does. Live TV, radio and web pages stop. For a film or music, a [setting](settings) under Behaviour decides whether it pauses or stops.
+- **TV off** and **TV on** (the power button): while the TV is on, it switches the TV off through HDMI-CEC, as its own remote does. Live TV, radio and web pages stop. For a film or music, a [setting](settings) under Behaviour decides whether it pauses or stops. While the TV is off, the same button switches it on again, showing the player. Then starts what is set in [Settings](settings) → Behaviour → **When the TV comes back on**: live TV, for example, or what was on before.
 - **Last channel** (the two arrows, live TV only) goes back to the channel you watched before. Tap it again to switch back and forth between two channels.
 - **Picture off** (the crossed-out TV next to the volume buttons) switches off the picture on the TV while the sound plays on. It is there for films, recordings, online videos and live TV, for example to listen to a concert or the news. The button is highlighted while the picture is off. Tap it again to bring the picture back, at once and where the sound is. Subtitles are hidden while the picture is off. The picture stays off for the next episode, the next video of a list or another channel, until you switch it on or playback ends.
 - **Shuffle** plays the queue in random order. **Repeat** repeats the queue or the track.
@@ -35,8 +35,8 @@ In [Settings](settings) → Behaviour → **“Now playing” screen**, or with 
 - If a row is too wide for the screen, all buttons get a little smaller.
 
 The same rows are used for films, recordings, live TV, online videos and radio, with the buttons each of them has:
-- A video has previous/next (chapter, channel or video), play/pause with the 10 s skips on both sides (not for live TV), stop, the last channel (only for live TV), TV off, and the volume with the picture switch.
-- The radio has its star, previous/next favourite, play/pause, stop, TV off and the volume.
+- A video has previous/next (chapter, channel or video), play/pause with the 10 s skips on both sides (not for live TV), stop, the last channel (only for live TV), TV on/off, and the volume with the picture switch.
+- The radio has its star, previous/next favourite, play/pause, stop, TV on/off and the volume.
 
 The layout button at the top right is there whatever plays.
 

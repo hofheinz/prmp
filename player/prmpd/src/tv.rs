@@ -370,6 +370,7 @@ impl Channels {
         }
         touch(&tx)?;
         tx.commit()?;
+        self.source.list_changed();
         Ok(stats)
     }
 
@@ -398,6 +399,7 @@ impl Channels {
         renumber(&tx, &ids)?;
         touch(&tx)?;
         tx.commit()?;
+        self.source.list_changed();
         Ok(stats)
     }
 
@@ -422,6 +424,7 @@ impl Channels {
         renumber(&tx, &ids)?;
         touch(&tx)?;
         tx.commit()?;
+        self.source.list_changed();
         Ok(id)
     }
 
@@ -453,10 +456,14 @@ impl Channels {
         if let Some(h) = e.hidden {
             tx.execute("UPDATE channels SET hidden = ?2 WHERE id = ?1", params![id, h as i64])?;
         }
-        if checked.name != cur.0 || checked.epg_id != cur.3 {
+        let renamed = checked.name != cur.0 || checked.epg_id != cur.3;
+        if renamed {
             touch(&tx)?;
         }
         tx.commit()?;
+        if renamed {
+            self.source.list_changed();
+        }
         Ok(())
     }
 
