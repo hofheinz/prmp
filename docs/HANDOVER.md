@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.30**, configuration format **26**, December 2026.
+State: version **0.8.31**, configuration format **26**, December 2026.
 
 ## 1. What prmp is
 
@@ -71,7 +71,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 102 as of 0.8.30, one skipped (`LiveServerTest`, which runs
+- Unit tests: 102 as of 0.8.31, one skipped (`LiveServerTest`, which runs
   the API client against a real player when `PRMP_E2E_URI` holds a
   pairing link; CI does that in the `android-e2e` job).
 - `NowLayoutDragTest` is the one Robolectric test. Robolectric downloads
@@ -79,7 +79,7 @@ cd android
   without that access, leave this test (and the Robolectric dependency)
   out of a local run, and let CI run it.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 14 issues as of
-  0.8.30 (known, accepted warnings). A change must not add any. Typical
+  0.8.31 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -98,7 +98,7 @@ cd android
    (`DESIGN.md` §3.5 and §6): raise the version and migrate when the
    format changes; never drop a user's data or settings.
 4. **API**: change it consistently (route names, fields, error codes as in
-   the rest of `api.rs`), update `docs/API.md`, the app's `ApiClient` and
+   the rest of `api.rs`), update `docs/API.md` in the same commit, the app's `ApiClient` and
    `Models`, and `prmpctl` where it has the command. New features get a
    capability in `server.capabilities` when the app needs to know.
 5. **Texts**: strings in `res/values/strings.xml` and
@@ -108,7 +108,7 @@ cd android
    `deploy/INSTALL.md` for anything set up on the player.
 6. **Design record**: a new section `### 8.13… <title> (<version>)` in
    `DESIGN.md`, directly before `### 8.14 Versions` (the latest is
-   §8.13zzg for 0.8.30; the next is §8.13zzh). Say what was observed, what
+   §8.13zzh for 0.8.31; the next is §8.13zzi). Say what was observed, what
    the cause was (or is believed to be: say so when unconfirmed), what
    changed, and what was decided against. Update the earlier section that
    describes the same thing, and §9 if something remains to be confirmed.
@@ -119,7 +119,7 @@ cd android
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `0.8.30: <what changed, short>`, a blank line, then one
+   Message: `0.8.31: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing
@@ -156,11 +156,14 @@ cd android
 
 ## 5. Where things stand
 
-- Everything in `DESIGN.md` §8 is implemented. The newest changes, not yet
-  confirmed on the owner's hardware, are 0.8.10's (`DESIGN.md` §8.13zn):
-  the CEC standby after the idle time now goes out before the picture
-  stops, and the web page's back no longer reaches the browser's empty
-  start page (with a forward button and the page's address in the app).
+- Everything in `DESIGN.md` §8 is implemented. Confirmed in use: 0.8.19
+  to 0.8.22, the volume from the app (0.8.24), the Mediathek search
+  (0.8.25), the player's own remote (0.8.27), the ARD guide (0.8.29) and
+  the guide in the cable signal (0.8.30).
+- Not yet confirmed: the idle standby and the web page's back (0.8.10,
+  §8.13zn), light routines (0.8.13, §8.13zq), one HDMI signal across
+  videos (0.8.23, §8.13zza) and the ordinary sound before the audio
+  description (0.8.26, §8.13zzd).
 - Open questions and things to confirm on the hardware: `DESIGN.md` §9.
   Planned but not built: `DESIGN.md` §5.5 and §9.
 - Experimental parts to be judged by the owner: lights from the music

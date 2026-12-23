@@ -2232,7 +2232,10 @@ fn main() -> anyhow::Result<()> {
             GuideCmd::Update => {
                 request(&args.socket, "POST", "/admin/api/tv/guide/update")?;
                 println!("Fetching the guide…");
+                // No time limit: reading the cable signal takes up to
+                // MAX_TUNE per transponder. prmpd always ends an update.
                 let start = Instant::now();
+                let mut minutes = 0;
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let r = request(&args.socket, "GET", "/admin/api/tv/guide/source")?;
@@ -2243,8 +2246,9 @@ fn main() -> anyhow::Result<()> {
                         }
                         break;
                     }
-                    if start.elapsed() > Duration::from_secs(600) {
-                        bail!("still fetching after 10 minutes");
+                    if start.elapsed().as_secs() / 60 > minutes {
+                        minutes += 1;
+                        println!("…still running after {minutes} min (Ctrl-C ends only this wait, not the update)");
                     }
                 }
             }

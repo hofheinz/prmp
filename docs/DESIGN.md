@@ -4626,8 +4626,31 @@ goes there; reveal; show on the TV.
   transponders worked). `GET /tv/guide/dvb?channel=` on the admin socket
   (`prmpctl live-tv guide dvb CHANNEL`) tunes one transponder and reports
   what came: sections per kind, services with their events and long
-  texts, the channel's next programme. Not tried on a real box before the
-  release; that report is how to see what a box and network pass on.
+  texts, the channel's next programme.
+- *Confirmed* after the release: a FRITZ!Box Cable passes the EIT on in
+  a session asking for these three PIDs only. ZDF's transponder
+  was complete in 9 s (594 kB, no damaged section, nothing of other
+  transponders), about a week ahead, 138 of ZDF's 173 programmes with
+  long texts. Technical notes among the texts ("HD-Produktion") stay in
+  the description, on purpose.
+- *Which channels use it*: with the ARD guide on, of ZDF's family only
+  ZDF itself; 3sat, ZDFinfo and ZDFneo are in the ARD guide (§8.13zzf)
+  and keep that. Without it (off, failed, or nothing for a channel) they
+  take the cable signal's.
+
+### 8.13zzh Waiting for the guide; documents brought up to date (0.8.31)
+
+- *Seen in review*: `prmpctl live-tv guide update` gave up after 10
+  minutes with an error while the update went on in prmpd. With the cable
+  signal an update may take longer: up to 24 transponders of up to 75 s,
+  half an hour at worst.
+- *Changed*: it waits until prmpd says the update ended, and prints a
+  line each minute. Decided against a larger limit: prmpd always ends an
+  update (also when it fails), and prmpctl notices when prmpd is gone.
+- *Documents*: `API.md` had missed the changes since 0.8.18 (Mediathek
+  search, keys of the player's own remote, ARD and cable guide); the
+  list of configuration versions in §8.14 ended at 20; §9 and the
+  handover did not say what had been confirmed.
 
 ### 8.14 Versions
 
@@ -4654,7 +4677,11 @@ goes there; reveal; show on the TV.
   `[mpv] file_args` (§8.13y); 15 `[mpv] hdr_mode` (§8.13za); 16 `[cec] tv_on`,
   `tv_on_wait_ms` (§8.13zb); 17 `[web]` (§8.13zd); 18 `[web] zoom` and
   `stream_limit`; 19 `[recordings] enabled` (§8.13zj); 20 the default
-  `[online_video] format` and the profile `software-hd-local` (§8.13zp).
+  `[online_video] format` and the profile `software-hd-local` (§8.13zp);
+  21 `[live_tv] teletext` (§8.13zt); 22 `[online_video] cookies`
+  (§8.13zu); 23 `[cec] volume_target` "auto" (§8.13zzb); 24
+  `[online_video] mediathek` (§8.13zzc); 25 `[mpv] audio_description`
+  (§8.13zzd); 26 `[input]` (§8.13zze).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was
@@ -4714,11 +4741,10 @@ Not yet confirmed on the hardware, or waiting for the owner's judgement:
   honour ExecuteIfOff (no flash of the old colour when switched on), and
   does a fade after a restart resume where it was? `prmpctl lights
   routines try NAME` shows one in 30 s.
-- **The guide in the cable signal (0.8.30, §8.13zzg)**: does the FRITZ!Box
-  pass the EIT on (PID 18) in a session asking for PIDs 0, 17 and 18 only,
-  how full is ZDF's schedule, and do DESCRIBE and the control address work
-  as with ffmpeg? `prmpctl live-tv guide dvb CHANNEL` reports it; the log
-  says how long each transponder took.
+- **One HDMI signal across videos (0.8.23, §8.13zza)**: does the TV still
+  sync anew on a channel switch?
+- **Ordinary sound before the audio description (0.8.26, §8.13zzd)**: does
+  live TV now start with the ordinary sound on every channel?
 - Optional: run the last B experiment (§2.5).
 
 Not built (see also §5.5): mDNS discovery, a pairing QR code on the TV,

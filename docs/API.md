@@ -81,13 +81,13 @@ or empty body.)
 | `forbidden` | 403 | Admin devices only |
 | `no_pairing`, `wrong_code`, `pairing_locked` | 403 | `POST /pair`: no pairing open, wrong code, 5 wrong codes (pairing closed) |
 | `not_found` | 404 | No such item (also: a queue item, page, bookmark or station that is not there) |
-| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `radio_off`, `web_off`, `no_lights` | 404 | That part of the player is switched off or not configured |
+| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `no_mediathek`, `radio_off`, `web_off`, `no_lights` | 404 | That part of the player is switched off or not configured |
 | `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
-| `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running; a recording still running; several artists of that name; no guide address |
+| `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running, or a recording that needs the tuner; a recording still running; several artists of that name; no guide address |
 | `version_conflict` | 412 | `If-Match` names an older playlist version |
 | `rate_limited` | 429 | Too many failures from this address |
 | `internal` | 500 | A fault in the player (see its log) |
-| `download_failed`, `online_error`, `zigbee_error` | 502 | The site, yt-dlp or the Zigbee network failed |
+| `download_failed`, `online_error`, `dvb_failed`, `zigbee_error` | 502 | The site, yt-dlp, the FRITZ!Box (SAT>IP server) or the Zigbee network failed |
 | `cec_error`, `video_error`, `radio_error`, `web_error`, `online_unavailable`, `downloads_off`, `zigbee_unreachable` | 503 | CEC, mpv, the radio stream, the browser or yt-dlp failed; `[downloads] enabled = false`; the Zigbee network is not reachable |
 | `online_timeout`, `zigbee_timeout` | 504 | yt-dlp or the Zigbee network did not answer in time |
 
@@ -109,7 +109,10 @@ show a feature only when `server.capabilities` lists it:
 | `teletext` | `[live_tv] enabled` and `teletext` (since 0.8.16) |
 | `recordings` | `[recordings] enabled` with a path (and live TV on) |
 | `online_video` | `[online_video] enabled` |
-| `remote_keys` | `[cec] enabled` and `remote_keys` |
+| `mediathek` | `[online_video] enabled` and `mediathek` (since 0.8.25) |
+| `guide_mediathek` | `[online_video]`, `[live_tv]` and `[downloads]` enabled (since 0.8.29) |
+| `remote_keys` | `[cec] enabled` and `remote_keys`, or `[input] enabled` |
+| `remote_input` | `[input] enabled`: a remote control of the player's own, with more keys to assign (since 0.8.27) |
 | `radio` | `[radio] enabled` |
 | `web` | `[web] enabled` |
 
@@ -203,7 +206,7 @@ the connection). Largest message accepted: 64 KiB.
 | `POST /player/pause`, `/player/stop`, `/player/next`, `/player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
 | `POST /player/toggle` | Body optional: `{force}` | Status. Play or pause |
 | `POST /player/seek` | `{"position_ms"}` | Status |
-| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`; actions as in DESIGN §8.13 *Remote keys*, among them `guide` and `teletext`) | Status. Shared by all apps and kept across restarts |
+| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`, and of a remote control of the player's own (`remote_input`) `power`, `home`, `settings`, `info`, `subtitles`, `app1`–`app4`; actions as in DESIGN §8.13 *Remote keys*, among them `guide`, `teletext` and `tv_power`) | Status. Shared by all apps and kept across restarts |
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
 | `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
@@ -325,12 +328,13 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 | `POST /tv/channels/{id}/move` **admin** | `{to}` | `{"ok": true}`. Event `tv` |
 | `POST /tv/play` | Body optional, one of `{channel}` (ID), `{number}`, `{step: 1 \| -1}`, none (the last one); `force` | Status |
 | `POST /tv/screen-guide` | Body optional: `{key}`: `open`, `close`, `toggle` (default), `up`, `down`, `page_up`, `page_down`, `left`, `right`, `ok`, `back` | `{open}` |
-| `GET /tv/guide` | `channel`, `from`, `to` (default: 3 hours ago to 8 days ahead) | `{channel, fetched, source, programmes: [{start, stop, title, subtitle?, desc?, category?, episode?, year?}]}` |
+| `GET /tv/guide` | `channel`, `from`, `to` (default: 3 hours ago to 8 days ahead) | `{channel, fetched, source, programmes: [{start, stop, title, subtitle?, desc?, category?, episode?, year?, image?, subtitles?, audio_description?, mediathek?}]}`; the last four since 0.8.29: `image` a picture's https address, `subtitles` and `audio_description` true or absent, `mediathek` `{id, from?, to?}` its video in the ARD Mediathek (`id` for `GET /tv/guide/mediathek`) and from when until when it is there (Unix seconds) |
 | `PUT /tv/guide` | `{source?, channels: {channel id: [programme]}}` (≤ 48 MiB): a guide prepared by an app | `{channels, programmes}`. Event `tv` |
 | `DELETE /tv/guide` **admin** | — | `{"ok": true}`. Event `tv` |
-| `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}` |
-| `GET /tv/guide/source` | — | `{url, auto, every_hours, downloads, running, fetched, source, last, next}` |
-| `PUT /tv/guide/source` **admin** | Any of `url` (null or "": none), `auto`, `every_hours` | As GET. Event `tv_guide` |
+| `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}`; `paired`: the IDs of the player's channels it is used for |
+| `GET /tv/guide/mediathek` | `id` (a programme's `mediathek.id`) | The programme's video as an online video item, for `POST /online/play`. 404 `not_found` (no longer there), 404 `no_online_video`, 502 `download_failed`, 503 `downloads_off` |
+| `GET /tv/guide/source` | — | `{url, auto, every_hours, ard, dvb, downloads, running, fetched, source, last, next}`. `ard`: details from the ARD programme guide (0.8.29); `dvb`: from the cable signal (0.8.30). `last` (the last attempt, or null): `{at, url, ok, error?, channels, programmes, guide_channels, failures, ard_channels, ard_error?, dvb_channels, dvb_error?}` |
+| `PUT /tv/guide/source` **admin** | Any of `url` (null or "": none), `auto`, `every_hours`, `ard`, `dvb` | As GET. Event `tv_guide` |
 | `POST /tv/guide/update` **admin** | — | As GET; the update runs in the background. 409 `no_source`, 409 `busy`, 503 `downloads_off`. Events `tv_guide`, `tv` |
 
 ### Teletext
@@ -368,12 +372,15 @@ Need `[recordings] enabled` with a path (else 404 `no_recordings`). Changes send
 
 Need `[online_video] enabled` (else 404 `no_online_video`). An item is
 `{url, title, id?, channel?, duration_ms?, thumbnail?, kind: "video" |
-"playlist", live?, resume_ms?}`. yt-dlp failures: 503
-`online_unavailable`, 504 `online_timeout`, 502 `online_error`.
+"playlist", live?, resume_ms?, aired?, description?, page?}`; the last three
+only for Mediathek programmes: when it was broadcast (Unix seconds), what
+it is about, and its page. yt-dlp failures: 503 `online_unavailable`, 504
+`online_timeout`, 502 `online_error`.
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /online/search` | `q`, `limit` (1–50), `kind` (`video`, `playlist`) | `{query, kind, results}` |
+| `GET /online/search` | `q`, `limit` (1–50), `kind` (`video`, `playlist`; YouTube only), `source` (`youtube`, the default, or `mediathek`: the broadcasters' Mediatheken, since 0.8.25) | `{query, kind, source, results}`; 404 `no_mediathek` with that search switched off, 502 `online_error` |
+| `GET /online/picture` | `page` (a Mediathek programme's `page`) | Its picture; 404 if there is none or it did not load |
 | `GET /online/resolve` | `url` | `{item, entries, start}` |
 | `POST /online/play` | One of `item`, `url`, `playlist` (ID), `entries` (with `index`, `name`, `is_playlist`: an online playlist's videos, which follow each other with autoplay; otherwise each video stops at its end); `resume`, `force` | Status |
 | `GET /online/favorites` | — | `{favorites: [{fav_id, added, …item}]}` |
@@ -547,7 +554,8 @@ there):
   `PUT /player/options`, `/volume/{cmd}`;
 - live TV: `/tv/channels…` (including import and editing),
   `/tv/guide/channels`, `GET /tv/guide`, `GET`/`PUT /tv/guide/source`,
-  `POST /tv/guide/update`, `/tv/play`, `/tv/screen-guide`;
+  `POST /tv/guide/update`, `/tv/play`, `/tv/screen-guide`, and only here
+  `GET /tv/guide/dvb` (below);
 - recordings: `/recordings…`;
 - videos: `GET /videos`, `/videos/{id}/play`, `/videos/export_metadata`,
   `/video/select`, `/video/modes`, `/videos/lookup…`, `/videos/{id}/lookup`;
@@ -558,3 +566,15 @@ there):
   `/lights/palettes/restore`, `/lights/routines…`;
 - pictures of artists: `/library/artist`, `/library/artists/image…`,
   `/library/artists/images_missing`.
+
+`GET /tv/guide/dvb?channel=ID` (0.8.30) reads the guide in the cable signal
+of that channel's transponder, to see what the FRITZ!Box passes on. It
+takes up to about 75 s and stores nothing. The answer: `{channel, url,
+seconds, complete, datagrams, bytes, packets, sections, crc_errors,
+present_following, schedule, other, transport_stream, service, services,
+sample}`. The three counts after `crc_errors` are sections (now/next, the
+schedule, other transponders'); `service` is the channel's service ID;
+`services` lists `{service, name, schedule_flag, events, long_texts, first,
+last, channel}` for each service; `sample` is the channel's programme now
+or next, as in `GET /tv/guide`. 409 `busy` when a recording runs or is due
+within ten minutes, 404 `not_found`, 502 `dvb_failed`.
