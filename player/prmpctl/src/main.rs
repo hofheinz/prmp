@@ -563,9 +563,11 @@ enum TvCmd {
     },
     /// The guide on the TV screen, as from the remote: open (starts the
     /// channel watched last if none plays), close, toggle, or a key: up,
-    /// down, page-up, page-down, left (now), right (next), ok (watch the
-    /// channel chosen), info (the details of the programme chosen; up and
-    /// down scroll them), back.
+    /// down, page-up, page-down, left and right (a programme earlier or
+    /// later), evening (20:15, then the evening after), day-back,
+    /// day-forward, channel (the programmes of the channel chosen, or all
+    /// channels), ok (watch the channel chosen), info (the details of the
+    /// programme chosen; up and down scroll them), back.
     Screen {
         #[arg(value_enum, default_value = "toggle")]
         key: ScreenKey,
@@ -604,6 +606,10 @@ enum ScreenKey {
     Right,
     Ok,
     Info,
+    Evening,
+    DayBack,
+    DayForward,
+    Channel,
     Back,
 }
 

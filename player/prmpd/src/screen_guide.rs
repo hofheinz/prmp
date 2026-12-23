@@ -1,6 +1,9 @@
 //! The programme guide on the TV screen (0.7.18): the channels with what
-//! runs on them now (or next), one of them highlighted and chosen with the
-//! TV remote, like a set-top box's channel list. prmpd draws it into
+//! runs on them, one of them highlighted and chosen with the TV remote,
+//! like a set-top box's channel list. It shows one point in time (0.8.36):
+//! now at first, then what left and right make of it, which follow the
+//! highlighted channel's programmes; another view lists those of one
+//! channel. prmpd draws it into
 //! mpv's on-screen display (`osd-overlay` with ASS events on a 1920×1080
 //! canvas, which mpv scales to the screen), over the channel playing.
 //! Info (or the yellow key) opens the details of the highlighted programme
@@ -9,7 +12,8 @@
 //! This module holds the list, what the keys do to it and the drawing;
 //! `player_guide.rs` connects it to the player, the remote and mpv.
 
-use crate::tv_guide::Programme;
+use crate::tv_guide::{Guide, Programme};
+use std::sync::Arc;
 
 /// The canvas the guide is drawn on (mpv scales it to the screen).
 pub const WIDTH: i32 = 1920;
@@ -17,35 +21,33 @@ pub const HEIGHT: i32 = 1080;
 /// Channels shown at once.
 pub const ROWS: usize = 8;
 
-/// One channel of the list, with the programme on air and the next one.
+/// One channel of the list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub id: i64,
     pub number: u32,
     pub name: String,
-    pub now: Option<Programme>,
-    pub next: Option<Programme>,
 }
 
-impl Row {
-    /// A channel with its programmes from `upcoming` (those not over at
-    /// `at`, in order).
-    pub fn new(id: i64, number: u32, name: &str, upcoming: Vec<Programme>, at: i64) -> Row {
-        let mut it = upcoming.into_iter().filter(|p| p.stop > at);
-        let first = it.next();
-        let (now, next) = match first {
-            Some(p) if p.start <= at => (Some(p), it.next()),
-            other => (None, other),
-        };
-        Row { id, number, name: name.to_string(), now, next }
-    }
-}
-
-/// Which programme the list shows.
+/// The point in time the guide shows (0.8.36): one for all channels, moved
+/// along the programmes of the highlighted one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Column {
+pub enum When {
+    /// What is on air, as time goes on.
     Now,
+    /// What comes next on each channel.
     Next,
+    /// What runs at this time (unix seconds), earlier or later.
+    At(i64),
+}
+
+/// The two ways to look at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// Every channel at one time.
+    Channels,
+    /// One channel, its programmes one below the other.
+    Programmes,
 }
 
 /// The keys the guide uses.
@@ -61,6 +63,13 @@ pub enum Key {
     Back,
     /// The highlighted programme's details, or back to the list.
     Info,
+    /// The next evening ([`EVENING`]).
+    Evening,
+    /// The same time a day earlier or later.
+    DayBack,
+    DayForward,
+    /// The highlighted channel's programmes, or all channels again.
+    Channel,
 }
 
 impl Key {
@@ -75,6 +84,10 @@ impl Key {
             "ok" => Key::Ok,
             "back" => Key::Back,
             "info" => Key::Info,
+            "evening" => Key::Evening,
+            "day_back" => Key::DayBack,
+            "day_forward" => Key::DayForward,
+            "channel" => Key::Channel,
             _ => return None,
         })
     }
@@ -87,6 +100,128 @@ pub enum Outcome {
     /// Switch to this channel (and close the guide).
     Switch(i64),
     Close,
+}
+
+/// When the evening's programmes begin (hour, minute): the time German
+/// channels agree on.
+const EVENING: (i32, i32) = (20, 15);
+/// A programme that ends this soon after the time shown gives way to the
+/// one after it: at 20:15, the film that begins at 20:20.
+const SOON: i64 = 600;
+/// A step where a channel's programmes are not known.
+const HALF_HOUR: i64 = 1800;
+
+/// Times of day and days: the local ones (in tests, UTC).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    Local,
+    #[cfg(test)]
+    Utc,
+}
+
+impl Clock {
+    fn tm(self, t: i64) -> libc::tm {
+        let tt = t as libc::time_t;
+        // SAFETY: a tm of zeros is valid; both pointers are too, and the
+        // functions are thread-safe.
+        unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            match self {
+                Clock::Local => libc::localtime_r(&tt, &mut tm),
+                #[cfg(test)]
+                Clock::Utc => libc::gmtime_r(&tt, &mut tm),
+            };
+            tm
+        }
+    }
+
+    /// The time of a date; days past the month's end count on.
+    fn time(self, mut tm: libc::tm) -> i64 {
+        tm.tm_isdst = -1;
+        // SAFETY: tm is valid.
+        unsafe {
+            match self {
+                Clock::Local => libc::mktime(&mut tm) as i64,
+                #[cfg(test)]
+                Clock::Utc => libc::timegm(&mut tm) as i64,
+            }
+        }
+    }
+
+    /// The time of day: "20:15".
+    pub fn hm(self, t: i64) -> String {
+        let tm = self.tm(t);
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    }
+
+    /// The first [`EVENING`] after `t`.
+    fn evening(self, t: i64) -> i64 {
+        let mut tm = self.tm(t);
+        (tm.tm_hour, tm.tm_min, tm.tm_sec) = (EVENING.0, EVENING.1, 0);
+        let e = self.time(tm);
+        if e > t {
+            return e;
+        }
+        tm.tm_mday += 1;
+        self.time(tm)
+    }
+
+    /// The same time of day `n` days later.
+    fn days_later(self, t: i64, n: i32) -> i64 {
+        let mut tm = self.tm(t);
+        tm.tm_mday += n;
+        self.time(tm)
+    }
+
+    /// The day of `t`, seen from `now`: "Today", "Fri 25 Dec".
+    fn day(self, t: i64, now: i64, lang: Lang) -> String {
+        let w = lang.words();
+        let d = self.tm(t);
+        let is = |n: i32| {
+            let o = self.tm(self.days_later(now, n));
+            (o.tm_year, o.tm_yday) == (d.tm_year, d.tm_yday)
+        };
+        for (n, word) in [(0, w.today), (1, w.tomorrow), (-1, w.yesterday)] {
+            if is(n) {
+                return word.to_string();
+            }
+        }
+        let weekday = w.weekdays[d.tm_wday.rem_euclid(7) as usize];
+        match lang {
+            Lang::De => format!("{weekday} {}.{}.", d.tm_mday, d.tm_mon + 1),
+            Lang::En => format!("{weekday} {} {}", d.tm_mday, MONTHS[d.tm_mon.rem_euclid(12) as usize]),
+        }
+    }
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// The local time of day: "20:15".
+pub fn local_hm(t: i64) -> String {
+    Clock::Local.hm(t)
+}
+
+/// What is on air at `t` in the programmes `l` (sorted by start).
+fn on_air(l: &[Programme], t: i64) -> Option<&Programme> {
+    let n = l.partition_point(|p| p.start <= t);
+    l[..n].iter().rev().take(3).find(|p| p.stop > t)
+}
+
+/// The first one that begins after `t`, and the last one before.
+fn after(l: &[Programme], t: i64) -> Option<&Programme> {
+    l.get(l.partition_point(|p| p.start <= t))
+}
+
+fn before(l: &[Programme], t: i64) -> Option<&Programme> {
+    l[..l.partition_point(|p| p.start < t)].last()
+}
+
+/// What to show for the time `t`: what runs then, or what begins shortly
+/// after if that is about to end (or nothing runs).
+fn at_time(l: &[Programme], t: i64) -> Option<&Programme> {
+    let on = on_air(l, t);
+    let soon = after(l, t).filter(|n| n.start <= t + SOON);
+    if on.is_none_or(|p| p.start < t && p.stop <= t + SOON) && soon.is_some() { soon } else { on }
 }
 
 /// The language of the guide's few words.
@@ -141,11 +276,29 @@ pub(crate) struct Words {
     pub then: &'static str,
     pub left: &'static str,
     pub starts_in: &'static str,
+    pub ago: &'static str,
+    pub over: &'static str,
+    pub today: &'static str,
+    pub tomorrow: &'static str,
+    pub yesterday: &'static str,
+    /// From Sunday on.
+    pub weekdays: [&'static str; 7],
     pub nothing: &'static str,
     pub no_guide: &'static str,
-    pub hint: &'static str,
+    // The keys (0.8.36): in the list, on one channel; the colour keys.
+    pub hint_channels: &'static str,
+    pub hint_programmes: &'static str,
+    pub hint_info: &'static str,
+    pub hint_one: &'static str,
+    pub hint_all: &'static str,
+    pub hint_watch: &'static str,
+    pub hint_switch: &'static str,
+    pub hint_close: &'static str,
+    pub hint_now: &'static str,
+    pub hint_all_back: &'static str,
     // The details of a programme (0.8.32).
     pub hint_details: &'static str,
+    pub hint_list: &'static str,
     pub with_subtitles: &'static str,
     pub with_ad: &'static str,
     pub in_mediathek: &'static str,
@@ -187,10 +340,26 @@ const EN: Words = Words {
     then: "Then",
     left: "min left",
     starts_in: "in",
+    ago: "ago",
+    over: "over",
+    today: "Today",
+    tomorrow: "Tomorrow",
+    yesterday: "Yesterday",
+    weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     nothing: "no information",
     no_guide: "No programme information for this channel",
-    hint: "▲▼ choose    ◀ ▶ now / next    OK watch    Info or yellow: details    Back close",
-    hint_details: "▲▼ scroll    ◀ ▶ now / next    OK watch    Back to the list",
+    hint_channels: "▲▼ channel    ◀ ▶ earlier, later    ◀◀ ▶▶ day",
+    hint_programmes: "▲▼ programme    ◀ ▶ channel    ◀◀ ▶▶ day",
+    hint_info: "Details",
+    hint_one: "This channel",
+    hint_all: "All channels",
+    hint_watch: "OK watch",
+    hint_switch: "OK go to channel",
+    hint_close: "Back close",
+    hint_now: "Back to now",
+    hint_all_back: "Back to all",
+    hint_details: "▲▼ scroll    ◀ ▶ programme before, after",
+    hint_list: "Back to the list",
     with_subtitles: "Subtitles",
     with_ad: "Audio description",
     in_mediathek: "In the Mediathek",
@@ -229,10 +398,26 @@ const DE: Words = Words {
     then: "Danach",
     left: "min übrig",
     starts_in: "in",
+    ago: "vor",
+    over: "vorbei",
+    today: "Heute",
+    tomorrow: "Morgen",
+    yesterday: "Gestern",
+    weekdays: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
     nothing: "keine Angaben",
     no_guide: "Keine Programmangaben für diesen Sender",
-    hint: "▲▼ wählen    ◀ ▶ jetzt / danach    OK ansehen    Info oder Gelb: Details    Zurück schließen",
-    hint_details: "▲▼ blättern    ◀ ▶ jetzt / danach    OK ansehen    Zurück zur Liste",
+    hint_channels: "▲▼ Sender    ◀ ▶ früher, später    ◀◀ ▶▶ Tag",
+    hint_programmes: "▲▼ Sendung    ◀ ▶ Sender    ◀◀ ▶▶ Tag",
+    hint_info: "Details",
+    hint_one: "Dieser Sender",
+    hint_all: "Alle Sender",
+    hint_watch: "OK ansehen",
+    hint_switch: "OK zum Sender",
+    hint_close: "Zurück schließen",
+    hint_now: "Zurück zu jetzt",
+    hint_all_back: "Zurück zu allen",
+    hint_details: "▲▼ blättern    ◀ ▶ Sendung davor, danach",
+    hint_list: "Zurück zur Liste",
     with_subtitles: "Untertitel",
     with_ad: "Audiodeskription",
     in_mediathek: "In der Mediathek",
@@ -264,90 +449,263 @@ const DE: Words = Words {
     mute_key: "Stumm an oder aus",
 };
 
-/// The guide on the screen: the channels, the one highlighted and which
-/// programme is shown.
+/// The guide on the screen: the channels, the one highlighted, the time
+/// shown and how.
 #[derive(Debug, Clone)]
 pub struct Screen {
     pub rows: Vec<Row>,
-    /// The highlighted row.
+    guide: Arc<Guide>,
+    /// The highlighted channel.
     pub at: usize,
-    pub column: Column,
+    pub when: When,
+    pub view: View,
     /// The channel playing (marked in the list).
     pub playing: Option<i64>,
     /// The details of the highlighted programme are shown instead of the
     /// list, from this line of the text on.
     pub details: Option<usize>,
+    clock: Clock,
+    /// When it was last drawn or got a key.
+    looked: i64,
 }
 
 impl Screen {
     /// The list with the channel playing highlighted.
-    pub fn new(rows: Vec<Row>, playing: Option<i64>) -> Screen {
+    pub fn new(rows: Vec<Row>, guide: Arc<Guide>, playing: Option<i64>, now: i64) -> Screen {
         let at = playing.and_then(|id| rows.iter().position(|r| r.id == id)).unwrap_or(0);
-        Screen { rows, at, column: Column::Now, playing, details: None }
+        Screen {
+            rows,
+            guide,
+            at,
+            when: When::Now,
+            view: View::Channels,
+            playing,
+            details: None,
+            clock: Clock::Local,
+            looked: now,
+        }
     }
 
     /// New contents (time went on, the list changed): the same channel
     /// stays highlighted if it is still there.
-    pub fn refresh(&mut self, rows: Vec<Row>, playing: Option<i64>) {
+    pub fn refresh(&mut self, rows: Vec<Row>, guide: Arc<Guide>, playing: Option<i64>, now: i64) {
         let id = self.rows.get(self.at).map(|r| r.id);
+        // The programme described may be another one now (the next began).
+        let what = |s: &Screen, now| s.programme(now).map(|p| (p.start, p.title.clone()));
+        let old = what(self, self.looked);
+        self.looked = now;
         self.at =
             id.and_then(|id| rows.iter().position(|r| r.id == id)).unwrap_or(self.at.min(rows.len().saturating_sub(1)));
-        // The programme described may be another one now (the next began).
-        let before = self.programme().map(|p| (p.start, p.title.clone()));
-        self.rows = rows;
-        self.playing = playing;
-        if self.details.is_some() && self.programme().map(|p| (p.start, p.title.clone())) != before {
-            self.details = self.programme().map(|_| 0);
+        (self.rows, self.guide, self.playing) = (rows, guide, playing);
+        if self.details.is_some() {
+            let new = what(self, now);
+            if new != old {
+                self.details = new.map(|_| 0);
+            }
         }
     }
 
-    /// The highlighted channel's programme in the column shown.
-    fn programme(&self) -> Option<&Programme> {
-        let r = self.rows.get(self.at)?;
-        match self.column {
-            Column::Now => r.now.as_ref(),
-            Column::Next => r.next.as_ref(),
+    /// A channel's programmes.
+    fn of(&self, id: i64) -> &[Programme] {
+        self.guide.channels.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// The highlighted channel's.
+    fn list(&self) -> &[Programme] {
+        self.rows.get(self.at).map_or(&[], |r| self.of(r.id))
+    }
+
+    /// The time shown, as a time.
+    fn time(&self, now: i64) -> i64 {
+        match self.when {
+            When::Now | When::Next => now,
+            When::At(t) => t,
         }
+    }
+
+    /// The programme of `l` at the time shown.
+    fn shown<'a>(&self, l: &'a [Programme], now: i64) -> Option<&'a Programme> {
+        match self.when {
+            When::Now => on_air(l, now),
+            When::Next => after(l, now),
+            When::At(t) => at_time(l, t),
+        }
+    }
+
+    /// Where a channel's own list stands: at the programme shown, else at
+    /// the nearest one.
+    fn cursor(&self, now: i64) -> usize {
+        let l = self.list();
+        match self.shown(l, now) {
+            Some(p) => l.partition_point(|x| x.start <= p.start).saturating_sub(1),
+            None => l.partition_point(|x| x.start <= self.time(now)).min(l.len().saturating_sub(1)),
+        }
+    }
+
+    /// The highlighted programme.
+    fn programme(&self, now: i64) -> Option<&Programme> {
+        match self.view {
+            View::Channels => self.shown(self.list(), now),
+            View::Programmes => self.list().get(self.cursor(now)),
+        }
+    }
+
+    /// The time at which programme `p` of the highlighted channel is shown.
+    fn when_of(&self, p: &Programme, now: i64) -> When {
+        let is = |x: Option<&Programme>| x.is_some_and(|x| x.start == p.start);
+        if is(on_air(self.list(), now)) {
+            When::Now
+        } else if is(after(self.list(), now)) {
+            When::Next
+        } else {
+            When::At(p.start)
+        }
+    }
+
+    /// To the channel's next (previous) programme, wherever it is.
+    fn walk(&mut self, forward: bool, now: i64) {
+        let Some(from) = self.programme(now).map(|p| p.start) else { return };
+        let to = if forward { after(self.list(), from) } else { before(self.list(), from) };
+        if let Some(w) = to.map(|p| self.when_of(p, now)) {
+            self.when = w;
+        }
+    }
+
+    /// The same with all channels in view: the time follows the highlighted
+    /// channel's programmes, and goes on in half hours where they are not
+    /// known. It never passes by now.
+    fn go(&mut self, forward: bool, now: i64) {
+        let l = self.list();
+        let from = self.time(now);
+        // The programme shown began earlier (or begins shortly).
+        let start = self.shown(l, now).map_or(from, |p| p.start);
+        let to = match (self.when, forward) {
+            (When::Next, false) => return self.when = When::Now,
+            (When::Now, true) => after(l, now),
+            (_, true) => after(l, start),
+            (_, false) => before(l, start),
+        };
+        if let Some(p) = to {
+            let passes = if forward { from < now && p.start > now } else { from > now && p.start <= now };
+            self.when = match self.when {
+                _ if passes => When::Now,
+                // "Next" is another time on every channel: not from later.
+                When::At(t) if forward && t >= now => When::At(p.start),
+                _ => self.when_of(p, now),
+            };
+            return;
+        }
+        let half = from.div_euclid(HALF_HOUR) * HALF_HOUR;
+        let t = match forward {
+            true => half + HALF_HOUR,
+            false if half < from => half,
+            false => half - HALF_HOUR,
+        };
+        self.jump(t, now);
+    }
+
+    /// Show the time `t` if anything is known of it; now if that lies in
+    /// between.
+    fn jump(&mut self, t: i64, now: i64) {
+        let from = self.time(now);
+        let passes = (from < now && t > now) || (from > now && t < now);
+        if passes || (t - now).abs() < 60 {
+            self.when = When::Now;
+        } else if self.known(t) {
+            self.when = When::At(t);
+        }
+    }
+
+    fn known(&self, t: i64) -> bool {
+        self.rows.iter().any(|r| at_time(self.of(r.id), t).is_some())
+    }
+
+    /// The keys that go far; false: `k` is another one.
+    fn far(&mut self, k: Key, now: i64) -> bool {
+        let from = self.time(now);
+        match k {
+            // Evening after evening; after the last one known, tonight.
+            Key::Evening => {
+                let next = [self.clock.evening(from), self.clock.evening(now)];
+                if let Some(t) = next.into_iter().find(|&t| self.known(t)) {
+                    self.when = When::At(t);
+                }
+            }
+            Key::DayBack => self.jump(self.clock.days_later(from, -1), now),
+            Key::DayForward => self.jump(self.clock.days_later(from, 1), now),
+            _ => return false,
+        }
+        true
     }
 
     /// The first line the details can start with: the last page is full.
-    fn last_scroll(&self) -> usize {
-        self.programme().map_or(0, |p| describe(p).len().saturating_sub(DETAIL_LINES))
+    fn last_scroll(&self, now: i64) -> usize {
+        self.programme(now).map_or(0, |p| describe(p).len().saturating_sub(DETAIL_LINES))
     }
 
     /// A key while the details are shown.
-    fn details_key(&mut self, k: Key, line: usize) -> Outcome {
-        let last = self.last_scroll();
+    fn details_key(&mut self, k: Key, line: usize, now: i64) -> Outcome {
+        let last = self.last_scroll(now);
         // A page overlaps the one before by a line.
         let page = DETAIL_LINES - 1;
-        let to = |column, s: &mut Screen| {
-            let old = std::mem::replace(&mut s.column, column);
-            if s.programme().is_none() {
-                s.column = old; // nothing known there: stay
-            } else if old != column {
-                s.details = Some(0);
-            }
-        };
+        let when = self.when;
         match k {
             Key::Up => self.details = Some(line.min(last).saturating_sub(1)),
             Key::Down => self.details = Some((line + 1).min(last)),
             Key::PageUp => self.details = Some(line.min(last).saturating_sub(page)),
             Key::PageDown => self.details = Some((line + page).min(last)),
-            Key::Left => to(Column::Now, self),
-            Key::Right => to(Column::Next, self),
+            Key::Left => self.walk(false, now),
+            Key::Right => self.walk(true, now),
             Key::Ok => return Outcome::Switch(self.rows[self.at].id),
             Key::Back | Key::Info => self.details = None,
+            Key::Channel => (self.view, self.details) = (View::Programmes, None),
+            Key::Evening | Key::DayBack | Key::DayForward => {
+                self.far(k, now);
+            }
+        }
+        if self.when != when {
+            self.details = self.programme(now).map(|_| 0);
         }
         Outcome::Redraw
     }
 
-    pub fn key(&mut self, k: Key) -> Outcome {
+    /// A key while one channel's programmes are shown.
+    fn programmes_key(&mut self, k: Key, now: i64) -> Outcome {
+        let n = self.rows.len();
+        let (at, last) = (self.cursor(now), self.list().len().saturating_sub(1));
+        let page = |s: &mut Screen, i: usize| {
+            if let Some(w) = s.list().get(i).map(|p| s.when_of(p, now)) {
+                s.when = w;
+            }
+        };
+        match k {
+            Key::Up => self.walk(false, now),
+            Key::Down => self.walk(true, now),
+            Key::PageUp => page(self, at.saturating_sub(ROWS)),
+            Key::PageDown => page(self, (at + ROWS).min(last)),
+            Key::Left => self.at = (self.at + n - 1) % n,
+            Key::Right => self.at = (self.at + 1) % n,
+            Key::Ok => return Outcome::Switch(self.rows[self.at].id),
+            Key::Back | Key::Channel => self.view = View::Channels,
+            Key::Info => self.details = self.programme(now).map(|_| 0),
+            Key::Evening | Key::DayBack | Key::DayForward => {
+                self.far(k, now);
+            }
+        }
+        Outcome::Redraw
+    }
+
+    pub fn key(&mut self, k: Key, now: i64) -> Outcome {
+        self.looked = now;
         let n = self.rows.len();
         if n == 0 {
             return if matches!(k, Key::Ok | Key::Back) { Outcome::Close } else { Outcome::Redraw };
         }
         if let Some(line) = self.details {
-            return self.details_key(k, line);
+            return self.details_key(k, line, now);
+        }
+        if self.view == View::Programmes {
+            return self.programmes_key(k, now);
         }
         match k {
             Key::Up => self.at = (self.at + n - 1) % n,
@@ -355,195 +713,268 @@ impl Screen {
             // A page further, the last (first) one first, then around.
             Key::PageUp => self.at = if self.at == 0 { n - 1 } else { self.at.saturating_sub(ROWS) },
             Key::PageDown => self.at = if self.at == n - 1 { 0 } else { (self.at + ROWS).min(n - 1) },
-            Key::Left => self.column = Column::Now,
-            Key::Right => self.column = Column::Next,
+            Key::Left => self.go(false, now),
+            Key::Right => self.go(true, now),
             // The channel playing too: the player decides (nothing to do
             // if it plays live; paused or behind live, live again).
             Key::Ok => return Outcome::Switch(self.rows[self.at].id),
+            // From another time back to now first.
+            Key::Back if matches!(self.when, When::At(_)) => self.when = When::Now,
             Key::Back => return Outcome::Close,
             // Nothing known of the programme: nothing to show.
-            Key::Info => self.details = self.programme().map(|_| 0),
+            Key::Info => self.details = self.programme(now).map(|_| 0),
+            Key::Channel => self.view = View::Programmes,
+            Key::Evening | Key::DayBack | Key::DayForward => {
+                self.far(k, now);
+            }
         }
         Outcome::Redraw
     }
 
-    /// The first row shown: the highlighted one stays near the middle.
-    pub fn top(&self) -> usize {
-        let n = self.rows.len();
-        self.at.saturating_sub(ROWS / 2).min(n.saturating_sub(ROWS))
+    /// The first of `n` rows shown: the highlighted one, `at`, stays near
+    /// the middle.
+    fn top(at: usize, n: usize) -> usize {
+        at.saturating_sub(ROWS / 2).min(n.saturating_sub(ROWS))
     }
 
-    /// The guide as ASS events for mpv's `osd-overlay`; `at` is now,
-    /// `hm` writes a time of day ("20:15").
-    pub fn render(&self, at: i64, lang: Lang, hm: &dyn Fn(i64) -> String) -> String {
-        if let (Some(line), Some(r), Some(p)) = (self.details, self.rows.get(self.at), self.programme()) {
-            return self.render_details(r, p, line, at, lang, hm);
+    /// The guide as ASS events for mpv's `osd-overlay`.
+    pub fn render(&self, now: i64, lang: Lang) -> String {
+        if let (Some(line), Some(r), Some(p)) = (self.details, self.rows.get(self.at), self.programme(now)) {
+            return self.render_details(r, p, line, now, lang);
         }
-        let w = lang.words();
-        let mut out: Vec<String> = Vec::new();
-        let (x0, x1) = (PANEL_X0, PANEL_X1);
-        let y0 = PANEL_Y0;
-        // The panel, the header and its line.
-        out.push(rect(x0, y0, x1, PANEL_Y1, PANEL, PANEL_ALPHA));
-        let head_y = y0 + HEADER_H / 2;
-        let column = match self.column {
-            Column::Now => w.now,
-            Column::Next => w.next,
-        };
-        out.push(text(x0 + 32, head_y, Align::Left, 40, WHITE, &format!("{}  ·  {column}", w.title), None, true));
-        let count =
-            if self.rows.is_empty() { String::new() } else { format!("{} / {}    ", self.at + 1, self.rows.len()) };
-        out.push(text(x1 - 32, head_y, Align::Right, 36, GREY, &format!("{count}{}", hm(at)), None, false));
-        out.push(rect(x0 + 24, y0 + HEADER_H - 2, x1 - 24, y0 + HEADER_H, GREY, "80"));
-        // The rows.
-        let list_y = y0 + HEADER_H + 8;
-        let top = self.top();
-        for (i, r) in self.rows.iter().enumerate().skip(top).take(ROWS) {
-            let ry = list_y + (i - top) as i32 * ROW_H;
-            let cy = ry + ROW_H / 2;
-            if i == self.at {
-                out.push(rect(x0 + 16, ry + 2, x1 - 16, ry + ROW_H - 2, HIGHLIGHT, "10"));
-            }
-            let playing = Some(r.id) == self.playing;
-            let num = if r.number > 0 { r.number.to_string() } else { String::new() };
-            let marker = if playing { format!("▶ {num}") } else { num };
-            out.push(text(COL_NUM, cy, Align::Right, 34, if playing { ACCENT } else { GREY }, &marker, None, false));
-            out.push(text(
-                COL_NAME,
-                cy,
-                Align::Left,
-                36,
-                WHITE,
-                &cut(&r.name, 18),
-                Some((COL_NAME, COL_TIME - 24)),
-                false,
-            ));
-            let p = match self.column {
-                Column::Now => r.now.as_ref(),
-                Column::Next => r.next.as_ref(),
-            };
-            match p {
-                Some(p) => {
-                    out.push(text(COL_TIME, cy, Align::Left, 32, GREY, &hm(p.start), None, false));
-                    out.push(text(
-                        COL_TITLE,
-                        cy,
-                        Align::Left,
-                        36,
-                        WHITE,
-                        &cut(&p.title, 44),
-                        Some((COL_TITLE, COL_RIGHT - 24)),
-                        false,
-                    ));
-                    match self.column {
-                        Column::Now => out.extend(bar(COL_RIGHT, cy, x1 - 40, p, at)),
-                        Column::Next => out.push(text(
-                            x1 - 40,
-                            cy,
-                            Align::Right,
-                            30,
-                            GREY,
-                            &format!("{} {} min", w.starts_in, minutes(p.start - at)),
-                            None,
-                            false,
-                        )),
-                    }
-                }
-                None => out.push(text(COL_TITLE, cy, Align::Left, 32, GREY, w.nothing, None, false)),
-            }
+        let mut out = vec![rect(PANEL_X0, PANEL_Y0, PANEL_X1, PANEL_Y1, PANEL, PANEL_ALPHA)];
+        match self.view {
+            View::Channels => self.render_channels(&mut out, now, lang),
+            View::Programmes => self.render_programmes(&mut out, now, lang),
         }
-        // The highlighted channel's programme, described.
-        let dy = list_y + ROWS as i32 * ROW_H + 16;
-        out.push(rect(x0 + 24, dy - 10, x1 - 24, dy - 8, GREY, "80"));
-        let clip = Some((x0 + 32, x1 - 32));
-        if let Some(r) = self.rows.get(self.at) {
-            let (p, other, other_word) = match self.column {
-                Column::Now => (r.now.as_ref(), r.next.as_ref(), w.then),
-                Column::Next => (r.next.as_ref(), r.now.as_ref(), w.now),
-            };
-            match p {
-                Some(p) => {
-                    let mut head = format!("{}–{}  {}", hm(p.start), hm(p.stop), p.title);
-                    if let Some(e) = &p.episode {
-                        head.push_str(&format!("  ({e})"));
-                    }
-                    out.push(text(
-                        x0 + 32,
-                        dy + 24,
-                        Align::Left,
-                        36,
-                        WHITE,
-                        &cut(&head, 80),
-                        Some((x0 + 32, x1 - 260)),
-                        true,
-                    ));
-                    let when = if p.start <= at {
-                        format!("{} {}", minutes(p.stop - at), w.left)
-                    } else {
-                        format!("{} {} min", w.starts_in, minutes(p.start - at))
-                    };
-                    out.push(text(x1 - 32, dy + 24, Align::Right, 30, GREY, &when, None, false));
-                    let about: Vec<&str> = [p.subtitle.as_deref(), p.desc.as_deref()].into_iter().flatten().collect();
-                    for (j, line) in wrap(&about.join(" – "), 100, 2).iter().enumerate() {
-                        out.push(text(x0 + 32, dy + 72 + j as i32 * 40, Align::Left, 30, LIGHT, line, clip, false));
-                    }
-                }
-                None => {
-                    out.push(text(x0 + 32, dy + 24, Align::Left, 36, WHITE, &cut(&r.name, 60), clip, true));
-                    let why = if other.is_some() { format!("{column}: {}", w.nothing) } else { w.no_guide.to_string() };
-                    out.push(text(x0 + 32, dy + 72, Align::Left, 30, GREY, &why, clip, false));
-                }
-            }
-            if let Some(o) = other {
-                let line = format!("{other_word}  {}  {}", hm(o.start), o.title);
-                out.push(text(x0 + 32, dy + 152, Align::Left, 30, GREY, &cut(&line, 100), clip, false));
-            }
-        }
-        out.push(text((x0 + x1) / 2, PANEL_Y1 - 28, Align::Center, 26, GREY, w.hint, None, false));
+        self.render_about(&mut out, now, lang);
+        out.push(self.hint(now, lang));
         out.join("\n")
     }
 
+    /// The time shown, in words: "Now", "Tomorrow 20:15".
+    fn when_words(&self, now: i64, lang: Lang) -> String {
+        match self.when {
+            When::Now => lang.words().now.to_string(),
+            When::Next => lang.words().next.to_string(),
+            When::At(t) => format!("{} {}", self.clock.day(t, now, lang), self.clock.hm(t)),
+        }
+    }
+
+    /// The panel's head: `title`, how far off the time shown is, and at
+    /// the right `right` and the clock.
+    fn head(&self, title: &str, right: &str, now: i64, lang: Lang) -> [String; 3] {
+        let y = PANEL_Y0 + HEADER_H / 2;
+        let off = match self.when {
+            When::At(t) if self.view == View::Channels => {
+                distance(t - now, lang).map(|d| format!("    {d}")).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        [
+            runs(PANEL_X0 + 32, y, Align::Left, 40, &[(WHITE, true, title), (GREY, false, &off)], None),
+            text(PANEL_X1 - 32, y, Align::Right, 36, GREY, &format!("{right}{}", self.clock.hm(now)), None, false),
+            rect(PANEL_X0 + 24, PANEL_Y0 + HEADER_H - 2, PANEL_X1 - 24, PANEL_Y0 + HEADER_H, GREY, "80"),
+        ]
+    }
+
+    /// Every channel with its programme at the time shown.
+    fn render_channels(&self, out: &mut Vec<String>, now: i64, lang: Lang) {
+        let w = lang.words();
+        let x1 = PANEL_X1;
+        let count =
+            if self.rows.is_empty() { String::new() } else { format!("{} / {}    ", self.at + 1, self.rows.len()) };
+        out.extend(self.head(&format!("{}  ·  {}", w.title, self.when_words(now, lang)), &count, now, lang));
+        let top = Self::top(self.at, self.rows.len());
+        for (i, r) in self.rows.iter().enumerate().skip(top).take(ROWS) {
+            let cy = row(out, i - top, i == self.at);
+            let grey = if i == self.at { LIGHT } else { GREY };
+            let playing = Some(r.id) == self.playing;
+            let num = if r.number > 0 { r.number.to_string() } else { String::new() };
+            let marker = if playing { format!("▶ {num}") } else { num };
+            out.push(text(COL_NUM, cy, Align::Right, 34, if playing { ACCENT } else { grey }, &marker, None, false));
+            let clip = Some((COL_NAME, COL_TIME - 24));
+            out.push(text(COL_NAME, cy, Align::Left, 36, WHITE, &cut(&r.name, 18), clip, false));
+            let Some(p) = self.shown(self.of(r.id), now) else {
+                out.push(text(COL_TITLE, cy, Align::Left, 32, grey, w.nothing, None, false));
+                continue;
+            };
+            // Another time: what begins then stands out from what has been
+            // running for a while.
+            let begins = matches!(self.when, When::At(t) if p.start > t - SOON);
+            let c = if begins { WHITE } else { grey };
+            out.push(text(COL_TIME, cy, Align::Left, 32, c, &self.clock.hm(p.start), None, false));
+            let clip = Some((COL_TITLE, COL_RIGHT - 24));
+            out.push(text(COL_TITLE, cy, Align::Left, 36, WHITE, &cut(&p.title, 44), clip, false));
+            // How far it is at that time; how long it takes if it only begins.
+            let right = match self.when {
+                When::Next => distance(p.start - now, lang).unwrap_or_default(),
+                When::At(_) if begins => format!("{} min", minutes(p.stop - p.start)),
+                _ => {
+                    out.extend(bar(COL_RIGHT, cy, x1 - 40, p, self.time(now)));
+                    continue;
+                }
+            };
+            out.push(text(x1 - 40, cy, Align::Right, 30, grey, &right, None, false));
+        }
+    }
+
+    /// The highlighted channel's programmes, one below the other.
+    fn render_programmes(&self, out: &mut Vec<String>, now: i64, lang: Lang) {
+        let w = lang.words();
+        let Some(r) = self.rows.get(self.at) else { return };
+        let number = if r.number > 0 { format!("{}  ", r.number) } else { String::new() };
+        // The times are in the list.
+        let when = match self.programme(now) {
+            Some(p) if matches!(self.when, When::At(_)) => self.clock.day(p.start, now, lang),
+            _ => self.when_words(now, lang),
+        };
+        out.extend(self.head(&format!("{number}{}  ·  {when}", cut(&r.name, 40)), "", now, lang));
+        let l = self.list();
+        if l.is_empty() {
+            let y = row(out, 0, false);
+            out.push(text(COL_DAY, y, Align::Left, 32, GREY, w.no_guide, None, false));
+        }
+        let at = self.cursor(now);
+        let top = Self::top(at, l.len());
+        let on = on_air(l, now).map(|p| p.start);
+        let mut day = String::new();
+        for (i, p) in l.iter().enumerate().skip(top).take(ROWS) {
+            let cy = row(out, i - top, i == at);
+            // The day, where it begins.
+            let d = self.clock.day(p.start, now, lang);
+            if d != day {
+                out.push(text(COL_DAY, cy, Align::Left, 32, LIGHT, &d, None, false));
+                day = d;
+            }
+            let (live, over) = (on == Some(p.start), p.stop <= now);
+            let grey = if i == at { LIGHT } else { GREY };
+            let (c, bright) = (if live { ACCENT } else { grey }, if over { grey } else { WHITE });
+            out.push(text(COL_START, cy, Align::Left, 32, c, &self.clock.hm(p.start), None, false));
+            let subtitle = p.subtitle.as_deref().map(str::trim).filter(|s| !s.is_empty() && *s != p.title);
+            let title = cut(&p.title, 64);
+            let more = subtitle
+                .filter(|_| title.chars().count() < 52)
+                .map(|s| format!("   {}", cut(s, 64 - title.chars().count())))
+                .unwrap_or_default();
+            let clip = Some((COL_START_TITLE, COL_RIGHT - 24));
+            let parts = [(bright, false, title.as_str()), (grey, false, more.as_str())];
+            out.push(runs(COL_START_TITLE, cy, Align::Left, 36, &parts, clip));
+            if live {
+                out.extend(bar(COL_RIGHT, cy, PANEL_X1 - 40, p, now));
+            } else {
+                let len = format!("{} min", minutes(p.stop - p.start));
+                out.push(text(PANEL_X1 - 40, cy, Align::Right, 30, grey, &len, None, false));
+            }
+        }
+    }
+
+    /// Below the list: the highlighted programme, described.
+    fn render_about(&self, out: &mut Vec<String>, now: i64, lang: Lang) {
+        let w = lang.words();
+        let Some(r) = self.rows.get(self.at) else { return };
+        let (x0, x1) = (PANEL_X0, PANEL_X1);
+        let dy = LIST_Y + ROWS as i32 * ROW_H + 16;
+        out.push(rect(x0 + 24, dy - 10, x1 - 24, dy - 8, GREY, "80"));
+        let clip = Some((x0 + 32, x1 - 32));
+        let line = |i: i32, c: &str, s: &str| text(x0 + 32, dy + 72 + i * 40, Align::Left, 30, c, s, clip, false);
+        let alone = self.view == View::Programmes;
+        let p = self.programme(now);
+        match p {
+            Some(p) => {
+                let mut head = format!("{}–{}  {}", self.clock.hm(p.start), self.clock.hm(p.stop), p.title);
+                if let Some(e) = &p.episode {
+                    head.push_str(&format!("  ({e})"));
+                }
+                let clip = Some((x0 + 32, x1 - 380));
+                out.push(text(x0 + 32, dy + 24, Align::Left, 36, WHITE, &cut(&head, 72), clip, true));
+                // The head says how far off another time is.
+                let when = match self.when {
+                    When::At(_) if !alone && (p.start > now || p.stop <= now) => {
+                        let facts = [p.category.clone(), p.year.map(|y| y.to_string())];
+                        facts.into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
+                    }
+                    _ => progress(p, now, lang),
+                };
+                out.push(text(x1 - 32, dy + 24, Align::Right, 30, GREY, &cut(&when, 24), None, false));
+                let about: Vec<&str> = [p.subtitle.as_deref(), p.desc.as_deref()].into_iter().flatten().collect();
+                let lines = wrap(&about.join(" – "), 100, if alone { 3 } else { 2 });
+                out.extend((0..).zip(&lines).map(|(i, l)| line(i, LIGHT, l)));
+            }
+            None => {
+                out.push(text(x0 + 32, dy + 24, Align::Left, 36, WHITE, &cut(&r.name, 60), clip, true));
+                let why = if self.list().is_empty() {
+                    w.no_guide.to_string()
+                } else {
+                    format!("{}: {}", self.when_words(now, lang), w.nothing)
+                };
+                out.push(line(0, GREY, &why));
+            }
+        }
+        // What comes after it (one channel's list shows that itself).
+        let then = after(self.list(), p.map_or(self.time(now), |p| p.start));
+        if let Some(o) = then.filter(|_| !alone) {
+            out.push(line(2, GREY, &cut(&format!("{}  {}  {}", w.then, self.clock.hm(o.start), o.title), 100)));
+        }
+    }
+
+    /// The keys, at the foot of the panel; the colour keys as dots.
+    fn hint(&self, now: i64, lang: Lang) -> String {
+        let w = lang.words();
+        let evening = format!("{}:{:02}", EVENING.0, EVENING.1);
+        let (keys, blue, back) = match (self.view, self.when) {
+            (View::Channels, When::At(_)) => (w.hint_channels, w.hint_one, w.hint_now),
+            (View::Channels, _) => (w.hint_channels, w.hint_one, w.hint_close),
+            (View::Programmes, _) => (w.hint_programmes, w.hint_all, w.hint_all_back),
+        };
+        let mut parts = vec![(GREY, false, keys)];
+        for (c, s) in [(GREEN, evening.as_str()), (YELLOW, w.hint_info), (BLUE, blue)] {
+            parts.extend([(GREY, false, "    "), (c, false, "● "), (GREY, false, s)]);
+        }
+        let ok = self.hint_ok(now, lang);
+        parts.extend([(GREY, false, "    "), (GREY, false, ok), (GREY, false, "    "), (GREY, false, back)]);
+        runs((PANEL_X0 + PANEL_X1) / 2, PANEL_Y1 - 28, Align::Center, 26, &parts, None)
+    }
+
+    /// OK leads to the channel, also from a programme that is not on now.
+    fn hint_ok(&self, now: i64, lang: Lang) -> &'static str {
+        let w = lang.words();
+        if self.programme(now).is_none_or(|p| p.start <= now && p.stop > now) { w.hint_watch } else { w.hint_switch }
+    }
+
     /// The details of programme `p` on channel `r`, its text from `line` on.
-    fn render_details(
-        &self,
-        r: &Row,
-        p: &Programme,
-        line: usize,
-        at: i64,
-        lang: Lang,
-        hm: &dyn Fn(i64) -> String,
-    ) -> String {
+    fn render_details(&self, r: &Row, p: &Programme, line: usize, now: i64, lang: Lang) -> String {
         let w = lang.words();
         let (x0, x1, y0) = (PANEL_X0, PANEL_X1, PANEL_Y0);
         let (left, right) = (x0 + 32, x1 - 32);
         let clip = Some((left, right));
         let mut out = vec![rect(x0, y0, x1, PANEL_Y1, PANEL, PANEL_ALPHA)];
-        // The channel, now or next, and the clock.
+        // The channel, now, next or the day, and the clock.
         let head_y = y0 + HEADER_H / 2;
-        let column = match self.column {
-            Column::Now => w.now,
-            Column::Next => w.next,
+        let when = match self.when {
+            When::At(_) => self.clock.day(p.start, now, lang),
+            _ => self.when_words(now, lang),
         };
         let number = if r.number > 0 { format!("{}  ", r.number) } else { String::new() };
-        let head = format!("{number}{}  ·  {column}", cut(&r.name, 40));
+        let head = format!("{number}{}  ·  {when}", cut(&r.name, 40));
         out.push(text(left, head_y, Align::Left, 40, WHITE, &head, None, true));
-        out.push(text(right, head_y, Align::Right, 36, GREY, &hm(at), None, false));
+        out.push(text(right, head_y, Align::Right, 36, GREY, &self.clock.hm(now), None, false));
         out.push(rect(x0 + 24, y0 + HEADER_H - 2, x1 - 24, y0 + HEADER_H, GREY, "80"));
         // The title, then when it runs and how far it has.
         let y = y0 + HEADER_H + 44;
         out.push(text(left, y, Align::Left, 46, WHITE, &cut(&p.title, 72), clip, true));
+        let hm = |t| self.clock.hm(t);
         let mut when = format!("{}–{}  ·  {} min", hm(p.start), hm(p.stop), minutes(p.stop - p.start));
-        if p.start > at {
-            when.push_str(&format!("  ·  {} {} min", w.starts_in, minutes(p.start - at)));
-        } else if p.stop > at {
-            when.push_str(&format!("  ·  {} {}", minutes(p.stop - at), w.left));
+        let far = progress(p, now, lang);
+        if !far.is_empty() {
+            when.push_str(&format!("  ·  {far}"));
         }
         out.push(text(left, y + 52, Align::Left, 32, LIGHT, &when, clip, false));
-        if p.start <= at {
-            out.extend(bar(COL_RIGHT, y + 52, right, p, at));
+        if p.start <= now && p.stop > now {
+            out.extend(bar(COL_RIGHT, y + 52, right, p, now));
         }
         // What it is: genre, year, episode, and what comes with it.
-        let in_mediathek = p.mediathek.as_ref().is_some_and(|m| m.to.is_none_or(|t| t > at));
+        let in_mediathek = p.mediathek.as_ref().is_some_and(|m| m.to.is_none_or(|t| t > now));
         let facts: Vec<String> = [
             p.category.clone(),
             p.year.map(|y| y.to_string()),
@@ -575,7 +1006,8 @@ impl Screen {
             out.push(rect(SCROLL_X, top, SCROLL_X + 6, top + h, GREY, "B0"));
             out.push(rect(SCROLL_X, top + part(from), SCROLL_X + 6, top + part(from + DETAIL_LINES), WHITE, "10"));
         }
-        out.push(text((x0 + x1) / 2, PANEL_Y1 - 28, Align::Center, 26, GREY, w.hint_details, None, false));
+        let hint = [w.hint_details, self.hint_ok(now, lang), w.hint_list].join("    ");
+        out.push(text((x0 + x1) / 2, PANEL_Y1 - 28, Align::Center, 26, GREY, &hint, None, false));
         out.join("\n")
     }
 }
@@ -665,6 +1097,11 @@ const COL_NAME: i32 = PANEL_X0 + 148;
 const COL_TIME: i32 = PANEL_X0 + 560;
 const COL_TITLE: i32 = PANEL_X0 + 680;
 const COL_RIGHT: i32 = PANEL_X1 - 240;
+const LIST_Y: i32 = PANEL_Y0 + HEADER_H + 8;
+/// One channel's programmes: the day, the time, the title.
+const COL_DAY: i32 = PANEL_X0 + 40;
+const COL_START: i32 = PANEL_X0 + 220;
+const COL_START_TITLE: i32 = PANEL_X0 + 330;
 /// The details' text: where it starts, its lines, and the scroll bar.
 const DETAIL_Y: i32 = PANEL_Y0 + HEADER_H + 180;
 const DETAIL_LINE_H: i32 = 42;
@@ -677,6 +1114,10 @@ pub(crate) const ACCENT: &str = "00C8FF";
 pub(crate) const PANEL: &str = "100C0A";
 pub(crate) const PANEL_ALPHA: &str = "0C";
 const HIGHLIGHT: &str = "8A5A28";
+/// The remote's colour keys.
+const GREEN: &str = "50BE3C";
+const YELLOW: &str = "28C8F0";
+const BLUE: &str = "FF8C50";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Align {
@@ -698,17 +1139,39 @@ pub(crate) fn text(
     clip: Option<(i32, i32)>,
     bold: bool,
 ) -> String {
+    runs(x, y, align, size, &[(c, bold, s)], clip)
+}
+
+/// The same with several parts, each in its colour, bold or not.
+fn runs(x: i32, y: i32, align: Align, size: u32, parts: &[(&str, bool, &str)], clip: Option<(i32, i32)>) -> String {
     let an = match align {
         Align::Left => 4,
         Align::Center => 5,
         Align::Right => 6,
     };
     let clip = clip.map(|(a, b)| format!("\\clip({a},{},{b},{})", y - 40, y + 40)).unwrap_or_default();
-    format!(
-        "{{\\an{an}\\pos({x},{y}){clip}\\fs{size}\\b{}\\q2\\bord1.5\\shad0\\3c&H000000&\\1c&H{c}&\\1a&H00&}}{}",
-        u8::from(bold),
-        esc(s)
-    )
+    let mut out = String::new();
+    for (i, (c, bold, s)) in parts.iter().enumerate() {
+        let b = u8::from(*bold);
+        if i == 0 {
+            out = format!(
+                "{{\\an{an}\\pos({x},{y}){clip}\\fs{size}\\b{b}\\q2\\bord1.5\\shad0\\3c&H000000&\\1c&H{c}&\\1a&H00&}}"
+            );
+        } else if !s.is_empty() {
+            out.push_str(&format!("{{\\b{b}\\1c&H{c}&}}"));
+        }
+        out.push_str(&esc(s));
+    }
+    out
+}
+
+/// Row `i` of the list: its bar if highlighted; the middle of its height.
+fn row(out: &mut Vec<String>, i: usize, highlighted: bool) -> i32 {
+    let y = LIST_Y + i as i32 * ROW_H;
+    if highlighted {
+        out.push(rect(PANEL_X0 + 16, y + 2, PANEL_X1 - 16, y + ROW_H - 2, HIGHLIGHT, "10"));
+    }
+    y + ROW_H / 2
 }
 
 /// A filled rectangle; `alpha` 00 is opaque, FF invisible.
@@ -728,6 +1191,37 @@ fn bar(x0: i32, y: i32, x1: i32, p: &Programme, at: i64) -> [String; 2] {
 /// Whole minutes, rounded up.
 fn minutes(s: i64) -> i64 {
     (s.max(0) + 59) / 60
+}
+
+/// How far off something `s` seconds from now is: "in 45 min", "2 h 5 min
+/// ago"; nothing from a day on.
+fn distance(s: i64, lang: Lang) -> Option<String> {
+    let m = if s < 0 { -s / 60 } else { minutes(s) };
+    let n = match m {
+        ..=90 => format!("{m} min"),
+        m if m % 60 == 0 => format!("{} h", m / 60),
+        m => format!("{} h {} min", m / 60, m % 60),
+    };
+    let w = lang.words();
+    match (s < 0, lang) {
+        _ if m >= 24 * 60 => None,
+        (false, _) => Some(format!("{} {n}", w.starts_in)),
+        (true, Lang::De) => Some(format!("{} {n}", w.ago)),
+        (true, Lang::En) => Some(format!("{n} {}", w.ago)),
+    }
+}
+
+/// Where programme `p` stands: how long it still runs, when it begins (if
+/// today), or that it is over.
+fn progress(p: &Programme, now: i64, lang: Lang) -> String {
+    let w = lang.words();
+    if p.stop <= now {
+        w.over.to_string()
+    } else if p.start <= now {
+        format!("{} {}", minutes(p.stop - now), w.left)
+    } else {
+        distance(p.start - now, lang).unwrap_or_default()
+    }
 }
 
 /// Text for an ASS event: no override blocks or line breaks from outside.
@@ -780,17 +1274,6 @@ fn wrap(s: &str, width: usize, lines: usize) -> Vec<String> {
     out.into_iter().map(|l| cut(&l, width)).collect()
 }
 
-/// The local time of day: "20:15".
-pub fn local_hm(t: i64) -> String {
-    let tt = t as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: tt and tm are valid; localtime_r is thread-safe.
-    if unsafe { libc::localtime_r(&tt, &mut tm) }.is_null() {
-        return String::new();
-    }
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -799,59 +1282,304 @@ mod tests {
         Programme { start, stop, title: title.into(), ..Default::default() }
     }
 
-    fn rows(n: i64) -> Vec<Row> {
-        (1..=n).map(|i| Row::new(i * 10, i as u32, &format!("Channel {i}"), vec![], 0)).collect()
+    /// Channels with ids 1, 2, … and their programmes.
+    fn screen(channels: Vec<(&str, Vec<Programme>)>, now: i64) -> Screen {
+        let row =
+            |(i, c): (usize, &(&str, Vec<Programme>))| Row { id: i as i64 + 1, number: i as u32 + 1, name: c.0.into() };
+        let rows = channels.iter().enumerate().map(row).collect();
+        let channels = channels.into_iter().enumerate().map(|(i, c)| (i as i64 + 1, c.1)).collect();
+        let mut s = Screen::new(rows, Arc::new(Guide { channels, ..Default::default() }), Some(1), now);
+        s.clock = Clock::Utc;
+        s
     }
 
-    fn hm(t: i64) -> String {
-        format!("{:02}:{:02}", t / 3600 % 24, t / 60 % 60)
+    fn names(n: usize) -> Vec<(&'static str, Vec<Programme>)> {
+        vec![("Channel", vec![]); n]
+    }
+
+    /// The title shown for each channel.
+    fn titles(s: &Screen, now: i64) -> Vec<String> {
+        s.rows.iter().map(|r| s.shown(s.of(r.id), now).map_or("-".into(), |p| p.title.clone())).collect()
+    }
+
+    const DAY: i64 = 86_400;
+    /// 20:30 on Wednesday 23 December 2026.
+    const AT: i64 = 1_798_057_800;
+
+    /// The time `hhmm`, `day` days after the one of [`AT`].
+    fn t(day: i64, hhmm: i64) -> i64 {
+        AT.div_euclid(DAY) * DAY + day * DAY + (hhmm / 100) * 3600 + (hhmm % 100) * 60
+    }
+
+    /// Programmes one after the other: the times they begin, and the last
+    /// one's end.
+    fn day(day: i64, times: &[(i64, &str)], end: i64) -> Vec<Programme> {
+        let ends = times.iter().skip(1).map(|x| x.0).chain([end]);
+        times.iter().zip(ends).map(|(x, e)| p(t(day, x.0), t(day, e), x.1)).collect()
+    }
+
+    /// Three channels whose programmes begin at different times, today and
+    /// tomorrow; the fourth has none.
+    fn evening() -> Screen {
+        let one =
+            |d| day(d, &[(1800, "Sport"), (2000, "News"), (2015, "Film"), (2145, "Report"), (2215, "Late film")], 2359);
+        let two = |d| {
+            day(d, &[(1900, "Bulletin"), (1925, "Series"), (2015, "Crime"), (2115, "Journal"), (2145, "Talk")], 2330)
+        };
+        let three = |d| day(d, &[(1850, "Magazine"), (2020, "Documentary"), (2150, "Concert")], 2350);
+        let both = |f: &dyn Fn(i64) -> Vec<Programme>| [f(0), f(1)].concat();
+        screen(vec![("One", both(&one)), ("Two", both(&two)), ("Three", both(&three)), ("Four", vec![])], AT)
     }
 
     #[test]
-    fn now_and_next() {
-        let at = 20 * 3600 + 30 * 60;
-        let list =
-            vec![p(at - 7200, at - 3600, "Over"), p(at - 1800, at + 900, "On air"), p(at + 900, at + 4500, "Later")];
-        let r = Row::new(1, 1, "Das Erste", list, at);
-        assert_eq!((r.now.unwrap().title.as_str(), r.next.unwrap().title.as_str()), ("On air", "Later"));
-        // A gap: nothing on air, the next one known.
-        let r = Row::new(1, 1, "x", vec![p(at + 600, at + 1200, "Soon")], at);
-        assert_eq!((r.now, r.next.unwrap().title.as_str()), (None, "Soon"));
+    fn at_a_time() {
+        let l = day(0, &[(1900, "a"), (2000, "b"), (2020, "c"), (2200, "d")], 2300);
+        let show = |hhmm| at_time(&l, t(0, hhmm)).map(|p| p.title.as_str());
+        assert_eq!(show(1930), Some("a"));
+        assert_eq!(show(2000), Some("b"));
+        assert_eq!(show(2009), Some("b"));
+        assert_eq!(show(2015), Some("c"), "b ends in 5 minutes");
+        assert_eq!(show(1852), Some("a"), "nothing yet, but soon");
+        assert_eq!((show(1830), show(2300)), (None, None));
+        // A short one that begins right then is what was asked for.
+        let l = day(0, &[(2000, "news"), (2005, "weather"), (2010, "film")], 2200);
+        assert_eq!(at_time(&l, t(0, 2005)).unwrap().title, "weather");
+        // Two sources overlap: the later one.
+        let l = vec![p(0, 100, "x"), p(50, 150, "y")];
+        assert_eq!((on_air(&l, 60).unwrap().title.as_str(), before(&l, 50).unwrap().title.as_str()), ("y", "x"));
+    }
+
+    #[test]
+    fn along_the_programmes() {
+        let mut s = evening();
+        assert_eq!(titles(&s, AT), ["Film", "Crime", "Documentary", "-"]);
+        s.key(Key::Right, AT);
+        assert_eq!(
+            (s.when, titles(&s, AT)),
+            (When::Next, ["Report", "Journal", "Concert", "-"].map(String::from).to_vec())
+        );
+        // Then the highlighted channel sets the time for all.
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::At(t(0, 2215)));
+        assert_eq!(titles(&s, AT), ["Late film", "Talk", "Concert", "-"]);
+        // Up and down leave the time alone, however far they go.
+        for k in [Key::Down, Key::Down, Key::Down, Key::Up, Key::Up] {
+            s.key(k, AT);
+        }
+        assert_eq!((s.at, s.when), (1, When::At(t(0, 2215))));
+        // Now along the second channel's.
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::At(t(1, 1900)));
+        s.key(Key::Left, AT);
+        s.key(Key::Left, AT);
+        assert_eq!(s.when, When::Next, "Talk, then Journal: its next one");
+        s.key(Key::Left, AT);
+        assert_eq!(s.when, When::Now);
+        // The past.
+        s.key(Key::Left, AT);
+        assert_eq!((s.when, titles(&s, AT)[0].as_str()), (When::At(t(0, 1925)), "Sport"));
+        s.key(Key::Left, AT);
+        assert_eq!(s.when, When::At(t(0, 1900)));
+        s.key(Key::Right, AT);
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::Now);
+        // Back leads to now, then closes.
+        s.key(Key::Evening, AT);
+        assert_eq!((s.key(Key::Back, AT), s.when), (Outcome::Redraw, When::Now));
+        assert_eq!(s.key(Key::Back, AT), Outcome::Close);
+    }
+
+    #[test]
+    fn a_later_time_does_not_go_back() {
+        // At 21:30, the first channel still shows what is on air now; right
+        // leads to what follows, for all at that time.
+        let mut s = evening();
+        s.when = When::At(t(0, 2130));
+        assert_eq!(titles(&s, AT)[0], "Film");
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::At(t(0, 2145)));
+        assert_eq!(titles(&s, AT), ["Report", "Talk", "Concert", "-"], "Three: begins in 5 minutes");
+        s.key(Key::Left, AT);
+        assert_eq!(s.when, When::Now);
+        // From the past over a gap (nothing on air now): now comes first.
+        let gap = |now| screen(vec![("A", day(0, &[(1800, "a")], 1900)), ("A", day(0, &[(2200, "b")], 2300))], now);
+        let mut s = gap(AT);
+        s.when = When::At(t(0, 1800));
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::At(t(0, 1830)), "nothing further known here: half hours");
+        s.at = 1;
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::Now);
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::Next);
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::Next, "nothing known of any channel later");
+    }
+
+    #[test]
+    fn a_channel_without_programmes() {
+        let mut s = evening();
+        s.at = 3;
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::At(t(0, 2100)));
+        s.key(Key::Right, AT);
+        assert_eq!(s.when, When::At(t(0, 2130)));
+        s.key(Key::Left, AT);
+        s.key(Key::Left, AT);
+        assert_eq!(s.when, When::Now);
+        s.key(Key::Left, AT);
+        assert_eq!(s.when, When::At(t(0, 2000)));
+        // Nothing to describe or to list, but both can be asked for.
+        s.key(Key::Info, AT);
+        assert_eq!(s.details, None);
+        s.key(Key::Channel, AT);
+        for k in [Key::Down, Key::Up, Key::PageDown, Key::PageUp, Key::Info] {
+            assert_eq!(s.key(k, AT), Outcome::Redraw);
+        }
+        assert!(s.render(AT, Lang::En).contains("No programme information for this channel"));
+        // No guide at all: every key is harmless.
+        let mut s = screen(names(3), AT);
+        for k in [Key::Right, Key::Left, Key::Evening, Key::DayForward, Key::DayBack] {
+            s.key(k, AT);
+            assert_eq!(s.when, When::Now);
+        }
+    }
+
+    #[test]
+    fn evenings_and_days() {
+        let mut s = evening();
+        s.key(Key::Evening, AT);
+        assert_eq!(s.when, When::At(t(1, 2015)), "today's has begun: tomorrow's");
+        assert_eq!(titles(&s, AT), ["Film", "Crime", "Documentary", "-"]);
+        s.key(Key::Evening, AT);
+        assert_eq!(s.when, When::At(t(1, 2015)), "none known after that");
+        s.key(Key::DayBack, AT);
+        assert_eq!(s.when, When::Now, "today's 20:15 is past: now comes first");
+        // In the afternoon.
+        let noon = t(0, 1830);
+        s.key(Key::Evening, noon);
+        assert_eq!(s.when, When::At(t(0, 2015)));
+        s.key(Key::Evening, noon);
+        assert_eq!(s.when, When::At(t(1, 2015)));
+        s.key(Key::Evening, noon);
+        assert_eq!(s.when, When::At(t(0, 2015)), "after the last one, tonight's");
+        s.when = When::Now;
+        s.key(Key::DayForward, noon);
+        assert_eq!(s.when, When::At(t(1, 1830)));
+        s.key(Key::DayForward, noon);
+        assert_eq!(s.when, When::At(t(1, 1830)), "no further day known");
+        s.key(Key::DayBack, noon + 5);
+        assert_eq!(s.when, When::Now, "the same time today");
+        s.key(Key::DayBack, noon);
+        assert_eq!(s.when, When::Now, "nothing known of yesterday");
+    }
+
+    #[test]
+    fn one_channel() {
+        let mut s = evening();
+        s.key(Key::Channel, AT);
+        assert_eq!((s.view, s.cursor(AT)), (View::Programmes, 2));
+        s.key(Key::Down, AT);
+        assert_eq!(s.when, When::Next);
+        s.key(Key::Down, AT);
+        assert_eq!(s.when, When::At(t(0, 2215)));
+        s.key(Key::Down, AT);
+        assert_eq!(s.when, When::At(t(1, 1800)), "the next day");
+        let ass = s.render(AT, Lang::De);
+        for part in ["1  One  ·  Morgen", "in 21 h 30 min", "}Heute", "}Morgen", "}Sport", "Alle Sender", "90 min"] {
+            assert!(ass.contains(part), "{part}: {ass}");
+        }
+        s.key(Key::PageUp, AT);
+        assert_eq!(s.cursor(AT), 0);
+        s.key(Key::Up, AT);
+        assert_eq!(s.cursor(AT), 0, "the first one known");
+        s.key(Key::PageDown, AT);
+        s.key(Key::PageDown, AT);
+        assert_eq!(s.cursor(AT), 9, "the last one");
+        // The other channels at the same time; the list keeps it too.
+        s.key(Key::Evening, AT);
+        s.key(Key::Evening, AT);
+        s.key(Key::Right, AT);
+        assert_eq!((s.at, s.when, s.programme(AT).unwrap().title.as_str()), (1, When::At(t(1, 2015)), "Crime"));
+        s.key(Key::Left, AT);
+        s.key(Key::Left, AT);
+        assert_eq!(s.at, 3, "around");
+        s.key(Key::Right, AT);
+        s.key(Key::Back, AT);
+        assert_eq!((s.view, s.when, s.at), (View::Channels, When::At(t(1, 2015)), 0));
+        // The details of one lead along the programmes, and back here.
+        s.key(Key::Channel, AT);
+        s.key(Key::Info, AT);
+        s.key(Key::Right, AT);
+        assert_eq!((s.programme(AT).unwrap().title.as_str(), s.details), ("Report", Some(0)));
+        let ass = s.render(AT, Lang::En);
+        assert!(ass.contains("1  One  ·  Tomorrow") && ass.contains("OK go to channel    Back to the list"), "{ass}");
+        s.key(Key::Back, AT);
+        assert_eq!((s.view, s.details), (View::Programmes, None));
+        assert_eq!(s.key(Key::Ok, AT), Outcome::Switch(1));
+        s.key(Key::Info, AT);
+        s.key(Key::Channel, AT);
+        assert_eq!((s.view, s.details), (View::Programmes, None));
+        s.key(Key::Channel, AT);
+        assert_eq!(s.view, View::Channels);
     }
 
     #[test]
     fn keys() {
-        let mut s = Screen::new(rows(20), Some(30));
-        assert_eq!(s.at, 2, "the channel playing is highlighted");
-        assert_eq!(s.key(Key::Up), Outcome::Redraw);
-        assert_eq!(s.key(Key::Up), Outcome::Redraw);
-        assert_eq!(s.at, 0);
-        s.key(Key::Up);
-        assert_eq!(s.at, 19, "around");
-        s.key(Key::Down);
-        assert_eq!(s.at, 0);
-        s.key(Key::PageDown);
-        assert_eq!(s.at, ROWS);
-        s.key(Key::PageDown);
-        s.key(Key::PageDown);
-        assert_eq!(s.at, 19);
-        s.key(Key::PageDown);
-        assert_eq!(s.at, 0, "from the last one to the first");
-        s.key(Key::PageUp);
-        assert_eq!(s.at, 19);
-        s.key(Key::Right);
-        assert_eq!(s.column, Column::Next);
-        s.key(Key::Left);
-        assert_eq!(s.column, Column::Now);
-        assert_eq!(s.key(Key::Ok), Outcome::Switch(200));
+        let mut s = screen(names(20), 0);
         s.at = 2;
-        assert_eq!(s.key(Key::Ok), Outcome::Switch(30), "the channel playing: the player decides");
-        assert_eq!(s.key(Key::Back), Outcome::Close);
-        let mut empty = Screen::new(vec![], None);
-        assert_eq!(empty.key(Key::Down), Outcome::Redraw);
-        assert_eq!(empty.key(Key::Ok), Outcome::Close);
+        assert_eq!(s.key(Key::Up, 0), Outcome::Redraw);
+        assert_eq!(s.key(Key::Up, 0), Outcome::Redraw);
+        assert_eq!(s.at, 0);
+        s.key(Key::Up, 0);
+        assert_eq!(s.at, 19, "around");
+        s.key(Key::Down, 0);
+        assert_eq!(s.at, 0);
+        s.key(Key::PageDown, 0);
+        assert_eq!(s.at, ROWS);
+        s.key(Key::PageDown, 0);
+        s.key(Key::PageDown, 0);
+        assert_eq!(s.at, 19);
+        s.key(Key::PageDown, 0);
+        assert_eq!(s.at, 0, "from the last one to the first");
+        s.key(Key::PageUp, 0);
+        assert_eq!(s.at, 19);
+        assert_eq!(s.key(Key::Ok, 0), Outcome::Switch(20));
+        s.at = 0;
+        assert_eq!(s.key(Key::Ok, 0), Outcome::Switch(1), "the channel playing: the player decides");
+        assert_eq!(s.key(Key::Back, 0), Outcome::Close);
+        let row = |id| Row { id, number: 0, name: String::new() };
+        let playing = Screen::new((1..5).map(row).collect(), Default::default(), Some(3), 0);
+        assert_eq!(playing.at, 2, "the channel playing is highlighted");
+        let mut empty = screen(vec![], 0);
+        for k in [Key::Down, Key::Right, Key::Evening, Key::Channel, Key::Info] {
+            assert_eq!(empty.key(k, 0), Outcome::Redraw);
+        }
+        assert!(empty.render(0, Lang::En).contains("TV guide"));
+        assert_eq!(empty.key(Key::Ok, 0), Outcome::Close);
         assert_eq!(Key::parse("page_down"), Some(Key::PageDown));
+        assert_eq!(Key::parse("day_forward"), Some(Key::DayForward));
         assert_eq!(Key::parse("menu"), None);
+    }
+
+    #[test]
+    fn days_in_words() {
+        let day = |d, lang| Clock::Utc.day(t(d, 2015), AT, lang);
+        assert_eq!([-1, 0, 1].map(|d| day(d, Lang::De)), ["Gestern", "Heute", "Morgen"]);
+        assert_eq!([2, 9].map(|d| day(d, Lang::De)), ["Fr 25.12.", "Fr 1.1."]);
+        assert_eq!([-2, 9].map(|d| day(d, Lang::En)), ["Mon 21 Dec", "Fri 1 Jan"]);
+        assert_eq!(Clock::Utc.evening(AT), t(1, 2015));
+        assert_eq!(Clock::Utc.evening(t(8, 2014)), t(8, 2015));
+        assert_eq!(Clock::Utc.days_later(AT, 9), AT + 9 * DAY);
+        assert_eq!(distance(45 * 60, Lang::En).unwrap(), "in 45 min");
+        assert_eq!(distance(200 * 60, Lang::De).unwrap(), "in 3 h 20 min");
+        assert_eq!(distance(-120 * 60, Lang::De).unwrap(), "vor 2 h");
+        assert_eq!(distance(-30 * 60 - 40, Lang::En).unwrap(), "30 min ago");
+        assert_eq!(distance(DAY, Lang::En), None);
+        // The local clock agrees with itself, whatever the zone.
+        let e = Clock::Local.evening(AT);
+        assert_eq!(local_hm(e), "20:15");
+        assert_eq!(local_hm(Clock::Local.days_later(e, 200)), "20:15", "across daylight saving");
     }
 
     fn long(start: i64, stop: i64) -> Programme {
@@ -872,17 +1600,17 @@ mod tests {
 
     #[test]
     fn details() {
-        let at = 20 * 3600 + 30 * 60;
+        let at = AT;
         let list = vec![
-            Row::new(1, 3, "Das Erste HD", vec![long(at - 900, at + 2700), p(at + 2700, at + 3600, "Tagesthemen")], at),
-            Row::new(2, 4, "ZDF", vec![], at),
+            ("Das Erste HD", vec![long(at - 900, at + 2700), p(at + 2700, at + 3600, "Tagesthemen")]),
+            ("ZDF", vec![]),
         ];
-        let mut s = Screen::new(list.clone(), Some(1));
-        assert_eq!(s.key(Key::Info), Outcome::Redraw);
+        let mut s = screen(list.clone(), at);
+        assert_eq!(s.key(Key::Info, at), Outcome::Redraw);
         assert_eq!(s.details, Some(0));
-        let ass = s.render(at, Lang::De, &hm);
+        let ass = s.render(at, Lang::De);
         for part in [
-            "3  Das Erste HD  ·  Jetzt",
+            "1  Das Erste HD  ·  Jetzt",
             "}Tatort",
             "20:15–21:15  ·  60 min  ·  45 min übrig",
             "Krimi  ·  2024  ·  S2 E5  ·  Untertitel  ·  Audiodeskription",
@@ -897,42 +1625,47 @@ mod tests {
             assert!(line.starts_with("{\\an"), "one event per line: {line}");
         }
         // Down to the end, and no further; a page up again.
-        let n = describe(s.programme().unwrap()).len();
+        let n = describe(s.programme(at).unwrap()).len();
         assert!(n > DETAIL_LINES + 3, "{n}");
         for _ in 0..n + 5 {
-            s.key(Key::Down);
+            s.key(Key::Down, at);
         }
         assert_eq!(s.details, Some(n - DETAIL_LINES));
-        let ass = s.render(at, Lang::De, &hm);
+        let ass = s.render(at, Lang::De);
         assert!(ass.contains("}Regie: Erika Beispiel") && ass.contains("}Mit: Max Muster, (x)"), "{ass}");
-        s.key(Key::PageUp);
+        s.key(Key::PageUp, at);
         assert_eq!(s.details, Some((n - DETAIL_LINES).saturating_sub(DETAIL_LINES - 1)));
         // The next programme, from its top; it has no text.
-        s.key(Key::Right);
-        assert_eq!((s.column, s.details), (Column::Next, Some(0)));
-        let ass = s.render(at, Lang::En, &hm);
+        s.key(Key::Right, at);
+        assert_eq!((s.when, s.details), (When::Next, Some(0)));
+        let ass = s.render(at, Lang::En);
         assert!(ass.contains("Next") && ass.contains("}Tagesthemen") && ass.contains("}No description"), "{ass}");
         assert!(ass.contains("in 45 min"));
         // It has begun meanwhile and nothing is known after it: the details
         // close (nothing to describe).
-        let later = at + 2800;
-        s.refresh(vec![Row::new(1, 3, "Das Erste HD", vec![p(at + 2700, at + 3600, "Tagesthemen")], later)], Some(1));
+        let (rows, guide, later) = (s.rows.clone(), s.guide.clone(), at + 2800);
+        s.refresh(rows, guide, Some(1), later);
         assert_eq!(s.details, None);
         // Back and Info lead to the list, Back from there closes the guide.
-        let mut s = Screen::new(list, Some(1));
-        s.key(Key::Info);
-        assert_eq!((s.key(Key::Info), s.details), (Outcome::Redraw, None));
-        s.key(Key::Info);
-        assert_eq!((s.key(Key::Back), s.details), (Outcome::Redraw, None));
-        assert_eq!(s.key(Key::Back), Outcome::Close);
-        s.key(Key::Info);
-        assert_eq!(s.key(Key::Ok), Outcome::Switch(1));
+        let mut s = screen(list, at);
+        s.key(Key::Info, at);
+        assert_eq!((s.key(Key::Info, at), s.details), (Outcome::Redraw, None));
+        s.key(Key::Info, at);
+        assert_eq!((s.key(Key::Back, at), s.details), (Outcome::Redraw, None));
+        assert_eq!(s.key(Key::Back, at), Outcome::Close);
+        s.key(Key::Info, at);
+        assert_eq!(s.key(Key::Ok, at), Outcome::Switch(1));
         // Nothing known of the programme: no details.
         s.details = None;
-        s.key(Key::Down);
-        s.key(Key::Info);
+        s.key(Key::Down, at);
+        s.key(Key::Info, at);
         assert_eq!(s.details, None);
         assert_eq!(Key::parse("info"), Some(Key::Info));
+        // One that is over says so.
+        let mut s = evening();
+        s.when = When::At(t(0, 1800));
+        s.key(Key::Info, AT);
+        assert!(s.render(AT, Lang::En).contains("18:00–20:00  ·  120 min  ·  over"));
     }
 
     #[test]
@@ -955,62 +1688,127 @@ mod tests {
         assert_eq!(text(&one).concat(), one);
     }
 
-    /// Writes the guide and its details as ASS events into
-    /// `PRMP_CARD_DIR`, to look at in mpv.
+    /// Writes the guide's views as ASS events into `PRMP_CARD_DIR`, to look
+    /// at in mpv. The programmes are made up.
     #[test]
     #[ignore]
     fn dump_guide() {
         let Ok(dir) = std::env::var("PRMP_CARD_DIR") else { return };
-        let at = 20 * 3600 + 30 * 60;
-        let mut list =
-            vec![Row::new(1, 1, "Das Erste HD", vec![long(at - 900, at + 2700), long(at + 2700, at + 7200)], at)];
-        list.extend(
-            (2..=12).map(|i| {
-                Row::new(i, i as u32, &format!("Sender {i} HD"), vec![p(at - 60, at + 600, "Nachrichten")], at)
-            }),
-        );
-        let mut s = Screen::new(list, Some(1));
-        std::fs::write(format!("{dir}/guide.ass"), s.render(at, Lang::De, &hm)).unwrap();
-        s.key(Key::Info);
-        std::fs::write(format!("{dir}/details.ass"), s.render(at, Lang::De, &hm)).unwrap();
-        s.key(Key::PageDown);
-        s.key(Key::PageDown);
-        std::fs::write(format!("{dir}/details-end.ass"), s.render(at, Lang::En, &hm)).unwrap();
+        let mut one = day(0, &[(1750, "Quizshow"), (1850, "Vorabendserie"), (2000, "Nachrichten")], 2015);
+        one.push(long(t(0, 2015), t(0, 2145)));
+        one.extend(day(
+            0,
+            &[(2145, "Reportage: Leben am Fluss"), (2215, "Nachrichten am Abend"), (2245, "Der Spätfilm")],
+            2359,
+        ));
+        let morning = [
+            (0, "Kurzfilme"),
+            (530, "Morgenmagazin"),
+            (900, "Nachrichten"),
+            (905, "Garten und Küche"),
+            (955, "Zoogeschichten"),
+        ];
+        one.extend(day(
+            1,
+            &[&morning[..], &[(1800, "Quizshow"), (2000, "Nachrichten"), (2015, "Die große Samstagsshow")]].concat(),
+            2330,
+        ));
+        let two = |d| {
+            day(
+                d,
+                &[
+                    (1900, "Nachrichten"),
+                    (1925, "Die Bergretter"),
+                    (2015, "Ein starkes Team"),
+                    (2145, "Auslandsmagazin"),
+                    (2230, "Gespräch am Abend"),
+                ],
+                2330,
+            )
+        };
+        let three =
+            |d| day(d, &[(1830, "Kulturmagazin"), (2020, "Unter Wasser: die Welt der Riffe"), (2150, "Konzert")], 2350);
+        let late = |d| {
+            day(
+                d,
+                &[
+                    (1945, "Aktuelle Stunde"),
+                    (2015, "Reise in den Süden"),
+                    (2100, "Wissen kompakt"),
+                    (2145, "Regional aktuell"),
+                    (2215, "Kabarett"),
+                ],
+                2359,
+            )
+        };
+        let two_days = |f: &dyn Fn(i64) -> Vec<Programme>| [f(0), f(1)].concat();
+        let mut list = vec![
+            ("Erstes HD", one),
+            ("Zweites HD", two_days(&two)),
+            ("Kultur HD", two_days(&three)),
+            ("Region West", two_days(&late)),
+            ("Musik", vec![]),
+        ];
+        for n in ["Region Nord", "Region Süd", "Info HD", "Doku", "Kinder"] {
+            list.push((n, two_days(if n.len() % 2 == 0 { &two } else { &late })));
+        }
+        let mut s = screen(list, AT);
+        let save =
+            |name: &str, s: &Screen| std::fs::write(format!("{dir}/{name}.ass"), s.render(AT, Lang::De)).unwrap();
+        save("1-now", &s);
+        s.key(Key::Right, AT);
+        save("2-next", &s);
+        s.key(Key::Right, AT);
+        save("3-later", &s);
+        s.key(Key::Evening, AT);
+        save("4-evening", &s);
+        s.key(Key::Back, AT);
+        s.key(Key::Channel, AT);
+        save("5-channel", &s);
+        for _ in 0..5 {
+            s.key(Key::Down, AT);
+        }
+        save("6-channel-night", &s);
+        s.key(Key::Back, AT);
+        s.key(Key::Back, AT);
+        s.key(Key::Info, AT);
+        save("7-details", &s);
+        s.key(Key::Back, AT);
+        s.key(Key::Left, AT);
+        std::fs::write(format!("{dir}/8-past-en.ass"), s.render(AT, Lang::En)).unwrap();
+        s.key(Key::Channel, AT);
+        std::fs::write(format!("{dir}/9-channel-en.ass"), s.render(AT, Lang::En)).unwrap();
     }
 
     #[test]
     fn scrolling_and_refresh() {
-        let mut s = Screen::new(rows(20), None);
-        assert_eq!(s.top(), 0);
-        s.at = 10;
-        assert_eq!(s.top(), 10 - ROWS / 2);
-        s.at = 19;
-        assert_eq!(s.top(), 20 - ROWS);
-        let mut few = Screen::new(rows(3), None);
-        few.at = 2;
-        assert_eq!(few.top(), 0);
-        // Channel 120 stays highlighted when one before it goes.
+        assert_eq!(Screen::top(0, 20), 0);
+        assert_eq!(Screen::top(10, 20), 10 - ROWS / 2);
+        assert_eq!(Screen::top(19, 20), 20 - ROWS);
+        assert_eq!(Screen::top(2, 3), 0);
+        // Channel 12 stays highlighted when one before it goes.
+        let mut s = screen(names(20), 0);
         s.at = 11;
-        let mut fewer = rows(20);
+        let mut fewer = s.rows.clone();
         fewer.remove(0);
-        s.refresh(fewer, None);
-        assert_eq!(s.rows[s.at].id, 120);
-        s.refresh(rows(2), None);
+        s.refresh(fewer.clone(), Default::default(), None, 0);
+        assert_eq!(s.rows[s.at].id, 12);
+        fewer.truncate(2);
+        s.refresh(fewer, Default::default(), None, 0);
         assert_eq!(s.at, 1, "gone: the nearest place");
+        s.refresh(vec![], Default::default(), None, 0);
+        assert_eq!((s.at, s.key(Key::Ok, 0)), (0, Outcome::Close));
     }
 
     #[test]
     fn drawing() {
-        let at = 20 * 3600 + 30 * 60;
+        let at = AT;
         let mut on_air = p(at - 1800, at + 900, "Tatort {Spezial}\\N");
         on_air.desc = Some("Ein Fall ".repeat(60));
         on_air.episode = Some("S2 E5".into());
-        let list = vec![
-            Row::new(1, 1, "Das Erste HD", vec![on_air, p(at + 900, at + 2700, "Tagesthemen")], at),
-            Row::new(2, 2, "ZDF", vec![], at),
-        ];
-        let mut s = Screen::new(list, Some(1));
-        let ass = s.render(at, Lang::De, &hm);
+        let list = vec![("Das Erste HD", vec![on_air, p(at + 900, at + 2700, "Tagesthemen")]), ("ZDF", vec![])];
+        let mut s = screen(list, at);
+        let ass = s.render(at, Lang::De);
         assert!(ass.contains("Programm  ·  Jetzt"), "{ass}");
         assert!(ass.contains("1 / 2    20:30"));
         assert!(ass.contains("▶ 1"), "the channel playing is marked");
@@ -1020,23 +1818,32 @@ mod tests {
         assert!(ass.contains("Danach  20:45  Tagesthemen"));
         assert!(ass.contains("keine Angaben"), "ZDF has no programmes");
         assert!(ass.contains('…'), "the description is cut");
-        assert!(!ass.contains("Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall Ein Fall"));
+        assert!(!ass.contains(&"Ein Fall ".repeat(13)));
+        assert!(ass.contains("20:15") && ass.contains("Zurück schließen"), "the keys");
         for line in ass.lines() {
             assert!(line.starts_with("{\\an"), "one event per line: {line}");
         }
-        s.key(Key::Right);
-        let ass = s.render(at, Lang::En, &hm);
+        s.key(Key::Right, at);
+        let ass = s.render(at, Lang::En);
         assert!(ass.contains("TV guide  ·  Next"));
         assert!(ass.contains("in 15 min"));
-        assert!(ass.contains("Now  20:00  Tatort"));
-        s.key(Key::Down);
-        let ass = s.render(at, Lang::En, &hm);
+        s.key(Key::Down, at);
+        let ass = s.render(at, Lang::En);
         assert!(ass.contains("No programme information for this channel"));
-        // Only the next one missing: said so.
-        s.rows[1] = Row::new(2, 2, "ZDF", vec![p(at - 60, at + 60, "heute")], at);
-        let ass = s.render(at, Lang::En, &hm);
-        assert!(ass.contains("Next: no information"), "{ass}");
-        assert!(ass.contains("Now  20:29  heute"));
+        // Another time: its day, and how far off it is.
+        let mut s = evening();
+        s.key(Key::Right, at);
+        s.key(Key::Right, at);
+        let ass = s.render(at, Lang::En);
+        for part in ["TV guide  ·  Today 22:15", "    in 1 h 45 min", "}104 min", "OK go to channel", "Back to now"] {
+            assert!(ass.contains(part), "{part}: {ass}");
+        }
+        assert_eq!(ass.matches("in 1 h 45 min").count(), 1, "said once");
+        s.at = 1;
+        assert!(s.render(at, Lang::En).contains("Then  19:00  Bulletin"), "tomorrow's first");
+        // Only the time shown is not known.
+        s.when = When::At(t(0, 2345));
+        assert!(s.render(at, Lang::En).contains("Today 23:45: no information"));
     }
 
     #[test]

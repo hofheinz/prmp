@@ -2,12 +2,13 @@
 //! opened with the remote's OK key while a channel plays (or its guide
 //! key, or a key assigned to it), drawn by prmpd into the mpv showing the
 //! channel. While it is open the arrow, OK and Back keys are the guide's;
-//! Info and the yellow key open the highlighted programme's details; any
-//! other key closes it and does what it always does. It closes by itself
-//! after [`IDLE`], or [`READING`] while the details are shown.
+//! Info and the yellow key open the highlighted programme's details, green
+//! shows the evening, blue one channel's programmes, and fast forward and
+//! rewind go by a day; any other key closes it and does what it always
+//! does. It closes by itself after [`IDLE`], [`PLANNING`] or [`READING`].
 
 use super::*;
-use crate::screen_guide::{Key, Lang, Outcome, Row, Screen};
+use crate::screen_guide::{Key, Lang, Outcome, Row, Screen, View, When};
 use crate::video::mpv::Mpv;
 
 /// The id of mpv's on-screen overlay the guide is drawn into.
@@ -15,6 +16,9 @@ const OVERLAY: u64 = 47;
 
 /// The guide closes this long after the last key.
 pub const IDLE: Duration = Duration::from_secs(30);
+/// The same while it shows another time or one channel's programmes: more
+/// to look through (0.8.36).
+pub const PLANNING: Duration = Duration::from_secs(60);
 /// The same while a programme's details are shown: they take a while to read.
 pub const READING: Duration = Duration::from_secs(180);
 
@@ -39,6 +43,10 @@ pub fn guide_key(code: u8) -> Option<GuideKey> {
         key::EXIT | key::AN_RETURN => GuideKey::Key(Key::Back),
         // Not every TV passes Info on; most pass the colour keys.
         key::DISPLAY_INFORMATION | key::F4_YELLOW => GuideKey::Key(Key::Info),
+        key::F3_GREEN => GuideKey::Key(Key::Evening),
+        key::F1_BLUE => GuideKey::Key(Key::Channel),
+        key::REWIND | key::BACKWARD => GuideKey::Key(Key::DayBack),
+        key::FAST_FORWARD | key::FORWARD => GuideKey::Key(Key::DayForward),
         key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST => GuideKey::Toggle,
         _ => return None,
     })
@@ -57,17 +65,12 @@ impl Player {
         Lang::from_languages(&self.cfg.mpv.audio_languages, &self.cfg.mpv.subtitle_languages)
     }
 
-    /// The visible channels with what runs on them.
-    fn guide_rows(&self) -> Result<Vec<Row>, PlayerError> {
+    /// The visible channels, and the guide.
+    fn guide_rows(&self) -> Result<(Vec<Row>, Arc<crate::tv_guide::Guide>), PlayerError> {
         let ch = self.channels()?;
-        let at = crate::tv_guide::now();
-        let guide = ch.guide.get();
         let list = ch.list().map_err(|e| PlayerError::Video(e.to_string()))?;
-        Ok(list
-            .into_iter()
-            .filter(|c| !c.hidden)
-            .map(|c| Row::new(c.id, c.number, &c.name, guide.upcoming(c.id, at, 3), at))
-            .collect())
+        let rows = list.into_iter().filter(|c| !c.hidden).map(|c| Row { id: c.id, number: c.number, name: c.name });
+        Ok((rows.collect(), ch.guide.get()))
     }
 
     /// The channel playing and its mpv, if live TV is on the screen.
@@ -102,15 +105,23 @@ impl Player {
 
     /// Draw the guide as it is now (after refreshing its contents).
     async fn guide_draw(self: &Arc<Self>) {
-        let rows = self.guide_rows().unwrap_or_default();
+        let (rows, guide) = self.guide_rows().unwrap_or_default();
         let playing = self.guide_target().map(|t| t.0);
         let lang = self.guide_lang();
         let drawn = {
             let mut g = self.screen_guide.lock().unwrap();
             g.as_mut().map(|o| {
-                o.screen.refresh(rows, playing);
-                let ass = o.screen.render(crate::tv_guide::now(), lang, &crate::screen_guide::local_hm);
-                (o.mpv.clone(), ass, o.seq, if o.screen.details.is_some() { READING } else { IDLE })
+                let now = crate::tv_guide::now();
+                o.screen.refresh(rows, guide, playing, now);
+                let ass = o.screen.render(now, lang);
+                let idle = if o.screen.details.is_some() {
+                    READING
+                } else if (o.screen.view, o.screen.when) == (View::Channels, When::Now) {
+                    IDLE
+                } else {
+                    PLANNING
+                };
+                (o.mpv.clone(), ass, o.seq, idle)
             })
         };
         let Some((mpv, ass, seq, idle_after)) = drawn else { return };
@@ -153,14 +164,15 @@ impl Player {
         if self.teletext_open() {
             self.teletext_hide().await;
         }
-        let rows = self.guide_rows()?;
+        let (rows, guide) = self.guide_rows()?;
         if rows.is_empty() {
             return Err(PlayerError::BadRequest("no channels".into()));
         }
         {
             let mut g = self.screen_guide.lock().unwrap();
             let seq = g.as_ref().map(|o| o.seq + 1).unwrap_or(1);
-            *g = Some(Open { screen: Screen::new(rows, Some(playing)), mpv, seq });
+            let screen = Screen::new(rows, guide, Some(playing), crate::tv_guide::now());
+            *g = Some(Open { screen, mpv, seq });
         }
         tracing::info!("TV guide on the screen");
         self.guide_menu(true);
@@ -193,7 +205,7 @@ impl Player {
             let mut g = self.screen_guide.lock().unwrap();
             let Some(o) = g.as_mut() else { return Ok(false) };
             o.seq += 1;
-            o.screen.key(k)
+            o.screen.key(k, crate::tv_guide::now())
         };
         match outcome {
             Outcome::Redraw => {
@@ -256,6 +268,10 @@ mod tests {
         assert_eq!(guide_key(key::ELECTRONIC_PROGRAM_GUIDE), Some(GuideKey::Toggle));
         assert_eq!(guide_key(key::DISPLAY_INFORMATION), Some(GuideKey::Key(Key::Info)));
         assert_eq!(guide_key(key::F4_YELLOW), Some(GuideKey::Key(Key::Info)));
+        assert_eq!(guide_key(key::F3_GREEN), Some(GuideKey::Key(Key::Evening)));
+        assert_eq!(guide_key(key::F1_BLUE), Some(GuideKey::Key(Key::Channel)));
+        assert_eq!(guide_key(key::FAST_FORWARD), Some(GuideKey::Key(Key::DayForward)));
+        assert_eq!(guide_key(key::BACKWARD), Some(GuideKey::Key(Key::DayBack)));
         assert_eq!(guide_key(key::F2_RED), None, "opens teletext as always");
         assert_eq!(guide_key(key::NUMBER_0 + 5), None, "numbers switch channels as always");
         assert_eq!(guide_key(key::PLAY), None);

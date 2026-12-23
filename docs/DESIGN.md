@@ -1773,7 +1773,7 @@ turns it on; it works without a video library.
   (`xmltv_ns` counted from 0, `onscreen` as it is) into "S2 E5", fills a
   missing stop with the next start, and keeps 3 h back to 7 days ahead.
   The result goes through the same check as an upload (known channels,
-  sane times, clipped texts) and is kept 12 h back to 16 days ahead in
+  sane times, clipped texts) and is kept 30 h back (12 h until 0.8.36) to 16 days ahead in
   `<metadata>/tv/guide.json` (0.6.0; was `state_dir/tv-guide.json`).
   `GET /tv/guide/source` shows the address, schedule, the stored guide's
   time and source, whether an update runs, the last attempt (time, error
@@ -3265,7 +3265,7 @@ so that it can be dropped without touching `main`.
   `tv_screen_guide`); `prmpctl live-tv screen KEY`. The app offers the
   action "TV guide on the TV" for the remote keys.
 - *Not yet*: a guide over a black screen (nothing playing: TV starts
-  first), more than now and next (a grid by time, other days), recording
+  first), more than now and next (since 0.8.36, §8.13zzm), recording
   from it, the radio's stations. A real TV's keys were not tried; the
   drawing was checked with mpv on a virtual 1920×1080 screen.
 
@@ -4884,6 +4884,48 @@ goes there; reveal; show on the TV.
   it disturbs the channel; the log line will tell.
 - *Fixed on the way*: 0.8.34 held the guide's lock while writing it to
   disk, and the banner waits for that lock.
+
+### 8.13zzm Other times in the guide on the TV (0.8.36)
+
+- *Asked for*: more than now and next in the guide on the TV (§8.13v),
+  later and perhaps earlier programmes, although the channels' programmes
+  do not begin at the same times.
+- *Considered*: a grid with time running to the right, as many boxes have.
+  At a size to read from a sofa, a short programme has room for a few
+  letters only, and it would replace a list that is liked. Counting on
+  from "next" (the third, the fourth programme of each channel) drifts:
+  after five steps one channel is at 22:00 and another at 4:00.
+- *Built*: the guide shows one point in time (`Screen::when`), the same
+  for all channels. Left and right move it to the start of the previous or
+  next programme *of the highlighted channel*; the others show what runs
+  then. Up and down never change it, so nothing drifts. "Now" and "next"
+  stay as the first two steps (next: each channel's own), and going back
+  or on never passes by now. Without programmes for the channel, the steps
+  are half hours.
+- *What a row shows*: a programme that has been running has its bar, as it
+  will stand at that time; one that begins has a bright start time and its
+  length. One that ends within 10 minutes gives way to the next (`SOON`):
+  asked for 20:15, a film at 20:20 is what is meant.
+- *Far*: green shows the next 20:15 (`EVENING`, the time German channels
+  agree on), again the one after, after the last known one tonight's; fast
+  forward and rewind go by a day. Local time, also when the clocks change
+  (`mktime`).
+- *One channel* (`View::Programmes`, blue): its programmes one below the
+  other with the days, the same point in time with the axes swapped: up
+  and down move the time, left and right the channel. So one can look for
+  a programme on a channel, go back and see what else runs then.
+- *Keys*: all of these closed the guide before (green and blue then opened
+  teletext; red still does). Back leads from another time to now first. OK
+  switches to the channel from any programme; the hint says so.
+- *The past*: guides begin with today, so an update puts what the stored
+  guide knows from before in front (`GuideStore::put_update`), 30 h back:
+  yesterday evening's programmes, until this evening is over. Not after a
+  change of the channel list, as a channel may be paired anew.
+- *Checked*: unit tests for the steps; a run of prmpd with mpv, a made-up
+  channel and a day's ARD guide, 6 to 30 ms a key on a PC. A TV's remote
+  was not tried.
+- *Not built*: recording from there; another time than 20:15 (a setting,
+  if someone asks).
 
 ### 8.14 Versions
 

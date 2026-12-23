@@ -2550,7 +2550,8 @@ async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
 #[serde(deny_unknown_fields)]
 struct ScreenGuideReq {
     /// open, close, toggle (also without a body), or a key: up, down,
-    /// page_up, page_down, left, right, ok, back.
+    /// page_up, page_down, left, right, ok, back, info, evening, day_back,
+    /// day_forward, channel.
     key: String,
 }
 
@@ -2567,7 +2568,7 @@ async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
         k => {
             let key = crate::screen_guide::Key::parse(k).ok_or_else(|| {
                 ApiError::bad(
-                    "key must be open, close, toggle, up, down, page_up, page_down, left, right, ok, back or info",
+                    "key must be open, close, toggle, up, down, page_up, page_down, left, right, ok, back, info, evening, day_back, day_forward or channel",
                 )
             })?;
             // With the guide closed this does nothing, as the remote's key.

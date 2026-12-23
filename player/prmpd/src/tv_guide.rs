@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 pub const MAX_GUIDE_BYTES: usize = 48 << 20;
 const MAX_CHANNELS: usize = 3000;
 const MAX_PER_CHANNEL: usize = 3000;
-/// Programmes kept: from this long ago...
-const KEEP_PAST_S: i64 = 12 * 3600;
+/// Programmes kept: from this long ago (yesterday evening's, until this
+/// evening is over; 0.8.36)...
+const KEEP_PAST_S: i64 = 30 * 3600;
 /// ...to this far ahead.
 const KEEP_AHEAD_S: i64 = 16 * 86400;
 
@@ -222,10 +223,20 @@ impl GuideStore {
 
     /// Replace the guide with an update made for the channels `known` (and
     /// save it): what [`GuideStore::add_missing`] added meanwhile for
-    /// others stays.
-    pub fn put_update(&self, mut g: Guide, known: &[i64]) -> anyhow::Result<Stats> {
+    /// others stays. With `past`, what the guide until now knows from before
+    /// the new one begins stays too, for [`KEEP_PAST_S`] before that time:
+    /// guides begin today (0.8.36).
+    pub fn put_update(&self, mut g: Guide, known: &[i64], past: Option<i64>) -> anyhow::Result<Stats> {
         let _w = self.writing.lock().unwrap();
-        for (id, l) in self.get().channels.iter().filter(|(id, _)| !known.contains(id)) {
+        let old = self.get();
+        if let Some(at) = past {
+            for (id, l) in g.channels.iter_mut() {
+                let (Some(old), Some(from)) = (old.channels.get(id), l.first().map(|p| p.start)) else { continue };
+                let keep = old.iter().filter(|p| p.stop <= from && p.stop > at - KEEP_PAST_S);
+                l.splice(0..0, keep.cloned().collect::<Vec<_>>());
+            }
+        }
+        for (id, l) in old.channels.iter().filter(|(id, _)| !known.contains(id)) {
             g.channels.entry(*id).or_insert_with(|| l.clone());
         }
         self.save(g)
@@ -316,12 +327,31 @@ mod tests {
         assert_eq!(st.add_missing(g(&[2, 3], "newer").channels).unwrap(), 0);
         // An update that began before channel 3 was there: it stays, and
         // channel 2, for which the update has nothing, does not.
-        assert_eq!(st.put_update(g(&[1], "update"), &[1, 2]).unwrap().channels, 2);
+        assert_eq!(st.put_update(g(&[1], "update"), &[1, 2], None).unwrap().channels, 2);
         for st in [&st, &GuideStore::open(dir.path(), dir.path())] {
             let g = st.get();
             let title = |id: i64| g.channels.get(&id).map(|l| l[0].title.clone());
             assert_eq!((title(1).as_deref(), title(2), title(3).as_deref()), (Some("update"), None, Some("new")));
         }
+    }
+
+    #[test]
+    fn the_past_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = GuideStore::open(dir.path(), dir.path());
+        let h = |n: i64| 1_000_000 + n * 3600;
+        let g = |l: Vec<Programme>| Guide { fetched: 5, channels: [(1, l)].into(), ..Default::default() };
+        st.put(g(vec![p(h(-40), h(-39), "old"), p(h(-20), h(-19), "a"), p(h(-2), h(-1), "b"), p(h(1), h(2), "c")]))
+            .unwrap();
+        let titles = || st.get().channels[&1].iter().map(|p| p.title.clone()).collect::<Vec<_>>();
+        // The new guide's own times win, also over what only began before.
+        let new = || g(vec![p(h(-1) - 60, h(1), "b2"), p(h(1), h(2), "c2")]);
+        st.put_update(new(), &[1], Some(h(0))).unwrap();
+        assert_eq!(titles(), ["a", "b2", "c2"]);
+        st.put_update(new(), &[1], Some(h(0))).unwrap();
+        assert_eq!(titles(), ["a", "b2", "c2"], "an update stores twice");
+        st.put_update(new(), &[1], None).unwrap();
+        assert_eq!(titles(), ["b2", "c2"]);
     }
 
     #[test]
@@ -333,7 +363,7 @@ mod tests {
                 "1": [
                     {"start": at + 3600, "stop": at + 7200, "title": "Next", "desc": "Later\u{0007}on"},
                     {"start": at - 600, "stop": at + 3600, "title": "  Now  ", "year": 1981, "episode": "S1 E2"},
-                    {"start": at - 100_000, "stop": at - 99_000, "title": "Long gone"},
+                    {"start": at - 120_000, "stop": at - 119_000, "title": "Long gone"},
                     {"start": at + 7200, "stop": at + 7000, "title": "Backwards"},
                     {"start": at + 7200, "stop": at + 9000, "title": ""}
                 ],

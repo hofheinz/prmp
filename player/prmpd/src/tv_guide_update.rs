@@ -389,6 +389,9 @@ fn update_blocking(
     } else {
         Ok(0)
     };
+    // After a change of the list a channel may be paired anew: then what the
+    // guide until now has for it may be another channel's.
+    let changed = ch.changed() > old.fetched;
     // The guide with `up`'s programmes; its date stays the stored one's
     // if the XMLTV guide failed.
     let (failed, fetched) = (xmltv.is_err(), if xmltv.is_err() && old.fetched > 0 { old.fetched } else { at });
@@ -397,7 +400,7 @@ fn update_blocking(
         g.guide_channels = listed.clone();
         g.fetched = fetched;
         anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
-        ch.guide.put_update(g, &known)
+        ch.guide.put_update(g, &known, (!changed).then_some(at))
     };
     let xmltv = match xmltv {
         Ok(n) => Ok(n),
@@ -412,11 +415,9 @@ fn update_blocking(
     }
     // Until the signal is read, what it gave the last time; and after, if
     // it gives nothing now (a recording needs the tuner) and the XMLTV
-    // guide does not know the channel. After a change of the list (a
-    // channel may be paired anew) only until then, and only for channels
-    // the XMLTV guide does not know.
+    // guide does not know the channel. After a change of the list only
+    // until then, and only for channels the XMLTV guide does not know.
     let mut first = up.clone();
-    let changed = ch.changed() > old.fetched;
     for (id, l) in muxes.iter().flat_map(|m| &m.channels).filter_map(|c| Some((c.0.to_string(), of_old(c.0)?))) {
         if changed {
             first.channels.entry(id).or_insert(l);
@@ -841,7 +842,8 @@ mod tests {
         let never: crate::dvb_guide::Busy = Arc::new(|| false);
         assert!(matches!(start(&ch, &net, &emit, &never), Err(StartError::NoSource)));
 
-        let url = serve(vec![None, Some(guide_now(at).into_bytes())]);
+        let body = || Some(guide_now(at).into_bytes());
+        let url = serve(vec![None, body(), body(), body()]);
         ch.source.set(src(Some(&url), true, 12)).unwrap();
         // First a failure...
         start(&ch, &net, &emit, &never).unwrap().await.unwrap();
@@ -868,6 +870,21 @@ mod tests {
             types,
             ["\"tv_guide\"true", "\"tv_guide\"false", "\"tv_guide\"true", "\"tv\"null", "\"tv_guide\"false"]
         );
+        // Yesterday's programme stays through an update (0.8.36), but not
+        // once the list has changed.
+        let yesterday = |fetched| {
+            let mut g = Guide::clone(&ch.guide.get());
+            g.fetched = fetched;
+            let p =
+                Programme { start: at - 90_000, stop: at - 86_400, title: "Yesterday".into(), ..Default::default() };
+            g.channels.get_mut(&id).unwrap().insert(0, p);
+            ch.guide.put(g).unwrap();
+        };
+        for (fetched, n) in [(now() + 1, 3), (0, 2)] {
+            yesterday(fetched);
+            start(&ch, &net, &emit, &never).unwrap().await.unwrap();
+            assert_eq!(ch.guide.get().channels[&id].len(), n);
+        }
         // Switched off: no downloads at all.
         let off = Net::new(&DownloadsConfig { enabled: false, ..Default::default() });
         assert!(matches!(start(&ch, &off, &emit, &never), Err(StartError::Net(NetError::Disabled))));
