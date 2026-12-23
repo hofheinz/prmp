@@ -595,6 +595,26 @@ fn live_ahead_of(state: &Value, max: Option<u64>) -> Option<f64> {
     Some(state.get("cache-duration").and_then(Value::as_f64).unwrap_or(0.0).max(0.0))
 }
 
+/// See [`Mpv::standstill`]: whether data come, whether the sound goes on,
+/// and whether there is any.
+fn standstill_text(data: bool, sound: bool, has_sound: bool, cache: &Value) -> String {
+    let held = cache["cache-duration"].as_f64().unwrap_or(0.0);
+    let what = match (sound, data) {
+        (true, _) => "the sound goes on, the picture does not (the display, or no picture data)",
+        (_, false) => "nothing comes from the source",
+        _ if has_sound => "data come, sound and picture stand (the sound output, or no sound data)",
+        _ => "data come, but nothing plays (the display or the sound output)",
+    };
+    let streams: Vec<String> = cache["ts-per-stream"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| Some(format!("{} {:.1} s", s["type"].as_str()?, s["cache-duration"].as_f64().unwrap_or(0.0))))
+        .collect();
+    let streams = if streams.is_empty() { String::new() } else { format!(": {}", streams.join(", ")) };
+    format!("{what}; mpv holds {held:.1} s{streams}")
+}
+
 /// Drop counters change with every late frame: a status event only every
 /// this many (and at the first).
 const DROPS_PER_EVENT: u64 = 50;
@@ -1197,6 +1217,25 @@ impl Mpv {
         let max = self.command(json!(["get_property", "demuxer-max-bytes"])).await.ok().and_then(|v| v.as_u64());
         let bytes = state.get("fw-bytes").and_then(Value::as_u64).unwrap_or(0);
         live_ahead_of(&state, max).map(|ahead| LiveBuffer { ahead, bytes, max })
+    }
+
+    /// Playback stands still though it should not: what mpv says of it, for
+    /// the log (0.8.35). Whether data come, and whether the sound goes on,
+    /// tells a source that stopped from an output that is stuck.
+    pub async fn standstill(&self) -> String {
+        let get = async |p: &str| self.command(json!(["get_property", p])).await;
+        let waiting = match get("paused-for-cache").await {
+            Err(MpvError::Command(e)) if e == "no answer" => return "mpv does not answer".into(),
+            v => v.ok().and_then(|v| v.as_bool()).unwrap_or(false),
+        };
+        let pos = async |p: &str| get(p).await.ok().and_then(|v| v.as_f64());
+        // Where the sound is, and to where data have come.
+        let before = (pos("audio-pts").await, pos("demuxer-cache-time").await);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let after = (pos("audio-pts").await, pos("demuxer-cache-time").await);
+        let moves = |a: Option<f64>, b: Option<f64>| matches!((a, b), (Some(a), Some(b)) if b > a + 0.1);
+        let cache = get("demuxer-cache-state").await.unwrap_or_default();
+        standstill_text(!waiting && moves(before.1, after.1), moves(before.0, after.0), after.0.is_some(), &cache)
     }
 
     /// mpv's `pause`, asked now: the reported one may not yet show a
@@ -1903,6 +1942,22 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         apply(&mut st, "pause", &json!(false));
         assert!(st.paused_before >= once + Duration::from_millis(20));
+    }
+
+    #[test]
+    fn standstills() {
+        let c = |held: f64| json!({"cache-duration": held});
+        assert_eq!(standstill_text(false, false, true, &c(0.0)), "nothing comes from the source; mpv holds 0.0 s");
+        // Little is held of a live stream also while it comes.
+        assert!(standstill_text(true, true, true, &c(0.2)).starts_with("the sound goes on"));
+        let streams = json!({"cache-duration": 4.0, "ts-per-stream": [{"type": "video", "cache-duration": 4.0}, {"type": "audio"}]});
+        assert_eq!(
+            standstill_text(true, false, true, &streams),
+            "data come, sound and picture stand (the sound output, or no sound data); mpv holds 4.0 s: video 4.0 s, audio 0.0 s"
+        );
+        assert!(standstill_text(true, false, false, &c(4.0)).starts_with("data come, but nothing plays"));
+        // Nothing known (mpv gone meanwhile).
+        assert!(standstill_text(false, false, false, &Value::Null).contains("holds 0.0 s"));
     }
 
     #[test]

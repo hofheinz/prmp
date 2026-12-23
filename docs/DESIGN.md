@@ -1734,7 +1734,8 @@ turns it on; it works without a video library.
   is refused. Switching restarts mpv on the new stream (about a second)
   without giving the display back. The video status carries the `channel`.
   A channel without a picture after 10 s gives a `tv_no_signal` error event
-  (mpv keeps waiting, the user can switch on).
+  (mpv keeps waiting, the user can switch on; since 0.8.35 the channel is
+  opened again, §8.13zzl).
 - *Remote (HDMI-CEC)*: CH+/CH− switch channels (and start TV with the last
   channel); up/down do the same while TV is on, since not every TV passes
   the channel keys on; the number keys choose a channel by number after a
@@ -4839,6 +4840,50 @@ goes there; reveal; show on the TV.
 - *Measured* (a real run with ARD's server and a cable box that does not
   answer): a new channel had its guide 3 s after it was added, while the
   update still ran.
+
+### 8.13zzl Channels that stop (0.8.35)
+
+- *Observed*: now and then live TV froze ("playback stops, and the OSD
+  does not come on"), and switching channels helped. Not reproducible,
+  and the log said nothing: nobody watched a channel once it had
+  started, and mpv waits for ever.
+- *Tried* with mpv 0.37 (X11) and a SAT>IP-like server that fails on
+  purpose:
+
+  | Failure | Picture | On-screen display |
+  |---|---|---|
+  | the source stops | stands, for ever | works |
+  | a gap of 5 s | stands, and as long again once data come | works |
+  | sound or picture data missing | stands | works |
+  | the sound device stops | stands | works |
+  | the display stops | stands, the sound goes on | missing; mpv hangs when told to quit |
+  | the session is cut | mpv ends, black | missing |
+  | the channel does not start | black | missing for 10 s, then 5 s of banner |
+
+  So "no on-screen display" points to the last three. Which one it was is
+  open.
+- *Built, for all of them*: `Player::tv_keep_going` looks at each channel
+  once a second. Without a picture for 15 s, or with the position
+  unchanged for 8 s while not paused, the channel is opened again
+  (`tv_again`: a new mpv, what switching by hand does), also when mpv
+  ended by itself. At most five times (`AGAIN_S`: after 0, 2, 5, 15 and
+  30 s), counted anew once it played for a minute or a channel is chosen.
+  Pausing does not count as standing still, and a gap shorter than 8 s is
+  left to mpv. A channel whose mpv ends before it played is reported to
+  the app at once, not after the last try.
+- *Log*: `TV: "NAME" stands still for 8 s: …` with what mpv says
+  (`Mpv::standstill`): whether data come (`demuxer-cache-time` moves) and
+  whether the sound goes on (`audio-pts` moves), and whether the TV guide
+  is reading the cable signal at the time. `cache-speed` is no use: 0 for
+  RTSP, which ffmpeg reads itself.
+- *Banner*: shown 1.5 s after a switch if there is no picture yet, on the
+  black screen, and with "No signal" after 10 s; it stays until the
+  picture comes.
+- *Not changed*: the guide reads the cable signal also while a channel is
+  watched. That takes a tuner of the box, but nothing shows so far that
+  it disturbs the channel; the log line will tell.
+- *Fixed on the way*: 0.8.34 held the guide's lock while writing it to
+  disk, and the banner waits for that lock.
 
 ### 8.14 Versions
 

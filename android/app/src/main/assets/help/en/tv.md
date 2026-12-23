@@ -99,4 +99,6 @@ If a channel shows "no signal", the stream does not reach the player.
 - A FRITZ!Box plays only as many channels at once as it has free tuners.
 - The broadcasters' streams mostly work only in Germany.
 
+If a channel does not start, or stops while you watch, the player opens it again by itself, up to five times. It then continues live. For a channel that stopped, the player's log says why, in a line with "stands still".
+
 See also [Troubleshooting](troubleshooting).

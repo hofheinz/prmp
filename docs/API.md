@@ -184,7 +184,7 @@ the connection). Largest message accepted: 64 KiB.
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
 | `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
-| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `radio_error`, `tv_no_signal` (with `channel`) or `web_ended` | Something failed while playing |
+| `error` | `code`, `message`; `code` is `track_error` (with `item_id`), `output_error`, `video_error`, `radio_error`, `tv_no_signal` (with `channel`: no picture after 10 s; since 0.8.35 the player then opens it again by itself) or `web_ended` | Something failed while playing |
 | `notice` | `code` (`tv_standby`, `tv_input`), `action` (`stopped`, `paused`, `rewaking`, `rewake_failed`) | The TV went off or to another input, and what the player did |
 
 ## Pairing and devices

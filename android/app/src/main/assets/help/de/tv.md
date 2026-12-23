@@ -99,4 +99,6 @@ Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht.
 - Eine FRITZ!Box liefert nur so viele Sender gleichzeitig, wie sie freie Tuner hat.
 - Die Streams der Sender funktionieren meist nur in Deutschland.
 
+Startet ein Sender nicht oder bleibt er stehen, öffnet der Player ihn von selbst neu, bis zu fünfmal. Danach geht es live weiter. Warum ein Sender stehen geblieben ist, steht im Protokoll des Players in einer Zeile mit „stands still“.
+
 Siehe auch [Fehlerbehebung](troubleshooting).

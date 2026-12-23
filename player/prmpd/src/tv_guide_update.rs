@@ -270,7 +270,7 @@ impl SourceStore {
     }
 
     /// What the update under way does, for the status.
-    fn stage(&self) -> Option<&'static str> {
+    pub fn stage(&self) -> Option<&'static str> {
         match self.running.load(Ordering::SeqCst) {
             DOWNLOAD => Some("download"),
             SIGNAL => Some("signal"),

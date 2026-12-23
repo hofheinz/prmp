@@ -152,6 +152,9 @@ pub(crate) struct Words {
     pub no_text: &'static str,
     pub behind: &'static str,
     pub live_again: &'static str,
+    // A channel that does not start, or stood still (0.8.35).
+    pub no_signal: &'static str,
+    pub after_standstill: &'static str,
     // The cards on the TV (0.7.22, `video::card`).
     pub paused: &'static str,
     pub live: &'static str,
@@ -194,6 +197,8 @@ const EN: Words = Words {
     no_text: "No description",
     behind: "behind live",
     live_again: "Live (paused too long)",
+    no_signal: "No signal",
+    after_standstill: "Live again (playback had stopped)",
     paused: "Paused",
     live: "Live",
     chapter: "Chapter",
@@ -234,6 +239,8 @@ const DE: Words = Words {
     no_text: "Keine Beschreibung",
     behind: "zeitversetzt",
     live_again: "Live (zu lange angehalten)",
+    no_signal: "Kein Signal",
+    after_standstill: "Wieder live (die Wiedergabe war stehen geblieben)",
     paused: "Angehalten",
     live: "Live",
     chapter: "Kapitel",

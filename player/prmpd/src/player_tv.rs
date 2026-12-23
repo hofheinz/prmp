@@ -6,6 +6,8 @@ use super::*;
 use crate::screen_guide::Lang;
 use crate::tv::Channel;
 use crate::video::{Active, Video};
+use std::pin::Pin;
+use std::sync::atomic::Ordering;
 
 /// Which channel to play.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,8 +24,22 @@ pub enum Pick {
     Previous,
 }
 
+/// The channel's banner waits this long for the picture, then it shows on
+/// the black screen (0.8.35; before, it came after 10 s).
+const BANNER_AFTER: Duration = Duration::from_millis(1500);
 /// No picture this long after switching: tell the user.
 const NO_SIGNAL: Duration = Duration::from_secs(10);
+/// No picture this long after switching: open the channel again. ffmpeg
+/// gives up on an RTSP stream that sends nothing after 10 s by itself.
+const NO_START: Duration = Duration::from_secs(15);
+/// Standing still this long though not paused: open the channel again.
+const STILL: Duration = Duration::from_secs(8);
+/// Before each time a channel is opened again by itself, wait this many
+/// seconds; after the last one it is left alone.
+const AGAIN_S: [u64; 5] = [0, 2, 5, 15, 30];
+/// Played this long, a channel counts as working: all tries are there
+/// again.
+const WORKS: Duration = Duration::from_secs(60);
 
 /// Digits typed on the remote switch after this pause.
 pub const NUMBER_PAUSE: Duration = Duration::from_millis(1500);
@@ -74,6 +90,7 @@ impl Player {
 
     /// Like [`Player::tv_play`], with `op` held.
     pub(super) async fn tv_play_locked(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
+        self.tv_tries.store(0, Ordering::SeqCst);
         let channel = self.pick(pick)?;
         // The channel playing, chosen again: live (0.7.19). Nothing to do
         // if it plays live already; paused, or continued behind live (Play
@@ -159,36 +176,9 @@ impl Player {
         active.label_mpv(self.guide_lang());
         *videos.active.lock().unwrap() = Some(active.clone());
         self.power.playback_started();
-        // A channel that sends nothing (multicast not reaching the player,
-        // a dead stream) keeps mpv waiting: say so, stay on the channel.
-        {
-            let (p, mpv, name) = (self.clone(), active.mpv.clone(), active.video.title.clone());
-            tokio::spawn(async move {
-                tokio::time::sleep(NO_SIGNAL).await;
-                let current = p.active_video().is_some_and(|a| Arc::ptr_eq(&a.mpv, &mpv));
-                if current && !mpv.state().started && !mpv.has_exited() {
-                    tracing::warn!("TV: no picture from \"{name}\"");
-                    p.emit(json!({"type": "error", "code": "tv_no_signal", "channel": name, "message": format!("{name}: no signal")}));
-                }
-            });
-        }
-        // On the TV: the channel and what runs on it, once the picture is up.
-        if let Some(ch) = videos.channels.clone() {
-            let (mpv, c, lang) = (active.mpv.clone(), active.channel.clone().unwrap(), self.guide_lang());
-            tokio::spawn(async move {
-                let mut changes = mpv.changes();
-                let _ = tokio::time::timeout(Duration::from_secs(10), async {
-                    while !mpv.state().started && changes.changed().await.is_ok() {}
-                })
-                .await;
-                // How long the switch took (0.8.22): the source's share
-                // (the tuner, the stream) is most of it.
-                if mpv.state().started {
-                    tracing::info!("TV: \"{}\" on screen after {:.1} s", c.name, begun.elapsed().as_secs_f64());
-                }
-                tv_banner(&ch, &mpv, &c, lang, note).await;
-            });
-        }
+        // On the TV: the channel and what runs on it.
+        tokio::spawn(self.clone().tv_banner_at_start(active.clone(), note, begun));
+        tokio::spawn(self.clone().tv_keep_going(active.clone(), begun));
         tokio::spawn(self.clone().video_watch(videos, active, 0, true));
         self.emit_status();
         Ok(())
@@ -259,12 +249,115 @@ impl Player {
         Ok(())
     }
 
+    /// The banner of a channel just opened: with the picture, or on the
+    /// black screen if that takes a while.
+    async fn tv_banner_at_start(self: Arc<Self>, a: Active, note: Option<&'static str>, begun: Instant) {
+        let Some(ch) = self.videos.as_ref().and_then(|v| v.channels.clone()) else { return };
+        let Some(c) = a.channel.as_ref() else { return };
+        let lang = self.guide_lang();
+        // Until the picture comes, or the channel is opened again.
+        const LONG_MS: u64 = 60_000;
+        let mut started = a.mpv.wait_for(BANNER_AFTER, |s| s.started).await;
+        for (note, wait) in [(note, NO_SIGNAL - BANNER_AFTER), (Some(lang.words().no_signal), Duration::from_secs(60))]
+        {
+            if started || a.mpv.has_exited() {
+                break;
+            }
+            tv_banner(&ch, &a.mpv, c, lang, note, LONG_MS).await;
+            started = a.mpv.wait_for(wait, |s| s.started).await;
+        }
+        if started {
+            // How long the switch took (0.8.22): the source's share (the
+            // tuner, the stream) is most of it.
+            tracing::info!("TV: \"{}\" on screen after {:.1} s", c.name, begun.elapsed().as_secs_f64());
+            tv_banner(&ch, &a.mpv, c, lang, note, BANNER_MS).await;
+        }
+    }
+
+    /// Whether `a` is what plays (or is to play), and nobody ended it.
+    fn still_current(&self, a: &Active) -> bool {
+        !a.stopping.load(Ordering::SeqCst) && self.active_video().is_some_and(|x| Arc::ptr_eq(&x.mpv, &a.mpv))
+    }
+
+    /// Watch a channel while it plays: one that does not start (nothing
+    /// reaches the player, no free tuner) or stands still (the source
+    /// stopped, an output is stuck) is opened again, which is what helps
+    /// when done by hand (0.8.35). mpv itself waits for ever. One whose mpv
+    /// ends by itself: [`Player::video_watch`].
+    async fn tv_keep_going(self: Arc<Self>, a: Active, begun: Instant) {
+        let Some(c) = a.channel.as_ref() else { return };
+        let name = &c.name;
+        let mut still = Still::default();
+        let (mut told, mut started) = (false, None);
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if a.mpv.has_exited() || !self.still_current(&a) {
+                return;
+            }
+            let st = a.mpv.state();
+            if !st.started {
+                if !told && begun.elapsed() >= NO_SIGNAL {
+                    told = true;
+                    tracing::warn!("TV: no picture from \"{name}\"");
+                    self.emit(json!({"type": "error", "code": "tv_no_signal", "channel": name, "message": format!("{name}: no signal")}));
+                }
+                if begun.elapsed() < NO_START {
+                    continue;
+                }
+            } else {
+                if started.get_or_insert_with(Instant::now).elapsed() >= WORKS && !still.any() {
+                    self.tv_tries.store(0, Ordering::SeqCst);
+                }
+                if still.check(st.position_ms, st.mpv_paused || st.hold, Instant::now()) < STILL {
+                    continue;
+                }
+                let why = a.mpv.standstill().await;
+                let guide = self.channels().is_ok_and(|ch| ch.source.stage() == Some("signal"));
+                let guide = if guide { "; the TV guide is reading the cable signal" } else { "" };
+                tracing::warn!("TV: \"{name}\" stands still for {} s: {why}{guide}", STILL.as_secs());
+            }
+            self.tv_again(&a).await;
+            return;
+        }
+    }
+
+    /// Open the channel `a` again, after a wait that grows with each try.
+    /// False: not done (someone chose or stopped something meanwhile, the
+    /// TV is off, or it was tried often enough).
+    ///
+    /// Boxed: opening a channel starts what calls this.
+    pub(super) fn tv_again<'a>(self: &'a Arc<Self>, a: &'a Active) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let Some(c) = a.channel.clone() else { return false };
+            let n = self.tv_tries.fetch_add(1, Ordering::SeqCst);
+            let Some(&wait) = AGAIN_S.get(n) else {
+                tracing::warn!("TV: \"{}\": opened again {} times, now left alone", c.name, AGAIN_S.len());
+                return false;
+            };
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            let _op = self.op.lock().await;
+            if !self.still_current(a) || self.power.tv_off() {
+                return false;
+            }
+            tracing::info!("TV: opening \"{}\" again ({} of {})", c.name, n + 1, AGAIN_S.len());
+            let note = a.mpv.state().started.then(|| self.guide_lang().words().after_standstill);
+            match self.tv_open_locked(c, false, note, false).await {
+                Ok(()) => true,
+                // Ended with the attempt, which said so.
+                Err(e) => {
+                    tracing::warn!("TV: {e}");
+                    true
+                }
+            }
+        })
+    }
+
     /// The channel playing and what runs on it, on the TV again (the
     /// remote's info key).
     pub(super) async fn tv_banner_again(&self) -> bool {
         let Some(a) = self.active_video() else { return false };
         let (Some(c), Ok(ch)) = (a.channel.as_ref(), self.channels()) else { return false };
-        tv_banner(ch, &a.mpv, c, self.guide_lang(), None).await;
+        tv_banner(ch, &a.mpv, c, self.guide_lang(), None, BANNER_MS).await;
         true
     }
 
@@ -301,11 +394,38 @@ async fn tv_banner(
     c: &Channel,
     lang: Lang,
     note: Option<&str>,
+    ms: u64,
 ) {
     let at = crate::tv_guide::now();
     let upcoming = ch.guide.get().upcoming(c.id, at, 2);
     let card = banner_card(c, &upcoming, at, lang, note, &crate::screen_guide::local_hm);
-    mpv.show_card(&card, 5000).await;
+    mpv.show_card(&card, ms).await;
+}
+
+/// How long the banner stays over a picture.
+const BANNER_MS: u64 = 5000;
+
+/// How long playback has stood still, from the positions seen.
+#[derive(Debug, Default)]
+struct Still {
+    at: Option<u64>,
+    since: Option<Instant>,
+}
+
+impl Still {
+    /// The position now: how long it has been the same. Paused does not
+    /// count.
+    fn check(&mut self, position: Option<u64>, paused: bool, now: Instant) -> Duration {
+        if paused || position != self.at {
+            (self.at, self.since) = (position, None);
+            return Duration::ZERO;
+        }
+        now.saturating_duration_since(*self.since.get_or_insert(now))
+    }
+
+    fn any(&self) -> bool {
+        self.since.is_some()
+    }
 }
 
 /// The channel's card: its number, its name, what runs (with a bar from
@@ -348,6 +468,24 @@ mod tests {
 
     fn prog(start: i64, stop: i64, title: &str) -> Programme {
         serde_json::from_value(serde_json::json!({"start": start, "stop": stop, "title": title})).unwrap()
+    }
+
+    #[test]
+    fn standing_still() {
+        let t = Instant::now();
+        let s = |n: u64| Duration::from_secs(n);
+        let mut st = Still::default();
+        assert_eq!(st.check(Some(1000), false, t), s(0));
+        assert_eq!(st.check(Some(2000), false, t + s(1)), s(0), "it goes on");
+        assert_eq!(st.check(Some(2000), false, t + s(2)), s(0));
+        assert_eq!(st.check(Some(2000), false, t + s(9)), s(7));
+        assert!(st.any());
+        // Paused, however long: not a standstill; after it, counted anew.
+        assert_eq!(st.check(Some(2000), true, t + s(600)), s(0));
+        assert_eq!(st.check(Some(2000), false, t + s(601)), s(0));
+        assert_eq!(st.check(Some(2000), false, t + s(604)), s(3));
+        assert_eq!(st.check(Some(500), false, t + s(605)), s(0), "also backwards (new timestamps)");
+        assert!(!st.any());
     }
 
     #[test]

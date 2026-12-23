@@ -1127,6 +1127,12 @@ collects what differs between them.
   once without playing, prmpd tries once more by itself
   (`… trying once more`). Switching from one video to the next waits
   until the display is free (`the display was free again after …`).
+- *A channel freezes*: prmpd opens a channel again that does not start or
+  stands still for 8 s, up to five times, and logs why it stood still:
+  `TV: "…" stands still for 8 s: nothing comes from the source` (the
+  network, the tuner), `… the sound goes on, the picture does not` or
+  `… data come, sound and picture stand` (an output of the player).
+  `mpv did not quit; killing it` near it means that mpv itself hung.
 - *ConBee III: devices still do not join*, and the log warns that the
   firmware is older than 0x26550900: update the stick's firmware.
   Firmware 0x26540900 fixed failed joins. On a computer with internet

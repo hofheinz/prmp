@@ -246,6 +246,7 @@ impl Player {
             if !fin.started
                 && !stopping
                 && !fin.gave_up
+                && a.channel.is_none()
                 && !retried
                 && fin.error.is_none()
                 && fin.end.as_deref().is_none_or(|e| e == "error")
@@ -315,6 +316,22 @@ impl Player {
                         a = next;
                         continue;
                     }
+                }
+            }
+            // A channel has no end: its source went away, or mpv failed.
+            if a.channel.is_some() && !stopping && !fin.gave_up && fin.end.as_deref() != Some("quit") {
+                tracing::warn!(
+                    "TV: mpv ended by itself with \"{}\": {}",
+                    a.video.title,
+                    fin.failure().or(fin.end.clone()).unwrap_or_else(|| "no reason given".into())
+                );
+                // Say so now, not after the last try.
+                if !fin.started && self.tv_tries.load(Ordering::SeqCst) == 0 {
+                    let message = format!("{}: {}", a.video.title, fin.not_played());
+                    self.emit(json!({"type": "error", "code": "video_error", "message": message}));
+                }
+                if self.tv_again(&a).await {
+                    break;
                 }
             }
             self.video_finished(&videos, &a, &fin);

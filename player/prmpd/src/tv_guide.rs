@@ -180,6 +180,8 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
 pub struct GuideStore {
     path: PathBuf,
     guide: Mutex<Arc<Guide>>,
+    /// Held from reading the guide to replacing it.
+    writing: Mutex<()>,
 }
 
 impl GuideStore {
@@ -205,7 +207,7 @@ impl GuideStore {
                 }
             })
             .unwrap_or_default();
-        GuideStore { path, guide: Mutex::new(Arc::new(guide)) }
+        GuideStore { path, guide: Mutex::new(Arc::new(guide)), writing: Mutex::default() }
     }
 
     pub fn get(&self) -> Arc<Guide> {
@@ -214,42 +216,47 @@ impl GuideStore {
 
     /// Replace the guide (and save it).
     pub fn put(&self, g: Guide) -> anyhow::Result<Stats> {
-        self.save(&mut self.guide.lock().unwrap(), g)
+        let _w = self.writing.lock().unwrap();
+        self.save(g)
     }
 
     /// Replace the guide with an update made for the channels `known` (and
     /// save it): what [`GuideStore::add_missing`] added meanwhile for
     /// others stays.
     pub fn put_update(&self, mut g: Guide, known: &[i64]) -> anyhow::Result<Stats> {
-        let mut now = self.guide.lock().unwrap();
-        for (id, l) in now.channels.iter().filter(|(id, _)| !known.contains(id)) {
+        let _w = self.writing.lock().unwrap();
+        for (id, l) in self.get().channels.iter().filter(|(id, _)| !known.contains(id)) {
             g.channels.entry(*id).or_insert_with(|| l.clone());
         }
-        self.save(&mut now, g)
+        self.save(g)
     }
 
     /// Programmes for channels that have none (new ones): how many
     /// channels got some.
     pub fn add_missing(&self, channels: HashMap<i64, Vec<Programme>>) -> anyhow::Result<usize> {
-        let mut now = self.guide.lock().unwrap();
+        let _w = self.writing.lock().unwrap();
+        let now = self.get();
         let new: Vec<_> = channels.into_iter().filter(|(id, _)| !now.channels.contains_key(id)).collect();
         let n = new.len();
         if n > 0 {
             let mut g = Guide::clone(&now);
             g.channels.extend(new);
-            self.save(&mut now, g)?;
+            self.save(g)?;
         }
         Ok(n)
     }
 
-    fn save(&self, now: &mut Arc<Guide>, g: Guide) -> anyhow::Result<Stats> {
+    /// With `writing` held. Whoever reads the guide does not wait for the
+    /// disk.
+    fn save(&self, g: Guide) -> anyhow::Result<Stats> {
         let stats = Stats { channels: g.channels.len(), programmes: g.channels.values().map(Vec::len).sum() };
         crate::metadata::write(&self.path, &serde_json::to_vec(&g)?)?;
-        *now = Arc::new(g);
+        *self.guide.lock().unwrap() = Arc::new(g);
         Ok(stats)
     }
 
     pub fn clear(&self) -> anyhow::Result<()> {
+        let _w = self.writing.lock().unwrap();
         if self.path.exists() {
             std::fs::remove_file(&self.path)?;
         }

@@ -399,6 +399,9 @@ pub struct Player {
     pub lights: Option<Arc<crate::lights::LightsCtl>>,
     /// Channel number being typed on the remote, and a counter per digit.
     tv_number: Mutex<(u32, u64)>,
+    /// How often the channel was opened again by itself since it was
+    /// chosen, or since it last played for a while (0.8.35).
+    tv_tries: std::sync::atomic::AtomicUsize,
     /// Chapter keys pressed in a row: (chapter to count from, steps, press counter).
     chapter_steps: Mutex<(i64, i64, u64)>,
     /// Counts statuses (`seq`).
@@ -651,6 +654,7 @@ impl Player {
             videos,
             lights,
             tv_number: Mutex::new((0, 0)),
+            tv_tries: Default::default(),
             chapter_steps: Mutex::new((0, 0, 0)),
             status_seq: Default::default(),
             starting: Mutex::new(None),
