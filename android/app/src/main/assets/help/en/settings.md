@@ -41,6 +41,7 @@ These settings apply to this device only, except the last two (the TV switching 
 - **Queue beside other screens**: on wide screens, such as a tablet in landscape, the [queue](queue) stays next to the other screens.
 - **When the TV switches off during a film or music**: this also applies when the TV switches to another input or app. *Pause* (the default) or *Stop*. With *Wake it again after automatic standby*, the player switches the TV back on if it went to standby by itself after hours without a key press, and playback goes on; if you switched it off, playback pauses. Live TV, radio and web pages always stop.
 - **When the TV comes back on**: *Live TV on the last channel* (the default) starts live TV; a film keeps its position. *What was on* starts live TV, the radio or a [web page](web) afresh, and a film or music waits, paused, where it was. *A blank screen* starts nothing, and a paused film or music stops (it keeps its place).
+- **When the TV comes on and nothing was on before**: *Nothing* (the default) leaves the screen black. *Live TV on the last channel* starts live TV on the channel watched last, or on the first channel if none was watched yet. *Radio with the last station* starts the [radio](radio). If the TV showed another device before, it starts only once the TV shows the player. After a restart of the player with the TV already on, nothing starts by itself.
 
 ## Online
 This device fetches lyrics and MusicBrainz pages. The player fetches the TV guide, film details and pictures of artists, only when asked or on the schedule set here.

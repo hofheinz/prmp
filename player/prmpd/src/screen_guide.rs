@@ -3,6 +3,8 @@
 //! TV remote, like a set-top box's channel list. prmpd draws it into
 //! mpv's on-screen display (`osd-overlay` with ASS events on a 1920×1080
 //! canvas, which mpv scales to the screen), over the channel playing.
+//! Info (or the yellow key) opens the details of the highlighted programme
+//! in the same panel: everything the guide has about it, to scroll (0.8.32).
 //!
 //! This module holds the list, what the keys do to it and the drawing;
 //! `player_guide.rs` connects it to the player, the remote and mpv.
@@ -57,6 +59,8 @@ pub enum Key {
     Right,
     Ok,
     Back,
+    /// The highlighted programme's details, or back to the list.
+    Info,
 }
 
 impl Key {
@@ -70,6 +74,7 @@ impl Key {
             "right" => Key::Right,
             "ok" => Key::Ok,
             "back" => Key::Back,
+            "info" => Key::Info,
             _ => return None,
         })
     }
@@ -139,6 +144,12 @@ pub(crate) struct Words {
     pub nothing: &'static str,
     pub no_guide: &'static str,
     pub hint: &'static str,
+    // The details of a programme (0.8.32).
+    pub hint_details: &'static str,
+    pub with_subtitles: &'static str,
+    pub with_ad: &'static str,
+    pub in_mediathek: &'static str,
+    pub no_text: &'static str,
     pub behind: &'static str,
     pub live_again: &'static str,
     // The cards on the TV (0.7.22, `video::card`).
@@ -168,7 +179,12 @@ const EN: Words = Words {
     starts_in: "in",
     nothing: "no information",
     no_guide: "No programme information for this channel",
-    hint: "▲▼ choose    ◀ ▶ now / next    OK watch    Back close",
+    hint: "▲▼ choose    ◀ ▶ now / next    OK watch    Info or yellow: details    Back close",
+    hint_details: "▲▼ scroll    ◀ ▶ now / next    OK watch    Back to the list",
+    with_subtitles: "Subtitles",
+    with_ad: "Audio description",
+    in_mediathek: "In the Mediathek",
+    no_text: "No description",
     behind: "behind live",
     live_again: "Live (paused too long)",
     paused: "Paused",
@@ -197,7 +213,12 @@ const DE: Words = Words {
     starts_in: "in",
     nothing: "keine Angaben",
     no_guide: "Keine Programmangaben für diesen Sender",
-    hint: "▲▼ wählen    ◀ ▶ jetzt / danach    OK ansehen    Zurück schließen",
+    hint: "▲▼ wählen    ◀ ▶ jetzt / danach    OK ansehen    Info oder Gelb: Details    Zurück schließen",
+    hint_details: "▲▼ blättern    ◀ ▶ jetzt / danach    OK ansehen    Zurück zur Liste",
+    with_subtitles: "Untertitel",
+    with_ad: "Audiodeskription",
+    in_mediathek: "In der Mediathek",
+    no_text: "Keine Beschreibung",
     behind: "zeitversetzt",
     live_again: "Live (zu lange angehalten)",
     paused: "Angehalten",
@@ -227,13 +248,16 @@ pub struct Screen {
     pub column: Column,
     /// The channel playing (marked in the list).
     pub playing: Option<i64>,
+    /// The details of the highlighted programme are shown instead of the
+    /// list, from this line of the text on.
+    pub details: Option<usize>,
 }
 
 impl Screen {
     /// The list with the channel playing highlighted.
     pub fn new(rows: Vec<Row>, playing: Option<i64>) -> Screen {
         let at = playing.and_then(|id| rows.iter().position(|r| r.id == id)).unwrap_or(0);
-        Screen { rows, at, column: Column::Now, playing }
+        Screen { rows, at, column: Column::Now, playing, details: None }
     }
 
     /// New contents (time went on, the list changed): the same channel
@@ -242,14 +266,62 @@ impl Screen {
         let id = self.rows.get(self.at).map(|r| r.id);
         self.at =
             id.and_then(|id| rows.iter().position(|r| r.id == id)).unwrap_or(self.at.min(rows.len().saturating_sub(1)));
+        // The programme described may be another one now (the next began).
+        let before = self.programme().map(|p| (p.start, p.title.clone()));
         self.rows = rows;
         self.playing = playing;
+        if self.details.is_some() && self.programme().map(|p| (p.start, p.title.clone())) != before {
+            self.details = self.programme().map(|_| 0);
+        }
+    }
+
+    /// The highlighted channel's programme in the column shown.
+    fn programme(&self) -> Option<&Programme> {
+        let r = self.rows.get(self.at)?;
+        match self.column {
+            Column::Now => r.now.as_ref(),
+            Column::Next => r.next.as_ref(),
+        }
+    }
+
+    /// The first line the details can start with: the last page is full.
+    fn last_scroll(&self) -> usize {
+        self.programme().map_or(0, |p| describe(p).len().saturating_sub(DETAIL_LINES))
+    }
+
+    /// A key while the details are shown.
+    fn details_key(&mut self, k: Key, line: usize) -> Outcome {
+        let last = self.last_scroll();
+        // A page overlaps the one before by a line.
+        let page = DETAIL_LINES - 1;
+        let to = |column, s: &mut Screen| {
+            let old = std::mem::replace(&mut s.column, column);
+            if s.programme().is_none() {
+                s.column = old; // nothing known there: stay
+            } else if old != column {
+                s.details = Some(0);
+            }
+        };
+        match k {
+            Key::Up => self.details = Some(line.min(last).saturating_sub(1)),
+            Key::Down => self.details = Some((line + 1).min(last)),
+            Key::PageUp => self.details = Some(line.min(last).saturating_sub(page)),
+            Key::PageDown => self.details = Some((line + page).min(last)),
+            Key::Left => to(Column::Now, self),
+            Key::Right => to(Column::Next, self),
+            Key::Ok => return Outcome::Switch(self.rows[self.at].id),
+            Key::Back | Key::Info => self.details = None,
+        }
+        Outcome::Redraw
     }
 
     pub fn key(&mut self, k: Key) -> Outcome {
         let n = self.rows.len();
         if n == 0 {
             return if matches!(k, Key::Ok | Key::Back) { Outcome::Close } else { Outcome::Redraw };
+        }
+        if let Some(line) = self.details {
+            return self.details_key(k, line);
         }
         match k {
             Key::Up => self.at = (self.at + n - 1) % n,
@@ -263,6 +335,8 @@ impl Screen {
             // if it plays live; paused or behind live, live again).
             Key::Ok => return Outcome::Switch(self.rows[self.at].id),
             Key::Back => return Outcome::Close,
+            // Nothing known of the programme: nothing to show.
+            Key::Info => self.details = self.programme().map(|_| 0),
         }
         Outcome::Redraw
     }
@@ -276,6 +350,9 @@ impl Screen {
     /// The guide as ASS events for mpv's `osd-overlay`; `at` is now,
     /// `hm` writes a time of day ("20:15").
     pub fn render(&self, at: i64, lang: Lang, hm: &dyn Fn(i64) -> String) -> String {
+        if let (Some(line), Some(r), Some(p)) = (self.details, self.rows.get(self.at), self.programme()) {
+            return self.render_details(r, p, line, at, lang, hm);
+        }
         let w = lang.words();
         let mut out: Vec<String> = Vec::new();
         let (x0, x1) = (PANEL_X0, PANEL_X1);
@@ -399,6 +476,153 @@ impl Screen {
         out.push(text((x0 + x1) / 2, PANEL_Y1 - 28, Align::Center, 26, GREY, w.hint, None, false));
         out.join("\n")
     }
+
+    /// The details of programme `p` on channel `r`, its text from `line` on.
+    fn render_details(
+        &self,
+        r: &Row,
+        p: &Programme,
+        line: usize,
+        at: i64,
+        lang: Lang,
+        hm: &dyn Fn(i64) -> String,
+    ) -> String {
+        let w = lang.words();
+        let (x0, x1, y0) = (PANEL_X0, PANEL_X1, PANEL_Y0);
+        let (left, right) = (x0 + 32, x1 - 32);
+        let clip = Some((left, right));
+        let mut out = vec![rect(x0, y0, x1, PANEL_Y1, PANEL, PANEL_ALPHA)];
+        // The channel, now or next, and the clock.
+        let head_y = y0 + HEADER_H / 2;
+        let column = match self.column {
+            Column::Now => w.now,
+            Column::Next => w.next,
+        };
+        let number = if r.number > 0 { format!("{}  ", r.number) } else { String::new() };
+        let head = format!("{number}{}  ·  {column}", cut(&r.name, 40));
+        out.push(text(left, head_y, Align::Left, 40, WHITE, &head, None, true));
+        out.push(text(right, head_y, Align::Right, 36, GREY, &hm(at), None, false));
+        out.push(rect(x0 + 24, y0 + HEADER_H - 2, x1 - 24, y0 + HEADER_H, GREY, "80"));
+        // The title, then when it runs and how far it has.
+        let y = y0 + HEADER_H + 44;
+        out.push(text(left, y, Align::Left, 46, WHITE, &cut(&p.title, 72), clip, true));
+        let mut when = format!("{}–{}  ·  {} min", hm(p.start), hm(p.stop), minutes(p.stop - p.start));
+        if p.start > at {
+            when.push_str(&format!("  ·  {} {} min", w.starts_in, minutes(p.start - at)));
+        } else if p.stop > at {
+            when.push_str(&format!("  ·  {} {}", minutes(p.stop - at), w.left));
+        }
+        out.push(text(left, y + 52, Align::Left, 32, LIGHT, &when, clip, false));
+        if p.start <= at {
+            out.extend(bar(COL_RIGHT, y + 52, right, p, at));
+        }
+        // What it is: genre, year, episode, and what comes with it.
+        let in_mediathek = p.mediathek.as_ref().is_some_and(|m| m.to.is_none_or(|t| t > at));
+        let facts: Vec<String> = [
+            p.category.clone(),
+            p.year.map(|y| y.to_string()),
+            p.episode.clone(),
+            p.subtitles.then(|| w.with_subtitles.to_string()),
+            p.audio_description.then(|| w.with_ad.to_string()),
+            in_mediathek.then(|| w.in_mediathek.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        out.push(text(left, y + 96, Align::Left, 30, ACCENT, &cut(&facts.join("  ·  "), 100), clip, false));
+        out.push(rect(x0 + 24, DETAIL_Y - 12, x1 - 24, DETAIL_Y - 10, GREY, "80"));
+        // The text, as much as fits.
+        let lines = describe(p);
+        if lines.is_empty() {
+            out.push(text(left, DETAIL_Y + DETAIL_LINE_H / 2, Align::Left, 32, GREY, w.no_text, clip, false));
+        }
+        let from = line.min(lines.len().saturating_sub(DETAIL_LINES));
+        for (i, l) in lines.iter().skip(from).take(DETAIL_LINES).enumerate() {
+            let y = DETAIL_Y + i as i32 * DETAIL_LINE_H + DETAIL_LINE_H / 2;
+            let (c, bold) = if l.heading { (WHITE, true) } else { (LIGHT, false) };
+            out.push(text(left, y, Align::Left, 32, c, &l.text, Some((left, SCROLL_X - 12)), bold));
+        }
+        // More than fits: where this page is, as a bar at the side.
+        if lines.len() > DETAIL_LINES {
+            let (top, h) = (DETAIL_Y, DETAIL_LINES as i32 * DETAIL_LINE_H);
+            let part = |n: usize| (n as f64 / lines.len() as f64 * h as f64).round() as i32;
+            out.push(rect(SCROLL_X, top, SCROLL_X + 6, top + h, GREY, "B0"));
+            out.push(rect(SCROLL_X, top + part(from), SCROLL_X + 6, top + part(from + DETAIL_LINES), WHITE, "10"));
+        }
+        out.push(text((x0 + x1) / 2, PANEL_Y1 - 28, Align::Center, 26, GREY, w.hint_details, None, false));
+        out.join("\n")
+    }
+}
+
+/// A line of a programme's description.
+#[derive(Debug, Clone, PartialEq)]
+struct Line {
+    text: String,
+    /// The subtitle, above the text.
+    heading: bool,
+}
+
+/// What the guide says about a programme, in lines that fit the panel: the
+/// subtitle, then the description with its own line breaks (paragraphs, and
+/// lines such as "Regie: …").
+fn describe(p: &Programme) -> Vec<Line> {
+    let filled = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let mut out: Vec<Line> = Vec::new();
+    let subtitle = filled(&p.subtitle);
+    if let Some(s) = &subtitle {
+        out.extend(wrap_all(s).into_iter().map(|text| Line { text, heading: true }));
+    }
+    for para in filled(&p.desc).iter().flat_map(|d| d.lines()) {
+        let lines = wrap_all(para);
+        // An empty line between paragraphs, never two, and none on top.
+        if lines.is_empty() && out.last().is_some_and(|l| !l.text.is_empty()) {
+            out.push(Line { text: String::new(), heading: false });
+        }
+        out.extend(lines.into_iter().map(|text| Line { text, heading: false }));
+    }
+    out
+}
+
+/// How wide a character is about, in thousandths of the font size as ASS
+/// counts it (measured on the sans-serif fonts mpv uses, on the wide side).
+fn char_width(c: char) -> u32 {
+    match c {
+        'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | ' ' => 270,
+        'f' | 't' | 'r' | '(' | ')' | '[' | ']' | '-' | '/' | '"' | '„' | '“' | '”' => 370,
+        'm' | 'w' | 'M' | 'W' | '@' | '%' | '…' | '—' => 850,
+        c if c.is_uppercase() => 620,
+        c if (c as u32) < 0x2000 => 520,
+        _ => 900,
+    }
+}
+
+/// `s` in lines that fit the details' width, words kept whole (a word
+/// longer than a line is broken).
+fn wrap_all(s: &str) -> Vec<String> {
+    let max = (SCROLL_X - 12 - (PANEL_X0 + 32)) as u32 * 1000 / 32;
+    let width = |s: &str| s.chars().map(char_width).sum::<u32>();
+    let mut out: Vec<String> = Vec::new();
+    let mut used = 0;
+    for word in s.split_whitespace() {
+        let w = width(word);
+        if let Some(cur) = out.last_mut().filter(|_| used + char_width(' ') + w <= max) {
+            cur.push(' ');
+            cur.push_str(word);
+            used += char_width(' ') + w;
+            continue;
+        }
+        out.push(String::new());
+        used = 0;
+        for c in word.chars() {
+            if used + char_width(c) > max {
+                out.push(String::new());
+                used = 0;
+            }
+            out.last_mut().unwrap().push(c);
+            used += char_width(c);
+        }
+    }
+    out
 }
 
 // Layout (canvas pixels) and colours (ASS: blue, green, red).
@@ -415,6 +639,11 @@ const COL_NAME: i32 = PANEL_X0 + 148;
 const COL_TIME: i32 = PANEL_X0 + 560;
 const COL_TITLE: i32 = PANEL_X0 + 680;
 const COL_RIGHT: i32 = PANEL_X1 - 240;
+/// The details' text: where it starts, its lines, and the scroll bar.
+const DETAIL_Y: i32 = PANEL_Y0 + HEADER_H + 180;
+const DETAIL_LINE_H: i32 = 42;
+pub const DETAIL_LINES: usize = ((PANEL_Y1 - FOOTER_H - DETAIL_Y) / DETAIL_LINE_H) as usize;
+const SCROLL_X: i32 = PANEL_X1 - 38;
 pub(crate) const WHITE: &str = "FFFFFF";
 pub(crate) const LIGHT: &str = "D8D8D8";
 pub(crate) const GREY: &str = "A0A0A0";
@@ -597,6 +826,130 @@ mod tests {
         assert_eq!(empty.key(Key::Ok), Outcome::Close);
         assert_eq!(Key::parse("page_down"), Some(Key::PageDown));
         assert_eq!(Key::parse("menu"), None);
+    }
+
+    fn long(start: i64, stop: i64) -> Programme {
+        Programme {
+            subtitle: Some("Der lange Weg".into()),
+            desc: Some(format!(
+                "{}\n\n\nRegie: Erika Beispiel\nMit: Max Muster, {{x}}",
+                "Ein Fall für das Team. ".repeat(80)
+            )),
+            category: Some("Krimi".into()),
+            year: Some(2024),
+            episode: Some("S2 E5".into()),
+            subtitles: true,
+            audio_description: true,
+            ..p(start, stop, "Tatort")
+        }
+    }
+
+    #[test]
+    fn details() {
+        let at = 20 * 3600 + 30 * 60;
+        let list = vec![
+            Row::new(1, 3, "Das Erste HD", vec![long(at - 900, at + 2700), p(at + 2700, at + 3600, "Tagesthemen")], at),
+            Row::new(2, 4, "ZDF", vec![], at),
+        ];
+        let mut s = Screen::new(list.clone(), Some(1));
+        assert_eq!(s.key(Key::Info), Outcome::Redraw);
+        assert_eq!(s.details, Some(0));
+        let ass = s.render(at, Lang::De, &hm);
+        for part in [
+            "3  Das Erste HD  ·  Jetzt",
+            "}Tatort",
+            "20:15–21:15  ·  60 min  ·  45 min übrig",
+            "Krimi  ·  2024  ·  S2 E5  ·  Untertitel  ·  Audiodeskription",
+            "}Der lange Weg",
+            "}Ein Fall für das Team.",
+            "Zurück zur Liste",
+        ] {
+            assert!(ass.contains(part), "{part}: {ass}");
+        }
+        assert!(!ass.contains("Regie:"), "further down");
+        for line in ass.lines() {
+            assert!(line.starts_with("{\\an"), "one event per line: {line}");
+        }
+        // Down to the end, and no further; a page up again.
+        let n = describe(s.programme().unwrap()).len();
+        assert!(n > DETAIL_LINES + 3, "{n}");
+        for _ in 0..n + 5 {
+            s.key(Key::Down);
+        }
+        assert_eq!(s.details, Some(n - DETAIL_LINES));
+        let ass = s.render(at, Lang::De, &hm);
+        assert!(ass.contains("}Regie: Erika Beispiel") && ass.contains("}Mit: Max Muster, (x)"), "{ass}");
+        s.key(Key::PageUp);
+        assert_eq!(s.details, Some((n - DETAIL_LINES).saturating_sub(DETAIL_LINES - 1)));
+        // The next programme, from its top; it has no text.
+        s.key(Key::Right);
+        assert_eq!((s.column, s.details), (Column::Next, Some(0)));
+        let ass = s.render(at, Lang::En, &hm);
+        assert!(ass.contains("Next") && ass.contains("}Tagesthemen") && ass.contains("}No description"), "{ass}");
+        assert!(ass.contains("in 45 min"));
+        // It has begun meanwhile and nothing is known after it: the details
+        // close (nothing to describe).
+        let later = at + 2800;
+        s.refresh(vec![Row::new(1, 3, "Das Erste HD", vec![p(at + 2700, at + 3600, "Tagesthemen")], later)], Some(1));
+        assert_eq!(s.details, None);
+        // Back and Info lead to the list, Back from there closes the guide.
+        let mut s = Screen::new(list, Some(1));
+        s.key(Key::Info);
+        assert_eq!((s.key(Key::Info), s.details), (Outcome::Redraw, None));
+        s.key(Key::Info);
+        assert_eq!((s.key(Key::Back), s.details), (Outcome::Redraw, None));
+        assert_eq!(s.key(Key::Back), Outcome::Close);
+        s.key(Key::Info);
+        assert_eq!(s.key(Key::Ok), Outcome::Switch(1));
+        // Nothing known of the programme: no details.
+        s.details = None;
+        s.key(Key::Down);
+        s.key(Key::Info);
+        assert_eq!(s.details, None);
+        assert_eq!(Key::parse("info"), Some(Key::Info));
+    }
+
+    #[test]
+    fn descriptions_in_lines() {
+        let text = |d: &str| {
+            describe(&Programme { desc: Some(d.into()), ..Default::default() })
+                .into_iter()
+                .map(|l| l.text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(text("One.\n\n\nTwo.\nThree.\n"), ["One.", "", "Two.", "Three."]);
+        assert_eq!(text("  "), Vec::<String>::new());
+        // No line is wider than the panel, and no word is lost.
+        let words = "Donaudampfschifffahrtsgesellschaft WWW mmm iii ".repeat(40);
+        let lines = text(&words);
+        assert!(lines.len() > 5);
+        assert_eq!(lines.join(" "), words.trim());
+        let one = "W".repeat(300);
+        assert!(text(&one).len() > 3, "a word longer than a line is broken");
+        assert_eq!(text(&one).concat(), one);
+    }
+
+    /// Writes the guide and its details as ASS events into
+    /// `PRMP_CARD_DIR`, to look at in mpv.
+    #[test]
+    #[ignore]
+    fn dump_guide() {
+        let Ok(dir) = std::env::var("PRMP_CARD_DIR") else { return };
+        let at = 20 * 3600 + 30 * 60;
+        let mut list =
+            vec![Row::new(1, 1, "Das Erste HD", vec![long(at - 900, at + 2700), long(at + 2700, at + 7200)], at)];
+        list.extend(
+            (2..=12).map(|i| {
+                Row::new(i, i as u32, &format!("Sender {i} HD"), vec![p(at - 60, at + 600, "Nachrichten")], at)
+            }),
+        );
+        let mut s = Screen::new(list, Some(1));
+        std::fs::write(format!("{dir}/guide.ass"), s.render(at, Lang::De, &hm)).unwrap();
+        s.key(Key::Info);
+        std::fs::write(format!("{dir}/details.ass"), s.render(at, Lang::De, &hm)).unwrap();
+        s.key(Key::PageDown);
+        s.key(Key::PageDown);
+        std::fs::write(format!("{dir}/details-end.ass"), s.render(at, Lang::En, &hm)).unwrap();
     }
 
     #[test]

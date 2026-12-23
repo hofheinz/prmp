@@ -40,7 +40,10 @@ impl ScanControl {
                     json!({"type": "library", "scanning": true, "files_seen": pr.files_seen, "changed": pr.changed}),
                 );
             };
-            let res = player.lib.scan(&progress);
+            let res = match crate::watch::missing("music", player.lib.root()) {
+                Some(e) => Err(e),
+                None => player.lib.scan(&progress).map_err(|e| e.to_string()),
+            };
             let v = match &res {
                 Ok(st) => {
                     tracing::info!(
@@ -56,7 +59,7 @@ impl ScanControl {
                 }
                 Err(e) => {
                     tracing::error!("library scan failed: {e}");
-                    json!({"error": e.to_string()})
+                    json!({"error": e})
                 }
             };
             *me.last.lock().unwrap() = v.clone();

@@ -19,6 +19,7 @@ import io.github.hofheinz.prmp.app
 private val REPLAYGAIN = listOf("auto", "album", "track", "off")
 private val TV_STANDBY = listOf("pause", "stop", "rewake")
 private val TV_ON = listOf("live_tv", "resume", "blank")
+private val TV_ON_IDLE = listOf("blank", "live_tv", "radio")
 
 private fun replaygainLabel(r: String) = when (r) {
     "album" -> R.string.replaygain_album
@@ -37,6 +38,12 @@ private fun tvOnLabel(t: String) = when (t) {
     "resume" -> R.string.tv_on_resume
     "blank" -> R.string.tv_on_blank
     else -> R.string.tv_on_live_tv
+}
+
+private fun tvOnIdleLabel(t: String) = when (t) {
+    "live_tv" -> R.string.tv_on_live_tv
+    "radio" -> R.string.tv_on_idle_radio
+    else -> R.string.tv_on_idle_blank
 }
 
 /** Player-side sound options, stored on the player (shared by all devices). */
@@ -110,6 +117,17 @@ fun TvPowerSettings() {
             modifier = Modifier.clickable { dialog = "tv_on" },
         )
     }
+    // Only what this player has (live TV, radio), besides what is set.
+    val idleChoices = TV_ON_IDLE.filter {
+        it == st.tvOnIdle || it == "blank" || (it == "live_tv" && "tv" in caps) || (it == "radio" && "radio" in caps)
+    }
+    if ("tv_on_idle" in caps && idleChoices.size > 1) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_tv_on_idle)) },
+            supportingContent = { Text(stringResource(tvOnIdleLabel(st.tvOnIdle)) + " · " + stringResource(R.string.settings_for_all_devices)) },
+            modifier = Modifier.clickable { dialog = "tv_on_idle" },
+        )
+    }
     val close = { dialog = null }
     when (dialog) {
         "tv" -> Choice(R.string.settings_tv_standby, TV_STANDBY, st.tvStandby, { stringResource(tvStandbyLabel(it)) }, close) { v ->
@@ -117,6 +135,9 @@ fun TvPowerSettings() {
         }
         "tv_on" -> Choice(R.string.settings_tv_on, TV_ON, st.tvOn, { stringResource(tvOnLabel(it)) }, close) { v ->
             repo.command { setOptions(tvOn = v) }
+        }
+        "tv_on_idle" -> Choice(R.string.settings_tv_on_idle, idleChoices, st.tvOnIdle, { stringResource(tvOnIdleLabel(it)) }, close) { v ->
+            repo.command { setOptions(tvOnIdle = v) }
         }
     }
 }

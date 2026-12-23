@@ -372,6 +372,9 @@
     <string name="tv_on_live_tv">Live TV on the last channel</string>
     <string name="tv_on_blank">A blank screen (a paused film stops)</string>
     <string name="tv_on_resume">What was on (live TV and radio afresh, a film paused)</string>
+    <string name="settings_tv_on_idle">When the TV comes on and nothing was on before</string>
+    <string name="tv_on_idle_blank">Nothing (a black screen)</string>
+    <string name="tv_on_idle_radio">Radio with the last station</string>
     <string name="tv_standby_pause">Pause</string>
     <string name="tv_standby_stop">Stop</string>
     <string name="tv_standby_rewake">Wake it again after automatic standby</string>

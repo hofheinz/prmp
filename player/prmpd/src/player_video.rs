@@ -490,10 +490,7 @@ impl Player {
                 }
             }
         }
-        let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        self.prepare_tv(force).await?;
         // The card on the TV says how far behind live (`Mpv::show_progress`).
         self.video_pause(a, false).await?;
         Ok(())

@@ -195,13 +195,13 @@ async fn rescan(State(s): State<AdminState>, Query(q): Query<RescanQuery>) -> R 
                 started.push("video");
             }
             None if what == "video" => {
-                return Err((StatusCode::NOT_FOUND, "no video library configured ([video] path)".into()));
+                return Err((StatusCode::NOT_FOUND, "the video library is off ([video] enabled)".into()));
             }
             None => {}
         }
     }
     if started.is_empty() && busy.is_empty() {
-        return Err((StatusCode::NOT_FOUND, "no library configured ([music] enabled, [video] path)".into()));
+        return Err((StatusCode::NOT_FOUND, "no library is on ([music] enabled, [video] enabled)".into()));
     }
     if started.is_empty() {
         return Err((StatusCode::CONFLICT, format!("already scanning: {}", busy.join(", "))));

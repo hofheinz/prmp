@@ -30,7 +30,7 @@
 //! `.await` in between. Methods named `*_locked` expect `op` held by the
 //! caller; `op` is not re-entrant.
 
-use crate::config::{Config, OnTvStandby, TvOn};
+use crate::config::{Config, OnTvStandby, TvOn, TvOnIdle};
 use crate::input;
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
@@ -113,6 +113,10 @@ pub struct PState {
     /// What starts when the TV comes back on (`[cec] tv_on` unless set).
     #[serde(default)]
     pub tv_on: Option<TvOn>,
+    /// What starts when the TV comes on and nothing was on before (`[cec]
+    /// tv_on_idle` unless set).
+    #[serde(default)]
+    pub tv_on_idle: Option<TvOnIdle>,
     /// Software volume 0–100 (default 50) and mute.
     #[serde(default)]
     pub volume: Option<u8>,
@@ -512,6 +516,7 @@ pub struct Options {
     pub upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     pub tv_standby: Option<OnTvStandby>,
     pub tv_on: Option<TvOn>,
+    pub tv_on_idle: Option<TvOnIdle>,
     pub subtitles: Option<crate::video::SubtitleMode>,
     pub video_mode: Option<String>,
     pub black_bars: Option<crate::video::view::BlackBars>,
@@ -702,12 +707,22 @@ impl Player {
     /// plays is ended, so a refusal ("the TV shows another source")
     /// changes nothing; skipped while a video or the radio plays, as the TV
     /// shows the player then.
+    ///
+    /// Someone chose what to play: what the TV coming on (woken here) would
+    /// start by itself is forgotten (0.8.32; before, the channel watched
+    /// before the TV went off could follow and replace it).
     pub(super) async fn prepare_tv(&self, force: bool) -> Result<(), PlayerError> {
+        let was = self.tv_back.lock().unwrap().take();
         let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
+        let r = tokio::task::spawn_blocking(move || power.prepare_blocking(force))
             .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
-        Ok(())
+            .map_err(|e| PlayerError::BadRequest(e.to_string()))
+            .and_then(|r| r.map_err(PlayerError::from));
+        if r.is_err() {
+            // Refused (the TV shows another source): as before.
+            self.tv_back.lock().unwrap().restore(was);
+        }
+        r
     }
 
     /// Whether a video or the radio plays (or is paused) and the TV is not
@@ -773,6 +788,7 @@ impl Player {
             "upmix_params": upmix_json(&st.upmix_params()),
             "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
             "tv_on": st.tv_on.unwrap_or(self.cfg.cec.tv_on),
+            "tv_on_idle": st.tv_on_idle.unwrap_or(self.cfg.cec.tv_on_idle),
             "subtitles": st.subtitles.unwrap_or_default(),
             "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
             "black_bars": st.black_bars.unwrap_or_default(),
@@ -1016,10 +1032,7 @@ impl Player {
             self.save();
             self.emit_status();
         }
-        let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        self.prepare_tv(force).await?;
         blocking(|| self.engine.speaker_test(seq));
         Ok(())
     }
@@ -1051,10 +1064,7 @@ impl Player {
             self.save();
             self.emit_status();
         }
-        let power = self.power.clone();
-        tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))??;
+        self.prepare_tv(force).await?;
         let plan = l.lights.test(kind);
         let frames = plan.frames();
         let lights = l.lights.clone();
@@ -1260,6 +1270,7 @@ impl Player {
             upmix_params,
             tv_standby,
             tv_on,
+            tv_on_idle,
             subtitles,
             video_mode,
             black_bars,
@@ -1342,6 +1353,9 @@ impl Player {
             }
             if tv_on.is_some() {
                 st.tv_on = tv_on;
+            }
+            if tv_on_idle.is_some() {
+                st.tv_on_idle = tv_on_idle;
             }
             if let Some(m) = subtitles {
                 st.subtitles = Some(m);
@@ -1703,7 +1717,7 @@ impl Player {
             BusEvent::AddressChanged(Some(_)) => self.power.address_seen(),
             _ => {}
         }
-        // The TV back on after it went off while something was on.
+        // The TV back on: what was on, or the default, starts again.
         match ev {
             BusEvent::TvPower(PowerStatus::On) => self.on_tv_on(),
             BusEvent::StreamPathToUs | BusEvent::ActiveSource { ours: true, .. } => self.on_tv_input(true).await,
@@ -1742,7 +1756,7 @@ impl Player {
             // a moment and does not say it is on, it went dark without
             // saying so (some TVs do): pause (or stop) what plays, as for
             // the TV's standby, but never wake it again.
-            BusEvent::Standby { from } if self.what_is_on().is_some() => {
+            BusEvent::Standby { from } if self.tv_off_matters() => {
                 let seen = self.tv.lock().unwrap().standbys;
                 let p = self.clone();
                 tokio::spawn(async move {
@@ -1771,13 +1785,13 @@ impl Player {
             // is still down after a moment, the TV is off: pause (or stop)
             // what plays, as for its standby, but never wake it again. A
             // short drop (a mode change, an AV receiver switching) is not.
-            BusEvent::AddressChanged(None) if self.what_is_on().is_some() => {
+            BusEvent::AddressChanged(None) if self.tv_off_matters() => {
                 let seen = self.tv.lock().unwrap().standbys;
                 let p = self.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(HOTPLUG_GONE).await;
                     let back = p.power.cec().is_none_or(|c| c.has_address());
-                    if back || p.tv.lock().unwrap().standbys != seen || p.what_is_on().is_none() {
+                    if back || p.tv.lock().unwrap().standbys != seen || !p.tv_off_matters() {
                         return;
                     }
                     tracing::info!("CEC: no hotplug for {} s: the TV is off", HOTPLUG_GONE.as_secs());
@@ -1789,7 +1803,7 @@ impl Player {
             // the TV went off; it comes back as `tv_on` says when the TV
             // shows us again.
             BusEvent::ActiveSource { ours: false, .. }
-                if self.cfg.cec.pause_on_source_change && self.what_is_on().is_some() =>
+                if self.cfg.cec.pause_on_source_change && self.tv_off_matters() =>
             {
                 self.on_tv_off(tvpower_ctl::Away::Input).await;
             }

@@ -1323,7 +1323,13 @@ impl VideoLibrary {
     }
 
     /// Walk the video folder and bring the index up to date.
+    ///
+    /// A missing folder is an error, as for music (0.8.32): a disk not
+    /// mounted does not mean that every video is gone.
     pub fn scan(&self) -> anyhow::Result<ScanStats> {
+        if let Some(e) = crate::watch::missing("video", &self.root) {
+            anyhow::bail!(e);
+        }
         let mut found = Vec::new();
         walk(&self.root, &mut found);
         found.sort();
@@ -3067,6 +3073,12 @@ https://www.imdb.com/title/tt0082096/
 
         // Unchanged files are skipped; a changed .nfo is re-read.
         assert_eq!(lib.scan().unwrap().updated, 0);
+        // The folder gone (a disk not mounted): an error, and nothing lost.
+        let away = root.path().with_extension("away");
+        std::fs::rename(r, &away).unwrap();
+        assert!(lib.scan().unwrap_err().to_string().contains("does not exist"));
+        assert_eq!(lib.list("title").unwrap().len(), 3);
+        std::fs::rename(&away, r).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
         std::fs::write(r.join("Boot.nfo"), NFO.replace("Das Boot", "Das Boot (Director's Cut)")).unwrap();
         assert_eq!(lib.scan().unwrap().updated, 1);

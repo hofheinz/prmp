@@ -678,7 +678,7 @@ fn player_name() -> &'static str {
 
 fn server_info(app: &AppState) -> Value {
     let mut v = json!({"name": player_name(), "version": env!("CARGO_PKG_VERSION"), "api_version": API_VERSION,
-           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "upmix_custom", "speaker_test",
+           "capabilities": ["cec_power", "cec_volume", "events", "layout", "upmix", "tv_standby", "tv_on", "tv_on_idle", "upmix_custom", "speaker_test",
                             "software_volume"]});
     // The music library and what goes with it (`[music] enabled`, 0.7.17):
     // without "library" the apps show no Music tab.
@@ -919,6 +919,7 @@ struct OptionsReq {
     upmix_params: Option<std::collections::BTreeMap<String, f32>>,
     tv_standby: Option<crate::config::OnTvStandby>,
     tv_on: Option<crate::config::TvOn>,
+    tv_on_idle: Option<crate::config::TvOnIdle>,
     /// Subtitles at the start of a video: off, forced or on.
     subtitles: Option<crate::video::SubtitleMode>,
     /// Display mode for videos: "auto" or one of `GET /video/modes`.
@@ -943,6 +944,7 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             upmix_params: r.upmix_params,
             tv_standby: r.tv_standby,
             tv_on: r.tv_on,
+            tv_on_idle: r.tv_on_idle,
             subtitles: r.subtitles,
             video_mode: r.video_mode,
             black_bars: r.black_bars,
@@ -2542,7 +2544,9 @@ async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
         "toggle" | "" => p.screen_guide_toggle().await?,
         k => {
             let key = crate::screen_guide::Key::parse(k).ok_or_else(|| {
-                ApiError::bad("key must be open, close, toggle, up, down, page_up, page_down, left, right, ok or back")
+                ApiError::bad(
+                    "key must be open, close, toggle, up, down, page_up, page_down, left, right, ok, back or info",
+                )
             })?;
             // With the guide closed this does nothing, as the remote's key.
             p.screen_guide_key(key).await?;

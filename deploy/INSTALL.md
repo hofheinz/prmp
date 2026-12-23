@@ -69,8 +69,21 @@ restart prmpd (`doas rc-service prmpd restart`).
    parts that are on.
 
    For the music library, set `[music] path`. The `prmp` user needs read
-   access to the music folder. A player only for radio and TV sets
-   `[music] enabled = false` and needs no path.
+   access to the music folder.
+
+   A player without a music or video library sets `enabled = false` in
+   that section, for example for radio and TV only:
+
+   ```toml
+   [music]
+   enabled = false
+
+   [video]
+   enabled = false
+   ```
+
+   No path is needed then, the app shows no Music or Films tab, and
+   prmpd does not look for the folders. After a change, restart prmpd.
 2. Start the service:
 
    ```sh
@@ -641,6 +654,14 @@ With `tv_on = "blank"`, nothing starts, and a paused film stops, keeping
 its place. The app's settings override the file:
 **Settings → Behaviour → When the TV switches off during a film or
 music** and **When the TV comes back on**.
+
+If nothing was on before, nothing starts by default, and the screen stays
+black. `[cec] tv_on_idle = "live_tv"` starts live TV then, on the channel
+watched last or else the first one of the list; `"radio"` starts the
+station played last or else the first favourite. In the app: **When the
+TV comes on and nothing was on before**. This applies when prmpd has seen
+the TV go off (or it was off when prmpd started). If the TV showed another
+device before, prmpd waits until the TV shows the player.
 
 The TV switching to another input or to one of its own apps counts the
 same (`[cec] pause_on_source_change = true`, the default): live TV stops,

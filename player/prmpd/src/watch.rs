@@ -56,12 +56,13 @@ pub async fn spawn(
     let watcher = match r {
         Ok(Ok(w)) => w,
         Ok(Err(e)) => {
-            let hint = if matches!(e.kind, notify::ErrorKind::MaxFilesWatch) {
-                " (raise fs.inotify.max_user_watches)"
-            } else {
-                ""
+            // A folder that is not there: the scan says so, and what to do.
+            let why = match e.kind {
+                notify::ErrorKind::PathNotFound => "it does not exist".to_string(),
+                notify::ErrorKind::MaxFilesWatch => format!("{e} (raise fs.inotify.max_user_watches)"),
+                _ => e.to_string(),
             };
-            tracing::warn!("cannot watch the {name} folder for changes: {e}{hint}; rescan by hand after changes");
+            tracing::warn!("cannot watch the {name} folder for changes: {why}; rescan by hand after changes");
             return None;
         }
         Err(e) => {
@@ -92,6 +93,17 @@ pub async fn spawn(
     Some(watcher)
 }
 
+/// Why a scan of library `part` (`music` or `video`, its section in the
+/// configuration) cannot start: its folder is missing. `None`: it is there.
+pub fn missing(part: &str, root: &Path) -> Option<String> {
+    (!root.is_dir()).then(|| {
+        format!(
+            "the {part} folder {} does not exist (mounted? if this player has no {part} library, set [{part}] enabled = false)",
+            root.display()
+        )
+    })
+}
+
 /// The folder as it is reached on disk (for comparing paths of events).
 pub fn real(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
@@ -102,6 +114,14 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn missing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(missing("music", dir.path()), None);
+        let msg = missing("video", &dir.path().join("films")).unwrap();
+        assert!(msg.contains("films does not exist") && msg.contains("[video] enabled = false"), "{msg}");
+    }
 
     /// On its own thread with a deadline: a hang inside notify (setting up
     /// or dropping the watcher, which joins its thread) once stalled CI.

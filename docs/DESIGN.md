@@ -3250,14 +3250,16 @@ so that it can be dropped without touching `main`.
   Back (Exit 0x0d, Samsung's Return 0x91); the guide key closes it. Any
   other key closes it and then does what it always does (the number keys
   switch channels). It closes by itself 30 s after the last key, and
-  when the channel's mpv ends. Info (0x35) shows the channel banner again.
+  when the channel's mpv ends. With the guide closed, Info (0x35) shows
+  the channel banner again; in the guide it opens the programme's details
+  (0.8.32, §8.13zzi).
 - *CEC menu status*: while the guide is open prmpd tells the TV
   `<Menu Status> activated` (and answers `<Menu Request>` so), and
   `deactivated` when it closes; TVs pass the navigation keys on to a
   device that shows a menu. For a Panasonic TV the menu counts as shown
   all the time (0.8.21, §8.13zy).
 - *API*: `POST /tv/screen-guide {"key": open|close|toggle|up|down|
-  page_up|page_down|left|right|ok|back}` answers `{"open"}` (capability
+  page_up|page_down|left|right|ok|back|info}` answers `{"open"}` (capability
   `tv_screen_guide`); `prmpctl live-tv screen KEY`. The app offers the
   action "TV guide on the TV" for the remote keys.
 - *Not yet*: a guide over a black screen (nothing playing: TV starts
@@ -3467,8 +3469,9 @@ set (module `player_tvpower.rs`):
   position); `"resume"` starts live TV or radio afresh, and leaves a film
   or music paused; `"blank"` (0.7.26) starts nothing and stops what still
   waits (a paused film keeps its position), so the TV shows a blank
-  screen. Without live TV, radio stays radio. Nothing was on: nothing
-  starts. Nothing ever comes back as a paused live stream. Something the
+  screen. Without live TV, radio stays radio. Nothing was on: `[cec]
+  tv_on_idle` decides (0.8.32, §8.13zzi; before, nothing started).
+  Nothing ever comes back as a paused live stream. Something the
   user started meanwhile is left alone.
 - **Whose TV**: a TV that comes on usually says which input it shows in
   the same messages (`<Routing Change>`, `<Set Stream Path>` to us,
@@ -4652,6 +4655,67 @@ goes there; reveal; show on the TV.
   list of configuration versions in §8.14 ended at 20; §9 and the
   handover did not say what had been confirmed.
 
+### 8.13zzi Programme details on the TV, players without a library, the TV coming on with nothing on (0.8.32)
+
+**Programme details in the guide on the TV**
+
+- *Asked for*: the details the guide has since 0.8.29 (§8.13zzf) were only
+  in the app; the guide on the TV showed two lines of them.
+- *Built*: a second view in the same panel (`Screen::details`): channel,
+  now or next, title, times, genre, year, episode, subtitles, audio
+  description, whether the Mediathek has it, and below it the subtitle and
+  the whole description with its own line breaks (director, cast). Up and
+  down scroll by a line, CH+/CH− by a page, left and right go to the
+  channel's programme now or next, OK switches to the channel, Back
+  returns to the list. It stays open for 3 minutes instead of 30 s.
+- *Keys*: Info, and the yellow key, as not every TV passes Info on. All
+  four arrows were taken by the list. The colour keys open teletext only
+  while the guide is closed (red, green and blue still do from the guide).
+- *Lines*: ASS wraps text by itself, but then nobody knows how many lines
+  there are, and nothing could scroll. prmpd breaks the lines by estimated
+  character widths, on the wide side; checked in a rendering with Inter.
+- *No pictures*: mpv's `overlay-add` shows raw BGRA bitmaps only. prmpd
+  would have to fetch, decode and scale each picture to the output's
+  size. Left out; the app shows them.
+
+**Players without a music or video library**
+
+- *Asked*: how to have no such tab and no complaints in the log. This has
+  existed since 0.7.17: `enabled = false` in `[music]` and `[video]`.
+  Checked with a real prmpd: no message about either, and the
+  capabilities `library` and `video` missing, so no tabs. INSTALL.md now
+  shows it as an example.
+- *Changed*: with a library on and its folder missing, the log names the
+  folder and this switch (an I/O error before). A missing `[video] path`
+  is now an error of the scan, as for music. Before, the scan found no
+  files and took every video off the list until the next scan (a disk
+  not mounted at the start).
+
+**The TV coming on with nothing on before**
+
+- *Asked for*: a choice of what starts then; the screen stayed black.
+- *Built*: `[cec] tv_on_idle` = `blank` (default, as before), `live_tv`
+  (the channel watched last, or the first), `radio` (the station played
+  last, or the first favourite); player option and status field of the
+  same name, and a setting in the app. A setting of its own, not another
+  value of `tv_on`: that one says what follows after something was on.
+- *When*: "nothing" is now something that was on when the TV went off
+  (`WasOn::Nothing`), so the TV's own events lead to the same comeback as
+  in §8.13zb. Two differences. If the TV showed another source last
+  (`BusState::other_source`), prmpd waits until it shows the player: with
+  nothing on, the TV most likely was used for something else. And prmpd
+  must have seen the TV go off: a power status alone, after a restart of
+  prmpd, starts nothing. The TV may also have been off all along, so
+  prmpd asks for its state once, 5 s after its start; and after its own
+  idle standby it no longer relies on the TV announcing it.
+- *Found on the way*: what was on before the TV went off was kept while
+  someone started something else from the app. That wakes the TV, and its
+  "on" then started the old channel if the new choice was not playing
+  yet. `prepare_tv` now forgets it, and the comeback leaves alone what is
+  still starting.
+- *Limit*: a TV that comes back on the player's input after showing
+  another source, without telling anyone, starts nothing.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -4681,7 +4745,7 @@ goes there; reveal; show on the TV.
   21 `[live_tv] teletext` (§8.13zt); 22 `[online_video] cookies`
   (§8.13zu); 23 `[cec] volume_target` "auto" (§8.13zzb); 24
   `[online_video] mediathek` (§8.13zzc); 25 `[mpv] audio_description`
-  (§8.13zzd); 26 `[input]` (§8.13zze).
+  (§8.13zzd); 26 `[input]` (§8.13zze); 27 `[cec] tv_on_idle` (§8.13zzi).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

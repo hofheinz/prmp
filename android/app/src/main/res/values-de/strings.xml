@@ -370,6 +370,9 @@
     <string name="tv_on_live_tv">Fernsehen auf dem letzten Sender</string>
     <string name="tv_on_blank">Ein leerer Bildschirm (ein pausierter Film stoppt)</string>
     <string name="tv_on_resume">Was lief (Fernsehen und Radio neu gestartet, ein Film pausiert)</string>
+    <string name="settings_tv_on_idle">Wenn der Fernseher angeht und vorher nichts lief</string>
+    <string name="tv_on_idle_blank">Nichts (ein schwarzer Bildschirm)</string>
+    <string name="tv_on_idle_radio">Radio mit dem letzten Sender</string>
     <string name="tv_standby_pause">Pausieren</string>
     <string name="tv_standby_stop">Stoppen</string>
     <string name="tv_standby_rewake">Nach automatischem Standby wieder einschalten</string>

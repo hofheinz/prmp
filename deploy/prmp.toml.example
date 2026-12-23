@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 26
+version = 27
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -197,6 +197,10 @@ remote_keys = true
 # on: live TV or radio fresh, never paused; a film or music waits, paused) or
 # "blank" (a blank screen; a paused film or music stops, keeping its place).
 # tv_on = "live_tv"
+# When the TV comes on and nothing was on before (0.8.32): "blank" (a black
+# screen), "live_tv" (live TV on the channel watched last, or the first one
+# of the list) or "radio" (the station played last, or the first favourite).
+# tv_on_idle = "blank"
 # A TV that comes on without saying which input it shows: wait this long (ms)
 # for another device to take the TV before starting; 0 = at once, even if the
 # TV then shows another input.

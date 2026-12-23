@@ -53,8 +53,9 @@ Where a channel also sends an audio description (for the blind), the player star
 ## The TV guide on the TV
 While a channel plays, **OK** on the TV remote shows the channels on the TV with what runs on them, as a receiver does:
 - **Up** and **down** choose a channel; **CH+** and **CH−** move a page further. **Left** and **right** show what runs now or next.
-- Below the list are the chosen programme's time and description, and what follows.
-- **OK** switches to the chosen channel. **Back** (or **Exit**) closes the guide, and so does any other key. It also closes by itself after half a minute.
+- Below the list are the chosen programme's time, the start of its description, and what follows.
+- **Info** or the **yellow** key shows everything the TV guide has about the chosen programme: the whole description, the genre, the year, the people in it, and whether it has subtitles or an audio description. **Up** and **down** scroll, **left** and **right** show the channel's programme now or next. **Back** leads to the list again. How much there is depends on the TV guide's source.
+- **OK** switches to the chosen channel. **Back** (or **Exit**) closes the guide, and so does any other key. It also closes by itself after half a minute, or after 3 minutes while a description is shown.
 - The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → Video → **TV remote keys**, a key can be set to *TV guide on the TV* as well.
 
 Its few words are in German if the preferred audio language in the player's configuration (**[mpv] audio_languages**) is German. Without a TV guide (see below) it shows only the channels.

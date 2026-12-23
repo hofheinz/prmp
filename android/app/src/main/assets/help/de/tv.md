@@ -53,8 +53,9 @@ Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player m
 ## Das Programm auf dem Fernseher
 Während ein Sender läuft, zeigt **OK** auf der TV-Fernbedienung die Sender und ihre laufenden Sendungen auf dem Fernseher an, wie bei einem Receiver:
 - **Nach oben** und **Nach unten** wählen einen Sender. **CH+** und **CH−** blättern eine Seite weiter. **Links** und **Rechts** zeigen, was jetzt oder danach läuft.
-- Unter der Liste stehen Zeit und Beschreibung der gewählten Sendung und was danach kommt.
-- **OK** schaltet auf den gewählten Sender. **Zurück** oder **Exit** schließt das Programm, ebenso jede andere Taste. Nach einer halben Minute schließt es sich von selbst.
+- Unter der Liste stehen die Zeit der gewählten Sendung, der Anfang ihrer Beschreibung und was danach kommt.
+- **Info** oder die **gelbe** Taste zeigt alles, was das TV-Programm über die gewählte Sendung enthält: die ganze Beschreibung, das Genre, das Jahr, die Mitwirkenden und ob es Untertitel oder eine Audiodeskription gibt. **Nach oben** und **Nach unten** blättern im Text, **Links** und **Rechts** zeigen, was auf dem Sender jetzt oder danach läuft. **Zurück** führt wieder zur Liste. Wie viel dort steht, hängt von der Quelle des TV-Programms ab.
+- **OK** schaltet auf den gewählten Sender. **Zurück** oder **Exit** schließt das Programm, ebenso jede andere Taste. Nach einer halben Minute schließt es sich von selbst, bei einer geöffneten Beschreibung nach 3 Minuten.
 - Die Programm-Taste der Fernbedienung öffnet es ebenfalls, wenn der Fernseher diese Taste weitergibt (bei Samsung die Senderlisten-Taste). Läuft nichts, startet sie das Fernsehen. Unter [Einstellungen](settings) → Video → **Tasten der TV-Fernbedienung** kannst du außerdem einer Taste *Programm auf dem Fernseher* zuweisen.
 
 Die wenigen Wörter darin sind deutsch, wenn die bevorzugte Tonsprache in der Konfiguration des Players (**[mpv] audio_languages**) Deutsch ist. Ohne TV-Programm (siehe unten) zeigt es nur die Sender.

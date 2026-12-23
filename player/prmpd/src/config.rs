@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 26;
+pub const CONFIG_VERSION: u32 = 27;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -709,6 +709,20 @@ pub enum TvOn {
     Blank,
 }
 
+/// What starts when the TV comes on (or shows the player again) and nothing
+/// was on before (0.8.32).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TvOnIdle {
+    /// Nothing: the screen stays black.
+    #[default]
+    Blank,
+    /// Live TV on the channel watched last, or the first one of the list.
+    LiveTv,
+    /// The radio station played last, or the first favourite.
+    Radio,
+}
+
 /// HDMI-CEC: TV power, input switching, volume and remote keys.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -738,6 +752,9 @@ pub struct CecConfig {
     pub pause_on_source_change: bool,
     /// When the TV comes back on (since config version 16).
     pub tv_on: TvOn,
+    /// When the TV comes on and nothing was on before (since config
+    /// version 27).
+    pub tv_on_idle: TvOnIdle,
     /// A TV that comes on without saying which input it shows: wait this
     /// long (ms) for another device to take it before starting (0: at
     /// once, even if the TV then shows another input).
@@ -832,6 +849,7 @@ impl Default for CecConfig {
             pause_on_source_change: true,
             remote_keys: true,
             tv_on: TvOn::LiveTv,
+            tv_on_idle: TvOnIdle::Blank,
             tv_on_wait_ms: 0,
         }
     }
@@ -1074,6 +1092,8 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     t.insert("input".into(), v);
                 }
             }
+            // 26 → 27: [cec] tv_on_idle is new (optional, "blank").
+            26 => {}
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
             // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
             22 => {
@@ -1241,6 +1261,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             22 => out = auto_volume_target(&out),
             23 => out = add_to_section(&out, "online_video", MEDIATHEK_COMMENT),
             24 => out = add_to_section(&out, "mpv", AUDIO_DESCRIPTION_COMMENT),
+            26 => out = add_tv_on_idle(&out),
             25 => {
                 if !out.lines().any(|l| l.trim() == "[input]") {
                     if !out.ends_with('\n') {
@@ -1572,6 +1593,36 @@ pub const TV_ON_COMMENT: &str = "\
 # TV then shows another input.
 # tv_on_wait_ms = 0
 ";
+
+/// 26 → 27: `[cec] tv_on_idle`, documented (commented out).
+pub const TV_ON_IDLE_COMMENT: &str = "\
+# When the TV comes on and nothing was on before (0.8.32): \"blank\" (a black
+# screen), \"live_tv\" (live TV on the channel watched last, or the first one
+# of the list) or \"radio\" (the station played last, or the first favourite).
+# tv_on_idle = \"blank\"
+";
+
+/// 26 → 27: right after `tv_on`, set or commented out as version 16 wrote
+/// it, so that the two are read together; else after the section's last
+/// setting.
+fn add_tv_on_idle(text: &str) -> String {
+    if text.contains("tv_on_idle") {
+        return text.to_string();
+    }
+    let is_tv_on = |l: &str| l.trim_start_matches(['#', ' ', '\t']).split('=').next().unwrap_or("").trim() == "tv_on";
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(at) = lines.iter().position(|l| l.contains('=') && is_tv_on(l)) else {
+        return add_to_section(text, "cec", TV_ON_IDLE_COMMENT);
+    };
+    let mut out: Vec<&str> = lines[..=at].to_vec();
+    out.extend(TV_ON_IDLE_COMMENT.lines());
+    out.extend(&lines[at + 1..]);
+    let mut s = out.join("\n");
+    if text.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
 
 /// The comment on the profiles as version 11 wrote it (11 → 12 replaces
 /// it as a whole when unchanged).
@@ -2298,6 +2349,24 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_26_to_27_documents_tv_on_idle() {
+        // As version 16 left it: right after the commented tv_on.
+        let old = format!("version = 26\n[cec]\nenabled = true\n{TV_ON_COMMENT}\n[lights]\n");
+        let new = migrate_text_to(&old, 26, 27);
+        assert!(new.contains(&format!("# tv_on = \"live_tv\"\n{TV_ON_IDLE_COMMENT}# A TV that comes on")), "{new}");
+        assert_eq!(migrate_text_to(&new, 26, 27), new);
+        assert_eq!(Config::parse(&old).unwrap().0.cec.tv_on_idle, TvOnIdle::Blank);
+        let set = new.replace("# tv_on_idle = \"blank\"", "tv_on_idle = \"live_tv\"");
+        assert_eq!(Config::parse(&set).unwrap().0.cec.tv_on_idle, TvOnIdle::LiveTv);
+        // tv_on set, or not mentioned at all.
+        let new = migrate_text_to("version = 26\n[cec]\ntv_on = \"resume\"\ntv_on_wait_ms = 5\n", 26, 27);
+        assert_eq!(new, format!("version = 27\n[cec]\ntv_on = \"resume\"\n{TV_ON_IDLE_COMMENT}tv_on_wait_ms = 5\n"));
+        let new = migrate_text_to("version = 26\n[cec]\nenabled = true\n", 26, 27);
+        assert_eq!(new, format!("version = 27\n[cec]\nenabled = true\n{TV_ON_IDLE_COMMENT}"));
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(TV_ON_IDLE_COMMENT));
     }
 
     #[test]

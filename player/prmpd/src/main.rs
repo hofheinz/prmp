@@ -474,19 +474,28 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
         });
     }
     {
+        let player = player.clone();
+        tokio::spawn(async move { player.tv_at_start().await });
+    }
+    {
         let power = power.clone();
         let display = display.clone();
+        let player = player.clone();
         tokio::spawn(async move {
             let mut t = tokio::time::interval(Duration::from_secs(30));
             loop {
                 t.tick().await;
                 let p = power.clone();
                 let d = display.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    p.idle_tick_blocking();
+                let went_off = tokio::task::spawn_blocking(move || {
+                    let off = p.idle_tick_blocking();
                     d.check_hotplug();
+                    off
                 })
                 .await;
+                if went_off.unwrap_or(false) {
+                    player.tv_idle_off().await;
+                }
             }
         });
     }

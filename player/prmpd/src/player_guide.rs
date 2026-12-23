@@ -2,8 +2,9 @@
 //! opened with the remote's OK key while a channel plays (or its guide
 //! key, or a key assigned to it), drawn by prmpd into the mpv showing the
 //! channel. While it is open the arrow, OK and Back keys are the guide's;
-//! any other key closes it and does what it always does. It closes by
-//! itself after [`IDLE`].
+//! Info and the yellow key open the highlighted programme's details; any
+//! other key closes it and does what it always does. It closes by itself
+//! after [`IDLE`], or [`READING`] while the details are shown.
 
 use super::*;
 use crate::screen_guide::{Key, Lang, Outcome, Row, Screen};
@@ -14,6 +15,8 @@ const OVERLAY: u64 = 47;
 
 /// The guide closes this long after the last key.
 pub const IDLE: Duration = Duration::from_secs(30);
+/// The same while a programme's details are shown: they take a while to read.
+pub const READING: Duration = Duration::from_secs(180);
 
 /// The guide on the screen: what it shows, and the mpv it is drawn into.
 pub struct Open {
@@ -34,6 +37,8 @@ pub fn guide_key(code: u8) -> Option<GuideKey> {
         key::RIGHT => GuideKey::Key(Key::Right),
         key::SELECT => GuideKey::Key(Key::Ok),
         key::EXIT | key::AN_RETURN => GuideKey::Key(Key::Back),
+        // Not every TV passes Info on; most pass the colour keys.
+        key::DISPLAY_INFORMATION | key::F4_YELLOW => GuideKey::Key(Key::Info),
         key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST => GuideKey::Toggle,
         _ => return None,
     })
@@ -104,10 +109,11 @@ impl Player {
             let mut g = self.screen_guide.lock().unwrap();
             g.as_mut().map(|o| {
                 o.screen.refresh(rows, playing);
-                (o.mpv.clone(), o.screen.render(crate::tv_guide::now(), lang, &crate::screen_guide::local_hm), o.seq)
+                let ass = o.screen.render(crate::tv_guide::now(), lang, &crate::screen_guide::local_hm);
+                (o.mpv.clone(), ass, o.seq, if o.screen.details.is_some() { READING } else { IDLE })
             })
         };
-        let Some((mpv, ass, seq)) = drawn else { return };
+        let Some((mpv, ass, seq, idle_after)) = drawn else { return };
         let r = mpv
             .command(json!({
                 "name": "osd-overlay",
@@ -125,7 +131,7 @@ impl Player {
         // Closes by itself unless another key comes.
         let p = self.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(IDLE).await;
+            tokio::time::sleep(idle_after).await;
             let idle = p.screen_guide.lock().unwrap().as_ref().is_some_and(|o| o.seq == seq);
             if idle {
                 p.screen_guide_close().await;
@@ -248,6 +254,9 @@ mod tests {
         assert_eq!(guide_key(key::CHANNEL_DOWN), Some(GuideKey::Key(Key::PageDown)));
         assert_eq!(guide_key(key::AN_RETURN), Some(GuideKey::Key(Key::Back)));
         assert_eq!(guide_key(key::ELECTRONIC_PROGRAM_GUIDE), Some(GuideKey::Toggle));
+        assert_eq!(guide_key(key::DISPLAY_INFORMATION), Some(GuideKey::Key(Key::Info)));
+        assert_eq!(guide_key(key::F4_YELLOW), Some(GuideKey::Key(Key::Info)));
+        assert_eq!(guide_key(key::F2_RED), None, "opens teletext as always");
         assert_eq!(guide_key(key::NUMBER_0 + 5), None, "numbers switch channels as always");
         assert_eq!(guide_key(key::PLAY), None);
     }

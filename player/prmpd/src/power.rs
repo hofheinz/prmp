@@ -319,36 +319,36 @@ impl Power {
     /// and one without a signal is not shown any more; before, the picture
     /// went off first and such a TV stayed on with "no signal". The TV is asked first who it shows when that is not
     /// known to be the player, and whether it went off afterwards; a TV
-    /// still on is asked once more.
-    pub fn idle_tick_blocking(&self) {
+    /// still on is asked once more. True: the TV was switched off now.
+    pub fn idle_tick_blocking(&self) -> bool {
         let minutes = self.idle_off_minutes;
         if minutes == 0 {
-            return;
+            return false;
         }
         let owned = {
             let mut s = self.state.lock().unwrap();
             let due = !s.idle_done && s.idle_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(minutes * 60));
             if !due {
-                return;
+                return false;
             }
             s.idle_done = true;
             std::mem::take(&mut s.owned_tv)
         };
         tracing::info!("idle for {minutes} min: switching the TV and the picture off");
-        if let Some(cec) = &self.cec {
-            self.idle_standby(cec, owned);
-        }
+        let went_off = self.cec.as_ref().is_some_and(|cec| self.idle_standby(cec, owned));
         // Something may have started meanwhile (the standby takes seconds).
         if self.state.lock().unwrap().idle_since.is_none() {
-            return;
+            return false;
         }
         self.display.blank();
+        went_off
     }
 
-    fn idle_standby(&self, cec: &Cec, owned: bool) {
+    /// True: the TV went to standby (or does not say, and is taken to).
+    fn idle_standby(&self, cec: &Cec, owned: bool) -> bool {
         if !cec.has_address() {
             tracing::info!("idle: no CEC address (the TV is off or has no CEC): picture off only");
-            return;
+            return false;
         }
         let mut st = cec.state();
         if idle_decision(&st, owned) == IdleDecision::Ask {
@@ -368,10 +368,10 @@ impl Power {
         );
         match decision {
             IdleDecision::Standby => {}
-            IdleDecision::TvOff => return,
+            IdleDecision::TvOff => return false,
             IdleDecision::Other | IdleDecision::Ask => {
                 tracing::info!("idle: the TV may show another source: leaving it on");
-                return;
+                return false;
             }
         }
         for attempt in 1..=2 {
@@ -385,7 +385,7 @@ impl Power {
                 std::thread::sleep(Duration::from_millis(500));
                 if !cec.has_address() || tv_going_off(cec.state().tv_power) {
                     tracing::info!("idle: the TV went to standby");
-                    return;
+                    return true;
                 }
             }
             match cec.tv_power() {
@@ -394,16 +394,18 @@ impl Power {
                 }
                 Ok(s) if tv_going_off(Some(s)) => {
                     tracing::info!("idle: the TV went to standby");
-                    return;
+                    return true;
                 }
-                Ok(_) | Err(prmp_cec::Error::NotConnected) => return,
+                Ok(_) => return false,
+                Err(prmp_cec::Error::NotConnected) => return true,
                 // A TV that does not report its power: nothing to check.
                 Err(e) => {
                     tracing::info!("idle: the TV does not report its power ({e}); assuming it went off");
-                    return;
+                    return true;
                 }
             }
         }
+        false
     }
 
     /// The TV went to standby by itself or by the user: it is no longer ours.

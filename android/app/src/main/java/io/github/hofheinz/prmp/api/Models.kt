@@ -303,6 +303,8 @@ data class PlayerStatus(
     @SerialName("tv_standby") val tvStandby: String = "pause",
     /** What starts when the TV comes back on: live_tv, resume or blank (capability `tv_on`). */
     @SerialName("tv_on") val tvOn: String = "live_tv",
+    /** What starts when the TV comes on and nothing was on: blank, live_tv or radio (capability `tv_on_idle`). */
+    @SerialName("tv_on_idle") val tvOnIdle: String = "blank",
     /** Subtitles at the start of a video: off, forced or on (capability `subtitle_default`). */
     val subtitles: String = "forced",
     /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00 (capability `video_mode`). */
