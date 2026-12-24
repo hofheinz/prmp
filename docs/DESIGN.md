@@ -1289,9 +1289,10 @@ program, so prmp's licence is unaffected).
   Alpine 3.23 when its APKBUILD changes (cached by the recipe's hash) and
   for edge also weekly, since edge's library versions move (an edge build
   failure does not hold up the release; that file is then missing); both
-  are attached to each release. Its sources are pinned by checksum. The service's
-  `start_pre` gives the `video` group the decoder devices and DMA heaps,
-  which some device managers leave to root.
+  are attached to each release. Its sources are pinned by checksum. The service
+  `prmp-devices` (until 0.8.36: `start_pre` of `prmpd`) gives the `video`
+  group the decoder devices and DMA heaps, which some device managers
+  leave to root.
 - *Output mode and profiles* (0.7.2, `video/picture.rs`): mpv reads
   `--drm-mode` only when its video output starts, and changing the option
   later does not restart it (only a change of `vo` would, a reinit with a
@@ -4926,6 +4927,29 @@ goes there; reveal; show on the TV.
   was not tried.
 - *Not built*: recording from there; another time than 20:15 (a setting,
   if someone asks).
+
+### 8.13zzn Access to HDMI-CEC at each boot (0.8.37)
+
+- *Observed*: prmpd run as a user of one's own, a new installation, the
+  group of `/dev/cec0` set by hand; after the next reboot no CEC (`no
+  access (owner 0, group root, mode 660)`). `/dev` is made anew at each
+  boot. Alpine's rules for mdev (`mdev-conf` 4.11) name the Pi's video
+  devices, not CEC, and mdev leaves a device without a rule to root as
+  `660 root:root`. eudev has a rule for it. The service `prmpd` had set
+  the group in its `start_pre`; nothing did for an own user.
+- *Built*: a service of the package, `prmp-devices`, with what was in
+  `start_pre`: it runs once and gives `/dev/cec*` and the video decoder's
+  devices to the group `video`, where they belong to the group root. The
+  service `prmpd` wants it, so it runs without being switched on; an own
+  user adds it to the runlevel `boot`. The warning in prmpd's log says so.
+- *No waiting*: the drivers are loaded (`hwdrivers`) and mdev has gone
+  through the devices in the runlevel `sysinit`, before `boot` begins.
+- *Not done*: a line in `/etc/mdev.conf` (the file belongs to another
+  package, and mdev reads no others); prmpd trying CEC again while it
+  runs: with the access right before it starts, there is nothing to wait
+  for.
+- *Checked*: Alpine edge in a chroot with OpenRC and mdev's real rules,
+  with made-up device nodes; not on a Pi.
 
 ### 8.14 Versions
 

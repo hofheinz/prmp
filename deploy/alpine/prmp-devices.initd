@@ -1,0 +1,24 @@
+#!/sbin/openrc-run
+# Gives the group video the devices prmpd and mpv need, where the device
+# manager leaves them to root alone (as mdev does with every device it has
+# no rule for, again at each boot): HDMI-CEC and the hardware video decoder
+# (V4L2 devices and the DMA heaps its frames come from). The service prmpd
+# starts this one. For prmpd run as a user of your own:
+#   rc-update add prmp-devices boot
+
+description="Gives the group video access to HDMI-CEC and the video decoder"
+
+depend() {
+	# The drivers are loaded and their devices made by then.
+	after dev hwdrivers modules coldplug udev-trigger udev-settle
+}
+
+start() {
+	ebegin "Giving HDMI-CEC and the video decoder to the group video"
+	local dev ok=0
+	for dev in /dev/cec* /dev/video* /dev/media* /dev/dma_heap/*; do
+		[ -c "$dev" ] && [ "$(stat -c %G "$dev")" = root ] || continue
+		chgrp video "$dev" && chmod g+rw "$dev" || ok=1
+	done
+	eend $ok
+}

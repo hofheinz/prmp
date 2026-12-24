@@ -723,9 +723,10 @@ Check that it works:
   service, run
   `prmp-mpv --no-config -v --vo=gpu --gpu-context=drm --hwdec=auto-safe FILE`
   as the `prmp` user, and look for "Using hardware decoding (drm)".
-- The service gives the `video` group the decoder and its DMA heaps
-  (`/dev/video*`, `/dev/media*`, `/dev/dma_heap/*`) when it starts. If
-  mpv logs "Unable to open any dma_heap device", check their group.
+- The service `prmp-devices`, which the service `prmpd` starts, gives the
+  `video` group the decoder and its DMA heaps (`/dev/video*`,
+  `/dev/media*`, `/dev/dma_heap/*`). If mpv logs "Unable to open any
+  dma_heap device", check their group.
 
 ### Display mode and profiles
 
@@ -929,25 +930,25 @@ it owns `/dev/dri/renderD*` on some systems, elsewhere `video` does),
 player's own. Log in again after adding them (`id` lists
 them). Port 7443 must be free, so do not run both at once.
 
-The service gives `/dev/cec0` to the group `video` when it starts.
-Without the service, a device manager may leave it to root alone, and
-the TV is not switched on. Then let it belong to `video` for good, with
-udev in `/etc/udev/rules.d/60-cec.rules`:
+Some devices may belong to root alone: `/dev` is made anew at each boot,
+and mdev, for one, has no rule for HDMI-CEC. The TV is then not switched
+on. The package's service `prmp-devices` gives `/dev/cec*` and the
+hardware video decoder to the group `video` at each boot; for prmpd as
+your own user, switch it on once:
 
-```
-SUBSYSTEM=="cec", GROUP="video", MODE="0660"
+```sh
+doas rc-update add prmp-devices boot
+doas rc-service prmp-devices start     # for now; then restart prmpd
 ```
 
-or with mdev, a line `cec[0-9]* root:video 0660` in `/etc/mdev.conf`
-(once by hand, as root: `chgrp video /dev/cec0 && chmod g+rw /dev/cec0`).
-At start, prmpd logs a warning for every device it cannot open, with the
-group to join.
+At start, prmpd logs a warning for every device it cannot open, with what
+to do.
 
 | | System service | Own user |
 |---|---|---|
 | Starts | at boot, restarted by OpenRC | when you start it (or your own autostart) |
 | Rights | dedicated user with only what it needs; other users' files out of reach | everything your user may read and write |
-| Devices | groups and `/dev/cec*` set up by the package; console cleared | add yourself to the groups; console left as is |
+| Devices | groups and `/dev/cec*` set up by the package; console cleared | add yourself to the groups, switch on `prmp-devices`; console left as is |
 | Config, state | `/etc/prmp`, `/var/lib/prmp`, logs in `/var/log/prmp` | in your home directory; log on the terminal |
 | Good for | everyday use | trying things out, development, a second configuration |
 

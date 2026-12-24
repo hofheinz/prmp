@@ -14,22 +14,14 @@ error_log="/var/log/prmp/prmpd.log"
 
 depend() {
 	need net localmount
-	after firewall udev mdev
+	# Access to HDMI-CEC and the hardware video decoder.
+	want prmp-devices
+	after firewall udev mdev prmp-devices
 }
 
 start_pre() {
 	checkpath -d -m 0700 -o prmp:prmp /var/lib/prmp /var/cache/prmp
 	checkpath -d -m 0750 -o prmp:prmp /run/prmp /var/log/prmp
-	# Some device managers leave /dev/cec* as root:root 0600; the daemon
-	# reaches it through the video group. The same for the hardware video
-	# decoder (V4L2 devices and the DMA heaps its frames come from), which
-	# mpv from prmp-mpv-rpi uses.
-	for dev in /dev/cec* /dev/video* /dev/media* /dev/dma_heap/*; do
-		[ -c "$dev" ] || continue
-		if [ "$(stat -c %G "$dev")" = root ]; then
-			chgrp video "$dev" && chmod g+rw "$dev"
-		fi
-	done
 	# The kernel console shows on the TV for a moment when no program holds
 	# the display (between two videos): keep it empty, without a cursor.
 	if [ "${PRMPD_CLEAR_CONSOLE:-yes}" = yes ] && [ -c /dev/tty1 ]; then

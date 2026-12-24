@@ -27,7 +27,7 @@ apk:
 	tree=$$(git stash create); \
 	git archive --format=tar.gz --prefix=prmp-$(VERSION)/ \
 		-o dist/local/prmp/prmp-$(VERSION).tar.gz $${tree:-HEAD}
-	cp deploy/alpine/APKBUILD deploy/alpine/prmpd.* deploy/alpine/prmp.* dist/local/prmp/
+	cp deploy/alpine/APKBUILD deploy/alpine/prmpd.* deploy/alpine/prmp.* deploy/alpine/prmp-devices.* dist/local/prmp/
 	sed -i -e 's/^pkgver=.*/pkgver=$(VERSION)/' -e 's/^pkgrel=.*/pkgrel=$(PKGREL)/' dist/local/prmp/APKBUILD
 	$(ABUILD_TMP); \
 	cd dist/local/prmp && abuild $(ABUILD_FLAGS) checksum && REPODEST="$(CURDIR)/dist/packages" abuild $(ABUILD_FLAGS) -r

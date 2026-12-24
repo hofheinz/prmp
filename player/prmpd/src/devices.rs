@@ -105,7 +105,23 @@ fn problem(p: &Path) -> Option<String> {
     if meta.mode() & 0o060 == 0o060 && meta.gid() != 0 {
         Some(format!("no access; add the user to the group {group} (adduser $USER {group}) and log in again"))
     } else {
-        Some(format!("no access (owner {}, group {group}, mode {:o})", meta.uid(), meta.mode() & 0o777))
+        let hint = if meta.gid() == 0 { root_only_hint(p, Path::new(DEVICES_SERVICE)) } else { "" };
+        Some(format!("no access (owner {}, group {group}, mode {:o}{hint})", meta.uid(), meta.mode() & 0o777))
+    }
+}
+
+/// The package's service that gives the group `video` its devices (0.8.37).
+const DEVICES_SERVICE: &str = "/etc/init.d/prmp-devices";
+
+/// How to get at a CEC device that belongs to root alone, as a device
+/// manager without a rule for it leaves it at each boot.
+fn root_only_hint(p: &Path, service: &Path) -> &'static str {
+    let cec = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("cec"));
+    if cec && service.exists() {
+        "; as root, for each boot: rc-update add prmp-devices boot; for now: rc-service prmp-devices start, \
+         then restart prmpd"
+    } else {
+        ""
     }
 }
 
@@ -127,6 +143,14 @@ mod tests {
     fn missing_devices_are_no_problem() {
         assert_eq!(problem(Path::new("/dev/does-not-exist")), None);
         assert_eq!(problem(Path::new("/dev/null")), None);
+    }
+
+    #[test]
+    fn root_only_cec_names_the_service() {
+        let here = Path::new("/");
+        assert!(root_only_hint(Path::new("/dev/cec1"), here).contains("rc-update add prmp-devices boot"));
+        assert_eq!(root_only_hint(Path::new("/dev/snd/pcmC0D0p"), here), "");
+        assert_eq!(root_only_hint(Path::new("/dev/cec0"), Path::new("/does/not/exist")), "");
     }
 
     #[test]
