@@ -10,6 +10,10 @@ On upgrades, apk keeps your edited configuration and writes the new
 default next to it as `prmp.toml.apk-new`. The upgrade also brings an
 older `/etc/prmp/prmp.toml` up to the current format
 (`prmpd --migrate-config`) and keeps the old file as `prmp.toml.v<N>`.
+What the file switches on or off with `enabled` stays that way; the
+command prints which parts are on and which are off. A configuration
+file elsewhere (prmpd started by your own user) you update yourself:
+`prmpd --config FILE --migrate-config`.
 
 prmpd keeps its own data (paired devices, settings, the TLS key and
 more) in the state folder, `[state] dir`, by default `/var/lib/prmp`.
@@ -674,7 +678,8 @@ watched last or else the first one of the list; `"radio"` starts the
 station played last or else the first favourite. In the app: **When the
 TV comes on and nothing was on before**. This applies when prmpd has seen
 the TV go off (or it was off when prmpd started). If the TV showed another
-device before, prmpd waits until the TV shows the player.
+device before, prmpd waits until the TV shows the player. **TV on** in the
+app and `prmpctl tv-power on` start it at once, whenever nothing is on.
 
 The TV switching to another input or to one of its own apps counts the
 same (`[cec] pause_on_source_change = true`, the default): live TV stops,

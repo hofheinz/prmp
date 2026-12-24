@@ -109,12 +109,28 @@ fn main() -> anyhow::Result<()> {
     let (config_path, user) = places::config(args.config.clone());
     if args.migrate_config {
         match config::Config::migrate_file(&config_path)? {
-            Some(from) => println!(
-                "{}: updated from format version {from} to {} (the old file is {}.v{from})",
-                config_path.display(),
-                config::CONFIG_VERSION,
-                config_path.display()
-            ),
+            Some(m) => {
+                println!(
+                    "{}: updated from format version {} to {} (the old file is {}.v{})",
+                    config_path.display(),
+                    m.from,
+                    config::CONFIG_VERSION,
+                    config_path.display(),
+                    m.from
+                );
+                // So that a part switched on unexpectedly is seen here.
+                for (on, what) in [(true, "on"), (false, "off")] {
+                    let names: Vec<String> = m
+                        .parts
+                        .iter()
+                        .filter(|p| p.on == on)
+                        .map(|p| if p.added { format!("{} (new setting)", p.name) } else { p.name.clone() })
+                        .collect();
+                    if !names.is_empty() {
+                        println!("  {what}: {}", names.join(", "));
+                    }
+                }
+            }
             None => println!("{}: already format version {}", config_path.display(), config::CONFIG_VERSION),
         }
         return Ok(());

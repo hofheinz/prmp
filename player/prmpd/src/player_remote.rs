@@ -248,7 +248,8 @@ impl Player {
     /// other way round (`None`) by HDMI-CEC (0.8.27, a remote control's
     /// power key; since 0.8.33 also the app's button). On: the TV shows
     /// the player, and what `[cec] tv_on` or `tv_on_idle` says starts, as
-    /// when it is switched on with its own remote. To standby: as when the
+    /// when it is switched on with its own remote; with nothing on, also if
+    /// the TV was on already (0.8.39). To standby: as when the
     /// TV goes off by itself, what plays pauses or stops
     /// (`[cec] on_tv_standby`), but the TV is not woken again.
     pub async fn tv_power(self: &Arc<Self>, on: Option<bool>) -> Result<(), PlayerError> {
@@ -262,15 +263,17 @@ impl Player {
         let going_off = self.tv.lock().unwrap().sent_off.map(|t| t.elapsed()).filter(|t| *t < tvpower_ctl::GOING_OFF);
         let is_on = going_off.is_none() && state.as_ref().is_ok_and(|s| s.is_on());
         if on.unwrap_or(!is_on) {
-            if !is_on || !cec.state().we_are_active() {
-                let wait = going_off.map_or(std::time::Duration::ZERO, |t| tvpower_ctl::GOING_OFF - t);
-                return self.tv_switch_on(!is_on, wait).await;
+            if is_on && cec.state().we_are_active() && self.what_is_on().is_some() {
+                return Ok(());
             }
-            return Ok(());
+            let wait = going_off.map_or(std::time::Duration::ZERO, |t| tvpower_ctl::GOING_OFF - t);
+            return self.tv_switch_on(!is_on, wait).await;
         }
         // Off already: nothing to do. A TV that does not say gets the
         // standby anyway.
         if matches!(&state, Ok(s) if !s.is_on()) || matches!(state, Err(prmp_cec::Error::NotConnected)) {
+            tracing::info!("the TV is off already");
+            self.emit_status(); // the apps may not know yet
             return Ok(());
         }
         tracing::info!("switching the TV to standby, as asked");

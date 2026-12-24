@@ -221,6 +221,20 @@ class ModelsTest {
     }
 
     @Test
+    fun powerButtonSwitchesOnUnlessTheTvIsOnOrSomethingIs() {
+        fun on(json: String) = ApiJson.decodeFromString(PlayerStatus.serializer(), json).tvPowerOn
+        assertTrue(on("""{"power": {"cec": true, "tv": "standby"}}"""))
+        assertTrue(on("""{"state": "playing", "power": {"cec": true, "tv": "to_standby"}}"""))
+        assertFalse(on("""{"power": {"cec": true, "tv": "on"}}"""))
+        // The player started while the TV was off, and has not heard of it.
+        assertTrue(on("""{"power": {"cec": true, "tv": null}}"""))
+        assertTrue(on("""{"state": "paused", "power": {"cec": true, "tv": "unknown"}}"""))
+        // A TV that never says anything, with something on: to switch off.
+        assertFalse(on("""{"state": "playing", "power": {"cec": true, "tv": null}}"""))
+        assertFalse(on("""{"power": {"cec": true}, "video": {"id": 1, "title": "Film", "state": "paused"}}"""))
+    }
+
+    @Test
     fun guideBySeasonYearsIsLaidOverTheDiscSeasons() {
         // TVmaze numbers seasons by year; the discs have season 0 (pilots), 1 and 2.
         val json = """{"episodes": [

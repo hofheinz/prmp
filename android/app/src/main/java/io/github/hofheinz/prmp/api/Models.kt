@@ -348,6 +348,16 @@ data class PlayerStatus(
 ) {
     /** [volume], or for older players what [power] implies. */
     val volumeControl: VolumeInfo get() = volume ?: VolumeInfo(if (power.cec) "cec" else "none")
+
+    /**
+     * Whether the power button switches the TV on: it is off, or the player
+     * does not know (a TV that was off when the player started may not have
+     * been heard of yet) and nothing is on.
+     */
+    val tvPowerOn: Boolean
+        get() = power.tvOff ||
+            (power.tv == null || power.tv == "unknown") &&
+            state != PlayState.PLAYING && video == null && radio == null && web == null
 }
 
 /** One adjustable upmix setting (`GET /player/upmix`). */

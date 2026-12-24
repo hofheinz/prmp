@@ -117,12 +117,17 @@ impl TvBack {
         self.was = self.was.or(was);
     }
 
-    /// The TV is being switched on by us: what was on, to come back once
-    /// it is, and nothing from the TV's own messages meanwhile. `off`: it
-    /// was off, so nothing noted means nothing was on.
-    fn switch_on(&mut self, off: bool) -> Option<WasOn> {
+    /// The TV is being switched on by us, or to us: what was on, to come
+    /// back once it is, and nothing from the TV's own messages meanwhile.
+    /// Nothing noted: `now` is on; nothing (0.8.39: also if the TV was on
+    /// already), so what `tv_on_idle` says is to start; or something, that
+    /// the TV (`off`) went off with unseen, or that just goes on.
+    fn switch_on(&mut self, off: bool, now: Option<WasOn>) -> Option<WasOn> {
         self.off_at = None;
-        self.take().or(off.then_some(WasOn::Nothing))
+        self.take().or(match now {
+            None => Some(WasOn::Nothing),
+            Some(_) => now.filter(|_| off),
+        })
     }
 
     /// The TV went off (`standby`) or to another input, with `was` on, and
@@ -403,7 +408,8 @@ impl Player {
         tracing::info!("switching the TV on, as asked");
         let starting = self.starting("tv", serde_json::Value::Null, "");
         starting.phase("tv");
-        let was = self.tv_back.lock().unwrap().switch_on(off);
+        let now = self.what_is_on();
+        let was = self.tv_back.lock().unwrap().switch_on(off, now);
         tokio::time::sleep(wait).await;
         let power = self.power.clone();
         if let Ok(Err(e)) = tokio::task::spawn_blocking(move || power.prepare_blocking(true)).await {
@@ -549,16 +555,20 @@ mod tests {
         let t = Instant::now();
         let mut b = TvBack::default();
         assert!(b.away(Some(WasOn::Live), true, true, t));
-        assert_eq!(b.switch_on(true), Some(WasOn::Live));
+        assert_eq!(b.switch_on(true, None), Some(WasOn::Live));
         // The TV says it is on, and shows ours: started by us already.
         assert_eq!(b.on(TvOnIdle::LiveTv), None);
         assert!(!b.input(true, TvOnIdle::LiveTv));
         // Off again right after: a new "off", not the one before repeated.
         assert!(b.away(Some(WasOn::Live), true, true, t + Duration::from_secs(8)));
         // Its going off was not seen (or prmpd started since).
-        assert_eq!(TvBack::default().switch_on(true), Some(WasOn::Nothing));
-        // On, but on another input: only what was on before comes back.
-        assert_eq!(TvBack::default().switch_on(false), None);
+        assert_eq!(TvBack::default().switch_on(true, None), Some(WasOn::Nothing));
+        // Off unseen with a paused film: that was on.
+        assert_eq!(TvBack::default().switch_on(true, Some(WasOn::Stored)), Some(WasOn::Stored));
+        // On, on another input or a black screen, and nothing on (0.8.39):
+        // as when it comes on. Something on: that goes on.
+        assert_eq!(TvBack::default().switch_on(false, None), Some(WasOn::Nothing));
+        assert_eq!(TvBack::default().switch_on(false, Some(WasOn::Radio)), None);
     }
 
     #[test]

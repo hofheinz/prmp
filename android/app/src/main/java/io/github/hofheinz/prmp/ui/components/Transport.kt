@@ -175,18 +175,18 @@ fun tvPowerWidth(s: PlayerStatus, z: TransportSizes): Dp? =
 /**
  * Switches the TV off, as its own remote does (what plays stops or pauses,
  * by the player's setting), and on again while it is off (since 0.8.34):
- * what the player is set to start then starts.
+ * what the player is set to start then starts. See [PlayerStatus.tvPowerOn].
  */
 @Composable
 fun TvPowerButton(s: PlayerStatus, z: TransportSizes) {
     val repo = LocalContext.current.app.repository
-    val off = s.power.tvOff
+    val on = s.tvPowerOn
     TransportButton(
         Icons.Filled.PowerSettingsNew,
-        stringResource(if (off) R.string.action_tv_on else R.string.action_tv_off),
+        stringResource(if (on) R.string.action_tv_on else R.string.action_tv_off),
         z.other,
         z.otherIcon,
-        { repo.command { tvPower(off) } },
+        { repo.command { tvPower(on) } },
     )
 }
 

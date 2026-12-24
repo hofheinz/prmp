@@ -1211,11 +1211,9 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
     for v in from..to {
         match v {
             1 => {
-                if !out.lines().any(|l| l.trim_start().starts_with("[tv]")) {
-                    if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(TV_SECTION);
+                // [live_tv]: a newer file without its version line.
+                if !has_section(&out, "live_tv") {
+                    add_section(&mut out, "tv", TV_SECTION);
                 }
             }
             2 => out = move_idle_minutes(&out),
@@ -1223,38 +1221,12 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             4 => out = restructure(&out, V5_SECTIONS, V5_KEYS, V5_COMMENTS),
             5 => {
                 for (name, text) in [("metadata", METADATA_SECTION), ("recordings", RECORDINGS_SECTION)] {
-                    if !out.lines().any(|l| l.trim_start().starts_with(&format!("[{name}]"))) {
-                        if !out.ends_with('\n') {
-                            out.push('\n');
-                        }
-                        out.push_str(text);
-                    }
+                    add_section(&mut out, name, text);
                 }
             }
-            6 => {
-                if !out.lines().any(|l| l.trim_start().starts_with("[online_video]")) {
-                    if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(ONLINE_VIDEO_SECTION);
-                }
-            }
-            7 => {
-                if !out.lines().any(|l| l.trim_start().starts_with("[downloads]")) {
-                    if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(DOWNLOADS_SECTION);
-                }
-            }
-            8 => {
-                if !out.lines().any(|l| l.trim_start().starts_with("[radio]")) {
-                    if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(RADIO_SECTION);
-                }
-            }
+            6 => add_section(&mut out, "online_video", ONLINE_VIDEO_SECTION),
+            7 => add_section(&mut out, "downloads", DOWNLOADS_SECTION),
+            8 => add_section(&mut out, "radio", RADIO_SECTION),
             9 => out = auto_mpv(&out),
             10 => out = add_to_section(&out, "mpv", &mpv_profiles_comment()),
             11 => out = out.replace(MPV_PROFILES_COMMENT_11, &mpv_profiles_comment()),
@@ -1269,17 +1241,10 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             24 => out = add_to_section(&out, "mpv", AUDIO_DESCRIPTION_COMMENT),
             26 => out = add_tv_on_idle(&out),
             27 => out = add_to_section(&out, "audio", VOLUME_ON_TV_COMMENT),
-            25 => {
-                if !out.lines().any(|l| l.trim() == "[input]") {
-                    if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(INPUT_SECTION);
-                }
-            }
+            25 => add_section(&mut out, "input", INPUT_SECTION),
             18 => {
                 // A file without the section keeps recording off (the default).
-                if out.lines().any(|l| header_name(l).as_deref() == Some("recordings")) {
+                if has_section(&out, "recordings") {
                     let on = v19_recordings_on(&toml::from_str(&out).unwrap_or_default());
                     out = out.replace(RECORDINGS_COMMENT_18, RECORDINGS_COMMENT_19);
                     out = add_enabled(&out, "recordings", on, V19_RECORDINGS_COMMENT);
@@ -1294,14 +1259,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
                 out = out.replace(MPV_PROFILES_COMMENT_12, &mpv_profiles_comment());
                 out = v20_profiles_text(&out);
             }
-            16 => {
-                if !out.lines().any(|l| l.trim_start().starts_with("[web]")) {
-                    if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    out.push_str(WEB_SECTION);
-                }
-            }
+            16 => add_section(&mut out, "web", WEB_SECTION),
             12 => {
                 let t: toml::Table = toml::from_str(&out).unwrap_or_default();
                 let (video, lights) = (v13_video_on(&t), v13_lights_on(&t));
@@ -1313,6 +1271,26 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
         }
     }
     set_version_line(&out, to)
+}
+
+/// Whether the file has section `name`, in any way TOML allows: `[name]`
+/// (with a comment behind it, or quoted), `name.key = …` or `name = {…}`.
+fn has_section(text: &str, name: &str) -> bool {
+    match toml::from_str::<toml::Table>(text) {
+        Ok(t) => t.contains_key(name),
+        Err(_) => text.lines().any(|l| header_name(l).as_deref() == Some(name)),
+    }
+}
+
+/// Add a new section at the end, unless the file has it.
+fn add_section(text: &mut String, name: &str, section: &str) {
+    if has_section(text, name) {
+        return;
+    }
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(section);
 }
 
 /// 12 → 13: whether a file of version 12 had videos (a path) …
@@ -1425,18 +1403,21 @@ const V13_VIDEO_COMMENT: &str = "# The video library (Films tab); needs a path."
 const V13_LIGHTS_COMMENT: &str = "# Zigbee lights (Lights tab); needs zigbee_device or mqtt_host.";
 
 /// 12 → 13: `enabled = <on>` as the first setting of section `name` (the
-/// section is added at the end if the file has none); kept if there.
+/// section is added at the end if the file has none). A switch the file
+/// has, however it is written, stays as it is.
 fn add_enabled(text: &str, name: &str, on: bool, comment: &str) -> String {
+    let t: toml::Table = toml::from_str(text).unwrap_or_default();
+    if t.get(name).is_some_and(|s| s.get("enabled").is_some()) {
+        return text.to_string();
+    }
     let lines: Vec<&str> = text.lines().collect();
     let header = lines.iter().position(|l| header_name(l).as_deref() == Some(name));
+    if header.is_none() && t.contains_key(name) {
+        return add_enabled_inline(text, name, on);
+    }
     let block = format!("{comment}\nenabled = {on}");
     let out: Vec<String> = match header {
         Some(h) => {
-            let end =
-                lines[h + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| h + 1 + i);
-            if lines[h + 1..end].iter().any(|l| line_key(l).is_some_and(|(_, k, c)| k == "enabled" && !c)) {
-                return text.to_string();
-            }
             // Right under the header: what the section is, then its settings.
             let mut o: Vec<String> = lines[..=h].iter().map(|l| l.to_string()).collect();
             o.extend(block.lines().map(String::from));
@@ -1455,6 +1436,28 @@ fn add_enabled(text: &str, name: &str, on: bool, comment: &str) -> String {
     };
     let mut s = out.join("\n");
     if text.ends_with('\n') || header.is_none() {
+        s.push('\n');
+    }
+    s
+}
+
+/// [`add_enabled`] for a section without a header of its own:
+/// `name.key = …` lines (a line above the first), or `name = {…}`.
+fn add_enabled_inline(text: &str, name: &str, on: bool) -> String {
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let first = lines.iter().position(|l| {
+        let rest = l.trim_start().strip_prefix(name).map(str::trim_start);
+        rest.is_some_and(|r| r.starts_with('.') || r.starts_with('='))
+    });
+    let Some(i) = first else { return text.to_string() };
+    if lines[i].trim_start()[name.len()..].trim_start().starts_with('.') {
+        lines.insert(i, format!("{name}.enabled = {on}"));
+    } else if let Some((key, table)) = lines[i].split_once('{') {
+        let comma = if table.trim_start().starts_with('}') { " " } else { "," };
+        lines[i] = format!("{key}{{ enabled = {on}{comma}{table}");
+    }
+    let mut s = lines.join("\n");
+    if text.ends_with('\n') {
         s.push('\n');
     }
     s
@@ -1694,10 +1697,7 @@ fn add_to_section(text: &str, name: &str, block: &str) -> String {
         return text.to_string();
     }
     let lines: Vec<&str> = text.lines().collect();
-    let header = lines.iter().position(|l| {
-        let t = l.trim();
-        t.starts_with('[') && !t.starts_with("[[") && t.trim_matches(|c| c == '[' || c == ']').trim() == name
-    });
+    let header = lines.iter().position(|l| header_name(l).as_deref() == Some(name));
     // No such section: nothing to document it in.
     let Some(h) = header else { return text.to_string() };
     let end = lines[h + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| h + 1 + i);
@@ -1718,11 +1718,7 @@ fn add_to_section(text: &str, name: &str, block: &str) -> String {
 
 /// The section (`[name]`) a line index lies in.
 fn section_of(lines: &[String], i: usize) -> Option<String> {
-    lines[..=i].iter().rev().find_map(|l| {
-        let t = l.trim();
-        (t.starts_with('[') && !t.starts_with("[["))
-            .then(|| t.trim_matches(|c| c == '[' || c == ']').trim().to_string())
-    })
+    lines[..=i].iter().rev().find_map(|l| header_name(l))
 }
 
 /// 2 → 3 on the text: `idle_standby_minutes` leaves `[cec]` (with its
@@ -1745,7 +1741,7 @@ fn move_idle_minutes(text: &str) -> String {
     }
     let comment = "# Minutes without playback before the picture stops and the TV goes to\n# standby (if it shows prmp; 0 = never).";
     let entry = format!("{comment}\nidle_off_minutes = {value}");
-    let display = lines.iter().position(|l| l.trim() == "[display]");
+    let display = lines.iter().position(|l| header_name(l).as_deref() == Some("display"));
     match display {
         Some(d) => {
             let already = (d + 1..lines.len())
@@ -1789,12 +1785,14 @@ fn add_zigbee_keys(text: &str) -> String {
         return text.to_string();
     }
     let block: Vec<String> = ZIGBEE_KEYS.lines().map(str::to_string).collect();
-    match lines.iter().position(|l| l.trim() == "[lights]") {
+    match lines.iter().position(|l| header_name(l).as_deref() == Some("lights")) {
         Some(i) => {
             for (k, l) in block.into_iter().enumerate() {
                 lines.insert(i + 1 + k, l);
             }
         }
+        // `lights.key = …`: no place for them, and none is needed.
+        None if has_section(text, "lights") => return text.to_string(),
         None => {
             if lines.last().is_some_and(|l| !l.trim().is_empty()) {
                 lines.push(String::new());
@@ -1808,12 +1806,13 @@ fn add_zigbee_keys(text: &str) -> String {
     s
 }
 
-/// Whether `b` has every value `a` has (tables compared key by key).
-fn kept(a: &toml::Table, b: &toml::Table) -> bool {
-    a.iter().all(|(k, v)| match (v, b.get(k)) {
-        (toml::Value::Table(x), Some(toml::Value::Table(y))) => kept(x, y),
-        (x, Some(y)) => x == y,
-        (_, None) => false,
+/// The first setting (`section.key`) that `a` has and `b` has not, or has
+/// otherwise; `None` if `b` keeps them all.
+fn lost(a: &toml::Table, b: &toml::Table) -> Option<String> {
+    a.iter().find_map(|(k, v)| match (v, b.get(k)) {
+        (toml::Value::Table(x), Some(toml::Value::Table(y))) => lost(x, y).map(|l| format!("{k}.{l}")),
+        (x, Some(y)) if x == y => None,
+        _ => Some(k.clone()),
     })
 }
 
@@ -1864,13 +1863,16 @@ fn line_key(line: &str) -> Option<(usize, &str, bool)> {
     Some((at, &rest[..end], commented))
 }
 
+/// The section a line starts (`[name]`; its parts may be quoted, and a
+/// comment may follow).
 fn header_name(line: &str) -> Option<String> {
     let t = line.trim();
     if !t.starts_with('[') || t.starts_with("[[") {
         return None;
     }
     let end = t.find(']')?;
-    Some(t[1..end].trim().to_string())
+    let parts = t[1..end].split('.').map(|p| p.trim().trim_matches(['"', '\'']));
+    Some(parts.collect::<Vec<_>>().join("."))
 }
 
 /// Rename sections and move keys on the file's text: a moved key takes the
@@ -1890,7 +1892,10 @@ fn restructure(text: &str, sections: &[(&str, &str)], keys: &[KeyMove], comments
             Some(name) => {
                 let new = sections.iter().find(|(o, _)| *o == name).map(|(_, n)| n.to_string());
                 let header = match &new {
-                    Some(n) => l.replacen(&format!("[{name}]"), &format!("[{n}]"), 1),
+                    Some(n) => match l.trim_start().split_once(']') {
+                        Some((_, rest)) => format!("[{n}]{rest}"),
+                        None => format!("[{n}]"),
+                    },
                     None => l.clone(),
                 };
                 secs.push(Sec { name: new.unwrap_or(name), header, body: Vec::new() });
@@ -2016,6 +2021,38 @@ fn set_version_line(text: &str, v: u32) -> String {
     s
 }
 
+/// What [`Config::migrate_file`] did.
+#[derive(Debug)]
+pub struct Migrated {
+    /// The version the file had.
+    pub from: u32,
+    /// Every part with a switch, in the file's new form.
+    pub parts: Vec<Part>,
+}
+
+/// A part of prmp that `enabled` in its section switches on or off.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Part {
+    pub name: String,
+    pub on: bool,
+    /// The older file had no such switch: added by the migration.
+    pub added: bool,
+}
+
+/// The switches of the migrated file `new`, compared with the file as it was.
+fn parts(old: &toml::Table, new: &toml::Table) -> Vec<Part> {
+    let switch = |t: &toml::Table, n: &str| t.get(n).and_then(|s| s.get("enabled")).and_then(|e| e.as_bool());
+    new.keys()
+        .filter_map(|n| {
+            let on = switch(new, n)?;
+            // Its name before version 5.
+            let olds = V5_SECTIONS.iter().filter(|(_, new)| new == n).map(|(o, _)| *o);
+            let had = olds.chain([n.as_str()]).any(|o| switch(old, o).is_some());
+            Some(Part { name: n.clone(), on, added: !had })
+        })
+        .collect()
+}
+
 impl Config {
     /// For prmpd started by a user: state, cache and admin socket left at
     /// the system service's defaults move to the user's directories.
@@ -2061,9 +2098,10 @@ impl Config {
     }
 
     /// Rewrite an older file in the current format (the old one is kept as
-    /// `<file>.v<N>`). Returns the version it had, or `None` if it was
-    /// current already.
-    pub fn migrate_file(path: &Path) -> anyhow::Result<Option<u32>> {
+    /// `<file>.v<N>`). Returns what it did, or `None` if the file was
+    /// current already. A part's switch in the file (`enabled`) is never
+    /// changed; one the file lacks is added as the older version meant it.
+    pub fn migrate_file(path: &Path) -> anyhow::Result<Option<Migrated>> {
         let text = std::fs::read_to_string(path)?;
         let (_, from) = Config::parse(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         if from == CONFIG_VERSION {
@@ -2077,12 +2115,15 @@ impl Config {
         migrate_table(&mut old, from);
         let rewritten: toml::Table = toml::from_str(&new)?;
         // Every setting of the old file is kept (the rewrite may add defaults).
-        anyhow::ensure!(kept(&old, &rewritten), "the rewritten file would change settings; please update it by hand");
+        if let Some(key) = lost(&old, &rewritten) {
+            anyhow::bail!("cannot rewrite {key} the way it is written in the file; please update the file by hand");
+        }
         let backup = path.with_extension(format!("toml.v{from}"));
         std::fs::copy(path, &backup)?;
         // Writing the existing file keeps its owner and mode.
         std::fs::write(path, new)?;
-        Ok(Some(from))
+        let before: toml::Table = toml::from_str(&text)?;
+        Ok(Some(Migrated { from, parts: parts(&before, &rewritten) }))
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -2216,12 +2257,86 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("prmp.toml");
         std::fs::write(&f, old).unwrap();
-        assert_eq!(Config::migrate_file(&f).unwrap(), Some(1));
+        assert_eq!(Config::migrate_file(&f).unwrap().map(|m| m.from), Some(1));
         assert_eq!(std::fs::read_to_string(dir.path().join("prmp.toml.v1")).unwrap(), old);
-        assert_eq!(Config::migrate_file(&f).unwrap(), None);
+        assert!(Config::migrate_file(&f).unwrap().is_none());
         // Newer or broken versions are refused.
         assert!(Config::parse("version = 99").is_err());
         assert!(Config::parse("version = \"x\"").is_err());
+    }
+
+    /// `enabled = false` in the file stays, from every version and however
+    /// it is written; so does `true`.
+    #[test]
+    fn migration_keeps_every_switch() {
+        let parts = [
+            ("music", "path = \"/m\""),
+            ("video", "path = \"/v\""),
+            ("lights", "zigbee_device = \"auto\""),
+            ("live_tv", "tcp_ports = [554]"),
+            ("recordings", "path = \"/r\""),
+            ("radio", "directory = \"auto\""),
+            ("downloads", "tcp_ports = [443]"),
+            ("online_video", "search_results = 5"),
+            ("web", "tcp_ports = [443]"),
+            ("input", "devices = []"),
+            ("cec", "osd_name = \"tv\""),
+        ];
+        type Style = fn(&str, &str, bool) -> String;
+        let styles: [(&str, Style); 8] = [
+            ("first", |n, k, on| format!("[{n}]\nenabled = {on}\n{k}\n\n")),
+            ("last", |n, k, on| format!("[{n}]\n{k}\n# enabled = {}\nenabled = {on}\n\n", !on)),
+            ("comments", |n, k, on| format!("[{n}] # {n}\n{k} # {n}\nenabled={on} # {n}\n")),
+            ("spaces", |n, k, on| format!("  [ {n} ]\n\tenabled   =  {on}\n  {k}\n")),
+            ("quoted", |n, k, on| format!("[\"{n}\"]\n\"enabled\" = {on}\n{k}\n")),
+            ("crlf", |n, k, on| format!("[{n}]\r\n{k}\r\nenabled = {on}\r\n")),
+            ("dotted", |n, k, on| format!("{n}.{k}\n{n}.enabled = {on}\n")),
+            ("inline", |n, k, on| format!("{n} = {{ {k}, enabled = {on} }}\n")),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("prmp.toml");
+        for version in 1..CONFIG_VERSION {
+            for (style, write) in styles {
+                for on in [false, true] {
+                    // No version line is version 1.
+                    let head = if version == 1 { String::new() } else { format!("version = {version}\n") };
+                    let old = head + &parts.iter().map(|(n, k)| write(n, k, on)).collect::<String>();
+                    std::fs::write(&f, &old).unwrap();
+                    let what = format!("version {version}, {style}, {on}");
+                    let m = Config::migrate_file(&f).unwrap_or_else(|e| panic!("{what}: {e}\n{old}")).unwrap();
+                    let new: toml::Table = toml::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+                    for (n, _) in parts {
+                        assert_eq!(new[n]["enabled"].as_bool(), Some(on), "{what}: [{n}]");
+                    }
+                    assert_eq!(m.parts.len(), parts.len(), "{what}");
+                    assert!(m.parts.iter().all(|p| p.on == on && !p.added), "{what}: {:?}", m.parts);
+                }
+            }
+        }
+    }
+
+    /// What the older version switched on without `enabled` is on, and the
+    /// report says that the switch is new.
+    #[test]
+    fn migration_reports_new_switches() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("prmp.toml");
+        for lights in [
+            "[lights]\nzigbee_device = \"auto\"",
+            "lights.zigbee_device = \"auto\"",
+            "lights = { zigbee_device = \"auto\" }",
+        ] {
+            std::fs::write(&f, format!("version = 12\nradio.enabled = false\n{lights}\n")).unwrap();
+            let m = Config::migrate_file(&f).unwrap().unwrap();
+            let part = |n: &str| m.parts.iter().find(|p| p.name == n).map(|p| (p.on, p.added));
+            assert_eq!((part("lights"), part("radio")), (Some((true, true)), Some((false, false))), "{lights}");
+            assert_eq!((part("video"), part("input")), (Some((false, true)), Some((true, true))), "{lights}");
+        }
+        // The section's name before version 5.
+        std::fs::write(&f, "version = 4\n[tv] # mine\nenabled = false\n").unwrap();
+        let m = Config::migrate_file(&f).unwrap().unwrap();
+        assert!(m.parts.contains(&Part { name: "live_tv".into(), on: false, added: false }), "{:?}", m.parts);
+        assert!(std::fs::read_to_string(&f).unwrap().contains("[live_tv] # mine\nenabled = false\n"));
     }
 
     #[test]
@@ -2831,7 +2946,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("prmp.toml");
         std::fs::write(&f, "[library]\npath = \"/m\"\n").unwrap();
-        assert_eq!(Config::migrate_file(&f).unwrap(), Some(1));
+        assert_eq!(Config::migrate_file(&f).unwrap().map(|m| m.from), Some(1));
         let text = std::fs::read_to_string(&f).unwrap();
         assert!(text.contains("\n[radio]\n") && text.contains("\n[downloads]\n"), "{text}");
         assert!(Config::parse(&text).unwrap().0.radio.enabled);
@@ -2882,7 +2997,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("prmp.toml");
         std::fs::write(&f, old).unwrap();
-        assert_eq!(Config::migrate_file(&f).unwrap(), Some(6));
+        assert_eq!(Config::migrate_file(&f).unwrap().map(|m| m.from), Some(6));
         assert!(std::fs::read_to_string(&f).unwrap().contains("[online_video]"));
         // Checked when enabled.
         let bad: Config = toml::from_str("[online_video]\nenabled = true\nyt_dlp = \"a,b\"").unwrap();

@@ -4984,6 +4984,45 @@ goes there; reveal; show on the TV.
 - *Checked*: prmpd with the imitation (sound refused, a pause longer than
   the memory, just ended); not with YouTube.
 
+### 8.13zzp The power button after a start; migration and `enabled` (0.8.39)
+
+**The power button**
+
+- *Observed*: with the TV off when prmpd starts, the button on Now playing
+  did nothing.
+- *Cause*: such a TV may take the hotplug line down, so there is no CEC
+  address. prmpd takes it to be off (`tv_at_start`), but the status has
+  `power.tv` null: a monitor without CEC looks the same (0.8.6). The app
+  took null as "on", showed "TV off" and sent `off`, which for a TV that is
+  off does nothing.
+- *Built*: with `tv` null or unknown and nothing on, the app's button is
+  "TV on" (`PlayerStatus.tvPowerOn`). `on` with nothing on starts what
+  `tv_on_idle` says also if the TV is on already (black, or on another
+  input); before, only if it had been off. `off` for a TV that is off sends
+  the status, so that an outdated button changes.
+- *Kept*: with `tv_on_idle = "blank"`, the default, the TV comes on black;
+  the help says where to change it.
+- *Checked*: with a simulated CEC adapter (a preloaded library in place of
+  `/dev/cec0`) and mpv: a TV that drops hotplug when off, one that keeps
+  the address, one that never reports its power, one that is on.
+
+**Migration and `enabled`**
+
+- *Reported*: after `--migrate-config`, `[lights] enabled = false` had
+  become `true`. **Not reproduced**: each example file since the first,
+  with every part off, and eleven ways to write it by hand, from each
+  version, keep their switches, before this change as well. What does
+  switch lights on is a file from before version 13 without the switch and
+  with `zigbee_device` set, which was the switch then.
+- *Built*: the command prints which parts are on and off, and which of
+  these settings are new in the file. A test covers every switch, version
+  and way of writing (`migration_keeps_every_switch`).
+- *Found on the way*: files with a comment behind a section's header,
+  quoted names, `lights.enabled = …` or `lights = {…}` were refused
+  ("duplicate key"), as sections were looked for by the plain header line.
+  Now by what the file says (`has_section`). A refusal names the setting
+  it is about.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
