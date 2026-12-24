@@ -43,6 +43,16 @@ impl OnlineNow {
         (index < self.items.len()).then(|| OnlineNow { index, ..self.clone() })
     }
 
+    /// Whether the video is live, as yt-dlp said just now; what the list
+    /// says may be old (a favourite from when it was live, 0.8.38).
+    fn now_live(mut self, live: Option<bool>) -> OnlineNow {
+        if let Some(live) = live.filter(|l| *l != self.item().live) {
+            let index = self.index;
+            Arc::make_mut(&mut self.items)[index].live = live;
+        }
+        self
+    }
+
     /// The `online` part of the video status.
     fn status(&self) -> Value {
         let i = self.item();
@@ -111,6 +121,9 @@ impl Player {
         }
         starting.phase("opening");
         let target = Target::Online(item.url.clone());
+        if item.live {
+            videos.streams.forget(&item.url);
+        }
         let mut plan = videos.plan(&target).await;
         self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
@@ -127,6 +140,8 @@ impl Player {
             }
         };
         tracing::info!("online: \"{}\" ({})", item.title, item.url);
+        let now = now.now_live(mpv.live());
+        let item = now.item().clone();
         let active = Active {
             video: Video::for_stream(&item.title, &item.url),
             mpv,
@@ -224,7 +239,12 @@ impl Player {
         let item = next.item().clone();
         let start = if item.live { 0 } else { online.store.resume(&item.url).ok().flatten().unwrap_or(0) };
         let target = Target::Online(item.url.clone());
+        if item.live {
+            videos.streams.forget(&item.url);
+        }
         let m = self.start_following(videos, &target, start).await.ok()?;
+        let next = next.now_live(m.live());
+        let item = next.item().clone();
         let run = Active {
             video: Video::for_stream(&item.title, &item.url),
             mpv: m,
@@ -284,6 +304,10 @@ mod tests {
         assert_eq!(second.status()["is_playlist"], true);
         assert_eq!(second.status()["index"], 1);
         assert!(list.at(2).is_none());
+        // What yt-dlp says now counts, for this video only.
+        let live = list.clone().now_live(Some(true));
+        assert!(live.item().live && !live.items[1].live && !list.item().live);
+        assert!(live.clone().now_live(None).item().live && !live.now_live(Some(false)).item().live);
         // A state from before 0.8.18 has no setting: autoplay on.
         let mut old = serde_json::to_value(PState::default()).unwrap();
         old.as_object_mut().unwrap().remove("online_autoplay");

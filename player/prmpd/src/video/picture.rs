@@ -89,6 +89,11 @@ impl StreamFormats {
         self.map.lock().unwrap().get(url).cloned()
     }
 
+    /// Forget `url` (until 0.8.37 live online videos were remembered too).
+    pub fn forget(&self, url: &str) {
+        self.map.lock().unwrap().remove(url);
+    }
+
     /// Remember what `url` showed; written only when it changed.
     pub fn set(&self, url: &str, source: Source) {
         let mut map = self.map.lock().unwrap();
@@ -388,6 +393,12 @@ pub struct Plan {
     /// its picture: mpv's yt-dlp hook reads it in place of asking again
     /// (0.8.14).
     pub ytdl_info: Option<std::path::PathBuf>,
+    /// The yt-dlp format to play from that answer, in place of
+    /// `[online_video] format` (a live stream's, 0.8.38).
+    pub ytdl_format: Option<String>,
+    /// An online video that is live now, or is not: as yt-dlp said just
+    /// before the start (0.8.38). `None`: not asked.
+    pub live: Option<bool>,
 }
 
 impl Plan {

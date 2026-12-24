@@ -233,17 +233,83 @@ pub fn look_up_args(cache_dir: &Path, url: &str, format: &str) -> Result<Vec<Str
     Ok(a)
 }
 
+/// What yt-dlp says of a video before it plays ([`Online::look_up`]).
+pub struct LookedUp {
+    /// Its picture, in the format that plays.
+    pub picture: Source,
+    /// The file with yt-dlp's answer, for mpv's hook.
+    pub info: PathBuf,
+    /// It is live now.
+    pub live: bool,
+    /// A broadcast, live or just ended: its picture is not remembered, as
+    /// the same address is an ordinary video later.
+    pub broadcast: bool,
+    /// The format to play in place of the one chosen ([`one_format`]).
+    pub format: Option<String>,
+}
+
+/// Whether the video is live now, as yt-dlp says.
+fn is_live(v: &Value) -> bool {
+    v["live_status"].as_str() == Some("is_live") || v["is_live"].as_bool() == Some(true)
+}
+
+/// Whether a format (or the answer, for one format) has this kind of
+/// track: `vcodec` or `acodec`. Unknown (absent): no.
+fn has(f: &Value, codec: &str) -> bool {
+    f[codec].as_str().is_some_and(|c| c != "none")
+}
+
+/// The formats yt-dlp chose: a pair, or the one with both.
+fn chosen(v: &Value) -> &[Value] {
+    v["requested_formats"].as_array().map_or(std::slice::from_ref(v), Vec::as_slice)
+}
+
+/// Live streams (0.8.38): the HLS format with both picture and sound to
+/// play in place of the pair chosen, of the same height. mpv opens a pair
+/// as one file and gives up if either stream does not open ("unrecognized
+/// file format"); they also run from two playlists that move on. YouTube
+/// has the same pictures with sound. Just ended (`post_live`), its other
+/// formats still point at the broadcast and do not open: HLS, if need be
+/// with fewer lines, until the recording is there.
+fn one_format(v: &Value) -> Option<&Value> {
+    let hls = |f: &Value| f["protocol"].as_str().is_some_and(|p| p.starts_with("m3u8"));
+    let ended = v["live_status"].as_str() == Some("post_live");
+    let parts = chosen(v);
+    if !(is_live(v) || ended) || (parts.len() == 1 && (!ended || hls(v))) {
+        return None;
+    }
+    let height = |f: &Value| f["height"].as_u64().unwrap_or(0);
+    let fps = |f: &Value| f["fps"].as_f64().unwrap_or(0.0);
+    let picture = parts.iter().find(|f| has(f, "vcodec"))?;
+    // Its name goes into a format selection.
+    let plain = |f: &Value| {
+        f["format_id"].as_str().is_some_and(|i| {
+            !i.is_empty() && i.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+    };
+    v["formats"]
+        .as_array()?
+        .iter()
+        .filter(|f| hls(f) && has(f, "vcodec") && has(f, "acodec") && plain(f))
+        .filter(|f| height(f) == height(picture) || (ended && height(f) < height(picture)))
+        .filter(|f| fps(picture) == 0.0 || fps(f) <= fps(picture) + 1.0)
+        .max_by(|a, b| {
+            let rate = |f: &Value| f["tbr"].as_f64().unwrap_or(0.0);
+            height(a).cmp(&height(b)).then(fps(a).total_cmp(&fps(b))).then(rate(a).total_cmp(&rate(b)))
+        })
+}
+
 /// The picture of a video as yt-dlp chose it (`-J` with a format): the
 /// video format of a pair, or the one format with both.
 pub fn picture_of(v: &Value) -> Option<Source> {
     if v["_type"].as_str().is_some_and(|t| t != "video") {
         return None;
     }
-    let video = |f: &&Value| f["vcodec"].as_str().is_some_and(|c| c != "none");
-    let f = match v["requested_formats"].as_array() {
-        Some(list) => list.iter().find(video)?,
-        None => Some(v).filter(video)?,
-    };
+    picture_in(chosen(v).iter().find(|f| has(f, "vcodec"))?, v)
+}
+
+/// The picture of one format of yt-dlp's answer `v`.
+fn picture_in(f: &Value, v: &Value) -> Option<Source> {
     let size = |k: &str| f[k].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
     let range = f["dynamic_range"].as_str().or(v["dynamic_range"].as_str());
     Some(Source {
@@ -319,7 +385,7 @@ pub fn parse_item(v: &Value) -> Option<Item> {
         duration_ms: ms(&v["duration"]),
         thumbnail: thumbnail(v),
         kind,
-        live: v["live_status"].as_str() == Some("is_live") || v["is_live"].as_bool() == Some(true),
+        live: is_live(v),
         ..Item::default()
     }
     .clean()
@@ -381,6 +447,15 @@ fn error_line(stderr: &str) -> String {
 pub fn is_bot_check(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
     m.contains("not a bot") || m.contains("sign in to confirm")
+}
+
+/// The format if nothing matches `[online_video] format`; `<=?`: also one
+/// whose height is not known.
+const OTHER_FORMAT: &str = "bestvideo[height<=?1080]+bestaudio/best[height<=?1080]";
+
+/// yt-dlp found the video, but no format, or none that was asked for.
+fn is_no_format(msg: &str) -> bool {
+    msg.contains("Requested format is not available")
 }
 
 /// yt-dlp's error as told to the user: the bot check in plain words.
@@ -452,17 +527,31 @@ impl YtDlp {
         }
     }
 
+    /// Run yt-dlp for its answer. Signed in (with the cookie file) it asks
+    /// YouTube as another kind of client, which may be given no formats it
+    /// can use for a video others can watch: then once more without
+    /// (0.8.38).
     async fn run(&self, args: Vec<String>, timeout: Duration) -> Result<Value, OnlineError> {
+        match self.run_once(&args, timeout, &self.cookies).await {
+            Err(OnlineError::Failed(m)) if self.cookies.source.is_some() && is_no_format(&m) => {
+                tracing::info!("online: no format with the cookie file; asking without it");
+                self.run_once(&args, timeout, &Cookies::default()).await
+            }
+            r => r,
+        }
+    }
+
+    async fn run_once(&self, args: &[String], timeout: Duration, cookies: &Cookies) -> Result<Value, OnlineError> {
         use tokio::io::AsyncReadExt;
         let _slot = self.slots.acquire().await.map_err(|e| OnlineError::Failed(e.to_string()))?;
         let cache = self.cache_dir.display().to_string();
         let n = self.runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let cookies = TempFile(self.cookies.copy_to(&self.cache_dir.join(format!("cookies-{n}.txt"))));
+        let cookies = TempFile(cookies.copy_to(&self.cache_dir.join(format!("cookies-{n}.txt"))));
         let mut cmd = tokio::process::Command::new(&self.program);
         if let Some(c) = &cookies.0 {
             cmd.arg("--cookies").arg(c);
         }
-        cmd.args(&args)
+        cmd.args(args)
             // Inside the sandbox only the cache directory is writable.
             .env("HOME", &cache)
             .env("XDG_CACHE_HOME", &cache)
@@ -1016,13 +1105,13 @@ impl Online {
         })
     }
 
-    /// The picture of the video at `url`, looked up with yt-dlp before it
-    /// plays, and the file with yt-dlp's answer for mpv's hook (see
-    /// [`look_up_args`]); `None` if yt-dlp found none in time (the hook
-    /// then asks itself).
-    pub async fn look_up(&self, url: &str) -> Option<(Source, PathBuf)> {
+    /// The video at `url`, looked up with yt-dlp before it plays, for its
+    /// picture and how to play it, with yt-dlp's answer for mpv's hook
+    /// (see [`look_up_args`]); `None` if yt-dlp found none in time (the
+    /// hook then asks itself).
+    pub async fn look_up(&self, url: &str) -> Option<LookedUp> {
         let began = std::time::Instant::now();
-        let args = look_up_args(&self.ytdlp.cache_dir, url, &self.cfg.format).ok()?;
+        let args = look_up_args(&self.ytdlp.cache_dir, url, &self.format()).ok()?;
         let v = match self.ytdlp.run(args, LOOK_UP_TIMEOUT).await {
             Ok(v) => v,
             Err(e) => {
@@ -1030,7 +1119,13 @@ impl Online {
                 return None;
             }
         };
-        let source = picture_of(&v)?;
+        let one = one_format(&v).and_then(|f| Some((picture_in(f, &v)?, f["format_id"].as_str()?.to_string())));
+        let (picture, format) = match one {
+            Some((p, id)) => (p, Some(id)),
+            None => (picture_of(&v)?, None),
+        };
+        let live = is_live(&v);
+        let broadcast = live || v["live_status"].as_str() == Some("post_live");
         let path = self.ytdlp.cache_dir.join(LOOKED_UP);
         let json = serde_json::to_vec(&v).ok()?;
         let p = path.clone();
@@ -1039,8 +1134,22 @@ impl Online {
             tracing::info!("online: {}: {e}", path.display());
             return None;
         }
-        tracing::info!("online: {} ({:.1} s)", source.describe(), began.elapsed().as_secs_f64());
-        Some((source, path))
+        tracing::info!(
+            "online: {}{}{} ({:.1} s)",
+            picture.describe(),
+            if live { ", live" } else { "" },
+            format.as_ref().map(|f| format!(", format {f}")).unwrap_or_default(),
+            began.elapsed().as_secs_f64()
+        );
+        // The hook asks yt-dlp to choose from the answer: this one first.
+        let format = format.map(|id| format!("{id}/{}", self.format()));
+        Some(LookedUp { picture, info: path, live, broadcast, format })
+    }
+
+    /// The yt-dlp format selection: the one configured, else (0.8.38) what
+    /// there is up to 1080 lines, rather than nothing.
+    fn format(&self) -> String {
+        format!("{}/{OTHER_FORMAT}", self.cfg.format)
     }
 
     /// mpv options to play a page address through its yt-dlp hook: the
@@ -1053,7 +1162,7 @@ impl Online {
         }
         let mut a = vec![
             "--ytdl=yes".into(),
-            format!("--ytdl-format={}", self.cfg.format),
+            format!("--ytdl-format={}", self.format()),
             "--ytdl-raw-options=no-playlist=".into(),
             format!("--script-opts=ytdl_hook-ytdl_path={},ytdl_hook-try_ytdl_first=yes", self.cfg.yt_dlp),
         ];
@@ -1252,6 +1361,35 @@ mod tests {
         assert!(!is_bot_check("Video unavailable"));
     }
 
+    /// No format with the cookie file: asked again without it, once; other
+    /// errors are not (0.8.38).
+    #[tokio::test]
+    async fn without_cookies_when_they_hide_the_formats() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (prog, log, jar) = (dir.path().join("fake"), dir.path().join("log"), dir.path().join("jar.txt"));
+        std::fs::write(&jar, "# Netscape HTTP Cookie File\n").unwrap();
+        let script = |error: &str| {
+            let log = log.display();
+            let s = format!(
+                "#!/bin/sh\necho \"$1\" >> {log}\n[ \"$1\" = --cookies ] && {{ echo 'ERROR: [youtube] x: {error}' >&2; exit 1; }}\necho '{{\"id\": \"x\"}}'\n"
+            );
+            std::fs::write(&prog, s).unwrap();
+            std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let y = |jar: &Path| {
+            YtDlp::new(&prog.display().to_string(), dir.path().to_path_buf(), Cookies::new(&jar.display().to_string()))
+        };
+        script("Requested format is not available. Use --list-formats for a list of available formats");
+        let v = y(&jar).run(vec!["-J".into()], Duration::from_secs(10)).await.unwrap();
+        assert_eq!(v["id"], "x");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "--cookies\n-J\n");
+        std::fs::remove_file(&log).unwrap();
+        script("Sign in to confirm you’re not a bot");
+        assert!(y(&jar).run(vec!["-J".into()], Duration::from_secs(10)).await.is_err());
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "--cookies\n");
+    }
+
     #[tokio::test]
     async fn cookies_reach_yt_dlp() {
         // A stand-in that answers with the cookie file it was given.
@@ -1424,7 +1562,7 @@ mod tests {
             o.mpv_args("https://www.youtube.com/watch?v=x"),
             [
                 "--ytdl=yes",
-                "--ytdl-format=bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]",
+                "--ytdl-format=bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]/bestvideo[height<=?1080]+bestaudio/best[height<=?1080]",
                 "--ytdl-raw-options=no-playlist=",
                 "--script-opts=ytdl_hook-ytdl_path=yt-dlp,ytdl_hook-try_ytdl_first=yes",
             ]
@@ -1462,6 +1600,79 @@ mod tests {
         assert!(picture_of(&json!({"vcodec": "none", "acodec": "opus"})).is_none());
         assert!(picture_of(&json!({"url": "https://example.org/v.mp4", "ext": "mp4"})).is_none());
         assert!(picture_of(&json!({"_type": "playlist", "entries": []})).is_none());
+    }
+
+    /// yt-dlp's answer for a live stream on YouTube (2026), shortened: HLS
+    /// only, each picture with and without sound; the codec of the sound
+    /// alone is not known.
+    fn live_answer(status: &str) -> Value {
+        let f = |id: &str, h: u32, fps: f64, tbr: f64, a: &str| {
+            json!({"format_id": id, "protocol": "m3u8_native", "vcodec": "avc1.4D401F", "acodec": a,
+                   "width": h * 16 / 9, "height": h, "fps": fps, "tbr": tbr, "dynamic_range": "SDR"})
+        };
+        let sound = json!({"format_id": "234", "protocol": "m3u8_native", "vcodec": "none", "acodec": null});
+        let picture = f("270", 1080, 30.0, 4561.0, "none");
+        json!({
+            "_type": "video", "id": "x", "live_status": status, "is_live": status == "is_live",
+            "formats": [
+                sound, f("91", 144, 15.0, 269.0, "mp4a.40.5"), f("232", 720, 30.0, 2448.0, "none"),
+                f("95", 720, 30.0, 2448.0, "mp4a.40.2"), picture, f("96", 1080, 30.0, 4561.0, "mp4a.40.2"),
+                f("301", 1080, 60.0, 6000.0, "mp4a.40.2")
+            ],
+            "requested_formats": [picture, sound]
+        })
+    }
+
+    /// A live stream plays from the one format with both (0.8.38), with as
+    /// many lines and no more pictures a second than the pair chosen.
+    #[test]
+    fn live_streams_play_one_format() {
+        let id = |v: &Value| one_format(v).map(|f| f["format_id"].as_str().unwrap().to_string());
+        let v = live_answer("is_live");
+        assert_eq!(id(&v).as_deref(), Some("96"));
+        let p = picture_in(one_format(&v).unwrap(), &v).unwrap();
+        assert_eq!((p.width, p.height, p.fps, p.codec.as_deref()), (1920, 1080, Some(30.0), Some("h264")));
+        // The configured choice was for fewer lines.
+        let mut hd = v.clone();
+        hd["requested_formats"][0] = v["formats"][2].clone();
+        assert_eq!(id(&hd).as_deref(), Some("95"));
+        // An ordinary video, and one format already: as chosen.
+        assert_eq!(id(&live_answer("not_live")), None);
+        let mut one = v.clone();
+        one.as_object_mut().unwrap().remove("requested_formats");
+        one.as_object_mut().unwrap().extend(v["formats"][5].as_object().unwrap().clone());
+        assert_eq!(id(&one), None);
+        assert_eq!(picture_of(&one).map(|p| p.height), Some(1080));
+        // None as tall with sound, or a name unfit for a selection: the pair.
+        let mut other = v.clone();
+        other["formats"] = json!([v["formats"][3]]);
+        assert_eq!(id(&other), None);
+        other["formats"] = json!([v["formats"][5]]);
+        other["formats"][0]["format_id"] = json!("96/best");
+        assert_eq!(id(&other), None);
+    }
+
+    /// Just ended: from HLS, not from the files still named after the
+    /// broadcast; fewer lines if there is nothing else.
+    #[test]
+    fn just_ended_streams_play_from_hls() {
+        let mut v = live_answer("post_live");
+        v["requested_formats"][0]["protocol"] = json!("https");
+        assert_eq!(one_format(&v).unwrap()["format_id"], "96");
+        v["formats"] = json!([v["formats"][1], v["formats"][3]]);
+        assert_eq!(one_format(&v).unwrap()["format_id"], "95");
+        // One file with both, as chosen: HLS too.
+        let mut one = live_answer("post_live");
+        one.as_object_mut().unwrap().remove("requested_formats");
+        one.as_object_mut().unwrap().extend(
+            json!({"format_id": "18", "protocol": "https", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2",
+                   "width": 640, "height": 360, "fps": 30})
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        assert_eq!(one_format(&one).unwrap()["format_id"], "91");
+        assert!(!is_live(&one) && is_live(&live_answer("is_live")));
     }
 
     #[test]

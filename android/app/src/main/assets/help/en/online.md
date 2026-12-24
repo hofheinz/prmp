@@ -5,7 +5,7 @@ The Online videos tab. The player plays videos from YouTube and many other sites
 **Note:** for online videos the player itself connects to the internet, for searches, video pages and the videos themselves. This is why the feature is off until it is switched on in the player's configuration (**[online_video] enabled = true**, with yt-dlp installed on the player).
 
 ## Searching
-Type in the search field and press the search key on the keyboard. The results show the picture, title, channel and length. Tap a video to play it; the videos below it then play one after another. The menu next to a video, or a long press, adds it to the favourites or to a playlist.
+Type in the search field and press the search key on the keyboard. The results show the picture, title, channel and length. Tap a video to play it. The menu next to a video, or a long press, adds it to the favourites or to a playlist.
 
 ## Mediatheken
 Below the search field, **Mediatheken** searches the programmes of the public broadcasters: ARD with its regional channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more. The player asks the index of MediathekViewWeb (mediathekviewweb.de), which lists what the broadcasters offer, newest first. The programmes then play straight from the broadcasters, without yt-dlp, often in 1080p. The results show the channel, the programme (such as Tatort), the day it was broadcast and the length. **About this programme** in a programme's menu shows its description.
@@ -27,6 +27,11 @@ Below the search field, switch from **Videos** to **Playlists** to search the pl
 The link button at the top (**Play address**) plays an address (https://…), for example one copied from a browser. The player looks it up first and shows whether it is a single video or a playlist. A playlist can be played as a whole or saved as one of your playlists, as with **Save as playlist** above.
 
 You can also share a video from the YouTube app or a browser to this app. The Online videos tab then opens with the address.
+
+## Live streams
+A stream that is live is marked **Live** in place of its length. It starts at the current moment. The buttons for 10 seconds back and forward work within what the player has kept since you started watching.
+
+After a pause, the stream continues where you stopped it, some way behind live. After a long pause, when the player could not keep all of it, it starts again from live. When a broadcast has just ended, YouTube takes some hours to prepare the recording; until then the player shows it as YouTube still offers it.
 
 ## Favourites, playlists and history
 - **Favourites** keeps videos (and online playlists) you want to find again.

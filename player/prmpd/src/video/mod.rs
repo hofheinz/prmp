@@ -80,7 +80,7 @@ pub struct Videos {
     /// Pictures of files probed (by path and modification time).
     sources: Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, picture::Source)>>,
     /// Pictures of streams, as they were the last time.
-    streams: Arc<picture::StreamFormats>,
+    pub streams: Arc<picture::StreamFormats>,
     /// mpv has prmp's `--drm-video-colorspace` (HDR passthrough).
     video_colorspace: std::sync::OnceLock<bool>,
 }
@@ -128,7 +128,8 @@ impl Active {
 
     /// Tell mpv what plays, for its cards on the TV.
     pub fn label_mpv(&self, lang: crate::screen_guide::Lang) {
-        self.mpv.set_label(self.label(), self.channel.is_some(), lang);
+        let live = self.channel.is_some() || self.online.as_ref().is_some_and(|o| o.item().live);
+        self.mpv.set_label(self.label(), live, lang);
     }
 
     /// The title playing, as the library counts titles.
@@ -254,12 +255,7 @@ impl Videos {
         // RTSP server, such as a FRITZ!Box, ends the session about a minute
         // after the last read; mpv's cache is off for RTSP by default).
         if matches!(target, Target::Stream(..)) {
-            if !has(&args, "--cache=") {
-                args.push("--cache=yes".into());
-            }
-            if !has(&args, "--demuxer-max-bytes") {
-                args.push(format!("--demuxer-max-bytes={}MiB", live_buffer_mib(mem_total_kib())));
-            }
+            keep_live(&mut args);
             // A stream that lists a part which never sends (a DVB data
             // service, an empty subtitle stream, as FRITZ!Box channels do)
             // kept FFmpeg analysing for its full 5 s (7 s over HTTP) before
@@ -382,9 +378,17 @@ impl Videos {
             _ => None,
         };
         let switched = plan.switched;
-        let mut spec = self.spec(target.clone(), start_ms, volume);
-        spec.picture = Some(plan.clone());
-        let mpv = match Mpv::start(&spec).await {
+        let spec = |target: Target, plan: picture::Plan| {
+            let mut spec = self.spec(target, start_ms, volume);
+            // A live online video is kept while paused, as live TV is.
+            if plan.live == Some(true) {
+                keep_live(&mut spec.args);
+            }
+            spec.picture = Some(plan);
+            spec
+        };
+        let first = spec(target.clone(), plan.clone());
+        let mpv = match Mpv::start(&first).await {
             // mpv quit at once: once more. Right after a mode change the
             // TV may not have been ready after all; otherwise the display
             // or sound device may still have been busy after the mpv before
@@ -396,9 +400,7 @@ impl Videos {
                     tracing::info!("mpv quit at once ({e}); trying again");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(if switched { 2 } else { 1 })).await;
-                let mut spec = self.spec(target, start_ms, volume);
-                spec.picture = Some(plan);
-                Mpv::start(&spec).await?
+                Mpv::start(&spec(target, plan)).await?
             }
             r => r?,
         };
@@ -470,7 +472,7 @@ impl Videos {
         let user = self.mpv.args.clone();
         let has = |p: &str| user.iter().any(|a| a.starts_with(p));
         let setting = self.video_mode.lock().unwrap().clone();
-        let mut ytdl_info = None;
+        let mut looked_up = None;
         let source = match known {
             Some(s) => Some(s),
             None => match (self.source(target).await, target, &self.online) {
@@ -479,10 +481,8 @@ impl Videos {
                 // picture (its rate above all) before mpv starts (0.8.14).
                 // A video file's own address: yt-dlp would know no more.
                 (None, Target::Online(url), Some(o)) if !crate::online::is_media(url) => {
-                    o.look_up(url).await.map(|(s, info)| {
-                        ytdl_info = Some(info);
-                        s
-                    })
+                    looked_up = o.look_up(url).await;
+                    looked_up.as_ref().map(|l| l.picture.clone())
                 }
                 _ => None,
             },
@@ -491,9 +491,14 @@ impl Videos {
             configured: self.mpv.profiles.clone(),
             user: user.clone(),
             stream: matches!(target, Target::Stream(_) | Target::Online(_)),
-            ytdl_info,
             ..Default::default()
         };
+        if let Some(l) = looked_up {
+            plan.live = Some(l.live);
+            plan.once = l.broadcast;
+            plan.ytdl_format = l.format;
+            plan.ytdl_info = Some(l.info);
+        }
         plan.picture.setting = setting.clone();
         let output = self.output().await;
         if let Some(out) = &output {
@@ -807,6 +812,17 @@ fn mem_total_kib() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
     line.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// mpv options for a live stream: it reads on while paused, into memory
+/// ([`live_buffer_mib`]), unless `[mpv] args` say otherwise.
+fn keep_live(args: &mut Vec<String>) {
+    if !args.iter().any(|a| a.starts_with("--cache=")) {
+        args.push("--cache=yes".into());
+    }
+    if !args.iter().any(|a| a.starts_with("--demuxer-max-bytes")) {
+        args.push(format!("--demuxer-max-bytes={}MiB", live_buffer_mib(mem_total_kib())));
+    }
 }
 
 /// Memory for a paused live channel (0.7.19), in MiB: a quarter of the

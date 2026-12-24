@@ -4951,6 +4951,39 @@ goes there; reveal; show on the TV.
 - *Checked*: Alpine edge in a chroot with OpenRC and mdev's real rules,
   with made-up device nodes; not on a Pi.
 
+### 8.13zzo Live streams among the online videos (0.8.38)
+
+- *Observed*: a live stream on YouTube, found with the search, did not
+  open ("unknown format"); `yt-dlp -F` lists HLS only: each picture once
+  without and once with sound (270 and 96 for 1080p), and two sounds.
+- *What was tried*: YouTube does not answer the build machine, so its
+  playlists were imitated (AAC in `.ts` files, a window that moves on) and
+  played with mpv 0.40 and FFmpeg 7.1.6, as in prmp-mpv-rpi, and with
+  mpv 0.42 and FFmpeg 9; the real yt-dlp chose from the list seen. The
+  configured format gives the pair 270+234, and mpv plays it. A pair with
+  one playlist refused does not play at all ("no audio or video data
+  played"); one format is not affected. "Unrecognized file format" comes
+  when mpv's yt-dlp hook gets nothing usable and mpv opens the web page
+  itself. Which of these it was on YouTube is **not known**.
+- *One format* (`one_format`): for a live stream the pair is replaced by
+  the HLS format with both, as tall and no faster: `--ytdl-format=96/…`,
+  the configured selection after it. Just ended (`post_live`), other
+  formats still point at the broadcast and do not open: HLS, with fewer
+  lines if need be.
+- *Formats not found*: with a cookie file yt-dlp asks as another client,
+  whose formats for a live stream may all need a token and are left out:
+  on "Requested format is not available" once more without cookies. If
+  nothing matches `format`: what there is up to 1080p.
+- *Live or not*: what yt-dlp says before the start counts, not the list
+  (a favourite from when it was live). The picture of a broadcast is not
+  remembered, so each start asks.
+- *Pause*: as live TV (§8.13w): mpv reads on into the same amount of
+  memory; paused longer than that, it starts again from live. The card on
+  the TV says how far behind; the status has no `duration_ms`, so the app
+  shows no position.
+- *Checked*: prmpd with the imitation (sound refused, a pause longer than
+  the memory, just ended); not with YouTube.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

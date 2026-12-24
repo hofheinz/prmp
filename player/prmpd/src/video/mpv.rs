@@ -838,6 +838,9 @@ impl Mpv {
         if let Some(info) = spec.picture.as_ref().and_then(|p| p.ytdl_info.as_ref()) {
             cmd.arg(format!("--ytdl-raw-options-append=load-info-json={}", info.display()));
         }
+        if let Some(f) = spec.picture.as_ref().and_then(|p| p.ytdl_format.as_ref()) {
+            cmd.arg(format!("--ytdl-format={f}"));
+        }
         // HDR passthrough: after `[mpv] args`, whose decoding and output
         // options it replaces for this film.
         if let Some(p) = &spec.picture {
@@ -1188,6 +1191,12 @@ impl Mpv {
                 mpv.reopen_audio().await;
             }
         });
+    }
+
+    /// Whether an online video is live, as yt-dlp said before the start
+    /// (`None`: not asked).
+    pub fn live(&self) -> Option<bool> {
+        self.plan.lock().unwrap().as_ref().and_then(|p| p.live)
     }
 
     /// Audio outputs reopened so far.

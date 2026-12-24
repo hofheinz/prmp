@@ -172,7 +172,8 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
             }
         }
         Spacer(Modifier.height(16.dp))
-        if (channel == null) Column(Modifier.widthIn(max = 640.dp)) {
+        // Live (a channel, a live stream): no position to show or set.
+        if (channel == null && online?.live != true) Column(Modifier.widthIn(max = 640.dp)) {
             val duration = v.durationMs ?: 0L
             var dragging by remember { mutableStateOf<Float?>(null) }
             val shown = dragging?.let { (it * duration).toLong() } ?: position

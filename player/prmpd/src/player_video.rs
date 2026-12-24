@@ -508,6 +508,14 @@ impl Player {
                 }
             }
         }
+        // A live online video likewise (0.8.38): anew if mpv did not keep
+        // all of it.
+        if let Some(o) = a.online.clone().filter(|o| o.item().live)
+            && a.mpv.live_buffer().await.is_none()
+        {
+            tracing::info!("online: \"{}\" paused longer than mpv keeps it: from live", o.item().title);
+            return self.online_play_locked(o, false, force).await;
+        }
         self.prepare_tv(force).await?;
         // The card on the TV says how far behind live (`Mpv::show_progress`).
         self.video_pause(a, false).await?;
@@ -705,7 +713,8 @@ impl Player {
             "has_poster": v.has_poster,
             "state": if !st.started { "loading" } else if st.paused { "paused" } else if st.idle { "buffering" } else { "playing" },
             "position_ms": st.position_now(),
-            "duration_ms": st.duration_ms,
+            // A live stream has none; mpv's is how much it has read (0.8.38).
+            "duration_ms": st.duration_ms.filter(|_| !a.online.as_ref().is_some_and(|o| o.item().live)),
             "tracks": st.tracks,
             "chapters": st.chapters,
             "chapter": st.chapter,

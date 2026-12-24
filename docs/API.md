@@ -145,7 +145,7 @@ the same object. Keys:
 | `power` | `{cec, tv, active_source, switched_on_by_us}` |
 | `volume` | `{kind: "cec" \| "software" \| "none", player: {level, muted}}`; with `software` also `level` and `muted` |
 | `mode` | What has the TV and the sound: `music`, `radio`, `video` or `web` |
-| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `decoder`, `output`, `view`, … ; else null |
+| `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `decoder`, `output`, `view`, … ; else null. `online.live`: it is live now, as yt-dlp said before the start; `duration_ms` is then null (since 0.8.38) |
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
 | `starting` | While something starts: `{kind, id, name, phase}` (`kind` `tv` with an empty `name`: only the TV is switched on, since 0.8.34) with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |

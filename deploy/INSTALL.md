@@ -451,7 +451,14 @@ software. The default takes VP9 up to 1080p at 30 frames per second,
 which looks clearly better than YouTube's H.264, and H.264 up to 1080p
 otherwise (60 fps videos: VP9 at 60 fps and AV1 are more work). Until
 0.8.12 the default was H.264 only; `prmpd --migrate-config` replaces that
-old default. To check what a video offers, run `yt-dlp -F URL`.
+old default. If a video has nothing that matches `format`, prmpd takes
+what there is up to 1080p. To check what a video offers, run
+`yt-dlp -F URL`.
+
+For a live stream, prmpd plays the format with picture and sound in one
+that has the same height as the one chosen with `format`, rather than two
+streams. prmpd's log says which, e.g. `online: 1920x1080 30.000 fps h264,
+live, format 96`.
 
 When YouTube answers "Sign in to confirm you're not a bot" (it does so
 for an internet connection it sees many requests from; `yt-dlp -F URL`
@@ -470,7 +477,9 @@ cookies = "/etc/prmp/youtube-cookies.txt"
 
 then restart prmpd (also after replacing the file). prmpd hands yt-dlp
 a copy each time, as yt-dlp writes back the cookies it is given; the
-file itself is only read. Signed-in cookies expire after some weeks or
+file itself is only read. Signed in, YouTube may offer yt-dlp no format it
+can use for a video (a live stream, say); prmpd then asks once more
+without the cookies. Signed-in cookies expire after some weeks or
 when you sign out in that browser: export them again then. If a
 video stutters (dropped frames in the app's Now playing), use
 `height<=720` instead of `height<=1080`. With the sandbox on, prmpd lets mpv and yt-dlp
