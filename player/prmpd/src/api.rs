@@ -2350,7 +2350,9 @@ async fn guide_dvb_test(State(app): State<AppState>, Query(q): Query<DvbTestQ>) 
     let rec = app.player.videos().and_then(|v| v.recorder.clone());
     blocking(move || {
         let fail = |e: String| ApiError::new(StatusCode::BAD_GATEWAY, "dvb_failed", e);
-        if crate::dvb_guide::busy(rec)() {
+        // Live TV does not matter here: whoever asks may want to see
+        // whether it stands still meanwhile.
+        if crate::dvb_guide::busy(rec, || false)().is_some() {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "busy",
@@ -2362,7 +2364,7 @@ async fn guide_dvb_test(State(app): State<AppState>, Query(q): Query<DvbTestQ>) 
             .iter()
             .find(|c| c.id == id)
             .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such channel"))?;
-        crate::dvb_guide::test(c, &all).map(Json).map_err(fail)
+        crate::dvb_guide::test(c, &all, &ch.tuner).map(Json).map_err(fail)
     })
     .await
 }
@@ -2379,7 +2381,7 @@ async fn guide_update(State(app): State<AppState>) -> ApiResult {
     let ch = channels(&app)?;
     let p = app.player.clone();
     let emit: crate::tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
-    let busy = crate::dvb_guide::busy(app.player.videos().and_then(|v| v.recorder.clone()));
+    let busy = app.player.guide_busy();
     match crate::tv_guide_update::start(&ch, &app.net, &emit, &busy) {
         Ok(_) => Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled()))),
         Err(e @ StartError::NoSource) => Err(ApiError::new(StatusCode::CONFLICT, "no_source", e.to_string())),

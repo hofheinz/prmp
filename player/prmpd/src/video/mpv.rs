@@ -525,6 +525,8 @@ pub struct Mpv {
     bars_run: AtomicU64,
     /// Bumped each time the information on the TV is switched on or off.
     info_run: AtomicU64,
+    /// When it was last said that mpv does not answer.
+    silent: Mutex<Option<Instant>>,
     /// Bumped by each card on the TV: only the last one's timer hides it.
     card_run: AtomicU64,
     /// An information page lies over the picture and takes the cards.
@@ -927,6 +929,7 @@ impl Mpv {
             quality_base: Mutex::new(None),
             bars_run: AtomicU64::new(0),
             info_run: AtomicU64::new(0),
+            silent: Mutex::default(),
         });
         // Reader: replies and events.
         {
@@ -1134,7 +1137,7 @@ impl Mpv {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
-        let mut line = serde_json::to_vec(&json!({"command": args, "request_id": id})).unwrap();
+        let mut line = serde_json::to_vec(&json!({"command": &args, "request_id": id})).unwrap();
         line.push(b'\n');
         let sent = self.writer.lock().await.write_all(&line).await;
         if sent.is_err() {
@@ -1147,6 +1150,11 @@ impl Mpv {
             Ok(Err(_)) => Err(MpvError::Gone),
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
+                let mut said = self.silent.lock().unwrap();
+                if said.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                    *said = Some(Instant::now());
+                    tracing::warn!("mpv does not answer (asked for: {})", asked(&args));
+                }
                 Err(MpvError::Command("no answer".into()))
             }
         }
@@ -1785,6 +1793,16 @@ impl Mpv {
                 let _ = c.kill().await;
             }
         }
+    }
+}
+
+/// A command in few words, for the log: its first two parts, or its name.
+fn asked(args: &Value) -> String {
+    let part =
+        |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string).chars().take(40).collect::<String>();
+    match args {
+        Value::Array(a) => a.iter().take(2).map(part).collect::<Vec<_>>().join(" "),
+        v => part(&v["name"]),
     }
 }
 

@@ -40,6 +40,10 @@ const RELIST_S: i64 = 120;
 /// So long after a change of the list, new channels get the ARD guide's
 /// programmes.
 const SOON: Duration = Duration::from_secs(3);
+/// While the cable signal's guide waits for the box, look this often
+/// whether it is free; read once it was free [`FREE_LOOKS`] times in a row.
+const LOOK: Duration = Duration::from_secs(30);
+const FREE_LOOKS: u32 = 2;
 const MAX_URL: usize = 2048;
 
 /// The guide's address and schedule, as set by an admin device.
@@ -97,6 +101,10 @@ pub struct Attempt {
     pub dvb_channels: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dvb_error: Option<String>,
+    /// Channels whose signal is still to be read: the box was needed for
+    /// live TV or a recording (0.8.43).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dvb_left: Vec<i64>,
 }
 
 /// A change of the [`Source`] (`PUT /tv/guide/source`); what is left out
@@ -260,6 +268,21 @@ impl SourceStore {
         }
     }
 
+    /// The rest of the cable signal's guide: `n` more channels have it,
+    /// `left` still wait.
+    fn rest_read(&self, n: usize, error: Option<String>, left: Vec<i64>) {
+        let r = self.save(|s| {
+            if let Some(a) = &mut s.last {
+                a.dvb_channels += n;
+                a.dvb_error = error.or(a.dvb_error.take());
+                a.dvb_left = left;
+            }
+        });
+        if let Err(e) = r {
+            tracing::warn!("{}: {e}", self.path.display());
+        }
+    }
+
     /// Look at the schedule: the channel list changed.
     pub fn list_changed(&self) {
         self.wake.notify_one();
@@ -288,12 +311,14 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
         .then(|| next_due(&src, last.as_ref(), g.fetched, g.source.as_deref(), at))
         .flatten()
         .map(|t| t.max(at));
+    let waiting = last.as_ref().map_or(0, |a| a.dvb_left.len());
     json!({
         "url": src.url,
         "auto": src.auto,
         "every_hours": src.every_hours,
         "ard": src.ard,
         "dvb": src.dvb,
+        "dvb_waiting": if src.dvb { waiting } else { 0 },
         "downloads": downloads,
         "running": ch.source.running(),
         "stage": ch.source.stage(),
@@ -334,18 +359,24 @@ pub fn fetch(
 
 /// What an update got: from the XMLTV guide (how many channels it has, or
 /// why it failed), from the ARD guide (how many channels, or why not) and
-/// from the cable signal (how many channels, and what failed).
+/// from the cable signal (how many channels, what failed, and which
+/// channels had to wait).
 struct Got {
     stats: Stats,
     xmltv: Result<usize, String>,
     ard: Result<usize, String>,
-    dvb: (usize, Option<String>),
+    dvb: (usize, Option<String>, Vec<i64>),
+}
+
+/// What failed at the cable signal, for the status.
+fn problem(d: &crate::dvb_guide::Details) -> Option<String> {
+    d.problems.first().map(|e| e.chars().take(300).collect())
 }
 
 /// The XMLTV guide and the ARD guide, stored (and `stored` called) before
-/// the cable signal's guide (`dvb`: what tells whether a recording needs
-/// the tuner) is read for the channels the ARD guide does not cover: that
-/// takes minutes (0.8.34; before, all was stored at the end).
+/// the cable signal's guide (`dvb`: what tells whether the box is needed)
+/// is read for the channels the ARD guide does not cover: that takes
+/// minutes (0.8.34; before, all was stored at the end).
 ///
 /// Without the XMLTV guide (its server does not answer) the ARD guide goes
 /// on top of the stored one, which keeps its date, so that the schedule
@@ -410,13 +441,13 @@ fn update_blocking(
     // Not the cable signal after a failure: the next try is soon.
     let dvb = dvb.filter(|_| !failed);
     let muxes = if dvb.is_some() { crate::dvb_guide::muxes(&channels, &covered) } else { Vec::new() };
-    if muxes.is_empty() {
-        return Ok(Got { stats: store(up)?, xmltv, ard, dvb: (0, None) });
-    }
+    let Some(busy) = dvb.filter(|_| !muxes.is_empty()) else {
+        return Ok(Got { stats: store(up)?, xmltv, ard, dvb: (0, None, Vec::new()) });
+    };
     // Until the signal is read, what it gave the last time; and after, if
-    // it gives nothing now (a recording needs the tuner) and the XMLTV
-    // guide does not know the channel. After a change of the list only
-    // until then, and only for channels the XMLTV guide does not know.
+    // it gives nothing now and the XMLTV guide does not know the channel.
+    // After a change of the list only until then, and only for channels the
+    // XMLTV guide does not know.
     let mut first = up.clone();
     for (id, l) in muxes.iter().flat_map(|m| &m.channels).filter_map(|c| Some((c.0.to_string(), of_old(c.0)?))) {
         if changed {
@@ -426,28 +457,73 @@ fn update_blocking(
             first.channels.insert(id, l);
         }
     }
-    if let Err(e) = store(first) {
-        tracing::debug!("tv guide: before the cable signal: {e:#}");
+    // If the box is needed now, there is nothing to wait for.
+    if busy().is_none() {
+        if let Err(e) = store(first) {
+            tracing::debug!("tv guide: before the cable signal: {e:#}");
+        }
+        stored();
     }
-    stored();
-    let dvb = match dvb {
-        Some(busy) => match crate::dvb_guide::fetch(&channels, &covered, busy) {
-            Ok(d) => {
-                let n = d.channels.len();
-                tracing::debug!("DVB guide: {n} channels from {} of {} transponders", d.tuned, d.muxes);
-                for (id, mut list) in d.channels {
-                    let base = up.channels.remove(&id.to_string()).unwrap_or_default();
-                    crate::dvb_guide::fill(&base, &mut list);
-                    up.channels.insert(id.to_string(), crate::tv_guide::overlay(base, list));
-                }
-                (n, d.problems.first().cloned())
-            }
-            Err(e) => (0, Some(e)),
-        },
-        None => (0, None),
-    };
-    let dvb = (dvb.0, dvb.1.map(|e| e.chars().take(300).collect()));
+    let d = crate::dvb_guide::fetch(&channels, &covered, busy, &ch.tuner);
+    let dvb = (d.channels.len(), problem(&d), d.left);
+    tracing::debug!("DVB guide: {} channels from {} of {} transponders", dvb.0, d.tuned, d.muxes);
+    for (id, mut list) in d.channels {
+        let base = up.channels.remove(&id.to_string()).unwrap_or_default();
+        crate::dvb_guide::fill(&base, &mut list);
+        up.channels.insert(id.to_string(), crate::tv_guide::overlay(base, list));
+    }
+    // The others keep the details they had, until their turn.
+    for id in dvb.2.iter().filter(|_| !changed) {
+        if let (Some(new), Some(old)) = (up.channels.get_mut(&id.to_string()), of_old(*id)) {
+            crate::dvb_guide::keep(new, &old);
+        }
+    }
     Ok(Got { stats: store(up)?, xmltv, ard, dvb })
+}
+
+/// The cable signal's guide for the channels the last update had to leave
+/// out (0.8.43), on top of the stored guide; it goes on in the background.
+/// `None`: nothing to do, or an update runs.
+pub fn start_rest(
+    ch: &Arc<Channels>,
+    emit: &Emit,
+    busy: &crate::dvb_guide::Busy,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let (src, last) = ch.source.get();
+    let left = last.filter(|_| src.dvb)?.dvb_left;
+    if left.is_empty() || ch.source.running.compare_exchange(0, SIGNAL, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return None;
+    }
+    emit(json!({"type": "tv_guide", "running": true}));
+    let (ch, emit, busy) = (ch.clone(), emit.clone(), busy.clone());
+    Some(tokio::spawn(async move {
+        let c = ch.clone();
+        let res = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let list = c.list()?;
+            let skip = list.iter().map(|c| c.id).filter(|id| !left.contains(id)).collect();
+            let mut d = crate::dvb_guide::fetch(&list, &skip, &busy, &c.tuner);
+            let got = std::mem::take(&mut d.channels);
+            let n = got.len();
+            if n > 0 {
+                c.guide.put_over(got, now())?;
+            }
+            Ok((n, problem(&d), d.left))
+        })
+        .await
+        .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
+        let (n, error, left) = res.unwrap_or_else(|e| (0, Some(format!("{e:#}")), Vec::new()));
+        match &error {
+            Some(e) => tracing::warn!("tv guide: from the cable signal for {n} more channels; {e}"),
+            None if n > 0 => tracing::info!("tv guide: details for {n} more channels from the cable signal"),
+            None => {}
+        }
+        ch.source.rest_read(n, error, left);
+        ch.source.running.store(0, Ordering::SeqCst);
+        if n > 0 {
+            emit(json!({"type": "tv"}));
+        }
+        emit(json!({"type": "tv_guide", "running": false}));
+    }))
 }
 
 /// Programmes from the ARD guide for channels that have none yet (just
@@ -484,7 +560,8 @@ pub enum StartError {
 /// Start fetching the guide (unless that already runs); it goes on in
 /// the background. Events: `{"type": "tv_guide", "running": …}` at the
 /// start and end, `{"type": "tv"}` when the guide changed. `busy` says
-/// whether a recording needs a tuner (no cable guide then).
+/// whether the box is needed: then the cable signal's guide is read later
+/// ([`start_rest`]).
 pub fn start(
     ch: &Arc<Channels>,
     net: &Net,
@@ -537,9 +614,9 @@ pub fn start(
                     Err(e) => tracing::warn!("tv guide: the ARD guide: {e}"),
                 }
                 match &dvb {
-                    (0, None) => {}
-                    (n, None) => tracing::info!("tv guide: details for {n} channels from the cable signal"),
-                    (n, Some(e)) => tracing::warn!("tv guide: from the cable signal for {n} channels; {e}"),
+                    (0, None, _) => {}
+                    (n, None, _) => tracing::info!("tv guide: details for {n} channels from the cable signal"),
+                    (n, Some(e), _) => tracing::warn!("tv guide: from the cable signal for {n} channels; {e}"),
                 }
                 Attempt {
                     at,
@@ -554,6 +631,7 @@ pub fn start(
                     ard_error: ard.err(),
                     dvb_channels: dvb.0,
                     dvb_error: dvb.1,
+                    dvb_left: dvb.2,
                 }
             }
             Err(e) => {
@@ -572,12 +650,17 @@ pub fn start(
                     ard_error: None,
                     dvb_channels: 0,
                     dvb_error: None,
+                    dvb_left: Vec::new(),
                 }
             }
         };
         let ok = attempt.ok || attempt.ard_channels > 0;
+        let left = !attempt.dvb_left.is_empty();
         ch.source.record(attempt);
         ch.source.running.store(0, Ordering::SeqCst);
+        if left {
+            ch.source.wake.notify_one();
+        }
         if ok {
             emit(json!({"type": "tv"}));
         }
@@ -586,7 +669,9 @@ pub fn start(
 }
 
 /// Fetch the guide whenever the schedule says so; never without an
-/// address, with automatic updates off or with downloads switched off.
+/// address, with automatic updates off or with downloads switched off. What
+/// an update (also one asked for) left out of the cable signal is read as
+/// soon as the box is free.
 pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_guide::Busy) {
     if !net.enabled() {
         return;
@@ -594,6 +679,7 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
     // Not in the middle of starting up.
     let mut wait = Duration::from_secs(60);
     let mut filled = now();
+    let mut free = 0;
     loop {
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
@@ -624,6 +710,16 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
             // Changed lately: look again once it is quiet.
             if changed + RELIST_S > now() {
                 wait = Duration::from_secs((changed + RELIST_S - now()).clamp(1, CHECK.as_secs() as i64) as u64);
+            }
+            if src.dvb && last.is_some_and(|a| !a.dvb_left.is_empty()) && !ch.source.running() {
+                wait = wait.min(LOOK);
+                let b = busy.clone();
+                let needed = tokio::task::spawn_blocking(move || b().is_some()).await.unwrap_or(true);
+                free = if needed { 0 } else { free + 1 };
+                if free >= FREE_LOOKS {
+                    free = 0;
+                    let _ = start_rest(&ch, &emit, &busy);
+                }
             }
             continue;
         }
@@ -664,6 +760,7 @@ mod tests {
             ard_error: None,
             dvb_channels: 0,
             dvb_error: None,
+            dvb_left: Vec::new(),
         }
     }
 
@@ -839,7 +936,7 @@ mod tests {
         let ev = events.clone();
         let emit: Emit = Arc::new(move |v| ev.lock().unwrap().push(v));
         let net = Net::new(&DownloadsConfig::default());
-        let never: crate::dvb_guide::Busy = Arc::new(|| false);
+        let never: crate::dvb_guide::Busy = Arc::new(|| None);
         assert!(matches!(start(&ch, &net, &emit, &never), Err(StartError::NoSource)));
 
         let body = || Some(guide_now(at).into_bytes());
@@ -891,6 +988,60 @@ mod tests {
         assert_eq!(status(&ch, false)["next"], Value::Null);
     }
 
+    /// Live TV is on during an update: the cable signal waits, its details
+    /// from before stay, and it is read afterwards.
+    #[tokio::test]
+    async fn the_cable_signal_waits_for_live_tv() {
+        use prmp_dvb::tables::tests::*;
+        let at = now();
+        let dir = tempfile::tempdir().unwrap();
+        let ch = Arc::new(Channels::open(dir.path(), dir.path()).unwrap());
+        let mut cc = [0u8; 2];
+        let mut ts = prmp_dvb::section::tests::packets(0, &[pat_section(9, &[(7, 100)])], &mut cc[0]);
+        let ev = event(1, at - 600, 1200, &[short(b"Now", b""), extended(0, 0, &[], b"From the signal.")].concat());
+        let eit = eit_section(0x50, 7, 9, 0, 0, 0, 0x50, &[ev]);
+        ts.extend(prmp_dvb::section::tests::packets(0x12, &[eit], &mut cc[1]));
+        let f = prmp_dvb::rtsp::tests::fake(vec![ts], false);
+        let cable = f.url.replace("0,17,18", "0,100");
+        ch.import(
+            &crate::tv::parse_m3u(&format!("#EXTINF:-1 tvg-id=\"one.ch\",One\n{cable}\n")).0,
+            0,
+            crate::tv::ImportMode::Replace,
+        )
+        .unwrap();
+        let id = ch.list().unwrap()[0].id;
+        let desc = || ch.guide.get().channels[&id][0].desc.clone();
+        let p = Programme {
+            start: at - 600,
+            stop: at + 600,
+            title: "now".into(),
+            desc: Some("Before.".into()),
+            ..Default::default()
+        };
+        ch.guide.put(Guide { fetched: now() + 1, channels: [(id, vec![p])].into(), ..Default::default() }).unwrap();
+        let url = serve(vec![Some(guide_now(at).into_bytes())]);
+        ch.source.set(Source { dvb: true, ..src(Some(&url), true, 12) }).unwrap();
+        let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let tv = on.clone();
+        let busy = crate::dvb_guide::busy(None, move || tv.load(Ordering::SeqCst));
+        let emit: Emit = Arc::new(|_| {});
+        start(&ch, &Net::new(&DownloadsConfig::default()), &emit, &busy).unwrap().await.unwrap();
+        assert!(f.requests.lock().unwrap().is_empty(), "the box is left alone");
+        assert_eq!(desc().as_deref(), Some("Before."), "the details stay");
+        let st = status(&ch, true);
+        assert_eq!((st["dvb_waiting"].clone(), st["last"]["dvb_left"].clone()), (json!(1), json!([id])));
+        // Still on: nothing is read, and it still waits.
+        start_rest(&ch, &emit, &busy).unwrap().await.unwrap();
+        assert_eq!(status(&ch, true)["dvb_waiting"], 1);
+        on.store(false, Ordering::SeqCst);
+        start_rest(&ch, &emit, &busy).unwrap().await.unwrap();
+        assert_eq!(desc().as_deref(), Some("From the signal."));
+        let st = status(&ch, true);
+        assert_eq!((st["dvb_waiting"].clone(), st["last"]["dvb_channels"].clone()), (json!(0), json!(1)));
+        assert!(start_rest(&ch, &emit, &busy).is_none(), "nothing left");
+        assert!(!ch.source.running());
+    }
+
     #[test]
     fn guide_is_there_before_the_cable_signal() {
         let at = now();
@@ -910,7 +1061,7 @@ mod tests {
         ch.guide.put(old).unwrap();
         let url = serve(vec![Some(guide_now(at).into_bytes())]);
         let net = Net::new(&DownloadsConfig::default());
-        let never: crate::dvb_guide::Busy = Arc::new(|| false);
+        let never: crate::dvb_guide::Busy = Arc::new(|| None);
         let titles = |i: usize| ch.guide.get().upcoming(ids[i], at, 5).into_iter().map(|p| p.title).collect::<Vec<_>>();
         let seen = Mutex::new(Vec::new());
         let stored = || seen.lock().unwrap().push((titles(0), titles(1)));

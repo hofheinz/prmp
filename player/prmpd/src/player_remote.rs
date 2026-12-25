@@ -109,6 +109,22 @@ pub fn key_name(code: u8) -> Option<&'static str> {
     KEYS.iter().find(|(_, c)| *c == code).map(|(n, _)| *n)
 }
 
+/// Whether key `code` (assigned to `action`, if to any) waits while
+/// something starts, as its meaning depends on what is on. Volume and stop
+/// need not, nor do steps while a `channel` starts: they go on from it.
+pub fn waits_for_start(code: u8, action: Option<&str>, channel: bool) -> bool {
+    match action {
+        Some("volume_up" | "volume_down" | "mute" | "stop") => false,
+        Some("channel_up" | "channel_down") => !channel,
+        Some(_) => true,
+        None => match code {
+            key::VOLUME_UP | key::VOLUME_DOWN | key::MUTE | key::STOP | key::STOP_FUNCTION => false,
+            key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN => !channel,
+            _ => true,
+        },
+    }
+}
+
 /// Check assignments (key → action; "default" for the key's own).
 pub fn check_keys(m: &std::collections::BTreeMap<String, String>) -> Result<(), PlayerError> {
     for (k, a) in m {
@@ -197,8 +213,7 @@ impl Player {
                 if video.is_none() && self.radio_session().is_some() {
                     self.radio_play(radio_ctl::RadioPick::Step(step), true).await
                 } else if self.tv_enabled() {
-                    let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
-                    self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
+                    self.tv_step(step).await
                 } else {
                     Ok(())
                 }
@@ -340,6 +355,22 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_wait_for_a_start_unless_they_mean_the_same() {
+        // OK is the guide with a channel on, but Play with nothing on.
+        assert!(waits_for_start(key::SELECT, None, true));
+        assert!(waits_for_start(key::EXIT, None, true));
+        assert!(!waits_for_start(key::VOLUME_UP, None, true));
+        assert!(!waits_for_start(key::STOP, None, false));
+        // Steps go on from the channel about to start, but not from a film.
+        assert!(!waits_for_start(key::CHANNEL_UP, None, true));
+        assert!(waits_for_start(key::UP, None, false));
+        // What the user assigned counts.
+        assert!(waits_for_start(key::UP, Some("guide"), true));
+        assert!(!waits_for_start(key::SELECT, Some("channel_down"), true));
+        assert!(!waits_for_start(key::SELECT, Some("mute"), false));
+    }
 
     #[test]
     fn key_assignments_are_checked() {

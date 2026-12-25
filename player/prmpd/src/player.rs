@@ -402,6 +402,10 @@ pub struct Player {
     /// How often the channel was opened again by itself since it was
     /// chosen, or since it last played for a while (0.8.35).
     tv_tries: std::sync::atomic::AtomicUsize,
+    /// Channels up (or down) asked for and not yet gone (0.8.43).
+    tv_steps: std::sync::atomic::AtomicI32,
+    /// Keys that came from remote controls, for the log.
+    keys_seen: std::sync::atomic::AtomicU64,
     /// Chapter keys pressed in a row: (chapter to count from, steps, press counter).
     chapter_steps: Mutex<(i64, i64, u64)>,
     /// Counts statuses (`seq`).
@@ -497,6 +501,14 @@ enum Reaction {
     Stop,
     Rewake,
 }
+
+/// A key from a remote control is waited for this long before the next one
+/// has its turn.
+const KEY_WAIT: Duration = Duration::from_millis(400);
+/// A key waits this long at most for what is being started.
+const KEY_START: Duration = Duration::from_secs(5);
+/// One that takes this long is mentioned in the log.
+const KEY_SLOW: Duration = Duration::from_secs(3);
 
 /// A second standby this soon after we woke the TV is the user's answer.
 const REWAKE_GUARD: Duration = Duration::from_secs(10 * 60);
@@ -671,6 +683,8 @@ impl Player {
             lights,
             tv_number: Mutex::new((0, 0)),
             tv_tries: Default::default(),
+            tv_steps: Default::default(),
+            keys_seen: Default::default(),
             chapter_steps: Mutex::new((0, 0, 0)),
             status_seq: Default::default(),
             starting: Mutex::new(None),
@@ -1635,6 +1649,31 @@ impl Player {
         }
     }
 
+    /// A key as it comes from a remote control: [`Player::remote_key`], but
+    /// one that takes long (mpv does not answer, a channel is slow to end)
+    /// does not hold up those after it (0.8.43).
+    pub async fn remote_press(self: &Arc<Self>, k: u8, from: Option<&str>) {
+        self.keys_seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // Between two channels nothing is on: OK would be Play, not the
+        // guide. So it has its turn after the start.
+        let starting = self.starting.lock().unwrap().as_ref().map(|s| s["kind"] == "channel");
+        if starting.is_some_and(|channel| remote_ctl::waits_for_start(k, self.remote_action(k).as_deref(), channel)) {
+            let _ = tokio::time::timeout(KEY_START, self.op.lock()).await;
+        }
+        let (p, from) = (self.clone(), from.map(str::to_string));
+        let mut key = tokio::spawn(async move {
+            let begun = Instant::now();
+            p.remote_key(k, from.as_deref()).await;
+            let took = begun.elapsed();
+            if took >= KEY_SLOW {
+                let name = remote_ctl::key_name(k).map_or_else(|| format!("{k:#04x}"), str::to_string);
+                tracing::info!("remote control: the key {name} took {:.1} s", took.as_secs_f64());
+            }
+        });
+        // Not over by then: it goes on by itself.
+        let _ = tokio::time::timeout(KEY_WAIT, &mut key).await;
+    }
+
     /// A key of the TV remote (by CEC, `from` none) or of a remote control
     /// connected to the player itself (`from` its name; see
     /// [`crate::input`]), as a CEC key code: the guide, teletext and an
@@ -1715,15 +1754,13 @@ impl Player {
             // passes the channel keys on); they also switch TV on.
             key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
                 let step = if k == key::CHANNEL_UP { 1 } else { -1 };
-                self.tv_play(if tv_on { tv_ctl::Pick::Step(step) } else { tv_ctl::Pick::Last }, true).await
+                self.tv_step(step).await
             }
             // Back during live TV, or a "last channel" key: the channel
             // watched before (0.8.33).
             key::EXIT if tv_on => self.tv_play(tv_ctl::Pick::Previous, true).await,
             key::PREVIOUS_CHANNEL if self.tv_enabled() && !radio => self.tv_play(tv_ctl::Pick::Previous, true).await,
-            key::UP | key::DOWN if video.as_ref().is_some_and(|a| a.channel.is_some()) => {
-                self.tv_play(tv_ctl::Pick::Step(if k == key::UP { 1 } else { -1 }), true).await
-            }
+            key::UP | key::DOWN if tv_on || self.tv_starting() => self.tv_step(if k == key::UP { 1 } else { -1 }).await,
             key::NUMBER_0..=key::NUMBER_9 if self.tv_enabled() => {
                 self.tv_digit(k - key::NUMBER_0);
                 Ok(())
@@ -1776,7 +1813,7 @@ impl Player {
         // player's own (see `remote_key`).
         if let BusEvent::Key(k) = ev {
             if self.cfg.cec.remote_keys {
-                self.remote_key(k, None).await;
+                self.remote_press(k, None).await;
             }
             return;
         }

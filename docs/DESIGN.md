@@ -5226,6 +5226,49 @@ had only the download in common.
 - CI: Robolectric's Android runtime is cached. Maven Central refused the
   download during the run for 0.8.41 (429).
 
+### 8.13zzt Live TV before the guide; keys that do not wait (0.8.43)
+
+- *Observed*: a channel from a FRITZ!Box Cable stood still several times
+  within some minutes. The log said each time that nothing came from the
+  source and that the TV guide was reading the cable signal (the note
+  0.8.35 added for this question, §8.13zzl). The remote control seemed dead
+  meanwhile.
+- *So* reading the guide very likely disturbs the box, although it asks for
+  little and in a session of its own. Not proven, nor is it known how (a
+  tuner taken, the box busy tuning). A box made up for the test that stops
+  other sessions while the guide is read gives the same picture and the same
+  line. The box is now left alone instead of read more gently.
+- *Built*: the guide does not read while a channel from a box (`rtsp://`)
+  is on or about to open (`dvb_guide::Tuner`), as it did not for recordings.
+  It asks five times a second while it reads and ends its session at once;
+  a channel that opens waits for that, 2 s at most. Whatever is left
+  (`dvb_left`, kept with the last attempt, so also over a restart) is read
+  by `start_rest` once the box was free at two looks 30 s apart, without
+  the rest of the guide. The same now goes for recordings: those channels
+  waited for the next update before.
+- *Meanwhile* such channels keep the details the guide had, for the same
+  programmes (start within 5 minutes, same title); times and titles are the
+  new guide's.
+- `prmpctl live-tv guide dvb CHANNEL` reads also while a channel is on: that
+  way one can see whether and with which transponder it stands still.
+- *The remote control*, measured with a box and an mpv that fail on purpose:
+  a stalled source, a slow box and a missing tuner hold up no key. An mpv
+  that does not answer does: 5 s for one key, and every key waited for the
+  one before (8 s seen). Now a key has 0.4 s, then the next one has its turn
+  while it goes on (`Player::remote_press`). A key still waits, 5 s at most,
+  while something starts: between two channels nothing is on, and OK would be
+  Play instead of the guide. Volume and stop do not wait, nor do channels up
+  and down: pressed during a switch, they add up to one further switch.
+- *Log*: the line about a channel that stands still counts the keys that
+  came meanwhile, so that a remote control out of touch can be told from a
+  busy player; `mpv does not answer`; keys that took 3 s or more.
+- *Open*: mpv leaves without `TEARDOWN` when it is ended while a channel
+  opens or its source has stopped (measured with 0.37; neither
+  `--demuxer-termination-timeout` nor `--network-timeout` changes it). Only
+  the connection closes. A box that waits for the session to time out would
+  keep a tuner for a minute or so after such a switch. Whether a FRITZ!Box
+  does is not known; the log would say `503 Service Unavailable`.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

@@ -1196,6 +1196,8 @@ data class GuideSource(
     val ard: Boolean = true,
     /** Details from the guide in the cable signal, for FRITZ!Box channels (0.8.30). */
     val dvb: Boolean = true,
+    /** So many channels are still to be read from the cable signal, once the box is free (0.8.43). */
+    @SerialName("dvb_waiting") val dvbWaiting: Int = 0,
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,

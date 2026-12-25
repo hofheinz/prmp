@@ -1014,9 +1014,10 @@
     <string name="settings_tv_guide_ard_ok">ARD guide: details for %1$s</string>
     <string name="settings_tv_guide_ard_failed">The ARD guide failed (the other guide is kept): %1$s</string>
     <string name="settings_tv_guide_dvb">Details from the cable signal</string>
-    <string name="settings_tv_guide_dvb_text">For channels from a FRITZ!Box Cable, the player also reads the guide the broadcasters send along with their channels (ZDF, for example): it tunes each frequency for up to a minute and a quarter during the update, but never while a recording runs or is due.</string>
+    <string name="settings_tv_guide_dvb_text">For channels from a FRITZ!Box Cable, the player also reads the guide the broadcasters send along with their channels (ZDF, for example): it tunes each frequency for up to a minute and a quarter. While you watch a channel from the box, or a recording runs, it waits.</string>
     <string name="settings_tv_guide_dvb_ok">Cable signal: details for %1$s</string>
     <string name="settings_tv_guide_dvb_failed">Cable signal: %1$s</string>
+    <string name="settings_tv_guide_dvb_waiting">Cable signal: %1$s to go, once live TV is off and no recording runs</string>
     <string name="tv_guide_subtitles">With subtitles</string>
     <string name="tv_guide_audio_description">With audio description</string>
     <string name="tv_guide_watch_mediathek">Watch in the Mediathek</string>

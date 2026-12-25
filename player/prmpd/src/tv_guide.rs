@@ -257,6 +257,22 @@ impl GuideStore {
         Ok(n)
     }
 
+    /// The programmes of a fuller guide on top of what the guide has for
+    /// these channels (the cable signal's, read later than the rest).
+    pub fn put_over(&self, channels: HashMap<i64, Vec<Programme>>, at: i64) -> anyhow::Result<Stats> {
+        let _w = self.writing.lock().unwrap();
+        let mut g = Guide::clone(&self.get());
+        let known: Vec<i64> = channels.keys().copied().collect();
+        let mut up = HashMap::new();
+        for (id, mut list) in channels {
+            let base = g.channels.get(&id).cloned().unwrap_or_default();
+            crate::dvb_guide::fill(&base, &mut list);
+            up.insert(id.to_string(), overlay(base, list));
+        }
+        g.channels.extend(clean(Upload { source: None, channels: up }, &known, at)?.channels);
+        self.save(g)
+    }
+
     /// With `writing` held. Whoever reads the guide does not wait for the
     /// disk.
     fn save(&self, g: Guide) -> anyhow::Result<Stats> {

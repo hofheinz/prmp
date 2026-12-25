@@ -1273,6 +1273,13 @@ fn print_guide(r: &Value) {
             println!("  Details from the ARD guide for {} channels", last["ard_channels"]);
         }
     }
+    let waiting = r["dvb_waiting"].as_u64().unwrap_or(0);
+    if waiting > 0 && r["stage"] != "signal" {
+        println!(
+            "  Cable signal: {waiting} channel{} to go, once live TV is off and no recording runs",
+            if waiting == 1 { "" } else { "s" }
+        );
+    }
     if r["stage"] == "signal" {
         println!("Updating now: reading the cable signal; the rest of the guide is there.");
     } else if r["running"] == true {

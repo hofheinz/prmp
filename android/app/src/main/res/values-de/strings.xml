@@ -1011,9 +1011,10 @@
     <string name="settings_tv_guide_ard_ok">ARD-Programm: Details für %1$s</string>
     <string name="settings_tv_guide_ard_failed">Das ARD-Programm ließ sich nicht holen (das andere Programm bleibt): %1$s</string>
     <string name="settings_tv_guide_dvb">Details aus dem Kabelsignal</string>
-    <string name="settings_tv_guide_dvb_text">Für Sender von einer FRITZ!Box Cable liest der Player auch das Programm, das die Sender mit ihrem Signal schicken (etwa das ZDF). Beim Aktualisieren stellt er dafür jede Frequenz bis zu eineinviertel Minuten ein, aber nie, solange eine Aufnahme läuft oder bald beginnt.</string>
+    <string name="settings_tv_guide_dvb_text">Für Sender von einer FRITZ!Box Cable liest der Player auch das Programm, das die Sender mit ihrem Signal schicken (etwa das ZDF). Dafür stellt er jede Frequenz bis zu eineinviertel Minuten ein. Solange du einen Sender von der Box siehst oder eine Aufnahme läuft, wartet er damit.</string>
     <string name="settings_tv_guide_dvb_ok">Kabelsignal: Details für %1$s</string>
     <string name="settings_tv_guide_dvb_failed">Kabelsignal: %1$s</string>
+    <string name="settings_tv_guide_dvb_waiting">Kabelsignal: noch %1$s, sobald das Fernsehen aus ist und keine Aufnahme läuft</string>
     <string name="tv_guide_subtitles">Mit Untertiteln</string>
     <string name="tv_guide_audio_description">Mit Audiodeskription</string>
     <string name="tv_guide_watch_mediathek">In der Mediathek ansehen</string>

@@ -507,7 +507,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
                 };
                 if held.pass(&press, k, std::time::Instant::now()) {
                     tracing::debug!("remote control \"{}\": {}", press.device, press.describe());
-                    p.remote_key(k, Some(&press.device)).await;
+                    p.remote_press(k, Some(&press.device)).await;
                 }
             }
         });
@@ -583,7 +583,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
     if let Some(ch) = player.videos().and_then(|v| v.channels.clone()) {
         let p = player.clone();
         let emit: tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
-        let busy = dvb_guide::busy(player.videos().and_then(|v| v.recorder.clone()));
+        let busy = player.guide_busy();
         tokio::spawn(tv_guide_update::schedule(ch, app.net.clone(), emit, busy));
     }
     let router = api::router(app.clone());

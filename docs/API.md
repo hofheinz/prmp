@@ -338,7 +338,7 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 | `DELETE /tv/guide` **admin** | — | `{"ok": true}`. Event `tv` |
 | `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}`; `paired`: the IDs of the player's channels it is used for |
 | `GET /tv/guide/mediathek` | `id` (a programme's `mediathek.id`) | The programme's video as an online video item, for `POST /online/play`. 404 `not_found` (no longer there), 404 `no_online_video`, 502 `download_failed`, 503 `downloads_off` |
-| `GET /tv/guide/source` | — | `{url, auto, every_hours, ard, dvb, downloads, running, stage, fetched, source, last, next}`. `stage` (since 0.8.34) while `running`: `download`, then `signal` (reading the cable signal, for minutes; the rest of the guide is stored by then, event `tv`); else null. `ard`: details from the ARD programme guide (0.8.29); `dvb`: from the cable signal (0.8.30). `last` (the last attempt, or null): `{at, url, ok, error?, channels, programmes, guide_channels, failures, ard_channels, ard_error?, dvb_channels, dvb_error?}`; `ok` false with `ard_channels` above 0: the address failed, and the ARD guide went on top of the stored guide |
+| `GET /tv/guide/source` | — | `{url, auto, every_hours, ard, dvb, dvb_waiting, downloads, running, stage, fetched, source, last, next}`. `stage` (since 0.8.34) while `running`: `download`, then `signal` (reading the cable signal, for minutes; the rest of the guide is stored by then, event `tv`); else null. `ard`: details from the ARD programme guide (0.8.29); `dvb`: from the cable signal (0.8.30); `dvb_waiting`: so many channels are still to be read from it, once the box is free (0.8.43; `stage` is `signal` again then). `last` (the last attempt, or null): `{at, url, ok, error?, channels, programmes, guide_channels, failures, ard_channels, ard_error?, dvb_channels, dvb_error?, dvb_left?}` (`dvb_left`: the IDs of the channels still to be read); `ok` false with `ard_channels` above 0: the address failed, and the ARD guide went on top of the stored guide |
 | `PUT /tv/guide/source` **admin** | Any of `url` (null or "": none), `auto`, `every_hours`, `ard`, `dvb` | As GET. Event `tv_guide` |
 | `POST /tv/guide/update` **admin** | — | As GET; the update runs in the background. 409 `no_source`, 409 `busy`, 503 `downloads_off`. Events `tv_guide`, `tv` |
 
@@ -605,7 +605,8 @@ there):
 
 `GET /tv/guide/dvb?channel=ID` (0.8.30) reads the guide in the cable signal
 of that channel's transponder, to see what the FRITZ!Box passes on. It
-takes up to about 75 s and stores nothing. The answer: `{channel, url,
+takes up to about 75 s and stores nothing. It also does so while live TV is
+on, which may stand still meanwhile. The answer: `{channel, url,
 seconds, complete, datagrams, bytes, packets, sections, crc_errors,
 present_following, schedule, other, transport_stream, service, services,
 sample}`. The three counts after `crc_errors` are sections (now/next, the

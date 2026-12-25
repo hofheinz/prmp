@@ -12,7 +12,11 @@
 //!
 //! Each transponder takes a tuner of the box for up to a minute and a
 //! quarter, so none is tuned while a recording runs or is due within
-//! [`RECORDING_MARGIN_S`].
+//! [`RECORDING_MARGIN_S`], nor (0.8.43) while live TV shows a channel from
+//! the box: there the picture stood still while the guide was read. A
+//! channel or a recording that starts meanwhile ends the reading at once;
+//! what is left is read once the box is free again
+//! (`tv_guide_update::start_rest`).
 
 use crate::tv::Channel;
 use crate::tv_guide::Programme;
@@ -20,8 +24,10 @@ use prmp_dvb::Collector;
 use prmp_dvb::rtsp::{self, Flow};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 
 /// At most this long per transponder.
 pub const MAX_TUNE: Duration = Duration::from_secs(75);
@@ -34,21 +40,126 @@ pub const RECORDING_MARGIN_S: i64 = 600;
 /// At most so many transponders per update.
 const MAX_MUXES: usize = 24;
 
-/// Whether a tuner of the box may be needed now (a recording).
-pub type Busy = Arc<dyn Fn() -> bool + Send + Sync>;
+/// While a transponder is read, how often to ask whether the box is needed.
+const ASK_EVERY: Duration = Duration::from_millis(200);
+/// The list of recordings is looked at this often at most.
+const RECORDINGS_EVERY: Duration = Duration::from_secs(2);
+/// Live TV waits this long at most for the guide to leave the box.
+const LEAVE: Duration = Duration::from_secs(2);
 
-/// A recorder's view: a recording runs or is due soon.
-pub fn busy(rec: Option<Arc<crate::recordings::Recorder>>) -> Busy {
-    Arc::new(move || {
+/// What the box is needed for now, if anything: the guide waits.
+pub type Busy = Arc<dyn Fn() -> Option<&'static str> + Send + Sync>;
+
+/// `tv`: whether live TV shows a channel from the box; and a recording
+/// that runs or is due soon.
+pub fn busy(rec: Option<Arc<crate::recordings::Recorder>>, tv: impl Fn() -> bool + Send + Sync + 'static) -> Busy {
+    let seen: Mutex<Option<(Instant, bool)>> = Mutex::default();
+    let recording = move || {
         let Some(r) = &rec else { return false };
+        let mut seen = seen.lock().unwrap();
+        if let Some((at, b)) = *seen
+            && at.elapsed() < RECORDINGS_EVERY
+        {
+            return b;
+        }
         let now = crate::tv_guide::now();
-        r.list().is_ok_and(|l| {
+        let b = r.list().is_ok_and(|l| {
             l.iter().any(|x| {
                 x.state == "recording"
                     || (x.state == "scheduled" && x.start - RECORDING_MARGIN_S <= now && x.stop > now)
             })
-        })
+        });
+        *seen = Some((Instant::now(), b));
+        b
+    };
+    Arc::new(move || {
+        if tv() {
+            Some("live TV is on")
+        } else if recording() {
+            Some("a recording runs or is due soon")
+        } else {
+            None
+        }
     })
+}
+
+/// A channel that comes from a box with tuners.
+pub fn from_box(url: &str) -> bool {
+    url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("rtsp://"))
+}
+
+/// Who uses the box: channels about to open, and the guide.
+#[derive(Debug)]
+pub struct Tuner {
+    opening: AtomicUsize,
+    reading: watch::Sender<usize>,
+}
+
+impl Default for Tuner {
+    fn default() -> Self {
+        Tuner { opening: AtomicUsize::new(0), reading: watch::Sender::new(0) }
+    }
+}
+
+/// While this is held, a channel from the box is about to open.
+pub struct Opening(Option<Arc<Tuner>>);
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        if let Some(t) = &self.0 {
+            t.opening.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// While this is held, the guide reads a transponder.
+struct Reading<'a>(&'a Tuner);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        self.0.reading.send_modify(|n| *n -= 1);
+    }
+}
+
+impl Tuner {
+    /// The channel at `url` is to open: the guide leaves the box.
+    pub fn opening(self: &Arc<Self>, url: &str) -> Opening {
+        let from_box = from_box(url);
+        if from_box {
+            self.opening.fetch_add(1, Ordering::SeqCst);
+        }
+        Opening(from_box.then(|| self.clone()))
+    }
+
+    /// Whether a channel from the box is about to open.
+    pub fn wanted(&self) -> bool {
+        self.opening.load(Ordering::SeqCst) > 0
+    }
+
+    /// Whether the guide reads a transponder now.
+    pub fn read_now(&self) -> bool {
+        *self.reading.borrow() > 0
+    }
+
+    /// Wait until the guide has left the box, for [`LEAVE`] at most.
+    pub async fn left(&self) {
+        if !self.read_now() {
+            return;
+        }
+        let begun = Instant::now();
+        let mut rx = self.reading.subscribe();
+        let left = tokio::time::timeout(LEAVE, rx.wait_for(|n| *n == 0)).await.is_ok();
+        tracing::info!(
+            "DVB guide: {} for live TV after {:.1} s",
+            if left { "left the box" } else { "still at the box" },
+            begun.elapsed().as_secs_f64()
+        );
+    }
+
+    fn reading(&self) -> Reading<'_> {
+        self.reading.send_modify(|n| *n += 1);
+        Reading(self)
+    }
 }
 
 /// A channel's address split: the transponder (the address without
@@ -119,17 +230,28 @@ pub struct Tuned {
     pub summary: rtsp::Summary,
     pub seconds: f64,
     pub complete: bool,
+    /// Ended early: the box is needed.
+    pub interrupted: bool,
     /// Channel id to service id.
     pub services: Vec<(i64, u16)>,
 }
 
-/// Read a transponder's guide.
-pub fn tune(mux: &Mux, max: Duration) -> Result<Tuned, String> {
+/// Read a transponder's guide, unless and until `needed` says that the box
+/// is needed.
+pub fn tune(mux: &Mux, max: Duration, needed: &dyn Fn() -> bool) -> Result<Tuned, String> {
     let mut c = Collector::new();
     let started = Instant::now();
     let mut last_new = Instant::now();
-    let mut complete = false;
+    let (mut complete, mut interrupted) = (false, false);
+    let mut asked: Option<Instant> = None;
     let summary = rtsp::receive(&mux.url, max, &mut |d| {
+        if asked.is_none_or(|t| t.elapsed() >= ASK_EVERY) {
+            asked = Some(Instant::now());
+            if needed() {
+                interrupted = true;
+                return Flow::Stop;
+            }
+        }
         if c.push(d) {
             last_new = Instant::now();
         }
@@ -139,7 +261,7 @@ pub fn tune(mux: &Mux, max: Duration) -> Result<Tuned, String> {
     })
     .map_err(|e| e.to_string())?;
     let services = services(&c, mux);
-    Ok(Tuned { summary, seconds: started.elapsed().as_secs_f64(), complete, services, collector: c })
+    Ok(Tuned { summary, seconds: started.elapsed().as_secs_f64(), complete, interrupted, services, collector: c })
 }
 
 /// Genre (EN 300 468 content nibbles) in German or English.
@@ -268,28 +390,73 @@ pub fn fill(base: &[Programme], list: &mut [Programme]) {
     }
 }
 
+/// The programmes of an update (`new`) for a channel whose signal could
+/// not be read this time, with the details that the guide until now (`old`)
+/// has of the same ones.
+pub fn keep(new: &mut [Programme], old: &[Programme]) {
+    let key = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    for p in new {
+        let same = |q: &&Programme| (q.start - p.start).abs() <= 300 && key(&q.title) == key(&p.title);
+        let Some(q) = old.iter().find(same) else { continue };
+        let len = |d: &Option<String>| d.as_ref().map_or(0, String::len);
+        if len(&q.desc) > len(&p.desc) {
+            p.desc = q.desc.clone();
+        }
+        p.subtitle = p.subtitle.take().or_else(|| q.subtitle.clone());
+        p.category = p.category.take().or_else(|| q.category.clone());
+        p.episode = p.episode.take().or_else(|| q.episode.clone());
+        p.year = p.year.or(q.year);
+        p.image = p.image.take().or_else(|| q.image.clone());
+        p.subtitles |= q.subtitles;
+        p.audio_description |= q.audio_description;
+    }
+}
+
 /// What the DVB guide gave in an update.
 #[derive(Debug, Default)]
 pub struct Details {
     pub channels: HashMap<i64, Vec<Programme>>,
     pub muxes: usize,
     pub tuned: usize,
-    /// Transponders that failed or were left out, and why.
+    /// Transponders that failed, and why.
     pub problems: Vec<String>,
+    /// Channels still to be read: the box was needed for something else.
+    pub left: Vec<i64>,
 }
 
-/// Read the guide of every transponder with a channel not in `skip`.
-/// An error only if transponders were tried and none gave anything.
-pub fn fetch(channels: &[Channel], skip: &HashSet<i64>, busy: &Busy) -> Result<Details, String> {
+/// Read the guide of every transponder with a channel not in `skip`, until
+/// the box is needed for something else (`busy`).
+pub fn fetch(channels: &[Channel], skip: &HashSet<i64>, busy: &Busy, tuner: &Tuner) -> Details {
     let list = muxes(channels, skip);
     let mut d = Details { muxes: list.len(), ..Default::default() };
-    for m in &list {
+    for (i, m) in list.iter().enumerate() {
         let what = m.channels.iter().map(|c| c.1.as_str()).take(3).collect::<Vec<_>>().join(", ");
-        if busy() {
-            d.problems.push(format!("{what}: left out, a recording needs the tuner"));
-            continue;
+        // First said, then asked: whoever opens a channel does it the other
+        // way round.
+        let _reading = tuner.reading();
+        let mut why = busy();
+        let mut result = None;
+        if why.is_none() {
+            let r = tune(m, MAX_TUNE, &|| busy().is_some());
+            // Needed meanwhile: that ended it, or took the last tuner.
+            if r.as_ref().map_or(true, |t| t.interrupted) {
+                why = busy();
+            }
+            if why.is_none() {
+                result = Some(r);
+            }
         }
-        match tune(m, MAX_TUNE) {
+        let Some(result) = result else {
+            d.left = list[i..].iter().flat_map(|m| m.channels.iter().map(|c| c.0)).collect();
+            tracing::info!(
+                "DVB guide: {}; {} of {} frequencies wait until the box is free",
+                why.unwrap_or_default(),
+                list.len() - i,
+                list.len()
+            );
+            break;
+        };
+        match result {
             Ok(t) => {
                 d.tuned += 1;
                 let mut got = 0;
@@ -317,10 +484,7 @@ pub fn fetch(channels: &[Channel], skip: &HashSet<i64>, busy: &Busy) -> Result<D
             }
         }
     }
-    if d.channels.is_empty() && !d.problems.is_empty() {
-        return Err(d.problems[0].clone());
-    }
-    Ok(d)
+    d
 }
 
 fn report_line(t: &Tuned) -> String {
@@ -335,7 +499,7 @@ fn report_line(t: &Tuned) -> String {
 
 /// What the signal of `ch`'s transponder carries (`prmpctl live-tv guide
 /// dvb`): to see whether the box passes the guide on, and how full it is.
-pub fn test(ch: &Channel, all: &[Channel]) -> Result<Value, String> {
+pub fn test(ch: &Channel, all: &[Channel], tuner: &Tuner) -> Result<Value, String> {
     let (key, _) =
         transponder(&ch.url).ok_or("the channel's address is not a FRITZ!Box (SAT>IP) address with pids=")?;
     let mux = muxes(all, &HashSet::new()).into_iter().find(|m| m.channels.iter().any(|c| c.0 == ch.id)).unwrap_or_else(
@@ -344,7 +508,10 @@ pub fn test(ch: &Channel, all: &[Channel]) -> Result<Value, String> {
             Mux { url: format!("{key}{sep}pids=0,17,18"), channels: vec![(ch.id, ch.name.clone(), Vec::new())] }
         },
     );
-    let t = tune(&mux, MAX_TUNE)?;
+    let t = {
+        let _reading = tuner.reading();
+        tune(&mux, MAX_TUNE, &|| false)?
+    };
     let c = &t.collector;
     let names: HashMap<i64, &str> = mux.channels.iter().map(|(id, n, _)| (*id, n.as_str())).collect();
     let by_service: HashMap<u16, i64> = t.services.iter().map(|&(id, s)| (s, id)).collect();
@@ -542,9 +709,10 @@ mod tests {
             ch(1, "Kanal Eins HD", &format!("{base}&pids=0,16,17,18,20,6100,6110")),
             ch(2, "Kanal Zwei", &format!("{base}&pids=0,16,17,18,20,6999")),
         ];
-        let never: Busy = Arc::new(|| false);
-        let d = fetch(&list, &HashSet::new(), &never).unwrap();
-        assert_eq!((d.muxes, d.tuned), (1, 1));
+        let never: Busy = Arc::new(|| None);
+        let tuner = Tuner::default();
+        let d = fetch(&list, &HashSet::new(), &never, &tuner);
+        assert_eq!((d.muxes, d.tuned, d.left.len()), (1, 1, 0));
         let one = &d.channels[&1];
         assert_eq!(one.len(), 2);
         assert_eq!(
@@ -555,9 +723,69 @@ mod tests {
         assert_eq!(d.channels[&2][0].title, "Kurz");
         let reqs = f.requests.lock().unwrap().clone();
         assert!(reqs.iter().any(|r| r.starts_with("TEARDOWN")));
-        // With a recording due, nothing is tuned.
-        let soon: Busy = Arc::new(|| true);
-        let e = fetch(&list, &HashSet::new(), &soon).unwrap_err();
-        assert!(e.contains("a recording needs the tuner"), "{e}");
+        // With a recording due, nothing is tuned: later.
+        let soon: Busy = Arc::new(|| Some("a recording runs or is due soon"));
+        let d = fetch(&list, &HashSet::new(), &soon, &tuner);
+        assert_eq!((d.tuned, d.left, d.problems.len()), (0, vec![1, 2], 0));
+        assert!(!tuner.read_now());
+    }
+
+    /// Live TV is switched on while the guide is read: it leaves the box at
+    /// once, and the channel waits for that.
+    #[tokio::test]
+    async fn live_tv_comes_first() {
+        // A box that sends the PAT only, so that reading would go on.
+        let ts = prmp_dvb::section::tests::packets(0, &[prmp_dvb::tables::tests::pat_section(1, &[(7, 100)])], &mut 0);
+        let f = prmp_dvb::rtsp::tests::fake(vec![ts], false);
+        let url = f.url.replace("0,17,18", "0,100");
+        let list = vec![ch(1, "Kanal Eins", &url), ch(2, "Anderswo", &url.replace("450", "474"))];
+        let tuner = Arc::new(Tuner::default());
+        let t = tuner.clone();
+        let busy = busy(None, move || t.wanted());
+        let t = tuner.clone();
+        let reader = tokio::task::spawn_blocking(move || fetch(&list, &HashSet::new(), &busy, &t));
+        while !f.requests.lock().unwrap().iter().any(|r| r.starts_with("PLAY")) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(tuner.read_now());
+        // A channel from the internet does not need the box.
+        let web = tuner.opening("https://example.org/a.m3u8");
+        assert!(!tuner.wanted());
+        drop(web);
+        let begun = Instant::now();
+        let opening = tuner.opening(&url);
+        tuner.left().await;
+        assert!(begun.elapsed() < LEAVE && !tuner.read_now(), "{:?}", begun.elapsed());
+        assert!(f.requests.lock().unwrap().iter().any(|r| r.starts_with("TEARDOWN")));
+        let d = reader.await.unwrap();
+        assert_eq!((d.tuned, d.left, d.channels.len()), (0, vec![1, 2], 0));
+        drop(opening);
+        assert!(!tuner.wanted());
+    }
+
+    #[test]
+    fn details_are_kept_until_the_signal_is_read() {
+        let p = |start, title: &str, desc: Option<&str>| Programme {
+            start,
+            stop: start + 3600,
+            title: title.into(),
+            desc: desc.map(Into::into),
+            ..Default::default()
+        };
+        let old = [
+            Programme { category: Some("Magazin".into()), ..p(0, "Kanal-Journal", Some("Lang und breit.")) },
+            p(3600, "Ein Film", Some("Der Film.")),
+            p(7200, "Kurz", Some("Alt.")),
+        ];
+        let mut new = [
+            p(60, "Kanal Journal", Some("Kurz.")),
+            p(3600, "Sondersendung", None),
+            p(7200, "Kurz", Some("Neu und länger.")),
+        ];
+        keep(&mut new, &old);
+        assert_eq!((new[0].start, new[0].desc.as_deref()), (60, Some("Lang und breit.")));
+        assert_eq!(new[0].category.as_deref(), Some("Magazin"));
+        assert_eq!(new[1].desc, None, "another programme");
+        assert_eq!(new[2].desc.as_deref(), Some("Neu und länger."));
     }
 }

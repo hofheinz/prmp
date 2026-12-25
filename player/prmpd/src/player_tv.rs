@@ -82,10 +82,47 @@ impl Player {
         found.ok_or(PlayerError::NoSuchItem)
     }
 
-    /// Play a TV channel.
+    /// Play a TV channel. Steps up or down that come while another channel
+    /// is still being switched to are gone in one (0.8.43).
     pub async fn tv_play(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
+        if let Pick::Step(d) = pick {
+            self.tv_steps.fetch_add(d, Ordering::SeqCst);
+        }
         let _op = self.op.lock().await;
+        let pick = match pick {
+            Pick::Step(_) => match self.tv_steps.swap(0, Ordering::SeqCst) {
+                0 => return Ok(()), // gone with the one before, or back again
+                n => Pick::Step(n),
+            },
+            p => p,
+        };
         self.tv_play_locked(pick, force).await
+    }
+
+    /// Channel up (1) or down (-1), from the one on or about to start;
+    /// without one, the channel watched last.
+    pub(super) async fn tv_step(self: &Arc<Self>, step: i32) -> Result<(), PlayerError> {
+        let on = self.tv_starting() || self.active_video().is_some_and(|a| a.channel.is_some());
+        self.tv_play(if on { Pick::Step(step) } else { Pick::Last }, true).await
+    }
+
+    /// A channel is about to start.
+    pub(super) fn tv_starting(&self) -> bool {
+        self.starting.lock().unwrap().as_ref().is_some_and(|s| s["kind"] == "channel")
+    }
+
+    /// Whether live TV needs the box its channels come from: one of them
+    /// plays or is about to.
+    fn tv_uses_box(&self) -> bool {
+        self.channels().is_ok_and(|ch| ch.tuner.wanted())
+            || self.active_video().and_then(|a| a.channel).is_some_and(|c| crate::dvb_guide::from_box(&c.url))
+    }
+
+    /// What keeps the guide from reading the cable signal.
+    pub fn guide_busy(self: &Arc<Self>) -> crate::dvb_guide::Busy {
+        let p = self.clone();
+        let rec = self.videos.as_ref().and_then(|v| v.recorder.clone());
+        crate::dvb_guide::busy(rec, move || p.tv_uses_box())
     }
 
     /// Like [`Player::tv_play`], with `op` held.
@@ -121,6 +158,9 @@ impl Player {
         let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
         let begun = std::time::Instant::now();
         let starting = self.starting("channel", json!(channel.id), &channel.name);
+        // The guide leaves the box, while the channel before ends.
+        let tuner = videos.channels.as_ref().map(|c| c.tuner.clone()).unwrap_or_default();
+        let _opening = tuner.opening(&channel.url);
         if !self.on_screen() {
             starting.phase("tv");
             self.prepare_tv(force).await?;
@@ -143,6 +183,9 @@ impl Player {
         self.hand_over(&videos, &target, &mut plan).await;
         if let Some(l) = &self.lights {
             l.suspend(true);
+        }
+        if tuner.wanted() {
+            tuner.left().await;
         }
         let mpv = match videos.start_with(plan, target.clone(), 0, self.mpv_volume()).await {
             Ok(m) => m,
@@ -289,6 +332,8 @@ impl Player {
         let name = &c.name;
         let mut still = Still::default();
         let (mut told, mut started) = (false, None);
+        // Keys that had come when it began to stand still.
+        let mut keys = 0;
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             if a.mpv.has_exited() || !self.still_current(&a) {
@@ -308,13 +353,23 @@ impl Player {
                 if started.get_or_insert_with(Instant::now).elapsed() >= WORKS && !still.any() {
                     self.tv_tries.store(0, Ordering::SeqCst);
                 }
+                let seen = self.keys_seen.load(Ordering::Relaxed);
+                if !still.any() {
+                    keys = seen;
+                }
                 if still.check(st.position_ms, st.mpv_paused || st.hold, Instant::now()) < STILL {
                     continue;
                 }
                 let why = a.mpv.standstill().await;
-                let guide = self.channels().is_ok_and(|ch| ch.source.stage() == Some("signal"));
+                let guide = self.channels().is_ok_and(|ch| ch.tuner.read_now());
                 let guide = if guide { "; the TV guide is reading the cable signal" } else { "" };
-                tracing::warn!("TV: \"{name}\" stands still for {} s: {why}{guide}", STILL.as_secs());
+                // Whether a remote control gets through (0.8.43).
+                let keys = match seen - keys {
+                    0 => String::new(),
+                    1 => "; 1 key from a remote control meanwhile".into(),
+                    n => format!("; {n} keys from a remote control meanwhile"),
+                };
+                tracing::warn!("TV: \"{name}\" stands still for {} s: {why}{guide}{keys}", STILL.as_secs());
             }
             self.tv_again(&a).await;
             return;

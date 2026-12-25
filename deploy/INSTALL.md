@@ -364,9 +364,11 @@ player also reads the guide the broadcasters send in the cable signal
 (the DVB event information table): for ZDF, for example, and every other
 channel the ARD guide does not cover. At each guide update it asks the
 box for that part of the signal only, one frequency after the other, for
-up to a minute and a quarter each; never while a recording runs or is due
-within ten minutes. This needs a free tuner on the box and, like the
-picture, RTP over UDP from the box (port 554 in `[live_tv] tcp_ports`).
+up to a minute and a quarter each. It does so only while the box is not
+needed: not while a channel from it is on, nor while a recording runs or is
+due within ten minutes; what is left is read a minute or so after live TV
+is off. This needs a free tuner on the box and, like the picture, RTP over
+UDP from the box (port 554 in `[live_tv] tcp_ports`).
 `prmpctl live-tv guide dvb CHANNEL` shows what a channel's signal
 carries; `prmpctl live-tv guide set --dvb off` switches it off.
 
@@ -1192,7 +1194,11 @@ collects what differs between them.
   `TV: "…" stands still for 8 s: nothing comes from the source` (the
   network, the tuner), `… the sound goes on, the picture does not` or
   `… data come, sound and picture stand` (an output of the player).
-  `mpv did not quit; killing it` near it means that mpv itself hung.
+  `mpv did not quit; killing it` or `mpv does not answer` near it means
+  that mpv itself hung. The line also counts the keys that came from a
+  remote control in that time: if you pressed some and it names none, they
+  did not reach prmpd. A key that took prmpd 3 s or more is logged too
+  (`remote control: the key … took … s`).
 - *ConBee III: devices still do not join*, and the log warns that the
   firmware is older than 0x26550900: update the stick's firmware.
   Firmware 0x26540900 fixed failed joins. On a computer with internet

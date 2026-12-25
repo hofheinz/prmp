@@ -85,8 +85,8 @@ For Das Erste, the regional ARD channels (with their regional programmes, such a
 - **Details from the ARD guide** in [Settings](settings) → TV & video → **TV guide** switches it off and on (on by default).
 
 ## Details from the cable signal
-The broadcasters send a guide along with their channels in the cable signal, usually a week ahead and with long descriptions. For channels from a FRITZ!Box Cable, the player reads it at each guide update: for ZDF, for example, and for every other channel the ARD guide does not cover. Its programmes take the other guide's place for those channels; what only the other guide knows (an episode number, a picture) is kept.
-- To read it, the player tunes each frequency of your channels for up to a minute and a quarter, one after the other. It does not while a recording runs or starts within ten minutes; those frequencies wait for the next update.
+The broadcasters send a guide along with their channels in the cable signal, usually a week ahead and with long descriptions. For channels from a FRITZ!Box Cable, the player reads it after each guide update: for ZDF, for example, and for every other channel the ARD guide does not cover. Its programmes take the other guide's place for those channels; what only the other guide knows (an episode number, a picture) is kept.
+- To read it, the player tunes each frequency of your channels for up to a minute and a quarter, one after the other. It does this only while the box is not needed: not while you watch a channel from it, and not while a recording runs or starts within ten minutes. If you switch on live TV meanwhile, the player stops reading at once. It reads the rest when live TV has been off for a minute or so. Until then, the settings say how many channels are to go.
 - With many channels this takes several minutes. The rest of the guide is there before it begins.
 - The box needs a free tuner for it. If none is free, the settings say so after the update.
 - Whether a channel's signal carries a guide, and how full it is, is up to the broadcaster. On the player, **prmpctl live-tv guide dvb CHANNEL** shows what the signal of a channel carries.

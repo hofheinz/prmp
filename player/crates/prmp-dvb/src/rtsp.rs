@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 const ANSWER: Duration = Duration::from_secs(10);
 /// No data this long after PLAY: none comes.
 const FIRST_DATA: Duration = Duration::from_secs(8);
+/// The end of a session is not waited for longer than this: someone may be
+/// waiting for the tuner.
+const GOODBYE: Duration = Duration::from_secs(2);
 const MAX_LINE: usize = 8192;
 const MAX_BODY: usize = 64 * 1024;
 
@@ -244,7 +247,8 @@ fn rtp_payload(d: &[u8]) -> Option<&[u8]> {
 
 /// Ask the server at `url` for its stream and pass on what comes (the
 /// transport stream bytes of each RTP packet) for at most `max`, or until
-/// `on_data` says to stop.
+/// `on_data` says to stop. It is also asked with nothing (an empty slice):
+/// before a tuner is taken, and twice a second while nothing comes.
 pub fn receive(url: &str, max: Duration, on_data: &mut dyn FnMut(&[u8]) -> Flow) -> Result<Summary, Error> {
     let (host, port, authority) = split(url).ok_or_else(|| Error::Address(url.chars().take(80).collect()))?;
     let addrs: Vec<SocketAddr> = (host.as_str(), port).to_socket_addrs()?.collect();
@@ -281,6 +285,9 @@ pub fn receive(url: &str, max: Duration, on_data: &mut dyn FnMut(&[u8]) -> Flow)
         Err(Error::Refused { .. }) => (url.to_string(), url.to_string(), false),
         Err(e) => return Err(e),
     };
+    if on_data(&[]) == Flow::Stop {
+        return Ok(Summary { stopped: true, ..Default::default() });
+    }
     let (rtp, _rtcp, rtp_port) = bind_pair(server.is_ipv6())?;
     let transport = format!("RTP/AVP;unicast;client_port={}-{}", rtp_port, rtp_port + 1);
     let r = c.request("SETUP", &control, &[("Transport", &transport)])?;
@@ -314,7 +321,13 @@ pub fn receive(url: &str, max: Duration, on_data: &mut dyn FnMut(&[u8]) -> Flow)
             }
             let (n, from) = match rtp.recv_from(&mut buf) {
                 Ok(x) => x,
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    if on_data(&[]) == Flow::Stop {
+                        sum.stopped = true;
+                        break;
+                    }
+                    continue;
+                }
                 Err(e) => return Err(e.into()),
             };
             if from.ip().to_canonical() != server.to_canonical() {
@@ -330,6 +343,7 @@ pub fn receive(url: &str, max: Duration, on_data: &mut dyn FnMut(&[u8]) -> Flow)
         }
         Ok(sum)
     })();
+    let _ = c.reader.get_ref().set_read_timeout(Some(GOODBYE));
     let _ = c.request("TEARDOWN", &play, &[]);
     res
 }

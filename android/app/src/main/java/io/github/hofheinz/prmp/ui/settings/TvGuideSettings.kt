@@ -176,6 +176,9 @@ internal fun TvGuideSettings() {
                         last.dvbError?.let {
                             Text(stringResource(R.string.settings_tv_guide_dvb_failed, it), color = MaterialTheme.colorScheme.error)
                         }
+                        if (s.dvbWaiting > 0 && s.stage != "signal") {
+                            Text(stringResource(R.string.settings_tv_guide_dvb_waiting, plural(R.plurals.count_channels, s.dvbWaiting)))
+                        }
                     }
                     val next = s.next
                     if (s.auto && !s.running && next != null) {

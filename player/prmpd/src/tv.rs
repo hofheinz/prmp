@@ -259,6 +259,8 @@ pub struct Channels {
     pub guide: crate::tv_guide::GuideStore,
     /// Where the guide comes from (an address the player fetches).
     pub source: crate::tv_guide_update::SourceStore,
+    /// Who uses the box the channels come from.
+    pub tuner: std::sync::Arc<crate::dvb_guide::Tuner>,
 }
 
 impl Channels {
@@ -275,6 +277,7 @@ impl Channels {
             arrived: Mutex::new(None),
             guide: crate::tv_guide::GuideStore::open(guide_dir, state_dir),
             source: crate::tv_guide_update::SourceStore::open(state_dir),
+            tuner: Default::default(),
         })
     }
 
