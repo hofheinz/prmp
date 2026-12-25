@@ -901,10 +901,10 @@ Pair it once:
 
 ```sh
 doas apk add bluez
-doas rc-update add prmp-bluetooth      # keeps it connected through short breaks
-doas rc-service prmp-bluetooth start
 doas rc-update add bluetooth
 doas rc-service bluetooth start
+doas rc-update add prmp-bluetooth      # keeps it connected through short breaks
+doas rc-service prmp-bluetooth start
 doas rfkill unblock bluetooth
 echo uhid | doas tee -a /etc/modules   # Bluetooth remotes need the uhid module,
 doas modprobe uhid                     # loaded before they connect
@@ -938,16 +938,21 @@ only in pairing mode. A hand around the remote or a weak signal is then
 enough to lose it. The service `prmp-bluetooth` (0.8.44) raises that time to
 32 s, the most Bluetooth allows, for every device that rests between its
 answers to save power. Keys pressed during a break arrive together after
-it. To add the service to a player whose remote is paired already:
+it. The service also says goodbye to the remote before Bluetooth stops, at
+a restart or when the player shuts down (0.8.45): Linux switches Bluetooth
+off so quickly that a resting remote misses the goodbye, takes the
+connection for lost and stays away. To add the service to a player whose
+remote is paired already:
 
 ```sh
 doas rc-update add prmp-bluetooth
 doas rc-service prmp-bluetooth start
-doas rc-service bluetooth restart      # the remote connects again by itself
 ```
 
-Some seconds after the remote has connected, the system log says so:
+Some seconds later the system log says that it takes care of the remote:
 `doas grep prmp-bluetooth /var/log/messages`. It needs Linux 6.11 or newer.
+To restart Bluetooth, use `doas rc-service bluetooth restart`, which
+restarts this service too; after `stop` and `start`, start it again as well.
 
 By default prmpd takes every Bluetooth input device; `[input] devices`
 names the ones to take instead (parts of their names; a USB remote must

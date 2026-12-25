@@ -328,7 +328,7 @@ Cargo workspace `player/` with crates:
 | Crate          | Responsibility |
 |----------------|----------------|
 | `prmpd`        | The daemon: configuration, player and modes, stores, HTTPS/WebSocket API, TLS, pairing, netfilter guard, admin socket, power policy, Landlock, mpv and browser control, live TV, radio, online video, recordings |
-| `prmp-bluetooth` | A service of its own that raises the timeout of a Bluetooth remote control's connection (§8.13zzu) |
+| `prmp-bluetooth` | A service of its own that raises the timeout of a Bluetooth remote control's connection (§8.13zzu) and ends it properly when Bluetooth stops (§8.13zzv) |
 | `prmpctl`      | Local admin CLI over the admin socket (pairing, devices and roles, rescans, playlists, channel lists, recordings, status) |
 | `prmp-ogg`     | Ogg page reader, Opus header/tags, exact granule seeking, embedded pictures |
 | `prmp-media`   | Audio files: format probing, tags (Vorbis comments, ID3v2, MP4 atoms), covers, chapters, CUE sheets, sample-exact decoding (Opus, FLAC, Vorbis, MP3, AAC, AAX) |
@@ -5288,9 +5288,8 @@ had only the download in common.
   The player listened again 0.04 s later and heard nothing recognisable
   from the remote, although keys were pressed next to it. Only pairing mode
   brought it back, at once and with the old pairing. When the player ends
-  the connection properly (Bluetooth restarted, a reboot), the same remote
-  calls again by itself. So nothing on the player's side can bring it back
-  after a loss; the loss has to be avoided.
+  the connection properly, the same remote calls again by itself. So the
+  loss has to be avoided (§8.13zzv has what else was tried).
 - *Why it is lost so easily*: the remote asks for occasions to talk every
   10 ms, of which it may let 99 pass, and for a timeout of 4 s. It answers
   about once a second, so some four missed answers end the connection.
@@ -5308,8 +5307,7 @@ had only the download in common.
   before it is carried out, and raises the timeout three times at most in
   one connection, so that a device that insists gets its way.
 - *Rights*: the management interface needs root (`CAP_NET_ADMIN`) when it is
-  opened, not later. So the service is a program of its own of some 300
-  lines, which goes on as `nobody`; prmpd gets no more rights. It has no
+  opened, not later. So the service is a small program of its own, which goes on as `nobody`; prmpd gets no more rights. It has no
   settings: a player with such a remote switches it on (`rc-update add`).
 - *Tested* with Linux 6.18 in a virtual machine and an adapter made up for
   the test (`/dev/vhci`) that behaves like the recording: the kernel changes
@@ -5317,6 +5315,48 @@ had only the download in common.
   connection, and leaves a remote that insists alone after three times.
   Linux changes a connection that is up this way since 6.11.
 - *Open*: keys pressed during a break all count when they arrive.
+
+### 8.13zzv A proper goodbye to Bluetooth devices (0.8.45)
+
+- *Observed*: after a restart of Bluetooth, the remote control of §8.13zzu
+  came back by itself one time and stayed away another time, until it was in
+  pairing mode.
+- *Cause*: when BlueZ stops, the kernel sends the devices a goodbye
+  (`Disconnect`, reason "power off") but does not wait until it is heard,
+  and switches the adapter off (`hci_disconnect_sync` in Linux 6.18). A
+  device that rests for up to a second between answers often misses it. To
+  the device the connection is then lost, not ended.
+- *Built*: `prmp-bluetooth` ends the connections of devices with Bluetooth
+  LE itself before Bluetooth stops, and waits for the kernel to say that
+  they have ended, for 3 s at most. It first tells the kernel not to connect
+  the device again (`Remove Device`), since the device calls at once; BlueZ
+  tells the kernel about it anew when it starts. The init script asks for
+  this with `SIGUSR1`, when the player goes down or the service `bluetooth`
+  stops. Stopped on its own, the program leaves the connections alone.
+- *Order*: to stop before `bluetooth`, the service has to start after it
+  (`need bluetooth`), by when a device may have connected and asked for its
+  short timeout. So the program asks the kernel for the connections there
+  are, and reads the times of their devices from BlueZ's files
+  (`ConnectionParameters`), before it gives up root's rights.
+- *Tried with the real remote after a lost connection, without success*:
+  - *Does it call in a way the player does not recognise?* No: with the
+    remote next to the player, no call of any kind was as strong as its own
+    would have been.
+  - *Does it call an address the player does not have?* When pairing, Linux
+    tells a device its permanent address only with `Privacy = device` in
+    BlueZ's `main.conf`; other systems may always do so, and a device can
+    call that address alone. Paired with the setting on, the remote took the
+    address and stayed silent after a loss all the same.
+  - *Does it answer when the player calls?* No; such a device cannot be
+    called while it does not call itself.
+
+  So after a loss the remote waits for pairing mode, whatever the player
+  does. The 32 s of §8.13zzu are what helps, and good reception.
+- *Tested* with BlueZ 5.88, OpenRC and Linux 6.18 in a virtual machine, with
+  a made-up remote that rests for up to 1 s and stays away after a loss: it
+  comes back after `rc-service bluetooth restart`, has heard the goodbye
+  before `openrc shutdown` ends, and stays connected when the service alone
+  restarts. Without the goodbye it stays away, as observed.
 
 ### 8.14 Versions
 
