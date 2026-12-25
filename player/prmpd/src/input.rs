@@ -244,6 +244,41 @@ pub fn devices(sys: &Path, dev: &Path) -> Vec<Device> {
     v
 }
 
+/// The Bluetooth connections Linux has now (`/sys/class/bluetooth/hci0:64`).
+fn links(sys: &Path) -> BTreeSet<String> {
+    let Ok(dir) = std::fs::read_dir(sys) else { return BTreeSet::new() };
+    dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains(':')).collect()
+}
+
+/// Says in the log when Bluetooth connections come and go (0.8.43). A
+/// remote control may have lost its connection although its input device is
+/// still there, or have one but no input device: neither shows otherwise.
+#[derive(Debug, Default)]
+struct Links {
+    had: BTreeSet<String>,
+    /// Looks in a row without a connection though a remote is open.
+    alone: u32,
+}
+
+impl Links {
+    /// What to say about the connections `now`; `open`: a Bluetooth remote
+    /// control's input device is there.
+    fn look(&mut self, now: BTreeSet<String>, open: bool) -> Option<String> {
+        let changed = now != self.had;
+        self.had = now;
+        self.alone = if open && self.had.is_empty() { self.alone + 1 } else { 0 };
+        if self.alone == 2 {
+            // Not at the first look: the device goes a moment later.
+            return Some("no connection, but the remote control's input device is still there".into());
+        }
+        changed.then(|| match self.had.len() {
+            0 => "no connection any more".into(),
+            1 => "1 connection".into(),
+            n => format!("{n} connections"),
+        })
+    }
+}
+
 /// Whether prmpd takes this device: named in `[input] devices` (a part of
 /// its name, case ignored), or, with none named, on Bluetooth.
 pub fn wanted(d: &Device, names: &[String]) -> bool {
@@ -262,9 +297,18 @@ pub fn start(cfg: &InputConfig, tx: UnboundedSender<Press>) {
     let open: Arc<Mutex<BTreeSet<PathBuf>>> = Arc::default();
     let spawned = std::thread::Builder::new().name("input-scan".into()).spawn(move || {
         let mut refused: BTreeSet<PathBuf> = BTreeSet::new();
+        let mut bluetooth = Links::default();
+        let mut first = true;
         loop {
+            // The remote controls there now, and how many of them on Bluetooth.
+            let (mut found, mut remotes) = (0, 0);
             for d in devices(Path::new("/sys/class/input"), Path::new("/dev/input")) {
-                if !wanted(&d, &names) || open.lock().unwrap().contains(&d.node) {
+                if !wanted(&d, &names) {
+                    continue;
+                }
+                found += 1;
+                remotes += u32::from(d.bus == BUS_BLUETOOTH);
+                if open.lock().unwrap().contains(&d.node) {
                     continue;
                 }
                 match std::fs::File::open(&d.node) {
@@ -295,6 +339,15 @@ pub fn start(cfg: &InputConfig, tx: UnboundedSender<Press>) {
                         }
                     }
                 }
+            }
+            let class = Path::new("/sys/class/bluetooth");
+            if let Some(what) = bluetooth.look(links(class), remotes > 0) {
+                tracing::info!("Bluetooth: {what}");
+            }
+            // Not on a player without Bluetooth, which waits for none.
+            let adapter = || std::fs::read_dir(class).is_ok_and(|mut d| d.next().is_some());
+            if std::mem::take(&mut first) && found == 0 && (adapter() || !names.is_empty()) {
+                tracing::info!("no remote control connected yet; waiting for one");
             }
             std::thread::sleep(SCAN_EVERY);
         }
@@ -395,6 +448,26 @@ impl Repeats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_connections_are_told_apart_from_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["hci0", "hci0:64"] {
+            std::fs::create_dir(dir.path().join(n)).unwrap();
+        }
+        let one = links(dir.path());
+        assert_eq!(one, BTreeSet::from(["hci0:64".to_string()]), "not the adapter itself");
+        assert!(links(&dir.path().join("none")).is_empty());
+        let mut l = Links::default();
+        assert_eq!(l.look(BTreeSet::new(), false), None, "nothing there at the start");
+        assert_eq!(l.look(one.clone(), false).as_deref(), Some("1 connection"));
+        assert_eq!(l.look(one.clone(), true), None);
+        // The connection is lost, the input device stays: said once.
+        assert_eq!(l.look(BTreeSet::new(), true).as_deref(), Some("no connection any more"));
+        assert!(l.look(BTreeSet::new(), true).unwrap().contains("still there"));
+        assert_eq!(l.look(BTreeSet::new(), true), None);
+        assert_eq!(l.look(one, true).as_deref(), Some("1 connection"));
+    }
 
     #[test]
     fn key_table() {

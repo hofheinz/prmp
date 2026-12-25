@@ -921,6 +921,15 @@ again). prmpd's log then says `remote control "NAME" connected`. The
 remote sleeps after a while and connects again at the next key press;
 prmpd finds it again by itself.
 
+If the keys do nothing, prmpd's log tells where to look (0.8.43):
+`remote control "NAME" gone` and `Bluetooth: no connection any more` mean
+that the remote has lost touch, and only it can come back: press a key close
+to the player, or put it into pairing mode again (it stays paired).
+`Bluetooth: 1 connection` without `remote control "NAME" connected` after it
+points at the player instead: the `uhid` module or the group `input` above.
+Every Bluetooth device counts as a connection, so also a phone or a
+loudspeaker.
+
 By default prmpd takes every Bluetooth input device; `[input] devices`
 names the ones to take instead (parts of their names; a USB remote must
 be named), and `[input] enabled = false` leaves them all alone. A key
