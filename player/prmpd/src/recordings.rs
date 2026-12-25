@@ -117,7 +117,7 @@ fn free_bytes(dir: &Path) -> Option<u64> {
 }
 
 /// Local date and time for file names: "2026-12-08 20.15".
-fn local_stamp(t: i64) -> String {
+pub fn local_stamp(t: i64) -> String {
     let tt = t as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: tt and tm are valid; localtime_r is thread-safe.

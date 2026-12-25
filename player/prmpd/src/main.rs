@@ -112,13 +112,15 @@ fn main() -> anyhow::Result<()> {
         match config::Config::migrate_file(&config_path)? {
             Some(m) => {
                 println!(
-                    "{}: updated from format version {} to {} (the old file is {}.v{})",
+                    "{}: updated from format version {} to {} (the old file is {})",
                     config_path.display(),
                     m.from,
                     config::CONFIG_VERSION,
-                    config_path.display(),
-                    m.from
+                    m.backup.display()
                 );
+                if let Some(note) = &m.put_back {
+                    println!("  note: {note}");
+                }
                 // So that a part switched on unexpectedly is seen here.
                 for (on, what) in [(true, "on"), (false, "off")] {
                     let names: Vec<String> = m
@@ -141,13 +143,18 @@ fn main() -> anyhow::Result<()> {
     tracing::info!("mpv: {}", cfg.mpv.program.display());
     if user {
         cfg.use_user_dirs();
-        tracing::info!(
-            "configuration {}, state {}, admin socket {}",
-            config_path.display(),
-            cfg.state.dir.display(),
-            cfg.network.admin_socket.display()
-        );
     }
+    tracing::info!(
+        "configuration {}, state {}, admin socket {}",
+        config_path.display(),
+        cfg.state.dir.display(),
+        cfg.network.admin_socket.display()
+    );
+    let named = |on: bool| {
+        let names: Vec<&str> = cfg.switches().into_iter().filter(|(_, x)| *x == on).map(|(n, _)| n).collect();
+        if names.is_empty() { "nothing".into() } else { names.join(", ") }
+    };
+    tracing::info!("on: {}; off: {}", named(true), named(false));
     tracing::info!("prmpd {} starting", env!("CARGO_PKG_VERSION"));
     // SAFETY: geteuid only reads the process's user ID.
     if unsafe { libc::geteuid() } == 0 {
@@ -205,7 +212,7 @@ fn main() -> anyhow::Result<()> {
     } else {
         tracing::warn!("[security] sandbox = false: running without the Landlock sandbox");
     }
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, cfg, zigbee))
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(args, config_path, cfg, zigbee))
 }
 
 /// What prmpd (and every program it starts) may still reach once the
@@ -311,10 +318,39 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
     sandbox::Paths { read_only: ro, read_write: rw, connect_tcp, bind_tcp }
 }
 
-async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow::Result<()> {
+/// The parts switched on or off in the configuration since prmpd last ran,
+/// for the log (0.8.42): `prmpd` itself never writes that file, so this
+/// dates a change nobody remembers making.
+fn switched_since_last_start(db: &state::StateDb, cfg: &config::Config) -> Option<String> {
+    const KEY: &str = "config_switches";
+    let now = cfg.switches();
+    let last: std::collections::BTreeMap<String, bool> = db.get(KEY).unwrap_or_default();
+    if let Err(e) = db.put(KEY, &now) {
+        tracing::warn!("state.db: {e}");
+    }
+    // A part this version adds has no earlier state.
+    let changed = |on: bool| {
+        let names: Vec<&str> =
+            now.iter().filter(|(n, x)| **x == on && last.get(**n) == Some(&!on)).map(|(n, _)| *n).collect();
+        (!names.is_empty()).then(|| format!("switched {}: {}", if on { "on" } else { "off" }, names.join(", ")))
+    };
+    let changes: Vec<String> = [true, false].into_iter().filter_map(changed).collect();
+    (!changes.is_empty()).then(|| changes.join("; "))
+}
+
+async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow::Result<()> {
     let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
     tracing::info!("TLS certificate fingerprint {}", identity.fingerprint_short());
     let db = Arc::new(state::StateDb::open(&cfg.state.dir.join("state.db"))?);
+    if let Some(changes) = switched_since_last_start(&db, &cfg) {
+        let written = std::fs::metadata(&config_path).and_then(|m| m.modified()).ok();
+        let written = written.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        tracing::info!(
+            "since the last start, {changes} ({}, last written {} local time)",
+            config_path.display(),
+            written.map_or("-".into(), |t| recordings::local_stamp(t.as_secs() as i64).replace('.', ":"))
+        );
+    }
     let lib = Arc::new(prmp_library::Library::open(&cfg.music.path, cfg.state.cache_dir.join("library.db"))?);
     let covers = Arc::new(prmp_library::Covers::new(cfg.state.cache_dir.join("covers"))?);
     let meta = Arc::new(metadata::MetaStore::open(&cfg.metadata_dir())?);
@@ -641,4 +677,25 @@ async fn run(args: Args, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow
     let _ = std::fs::remove_file(sock);
     display.release();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switched_parts_are_reported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = state::StateDb::open(&dir.path().join("state.db")).unwrap();
+        let mut cfg = config::Config::default();
+        assert_eq!(switched_since_last_start(&db, &cfg), None, "nothing to compare with yet");
+        assert_eq!(switched_since_last_start(&db, &cfg), None);
+        (cfg.lights.enabled, cfg.web.enabled, cfg.radio.enabled) = (true, true, false);
+        let changes = switched_since_last_start(&db, &cfg);
+        assert_eq!(changes.as_deref(), Some("switched on: lights, web; switched off: radio"));
+        assert_eq!(switched_since_last_start(&db, &cfg), None);
+        // A part an older version did not know.
+        db.put("config_switches", &serde_json::json!({"lights": false})).unwrap();
+        assert_eq!(switched_since_last_start(&db, &cfg).as_deref(), Some("switched on: lights"));
+    }
 }

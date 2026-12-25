@@ -5190,6 +5190,42 @@ had only the download in common.
   Bundesliga, the cup and both teletext leagues from their sources. *Not
   checked yet*: a matchday being played.
 
+### 8.13zzs Who switched it on? (0.8.42)
+
+- *Reported* again (see 8.13zzp): parts with `enabled = false` had `true` in
+  the configuration file, now supposedly after prmpd had read an older file.
+- *Not reproduced.* prmpd opens the file for writing in one place,
+  `Config::migrate_file`. Checked: all 45 versions of the example file with
+  every part off; 3,678 made-up files (sections shuffled, dropped or written
+  in another way, `enabled` left out, a wrong or missing `version`); a
+  running prmpd with files of the formats 24 to 29, which left them
+  untouched; an upgrade and a reinstallation of a package with apk 3, which
+  kept the edited file and put the new one beside it.
+- *What reading an older file does*: a section it lacks has the default,
+  and `[input]`, `[radio]`, `[downloads]` and `[info_pages]` are on by
+  default. That switches on parts the file never mentioned, not ones it
+  switches off.
+- *What does look like it*: something outside of prmp puts an older copy
+  in place, for one when the file is a link into a folder that is checked
+  out or synchronised again. All switches change at once, to what they were
+  days before, while the backups beside the link stay; updating the format
+  again then makes it look like the migration's doing.
+- prmpd now recognises this: a backup of a newer format than the file's own
+  (`newer_backup`) means that the file has been further already. It says so
+  when it reads the file and in `--migrate-config`, and changes nothing by
+  itself: which copy is right is not for it to decide.
+- prmpd also logs its file and the parts on and off at every start (before:
+  the file only for a user's prmpd), keeps the switches in `state.db`
+  (`config_switches`) and logs which ones differ from the last start, with
+  the date of the file. That covers a copy of the same format.
+- `--migrate-config` on a file it may not write left a backup and said only
+  "Permission denied"; now it checks first and names the file.
+- A backup no longer replaces an earlier one of the same version: an older
+  copy put back and migrated again did that, and the first backup is what
+  one wants back.
+- CI: Robolectric's Android runtime is cached. Maven Central refused the
+  download during the run for 0.8.41 (429).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

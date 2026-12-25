@@ -2066,6 +2066,10 @@ fn set_version_line(text: &str, v: u32) -> String {
 pub struct Migrated {
     /// The version the file had.
     pub from: u32,
+    /// The file as it was.
+    pub backup: PathBuf,
+    /// Set if an older copy had taken the file's place: what to say.
+    pub put_back: Option<String>,
     /// Every part with a switch, in the file's new form.
     pub parts: Vec<Part>,
 }
@@ -2093,7 +2097,65 @@ fn parts(old: &toml::Table, new: &toml::Table) -> Vec<Part> {
         .collect()
 }
 
+/// Where the old file `path` of version `from` is kept: `<file>.v<N>`, with
+/// `.1`, `.2`, ... added while another file has that name. An older copy put
+/// back in place and migrated again must not cost the first backup.
+fn backup_path(path: &Path, from: u32, text: &str) -> PathBuf {
+    let name = |n: u32| match n {
+        0 => path.with_extension(format!("toml.v{from}")),
+        n => path.with_extension(format!("toml.v{from}.{n}")),
+    };
+    let free = |p: &PathBuf| !p.exists() || std::fs::read_to_string(p).is_ok_and(|t| t == text);
+    (0..).map(name).find(free).expect("no end of names")
+}
+
+/// The backup of the newest format beside the file `path`, if that is newer
+/// than `from`, the file's own version: the file has been further already,
+/// and an older copy has taken its place (0.8.42). A link's backups are
+/// beside the link, so they stay when the file it leads to is reset.
+fn newer_backup(path: &Path, from: u32) -> Option<PathBuf> {
+    let prefix = format!("{}.v", path.file_name()?.to_str()?);
+    let version =
+        |p: &Path| -> Option<u32> { p.file_name()?.to_str()?.strip_prefix(&prefix)?.split('.').next()?.parse().ok() };
+    let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    path.parent()?
+        .read_dir()
+        .ok()?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| version(p).is_some_and(|v| v > from))
+        .max_by_key(|p| (version(p), written(p)))
+}
+
+/// What to say about it, in the log and by `--migrate-config`.
+fn put_back(path: &Path, from: u32, newer: &Path) -> String {
+    let (path, newer) = (path.display(), newer.display());
+    format!(
+        "{path} has format version {from}, but {newer} is newer: an older copy has taken the file's place, and what \
+         was changed since is missing. To go back to the newer one: cp {newer} {path}, then prmpd --migrate-config"
+    )
+}
+
 impl Config {
+    /// Every part with a switch (`enabled`) and whether it is on, from the
+    /// file or by default.
+    pub fn switches(&self) -> std::collections::BTreeMap<&'static str, bool> {
+        [
+            ("music", self.music.enabled),
+            ("video", self.video.enabled),
+            ("live_tv", self.live_tv.enabled),
+            ("recordings", self.recordings.enabled),
+            ("online_video", self.online_video.enabled),
+            ("radio", self.radio.enabled),
+            ("web", self.web.enabled),
+            ("downloads", self.downloads.enabled),
+            ("info_pages", self.info_pages.enabled),
+            ("lights", self.lights.enabled),
+            ("cec", self.cec.enabled),
+            ("input", self.input.enabled),
+        ]
+        .into()
+    }
+
     /// For prmpd started by a user: state, cache and admin socket left at
     /// the system service's defaults move to the user's directories.
     pub fn use_user_dirs(&mut self) {
@@ -2115,13 +2177,16 @@ impl Config {
             tracing::warn!("{} not found, using defaults", path.display());
             return Ok(Config { version: CONFIG_VERSION, ..Config::default() });
         }
-        let text = std::fs::read_to_string(path)?;
+        let text = std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         let (cfg, from) = Config::parse(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         if from < CONFIG_VERSION {
             tracing::warn!(
                 "{} has format version {from}; read as version {CONFIG_VERSION}. Update the file with: prmpd --migrate-config",
                 path.display()
             );
+            if let Some(newer) = newer_backup(path, from) {
+                tracing::warn!("{}", put_back(path, from, &newer));
+            }
         }
         Ok(cfg)
     }
@@ -2138,11 +2203,11 @@ impl Config {
     }
 
     /// Rewrite an older file in the current format (the old one is kept as
-    /// `<file>.v<N>`). Returns what it did, or `None` if the file was
+    /// `<file>.v<N>`, see [`backup_path`]). Returns what it did, or `None` if the file was
     /// current already. A part's switch in the file (`enabled`) is never
     /// changed; one the file lacks is added as the older version meant it.
     pub fn migrate_file(path: &Path) -> anyhow::Result<Option<Migrated>> {
-        let text = std::fs::read_to_string(path)?;
+        let text = std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         let (_, from) = Config::parse(&text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         if from == CONFIG_VERSION {
             return Ok(None);
@@ -2158,12 +2223,18 @@ impl Config {
         if let Some(key) = lost(&old, &rewritten) {
             anyhow::bail!("cannot rewrite {key} the way it is written in the file; please update the file by hand");
         }
-        let backup = path.with_extension(format!("toml.v{from}"));
-        std::fs::copy(path, &backup)?;
-        // Writing the existing file keeps its owner and mode.
-        std::fs::write(path, new)?;
+        let put_back = newer_backup(path, from).map(|newer| put_back(path, from, &newer));
+        // First, whether it can be written: else a backup would be left
+        // that looks like an update.
+        let failed = |p: &Path, e| anyhow::anyhow!("cannot write {}: {e}; nothing was changed", p.display());
+        std::fs::OpenOptions::new().write(true).open(path).map_err(|e| failed(path, e))?;
+        let backup = backup_path(path, from, &text);
+        std::fs::copy(path, &backup).map_err(|e| failed(&backup, e))?;
+        // Writing the existing file keeps its owner and mode, and a link.
+        std::fs::write(path, new)
+            .map_err(|e| anyhow::anyhow!("writing {}: {e}; the old file is {}", path.display(), backup.display()))?;
         let before: toml::Table = toml::from_str(&text)?;
-        Ok(Some(Migrated { from, parts: parts(&before, &rewritten) }))
+        Ok(Some(Migrated { from, backup, put_back, parts: parts(&before, &rewritten) }))
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -2381,6 +2452,66 @@ mod tests {
         let m = Config::migrate_file(&f).unwrap().unwrap();
         assert!(m.parts.contains(&Part { name: "live_tv".into(), on: false, added: false }), "{:?}", m.parts);
         assert!(std::fs::read_to_string(&f).unwrap().contains("[live_tv] # mine\nenabled = false\n"));
+    }
+
+    /// An older copy put back and migrated again: both backups stay.
+    #[test]
+    fn migration_keeps_every_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("prmp.toml");
+        let texts = ["version = 28\n[web]\nenabled = false\n", "version = 28\n[web]\nenabled = true\n"];
+        let migrate = |text: &str| {
+            std::fs::write(&f, text).unwrap();
+            let backup = Config::migrate_file(&f).unwrap().unwrap().backup;
+            assert_eq!(std::fs::read_to_string(&backup).unwrap(), text);
+            backup.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(migrate(texts[0]), "prmp.toml.v28");
+        assert_eq!(migrate(texts[1]), "prmp.toml.v28.1");
+        // The same file again needs no new backup.
+        assert_eq!((migrate(texts[1]), migrate(texts[0])), ("prmp.toml.v28.1".into(), "prmp.toml.v28".into()));
+    }
+
+    /// The file is a link, and what it leads to is reset to an older copy
+    /// (a checkout, a sync): the backups beside the link show it.
+    #[test]
+    fn an_older_copy_put_back_is_noticed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, target) = (dir.path().join("prmp.toml"), dir.path().join("elsewhere.toml"));
+        std::os::unix::fs::symlink(&target, &f).unwrap();
+        let old = "version = 22\n[music]\npath = \"/m\"\n";
+        std::fs::write(&target, old).unwrap();
+        assert_eq!(Config::migrate_file(&f).unwrap().unwrap().put_back, None);
+        assert!(f.is_symlink() && std::fs::read_to_string(&target).unwrap().contains("version = 29"));
+        std::fs::write(&target, "version = 27\n[music]\nenabled = false\n").unwrap();
+        assert_eq!(Config::migrate_file(&f).unwrap().unwrap().put_back, None, "only older backups");
+        std::fs::write(&target, old).unwrap();
+        assert_eq!(newer_backup(&f, 22), Some(dir.path().join("prmp.toml.v27")));
+        let note = Config::migrate_file(&f).unwrap().unwrap().put_back.unwrap();
+        assert!(note.contains("format version 22, but") && note.contains("prmp.toml.v27 is newer"), "{note}");
+        // Going back to the newest backup is no reason to say so.
+        std::fs::copy(dir.path().join("prmp.toml.v27"), &f).unwrap();
+        assert_eq!(Config::migrate_file(&f).unwrap().unwrap().put_back, None);
+        // Other names do not count.
+        std::fs::write(dir.path().join("prmp.toml.vx"), "").unwrap();
+        std::fs::write(dir.path().join("prmp.toml.apk-new"), "").unwrap();
+        assert_eq!(newer_backup(&f, 27), None);
+    }
+
+    /// Every section with `enabled` is among the switches.
+    #[test]
+    fn switches_are_complete() {
+        let example: toml::Table = toml::from_str(include_str!("../../../deploy/prmp.toml.example")).unwrap();
+        let sections: Vec<&str> =
+            example.iter().filter(|(_, s)| s.get("enabled").is_some()).map(|(n, _)| n.as_str()).collect();
+        let switches = Config::default().switches();
+        assert_eq!(sections.iter().filter(|n| !switches.contains_key(*n)).count(), 0, "{sections:?}");
+        assert_eq!(sections.len(), switches.len(), "{sections:?}");
+        for (n, on) in
+            Config::parse("version = 29\n[web]\nenabled = true\n[radio]\nenabled = false\n").unwrap().0.switches()
+        {
+            assert_eq!(on, ["music", "downloads", "info_pages", "cec", "input", "web"].contains(&n), "{n}");
+        }
     }
 
     #[test]

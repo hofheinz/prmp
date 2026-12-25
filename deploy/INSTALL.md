@@ -9,11 +9,23 @@ user `prmp` and adds it to the groups `audio`, `video`, `render`,
 On upgrades, apk keeps your edited configuration and writes the new
 default next to it as `prmp.toml.apk-new`. The upgrade also brings an
 older `/etc/prmp/prmp.toml` up to the current format
-(`prmpd --migrate-config`) and keeps the old file as `prmp.toml.v<N>`.
-What the file switches on or off with `enabled` stays that way; the
-command prints which parts are on and which are off. A configuration
-file elsewhere (prmpd started by your own user) you update yourself:
-`prmpd --config FILE --migrate-config`.
+(`prmpd --migrate-config`) and keeps the old file as `prmp.toml.v<N>`
+(or `.v<N>.1` and so on, if an earlier one is there). What the file
+switches on or off with `enabled` stays that way; the command prints which
+parts are on and which are off. A configuration file elsewhere (prmpd
+started by your own user) you update yourself:
+`prmpd --config FILE --migrate-config`. Nothing else in prmp writes the
+configuration file: prmpd reads an older one as it is.
+
+At every start, prmpd's log names the file it read and the parts that are
+on and off, and the parts switched since the last start (0.8.42):
+`since the last start, switched on: lights (…, last written …)`.
+
+If the file is a link into a folder that something else manages (a git
+repository, a synchronised folder, a backup), an update of its format is a
+change there too: commit it or let it be synchronised, or the next checkout
+brings the old settings back. prmpd notices an older copy by the backups
+beside the file and says so in the log.
 
 prmpd keeps its own data (paired devices, settings, the TLS key and
 more) in the state folder, `[state] dir`, by default `/var/lib/prmp`.
