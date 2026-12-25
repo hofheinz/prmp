@@ -142,7 +142,7 @@ fun rememberReorderState(list: LazyListState, onSwap: (Any, Any) -> Unit, onDrop
 /**
  * [reorderable] plus the list's item animation, which the dragged item
  * leaves out (it follows the finger, not the animation). With fewer
- * animations (Settings → Appearance) entries jump into place; with none
+ * animations (Settings → App) entries jump into place; with none
  * they do not fade either.
  */
 @Composable

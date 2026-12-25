@@ -3,10 +3,10 @@
 Pages for the TV with the weather, football results, fuel prices and motorway closures. You put them together in the app; a button on the remote or in [Now playing](now-playing) shows one on the TV and takes it off again. What is playing goes on: the page lies over a film or channel, and without one (music, radio, nothing at all) it fills the screen. Over a [web page](web) it cannot be shown.
 
 ## Setting pages up
-[Settings](settings) → **Information pages** opens the pages, and the pencil at the top their setup. Administrator devices can change them; they are stored on the player.
+[Settings](settings) → TV & video → **Information pages** opens the pages, and the pencil at the top their setup. Administrator devices can change them; they are stored on the player.
 - **Add a page** makes up to four pages, each with up to four parts. **Add a part** puts the weather, football, fuel prices or motorways on it. Tap a part to change it. The menu next to it moves or removes it.
 - A page with a single part shows it in full at once. With several, the first one gets the most room.
-- **Key on the remote** chooses the key that shows this page, so each page can have its own, for example the app keys of a Bluetooth remote. The same is possible in Settings → Video → **TV remote keys**.
+- **Key on the remote** chooses the key that shows this page, so each page can have its own, for example the app keys of a Bluetooth remote. The same is possible in Settings → TV & video → **TV remote keys**.
 - **Close by itself** takes a page off the TV some minutes after the last key press. Choose *Never* to leave it there, for example for a match.
 
 ## On the TV
@@ -19,7 +19,7 @@ Pages for the TV with the weather, football results, fuel prices and motorway cl
 Starting a film, a channel or a web page closes the page too.
 
 ## In the app
-A long press on the button in Now playing, or Settings → **Information pages**, shows the pages in the app. Tap a part to see it in full, and use two fingers to enlarge the picture. The TV button puts the page on the TV. As long as it is there, both show the same.
+A long press on the button in Now playing, or Settings → TV & video → **Information pages**, shows the pages in the app. Tap a part to see it in full, and use two fingers to enlarge the picture. The TV button puts the page on the TV. As long as it is there, both show the same.
 
 ## Weather
 - The **overview** has the weather now, a graph for the next hours and the next days. The line is the temperature, coloured from cold to warm. The bars are rain, or snow in white. Darker stripes are the nights. The small blue percentages are the chance of rain.
@@ -29,6 +29,8 @@ A long press on the button in Now playing, or Settings → **Information pages**
 
 ## Football
 Choose up to eight leagues, from the Bundesliga to the Regionalliga divisions. The page shows the current matchday; matches under way have a red result. In full, a league has its scorers and the table.
+
+With **Favourite teams** you choose up to 20 teams from these leagues. Their matches come first, so they are there even if the page has no room for the whole matchday, and they are marked. **Highlight favourite teams in the table** marks them there too; it can be switched off.
 
 The results come from OpenLigaDB, a database that volunteers keep. In the Bundesliga, goals usually appear within a few minutes. In smaller leagues they may come only after the match, or a league may be missing for a season. So this is no replacement for a live ticker.
 

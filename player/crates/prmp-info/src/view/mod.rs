@@ -2,6 +2,7 @@
 
 use crate::Lang;
 use crate::canvas::{Canvas, Color, Rect, round_rect};
+use crate::football::Favourites;
 use crate::icons::{self, Mark};
 use crate::page::{Data, Fetched, Item, Page, Spot, Trouble, views};
 use crate::teletext;
@@ -152,8 +153,9 @@ pub fn page(pages: &[Page], spot: &Spot, data: &[Data], look: &Look, to: Target)
                 (Item::Weather { .. }, Data::Weather { .. }) => {
                     weather::full(&mut cx, body, item, d, spot.view, spot.step)
                 }
-                (Item::Football { leagues, table }, Data::Football(l)) => {
-                    football::full(&mut cx, body, leagues, l, *table, spot.view);
+                (Item::Football { leagues, table, teams, highlight }, Data::Football(l)) => {
+                    let show = football::Show { table: *table, teams: Favourites(teams), highlight: *highlight };
+                    football::full(&mut cx, body, leagues, l, &show, spot.view);
                 }
                 (Item::Fuel { place, km, .. }, Data::Fuel(s)) => {
                     fuel::full(&mut cx, body, place, *km, s, spot.view, spot.step);
@@ -178,7 +180,9 @@ pub fn page(pages: &[Page], spot: &Spot, data: &[Data], look: &Look, to: Target)
                 let mut cx = Drawing { c: &mut c, look, movies: &mut movies };
                 match (item, d) {
                     (Item::Weather { .. }, Data::Weather { .. }) => weather::tile(&mut cx, r, item, d),
-                    (Item::Football { leagues, .. }, Data::Football(l)) => football::tile(&mut cx, r, leagues, l),
+                    (Item::Football { leagues, teams, .. }, Data::Football(l)) => {
+                        football::tile(&mut cx, r, leagues, l, Favourites(teams))
+                    }
                     (Item::Fuel { place, km, fuel }, Data::Fuel(s)) => fuel::tile(&mut cx, r, place, *km, *fuel, s),
                     (Item::Traffic { place, km, .. }, Data::Traffic(e)) => {
                         traffic::tile(&mut cx, r, item, place, *km, e)

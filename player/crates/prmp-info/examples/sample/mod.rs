@@ -256,7 +256,7 @@ pub fn all(radar_km: usize) -> Vec<(Item, Data)> {
         LeagueRef { key: "bl2".into(), name: "2. Bundesliga".into() },
         LeagueRef { key: "x".into(), name: "Regionalliga Beispiel".into() },
     ];
-    let football = Item::Football { leagues, table: true };
+    let football = Item::Football { leagues, table: true, teams: vec!["Eintracht Frankfurt".into()], highlight: true };
     let fuel = Item::Fuel { place: place.clone(), km: 8.0, fuel: Fuel::E10 };
     let traffic = Item::Traffic { place: place.clone(), km: 40.0, works: true, reports: true };
     let warnings = vec![

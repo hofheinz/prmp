@@ -327,6 +327,7 @@ pub fn info_routes() -> Router<AppState> {
         .route("/info/image", get(info_image))
         .route("/info/places", get(info_places))
         .route("/info/leagues", get(info_leagues))
+        .route("/info/leagues/{key}/teams", get(info_teams))
 }
 
 /// Atmospheres (also on the admin socket, for prmpctl).
@@ -773,7 +774,7 @@ fn server_info(app: &AppState) -> Value {
     }
     // Pages with the weather, football and the like (0.8.40).
     if app.player.info().is_some() {
-        v["capabilities"].as_array_mut().unwrap().push("info_pages".into());
+        v["capabilities"].as_array_mut().unwrap().extend(["info_pages".into(), "info_teams".into()]);
     }
     // Web pages on the TV (0.8.0).
     if app.player.web().is_some() {
@@ -2816,6 +2817,13 @@ async fn info_leagues(State(app): State<AppState>) -> ApiResult {
     let info = info_of(&app)?.clone();
     let leagues = blocking(move || info.known_leagues().map_err(info_download)).await?;
     Ok(Json(json!({"leagues": *leagues})))
+}
+
+/// The teams of a football league, by name.
+async fn info_teams(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult {
+    let info = info_of(&app)?.clone();
+    let teams = blocking(move || info.teams(&key).map_err(info_download)).await?;
+    Ok(Json(json!({"teams": teams.ok_or_else(ApiError::not_found)?})))
 }
 
 // ---- teletext ----

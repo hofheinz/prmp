@@ -5,32 +5,32 @@ Shows the track that is playing, its cover and the playback buttons. For films, 
 - While a film, recording, online video or TV channel is starting, this screen shows what is starting and the current step. Switching on the TV, reading a disc or opening a stream can take a few seconds.
 - **Play/pause**, **Next** and **Previous** act on the player, not on this device: the sound comes from the TV or soundbar. The play button changes once the player has done it; until then it waits.
 - For films, a small line shows how the player decodes the picture, for example “HEVC 3840×2160 10-bit · software decoding · 312 frames dropped”. Dropped frames, or software decoding of large pictures, mean that the player is too slow for this film (see “Video performance” in the player's installation guide).
-- A second line shows the mode the TV plays the film in (see **Display mode** in [Settings](settings) → Video) and the player's profile for this kind of film: **hevc** (decoded in hardware), **software** (decoded by the processor), **software-hd** (an HD picture decoded by the processor, a little faster), **software-hd-local** (in addition for an HD file or disc: faster at a small cost in quality; not for live TV and online videos, which would look blocky) or **hdr** (an HDR film shown without HDR, with simpler tone mapping).
+- A second line shows the mode the TV plays the film in (see **Display mode** in [Settings](settings) → TV & video) and the player's profile for this kind of film: **hevc** (decoded in hardware), **software** (decoded by the processor), **software-hd** (an HD picture decoded by the processor, a little faster), **software-hd-local** (in addition for an HD file or disc: faster at a small cost in quality; not for live TV and online videos, which would look blocky) or **hdr** (an HDR film shown without HDR, with simpler tone mapping).
 - On the TV, the player's own display shows the position, and whether the film plays or is paused, for a moment after each jump, pause and continue.
 - **Stop** (the large square button) ends playback. For films, online videos, live TV and radio it is under the play button.
-- **TV off** and **TV on** (the power button): while the TV is on, it switches the TV off through HDMI-CEC, as its own remote does. Live TV, radio and web pages stop. For a film or music, a [setting](settings) under Behaviour decides whether it pauses or stops. While the TV is off, the same button switches it on again, showing the player. Then starts what is set in [Settings](settings) → Behaviour → **When the TV comes back on**: live TV, for example, or what was on before. If nothing was on, for example after a restart of the player, the setting below it decides: **When the TV comes on and nothing was on before**. Set it to live TV or the radio, and the button starts that; otherwise the screen stays black.
+- **TV off** and **TV on** (the power button): while the TV is on, it switches the TV off through HDMI-CEC, as its own remote does. Live TV, radio and web pages stop. For a film or music, a setting in [Settings](settings) → TV & video decides whether it pauses or stops. While the TV is off, the same button switches it on again, showing the player. Then starts what is set in [Settings](settings) → TV & video → **When the TV comes back on**: live TV, for example, or what was on before. If nothing was on, for example after a restart of the player, the setting below it decides: **When the TV comes on and nothing was on before**. Set it to live TV or the radio, and the button starts that; otherwise the screen stays black.
 - **Information page** (once one is set up) shows an [information page](info-pages) on the TV and takes it off again; what is playing goes on. With several pages, a tap lets you choose one. A long press opens the pages in the app.
 - **Last channel** (the two arrows, live TV only) goes back to the channel you watched before. Tap it again to switch back and forth between two channels.
 - **Picture off** (the crossed-out TV next to the volume buttons) switches off the picture on the TV while the sound plays on. It is there for films, recordings, online videos and live TV, for example to listen to a concert or the news. The button is highlighted while the picture is off. Tap it again to bring the picture back, at once and where the sound is. Subtitles are hidden while the picture is off. The picture stays off for the next episode, the next video of a list or another channel, until you switch it on or playback ends.
 - **Shuffle** plays the queue in random order. **Repeat** repeats the queue or the track.
-- The volume buttons change the volume of the output device. With HDMI-CEC this is the TV or soundbar; otherwise it is the player's own volume, and its level is shown. The TV remote and the soundbar have their own volume as well. While a video or a web page plays, the TV shows each change too (see [Settings](settings) → Video → **Show the volume on the TV**).
-- The **volume keys** of this device do the same as the volume buttons here by default, and a short note at the top shows the level or the direction. In [Settings](settings) → Behaviour → **Volume keys** they can change the player's own volume instead, or stay with this device. **Also outside the app** lets them work with the screen locked while the player plays.
+- The volume buttons change the volume of the output device. With HDMI-CEC this is the TV or soundbar; otherwise it is the player's own volume, and its level is shown. The TV remote and the soundbar have their own volume as well. While a video or a web page plays, the TV shows each change too (see [Settings](settings) → TV & video → **Show the volume on the TV**).
+- The **volume keys** of this device do the same as the volume buttons here by default, and a short note at the top shows the level or the direction. In [Settings](settings) → App → **Volume keys** they can change the player's own volume instead, or stay with this device. **Also outside the app** lets them work with the screen locked while the player plays.
 - The **queue** button at the top left opens the [queue](queue) (a tab of [Music](music)). The button at the top right arranges the buttons of this screen.
 - The menu leads to the album or artist in the [music library](music), to the [lyrics](lyrics) and to [track info](track-info).
 
 ## The picture
 For films, recordings, online videos and live TV, the picture controls change the picture while it is on. They apply to what plays now, and the TV shows each change.
-- **Zoom**: the whole picture, black bars removed, or fill the screen. To remove black bars by themselves, see [Settings](settings) → Video → **Black bars**.
+- **Zoom**: the whole picture, black bars removed, or fill the screen. To remove black bars by themselves, see [Settings](settings) → TV & video → **Black bars**.
 - **Aspect**: original, 16:9, 4:3, 1.85:1 or 2.35:1, for a picture shown squeezed or stretched.
 - **Deinterlace**: off, auto or on. It helps against combing on moving edges of TV and DVD pictures.
 - **Quality**: fast, normal or high. High scales more finely and smooths banding, but it costs the player more work, so it is not for 4K.
 - **Audio**: the audio delay, for sound and picture out of step, from −300 to +300 ms.
 - **Statistics on the TV**: the video's format and size, hardware decoding, the TV's mode, dropped frames, the sound and its sync, and the stream's buffer, renewed every second. The player needs a font for any text on the TV; its package installs one.
 
-The same functions can be put on the arrow keys of the TV remote ([Settings](settings) → Video → **TV remote keys**).
+The same functions can be put on the arrow keys of the TV remote ([Settings](settings) → TV & video → **TV remote keys**).
 
 ## Arranging the screen
-In [Settings](settings) → Behaviour → **“Now playing” screen**, or with the button at the top right, you choose which buttons appear, in which row and order. **Details** adds the album artist, track number, genre, position in the queue and the next track. A preview shows the rows.
+In [Settings](settings) → App → **“Now playing” screen**, or with the button at the top right, you choose which buttons appear, in which row and order. **Details** adds the album artist, track number, genre, position in the queue and the next track. A preview shows the rows.
 - Drag a button by its handle to reorder it, also into another row. Tap it to move it to another row or a new one.
 - **Add row** adds an empty row. The cross next to a row removes it and moves its buttons to the row above.
 - If a row is too wide for the screen, all buttons get a little smaller.
@@ -41,4 +41,4 @@ The same rows are used for films, recordings, live TV, online videos and radio, 
 
 The layout button at the top right is there whatever plays.
 
-Other settings under Behaviour decide what tapping or long-pressing a track does, and what happens when the TV switches off during playback.
+What tapping or long-pressing a track does is set in [Settings](settings) → App as well. What happens when the TV switches off during playback is set under TV & video.

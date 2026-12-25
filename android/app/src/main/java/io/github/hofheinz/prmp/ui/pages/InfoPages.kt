@@ -420,7 +420,8 @@ internal fun infoSummary(i: InfoItem): String {
         else -> emptyList()
     }
     val first = if (i.kind == "football") i.leagues.orEmpty().joinToString(", ") { it.name } else listOfNotNull(place, km).joinToString(", ")
-    return listOf(first, extras.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
+    val teams = i.teams.orEmpty().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.pages_teams_first, it.joinToString(", ")) }
+    return listOfNotNull(first, extras.joinToString(", "), teams).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 /** The kinds of fuel, in the order of their views. */

@@ -33,7 +33,7 @@ Die Sender sind in der Reihenfolge der Liste nummeriert. Auf dem Player kann **p
 ## Sender ansehen
 Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Ansicht [Läuft gerade](now-playing) zeigt dann den Sender. Ihre Schaltflächen **Nächster Sender** und **Vorheriger Sender** schalten um. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.
 
-Mit der TV-Fernbedienung (HDMI-CEC, siehe auch [Einstellungen](settings) → Video → **Tasten der TV-Fernbedienung**):
+Mit der TV-Fernbedienung (HDMI-CEC, siehe auch [Einstellungen](settings) → TV & Video → **Tasten der TV-Fernbedienung**):
 - **CH+** und **CH−** schalten um, ebenso die Pfeiltasten **Nach oben** und **Nach unten**, während das Fernsehen läuft. **CH+** und **CH−** starten das Fernsehen auch mit dem zuletzt gesehenen Sender. Während das [Radio](radio) läuft, wechseln sie stattdessen den Radiosender.
 - Die **Zifferntasten** wählen einen Sender über seine Nummer. Warte nach der letzten Ziffer einen Moment.
 - **Zurück** führt zu dem Sender, den du davor gesehen hast. Drückst du die Taste noch einmal, schaltest du zwischen beiden hin und her. Eine Taste „Letzter Sender“ tut dasselbe, wenn die Fernbedienung eine hat. Sender, die du mit **CH+**, **CH−** oder den Pfeiltasten in wenigen Sekunden nur überspringst, zählen nicht. Auch [Läuft gerade](now-playing) hat dafür eine Schaltfläche.
@@ -48,7 +48,7 @@ Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player m
 ## Fernsehen pausieren
 **Pause** hält die Sendung an. Der Player behält, was inzwischen gesendet wird, in seinem Speicher. **Abspielen** macht dort weiter, wo du pausiert hast, und die Sendung läuft dann entsprechend zeitversetzt. Der Fernseher zeigt das an, z. B. „3 min zeitversetzt“.
 - Der Player behält einige Minuten. Wie viele, hängt vom Sender und vom Arbeitsspeicher des Players ab: etwa 10 Minuten eines HD-Senders auf einem Pi mit 4 GB, bei einem Web-Stream mehr. Pausierst du länger, startet **Abspielen** den Sender live, und der Fernseher zeigt „Live (zu lange angehalten)“.
-- Schaltest du den Fernseher aus, stoppt das Fernsehen. Schaltest du ihn wieder ein, startet der letzte Sender live (siehe [Einstellungen](settings) → Bedienung → **Wenn der Fernseher wieder angeht**).
+- Schaltest du den Fernseher aus, stoppt das Fernsehen. Schaltest du ihn wieder ein, startet der letzte Sender live (siehe [Einstellungen](settings) → TV & Video → **Wenn der Fernseher wieder angeht**).
 - Zurück zum Live-Bild kommst du jederzeit, indem du den Sender noch einmal wählst: in der Liste, über seine Nummer oder mit **OK** im Programm auf dem Fernseher.
 
 ## Das Programm auf dem Fernseher
@@ -60,12 +60,12 @@ Während ein Sender läuft, zeigt **OK** auf der TV-Fernbedienung die Sender und
 - Unter der Liste stehen die Zeit der gewählten Sendung, der Anfang ihrer Beschreibung und was danach kommt.
 - **Info** oder die **gelbe** Taste zeigt alles, was das TV-Programm über die gewählte Sendung enthält: die ganze Beschreibung, das Genre, das Jahr, die Mitwirkenden und ob es Untertitel oder eine Audiodeskription gibt. **Nach oben** und **Nach unten** blättern im Text, **Links** und **Rechts** zeigen die Sendung davor oder danach. **Zurück** führt wieder zur Liste. Wie viel dort steht und für wie viele Tage, hängt von der Quelle des TV-Programms ab. Was vorbei ist, bleibt etwa einen Tag lang erhalten.
 - **OK** schaltet auf den gewählten Sender, auch von einer späteren Sendung aus. **Zurück** oder **Exit** führt von einer anderen Zeit zurück zu jetzt und schließt dann das Programm. Die meisten anderen Tasten schließen es ebenfalls. Es schließt sich auch von selbst: nach einer halben Minute, bei einer anderen Zeit oder den Sendungen eines Senders nach einer Minute, bei einer Beschreibung nach 3 Minuten.
-- Die Programm-Taste der Fernbedienung öffnet es ebenfalls, wenn der Fernseher diese Taste weitergibt (bei Samsung die Senderlisten-Taste). Läuft nichts, startet sie das Fernsehen. Unter [Einstellungen](settings) → Video → **Tasten der TV-Fernbedienung** kannst du außerdem einer Taste *Programm auf dem Fernseher* zuweisen.
+- Die Programm-Taste der Fernbedienung öffnet es ebenfalls, wenn der Fernseher diese Taste weitergibt (bei Samsung die Senderlisten-Taste). Läuft nichts, startet sie das Fernsehen. Unter [Einstellungen](settings) → TV & Video → **Tasten der TV-Fernbedienung** kannst du außerdem einer Taste *Programm auf dem Fernseher* zuweisen.
 
 Die wenigen Wörter darin sind deutsch, wenn die bevorzugte Tonsprache in der Konfiguration des Players (**[mpv] audio_languages**) Deutsch ist. Ohne TV-Programm (siehe unten) zeigt es nur die Sender.
 
 ## Das TV-Programm einrichten
-Der Player holt das TV-Programm selbst, von einer Adresse, die unter [Einstellungen](settings) → Online → **TV-Programm** festgelegt ist. Ein Administrator-Gerät legt sie fest. Andere Geräte sehen die Einstellung und das letzte Ergebnis.
+Der Player holt das TV-Programm selbst, von einer Adresse, die unter [Einstellungen](settings) → TV & Video → **TV-Programm** festgelegt ist. Ein Administrator-Gerät legt sie fest. Andere Geräte sehen die Einstellung und das letzte Ergebnis.
 - **Programm jetzt aktualisieren** holt das TV-Programm sofort.
 - Ist **Automatisch aktualisieren** eingeschaltet, holt der Player es wieder, sobald es älter als der gewählte **Abstand** ist (ohne Änderung alle 12 Stunden). Sonst holt der Player das TV-Programm nicht von sich aus.
 - Die vorgeschlagene Adresse umfasst Schweizer Sender. Jede XMLTV-Adresse (.xml oder .xml.gz) funktioniert. Für deutsche Sender eignet sich z. B. eine Adresse von epgshare01 (https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz).
@@ -82,7 +82,7 @@ Für Das Erste, die Dritten Programme der ARD (mit ihren Regionalsendungen, etwa
 - Tippe auf eine Sendung, um alles zu sehen. Eine Sendung, die schon lief und in der ARD Mediathek ist, hat **In der Mediathek ansehen**: Der Player spielt sie wie ein Online-Video ab.
 - Der Player erkennt die ARD-Sender an ihren Namen in deiner Liste („WDR HD Köln“, „BR Süd HD“, „NDR FS HH HD“ und ähnlich). Ein Sender, den er nicht erkennt, behält das andere TV-Programm.
 - Ein Sender, den du hinzufügst, bekommt seine Sendungen aus dem ARD-Programm in wenigen Sekunden, wenn das TV-Programm automatisch aktualisiert wird.
-- **Details aus dem ARD-Programm** in den [Einstellungen](settings) → Online → **TV-Programm** schaltet es aus und ein (anfangs ein).
+- **Details aus dem ARD-Programm** in den [Einstellungen](settings) → TV & Video → **TV-Programm** schaltet es aus und ein (anfangs ein).
 
 ## Details aus dem Kabelsignal
 Die Sender schicken mit ihrem Signal im Kabel ein Programm mit, meist eine Woche im Voraus und mit ausführlichen Beschreibungen. Für Sender von einer FRITZ!Box Cable liest der Player es bei jeder Aktualisierung des TV-Programms: etwa für das ZDF und für jeden anderen Sender, den das ARD-Programm nicht abdeckt. Für diese Sender tritt es an die Stelle des anderen TV-Programms. Was nur das andere kennt (eine Folgennummer, ein Bild), bleibt erhalten.
@@ -90,7 +90,7 @@ Die Sender schicken mit ihrem Signal im Kabel ein Programm mit, meist eine Woche
 - Bei vielen Sendern dauert das mehrere Minuten. Das übrige TV-Programm ist schon da, bevor es beginnt.
 - Die Box braucht dafür einen freien Tuner. Ist keiner frei, steht das nach der Aktualisierung in den Einstellungen.
 - Ob das Signal eines Senders ein Programm mitbringt und wie ausführlich, liegt beim Sender. Auf dem Player zeigt **prmpctl live-tv guide dvb SENDER**, was das Signal eines Senders mitbringt.
-- **Details aus dem Kabelsignal** in den [Einstellungen](settings) → Online → **TV-Programm** schaltet es aus und ein (anfangs ein).
+- **Details aus dem Kabelsignal** in den [Einstellungen](settings) → TV & Video → **TV-Programm** schaltet es aus und ein (anfangs ein).
 
 ## Aufnehmen
 Ist das Aufnehmen auf dem Player eingerichtet, hat das TV-Programm neben jeder Sendung eine Aufnahme-Schaltfläche. Auch [Läuft gerade](now-playing) hat eine für die laufende Sendung. Siehe [Aufnahmen](recordings).

@@ -14,11 +14,11 @@ Oder gib Adresse, Port und Code selbst ein (**Code von Hand eingeben**). Die App
 
 Das zuerst gekoppelte Gerät wird Administrator. Alle weiteren Geräte erhalten die Rolle Steuerung. Um die Rolle beim Koppeln festzulegen, führe **prmpctl pair --role admin** (oder **--role control**) aus.
 
-Die Rolle dieses Geräts auf dem bedienten Player steht in den [Einstellungen](settings) unter Player. Administratoren sehen dort unter **Gekoppelte Geräte** alle Geräte. Tippe auf ein Gerät, um seine Rolle zu ändern. Der letzte Administrator kann seine Rolle so nicht abgeben. Auf dem Player ändert **prmpctl role ID admin** (oder **control**) die Rolle jedes Geräts. **prmpctl devices** zeigt die IDs.
+Die Rolle dieses Geräts auf dem bedienten Player steht unter [Einstellungen](settings) → Player. Administratoren sehen dort unter **Gekoppelte Geräte** alle Geräte. Tippe auf ein Gerät, um seine Rolle zu ändern. Der letzte Administrator kann seine Rolle so nicht abgeben. Auf dem Player ändert **prmpctl role ID admin** (oder **control**) die Rolle jedes Geräts. **prmpctl devices** zeigt die IDs.
 
 Ein verlorenes Gerät kann ein Administrator in den Einstellungen unter **Gekoppelte Geräte** entfernen. Auf dem Player geht das mit **prmpctl revoke ID**.
 
 ## Mehrere Player
-Ein Gerät kann mit mehreren Playern gekoppelt sein, etwa mit einem im Wohnzimmer und einem im Schlafzimmer. Führe **prmpctl pair** auf dem weiteren Player aus. Tippe dann in den [Einstellungen](settings) unter Player auf **Mit einem weiteren Player koppeln** und scanne seinen QR-Code.
+Ein Gerät kann mit mehreren Playern gekoppelt sein, etwa mit einem im Wohnzimmer und einem im Schlafzimmer. Führe **prmpctl pair** auf dem weiteren Player aus. Tippe dann unter [Einstellungen](settings) → Player auf **Mit einem weiteren Player koppeln** und scanne seinen QR-Code.
 
 Die App bedient jeweils einen Player. Um zu wechseln, tippe in den Einstellungen unter Player auf einen anderen. Jeder Player hat seine eigene Rolle für dieses Gerät, seine Bibliothek, Playlists, sein Licht und seine Einstellungen. Einstellungen mit dem Hinweis „Nur für dieses Gerät“ gelten für alle Player. Den Wiedergabeverlauf der [intelligenten Zufallswiedergabe](smart-shuffle) teilen sich alle Player. Ein [Licht-Widget](lights) bleibt beim Player, für den es eingerichtet wurde.

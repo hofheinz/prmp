@@ -53,24 +53,6 @@ fun VideoSettings() {
     if ("video_mode" in st.server?.capabilities.orEmpty()) VideoModeSetting(st.videoMode)
     if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
     val caps = st.server?.capabilities.orEmpty()
-    if ("remote_keys" in caps) {
-        RemoteKeysSetting(
-            st.remoteKeys,
-            guide = "tv_screen_guide" in caps,
-            teletext = "teletext" in caps,
-            remote = "remote_input" in caps,
-            lastChannel = "tv_previous" in caps,
-            info = "info_pages" in caps,
-        )
-    }
-    if ("volume_on_tv" in caps && st.volumeControl.adjustable) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_volume_on_tv)) },
-            supportingContent = { Text(stringResource(R.string.settings_volume_on_tv_text)) },
-            trailingContent = { Switch(checked = st.volumeOnTv, onCheckedChange = { v -> repo.command { setOptions(volumeOnTv = v) } }) },
-            modifier = Modifier.clickable { repo.command { setOptions(volumeOnTv = !st.volumeOnTv) } },
-        )
-    }
     val autoplay = st.onlineAutoplay
     if ("online_video" in caps && autoplay != null) {
         ListItem(
@@ -198,7 +180,7 @@ internal fun remoteActionLabel(a: String) = when (a) {
  * for each there is ([info]).
  */
 @Composable
-private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean, lastChannel: Boolean, info: Boolean) {
+internal fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean, lastChannel: Boolean, info: Boolean) {
     val keys = REMOTE_KEYS.filter { (teletext || it !in COLOUR_KEYS) && (lastChannel || it != "back") } +
         if (remote) REMOTE_INPUT_KEYS else emptyList()
     val repo = LocalContext.current.app.repository

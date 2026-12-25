@@ -25,7 +25,7 @@ data class ServerConfig(
     val id: Long = 0,
     /** The name the player gives itself (its host name), as last seen; "" until known. */
     val name: String = "",
-    /** The name given on this device (Settings → Players); "" if none. */
+    /** The name given on this device (Settings → Player); "" if none. */
     val label: String = "",
 ) {
     /** What to call the player: the name given here, else its own, else its address. */

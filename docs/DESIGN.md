@@ -5145,6 +5145,51 @@ the tiles (`GET /info/views`).
   draws (about 0.2 s on the build machine), a matchday being played,
   reports of traffic jams (there were none).
 
+### 8.13zzr Settings with tabs; favourite teams (0.8.41)
+
+**Settings with tabs.** The Settings were one long list, in which some
+entries stood below a heading they had nothing to do with (*Smart shuffle
+and listening history* below *Information pages*), and *Online* held what
+had only the download in common.
+
+- Four tabs by what a setting is about: *App* (how the app looks and
+  works), *Music & sound*, *TV & video*, *Player* (which player, its
+  library, its devices). Not by where a setting is stored (this device or
+  the player): that is of interest when changing it, but nobody looks for a
+  setting by it. A line at the top of the tab or below a heading says it.
+- Every entry has a heading. What *Online* held went to its subject:
+  lyrics and MusicBrainz to the music, the TV guide to the TV, fetching
+  details and exporting metadata files to the library.
+- *When the TV switches off* and *comes on* were under *Behaviour* with the
+  taps and swipes of the app; they are the player's and now stand with the
+  TV remote's keys and the volume on the TV.
+- *Unpair this device* had a section of its own and an entry in the menu of
+  the player. The menu's stays: it says which player is meant.
+- The tab *TV & video* is left out for a player with nothing to set there
+  (`settingsTabs`). Until the player has answered, the tabs say so instead
+  of being empty.
+
+**Favourite teams.** A football item has `teams` and `highlight`.
+
+- Kept by name, not by OpenLigaDB's number: the same club has different
+  numbers in some leagues, and the teletext leagues have none. A name
+  chosen from one league also marks the club in another (the cup). The
+  abbreviations of teletext are matched as for its tables (`stands_for`).
+- Their matches come first in every list, otherwise the order stays that of
+  the kick-off. On a tile, a league in which a favourite is playing right
+  now comes before the others.
+- The mark is a tint and a bar at the left edge, the same in matches and
+  tables: no colour alone, and no sign beside a name that may already fill
+  its column.
+- `GET /info/leagues/{key}/teams` gives the names to choose from (kept for
+  an hour). For teletext they are those of the table, or of the matches
+  while there is no table.
+- The pages are stored as before; an item without the new fields has no
+  favourites. The format of the configuration stays 29.
+- *Checked*: with made-up matches in every view, and the teams of the
+  Bundesliga, the cup and both teletext leagues from their sources. *Not
+  checked yet*: a matchday being played.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

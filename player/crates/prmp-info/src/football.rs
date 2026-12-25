@@ -2,6 +2,7 @@
 //! have may come from [`crate::teletext`].
 
 use crate::canvas::Color;
+use crate::teletext::stands_for;
 use crate::text::parse_iso;
 use serde_json::Value;
 
@@ -135,6 +136,28 @@ impl League {
     }
 }
 
+/// The favourite teams of a page, by name: a club has the same one in its
+/// league and in a cup, but not always the same number.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Favourites<'a>(pub &'a [String]);
+
+impl Favourites<'_> {
+    /// Whether `t` is one of them. Teletext abbreviates names, so there the
+    /// beginnings of the words are enough.
+    pub fn has(&self, t: &Team) -> bool {
+        let lower = t.name.to_lowercase();
+        self.0.iter().any(|f| {
+            let same = f.to_lowercase() == lower;
+            same || (t.id == 0 && (stands_for(&t.name, f) || stands_for(f, &t.name)))
+        })
+    }
+
+    /// Whether one of them plays in `m`.
+    pub fn play(&self, m: &Match) -> bool {
+        self.has(&m.home) || self.has(&m.away)
+    }
+}
+
 /// A league the provider has.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Known {
@@ -221,6 +244,21 @@ fn without_season(name: &str) -> String {
 /// The address of the matches of a league's current matchday (its round).
 pub fn current_url(key: &str) -> String {
     format!("{API}/getmatchdata/{key}")
+}
+
+/// The address of the list of a league's teams.
+pub fn teams_url(key: &str, season: u32) -> String {
+    format!("{API}/getavailableteams/{key}/{season}")
+}
+
+/// Read the answer to [`teams_url`]: the names, in the order of the
+/// alphabet.
+pub fn parse_teams(v: &Value) -> Vec<String> {
+    let name = |t: &Value| t["teamName"].as_str().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+    let mut all: Vec<String> = v.as_array().into_iter().flatten().filter_map(name).collect();
+    all.sort_by_key(|n| n.to_lowercase());
+    all.dedup();
+    all
 }
 
 /// Which matchday an answer to [`current_url`] is about.
@@ -547,5 +585,22 @@ mod tests {
         assert_eq!(colors("Borussia Dortmund").0, Color::hex(0xfde100));
         assert_eq!(colors("FC Viktoria Köln").0, Color::hex(0xd2001a));
         assert_eq!(colors("SV Musterdorf"), colors("SV Musterdorf"));
+    }
+
+    #[test]
+    fn favourites_are_found_by_their_names() {
+        let chosen = ["1.FC Probe".to_owned(), "SG Muster-Beispielstadt".to_owned()];
+        let f = Favourites(&chosen);
+        let team = |id: u64, name: &str| Team { id, name: name.into(), short: name.into() };
+        assert!(f.has(&team(7, "1.FC Probe")) && f.has(&team(0, "1.fc probe")));
+        // Teletext shortens names; a provider with numbers for teams does not.
+        assert!(f.has(&team(0, "Muster-Beisp.")));
+        assert!(!f.has(&team(9, "Muster-Beisp.")));
+        assert!(!f.has(&team(7, "1.FC Probe II")));
+        let m = Match { home: team(1, "Andere"), away: team(7, "1.FC Probe"), ..Match::default() };
+        assert!(f.play(&m) && !Favourites::default().play(&m));
+        let v =
+            json!([{"teamName": "b Muster"}, {"teamName": "A Muster "}, {"teamName": ""}, {"teamName": "A Muster"}]);
+        assert_eq!(parse_teams(&v), ["A Muster", "b Muster"]);
     }
 }

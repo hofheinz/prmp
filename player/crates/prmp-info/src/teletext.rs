@@ -360,7 +360,7 @@ pub fn league(matches: Vec<Match>, round: String, table: Vec<Row>, now: i64) -> 
 
 /// Whether `short` may stand for `whole`: each of its words begins one of
 /// the whole name's, in order; second teams only for second teams.
-fn stands_for(short: &str, whole: &str) -> bool {
+pub(crate) fn stands_for(short: &str, whole: &str) -> bool {
     let words = |t: &str| -> Vec<String> {
         t.to_lowercase()
             .split(|c: char| !c.is_alphanumeric() && c != '\'')
@@ -374,7 +374,7 @@ fn stands_for(short: &str, whole: &str) -> bool {
         return false;
     }
     let mut rest = w.iter();
-    s.iter().all(|s| rest.any(|w| w.starts_with(s.as_str())))
+    !s.is_empty() && s.iter().all(|s| rest.any(|w| w.starts_with(s.as_str())))
 }
 
 /// Add to `l` what is known from elsewhere about the same matches: from the

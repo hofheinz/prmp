@@ -3,10 +3,10 @@
 Seiten für den Fernseher mit Wetter, Fußballergebnissen, Spritpreisen und Autobahnsperrungen. Du stellst sie in der App zusammen; eine Taste der Fernbedienung oder eine Schaltfläche in [Läuft gerade](now-playing) zeigt eine Seite auf dem Fernseher und nimmt sie wieder weg. Was gerade läuft, läuft weiter: Die Seite liegt über einem Film oder Sender, und ohne Bild (Musik, Radio oder gar nichts) füllt sie den Bildschirm. Über einer [Webseite](web) lässt sie sich nicht zeigen.
 
 ## Seiten einrichten
-[Einstellungen](settings) → **Infoseiten** öffnet die Seiten, der Stift oben ihre Einrichtung. Ändern können sie Administrator-Geräte; gespeichert sind sie auf dem Player.
+[Einstellungen](settings) → TV & Video → **Infoseiten** öffnet die Seiten, der Stift oben ihre Einrichtung. Ändern können sie Administrator-Geräte; gespeichert sind sie auf dem Player.
 - **Seite hinzufügen** legt bis zu vier Seiten an, jede mit bis zu vier Teilen. **Teil hinzufügen** setzt Wetter, Fußball, Spritpreise oder Autobahnen darauf. Tippe auf einen Teil, um ihn zu ändern. Das Menü daneben verschiebt oder entfernt ihn.
 - Eine Seite mit nur einem Teil zeigt ihn gleich ganz. Bei mehreren bekommt der erste am meisten Platz.
-- **Taste der Fernbedienung** legt fest, welche Taste diese Seite zeigt. So kann jede Seite ihre eigene haben, zum Beispiel die App-Tasten einer Bluetooth-Fernbedienung. Das geht auch unter Einstellungen → Video → **Tasten der TV-Fernbedienung**.
+- **Taste der Fernbedienung** legt fest, welche Taste diese Seite zeigt. So kann jede Seite ihre eigene haben, zum Beispiel die App-Tasten einer Bluetooth-Fernbedienung. Das geht auch unter Einstellungen → TV & Video → **Tasten der TV-Fernbedienung**.
 - **Von selbst schließen** nimmt eine Seite einige Minuten nach dem letzten Tastendruck vom Fernseher. Mit *Nie* bleibt sie stehen, zum Beispiel für ein Spiel.
 
 ## Auf dem Fernseher
@@ -19,7 +19,7 @@ Seiten für den Fernseher mit Wetter, Fußballergebnissen, Spritpreisen und Auto
 Auch wenn du einen Film, einen Sender oder eine Webseite startest, schließt sich die Seite.
 
 ## In der App
-Langes Drücken auf die Schaltfläche in Läuft gerade oder Einstellungen → **Infoseiten** zeigt die Seiten in der App. Tippe auf einen Teil, um ihn ganz zu sehen; mit zwei Fingern vergrößerst du das Bild. Die Fernseher-Schaltfläche zeigt die Seite auf dem Fernseher. Solange sie dort steht, zeigen beide dasselbe.
+Langes Drücken auf die Schaltfläche in Läuft gerade oder Einstellungen → TV & Video → **Infoseiten** zeigt die Seiten in der App. Tippe auf einen Teil, um ihn ganz zu sehen; mit zwei Fingern vergrößerst du das Bild. Die Fernseher-Schaltfläche zeigt die Seite auf dem Fernseher. Solange sie dort steht, zeigen beide dasselbe.
 
 ## Wetter
 - Der **Überblick** enthält das Wetter jetzt, eine Kurve für die nächsten Stunden und die nächsten Tage. Die Linie ist die Temperatur, von kalt bis warm eingefärbt. Die Balken sind Regen, in Weiß Schnee. Dunkle Streifen sind die Nächte. Die kleinen blauen Prozentzahlen sind die Regenwahrscheinlichkeit.
@@ -29,6 +29,8 @@ Langes Drücken auf die Schaltfläche in Läuft gerade oder Einstellungen → **
 
 ## Fußball
 Wähle bis zu acht Ligen, von der Bundesliga bis zu den Staffeln der Regionalliga. Die Seite zeigt den aktuellen Spieltag; laufende Spiele haben ein rotes Ergebnis. Ganz gezeigt hat eine Liga ihre Torschützen und die Tabelle.
+
+Unter **Lieblingsmannschaften** wählst du bis zu 20 Mannschaften aus diesen Ligen. Ihre Spiele stehen zuerst und sind markiert. So siehst du sie auch dann, wenn für den ganzen Spieltag kein Platz ist. **Lieblingsmannschaften in der Tabelle hervorheben** markiert sie auch dort; das lässt sich ausschalten.
 
 Die Ergebnisse kommen von OpenLigaDB, einer Datenbank, die Freiwillige pflegen. In der Bundesliga erscheinen Tore meist innerhalb weniger Minuten. In kleineren Ligen kommen sie manchmal erst nach dem Spiel, oder eine Liga fehlt für eine Saison. Einen Liveticker ersetzt das also nicht.
 

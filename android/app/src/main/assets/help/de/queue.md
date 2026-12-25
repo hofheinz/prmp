@@ -9,6 +9,6 @@ Sie ist der letzte Reiter von [Musik](music). Auch die Schaltfläche **Warteschl
 - **Warteschlange leeren** beendet die Wiedergabe und entfernt alle Titel.
 - **Warteschlange als Playlist speichern** bewahrt sie für später auf (siehe [Playlists](playlists)).
 
-Auf breiten Bildschirmen kann die Warteschlange neben den anderen Ansichten stehen bleiben (siehe [Einstellungen](settings), Bedienung → **Warteschlange neben anderen Ansichten**). Solange der Reiter Warteschlange offen ist, wird sie dort ausgeblendet.
+Auf breiten Bildschirmen kann die Warteschlange neben den anderen Ansichten stehen bleiben (siehe [Einstellungen](settings) → App → **Warteschlange neben anderen Ansichten**). Solange der Reiter Warteschlange offen ist, wird sie dort ausgeblendet.
 
 Die [intelligente Zufallswiedergabe](smart-shuffle) kann die Warteschlange selbstständig auffüllen.

@@ -26,8 +26,8 @@ tap() {
 	adb shell uiautomator dump /sdcard/ui.xml >/dev/null
 	adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
 	xy=$(python3 - "$out/ui.xml" "$1" <<'PY'
-import re, sys
-xml, label = open(sys.argv[1]).read(), sys.argv[2]
+import html, re, sys
+xml, label = open(sys.argv[1]).read(), html.escape(sys.argv[2])
 for node in re.findall(r"<node [^>]*>", xml):
     if f'text="{label}"' in node or f'content-desc="{label}"' in node:
         x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
@@ -118,6 +118,11 @@ for label in Music Playlists Favourites Queue Artists Radio Settings; do
 	sleep 2
 done
 adb exec-out screencap -p > "$out/settings.png"
+for label in "Music & sound" "TV & video" Player; do
+	tap "$label" || { echo "Settings have no tab $label"; exit 1; }
+	sleep 1
+done
+adb exec-out screencap -p > "$out/settings-player.png"
 adb logcat -d > "$out/logcat-screens.txt"
 if grep -q "FATAL EXCEPTION" "$out/logcat-screens.txt"; then
 	echo "App crashed on a screen:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-screens.txt"; exit 1
@@ -160,7 +165,7 @@ grep_screen 'content-desc="Back"' && { echo "Music tab did not replace the lyric
 tap "Now playing" && sleep 2
 grep_screen 'content-desc="Back"' && { echo "Now playing still shows the lyrics"; exit 1; }
 # Surround screen: presets and a speaker test (skipped if not on screen).
-if tap Settings && sleep 2 && tap "Surround sound"; then
+if tap Settings && sleep 2 && tap "Music & sound" && sleep 1 && tap "Surround sound"; then
 	sleep 2
 	tap "Concert hall" || echo "(no preset chips: stereo layout)"
 	tap "Front left" && sleep 2

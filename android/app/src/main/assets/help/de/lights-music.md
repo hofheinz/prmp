@@ -2,7 +2,7 @@
 
 Während Musik läuft, nehmen die gewählten Lampen die Farben des Albumcovers an. Endet die Musik oder startet ein [Video](videos), kehren die Lampen in ihren vorherigen Zustand zurück.
 
-Du öffnest diese Ansicht über das Menü des Reiters [Licht](lights) oder in den [Einstellungen](settings) unter Klang. **Der Musik folgen** schaltet das Licht zur Musik ein.
+Du öffnest diese Ansicht über das Menü des Reiters [Licht](lights) oder unter [Einstellungen](settings) → Musik & Klang. **Der Musik folgen** schaltet das Licht zur Musik ein.
 
 ## Effekte
 - **Coverfarben**: ruhig. Die Farben des Covers ändern sich sanft mit jedem Titel.

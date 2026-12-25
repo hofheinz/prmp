@@ -135,6 +135,8 @@ pub struct Info {
     seen: Mutex<HashMap<String, Seen>>,
     roads: Mutex<Roads>,
     known: Mutex<Option<(i64, Arc<Vec<Known>>)>>,
+    /// The teams of the leagues asked for, by the league's key, and when.
+    teams: Mutex<HashMap<String, (i64, Vec<String>)>>,
     changed: watch::Sender<u64>,
 }
 
@@ -172,6 +174,7 @@ impl Info {
             seen: Mutex::default(),
             roads: Mutex::default(),
             known: Mutex::default(),
+            teams: Mutex::default(),
             changed: watch::Sender::new(0),
         }
     }
@@ -588,6 +591,44 @@ impl Info {
         let l = Arc::new(l);
         *self.known.lock().unwrap() = Some((t, l.clone()));
         Ok(l)
+    }
+
+    /// The names of a league's teams, `None` for a league there is not.
+    /// Kept for an hour: a season's first days may still add some. Blocks.
+    pub fn teams(&self, key: &str) -> Result<Option<Vec<String>>, NetError> {
+        let t = now();
+        if let Some((_, l)) = self.teams.lock().unwrap().get(key).filter(|(at, _)| t - at < 3600) {
+            return Ok(Some(l.clone()));
+        }
+        if !self.net.enabled() {
+            return Err(NetError::Disabled);
+        }
+        let teams = if let Some(s) = teletext::source(key) {
+            let page = |page| self.text_page(s, page, 1).map(|(lines, _)| lines);
+            let mut l: Vec<String> = page(s.table)
+                .map(|l| teletext::parse_table(&l))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| r.team.name)
+                .collect();
+            if l.is_empty() {
+                // Before the season's first table: whoever plays next.
+                let lines = page(s.matches).map_err(|_| NetError::Failed("teletext did not answer".into()))?;
+                l = teletext::parse_matches(&lines, t).0.into_iter().flat_map(|m| [m.home.name, m.away.name]).collect();
+            }
+            l.sort_by_key(|n| n.to_lowercase());
+            l.dedup();
+            l
+        } else {
+            let Some(season) = self.known_leagues()?.iter().find(|k| k.key == key).map(|k| k.season) else {
+                return Ok(None);
+            };
+            football::parse_teams(&self.net.get_json(&football::teams_url(key, season))?)
+        };
+        if !teams.is_empty() {
+            self.teams.lock().unwrap().insert(key.to_owned(), (t, teams.clone()));
+        }
+        Ok(Some(teams))
     }
 }
 

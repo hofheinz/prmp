@@ -103,7 +103,7 @@ sealed interface UiEvent {
  */
 class PlayerRepository(private val store: ServerStore, private val scope: CoroutineScope) {
     private val _servers = MutableStateFlow(store.all())
-    /** Every paired player, in the order paired (Settings → Players). */
+    /** Every paired player, in the order paired (Settings → Player). */
     val servers: StateFlow<List<ServerConfig>> = _servers.asStateFlow()
 
     private val _server = MutableStateFlow(_servers.value.firstOrNull { it.id == store.active } ?: _servers.value.firstOrNull())
@@ -254,7 +254,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         activate(stored)
     }
 
-    /** Operate paired player [id] from now on (Settings → Players); nothing if it is the one operated. */
+    /** Operate paired player [id] from now on (Settings → Player); nothing if it is the one operated. */
     fun switchTo(id: Long) {
         if (id == _server.value?.id) return
         activate(_servers.value.firstOrNull { it.id == id } ?: return)

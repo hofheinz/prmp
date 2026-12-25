@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -91,6 +93,9 @@ import kotlin.math.roundToInt
 private val CLOSE_AFTER = listOf(1, 2, 5, 10, 20, 30, 60, 0)
 /** How many leagues an item can have. */
 private const val MAX_LEAGUES = 8
+
+/** How many favourite teams an item can have. */
+private const val MAX_TEAMS = 20
 private const val FUEL_KEY_PAGE = "https://creativecommons.tankerkoenig.de/"
 
 // ---- changes (pure, tested) ----
@@ -372,13 +377,16 @@ private fun PageNameDialog(name: String, new: Boolean, onDismiss: () -> Unit, on
 
 // ---- an item ----
 
-/** What an item shows: where, how much, which leagues. */
+/** What an item shows: where, how much, which leagues and favourite teams. */
 @Composable
 private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismiss: () -> Unit, onSave: (InfoItem) -> Unit) {
     var i by remember { mutableStateOf(item) }
     // A new one without a place begins with the search for it.
     var searching by remember { mutableStateOf(new && item.kind != "football" && item.place == null) }
     var choosing by remember { mutableStateOf(false) }
+    var favourites by remember { mutableStateOf(false) }
+    val snap by LocalContext.current.app.repository.status.collectAsStateWithLifecycle()
+    val withTeams = "info_teams" in snap?.status?.server?.capabilities.orEmpty()
     val complete = if (i.kind == "football") !i.leagues.isNullOrEmpty() else i.place != null
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -389,7 +397,16 @@ private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismis
                 if (i.kind == "football") {
                     val none = stringResource(R.string.pages_leagues_none)
                     Setting(R.string.pages_leagues, i.leagues.orEmpty().joinToString("\n") { it.name }.ifEmpty { none }) { choosing = true }
+                    val teams = i.teams.orEmpty()
+                    if (withTeams) {
+                        Setting(R.string.pages_teams, teams.joinToString(", ").ifEmpty { stringResource(R.string.pages_teams_none) }) {
+                            if (!i.leagues.isNullOrEmpty()) favourites = true
+                        }
+                    }
                     Toggle(R.string.pages_show_table, null, i.table != false) { i = i.copy(table = it) }
+                    if (withTeams && teams.isNotEmpty() && i.table != false) {
+                        Toggle(R.string.pages_highlight, null, i.highlight != false) { i = i.copy(highlight = it) }
+                    }
                     Note(R.string.pages_football_note)
                 } else {
                     Setting(R.string.pages_place, i.place?.name ?: stringResource(R.string.pages_place_none)) { searching = true }
@@ -439,6 +456,12 @@ private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismis
         LeaguesDialog(i.leagues.orEmpty(), onDismiss = { choosing = false }) { l ->
             choosing = false
             i = i.copy(leagues = l)
+        }
+    }
+    if (favourites) {
+        TeamsDialog(i.leagues.orEmpty(), i.teams.orEmpty(), onDismiss = { favourites = false }) { t ->
+            favourites = false
+            i = i.copy(teams = t)
         }
     }
 }
@@ -610,6 +633,101 @@ private fun LeaguesDialog(chosen: List<InfoLeague>, onDismiss: () -> Unit, onOk:
 internal fun shownLeagues(all: List<InfoLeague>, chosen: List<InfoLeague>, filter: String): List<InfoLeague> {
     val words = filter.lowercase().split(' ').filter { it.isNotEmpty() }
     return (chosen + all).distinctBy { it.key }.filter { l -> words.all { it in l.name.lowercase() || it in l.key.lowercase() } }
+}
+
+/**
+ * Choose favourite teams from those of the chosen [leagues], below a
+ * heading for each league; the [chosen] ones first.
+ */
+@Composable
+private fun TeamsDialog(leagues: List<InfoLeague>, chosen: List<String>, onDismiss: () -> Unit, onOk: (List<String>) -> Unit) {
+    val repo = LocalContext.current.app.repository
+    var picked by remember { mutableStateOf(chosen) }
+    var filter by remember { mutableStateOf("") }
+    // Each league's teams as they arrive, or why there are none.
+    var found by remember { mutableStateOf(mapOf<String, Result<List<String>>>()) }
+    LaunchedEffect(Unit) {
+        for (l in leagues) {
+            launch {
+                val r = tryTo(repo) { api?.infoTeams(l.key)?.teams.orEmpty() }
+                found = found + (l.key to r)
+            }
+        }
+    }
+    val title = stringResource(R.string.pages_teams_chosen)
+    val rows = teamRows(leagues, found.mapValues { it.value.getOrDefault(emptyList()) }, chosen, filter, title)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pages_teams)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    label = { Text(stringResource(R.string.pages_leagues_filter)) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                found.values.firstNotNullOfOrNull { it.exceptionOrNull() }?.let {
+                    Text(it.message ?: it.toString(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(rows, key = { "${it.league} ${it.team}" }) { r ->
+                        val t = r.team
+                        if (t == null) {
+                            Text(
+                                r.league,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
+                            )
+                            return@items
+                        }
+                        val on = t in picked
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .toggleable(on, enabled = on || picked.size < MAX_TEAMS, role = Role.Checkbox) { v ->
+                                    picked = if (v) picked + t else picked - t
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = null, enabled = on || picked.size < MAX_TEAMS)
+                            Text(t, Modifier.padding(start = 12.dp))
+                        }
+                    }
+                }
+                if (found.size < leagues.size) CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp), strokeWidth = 2.dp)
+                if (picked.size >= MAX_TEAMS) Note(R.string.pages_teams_most)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOk(picked) }) { Text(stringResource(R.string.action_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** A line of the list of teams: a [team], or ([team] null) the name of the league whose teams follow. */
+internal data class TeamRow(val league: String, val team: String?)
+
+/**
+ * The teams to choose from: those [chosen] when the list opened (below
+ * [title]), then each league's, all by every word of [filter]. A heading
+ * without teams is left out.
+ */
+internal fun teamRows(
+    leagues: List<InfoLeague>,
+    teams: Map<String, List<String>>,
+    chosen: List<String>,
+    filter: String,
+    title: String,
+): List<TeamRow> {
+    val words = filter.lowercase().split(' ').filter { it.isNotEmpty() }
+    fun part(name: String, of: List<String>): List<TeamRow> {
+        val shown = of.distinct().filter { t -> words.all { it in t.lowercase() } }
+        return if (shown.isEmpty()) emptyList() else listOf(TeamRow(name, null)) + shown.map { TeamRow(name, it) }
+    }
+    return part(title, chosen) + leagues.distinctBy { it.name }.flatMap { part(it.name, teams[it.key].orEmpty()) }
 }
 
 /** The key for the fuel prices; it is sent to the player and never shown again. */

@@ -131,7 +131,6 @@
     <string name="sort_year">Nach Jahr</string>
     <string name="sort_added">Zuletzt hinzugefügt</string>
     <string name="library_empty">Die Musikbibliothek ist leer.</string>
-    <string name="settings_music_library">Musikbibliothek</string>
     <string name="disc_n">CD %1$d</string>
     <string name="search_hint">Interpreten, Alben, Titel</string>
     <string name="search_nothing">Nichts gefunden.</string>
@@ -280,7 +279,7 @@
     <string name="action_lyrics">Liedtext</string>
     <string name="lyrics_search_again">Erneut online suchen</string>
     <string name="lyrics_not_found">Für diesen Titel wurde kein Liedtext gefunden.</string>
-    <string name="lyrics_none_local">In der Musikbibliothek gibt es keinen Liedtext für diesen Titel (weder ein Liedtext-Tag noch eine .lrc-Datei). Um online zu suchen, schalte unter Einstellungen → Online „Liedtexte von LRCLIB“ ein.</string>
+    <string name="lyrics_none_local">In der Musikbibliothek gibt es keinen Liedtext für diesen Titel (weder ein Liedtext-Tag noch eine .lrc-Datei). Um online zu suchen, schalte unter Einstellungen → Musik &amp; Klang „Liedtexte von LRCLIB“ ein.</string>
     <string name="lyrics_error">lrclib.net ist nicht erreichbar: %1$s</string>
     <string name="lyrics_instrumental">Dieser Titel ist instrumental.</string>
     <string name="lyrics_source_file">Liedtext aus einer .lrc-Datei in der Musikbibliothek</string>
@@ -308,6 +307,17 @@
     <string name="conn_disconnected">nicht verbunden</string>
 
     <!-- Settings -->
+    <string name="settings_tab_app">App</string>
+    <string name="settings_tab_music">Musik &amp; Klang</string>
+    <string name="settings_tab_tv">TV &amp; Video</string>
+    <string name="settings_tab_player">Player</string>
+    <string name="settings_tab_app_note">Diese Einstellungen gelten nur für dieses Gerät.</string>
+    <string name="settings_tab_tv_note">Diese Einstellungen liegen auf dem Player und gelten für alle Geräte.</string>
+    <string name="settings_screens">Ansichten</string>
+    <string name="settings_tv">Fernseher und Fernbedienung</string>
+    <string name="settings_library">Bibliothek</string>
+    <string name="settings_lyrics">Liedtexte und MusicBrainz</string>
+    <string name="settings_not_yet">Diese Einstellungen liegen auf dem Player. Sie erscheinen, sobald dieses Gerät mit ihm verbunden ist.</string>
     <string name="settings_players">Player</string>
     <string name="settings_players_note">Die App bedient jeweils einen; tippe auf einen anderen, um zu ihm zu wechseln</string>
     <string name="action_pair_another">Mit einem weiteren Player koppeln</string>
@@ -321,10 +331,8 @@
     <string name="settings_devices">Gekoppelte Geräte</string>
     <string name="device_this">%1$s (dieses Gerät)</string>
     <string name="device_info">%1$s · zuletzt gesehen %2$s</string>
-    <string name="settings_this_device">Dieses Gerät</string>
     <string name="settings_about">Über</string>
     <string name="settings_behaviour">Bedienung</string>
-    <string name="settings_online">Online</string>
     <!-- Appearance (settings) -->
     <string name="settings_appearance">Darstellung</string>
     <string name="settings_theme">Hell oder dunkel</string>
@@ -366,7 +374,6 @@
     <string name="replaygain_off">Aus</string>
     <string name="settings_scope_player">Auf dem Player gespeichert, für alle Geräte</string>
     <string name="settings_scope_device">Nur für dieses Gerät</string>
-    <string name="settings_for_all_devices">für alle Geräte</string>
     <string name="settings_tv_standby">Wenn der Fernseher ausgeht, während ein Film oder Musik läuft</string>
     <string name="settings_tv_on">Wenn der Fernseher wieder angeht</string>
     <string name="tv_on_live_tv">Fernsehen auf dem letzten Sender</string>
@@ -503,7 +510,7 @@
     <string name="outcome_finished">ganz</string>
     <string name="outcome_partial">teilweise</string>
     <string name="outcome_skipped">übersprungen</string>
-    <string name="settings_smart">Intelligente Zufallswiedergabe und Hörverlauf</string>
+    <string name="settings_smart">Vorlieben und Hörverlauf</string>
     <plurals name="settings_smart_detail">
         <item quantity="one">%1$d Wiedergabe auf diesem Gerät aufgezeichnet</item>
         <item quantity="other">%1$d Wiedergaben auf diesem Gerät aufgezeichnet</item>
@@ -534,7 +541,7 @@
     <string name="surround_presets">Voreinstellungen</string>
     <string name="surround_tuning">Feineinstellung</string>
     <string name="surround_tuning_text">Änderungen sind sofort zu hören und werden als „Eigene“ gespeichert.</string>
-    <string name="surround_stereo_hint">Schalte unter Einstellungen → Klang „5.1-Surround“ ein, um den Upmix zu verwenden.</string>
+    <string name="surround_stereo_hint">Schalte unter Einstellungen → Musik &amp; Klang „5.1-Surround“ ein, um den Upmix zu verwenden.</string>
     <string name="surround_soundbar_hint">Tipp: Stelle die Soundbar auf den Klangmodus „Standard“. Ihr eigener „Surround“-Modus verteilt Stereo ebenfalls auf alle Lautsprecher und verdeckt so den Unterschied. Vergleiche mit „Direkt“.</string>
     <string name="surround_reset">Zurück zu %1$s</string>
     <string name="section_centre">Mitte</string>
@@ -945,7 +952,7 @@
     <string name="tv_guide_choose">Aus dem TV-Programm wählen</string>
     <string name="tv_guide_pick">Sender im TV-Programm</string>
     <string name="tv_guide_search_hint">Name oder ID</string>
-    <string name="tv_guide_pick_empty">Die Sender des TV-Programms sind nach dessen nächster Aktualisierung bekannt (Einstellungen → Online → TV-Programm).</string>
+    <string name="tv_guide_pick_empty">Die Sender des TV-Programms sind nach dessen nächster Aktualisierung bekannt (Einstellungen → TV &amp; Video → TV-Programm).</string>
     <string name="tv_guide_paired">Für %1$s</string>
     <string name="tv_remove_channel_q">%1$s aus der Senderliste entfernen?</string>
     <string name="tv_shown_text">Ausgeblendete Sender fehlen in der Liste, beim Umschalten und in der Nummerierung.</string>
@@ -965,7 +972,7 @@
     <string name="video_make_main">Haupttitel</string>
     <string name="video_main_reset">Wieder den Player wählen lassen</string>
     <string name="tv_guide">TV-Programm</string>
-    <string name="tv_guide_none">Keine Programminformationen für diesen Sender. Das TV-Programm wird unter Einstellungen → Online eingerichtet.</string>
+    <string name="tv_guide_none">Keine Programminformationen für diesen Sender. Das TV-Programm wird unter Einstellungen → TV &amp; Video eingerichtet.</string>
     <string name="tv_guide_watch">Ansehen</string>
     <string name="tv_guide_next">%1$s %2$s</string>
     <string name="tv_guide_until">bis %1$s</string>
@@ -1534,7 +1541,7 @@
     <string name="web_fs_click_hint">Beim Start der Wiedergabe klickt der Player auf das Element mit diesem CSS-Selektor (für Seiten, auf denen die automatische Erkennung keine Schaltfläche findet).</string>
     <string name="web_fs_off_hint">Die Seite bleibt unverändert.</string>
     <string name="web_play_mpv">Stream an mpv übergeben</string>
-    <string name="web_play_mpv_hint">Der Browser ermittelt nur den Stream des gewählten Videos, und mpv gibt ihn wieder. Das läuft flüssiger und nutzt die Einstellungen unter Einstellungen → Video. Verwende das nur, wenn der Anbieter es erlaubt. DRM-geschützte Streams lassen sich so nicht wiedergeben.</string>
+    <string name="web_play_mpv_hint">Der Browser ermittelt nur den Stream des gewählten Videos, und mpv gibt ihn wieder. Das läuft flüssiger und nutzt die Einstellungen unter Einstellungen → TV &amp; Video. Verwende das nur, wenn der Anbieter es erlaubt. DRM-geschützte Streams lassen sich so nicht wiedergeben.</string>
     <string name="web_type_hint">Text für die Seite (zuerst ein Feld anklicken)</string>
     <string name="web_type_send">Text senden</string>
     <string name="web_back">Zurück</string>
@@ -1657,6 +1664,12 @@
     <string name="pages_leagues_none">Keine gewählt</string>
     <string name="pages_leagues_filter">Nach Namen suchen</string>
     <string name="pages_leagues_most">Es können höchstens acht Ligen sein.</string>
+    <string name="pages_teams">Lieblingsmannschaften</string>
+    <string name="pages_teams_none">Keine gewählt</string>
+    <string name="pages_teams_chosen">Gewählt</string>
+    <string name="pages_teams_first">%s zuerst</string>
+    <string name="pages_teams_most">Es können höchstens 20 Lieblingsmannschaften sein.</string>
+    <string name="pages_highlight">Lieblingsmannschaften in der Tabelle hervorheben</string>
     <string name="pages_show_table">Tabelle</string>
     <string name="pages_football_note">Die Ergebnisse kommen von OpenLigaDB, wo Freiwillige sie eintragen. Tore können einige Minuten später erscheinen, in kleineren Ligen erst nach dem Spiel. Die Regionalligen West und Südwest kommen aus dem WDR Text und dem SWR Text.</string>
     <string name="pages_show_radar">Regenradar</string>

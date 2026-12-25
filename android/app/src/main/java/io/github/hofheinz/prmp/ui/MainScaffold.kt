@@ -353,7 +353,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && !queueTabShown &&
                     "queue" in snap?.status?.server?.capabilities.orEmpty()
                 Row(Modifier.fillMaxSize()) {
-                // Changing screens and going back as set in Settings → Appearance.
+                // Changing screens and going back as set in Settings → App.
                 val animations = LocalAnimations.current
                 NavHost(
                     nav,

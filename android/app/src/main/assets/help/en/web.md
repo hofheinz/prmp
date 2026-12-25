@@ -25,7 +25,7 @@ For each page you choose:
 - **Hand the stream to mpv**: the browser only finds the stream (HLS or DASH) of the chosen video and passes it to mpv. mpv plays it like a TV channel: more smoothly, and with the video settings for films (display mode, HDR, surround). Use this only where the site permits it. The page closes once mpv plays.
 - **Start by itself**: the player takes over as soon as any video plays, without **Watch on the TV**. This suits pages that show only the video you want, with no previews.
 
-When the stream is handed to mpv, the player takes the best of the stream's qualities that it can play smoothly: any size for HEVC, which the Pi decodes in hardware, and up to 1080p for other formats, such as H.264. The player's configuration can set another limit (**[web] stream_limit**). With **Display mode** set to *Auto* ([Settings](settings) → Video), the TV then switches to that quality's resolution and frame rate. For example, a 1080p stream at 60 frames per second plays in 1080p at 60 Hz, and the TV scales it up instead of the player.
+When the stream is handed to mpv, the player takes the best of the stream's qualities that it can play smoothly: any size for HEVC, which the Pi decodes in hardware, and up to 1080p for other formats, such as H.264. The player's configuration can set another limit (**[web] stream_limit**). With **Display mode** set to *Auto* ([Settings](settings) → TV & video), the TV then switches to that quality's resolution and frame rate. For example, a 1080p stream at 60 frames per second plays in 1080p at 60 Hz, and the TV scales it up instead of the player.
 
 ## The touchpad
 The page is shown only on the TV, with a mouse pointer. **Touchpad** (in Now playing, or the mouse button at the top of the tab) turns this device into a touchpad for it:
@@ -55,4 +55,4 @@ The TV remote also works (HDMI-CEC):
 - **▶** starts watching while you are choosing. Otherwise **play**, **pause** and **stop** work as usual.
 - **CH+** and **CH−** scroll by a screen.
 
-As with a film, opening a page ends what is playing: music pauses, and a film, TV channel or radio station stops. When the TV is switched off (or shows another input), the page closes. When it comes back on, the player opens the page again if [Settings](settings) → Behaviour → **When the TV comes back on** is set to *What was on*. It does the same with *Live TV on the last channel* while the player has no live TV.
+As with a film, opening a page ends what is playing: music pauses, and a film, TV channel or radio station stops. When the TV is switched off (or shows another input), the page closes. When it comes back on, the player opens the page again if [Settings](settings) → TV & video → **When the TV comes back on** is set to *What was on*. It does the same with *Live TV on the last channel* while the player has no live TV.

@@ -133,7 +133,6 @@
     <string name="sort_year">By year</string>
     <string name="sort_added">Recently added</string>
     <string name="library_empty">The music library is empty.</string>
-    <string name="settings_music_library">Music library</string>
     <string name="disc_n">Disc %1$d</string>
     <string name="search_hint">Artists, albums, tracks</string>
     <string name="search_nothing">Nothing found.</string>
@@ -282,7 +281,7 @@
     <string name="action_lyrics">Lyrics</string>
     <string name="lyrics_search_again">Search online again</string>
     <string name="lyrics_not_found">No lyrics found for this track.</string>
-    <string name="lyrics_none_local">The music library has no lyrics for this track (no lyrics tag or .lrc file). To look them up online, turn on “Lyrics from LRCLIB” in Settings → Online.</string>
+    <string name="lyrics_none_local">The music library has no lyrics for this track (no lyrics tag or .lrc file). To look them up online, turn on “Lyrics from LRCLIB” in Settings → Music &amp; sound.</string>
     <string name="lyrics_error">Could not reach lrclib.net: %1$s</string>
     <string name="lyrics_instrumental">This track is instrumental.</string>
     <string name="lyrics_source_file">Lyrics from an .lrc file in the music library</string>
@@ -310,6 +309,17 @@
     <string name="conn_disconnected">not connected</string>
 
     <!-- Settings -->
+    <string name="settings_tab_app">App</string>
+    <string name="settings_tab_music">Music &amp; sound</string>
+    <string name="settings_tab_tv">TV &amp; video</string>
+    <string name="settings_tab_player">Player</string>
+    <string name="settings_tab_app_note">These settings are for this device only.</string>
+    <string name="settings_tab_tv_note">These settings are stored on the player and apply to all devices.</string>
+    <string name="settings_screens">Screens</string>
+    <string name="settings_tv">TV and remote control</string>
+    <string name="settings_library">Library</string>
+    <string name="settings_lyrics">Lyrics and MusicBrainz</string>
+    <string name="settings_not_yet">These settings are kept on the player. They appear once this device is connected to it.</string>
     <string name="settings_players">Players</string>
     <string name="settings_players_note">The app operates one at a time; tap another to switch to it</string>
     <string name="action_pair_another">Pair with another player</string>
@@ -323,10 +333,8 @@
     <string name="settings_devices">Paired devices</string>
     <string name="device_this">%1$s (this device)</string>
     <string name="device_info">%1$s · last seen %2$s</string>
-    <string name="settings_this_device">This device</string>
     <string name="settings_about">About</string>
     <string name="settings_behaviour">Behaviour</string>
-    <string name="settings_online">Online</string>
     <!-- Appearance (settings) -->
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Light or dark</string>
@@ -368,7 +376,6 @@
     <string name="replaygain_off">Off</string>
     <string name="settings_scope_player">Stored on the player, for all devices</string>
     <string name="settings_scope_device">For this device only</string>
-    <string name="settings_for_all_devices">for all devices</string>
     <string name="settings_tv_standby">When the TV switches off during a film or music</string>
     <string name="settings_tv_on">When the TV comes back on</string>
     <string name="tv_on_live_tv">Live TV on the last channel</string>
@@ -505,7 +512,7 @@
     <string name="outcome_finished">finished</string>
     <string name="outcome_partial">partly</string>
     <string name="outcome_skipped">skipped</string>
-    <string name="settings_smart">Smart shuffle and listening history</string>
+    <string name="settings_smart">Preferences and listening history</string>
     <plurals name="settings_smart_detail">
         <item quantity="one">%1$d play recorded on this device</item>
         <item quantity="other">%1$d plays recorded on this device</item>
@@ -536,7 +543,7 @@
     <string name="surround_presets">Presets</string>
     <string name="surround_tuning">Fine-tuning</string>
     <string name="surround_tuning_text">Changes are heard right away and saved as “Custom”.</string>
-    <string name="surround_stereo_hint">Switch on 5.1 surround in Settings → Sound to use the upmix.</string>
+    <string name="surround_stereo_hint">Switch on 5.1 surround in Settings → Music &amp; sound to use the upmix.</string>
     <string name="surround_soundbar_hint">Tip: put the soundbar in its “Standard” sound mode. Its own “Surround” mode spreads stereo over all speakers too, which hides the difference. Compare with “Direct”.</string>
     <string name="surround_reset">Back to %1$s</string>
     <string name="section_centre">Centre</string>
@@ -948,7 +955,7 @@
     <string name="tv_guide_choose">Choose from the guide</string>
     <string name="tv_guide_pick">Channel in the guide</string>
     <string name="tv_guide_search_hint">Name or ID</string>
-    <string name="tv_guide_pick_empty">The guide\'s channels are known after its next update (Settings → Online → TV guide).</string>
+    <string name="tv_guide_pick_empty">The guide\'s channels are known after its next update (Settings → TV &amp; video → TV guide).</string>
     <string name="tv_guide_paired">Shown for %1$s</string>
     <string name="tv_remove_channel_q">Remove %1$s from the channel list?</string>
     <string name="tv_shown_text">Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
@@ -968,7 +975,7 @@
     <string name="video_make_main">Main title</string>
     <string name="video_main_reset">Let the player choose again</string>
     <string name="tv_guide">TV guide</string>
-    <string name="tv_guide_none">No programme information for this channel. The TV guide is set up in Settings → Online.</string>
+    <string name="tv_guide_none">No programme information for this channel. The TV guide is set up in Settings → TV &amp; video.</string>
     <string name="tv_guide_watch">Watch</string>
     <string name="tv_guide_next">%1$s %2$s</string>
     <string name="tv_guide_until">until %1$s</string>
@@ -1542,7 +1549,7 @@
     <string name="web_fs_click_hint">When you start watching, the player clicks the element with this CSS selector (for sites where automatic detection finds no button).</string>
     <string name="web_fs_off_hint">The page stays as it is.</string>
     <string name="web_play_mpv">Hand the stream to mpv</string>
-    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video, and mpv plays it. This is smoother and uses the settings under Settings → Video. Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
+    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video, and mpv plays it. This is smoother and uses the settings under Settings → TV &amp; video. Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
     <string name="web_type_hint">Text for the page (click a field first)</string>
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
@@ -1665,6 +1672,12 @@
     <string name="pages_leagues_none">None chosen</string>
     <string name="pages_leagues_filter">Search by name</string>
     <string name="pages_leagues_most">There can be eight leagues at most.</string>
+    <string name="pages_teams">Favourite teams</string>
+    <string name="pages_teams_none">None chosen</string>
+    <string name="pages_teams_chosen">Chosen</string>
+    <string name="pages_teams_first">%s first</string>
+    <string name="pages_teams_most">There can be 20 favourite teams at most.</string>
+    <string name="pages_highlight">Highlight favourite teams in the table</string>
     <string name="pages_show_table">Table</string>
     <string name="pages_football_note">Results come from OpenLigaDB, where volunteers enter them. Goals can appear some minutes late, in smaller leagues only after the match. The Regionalliga divisions West and Südwest come from WDR Text and SWR Text.</string>
     <string name="pages_show_radar">Rain radar</string>

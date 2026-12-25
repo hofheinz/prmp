@@ -2,7 +2,7 @@
 
 Music lights let chosen lights follow the music: while music plays, they take on the colours of the album cover. When the music stops, or a [video](videos) starts, the lights return to how they were.
 
-Open Music lights from the menu of the [Lights](lights) tab, or in [Settings](settings) → Sound. **Follow the music** switches it on.
+Open Music lights from the menu of the [Lights](lights) tab, or in [Settings](settings) → Music & sound. **Follow the music** switches it on.
 
 ## Effects
 Choose an **Effect**:

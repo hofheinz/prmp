@@ -46,6 +46,35 @@ class InfoPagesTest {
     }
 
     @Test
+    fun teamsAreListedByLeague() {
+        val leagues = listOf(InfoLeague("a", "Liga A"), InfoLeague("b", "Liga B"), InfoLeague("c", "Liga C"))
+        val teams = mapOf("a" to listOf("1. FC Probe", "SG Muster"), "b" to listOf("SG Muster II", "TuS Beispiel"))
+        fun names(chosen: List<String>, filter: String) = teamRows(leagues, teams, chosen, filter, "Chosen").map { it.team ?: "= ${it.league}" }
+        // A league whose teams are not known (yet) has no heading.
+        assertEquals(listOf("= Liga A", "1. FC Probe", "SG Muster", "= Liga B", "SG Muster II", "TuS Beispiel"), names(emptyList(), ""))
+        // The chosen ones are first and stay in their league as well, even one no league has any more.
+        assertEquals(
+            listOf("= Chosen", "TuS Beispiel", "SV Früher", "= Liga A", "1. FC Probe", "SG Muster", "= Liga B", "SG Muster II", "TuS Beispiel"),
+            names(listOf("TuS Beispiel", "SV Früher"), ""),
+        )
+        // Every word counts, in any order.
+        assertEquals(listOf("= Liga A", "SG Muster", "= Liga B", "SG Muster II"), names(listOf("TuS Beispiel"), " muster SG"))
+        assertEquals(listOf("= Liga B", "SG Muster II"), names(emptyList(), "ii muster"))
+        assertEquals(emptyList<String>(), names(listOf("TuS Beispiel"), "x"))
+    }
+
+    @Test
+    fun favouriteTeamsAreSentAndRead() {
+        val item = newItem("football", null)
+        // A player before 0.8.41 refuses the new fields: they are left out until something is chosen.
+        assertFalse(ApiJson.encodeToString(InfoItem.serializer(), item).let { "teams" in it || "highlight" in it })
+        val chosen = item.copy(teams = listOf("SG Muster"), highlight = false)
+        val json = ApiJson.encodeToString(InfoItem.serializer(), chosen)
+        assertTrue(json, "\"teams\":[\"SG Muster\"]" in json && "\"highlight\":false" in json)
+        assertEquals(chosen, ApiJson.decodeFromString(InfoItem.serializer(), json))
+    }
+
+    @Test
     fun whatThePlayerIsSentHasOnlyWhatTheKindKnows() {
         // The player refuses fields a kind does not have.
         val page = InfoPage("Zuhause", INFO_KINDS.map { newItem(it, town) })

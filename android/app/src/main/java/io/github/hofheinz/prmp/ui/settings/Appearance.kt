@@ -65,7 +65,7 @@ fun Animations.label(): Int = when (this) {
     Animations.OFF -> R.string.animations_off
 }
 
-/** "Appearance" settings: light or dark, colours, animations, sizes and layouts. */
+/** "Appearance" settings: light or dark, colours, animations and size. */
 @Composable
 fun AppearanceSettings() {
     val settings = LocalContext.current.app.settings
@@ -101,16 +101,6 @@ fun AppearanceSettings() {
         supportingContent = { Text(uiScaleLabel(p.uiScale)) },
         modifier = Modifier.clickable { dialog = "scale" },
     )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_album_layout)) },
-        supportingContent = { Text(stringResource(p.albumLayout.label())) },
-        modifier = Modifier.clickable { dialog = "albumLayout" },
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_video_layout)) },
-        supportingContent = { Text(stringResource(p.videoLayout.label())) },
-        modifier = Modifier.clickable { dialog = "videoLayout" },
-    )
 
     when (dialog) {
         "theme" -> Choice(R.string.settings_theme, ThemeMode.entries, p.themeMode, { stringResource(it.label()) }, { dialog = null }) { v ->
@@ -123,6 +113,39 @@ fun AppearanceSettings() {
         "scale" -> Choice(R.string.settings_ui_scale, UiScale.entries, p.uiScale, { uiScaleLabel(it) }, { dialog = null }) { v ->
             settings.update { it.copy(uiScale = v) }
         }
+    }
+}
+
+/** "Screens" settings: how the libraries and "Now playing" are laid out, and the queue beside them. */
+@Composable
+fun ScreenSettings(onEditNowPlaying: () -> Unit) {
+    val settings = LocalContext.current.app.settings
+    val p by settings.state.collectAsStateWithLifecycle()
+    var dialog by remember { mutableStateOf<String?>(null) }
+
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_now_layout)) },
+        supportingContent = { Text(stringResource(R.string.settings_now_layout_text)) },
+        modifier = Modifier.clickable(onClick = onEditNowPlaying),
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_album_layout)) },
+        supportingContent = { Text(stringResource(p.albumLayout.label())) },
+        modifier = Modifier.clickable { dialog = "albumLayout" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_video_layout)) },
+        supportingContent = { Text(stringResource(p.videoLayout.label())) },
+        modifier = Modifier.clickable { dialog = "videoLayout" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_side_queue)) },
+        supportingContent = { Text(stringResource(R.string.settings_side_queue_text)) },
+        trailingContent = { Switch(checked = p.sideQueue, onCheckedChange = { v -> settings.update { it.copy(sideQueue = v) } }) },
+        modifier = Modifier.clickable { settings.update { it.copy(sideQueue = !it.sideQueue) } },
+    )
+
+    when (dialog) {
         "albumLayout" -> Choice(R.string.settings_album_layout, LibraryLayout.entries, p.albumLayout, { stringResource(it.label()) }, { dialog = null }) { v ->
             settings.update { it.copy(albumLayout = v) }
         }

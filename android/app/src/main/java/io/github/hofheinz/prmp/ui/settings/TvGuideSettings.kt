@@ -47,7 +47,7 @@ private fun dateTime(unixSeconds: Long): String =
     DateFormat.getDateInstance(DateFormat.SHORT).format(Date(unixSeconds * 1000)) + " " + clock(unixSeconds)
 
 /**
- * Settings → Online: where the player fetches its TV guide (0.6.14), when,
+ * The section "TV guide": where the player fetches its TV guide (0.6.14), when,
  * and how the last update went. Stored on the player; admin devices change
  * it, the others see it.
  */
@@ -88,11 +88,9 @@ internal fun TvGuideSettings() {
         }
     }
 
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_tv_guide)) },
-        supportingContent = {
-            Text(stringResource(if (supported) R.string.settings_tv_guide_text else R.string.settings_tv_guide_old_player))
-        },
+    Section(
+        stringResource(R.string.settings_tv_guide),
+        stringResource(if (supported) R.string.settings_tv_guide_text else R.string.settings_tv_guide_old_player),
     )
     val s = src ?: return
     if (!s.downloads) {

@@ -922,6 +922,8 @@ class ApiClient(val server: ServerConfig) {
     suspend fun infoPlaces(q: String, lang: String): InfoPlaces = get("info/places", "q" to q, "lang" to lang)
     /** `GET /info/leagues`: the football leagues there are. */
     suspend fun infoLeagues(): InfoLeagues = get("info/leagues")
+    /** `GET /info/leagues/{key}/teams`: the names of a league's teams. */
+    suspend fun infoTeams(league: String): InfoTeams = get("info/leagues/$league/teams")
 
     // ---- online videos ----
     /** `GET /online/search`: videos, or ([kind] "playlist") online playlists; [source] "mediathek": the broadcasters' Mediatheken. */

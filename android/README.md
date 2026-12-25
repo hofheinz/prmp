@@ -48,12 +48,12 @@ in the app explains every screen, including films, live TV, radio,
 online videos, web pages and lights.
 
 - **Tapping a track** plays the album (or list) from there.
-  **Settings → Behaviour → Tapping a track** can change that to play the
+  **Settings → App → Tapping a track** can change that to play the
   track now, play it next, add it to the queue, show the menu or show
   its info. Every track's ⋮ menu has all of these, plus
   **Add to playlist…**, favourites, info, album and artist. Long-press an
   album cover for its menu.
-- **Long press** (**Settings → Behaviour**): on tracks and albums in the
+- **Long press** (**Settings → App**): on tracks and albums in the
   library, a long press opens the menu by default. It can also play,
   queue, add to a playlist, add to favourites or show info. In the queue
   and playlists, a long press drags the entry by default. If you choose
@@ -67,22 +67,22 @@ online videos, web pages and lights.
   and export M3U8 files from the Playlists tab in Music and from a
   playlist's menu.
 - **Now playing**: the sliders button (or
-  **Settings → Behaviour → “Now playing” screen**) chooses and orders its
+  **Settings → App → “Now playing” screen**) chooses and orders its
   buttons and shows more details (track number, queue position, next
   track).
-- **Sound** (**Settings → Sound**, stored on the player): 5.1 surround
+- **Sound** (**Settings → Music & sound**, stored on the player): 5.1 surround
   (stereo upmixed for the soundbar, see **Surround sound** below), which
   can be changed while music plays, and loudness normalisation.
-- **The TV switching off and on** (**Settings → Behaviour**, stored on the
+- **The TV switching off and on** (**Settings → TV & video**, stored on the
   player): **When the TV switches off during a film or music** chooses
   *Pause*, *Stop* or waking the TV again after its automatic standby.
   **When the TV comes back on** chooses what starts then.
-- **Volume keys** (**Settings → Behaviour → Volume keys**): the hardware
+- **Volume keys** (**Settings → App → Volume keys**): the hardware
   volume keys change the output device's volume (like the volume
   buttons in Now playing; usually the TV or soundbar over HDMI-CEC), the
   player's own volume, or this device's. With **Also outside the app**, they also work with the
   screen locked or another app in front, while something plays.
-- **MusicBrainz**: **Settings → Online → MusicBrainz in the app** (off by
+- **MusicBrainz**: **Settings → Music & sound → MusicBrainz in the app** (off by
   default) opens the MusicBrainz links of track info, albums and artists
   in a small browser inside the app: discographies, releases and track
   lists, recordings, works, tags and links, with
@@ -92,12 +92,12 @@ online videos, web pages and lights.
 - **Lyrics**: from a track's menu, track info or the lyrics button in Now
   playing. Lyrics in the music files (a lyrics tag, or an `.lrc` file
   next to the track) are shown at once.
-  **Settings → Online → Lyrics from LRCLIB** (off by default) looks up
+  **Settings → Music & sound → Lyrics from LRCLIB** (off by default) looks up
   missing ones on lrclib.net when you open them. Results are kept on this
   device and on the player, so each track is looked up only once.
   Time-synced lyrics follow the music; tap a line to jump there.
 - **Smart shuffle**: the ✨ button in the queue (or
-  **Settings → Smart shuffle and listening history**) fills the queue
+  **Settings → Music & sound → Preferences and listening history**) fills the queue
   with tracks weighted by what you listened to. Tracks, albums, artists,
   genres and decades you finish are preferred, skipped ones are avoided,
   and recently played ones are held back. **Adventurousness** evens the
@@ -107,7 +107,7 @@ online videos, web pages and lights.
   track's current score. The listening history stays on this device and
   is never sent to the player. **History** can export it as JSON or CSV,
   switch recording off, or delete it.
-- **Surround sound**: **Settings → Sound → Surround sound** chooses an
+- **Surround sound**: **Settings → Music & sound → Surround sound** chooses an
   upmix preset (*Natural*, *Direct*, *Small room*, *Wide stage*,
   *Concert hall*, *Cathedral*, *Vocal*, *All speakers*, *Night*) and
   fine-tunes it with sliders for the centre, front width, surrounds, a
@@ -115,10 +115,10 @@ online videos, web pages and lights.
   are saved as *Custom*. A speaker test plays noise on each speaker in
   turn. Put the soundbar in its "Standard" sound mode to hear the upmix
   as intended.
-- **Interface size**: **Settings → Appearance → Interface size**
+- **Interface size**: **Settings → App → Interface size**
   (*Automatic*: larger on tablets).
 - **Tablets**: in landscape, the queue stays visible beside the other
-  screens (**Settings → Behaviour → Queue beside other screens** turns
+  screens (**Settings → App → Queue beside other screens** turns
   this off), and albums show the cover beside the track list.
 - **Languages**: English and German, following the system language. On
   Android 13 and later, the language can also be set for the app alone

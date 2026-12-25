@@ -33,7 +33,7 @@ The channels are numbered in the order of the list. On the player, **prmpctl liv
 ## Watching
 Tap a channel to show it on the TV. The [Now playing](now-playing) screen then shows the channel, and the skip buttons switch to the next or previous channel. Search and the group buttons at the top help with long lists.
 
-With the TV remote (HDMI-CEC; see also [Settings](settings) → Video → **TV remote keys**):
+With the TV remote (HDMI-CEC; see also [Settings](settings) → TV & video → **TV remote keys**):
 - **CH+** and **CH−**, or the **up** and **down** arrows while live TV plays, switch channels. **CH+** and **CH−** also start live TV with the channel watched last. While the [radio](radio) plays, they change the station instead.
 - The **number keys** choose a channel by its number. Wait a moment after the last digit.
 - **Back** goes back to the channel you watched before; pressed again, it switches back and forth between the two. A "last channel" key does the same, where the remote has one. Channels you only pass through with **CH+**, **CH−** or the arrows within a few seconds do not count. [Now playing](now-playing) has a button for it as well.
@@ -48,7 +48,7 @@ Where a channel also sends an audio description (for the blind), the player star
 ## Pausing live TV
 **Pause** holds the programme. The player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live. The TV says so, for example "3 min behind live".
 - The player keeps several minutes. How many depends on the channel and on the player's memory: about 10 minutes of an HD channel on a Pi with 4 GB, more of a web stream. If you pause for longer, **Play** starts the channel live, and the TV shows "Live (paused too long)".
-- Switching the TV off stops live TV. Switching it on again starts the last channel live (see [Settings](settings) → Behaviour → **When the TV comes back on**).
+- Switching the TV off stops live TV. Switching it on again starts the last channel live (see [Settings](settings) → TV & video → **When the TV comes back on**).
 - To go back to live at any time, choose the channel again: in the list, by its number, or with **OK** in the TV guide on the TV.
 
 ## The TV guide on the TV
@@ -60,12 +60,12 @@ While a channel plays, **OK** on the TV remote shows the channels on the TV with
 - Below the list are the chosen programme's time, the start of its description, and what follows.
 - **Info** or the **yellow** key shows everything the TV guide has about the chosen programme: the whole description, the genre, the year, the people in it, and whether it has subtitles or an audio description. **Up** and **down** scroll, **left** and **right** show the channel's programme before or after. **Back** leads to the list again. How much there is, and for how many days, depends on the TV guide's source. What is over stays for about a day.
 - **OK** switches to the chosen channel, also from a later programme. **Back** (or **Exit**) leads from another time back to now, then closes the guide. Most other keys close it too. It also closes by itself: after half a minute, after a minute at another time or with one channel's programmes, and after 3 minutes with a description.
-- The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → Video → **TV remote keys**, a key can be set to *TV guide on the TV* as well.
+- The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → TV & video → **TV remote keys**, a key can be set to *TV guide on the TV* as well.
 
 Its few words are in German if the preferred audio language in the player's configuration (**[mpv] audio_languages**) is German. Without a TV guide (see below) it shows only the channels.
 
 ## Setting up the TV guide
-The player fetches the TV guide itself, from an address set in [Settings](settings) → Online → **TV guide**. An administrator device sets it; other devices see the setting and the last result.
+The player fetches the TV guide itself, from an address set in [Settings](settings) → TV & video → **TV guide**. An administrator device sets it; other devices see the setting and the last result.
 - **Update the guide now** fetches it at once.
 - With **Update automatically** switched on, the player fetches it again whenever it is older than the chosen **Interval** (every 12 hours unless you change it). Otherwise the player downloads nothing by itself.
 - The suggested address covers Swiss channels. Any XMLTV address (.xml or .xml.gz) works. For German channels, for example, use one of epgshare01's (https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz).
@@ -82,7 +82,7 @@ For Das Erste, the regional ARD channels (with their regional programmes, such a
 - Tap a programme for all of it. A programme that has been on and is in the ARD Mediathek has **Watch in the Mediathek**: the player plays it like an online video.
 - The player knows the ARD channels by their names in your list ("WDR HD Köln", "BR Süd HD", "NDR FS HH HD" and the like). A channel it does not recognise keeps the other guide.
 - A channel you add gets its programmes from the ARD guide within a few seconds, if the guide is updated automatically.
-- **Details from the ARD guide** in [Settings](settings) → Online → **TV guide** switches it off and on (on by default).
+- **Details from the ARD guide** in [Settings](settings) → TV & video → **TV guide** switches it off and on (on by default).
 
 ## Details from the cable signal
 The broadcasters send a guide along with their channels in the cable signal, usually a week ahead and with long descriptions. For channels from a FRITZ!Box Cable, the player reads it at each guide update: for ZDF, for example, and for every other channel the ARD guide does not cover. Its programmes take the other guide's place for those channels; what only the other guide knows (an episode number, a picture) is kept.
@@ -90,7 +90,7 @@ The broadcasters send a guide along with their channels in the cable signal, usu
 - With many channels this takes several minutes. The rest of the guide is there before it begins.
 - The box needs a free tuner for it. If none is free, the settings say so after the update.
 - Whether a channel's signal carries a guide, and how full it is, is up to the broadcaster. On the player, **prmpctl live-tv guide dvb CHANNEL** shows what the signal of a channel carries.
-- **Details from the cable signal** in [Settings](settings) → Online → **TV guide** switches it off and on (on by default).
+- **Details from the cable signal** in [Settings](settings) → TV & video → **TV guide** switches it off and on (on by default).
 
 ## Recording
 With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. See [Recordings](recordings).

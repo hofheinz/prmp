@@ -59,7 +59,7 @@ private class ScaledDensity(private val base: Density, private val factor: Float
     override fun Dp.toSp(): TextUnit = with(base) { this@toSp.toSp() }
 }
 
-/** Whether the app is dark, as set in Settings → Appearance. */
+/** Whether the app is dark, as set in Settings → App. */
 @Composable
 fun isDark(mode: ThemeMode): Boolean = when (mode) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -152,7 +152,7 @@ private fun ColorScheme.onBlack(): ColorScheme {
 }
 
 /**
- * The app's theme from Settings → Appearance: light or dark, colours, and
+ * The app's theme from Settings → App: light or dark, colours, and
  * how much moves ([LocalAnimations]).
  */
 @Composable
@@ -168,7 +168,7 @@ fun PrmpTheme(content: @Composable () -> Unit) {
 
 /**
  * Status and navigation bar icons as light or dark as the app (Settings →
- * Appearance), not as Android; edge to edge as [enableEdgeToEdge] makes it.
+ * App), not as Android; edge to edge as [enableEdgeToEdge] makes it.
  */
 @Composable
 fun SystemBarsLikeTheme(activity: ComponentActivity) {

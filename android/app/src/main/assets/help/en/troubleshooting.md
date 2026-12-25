@@ -16,13 +16,13 @@ Until the player has answered once, the app shows only [Now playing](now-playing
 ## The TV does not switch on, or the volume buttons do nothing
 The player uses HDMI-CEC to switch the TV on and to its input, and to send the volume to the TV or the soundbar. HDMI-CEC must be on in the TV's settings. Its name depends on the maker: Anynet+ (Samsung), SimpLink (LG), BRAVIA Sync (Sony), EasyLink (Philips), VIERA Link (Panasonic).
 
-Without HDMI-CEC the player still plays. Switch the TV on and to the player's input yourself. Volume commands go to the TV first; if it does not take them, they go to the soundbar. With a Panasonic TV they go to the soundbar first: such TVs take volume commands from a player without acting on them. If neither takes them (HDMI-CEC off, or a computer monitor), the volume buttons change the player's own volume instead, until the TV or the soundbar answers again. You can also let the volume keys of this device change the player's own volume ([Settings](settings) → Behaviour → **Volume keys**).
+Without HDMI-CEC the player still plays. Switch the TV on and to the player's input yourself. Volume commands go to the TV first; if it does not take them, they go to the soundbar. With a Panasonic TV they go to the soundbar first: such TVs take volume commands from a player without acting on them. If neither takes them (HDMI-CEC off, or a computer monitor), the volume buttons change the player's own volume instead, until the TV or the soundbar answers again. You can also let the volume keys of this device change the player's own volume ([Settings](settings) → App → **Volume keys**).
 
 ## The TV shows "no signal" instead of switching off
 After 10 minutes without playback, the player switches the TV off by HDMI-CEC if the TV shows the player, and then stops the picture. If the TV seems to show another device (a console, the TV's own tuner or apps), the player leaves it on and only stops the picture; the TV then shows "no signal" or goes to sleep by itself. The player's log says what it decided, in a line starting with "idle: CEC". HDMI-CEC must be on in the TV's settings (see above).
 
 ## No picture, or a poor one, on another TV or monitor
-- If the picture stays dark or the TV scales it badly, choose a fixed mode in [Settings](settings) → Video → **Display mode**.
+- If the picture stays dark or the TV scales it badly, choose a fixed mode in [Settings](settings) → TV & video → **Display mode**.
 - 4K at 50 or 60 Hz and HDR need the TV's enhanced mode for the player's HDMI input: Input Signal Plus (Samsung), HDMI Ultra HD Deep Colour (LG), HDMI signal format: Enhanced (Sony). Other makers have a similar setting.
 - With two displays connected, the player's configuration names the TV's connection (**[display] connector**). If the name is wrong, the player's log lists the right ones.
 - The installation guide on the player (INSTALL.md, “Other TVs, monitors and sound systems”) has more.
@@ -32,7 +32,7 @@ After 10 minutes without playback, the player switches the TV off by HDMI-CEC if
 - [5.1 surround](surround) for music needs eARC, or a receiver between the player and the TV. Over ARC the player plays stereo.
 
 ## A track or album is missing
-Check that the files are in the music folder and in a supported format (see [Music](music)). Then tap **Rescan** in [Settings](settings) → Music library.
+Check that the files are in the music folder and in a supported format (see [Music](music)). Then tap **Rescan** in [Settings](settings) → Player.
 
 ## Lights do not react
 See [Lights](lights): the message at the top says whether the player is connected to the Zigbee network. Lights far from the Zigbee stick may need a mains-powered device (another light, a plug) in between.

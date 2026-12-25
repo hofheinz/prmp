@@ -116,6 +116,7 @@ show a feature only when `server.capabilities` lists it:
 | `radio` | `[radio] enabled` |
 | `web` | `[web] enabled` |
 | `info_pages` | `[info_pages]` and `[downloads]` enabled (since 0.8.40) |
+| `info_teams` | With `info_pages`: football items take `teams` and `highlight` (since 0.8.41) |
 
 ### Lists, versions and concurrency
 
@@ -371,7 +372,7 @@ An item has a `kind`; numbers outside the range given are moved into it:
 | `kind` | Fields |
 |---|---|
 | `weather` | `place`, `days` (2–14, default 7), `hours` of the first graph (12–72, default 48), `radar`, `warnings` (bool, default true) |
-| `football` | `leagues`: 1–8 of `{key, name}` (`key` as in `GET /info/leagues`), `table` (bool, default true) |
+| `football` | `leagues`: 1–8 of `{key, name}` (`key` as in `GET /info/leagues`), `table` (bool, default true); since 0.8.41 `teams` (up to 20 names as in `GET /info/leagues/{key}/teams`: favourites, whose matches come first) and `highlight` (mark them in the table; bool, default true) |
 | `fuel` | `place`, `km` (1–25), `fuel` (`e5`, `e10`, `diesel`; default `e5`): the kind shown first |
 | `traffic` | `place`, `km` (5–100), `works` (roadworks), `reports` (jams and other reports; bool, default true) |
 
@@ -388,6 +389,7 @@ An item has a `kind`; numbers outside the range given are moved into it:
 | `GET /info/image` | As above, with `step` and `width` (320–3840, default 1920) | The page as the TV shows it, as a PNG picture, 16:9 |
 | `GET /info/places` | `q` (a name or postal code), `lang` | `{places: [{name, region, lat, lon}]}`; 502 `download_failed` |
 | `GET /info/leagues` | — | `{leagues: [{key, name, season}]}` of OpenLigaDB, and those read from teletext (`text-rl-suedwest`, `text-rl-west`); 502 `download_failed` |
+| `GET /info/leagues/{key}/teams` | — | `{teams: [name]}` of the league's season, by name (capability `info_teams`, since 0.8.41); 404 `not_found`, 502 `download_failed` |
 
 ## Recordings
 

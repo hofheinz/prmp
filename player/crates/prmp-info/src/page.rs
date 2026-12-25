@@ -13,6 +13,8 @@ use std::sync::Arc;
 pub const MAX_PAGES: usize = 4;
 /// Items on a page at most: more could not be read from a sofa.
 pub const MAX_ITEMS: usize = 4;
+/// Favourite teams of an item at most.
+pub const MAX_TEAMS: usize = 20;
 
 /// A place chosen in the app.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -64,6 +66,12 @@ pub enum Item {
         /// With the table.
         #[serde(default = "yes")]
         table: bool,
+        /// Favourite teams by name: their matches come first.
+        #[serde(default)]
+        teams: Vec<String>,
+        /// The favourite teams stand out in the table.
+        #[serde(default = "yes")]
+        highlight: bool,
     },
     /// Fuel prices around a place.
     Fuel {
@@ -394,10 +402,20 @@ pub fn checked(mut pages: Vec<Page>) -> Result<Vec<Page>, &'static str> {
                     *days = (*days).clamp(2, 14);
                     *hours = (*hours).clamp(12, 72);
                 }
-                Item::Football { leagues, .. } => {
+                Item::Football { leagues, teams, .. } => {
                     if leagues.is_empty() || leagues.len() > 8 {
                         return Err("choose between one and eight leagues");
                     }
+                    let mut kept: Vec<String> = Vec::new();
+                    for t in teams.iter().map(|t| clean(t, 60)).filter(|t| !t.is_empty()) {
+                        if !kept.contains(&t) {
+                            kept.push(t);
+                        }
+                    }
+                    if kept.len() > MAX_TEAMS {
+                        return Err("there can be 20 favourite teams at most");
+                    }
+                    *teams = kept;
                     for l in leagues {
                         l.key = l.key.trim().to_lowercase();
                         if !crate::football::usable(&l.key) {
@@ -486,8 +504,20 @@ mod tests {
         assert_eq!((place.name.as_str(), *km, *works), ("50.00, 10.00", 100.0, true));
         assert!(checked(vec![Page { items: vec![fuel(); 5], ..Page::default() }]).is_err());
         assert!(checked(vec![Page::default(); 5]).is_err());
-        let empty = Item::Football { leagues: vec![], table: true };
+        let empty = Item::Football { leagues: vec![], table: true, teams: vec![], highlight: true };
         assert!(checked(vec![Page { items: vec![empty], ..Page::default() }]).is_err());
+        // Football as 0.8.40 stored it; names of teams once each.
+        let f: Vec<Page> = serde_json::from_value(json!([{"name": "", "items": [
+            {"kind": "football", "leagues": [{"key": "bl1", "name": "1"}], "table": true},
+            {"kind": "football", "leagues": [{"key": "bl1", "name": "1"}], "teams": ["SG Muster", " SG Muster ", ""]}
+        ]}]))
+        .unwrap();
+        let f = checked(f).unwrap();
+        let teams = |i: usize| match &f[0].items[i] {
+            Item::Football { teams, highlight, .. } => (teams.clone(), *highlight),
+            _ => panic!(),
+        };
+        assert_eq!((teams(0), teams(1)), ((vec![], true), (vec!["SG Muster".to_owned()], true)));
         // Stored and read again, nothing changes.
         let again: Vec<Page> = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
         assert_eq!(again, p);

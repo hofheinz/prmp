@@ -1906,8 +1906,9 @@ data class InfoLeague(val key: String, val name: String)
 /**
  * Something on an information page. [kind] says what, and which of the
  * others there are (the rest null): `weather` ([place], [days], [hours] of
- * the graph, [radar], [warnings]), `football` ([leagues], [table]), `fuel`
- * ([place], [km], [fuel]: e5, e10 or diesel), `traffic` ([place], [km],
+ * the graph, [radar], [warnings]), `football` ([leagues], [table], and with
+ * capability `info_teams` the favourite [teams] by name and whether they
+ * [highlight] in the table), `fuel` ([place], [km], [fuel]: e5, e10 or diesel), `traffic` ([place], [km],
  * [works]: roadworks too, [reports]: traffic jams too).
  */
 @Serializable
@@ -1920,6 +1921,8 @@ data class InfoItem(
     val warnings: Boolean? = null,
     val leagues: List<InfoLeague>? = null,
     val table: Boolean? = null,
+    val teams: List<String>? = null,
+    val highlight: Boolean? = null,
     val km: Double? = null,
     val fuel: String? = null,
     val works: Boolean? = null,
@@ -1968,3 +1971,7 @@ data class InfoPlaces(val places: List<InfoFound> = emptyList())
 /** The football leagues the provider has. */
 @Serializable
 data class InfoLeagues(val leagues: List<InfoLeague> = emptyList())
+
+/** The teams of a football league, by name. */
+@Serializable
+data class InfoTeams(val teams: List<String> = emptyList())

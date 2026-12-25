@@ -16,7 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigation.NavBackStackEntry
 import io.github.hofheinz.prmp.data.Animations
 
-/** How much moves on screen, as set in Settings → Appearance. */
+/** How much moves on screen, as set in Settings → App. */
 val LocalAnimations = staticCompositionLocalOf { Animations.NORMAL }
 
 /** Duration of the fades with [Animations.REDUCED]. */

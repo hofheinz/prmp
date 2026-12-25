@@ -9,6 +9,6 @@ The queue is the last tab of [Music](music). The queue button at the top left of
 - **Clear queue** stops playback and empties the queue.
 - **Save the queue as a playlist** keeps it for later (see [Playlists](playlists)).
 
-On wide screens the queue can stay beside the other screens (**Queue beside other screens** in [Settings](settings) → Behaviour). It is hidden there while the Queue tab is open.
+On wide screens the queue can stay beside the other screens (**Queue beside other screens** in [Settings](settings) → App). It is hidden there while the Queue tab is open.
 
 [Smart shuffle](smart-shuffle) can keep the queue going by itself.

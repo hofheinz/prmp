@@ -944,7 +944,9 @@ fn info_item(i: &Value) -> String {
         "football" => {
             let l: Vec<&str> =
                 i["leagues"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect();
-            format!("football: {}", l.join(", "))
+            let t: Vec<&str> = i["teams"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let teams = if t.is_empty() { String::new() } else { format!("; favourites: {}", t.join(", ")) };
+            format!("football: {}{teams}", l.join(", "))
         }
         "fuel" => format!("fuel prices within {} km of {place}", km()),
         "traffic" => format!("motorways within {} km of {place}", km()),

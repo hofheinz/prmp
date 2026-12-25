@@ -27,6 +27,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,7 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +58,7 @@ import io.github.hofheinz.prmp.api.Device
 import io.github.hofheinz.prmp.api.LibraryStats
 import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.ServerConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,12 +103,130 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun rescan() = repo.command { rescan() }
 }
 
-/** The Settings tab: the player's settings, this app's, the paired devices and the library. */
+/** The settings' tabs. */
+internal enum class SettingsTab(val label: Int) {
+    APP(R.string.settings_tab_app),
+    MUSIC(R.string.settings_tab_music),
+    TV(R.string.settings_tab_tv),
+    PLAYER(R.string.settings_tab_player),
+}
+
+/** Parts of a player (its capabilities) with settings on the tab for TV and video. */
+private val ON_TV = setOf("subtitle_default", "remote_keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle", "info_pages", "tv")
+
+/** The tabs for a player with [capabilities]; null: not known yet. */
+internal fun settingsTabs(capabilities: Collection<String>?): List<SettingsTab> =
+    SettingsTab.entries.filter { it != SettingsTab.TV || capabilities == null || capabilities.any { c -> c in ON_TV } }
+
+/** The Settings: a tab each for this app, music and sound, TV and video, and the player itself. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit, onSurround: () -> Unit, onLights: () -> Unit) {
     val vm: SettingsViewModel = viewModel()
     val server by vm.repo.server.collectAsStateWithLifecycle()
+    val snap by vm.repo.status.collectAsStateWithLifecycle()
+    var chosen by rememberSaveable { mutableStateOf(SettingsTab.APP) }
+    val s = server ?: return
+    val tabs = settingsTabs(snap?.status?.server?.capabilities)
+    val tab = if (chosen in tabs) chosen else SettingsTab.APP
+    // Each tab stays where it was scrolled to.
+    val scroll = SettingsTab.entries.associateWith { rememberScrollState() }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { io.github.hofheinz.prmp.ui.help.HelpAction("settings") })
+        PrimaryTabRow(selectedTabIndex = tabs.indexOf(tab)) {
+            for (t in tabs) {
+                Tab(selected = t == tab, onClick = { chosen = t }, text = { Text(stringResource(t.label), maxLines = 2, textAlign = TextAlign.Center) })
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll.getValue(tab)), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 840.dp).padding(bottom = 16.dp)) {
+                when (tab) {
+                    SettingsTab.APP -> AppTab(onEditNowPlaying)
+                    SettingsTab.MUSIC -> MusicTab(snap != null, onSmartShuffle, onSurround, onLights)
+                    SettingsTab.TV -> TvTab(snap?.status?.server?.capabilities)
+                    SettingsTab.PLAYER -> PlayerTab(vm, s, onPairAnother)
+                }
+            }
+        }
+    }
+}
+
+/** How the app looks and works on this device. */
+@Composable
+private fun AppTab(onEditNowPlaying: () -> Unit) {
+    val ctx = LocalContext.current
+    Note(stringResource(R.string.settings_tab_app_note))
+    Section(stringResource(R.string.settings_appearance), line = false)
+    AppearanceSettings()
+
+    Section(stringResource(R.string.settings_screens))
+    ScreenSettings(onEditNowPlaying)
+
+    Section(stringResource(R.string.settings_behaviour))
+    BehaviourSettings()
+
+    Section(stringResource(R.string.settings_about))
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME)) },
+        supportingContent = { Text(stringResource(R.string.settings_license)) },
+        trailingContent = {
+            TextButton(onClick = {
+                openUrl(ctx, "https://github.com/hofheinz/prmp")
+            }) { Text(stringResource(R.string.settings_source)) }
+        },
+    )
+}
+
+/** What is heard: the player's sound, and what this device does for music. [known]: the player's settings are there. */
+@Composable
+private fun MusicTab(known: Boolean, onSmartShuffle: () -> Unit, onSurround: () -> Unit, onLights: () -> Unit) {
+    Section(stringResource(R.string.settings_sound), stringResource(R.string.settings_scope_player), line = false)
+    if (known) SoundSettings(onSurround, onLights) else Note(stringResource(R.string.settings_not_yet))
+
+    Section(stringResource(R.string.smart_title), stringResource(R.string.settings_scope_device))
+    val smart = LocalContext.current.app.smartShuffle
+    val smartState by smart.state.collectAsStateWithLifecycle()
+    val plays by androidx.compose.runtime.produceState(0, smartState.historyVersion) { value = smart.count() }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_smart)) },
+        supportingContent = { Text(pluralStringResource(R.plurals.settings_smart_detail, plays, plays)) },
+        modifier = Modifier.clickable(onClick = onSmartShuffle),
+    )
+
+    Section(stringResource(R.string.settings_lyrics), stringResource(R.string.settings_scope_device))
+    LyricsSettings()
+}
+
+/** What is seen on the TV, and the TV itself, for a player with [capabilities] (null: not known yet). */
+@Composable
+private fun TvTab(capabilities: Collection<String>?) {
+    if (capabilities == null) {
+        Note(stringResource(R.string.settings_not_yet))
+        return
+    }
+    Note(stringResource(R.string.settings_tab_tv_note))
+    var first = true
+    if ("subtitle_default" in capabilities) {
+        Section(stringResource(R.string.settings_videos), line = false)
+        VideoSettings()
+        first = false
+    }
+    if (listOf("remote_keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle").any { it in capabilities }) {
+        Section(stringResource(R.string.settings_tv), line = !first)
+        TvSettings()
+        first = false
+    }
+    if ("info_pages" in capabilities) {
+        Section(stringResource(R.string.pages_title), line = !first)
+        InfoPagesSetting()
+    }
+    TvGuideSettings()
+}
+
+/** The players this device is paired with, and the operated one's library and devices. */
+@Composable
+private fun PlayerTab(vm: SettingsViewModel, s: ServerConfig, onPairAnother: () -> Unit) {
     val snap by vm.repo.status.collectAsStateWithLifecycle()
     val connection by vm.repo.connection.collectAsStateWithLifecycle()
     val scanning by vm.repo.scanning.collectAsStateWithLifecycle()
@@ -114,105 +238,71 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     var menuFor by remember { mutableStateOf<Long?>(null) }
     var revoke by rememberSaveable { mutableStateOf<Long?>(null) }
     var roleFor by rememberSaveable { mutableStateOf<Long?>(null) }
-    val ctx = LocalContext.current
-    val s = server ?: return
     LaunchedEffect(Unit) { vm.refresh() }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { io.github.hofheinz.prmp.ui.help.HelpAction("settings") })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 840.dp)) {
-            // The paired players; the app operates one at a time.
-            Section(stringResource(R.string.settings_players), stringResource(R.string.settings_players_note))
-            servers.forEach { p ->
-                val active = p.id == s.id
-                val address = if (':' in p.host) "[${p.host}]:${p.port}" else "${p.host}:${p.port}"
-                ListItem(
-                    leadingContent = { RadioButton(selected = active, onClick = { vm.repo.switchTo(p.id) }) },
-                    headlineContent = { Text(p.title) },
-                    supportingContent = {
-                        if (active) {
-                            Text(
-                                address + " · " + stringResource(
-                                    R.string.settings_player_info,
-                                    snap?.status?.server?.version ?: "?",
-                                    stringResource(
-                                        when (connection) {
-                                            io.github.hofheinz.prmp.data.Connection.CONNECTED -> R.string.conn_connected
-                                            io.github.hofheinz.prmp.data.Connection.CONNECTING -> R.string.conn_connecting
-                                            io.github.hofheinz.prmp.data.Connection.DISCONNECTED -> R.string.conn_disconnected
-                                        },
-                                    ),
-                                ),
-                            )
-                        } else {
-                            Text(address)
-                        }
-                    },
-                    trailingContent = {
-                        Box {
-                            IconButton(onClick = { menuFor = p.id }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                            DropdownMenu(expanded = menuFor == p.id, onDismissRequest = { menuFor = null }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_rename)) },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, null) },
-                                    onClick = { menuFor = null; renameFor = p.id },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_unpair)) },
-                                    leadingIcon = { Icon(Icons.Filled.LinkOff, null) },
-                                    onClick = { menuFor = null; unpairFor = p.id },
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.clickable(enabled = !active) { vm.repo.switchTo(p.id) },
-                )
-            }
-            OutlinedButton(onClick = onPairAnother, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(stringResource(R.string.action_pair_another))
-            }
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_fingerprint)) },
-                supportingContent = { Text(PinnedTrustManager.short(s.fingerprint), fontFamily = FontFamily.Monospace) },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_role)) },
-                supportingContent = { Text(if (s.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control)) },
-            )
+    // The app operates one at a time.
+    Section(stringResource(R.string.settings_players), stringResource(R.string.settings_players_note), line = false)
+    servers.forEach { p ->
+        val active = p.id == s.id
+        val address = if (':' in p.host) "[${p.host}]:${p.port}" else "${p.host}:${p.port}"
+        ListItem(
+            leadingContent = { RadioButton(selected = active, onClick = { vm.repo.switchTo(p.id) }) },
+            headlineContent = { Text(p.title) },
+            supportingContent = {
+                if (active) {
+                    Text(
+                        address + " · " + stringResource(
+                            R.string.settings_player_info,
+                            snap?.status?.server?.version ?: "?",
+                            stringResource(
+                                when (connection) {
+                                    io.github.hofheinz.prmp.data.Connection.CONNECTED -> R.string.conn_connected
+                                    io.github.hofheinz.prmp.data.Connection.CONNECTING -> R.string.conn_connecting
+                                    io.github.hofheinz.prmp.data.Connection.DISCONNECTED -> R.string.conn_disconnected
+                                },
+                            ),
+                        ),
+                    )
+                } else {
+                    Text(address)
+                }
+            },
+            trailingContent = {
+                Box {
+                    IconButton(onClick = { menuFor = p.id }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                    DropdownMenu(expanded = menuFor == p.id, onDismissRequest = { menuFor = null }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_rename)) },
+                            leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                            onClick = { menuFor = null; renameFor = p.id },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_unpair)) },
+                            leadingIcon = { Icon(Icons.Filled.LinkOff, null) },
+                            onClick = { menuFor = null; unpairFor = p.id },
+                        )
+                    }
+                }
+            },
+            modifier = Modifier.clickable(enabled = !active) { vm.repo.switchTo(p.id) },
+        )
+    }
+    OutlinedButton(onClick = onPairAnother, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(stringResource(R.string.action_pair_another))
+    }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_fingerprint)) },
+        supportingContent = { Text(PinnedTrustManager.short(s.fingerprint), fontFamily = FontFamily.Monospace) },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_role)) },
+        supportingContent = { Text(if (s.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control)) },
+    )
 
-            Section(stringResource(R.string.settings_sound), stringResource(R.string.settings_scope_player))
-            SoundSettings(onSurround, onLights)
-
-            if ("subtitle_default" in snap?.status?.server?.capabilities.orEmpty()) {
-                Section(stringResource(R.string.settings_videos), stringResource(R.string.settings_scope_player))
-                VideoSettings()
-            }
-
-            if ("info_pages" in snap?.status?.server?.capabilities.orEmpty()) {
-                Section(stringResource(R.string.pages_title), stringResource(R.string.settings_scope_player))
-                InfoPagesSetting()
-            }
-
-            val smart = ctx.app.smartShuffle
-            val smartState by smart.state.collectAsStateWithLifecycle()
-            val plays by androidx.compose.runtime.produceState(0, smartState.historyVersion) { value = smart.count() }
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_smart)) },
-                supportingContent = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.settings_smart_detail, plays, plays)) },
-                modifier = Modifier.clickable(onClick = onSmartShuffle),
-            )
-
-            Section(stringResource(R.string.settings_appearance), stringResource(R.string.settings_scope_device))
-            AppearanceSettings()
-
-            Section(stringResource(R.string.settings_behaviour))
-            BehaviourSettings(onEditNowPlaying)
-
-            Section(stringResource(R.string.settings_online))
-            OnlineSettings()
-
-            Section(stringResource(R.string.settings_music_library))
+    val caps = snap?.status?.server?.capabilities.orEmpty()
+    if ("library" in caps || "video" in caps) {
+        Section(stringResource(R.string.settings_library))
+        if ("library" in caps) {
             ListItem(
                 headlineContent = {
                     Text(
@@ -231,57 +321,39 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                     OutlinedButton(onClick = vm::rescan, enabled = !scanning) { Text(stringResource(R.string.action_rescan)) }
                 },
             )
-
-            if (s.role == "admin" && devices.isNotEmpty()) {
-                Section(stringResource(R.string.settings_devices))
-                Text(
-                    stringResource(R.string.devices_role_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                val fmt = DateFormat.getDateInstance(DateFormat.MEDIUM)
-                for (d in devices) {
-                    ListItem(
-                        headlineContent = { Text(if (d.id == s.deviceId) stringResource(R.string.device_this, d.name) else d.name) },
-                        supportingContent = {
-                            Text(
-                                stringResource(
-                                    R.string.device_info,
-                                    if (d.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control),
-                                    d.lastSeen?.let { fmt.format(Date(it * 1000)) } ?: "–",
-                                ),
-                            )
-                        },
-                        trailingContent = {
-                            if (d.id != s.deviceId) {
-                                IconButton(onClick = { revoke = d.id }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
-                            }
-                        },
-                        modifier = Modifier.clickable { roleFor = d.id },
-                    )
-                }
-            }
-
-            Section(stringResource(R.string.settings_this_device))
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                TextButton(onClick = { unpairFor = s.id }) {
-                    Text(stringResource(R.string.action_unpair), color = MaterialTheme.colorScheme.error)
-                }
-            }
-
-            Section(stringResource(R.string.settings_about))
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME)) },
-                supportingContent = { Text(stringResource(R.string.settings_license)) },
-                modifier = Modifier.padding(bottom = 16.dp),
-                trailingContent = {
-                    TextButton(onClick = {
-                        openUrl(ctx, "https://github.com/hofheinz/prmp")
-                    }) { Text(stringResource(R.string.settings_source)) }
-                },
-            )
         }
+        MetadataFillItem()
+        MetadataExportItem()
+    }
+
+    if (s.role == "admin" && devices.isNotEmpty()) {
+        Section(stringResource(R.string.settings_devices))
+        Text(
+            stringResource(R.string.devices_role_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        val fmt = DateFormat.getDateInstance(DateFormat.MEDIUM)
+        for (d in devices) {
+            ListItem(
+                headlineContent = { Text(if (d.id == s.deviceId) stringResource(R.string.device_this, d.name) else d.name) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            R.string.device_info,
+                            if (d.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control),
+                            d.lastSeen?.let { fmt.format(Date(it * 1000)) } ?: "–",
+                        ),
+                    )
+                },
+                trailingContent = {
+                    if (d.id != s.deviceId) {
+                        IconButton(onClick = { revoke = d.id }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
+                    }
+                },
+                modifier = Modifier.clickable { roleFor = d.id },
+            )
         }
     }
 
@@ -363,6 +435,17 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     }
 }
 
+/** A line about a whole tab, or in place of settings that are not known yet. */
+@Composable
+private fun Note(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+    )
+}
+
 /** What is on the information pages; opens them. */
 @Composable
 private fun InfoPagesSetting() {
@@ -377,15 +460,18 @@ private fun InfoPagesSetting() {
     )
 }
 
-/** A section heading; [note] says where its settings apply (the player, or this device). */
+/**
+ * A section's heading; [note] says where its settings apply (the player, or
+ * this device). Below a [line], but for a tab's first section.
+ */
 @Composable
-private fun Section(title: String, note: String? = null) {
-    HorizontalDivider(Modifier.padding(top = 8.dp))
+internal fun Section(title: String, note: String? = null, line: Boolean = true) {
+    if (line) HorizontalDivider(Modifier.padding(top = 8.dp))
     Text(
         title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = if (note == null) 4.dp else 0.dp),
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = if (note == null) 4.dp else 0.dp).semantics { heading() },
     )
     if (note != null) {
         Text(

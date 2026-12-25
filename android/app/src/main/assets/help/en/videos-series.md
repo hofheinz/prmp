@@ -67,7 +67,7 @@ TVmaze numbers the seasons of some series by year instead of 1, 2, 3 (Columbo: 1
 After updating the player, look the details up once more. Earlier versions kept only the guide's episodes of the discs' seasons.
 
 ## Metadata files
-Once the episodes are right, the player can write down everything it knows about each video, in one file per video: [Settings](settings) → Online → **Export metadata files**, or **prmpctl video export-metadata** on the player. A file holds:
+Once the episodes are right, the player can write down everything it knows about each video, in one file per video: [Settings](settings) → Player → **Export metadata files**, or **prmpctl video export-metadata** on the player. A file holds:
 - the title, year, IMDb ID, series, season and disc,
 - the episode of every title on the disc, and which titles are not episodes,
 - the title chosen as the main title of a film disc,

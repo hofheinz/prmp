@@ -73,16 +73,23 @@ technical knowledge for setup (config file, shell), none needed for daily use.
 | TV remote (HDMI-CEC) vs Zigbee remote | TV remote / remote | TV-Fernbedienung / Fernbedienung |
 
 ## The Settings screen
-Sections in this order: **Player**; **Sound** (5.1 surround, **Music lights**,
-loudness normalisation); **Video** (subtitles, **Display mode**, black bars, TV
-remote keys); **Smart shuffle and listening history** (an item); **Appearance**;
-**Behaviour** / **Bedienung** (taps, long presses, swipes, the Now playing layout,
-volume keys, the queue beside other screens, **When the TV switches off …**,
-**When the TV comes back on**); **Online** (lyrics from LRCLIB, forget fetched
-lyrics, MusicBrainz in the app, TV guide, fetch all missing details, export
-metadata files); **Music library**; **Paired devices**; **This device**; **About**.
-Help and docs name settings by these sections ("Settings → Online → **TV guide**").
-Under a section heading, a note says where its settings live: **Sound** and
-**Video** "Stored on the player, for all devices", **Appearance** "For this
-device only". In **Behaviour**, the two TV items are stored on the player and
-show "· for all devices" after their value. Item texts do not repeat this.
+Four tabs; each setting is on the tab for what it is about, and every setting
+stands under a heading:
+- **App** / **App** (this device only): **Appearance**, **Screens** /
+  **Ansichten** (the Now playing layout, tiles or lists, the queue beside other
+  screens), **Behaviour** / **Bedienung** (taps, long presses, swipes, volume
+  keys), **About**.
+- **Music & sound** / **Musik & Klang**: **Sound** (5.1 surround, **Music
+  lights**, loudness normalisation; stored on the player), **Smart shuffle**,
+  **Lyrics and MusicBrainz** (both for this device).
+- **TV & video** / **TV & Video** (stored on the player; left out if the player
+  has none of it): **Video** (subtitles, **Display mode**, black bars, autoplay
+  of online playlists), **TV and remote control** (**TV remote keys**, the volume
+  on the TV, **When the TV switches off …**, **When the TV comes back on**),
+  **Information pages**, **TV guide**.
+- **Player** / **Player**: **Players**, **Library** (counts and **Rescan**, fetch
+  all missing details, export metadata files), **Paired devices**.
+Help and docs name settings by their tab, without the heading ("Settings → TV &
+video → **TV guide**"). Where the settings live is said once: at the top of a tab
+if it is the same for all of it, else in a note under the heading ("Stored on the
+player, for all devices", "For this device only"). Item texts do not repeat this.

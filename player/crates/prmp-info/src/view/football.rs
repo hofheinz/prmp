@@ -3,10 +3,10 @@
 use super::{Drawing, age, missing, nothing, on_card, title};
 use crate::Lang;
 use crate::canvas::{Canvas, Rect};
-use crate::football::{Decided, League, Match, State, Team, colors};
+use crate::football::{Decided, Favourites, League, Match, State, Team, colors};
 use crate::icons::Mark;
 use crate::page::{Fetched, LeagueRef};
-use crate::theme::{self, BAD, FAINT, INK, LINE, RAISED, SOFT};
+use crate::theme::{self, ACCENT, BAD, FAINT, INK, LINE, RAISED, SOFT};
 use tiny_skia::PathBuilder;
 
 /// A team's badge: its two colours.
@@ -83,6 +83,12 @@ fn scorers(m: &Match, lang: Lang) -> String {
     }
 }
 
+/// The mark of a favourite team behind its match or its line in the table.
+fn favourite(c: &mut Canvas, r: Rect) {
+    c.rrect(r, 8.0, ACCENT.alpha(0.17));
+    c.rrect(Rect::new(r.x, r.y + 3.0, 5.0, r.h - 6.0), 2.5, ACCENT);
+}
+
 /// One match in a row: teams left and right of the score.
 fn row(d: &mut Drawing, r: Rect, m: &Match, size: f32, details: bool, date: bool) {
     let lang = d.look.lang;
@@ -153,20 +159,38 @@ fn notes(m: &Match, state: State, lang: Lang) -> String {
     }
 }
 
-/// Matches by the time they begin, and whether that is known.
-fn by_time<'a>(l: &[&'a Match]) -> Vec<(i64, bool, Vec<&'a Match>)> {
-    let mut out: Vec<(i64, bool, Vec<&Match>)> = Vec::new();
+/// Matches one below the other that begin at the same time.
+struct Group<'a> {
+    kickoff: i64,
+    /// Not only the day is known.
+    timed: bool,
+    /// Matches of favourite teams.
+    favourite: bool,
+    matches: Vec<&'a Match>,
+}
+
+fn by_time<'a>(l: &[&'a Match], teams: Favourites) -> Vec<Group<'a>> {
+    let mut out: Vec<Group> = Vec::new();
     for m in l {
+        let favourite = teams.play(m);
         match out.last_mut() {
-            Some((t, timed, v)) if *t == m.kickoff && *timed != m.untimed => v.push(m),
-            _ => out.push((m.kickoff, !m.untimed, vec![m])),
+            Some(g) if (g.kickoff, g.timed, g.favourite) == (m.kickoff, !m.untimed, favourite) => g.matches.push(m),
+            _ => out.push(Group { kickoff: m.kickoff, timed: !m.untimed, favourite, matches: vec![m] }),
         }
     }
     out
 }
 
+/// What a league in full shows.
+pub(crate) struct Show<'a> {
+    pub table: bool,
+    pub teams: Favourites<'a>,
+    /// The favourite teams stand out in the table.
+    pub highlight: bool,
+}
+
 /// A league filling the screen: matches and table.
-pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetched<League>], table: bool, view: usize) {
+pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetched<League>], show: &Show, view: usize) {
     let (Some(at), Some(f)) = (leagues.get(view), all.get(view)) else { return };
     let lang = d.look.lang;
     let Some(l) = f.value.as_deref() else {
@@ -174,7 +198,7 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
         nothing(d.c, r, &missing(f, lang));
         return;
     };
-    let with_table = table && !l.table.is_empty();
+    let with_table = show.table && !l.table.is_empty();
     let (a, b) = if with_table { r.split_left(r.w - 760.0 - 24.0, 24.0) } else { (r, r) };
     theme::card(d.c, a, false);
     let name = if l.round.is_empty() { at.name.clone() } else { format!("{} · {}", at.name, l.round) };
@@ -183,12 +207,13 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
     if l.matches.is_empty() {
         nothing(d.c, body, lang.pick("No matches are listed.", "Es sind keine Spiele eingetragen."));
     }
-    let list: Vec<&Match> = l.matches.iter().collect();
+    let mut list: Vec<&Match> = l.matches.iter().collect();
+    list.sort_by_key(|m| !show.teams.play(m));
     // A cup's round may have more matches than fit below each other.
     let columns = if list.len() > 12 { 2 } else { 1 };
     let per = list.len().div_ceil(columns);
     for (part, c) in list.chunks(per.max(1)).zip(body.columns(columns, 30.0)) {
-        let groups = by_time(part);
+        let groups = by_time(part, show.teams);
         // The times stand on lines of their own, or, with several of them,
         // beside the matches: these get larger then.
         let beside = columns == 1 && groups.len() > 1;
@@ -202,7 +227,13 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
         let one = if details { one } else { (free / part.len() as f32).min(62.0) };
         let size = (one * 0.47).clamp(17.0, 27.0);
         let mut y = c.y;
-        for (i, (t, timed, ms)) in groups.into_iter().enumerate() {
+        for (i, g) in groups.into_iter().enumerate() {
+            let Group { kickoff: t, timed, matches: ms, .. } = g;
+            let tall = |m: &Match| if details && noted(m) { one * 1.55 } else { one };
+            if g.favourite {
+                let h = ms.iter().map(|m| tall(m)).sum::<f32>();
+                favourite(d.c, Rect::new(c.x - 10.0, y + head + 1.0, c.w + 20.0, h - 2.0));
+            }
             let s = d.look.local(t);
             let today = d.look.local(d.look.now).date;
             let live = ms.iter().any(|m| m.state(d.look.now) == State::Live);
@@ -251,7 +282,7 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
             }
             y += head;
             for m in ms {
-                let h = if details && noted(m) { one * 1.55 } else { one };
+                let h = tall(m);
                 row(d, Rect::new(c.x + left, y, c.w - left, h), m, size, details, false);
                 y += h;
             }
@@ -259,11 +290,11 @@ pub(crate) fn full(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
     }
     if with_table {
         theme::card(d.c, b, false);
-        standings(d, b, l);
+        standings(d, b, l, if show.highlight { show.teams } else { Favourites::default() });
     }
 }
 
-fn standings(d: &mut Drawing, r: Rect, l: &League) {
+fn standings(d: &mut Drawing, r: Rect, l: &League, teams: Favourites) {
     let lang = d.look.lang;
     let right = r.right() - 30.0;
     // Points, difference, goals, matches played: from the right.
@@ -288,8 +319,11 @@ fn standings(d: &mut Drawing, r: Rect, l: &League) {
         if y + h / 2.0 > r.bottom() {
             break;
         }
-        if i % 2 == 0 {
-            d.c.rrect(Rect::new(r.x + 14.0, y - h / 2.0, r.w - 28.0, h), 8.0, RAISED.alpha(0.35));
+        let line = Rect::new(r.x + 14.0, y - h / 2.0, r.w - 28.0, h);
+        if teams.has(&t.team) {
+            favourite(d.c, line);
+        } else if i % 2 == 0 {
+            d.c.rrect(line, 8.0, RAISED.alpha(0.35));
         }
         let num = theme::medium(size).color(SOFT).right().tabular();
         d.c.text_mid(r.x + 58.0, y, &format!("{}", i + 1), &num);
@@ -307,13 +341,14 @@ fn standings(d: &mut Drawing, r: Rect, l: &League) {
     }
 }
 
-/// The matches that matter most now, `n` of them: live ones, then those
-/// nearest in time; in the order of kick-off.
-fn matter(l: &League, now: i64, n: usize) -> Vec<&Match> {
+/// The matches that matter most now, `n` of them: those of favourite teams,
+/// live ones, then those nearest in time; favourites first, then in the
+/// order of kick-off.
+fn matter<'a>(l: &'a League, now: i64, n: usize, teams: Favourites) -> Vec<&'a Match> {
     let mut v: Vec<&Match> = l.matches.iter().collect();
-    v.sort_by_key(|m| (m.state(now) != State::Live, (m.kickoff - now).abs()));
+    v.sort_by_key(|m| (!teams.play(m), m.state(now) != State::Live, (m.kickoff - now).abs()));
     v.truncate(n);
-    v.sort_by(|a, b| (a.kickoff, &a.home.name).cmp(&(b.kickoff, &b.home.name)));
+    v.sort_by(|a, b| (!teams.play(a), a.kickoff, &a.home.name).cmp(&(!teams.play(b), b.kickoff, &b.home.name)));
     v
 }
 
@@ -334,7 +369,7 @@ pub(crate) fn turns(r: Rect, leagues: usize) -> bool {
 
 /// Football as one of several items: matches of the leagues chosen, in
 /// turns if there are many.
-pub(crate) fn tile(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetched<League>]) {
+pub(crate) fn tile(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetched<League>], teams: Favourites) {
     let lang = d.look.lang;
     let mut have: Vec<(&LeagueRef, &League)> =
         leagues.iter().zip(all).filter_map(|(a, f)| Some((a, f.value.as_deref()?))).collect();
@@ -342,7 +377,8 @@ pub(crate) fn tile(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
     let n = at_once(r.h - 86.0);
     // Leagues being played come first; if there are enough, only they
     // take turns.
-    have.sort_by_key(|(_, l)| !l.live(d.look.now, 0));
+    let plays = |l: &League| l.matches.iter().any(|m| m.state(d.look.now) == State::Live && teams.play(m));
+    have.sort_by_key(|(_, l)| (!plays(l), !l.live(d.look.now, 0)));
     let live = have.iter().filter(|(_, l)| l.live(d.look.now, 0)).count();
     if live >= n {
         have.truncate(live);
@@ -399,7 +435,10 @@ pub(crate) fn tile(d: &mut Drawing, r: Rect, leagues: &[LeagueRef], all: &[Fetch
             d.c.line((b.x, y + head - 1.0), (b.right(), y + head - 1.0), 1.2, LINE);
             y += head;
         }
-        for m in matter(l, d.look.now, n) {
+        for m in matter(l, d.look.now, n, teams) {
+            if teams.play(m) {
+                favourite(d.c, Rect::new(b.x - 10.0, y + 1.0, b.w + 20.0, h - 2.0));
+            }
             row(d, Rect::new(b.x, y, b.w, h), m, size, false, true);
             y += h;
         }
@@ -420,10 +459,17 @@ mod tests {
         };
         let l =
             League { matches: vec![m(0, "A"), m(90_000, "B"), m(100_000, "C"), m(200_000, "D")], ..League::default() };
-        let names = |now: i64, n: usize| matter(&l, now, n).iter().map(|m| m.home.name.clone()).collect::<String>();
+        let names = |now: i64, n: usize| {
+            matter(&l, now, n, Favourites::default()).iter().map(|m| m.home.name.clone()).collect::<String>()
+        };
         assert_eq!(names(100_100, 2), "BC");
         assert_eq!(names(100_100, 1), "C");
         assert_eq!(names(195_000, 2), "CD");
+        // A favourite's match first, however far away it is.
+        let teams = ["b".to_owned()];
+        let names =
+            |n| matter(&l, 195_000, n, Favourites(&teams)).iter().map(|m| m.home.name.clone()).collect::<String>();
+        assert_eq!((names(1), names(2), names(4)), ("B".into(), "BD".into(), "BACD".into()));
         let g = |minute: u32, by: &str, score: (u32, u32), own: bool| Goal {
             minute: Some(minute),
             by: by.into(),

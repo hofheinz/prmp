@@ -311,7 +311,7 @@ and change now and then. Give a channel its new address with
 ### TV guide
 
 In the app, set the address of an XMLTV guide in
-**Settings → Online → TV guide** (on an administrator device). Then tap
+**Settings → TV & video → TV guide** (on an administrator device). Then tap
 **Update the guide now**, or switch on **Update automatically**. On the
 player: `doas prmpctl live-tv guide set URL --auto on` and
 `doas prmpctl live-tv guide update`. The player fetches the guide only
@@ -499,7 +499,7 @@ Only a playlist (one of the player's or one from YouTube or another site)
 goes on to its next video by itself; search results, favourites and the
 history stop after each video. `prmpctl online autoplay off` stops that
 for playlists too (the app has the same switch in Now playing and in
-Settings → Video).
+Settings → TV & video).
 
 ## Web pages on the TV
 
@@ -576,7 +576,7 @@ before that runs without them.
   hardware; up to 1920x1080 for H.264 and the rest, decoded in software),
   `"none"` (no limit), or a size such as `"1920x1080"` or
   `"1280x720@50"`. With the display mode *Auto*
-  (**Settings → Video → Display mode**), the TV switches to the stream's
+  (**Settings → TV & video → Display mode**), the TV switches to the stream's
   size and frame rate.
 
 A page opens for browsing. Sign in and choose the video with the phone or
@@ -624,7 +624,7 @@ lines of the log.
 ### Music lights
 
 For lights that follow the music, open **Music lights** in the Lights
-tab's menu (or in **Settings → Sound**). Choose a room and the effect,
+tab's menu (or in **Settings → Music & sound**). Choose a room and the effect,
 and adjust **Send early by** until the pulses match what you hear. The
 sync test makes this easier: **Music lights → Test and diagnostics →
 Timing (sync test)** plays a click and a flash every second; move the
@@ -654,7 +654,7 @@ folder, `[metadata] path` (by default `metadata` in the state folder,
 The music and video libraries are never written to. To keep the fetched
 data across reinstalls, point `[metadata] path` at a folder that your
 backups include. The apps then read the data from the player instead of
-fetching it again. **Settings → Online → Fetch all missing details now**
+fetching it again. **Settings → Player → Fetch all missing details now**
 in the app (or `doas prmpctl video lookup-missing --lang de` for films
 and series) fills the folder in one go.
 
@@ -669,7 +669,7 @@ position. With `[cec] tv_on = "resume"`,
 live TV or radio start again afresh, and a film or music waits, paused.
 With `tv_on = "blank"`, nothing starts, and a paused film stops, keeping
 its place. The app's settings override the file:
-**Settings → Behaviour → When the TV switches off during a film or
+**Settings → TV & video → When the TV switches off during a film or
 music** and **When the TV comes back on**.
 
 If nothing was on before, nothing starts by default, and the screen stays
@@ -745,7 +745,7 @@ Check that it works:
 ### Display mode and profiles
 
 The HDMI display mode for videos is a setting in the app
-(**Settings → Video → Display mode**) or `prmpctl video mode`. With
+(**Settings → TV & video → Display mode**) or `prmpctl video mode`. With
 *Auto* (the default), prmpd switches the TV to a mode with the film's
 frame rate before mpv starts: a 24p Blu-ray plays in 1080p at 23.98 Hz,
 a 4K film in 2160p at 23.98 or 24 Hz, a PAL DVD or European TV channel
@@ -789,13 +789,13 @@ when the decoder starts (`vd-lavc-*`) take effect from the next video.
 **Black bars** around the picture (a 2.35:1 film on a 16:9 DVD, a 4:3
 programme in a 16:9 frame) are found and cut away while the video plays,
 after about 10 s. By default this happens for DVDs;
-**Settings → Video → Black bars** chooses *Keep them*,
+**Settings → TV & video → Black bars** chooses *Keep them*,
 *Remove on DVDs* or *Remove whenever possible*. It works only for video
 decoded in software, not for HEVC decoded in hardware. Now playing has
 the same as a button (**Zoom**), along with aspect ratio, deinterlacing,
 picture quality, audio delay and mpv's statistics. The TV remote's
 arrow, OK, Back and volume keys can be given these actions too
-(**Settings → Video → TV remote keys**).
+(**Settings → TV & video → TV remote keys**).
 
 If **jumping** in some recordings shows blocky artefacts for a moment,
 try `--hr-seek=yes` in `[mpv] args`. mpv then also decodes the 10-second
@@ -880,7 +880,7 @@ channel and colour keys do what the TV remote's keys do (the guide and
 teletext on the TV, web pages), and unlike those, power switches the TV
 on and off over CEC, the volume keys set the soundbar's volume, and the
 subtitle key switches subtitles. A voice (microphone) key does not work.
-The app's Settings → Video → **TV remote keys** assign the keys to other
+The app's Settings → TV & video → **TV remote keys** assign the keys to other
 actions.
 
 Pair it once:
@@ -921,7 +921,7 @@ already: they are app1 to app4, in reading order.
 
 The weather, football results, fuel prices and motorway closures as pages
 on the TV (0.8.40), shown over what plays or on the black screen. They are
-put together in the app (Settings → **Information pages**), which can also
+put together in the app (Settings → TV & video → **Information pages**), which can also
 give each page a key of the remote. Nothing is fetched until a page is
 set up and shown. `[info_pages] enabled = false` switches the feature off;
 it needs `[downloads]`, whose ports it uses (443).
@@ -1103,7 +1103,7 @@ collects what differs between them.
   level; many do not answer, and the card then says only "Louder",
   "Quieter" or "Mute on or off" (the log says "CEC volume: … says its
   level" for one that does). For a TV that shows its volume by itself,
-  switch the card off in the app (**Settings → Video → Show the volume on
+  switch the card off in the app (**Settings → TV & video → Show the volume on
   the TV**) or with `[audio] volume_on_tv = false`. Music and radio have
   no picture to show it on.
 - A USB sound card or DAC: set `[audio] device`, e.g.
