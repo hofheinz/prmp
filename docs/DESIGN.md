@@ -5262,12 +5262,12 @@ had only the download in common.
 - *Log*: the line about a channel that stands still counts the keys that
   came meanwhile, so that a remote control out of touch can be told from a
   busy player; `mpv does not answer`; keys that took 3 s or more.
-- *A remote control can also have lost its Bluetooth connection* at that
-  moment, with no `gone` in the log: that line depends on the input device
-  going away. BlueZ (5.79 to 5.88 read) removes it as soon as it learns of
-  the disconnection, unless `UserspaceHID=persist` is set. So either the
-  player's side did not notice, or the connection had ended long before. The
-  log now has the connections themselves (`Bluetooth: 1 connection`, `no
+- *The remote control had lost its Bluetooth connection*, as its own light
+  showed: more than an hour before, so the two had nothing to do with each
+  other. The `gone` line was in the log, only further back. It depends on
+  the input device going away; BlueZ (5.79 to 5.88 read) removes that as
+  soon as it learns of the disconnection, unless `UserspaceHID=persist` is
+  set. The log now has the connections themselves (`Bluetooth: 1 connection`, `no
   connection any more`), and says so when an input device is there without
   one, or when no remote control is there at the start. They are read from
   `/sys/class/bluetooth` (`hci0:64` is a connection) at the look for new
