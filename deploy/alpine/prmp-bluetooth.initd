@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# Keeps a Bluetooth remote control's connection through short breaks in
+# reception (see "A remote control of the player's own" in INSTALL.md). For
+# a player with such a remote:
+#   rc-update add prmp-bluetooth
+# It needs root to open the kernel's Bluetooth management, and goes on as
+# the user nobody right after. Its log lines are in the system log.
+
+name="prmp-bluetooth"
+description="Keeps Bluetooth remote controls connected through short breaks"
+command="/usr/libexec/prmp-bluetooth"
+command_background=true
+pidfile="/run/prmp-bluetooth.pid"
+output_logger="logger -t prmp-bluetooth"
+error_logger="logger -t prmp-bluetooth"
+
+depend() {
+	after modules hwdrivers
+	# Started later, it takes care of the next connection only.
+	before bluetooth
+	use logger
+}

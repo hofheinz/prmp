@@ -26,6 +26,7 @@ source="$pkgname-$pkgver.tar.gz
 	prmpd.confd
 	prmpd.logrotate
 	prmp-devices.initd
+	prmp-bluetooth.initd
 	"
 builddir="$srcdir/$pkgname-$pkgver/player"
 
@@ -35,7 +36,7 @@ prepare() {
 }
 
 build() {
-	cargo build --frozen --release --bin prmpd --bin prmpctl
+	cargo build --frozen --release --bin prmpd --bin prmpctl --bin prmp-bluetooth
 }
 
 check() {
@@ -44,9 +45,11 @@ check() {
 
 package() {
 	install -Dm755 target/release/prmpd target/release/prmpctl -t "$pkgdir"/usr/bin/
+	install -Dm755 target/release/prmp-bluetooth -t "$pkgdir"/usr/libexec/
 	install -Dm644 ../deploy/prmp.toml.example "$pkgdir"/etc/prmp/prmp.toml
 	install -Dm755 "$srcdir"/prmpd.initd "$pkgdir"/etc/init.d/prmpd
 	install -Dm755 "$srcdir"/prmp-devices.initd "$pkgdir"/etc/init.d/prmp-devices
+	install -Dm755 "$srcdir"/prmp-bluetooth.initd "$pkgdir"/etc/init.d/prmp-bluetooth
 	install -Dm644 "$srcdir"/prmpd.confd "$pkgdir"/etc/conf.d/prmpd
 	install -Dm644 "$srcdir"/prmpd.logrotate "$pkgdir"/etc/logrotate.d/prmpd
 	install -Dm644 ../deploy/INSTALL.md ../docs/DESIGN.md ../docs/API.md -t "$pkgdir"/usr/share/doc/$pkgname/

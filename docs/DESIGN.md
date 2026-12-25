@@ -328,6 +328,7 @@ Cargo workspace `player/` with crates:
 | Crate          | Responsibility |
 |----------------|----------------|
 | `prmpd`        | The daemon: configuration, player and modes, stores, HTTPS/WebSocket API, TLS, pairing, netfilter guard, admin socket, power policy, Landlock, mpv and browser control, live TV, radio, online video, recordings |
+| `prmp-bluetooth` | A service of its own that raises the timeout of a Bluetooth remote control's connection (§8.13zzu) |
 | `prmpctl`      | Local admin CLI over the admin socket (pairing, devices and roles, rescans, playlists, channel lists, recordings, status) |
 | `prmp-ogg`     | Ogg page reader, Opus header/tags, exact granule seeking, embedded pictures |
 | `prmp-media`   | Audio files: format probing, tags (Vorbis comments, ID3v2, MP4 atoms), covers, chapters, CUE sheets, sample-exact decoding (Opus, FLAC, Vorbis, MP3, AAC, AAX) |
@@ -762,7 +763,7 @@ playlists, streams and web pages).
 
 ```
 prmp/
-├── player/          Rust workspace (prmpd, prmpctl, crates)
+├── player/          Rust workspace (prmpd, prmpctl, prmp-bluetooth, crates)
 ├── android/         Gradle project
 ├── docs/            HANDOVER.md (start here), DESIGN.md, API.md (the network API),
 │                    STYLE.md (tone, glossary, German), tests/ (hardware test script)
@@ -5279,6 +5280,43 @@ had only the download in common.
   the connection closes. A box that waits for the session to time out would
   keep a tuner for a minute or so after such a switch. Whether a FRITZ!Box
   does is not known; the log would say `503 Service Unavailable`.
+
+### 8.13zzu A Bluetooth remote control that stays connected (0.8.44)
+
+- *Observed*, in a recording of the Bluetooth traffic: a remote control's
+  connection ended with `Connection Timeout` when a hand was held around it.
+  The player listened again 0.04 s later and heard nothing recognisable
+  from the remote, although keys were pressed next to it. Only pairing mode
+  brought it back, at once and with the old pairing. When the player ends
+  the connection properly (Bluetooth restarted, a reboot), the same remote
+  calls again by itself. So nothing on the player's side can bring it back
+  after a loss; the loss has to be avoided.
+- *Why it is lost so easily*: the remote asks for occasions to talk every
+  10 ms, of which it may let 99 pass, and for a timeout of 4 s. It answers
+  about once a second, so some four missed answers end the connection.
+- *Tried by hand* (`hcitool lecup`, 20 s): the connection survives a hand
+  of 10 s, and the keys pressed meanwhile arrive together. After 30 s it was
+  lost.
+- *Built*: `prmp-bluetooth`, a small service that waits for the kernel's
+  message about a connection's parameters (`New Connection Parameter`) and
+  raises the timeout to 32 s, the most Bluetooth allows. For every device
+  that rests between answers and could miss fewer than ten of them: the
+  device alone decides its times otherwise, and neither BlueZ's settings nor
+  its D-Bus interface change them for a connection that is up. A longer
+  timeout costs little: a real loss is noticed later.
+- It waits 2 s after the message, since the kernel may announce a change
+  before it is carried out, and raises the timeout three times at most in
+  one connection, so that a device that insists gets its way.
+- *Rights*: the management interface needs root (`CAP_NET_ADMIN`) when it is
+  opened, not later. So the service is a program of its own of some 300
+  lines, which goes on as `nobody`; prmpd gets no more rights. It has no
+  settings: a player with such a remote switches it on (`rc-update add`).
+- *Tested* with Linux 6.18 in a virtual machine and an adapter made up for
+  the test (`/dev/vhci`) that behaves like the recording: the kernel changes
+  the timeout 2 s after the remote's request, again after a loss and a new
+  connection, and leaves a remote that insists alone after three times.
+  Linux changes a connection that is up this way since 6.11.
+- *Open*: keys pressed during a break all count when they arrive.
 
 ### 8.14 Versions
 

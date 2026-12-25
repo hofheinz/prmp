@@ -1,0 +1,11 @@
+[package]
+name = "prmp-bluetooth"
+description = "Keeps a Bluetooth remote control's connection through short breaks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+libc = "0.2"
