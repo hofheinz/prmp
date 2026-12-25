@@ -147,6 +147,10 @@ enum Cmd {
     /// enabled = true).
     #[command(subcommand)]
     Web(WebCmd),
+    /// Information pages on the TV: weather, football, fuel prices,
+    /// motorways ([info_pages] enabled = true). Set up in the app.
+    #[command(subcommand)]
+    Info(InfoCmd),
     /// Pictures of artists: download them from Wikimedia Commons (by the
     /// MusicBrainz ID) into the metadata folder. Needs [downloads] enabled.
     #[command(subcommand)]
@@ -727,6 +731,42 @@ enum OnlineCmd {
 }
 
 #[derive(Subcommand)]
+enum InfoCmd {
+    /// List the pages and what is on them.
+    List,
+    /// Show a page on the TV (its number; the first without one).
+    Show {
+        #[arg(default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..))]
+        page: u8,
+        /// Only this item of the page, filling the screen (its number).
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..))]
+        item: Option<u8>,
+        /// Take the TV over even if it shows another input.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Close the page on the TV.
+    Hide,
+    /// Save a page as a picture (PNG).
+    Picture {
+        file: PathBuf,
+        #[arg(default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..))]
+        page: u8,
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..))]
+        item: Option<u8>,
+        /// Which view of the item (its number).
+        #[arg(long, requires = "item", value_parser = clap::value_parser!(u8).range(1..))]
+        view: Option<u8>,
+    },
+    /// The settings as JSON (docs/API.md, `GET /info`), to keep or to
+    /// change.
+    Settings,
+    /// Take the pages (and `close_after`) from a file `prmpctl info
+    /// settings` wrote.
+    Restore { file: PathBuf },
+}
+
+#[derive(Subcommand)]
 enum WebCmd {
     /// List the saved pages.
     List,
@@ -895,6 +935,23 @@ fn tv_channel(socket: &PathBuf, spec: &str) -> anyhow::Result<Value> {
     control::pick_channel(r["channels"].as_array().map(Vec::as_slice).unwrap_or_default(), spec)
 }
 
+/// An information page's item in a few words.
+fn info_item(i: &Value) -> String {
+    let place = i["place"]["name"].as_str().unwrap_or("?");
+    let km = || i["km"].as_f64().unwrap_or(0.0);
+    match i["kind"].as_str().unwrap_or("") {
+        "weather" => format!("weather in {place}, {} days", i["days"]),
+        "football" => {
+            let l: Vec<&str> =
+                i["leagues"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect();
+            format!("football: {}", l.join(", "))
+        }
+        "fuel" => format!("fuel prices within {} km of {place}", km()),
+        "traffic" => format!("motorways within {} km of {place}", km()),
+        k => k.to_string(),
+    }
+}
+
 /// Minimal HTTP/1.1 request over the Unix socket.
 fn request(socket: &PathBuf, method: &str, path: &str) -> anyhow::Result<Value> {
     request_with(socket, method, path, &[])
@@ -904,6 +961,12 @@ fn request(socket: &PathBuf, method: &str, path: &str) -> anyhow::Result<Value> 
 /// as JSON (as a string if it is not JSON); any other is an error with
 /// prmpd's message.
 fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyhow::Result<Value> {
+    let body = String::from_utf8_lossy(&request_bytes(socket, method, path, body)?).into_owned();
+    Ok(serde_json::from_str(&body).unwrap_or(Value::String(body)))
+}
+
+/// The same, with the answer as it came (a picture).
+fn request_bytes(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut s = UnixStream::connect(socket).with_context(|| {
         format!("cannot connect to {} (is prmpd running? are you root or the prmp user?)", socket.display())
     })?;
@@ -918,12 +981,14 @@ fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyh
     s.write_all(body)?;
     let mut resp = Vec::new();
     s.read_to_end(&mut resp)?;
-    let text = String::from_utf8_lossy(&resp);
-    let (head, body) = text.split_once("\r\n\r\n").context("malformed response")?;
+    let at = resp.windows(4).position(|w| w == b"\r\n\r\n").context("malformed response")?;
+    let head = String::from_utf8_lossy(&resp[..at]);
+    let body = &resp[at + 4..];
     let status: u16 = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).context("malformed status line")?;
     let body =
-        if head.to_ascii_lowercase().contains("transfer-encoding: chunked") { dechunk(body) } else { body.to_string() };
+        if head.to_ascii_lowercase().contains("transfer-encoding: chunked") { dechunk(body) } else { body.to_vec() };
     if !(200..300).contains(&status) {
+        let body = String::from_utf8_lossy(&body);
         // prmpd answers {"error": code, "message": text}.
         if let Ok(e) = serde_json::from_str::<Value>(&body)
             && let (Some(code), Some(msg)) = (e["error"].as_str(), e["message"].as_str())
@@ -932,7 +997,7 @@ fn request_with(socket: &PathBuf, method: &str, path: &str, body: &[u8]) -> anyh
         }
         bail!("{status}: {}", body.trim());
     }
-    Ok(serde_json::from_str(&body).unwrap_or(Value::String(body)))
+    Ok(body)
 }
 
 fn percent_encode(s: &str) -> String {
@@ -947,15 +1012,18 @@ fn percent_encode(s: &str) -> String {
         .collect()
 }
 
-fn dechunk(mut s: &str) -> String {
-    let mut out = String::new();
-    while let Some((len, rest)) = s.split_once("\r\n") {
+fn dechunk(mut s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(i) = s.windows(2).position(|w| w == b"\r\n") {
+        let len = std::str::from_utf8(&s[..i]).unwrap_or("");
+        let len = len.split(';').next().unwrap_or("");
         let Ok(n) = usize::from_str_radix(len.trim(), 16) else { break };
+        let rest = &s[i + 2..];
         if n == 0 || rest.len() < n {
             break;
         }
-        out.push_str(&rest[..n]);
-        s = rest[n..].trim_start_matches("\r\n");
+        out.extend_from_slice(&rest[..n]);
+        s = rest[n..].strip_prefix(b"\r\n").unwrap_or(&rest[n..]);
     }
     out
 }
@@ -2431,6 +2499,49 @@ fn main() -> anyhow::Result<()> {
             }
             let st = request_with(&args.socket, "POST", "/admin/api/radio/play", body.to_string().as_bytes())?;
             println!("Playing \"{}\".", st["radio"]["station"]["name"].as_str().unwrap_or("?"));
+        }
+        Cmd::Info(InfoCmd::List) => {
+            let r = request(&args.socket, "GET", "/admin/api/info")?;
+            let pages = r["pages"].as_array().cloned().unwrap_or_default();
+            if pages.is_empty() {
+                println!("No pages. Set one up in the app (Settings, Information pages).");
+            }
+            for (i, p) in pages.iter().enumerate() {
+                let on = r["shown"]["page"].as_u64() == Some(i as u64);
+                let name = p["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("(no name)");
+                println!("{:>2}  {name}{}", i + 1, if on { "  (on the TV)" } else { "" });
+                for (j, item) in p["items"].as_array().into_iter().flatten().enumerate() {
+                    println!("      {}  {}", j + 1, info_item(item));
+                }
+            }
+        }
+        Cmd::Info(InfoCmd::Show { page, item, force }) => {
+            let body = serde_json::json!({"page": page - 1, "item": item.map(|i| i - 1), "force": force});
+            request_with(&args.socket, "POST", "/admin/api/info/show", body.to_string().as_bytes())?;
+            println!("Page {page} is on the TV.");
+        }
+        Cmd::Info(InfoCmd::Hide) => {
+            request(&args.socket, "POST", "/admin/api/info/hide")?;
+        }
+        Cmd::Info(InfoCmd::Picture { file, page, item, view }) => {
+            let mut path = format!("/admin/api/info/image?page={}", page - 1);
+            for (k, v) in [("item", item), ("view", view)] {
+                if let Some(v) = v {
+                    path.push_str(&format!("&{k}={}", v - 1));
+                }
+            }
+            std::fs::write(&file, request_bytes(&args.socket, "GET", &path, &[])?)
+                .with_context(|| format!("cannot write {}", file.display()))?;
+        }
+        Cmd::Info(InfoCmd::Settings) => {
+            let r = request(&args.socket, "GET", "/admin/api/info")?;
+            let keep = serde_json::json!({"pages": r["pages"], "close_after": r["close_after"]});
+            println!("{}", serde_json::to_string_pretty(&keep)?);
+        }
+        Cmd::Info(InfoCmd::Restore { file }) => {
+            let text = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+            let r = request_with(&args.socket, "PUT", "/admin/api/info", &text)?;
+            println!("{} pages.", r["pages"].as_array().map_or(0, Vec::len));
         }
         Cmd::Web(WebCmd::List) => {
             let r = request(&args.socket, "GET", "/admin/api/web/bookmarks")?;

@@ -78,6 +78,8 @@ interface Navigator {
     fun help(topic: String)
     /** Teletext of [channel] (0: the channel playing). */
     fun teletext(channel: Long)
+    /** The information pages in the app, beginning with [page] (from 0). */
+    fun infoPages(page: Int)
 }
 
 /** The [Navigator] of the main scaffold; outside it (previews, tests) every call does nothing. */
@@ -94,6 +96,7 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> {
         override fun smartShuffle() {}
         override fun queue() {}
         override fun teletext(channel: Long) {}
+        override fun infoPages(page: Int) {}
     }
 }
 

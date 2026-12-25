@@ -54,7 +54,7 @@ class UiSettingsTest {
         // Others wrap about as on a phone; unknown names are dropped.
         val own = MemoryPrefs("settings_version" to 3, "now_buttons" to "PREVIOUS,PLAY_PAUSE,NEXT,GONE,VOLUME,STOP")
         migrate(own)
-        assertEquals("PREVIOUS,PLAY_PAUSE,NEXT|VOLUME,LAST_CHANNEL,STOP,TV_OFF", own.map["now_rows"])
+        assertEquals("PREVIOUS,PLAY_PAUSE,NEXT|VOLUME,LAST_CHANNEL,STOP,INFO_PAGE,TV_OFF", own.map["now_rows"])
     }
 
     @Test
@@ -65,13 +65,25 @@ class UiSettingsTest {
             NowLayout.DEFAULT.encodeRows(),
             migrated("SHUFFLE,PREVIOUS,PLAY_PAUSE,NEXT,REPEAT|FAVORITE,STOP,INFO,LYRICS|VOLUME"),
         )
-        assertEquals("PLAY_PAUSE,LAST_CHANNEL,STOP,NEXT,TV_OFF||VOLUME", migrated("PLAY_PAUSE,STOP,NEXT||VOLUME"))
+        assertEquals("PLAY_PAUSE,LAST_CHANNEL,STOP,NEXT,INFO_PAGE,TV_OFF||VOLUME", migrated("PLAY_PAUSE,STOP,NEXT||VOLUME"))
         // Stop hidden: at the end of the last row.
-        assertEquals("PLAY_PAUSE|VOLUME,LAST_CHANNEL,TV_OFF", migrated("PLAY_PAUSE|VOLUME"))
+        assertEquals("PLAY_PAUSE|VOLUME,LAST_CHANNEL,INFO_PAGE,TV_OFF", migrated("PLAY_PAUSE|VOLUME"))
         // Never arranged: the default, not stored.
         val p = MemoryPrefs("settings_version" to 6)
         migrate(p)
         assertFalse("now_rows" in p.map)
+    }
+
+    @Test
+    fun arrangedRowsGetTheInformationPageButton() {
+        // 7 -> 8: before TV off, or at the end of the last row if that is hidden.
+        fun migrated(rows: String) = MemoryPrefs("settings_version" to 7, "now_rows" to rows).also { migrate(it) }.map["now_rows"]
+        assertEquals("PLAY_PAUSE,INFO_PAGE,TV_OFF,STOP|VOLUME", migrated("PLAY_PAUSE,TV_OFF,STOP|VOLUME"))
+        assertEquals("PLAY_PAUSE|VOLUME,INFO_PAGE", migrated("PLAY_PAUSE|VOLUME"))
+        assertEquals(
+            NowLayout.DEFAULT.encodeRows(),
+            migrated("SHUFFLE,PREVIOUS,PLAY_PAUSE,NEXT,REPEAT|FAVORITE,LAST_CHANNEL,STOP,INFO,LYRICS,TV_OFF|VOLUME"),
+        )
     }
 
     @Test
@@ -94,7 +106,7 @@ class UiSettingsTest {
         val p = MemoryPrefs("settings_version" to 5, "tap" to "PLAY_NOW", "album_layout" to "LIST")
         migrate(p)
         assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "album_layout" to "LIST"), p.map)
-        assertEquals(7, UI_SETTINGS_VERSION)
+        assertEquals(8, UI_SETTINGS_VERSION)
         val d = UiPrefs()
         assertEquals(ThemeMode.SYSTEM, d.themeMode)
         assertEquals(Palette.DYNAMIC, d.palette)

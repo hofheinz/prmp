@@ -5,6 +5,9 @@
 //! a mode switch), and holds it until dropped. This hides the console, cursor
 //! and boot messages; on an OLED, black pixels are simply off.
 //!
+//! Instead of black it can show a picture ([`BlackScreen::show`]): the
+//! information pages while no video plays.
+//!
 //! [`BlackScreen`] holds the display; [`output`] only looks (connector,
 //! modes, HDR support from the EDID) and needs no DRM master. Only one
 //! process can be DRM master: whoever shows video or web pages (mpv, the
@@ -58,6 +61,62 @@ pub struct BlackScreen {
     fb: Option<framebuffer::Handle>,
     buffer: Option<DumbBuffer>,
     mode: drm::control::Mode,
+    /// The picture in the buffer (`None`: black), to write only what
+    /// changes.
+    picture: Option<Picture>,
+}
+
+/// A picture to show in place of the black ([`BlackScreen::show`]).
+#[derive(Clone)]
+pub struct Picture {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// Each pixel drawn this many times as wide and as high.
+    pub scale: u32,
+    /// The pixels, row by row: blue, green, red and a byte without
+    /// meaning.
+    pub pixels: std::sync::Arc<Vec<u8>>,
+}
+
+/// Write a picture, centred, into a mapped buffer of `size` pixels whose
+/// rows are `pitch` bytes apart; only the rows that differ from `before`
+/// (the same buffer's last picture).
+fn copy(buf: &mut [u8], pitch: usize, size: (usize, usize), p: &Picture, before: Option<&Picture>) {
+    let k = p.scale.max(1) as usize;
+    let (w, h) = (p.width as usize, p.height as usize);
+    if w == 0 || p.pixels.len() < w * h * 4 {
+        return;
+    }
+    let same = before.filter(|b| (b.width, b.height, b.scale) == (p.width, p.height, p.scale));
+    // What does not fit is cut off; what is left over stays black.
+    let (left, top) = (size.0.saturating_sub(w * k) / 2, size.1.saturating_sub(h * k) / 2);
+    let across = w.min((size.0 - left) / k);
+    let mut line = vec![0u8; across * k * 4];
+    for y in 0..h {
+        let row = &p.pixels[y * w * 4..][..across * 4];
+        if same.is_some_and(|b| &b.pixels[y * w * 4..][..across * 4] == row) {
+            continue;
+        }
+        if k == 1 {
+            line.copy_from_slice(row);
+        } else {
+            for (px, out) in row.as_chunks::<4>().0.iter().zip(line.chunks_exact_mut(4 * k)) {
+                for o in out.as_chunks_mut::<4>().0 {
+                    *o = *px;
+                }
+            }
+        }
+        for j in 0..k {
+            let at = (top + y * k + j) * pitch + left * 4;
+            if top + y * k + j < size.1
+                && let Some(out) = buf.get_mut(at..at + line.len())
+            {
+                out.copy_from_slice(&line);
+            }
+        }
+    }
 }
 
 fn connector_name(info: &connector::Info) -> String {
@@ -201,6 +260,14 @@ pub fn output(preferred: Option<&str>) -> Result<Output> {
     Err(Error::NoOutput)
 }
 
+/// The mode for text on a TV that shows a small one: 1920×1080 with 50 or
+/// 60 pictures a second, else the preferred one, if it is any larger.
+fn better_mode(modes: &[Mode]) -> Option<&Mode> {
+    let hd = modes.iter().filter(|m| !m.interlaced && (m.width, m.height) == (1920, 1080) && m.refresh < 61.0);
+    hd.max_by(|a, b| a.refresh.total_cmp(&b.refresh))
+        .or_else(|| modes.iter().find(|m| m.preferred && !m.interlaced && m.width >= 1280))
+}
+
 impl BlackScreen {
     /// Find a connected HDMI connector (optionally the one named, e.g.
     /// `HDMI-A-1`) on any `/dev/dri/card*` and show black on it.
@@ -262,6 +329,7 @@ impl BlackScreen {
             fb: None,
             buffer: None,
             mode,
+            picture: None,
         };
         s.apply()?;
         let (w, h) = mode.size();
@@ -284,6 +352,7 @@ impl BlackScreen {
                 let mut map = self.card.map_dumb_buffer(&mut db)?;
                 map.as_mut().fill(0);
             }
+            self.picture = None;
             let fb = self.card.add_framebuffer(&db, 24, 32)?;
             self.fb = Some(fb);
             self.buffer = Some(db);
@@ -320,6 +389,69 @@ impl BlackScreen {
         self.apply()?;
         tracing::info!("display mode {name}");
         Ok(true)
+    }
+
+    /// The size of the mode shown, in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        let (w, h) = self.mode.size();
+        (w as u32, h as u32)
+    }
+
+    /// Show a picture in place of the black, without a change of mode (so
+    /// the TV does not blink). Only the rows that differ from the picture
+    /// shown before are written.
+    pub fn show(&mut self, picture: Picture) -> Result<()> {
+        let (w, h) = self.size();
+        let Some(db) = self.buffer.as_mut() else { return Ok(()) };
+        let pitch = drm::buffer::Buffer::pitch(db) as usize;
+        {
+            let mut map = self.card.map_dumb_buffer(db)?;
+            let buf = map.as_mut();
+            let resized = |b: &Picture| (b.width, b.height, b.scale) != (picture.width, picture.height, picture.scale);
+            if self.picture.as_ref().is_some_and(resized) {
+                buf.fill(0);
+            }
+            copy(buf, pitch, (w as usize, h as usize), &picture, self.picture.as_ref());
+        }
+        self.picture = Some(picture);
+        self.dirty();
+        Ok(())
+    }
+
+    /// Black again after [`BlackScreen::show`].
+    pub fn clear(&mut self) -> Result<()> {
+        if self.picture.take().is_some()
+            && let Some(db) = self.buffer.as_mut()
+        {
+            self.card.map_dumb_buffer(db)?.as_mut().fill(0);
+            self.dirty();
+        }
+        Ok(())
+    }
+
+    /// Whether a picture is shown rather than black.
+    pub fn shows_picture(&self) -> bool {
+        self.picture.is_some()
+    }
+
+    /// Tell the driver that the buffer changed. The Pi's scans it out
+    /// directly and needs no telling; others keep a copy.
+    fn dirty(&self) {
+        if let Some(fb) = self.fb {
+            let _ = self.card.dirty_framebuffer(fb, &[]);
+        }
+    }
+
+    /// A mode a page of text is readable in: the one shown, if it is at
+    /// least 1280 pixels wide, else 1920×1080 (or the TV's preferred
+    /// one). `None`: the one shown will do.
+    pub fn text_mode(&self) -> Option<String> {
+        if self.mode.size().0 >= 1280 {
+            return None;
+        }
+        let info = self.card.get_connector(self.connector, false).ok()?;
+        let modes: Vec<Mode> = info.modes().iter().map(Mode::of).collect();
+        better_mode(&modes).map(Mode::name).filter(|n| *n != self.mode())
     }
 
     /// Let another program (mpv) take the output, keeping this black
@@ -382,5 +514,62 @@ impl Drop for BlackScreen {
             let _ = self.card.destroy_dumb_buffer(db);
         }
         let _ = drm::Device::release_master_lock(&self.card);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(width: u32, height: u32, scale: u32, value: u8) -> Picture {
+        Picture { width, height, scale, pixels: std::sync::Arc::new(vec![value; (width * height * 4) as usize]) }
+    }
+
+    #[test]
+    fn pictures_are_scaled_and_centred() {
+        // 6 × 4 pixels, rows 32 bytes apart (padding behind them).
+        let mut buf = vec![0u8; 32 * 4];
+        copy(&mut buf, 32, (6, 4), &picture(2, 1, 2, 7), None);
+        let row = |y: usize| buf[y * 32..][..24].to_vec();
+        assert_eq!((row(0), row(3)), (vec![0; 24], vec![0; 24]));
+        let mut want = vec![0; 4];
+        want.extend([7; 16]);
+        want.extend([0; 4]);
+        assert_eq!((row(1), row(2)), (want.clone(), want));
+        assert!(buf[24..32].iter().all(|b| *b == 0), "the padding stays");
+    }
+
+    #[test]
+    fn only_changed_rows_are_written() {
+        let old = picture(3, 3, 1, 1);
+        let mut pixels = (*old.pixels).clone();
+        pixels[12..24].fill(9);
+        let new = Picture { pixels: std::sync::Arc::new(pixels), ..old.clone() };
+        // Marked, to see what is written.
+        let mut buf = vec![200u8; 12 * 3];
+        copy(&mut buf, 12, (3, 3), &new, Some(&old));
+        assert_eq!((buf[0], buf[12], buf[24]), (200, 9, 200));
+        // Larger than the screen, or too few pixels: no harm.
+        copy(&mut buf, 12, (3, 3), &picture(5, 7, 1, 3), None);
+        assert!(buf.iter().all(|b| *b == 3));
+        let short = Picture { pixels: std::sync::Arc::new(vec![1; 5]), ..old };
+        copy(&mut buf, 12, (3, 3), &short, None);
+        assert!(buf.iter().all(|b| *b == 3));
+    }
+
+    #[test]
+    fn text_wants_full_hd() {
+        let m = |width, height, refresh, preferred, interlaced| Mode { width, height, refresh, preferred, interlaced };
+        let all = [
+            m(3840, 2160, 60.0, true, false),
+            m(1920, 1080, 60.0, false, true),
+            m(1920, 1080, 50.0, false, false),
+            m(1920, 1080, 120.0, false, false),
+            m(1920, 1080, 59.94, false, false),
+            m(720, 576, 50.0, false, false),
+        ];
+        assert_eq!(better_mode(&all).unwrap().name(), "1920x1080@59.94");
+        assert_eq!(better_mode(&all[..2]).unwrap().width, 3840);
+        assert_eq!(better_mode(&all[5..]), None);
     }
 }

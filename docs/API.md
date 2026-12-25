@@ -81,7 +81,7 @@ or empty body.)
 | `forbidden` | 403 | Admin devices only |
 | `no_pairing`, `wrong_code`, `pairing_locked` | 403 | `POST /pair`: no pairing open, wrong code, 5 wrong codes (pairing closed) |
 | `not_found` | 404 | No such item (also: a queue item, page, bookmark or station that is not there) |
-| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `no_mediathek`, `radio_off`, `web_off`, `no_lights` | 404 | That part of the player is switched off or not configured |
+| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `no_mediathek`, `radio_off`, `web_off`, `no_lights`, `no_info_pages` (since 0.8.40) | 404 | That part of the player is switched off or not configured |
 | `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
 | `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running, or a recording that needs the tuner; a recording still running; several artists of that name; no guide address |
 | `version_conflict` | 412 | `If-Match` names an older playlist version |
@@ -115,6 +115,7 @@ show a feature only when `server.capabilities` lists it:
 | `remote_input` | `[input] enabled`: a remote control of the player's own, with more keys to assign (since 0.8.27) |
 | `radio` | `[radio] enabled` |
 | `web` | `[web] enabled` |
+| `info_pages` | `[info_pages]` and `[downloads]` enabled (since 0.8.40) |
 
 ### Lists, versions and concurrency
 
@@ -149,6 +150,7 @@ the same object. Keys:
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
 | `starting` | While something starts: `{kind, id, name, phase}` (`kind` `tv` with an empty `name`: only the TV is switched on, since 0.8.34) with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
+| `info` | While an [information page](#information-pages) is on the TV: `{page, item, view, step}`, each from 0 (`item` null: the whole page); else null (since 0.8.40) |
 | `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none; always "prmp" before 0.8.9), which apps paired with several players show |
 | `library` | Only in `GET /status`: the music scan, `{scanning, last}` |
 
@@ -181,6 +183,7 @@ the connection). Largest message accepted: 64 KiB.
 | `online` | `what` (`favorites`, `playlists`, `history`), `playlist` | Online video lists changed |
 | `radio` | `what` (`favorites`, `recent`) | Radio lists changed |
 | `web` | `what: "bookmarks"` | Bookmarks changed |
+| `info_pages` | — | The information pages were set up anew (fetch `GET /info`); what the TV shows of them is in the status (`info`) |
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
 | `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
@@ -206,7 +209,7 @@ the connection). Largest message accepted: 64 KiB.
 | `POST /player/pause`, `/player/stop`, `/player/next`, `/player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
 | `POST /player/toggle` | Body optional: `{force}` | Status. Play or pause |
 | `POST /player/seek` | `{"position_ms"}` | Status |
-| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `tv_on_idle`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `volume_on_tv` (bool), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `back`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`, and of a remote control of the player's own (`remote_input`) `power`, `home`, `settings`, `info`, `subtitles`, `app1`–`app4`; actions as in DESIGN §8.13 *Remote keys*, among them `guide`, `teletext`, `channel_previous` and `tv_power`) | Status. Shared by all apps and kept across restarts |
+| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `tv_on_idle`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `volume_on_tv` (bool), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `back`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`, and of a remote control of the player's own (`remote_input`) `power`, `home`, `settings`, `info`, `subtitles`, `app1`–`app4`; actions as in DESIGN §8.13 *Remote keys*, among them `guide`, `teletext`, `channel_previous`, `tv_power` and (since 0.8.40) `info_page`, `info_page_2` to `info_page_4`) | Status. Shared by all apps and kept across restarts |
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
 | `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
@@ -355,6 +358,36 @@ or DASH) of a channel without a teletext web site.
 | `GET /tv/teletext/step` | `from`, `dir` (`up`, `down`), `channel` | `{page}`: the next page there is in that direction, or null |
 | `POST /tv/teletext/show` | Body optional: `{page?, sub?, mode?}`; `mode` `page` (on black) or `mix` (over the picture) | `{shown}`. Shows the page on the TV (without a page or mode: those shown now, else the start page in `page` mode); starts the last channel if none plays; closes the TV guide. Event `teletext` |
 | `POST /tv/teletext/hide` | — | `{"shown": null}`. Event `teletext` |
+
+## Information pages
+
+Need the capability `info_pages` (else 404 `no_info_pages`; since 0.8.40).
+Up to four pages with up to four items each, shown over what plays or on
+the black screen. The player fetches what they show, only while a page is
+on the TV or one of `views` and `image` is asked for.
+
+An item has a `kind`; numbers outside the range given are moved into it:
+
+| `kind` | Fields |
+|---|---|
+| `weather` | `place`, `days` (2–14, default 7), `hours` of the first graph (12–72, default 48), `radar`, `warnings` (bool, default true) |
+| `football` | `leagues`: 1–8 of `{key, name}` (`key` as in `GET /info/leagues`), `table` (bool, default true) |
+| `fuel` | `place`, `km` (1–25), `fuel` (`e5`, `e10`, `diesel`; default `e5`): the kind shown first |
+| `traffic` | `place`, `km` (5–100), `works` (roadworks), `reports` (jams and other reports; bool, default true) |
+
+`place` is `{name, lat, lon}`, kept to three decimals (about 100 m).
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /info` | — | `{pages: [{name, items}], close_after, fuel_key, shown, max_pages, max_items}`. `close_after`: minutes after the last key until a page closes, 0: never; `fuel_key`: whether there is a key for the fuel prices; `shown`: as `info` in the status |
+| `PUT /info` **admin** | Any of `pages`, `close_after`, `fuel_key` (Tankerkönig's API key, 36 characters; "": none) | As GET. The key is never given back. Event `info_pages` |
+| `POST /info/show` | Body optional: `{page, item?, view?, step?, force}` | Status. Shows the page on the TV, or the item in full (a page's only item is always in full). Closes the TV guide and teletext. 400 while a web page is on the TV, 409 `tv_in_use` as for playback |
+| `POST /info/hide` | — | Status |
+| `POST /info/key` | `{"key"}`: `up`, `down`, `left`, `right`, `ok`, `back`, `next`, `previous` (page) | Status. Does nothing while no page is on the TV |
+| `GET /info/views` | `page`, `item`, `view`, `lang` (`de`, `en`; default the TV's language), `wait` (ms to wait for data, default 8000, at most 15000) | `{tiles, item, view, views, steps}`. `tiles`: where the page's items are in its picture, `[x, y, width, height]` from 0 to 1; for the item in full, the names of its `views` and how many `steps` each has (parts of a list, sizes of a map) |
+| `GET /info/image` | As above, with `step` and `width` (320–3840, default 1920) | The page as the TV shows it, as a PNG picture, 16:9 |
+| `GET /info/places` | `q` (a name or postal code), `lang` | `{places: [{name, region, lat, lon}]}`; 502 `download_failed` |
+| `GET /info/leagues` | — | `{leagues: [{key, name, season}]}` of OpenLigaDB, and those read from teletext (`text-rl-suedwest`, `text-rl-west`); 502 `download_failed` |
 
 ## Recordings
 

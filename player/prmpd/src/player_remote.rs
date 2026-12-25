@@ -65,6 +65,11 @@ pub const ACTIONS: &[&str] = &[
     "osd",
     "shuffle",
     "repeat",
+    // The information pages (0.8.40).
+    "info_page",
+    "info_page_2",
+    "info_page_3",
+    "info_page_4",
 ];
 
 /// Log a key that does nothing here (0.8.26), at info the first time
@@ -240,7 +245,10 @@ impl Player {
                 };
                 self.set_options(Options { repeat: Some(next), ..Default::default() }).await
             }
-            a => Err(PlayerError::BadRequest(format!("no action {a}"))),
+            a => match info_ctl::action_page(a) {
+                Some(n) => self.info_toggle(n).await,
+                None => Err(PlayerError::BadRequest(format!("no action {a}"))),
+            },
         }
     }
 

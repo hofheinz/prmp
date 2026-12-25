@@ -33,6 +33,7 @@ mod config;
 mod devices;
 mod display;
 mod dvb_guide;
+mod info;
 mod input;
 mod lights;
 mod lyrics;

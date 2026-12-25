@@ -917,6 +917,39 @@ names, e.g. `keys = { "217" = "app1" }`, which the app can then assign
 to an action. The four app keys of some TV-box remotes are known
 already: they are app1 to app4, in reading order.
 
+## Information pages
+
+The weather, football results, fuel prices and motorway closures as pages
+on the TV (0.8.40), shown over what plays or on the black screen. They are
+put together in the app (Settings → **Information pages**), which can also
+give each page a key of the remote. Nothing is fetched until a page is
+set up and shown. `[info_pages] enabled = false` switches the feature off;
+it needs `[downloads]`, whose ports it uses (443).
+
+Fuel prices need a free API key from
+[Tankerkönig](https://creativecommons.tankerkoenig.de/), entered in the
+app. prmpd keeps it in `state.db` and sends it to Tankerkönig only.
+
+On the player:
+
+```sh
+doas prmpctl info list              # the pages and what is on them
+doas prmpctl info show 2            # the second page on the TV
+doas prmpctl info hide
+doas prmpctl info picture page.png  # the first page as a picture file
+doas prmpctl info settings > pages.json
+doas prmpctl info restore pages.json
+```
+
+A page whose provider does not answer says so; the log names the provider
+(`information page, weather: …`). With
+`export RUST_LOG="info,prmpd::info=debug"` in `/etc/conf.d/prmpd` (and a
+restart) it also has the address and the error. Data stay for a while after a failure, with
+their age.
+
+Without a playing video a page needs prmpd's own black screen
+(`[display] black_screen = true`, the default).
+
 ## Running prmpd as your own user
 
 Besides the system service (user `prmp`, `/etc/prmp/prmp.toml`), prmpd

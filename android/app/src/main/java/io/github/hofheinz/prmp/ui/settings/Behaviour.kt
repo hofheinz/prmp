@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
@@ -140,6 +141,7 @@ fun NowButton.label(): Int = when (this) {
     NowButton.LYRICS -> R.string.action_lyrics
     NowButton.LAST_CHANNEL -> R.string.now_button_last_channel
     NowButton.TV_OFF -> R.string.now_button_tv
+    NowButton.INFO_PAGE -> R.string.pages_page
 }
 
 fun NowButton.icon(): ImageVector = when (this) {
@@ -156,6 +158,7 @@ fun NowButton.icon(): ImageVector = when (this) {
     NowButton.LYRICS -> Icons.Filled.Lyrics
     NowButton.LAST_CHANNEL -> Icons.Filled.SwapHoriz
     NowButton.TV_OFF -> Icons.Filled.PowerSettingsNew
+    NowButton.INFO_PAGE -> Icons.Filled.Dashboard
 }
 
 /** "Behaviour" settings: taps, swipes, the "Now playing" layout, volume keys, what happens when the TV switches off and on. */

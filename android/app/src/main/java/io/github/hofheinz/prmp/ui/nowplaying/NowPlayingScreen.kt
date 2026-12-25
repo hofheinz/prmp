@@ -71,6 +71,8 @@ import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.components.TvPowerButton
+import io.github.hofheinz.prmp.ui.pages.InfoPageButton
+import io.github.hofheinz.prmp.ui.pages.infoPageWidth
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.rememberPosition
 import io.github.hofheinz.prmp.ui.components.tvPowerWidth
@@ -135,10 +137,18 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
         if (track == null) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.now_nothing), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                // The TV may be on all the same, or is to come on.
-                if (tvPowerWidth(s, TransportSizes.Roomy) != null && prefs.now.rows.any { NowButton.TV_OFF in it }) {
+                // The TV may be on all the same, or is to come on; an
+                // information page needs nothing to play.
+                val info by repo.info.collectAsStateWithLifecycle()
+                val z = TransportSizes.Roomy
+                val power = tvPowerWidth(s, z) != null && prefs.now.rows.any { NowButton.TV_OFF in it }
+                val page = infoPageWidth(info, z) != null && prefs.now.rows.any { NowButton.INFO_PAGE in it }
+                if (power || page) {
                     Spacer(Modifier.height(16.dp))
-                    TvPowerButton(s, TransportSizes.Roomy)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (page) InfoPageButton(s, info, z)
+                        if (power) TvPowerButton(s, z)
+                    }
                 }
             }
             return@BoxWithConstraints
@@ -251,12 +261,14 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
     }
     Spacer(Modifier.height(8.dp))
     val vol = s.volumeControl
+    val info by repo.info.collectAsStateWithLifecycle()
     NowButtonRows(
         rows,
         { b, z ->
             when (b) {
                 NowButton.VOLUME -> volumeWidth(vol, z)
                 NowButton.TV_OFF -> tvPowerWidth(s, z)
+                NowButton.INFO_PAGE -> infoPageWidth(info, z)
                 NowButton.LAST_CHANNEL -> null
                 else -> z.width(b) { 0.dp }
             }
@@ -326,6 +338,7 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
             )
             NowButton.VOLUME -> VolumeButtons(vol, z)
             NowButton.TV_OFF -> TvPowerButton(s, z)
+            NowButton.INFO_PAGE -> InfoPageButton(s, info, z)
             NowButton.LAST_CHANNEL -> {}
         }
     }

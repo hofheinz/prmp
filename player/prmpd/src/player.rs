@@ -421,6 +421,14 @@ pub struct Player {
     pub teletext: Arc<crate::teletext::Teletext>,
     teletext_screen: Mutex<Option<ttx_ctl::Shown>>,
     teletext_shows: std::sync::atomic::AtomicU64,
+    /// Information pages (0.8.40, when `[info_pages] enabled`), the one on
+    /// the TV, how many were shown, the task drawing it, and what wakes
+    /// that task.
+    info: Option<Arc<crate::info::Info>>,
+    info_screen: Mutex<Option<info_ctl::Shown>>,
+    info_shows: std::sync::atomic::AtomicU64,
+    info_running: tokio::sync::Mutex<()>,
+    info_poke: tokio::sync::Notify,
 }
 
 /// While a video, channel or recording is being started (waking the TV,
@@ -449,6 +457,8 @@ impl Drop for Starting<'_> {
 
 #[path = "player_guide.rs"]
 pub mod guide_ctl;
+#[path = "player_info.rs"]
+pub mod info_ctl;
 #[path = "player_online.rs"]
 pub mod online_ctl;
 #[path = "player_radio.rs"]
@@ -642,6 +652,12 @@ impl Player {
             provider,
             state,
             op: tokio::sync::Mutex::new(()),
+            info: (cfg.info_pages.enabled && cfg.downloads.enabled)
+                .then(|| Arc::new(crate::info::Info::open(db.clone(), crate::net::Net::new(&cfg.downloads)))),
+            info_screen: Mutex::new(None),
+            info_shows: Default::default(),
+            info_running: tokio::sync::Mutex::new(()),
+            info_poke: Default::default(),
             db,
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
@@ -703,7 +719,9 @@ impl Player {
     }
 
     /// Mark a video as being started; see [`Starting`].
+    /// Whoever chose it wants to see it: an information page closes.
     pub(crate) fn starting(&self, kind: &str, id: Value, name: &str) -> Starting<'_> {
+        self.info_hide();
         *self.starting.lock().unwrap() = Some(json!({"kind": kind, "id": id, "name": name, "phase": "preparing"}));
         self.emit_status();
         Starting { player: self }
@@ -823,6 +841,7 @@ impl Player {
             "starting": self.starting.lock().unwrap().clone(),
             "radio": radio,
             "web": web,
+            "info": self.info_shown(),
         })
     }
 
@@ -1618,8 +1637,8 @@ impl Player {
 
     /// A key of the TV remote (by CEC, `from` none) or of a remote control
     /// connected to the player itself (`from` its name; see
-    /// [`crate::input`]), as a CEC key code: the guide and teletext on the
-    /// TV take it while open, a web page while shown; else what the user
+    /// [`crate::input`]), as a CEC key code: the guide, teletext and an
+    /// information page on the TV take it while open, a web page while shown; else what the user
     /// assigned to it, else what it always does.
     pub async fn remote_key(self: &Arc<Self>, k: u8, from: Option<&str>) {
         // Samsung's own code for Back.
@@ -1640,7 +1659,7 @@ impl Player {
             }
             return;
         }
-        if self.screen_guide_remote(k).await || self.teletext_remote(k).await {
+        if self.screen_guide_remote(k).await || self.teletext_remote(k).await || self.info_remote(k) {
             return;
         }
         if let Some(s) = self.web_session()

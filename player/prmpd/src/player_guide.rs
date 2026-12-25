@@ -164,6 +164,7 @@ impl Player {
         if self.teletext_open() {
             self.teletext_hide().await;
         }
+        self.info_hide();
         let (rows, guide) = self.guide_rows()?;
         if rows.is_empty() {
             return Err(PlayerError::BadRequest("no channels".into()));

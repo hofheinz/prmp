@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 28
+version = 29
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -335,3 +335,11 @@ devices = []
 # the player's key names: app1 to app4, home, settings, info, subtitles,
 # power. E.g.:
 # keys = { KEY_PROG1 = "app1", "217" = "app2" }
+
+[info_pages]
+# Pages on the TV with the weather, football, fuel prices and motorway
+# closures (0.8.40), put together in the app and shown at the press of a
+# button. What they show is fetched only while a page is on the TV or
+# looked at in the app; the providers get the places and leagues chosen
+# there, nothing else. Needs [downloads].
+enabled = true

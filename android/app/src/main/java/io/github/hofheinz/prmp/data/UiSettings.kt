@@ -68,6 +68,9 @@ enum class NowButton {
 
     /** Switches the TV off (since 0.8.33) and on (since 0.8.34). */
     TV_OFF,
+
+    /** Shows an information page on the TV, or takes it off (since 0.8.40). */
+    INFO_PAGE,
 }
 
 /**
@@ -83,18 +86,18 @@ data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
     fun encodeRows(): String = rows.joinToString("|") { r -> r.joinToString(",") { it.name } }
 
     companion object {
-        /** Three rows: transport, favourite/last channel/stop/info/lyrics/TV off, volume; details shown. */
+        /** Three rows: transport, favourite/last channel/stop/info/lyrics/information page/TV off, volume; details shown. */
         val DEFAULT = NowLayout(
             listOf(
                 listOf(NowButton.SHUFFLE, NowButton.PREVIOUS, NowButton.PLAY_PAUSE, NowButton.NEXT, NowButton.REPEAT),
-                listOf(NowButton.FAVORITE, NowButton.LAST_CHANNEL, NowButton.STOP, NowButton.INFO, NowButton.LYRICS, NowButton.TV_OFF),
+                listOf(NowButton.FAVORITE, NowButton.LAST_CHANNEL, NowButton.STOP, NowButton.INFO, NowButton.LYRICS, NowButton.INFO_PAGE, NowButton.TV_OFF),
                 listOf(NowButton.VOLUME),
             ),
             details = true,
         )
 
         /** [DEFAULT]'s rows until 0.8.32. */
-        private val DEFAULT_6 = DEFAULT.rows.map { r -> r - NowButton.LAST_CHANNEL - NowButton.TV_OFF }
+        private val DEFAULT_6 = DEFAULT.rows.map { r -> r - NowButton.LAST_CHANNEL - NowButton.TV_OFF - NowButton.INFO_PAGE }
 
         /**
          * Rows arranged before 0.8.33 with the two buttons new then: the
@@ -113,6 +116,16 @@ data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
                 out = if (row < 0) NowRows.show(out, NowButton.TV_OFF) else NowRows.moveTo(out, NowButton.TV_OFF, row)
             }
             return out
+        }
+
+        /**
+         * Rows arranged before 0.8.40 with the button for the information
+         * pages: before TV off, or at the end of the last row.
+         */
+        fun withInfoButton(rows: List<List<NowButton>>): List<List<NowButton>> = when {
+            NowRows.rowOf(rows, NowButton.INFO_PAGE) >= 0 -> rows
+            NowRows.rowOf(rows, NowButton.TV_OFF) < 0 -> NowRows.show(rows, NowButton.INFO_PAGE)
+            else -> rows.map { r -> r.flatMap { if (it == NowButton.TV_OFF) listOf(NowButton.INFO_PAGE, it) else listOf(it) } }
         }
 
         /** Rows stored by [encodeRows]; unknown or repeated buttons are left out. Null if there are none. */
@@ -345,7 +358,7 @@ data class UiPrefs(
  * key is renamed or the meaning of a stored value changes; new keys with a
  * default that keeps the old behaviour need only the version (an empty step).
  */
-const val UI_SETTINGS_VERSION = 7
+const val UI_SETTINGS_VERSION = 8
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -406,7 +419,12 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                 // to the last channel and TV off; rows arranged before get
                 // them too.
                 6 -> NowLayout.decodeRows(nowRows)?.let { rows ->
-                    putString("now_rows", NowLayout(NowLayout.withTvButtons(rows), true).encodeRows())
+                    nowRows = NowLayout(NowLayout.withTvButtons(rows), true).encodeRows()
+                    putString("now_rows", nowRows)
+                }
+                // 7 -> 8 (0.8.40): and one for the information pages.
+                7 -> NowLayout.decodeRows(nowRows)?.let { rows ->
+                    putString("now_rows", NowLayout(NowLayout.withInfoButton(rows), true).encodeRows())
                 }
                 else -> {}
             }

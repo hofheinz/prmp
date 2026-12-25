@@ -77,6 +77,8 @@ import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.components.TvPowerButton
+import io.github.hofheinz.prmp.ui.pages.InfoPageButton
+import io.github.hofheinz.prmp.ui.pages.infoPageWidth
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
@@ -214,6 +216,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
             )
         }
         val volumeShown = vol.adjustable && rows.any { NowButton.VOLUME in it }
+        val info by repo.info.collectAsStateWithLifecycle()
         NowButtonRows(
             rows,
             { b, z ->
@@ -223,6 +226,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     NowButton.STOP -> z.stop
                     NowButton.LAST_CHANNEL -> z.other.takeIf { channel != null && "tv_previous" in s.server?.capabilities.orEmpty() }
                     NowButton.TV_OFF -> tvPowerWidth(s, z)
+                    NowButton.INFO_PAGE -> infoPageWidth(info, z)
                     NowButton.VOLUME -> volumeWidth(vol, z)?.let { w -> if (pictureSwitch) w + 16.dp + z.other else w }
                     else -> null
                 }
@@ -277,6 +281,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     enabled = v.previousChannel != null,
                 )
                 NowButton.TV_OFF -> TvPowerButton(s, z)
+                NowButton.INFO_PAGE -> InfoPageButton(s, info, z)
                 NowButton.VOLUME -> Row(verticalAlignment = Alignment.CenterVertically) {
                     VolumeButtons(vol, z)
                     if (pictureSwitch) {

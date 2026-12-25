@@ -29,8 +29,11 @@ class TransportSizesTest {
     @Test
     fun theSecondRowOfMusicFitsOnAPhone() {
         // Favourite, stop, info, lyrics, TV off (the last channel is live TV's) on a 360 dp phone.
-        val row = NowLayout.DEFAULT.rows[1] - NowButton.LAST_CHANNEL
+        val row = NowLayout.DEFAULT.rows[1] - NowButton.LAST_CHANNEL - NowButton.INFO_PAGE
         assertEquals(TransportSizes.Roomy, TransportSizes.forRows(312.dp, listOf(row)) { 0.dp })
+        // With information pages set up, a little smaller, but still touch targets.
+        val z = TransportSizes.forRows(312.dp, listOf(NowLayout.DEFAULT.rows[1] - NowButton.LAST_CHANNEL)) { 0.dp }
+        assertTrue("${z.other}", z.other >= 40.dp)
     }
 
     @Test

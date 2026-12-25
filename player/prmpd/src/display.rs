@@ -1,7 +1,8 @@
 //! The black screen, which mpv needs to take over for videos: only one
 //! process can be DRM master. After mpv exits the kernel may still hold the
 //! output for a moment (and shows its console), so taking it back is retried.
-//! After a long idle time the picture is switched off altogether.
+//! After a long idle time the picture is switched off altogether. While no
+//! video plays, the information pages are drawn on it ([`Display::show`]).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -163,6 +164,10 @@ impl Display {
         let mut s = self.screen.lock().unwrap();
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(b) = s.black.as_mut() {
+            // The TV shows this again for a moment when mpv ends.
+            if let Err(e) = b.clear() {
+                tracing::debug!("display: black before a video: {e}");
+            }
             b.yield_output();
         }
         s.blanked = false;
@@ -289,6 +294,62 @@ impl Display {
                 }
                 Err(e) => tracing::warn!("could not switch the display on: {e}"),
             }
+        }
+    }
+
+    /// Whether pages can be drawn on the black screen at all (`[display]
+    /// black_screen`).
+    pub fn draws(&self) -> bool {
+        self.enabled
+    }
+
+    /// The size of the display mode, if a picture can be shown now: the
+    /// black screen is there, on, and not given to mpv. With `readable`, a
+    /// mode too small for text (left over from a DVD) gives way to a
+    /// larger one first. Blocks.
+    pub fn size(&self, readable: bool) -> Option<(u32, u32)> {
+        let mut s = self.screen.lock().unwrap();
+        if s.blanked || s.released {
+            return None;
+        }
+        let b = s.black.as_mut()?;
+        if readable
+            && let Some(mode) = b.text_mode()
+            && let Err(e) = b.set_mode(&mode)
+        {
+            tracing::debug!("display mode {mode}: {e}");
+        }
+        Some(b.size())
+    }
+
+    /// Show a picture in place of the black. False if there is no black
+    /// screen to draw on now. Blocks.
+    pub fn show(&self, picture: prmp_display::Picture) -> bool {
+        let mut s = self.screen.lock().unwrap();
+        if s.blanked || s.released {
+            return false;
+        }
+        let Some(b) = s.black.as_mut() else { return false };
+        if let Err(e) = b.show(picture) {
+            tracing::debug!("display: picture: {e}");
+            return false;
+        }
+        true
+    }
+
+    /// Whether the picture of [`Display::show`] is still there (not after
+    /// a video, or a change of mode).
+    pub fn shows_picture(&self) -> bool {
+        self.screen.lock().unwrap().black.as_ref().is_some_and(|b| b.shows_picture())
+    }
+
+    /// Black again after [`Display::show`]. Blocks.
+    pub fn clear(&self) {
+        let mut s = self.screen.lock().unwrap();
+        if let Some(b) = s.black.as_mut()
+            && let Err(e) = b.clear()
+        {
+            tracing::debug!("display: black after a picture: {e}");
         }
     }
 }

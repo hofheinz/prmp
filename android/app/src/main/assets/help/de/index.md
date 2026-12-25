@@ -23,6 +23,9 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
 - [Aufnahmen](recordings): Sendungen aufnehmen
 
+## Information
+- [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen auf dem Fernseher
+
 ## Licht
 - [Licht](lights): eine Übersicht
 - [Lampen und Fernbedienungen hinzufügen](lights-add)

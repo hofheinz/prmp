@@ -23,6 +23,9 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 - [Online videos](online): YouTube and other sites, with search, favourites and playlists
 - [Web pages](web): sites that stream by themselves (such as football), full screen on the TV
 
+## Information
+- [Information pages](info-pages): weather, football, fuel prices and motorways on the TV
+
 ## Lights
 - [Lights](lights): an overview
 - [Adding bulbs and remotes](lights-add)

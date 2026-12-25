@@ -1,0 +1,83 @@
+package io.github.hofheinz.prmp.ui.pages
+
+import io.github.hofheinz.prmp.api.ApiJson
+import io.github.hofheinz.prmp.api.InfoItem
+import io.github.hofheinz.prmp.api.InfoLeague
+import io.github.hofheinz.prmp.api.InfoPage
+import io.github.hofheinz.prmp.api.InfoPlace
+import io.github.hofheinz.prmp.api.InfoSettings
+import io.github.hofheinz.prmp.api.InfoShown
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class InfoPagesTest {
+    private val town = InfoPlace("Beispielstadt", 50.0, 10.0)
+
+    @Test
+    fun entriesMove() {
+        assertEquals(listOf("b", "a", "c"), listOf("a", "b", "c").moved(1, -1))
+        assertEquals(listOf("b", "a", "c"), listOf("a", "b", "c").moved(0, 1))
+        // At the ends nothing happens.
+        assertEquals(listOf("a", "b"), listOf("a", "b").moved(0, -1))
+        assertEquals(listOf("a", "b"), listOf("a", "b").moved(1, 1))
+    }
+
+    @Test
+    fun keysFollowTheirPages() {
+        val keys = mapOf("red" to "info_page", "blue" to "info_page_2", "up" to "seek_forward")
+        // Unchanged.
+        assertEquals(emptyMap<String, String>(), keysAfter(keys, listOf(0, 1)))
+        // Swapped.
+        assertEquals(mapOf("red" to "info_page_2", "blue" to "info_page"), keysAfter(keys, listOf(1, 0)))
+        // The first one removed: its key does what it always did, the other page is the first now.
+        assertEquals(mapOf("red" to "default", "blue" to "info_page"), keysAfter(keys, listOf(1)))
+    }
+
+    @Test
+    fun leaguesAreFoundByEveryWord() {
+        val all = listOf(InfoLeague("bl1", "1. Fußball-Bundesliga"), InfoLeague("rlsw", "Regionalliga Südwest"), InfoLeague("rln", "Regionalliga Nord"))
+        val chosen = listOf(InfoLeague("rln", "Regionalliga Nord"))
+        // The chosen ones first, none twice.
+        assertEquals(listOf("rln", "bl1", "rlsw"), shownLeagues(all, chosen, "").map { it.key })
+        assertEquals(listOf("rlsw"), shownLeagues(all, chosen, "  süd regional").map { it.key })
+        assertEquals(emptyList<String>(), shownLeagues(all, chosen, "x").map { it.key })
+    }
+
+    @Test
+    fun whatThePlayerIsSentHasOnlyWhatTheKindKnows() {
+        // The player refuses fields a kind does not have.
+        val page = InfoPage("Zuhause", INFO_KINDS.map { newItem(it, town) })
+        val json = ApiJson.encodeToString(InfoPage.serializer(), page)
+        assertFalse(json, "null" in json)
+        assertEquals(page, ApiJson.decodeFromString(InfoPage.serializer(), json))
+        val football = ApiJson.encodeToString(InfoItem.serializer(), newItem("football", town))
+        assertFalse(football, "place" in football || "days" in football)
+        assertTrue(football, "\"kind\":\"football\"" in football)
+        val weather = ApiJson.encodeToString(InfoItem.serializer(), newItem("weather", town))
+        for (f in listOf("place", "days", "hours", "radar", "warnings")) assertTrue(weather, "\"$f\":" in weather)
+    }
+
+    @Test
+    fun aSingleItemOpensInFull() {
+        val fuel = newItem("fuel", town).copy(fuel = "diesel")
+        assertEquals(InfoShown(1, 0, 2), opened(1, listOf(fuel)))
+        assertEquals(InfoShown(1), opened(1, listOf(fuel, newItem("football", null))))
+        assertEquals(InfoShown(1), opened(1, emptyList()))
+    }
+
+    @Test
+    fun settingsAreRead() {
+        val s = ApiJson.decodeFromString(
+            InfoSettings.serializer(),
+            """{"pages":[{"name":"","items":[{"kind":"fuel","place":{"name":"Beispielstadt","lat":50.0,"lon":10.0},"km":5.0,"fuel":"diesel"}]}],
+               "close_after":0,"fuel_key":true,"shown":null,"max_pages":4,"max_items":4}""",
+        )
+        assertEquals(0, s.closeAfter)
+        assertTrue(s.fuelKey)
+        assertEquals(town, s.pages[0].items[0].place)
+        // A fuel item opens with its own kind of fuel.
+        assertEquals(2, firstView(s.pages[0].items[0]))
+    }
+}

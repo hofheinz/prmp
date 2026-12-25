@@ -9,7 +9,7 @@ Then, on the new device, tap **Scan QR code** in prmp and scan the QR code that 
 You can also enter the address, port and code by hand (**Enter the code manually**). The app then shows the player's fingerprint: pair only if it matches the one prmpctl prints.
 
 ## Roles
-- **Administrator**: everything, including removing devices, changing the library and setting up [lights](lights) (adding devices, rooms, groups).
+- **Administrator**: everything, including removing devices, changing the library and setting up [lights](lights) (adding devices, rooms, groups) and [information pages](info-pages).
 - **Control**: play music, radio, films and live TV, change the queue and playlists, switch lights and recall scenes.
 
 The first device paired becomes an administrator, later ones get the control role. To choose the role when pairing, run **prmpctl pair --role admin** (or **--role control**).

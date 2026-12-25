@@ -58,6 +58,7 @@ technical knowledge for setup (config file, shell), none needed for daily use.
 | A broadcast | programme | Sendung |
 | Films tab / a film / generic | Films / film / video | Filme / Film / Video |
 | Disc image file | disc image | Abbild (Disc-Abbild); not "Disc-Image" |
+| Pages with weather, football and the like on the TV | Information page(s); what is on one: a part | Infoseite(n); was darauf steht: ein Teil |
 | Web feature | page, web page (never "bookmark" in UI/help) | Seite, Webseite (not "Lesezeichen") |
 | Individual Zigbee lamp | light (use "bulb" only in the pairing steps of adding one) | Lampe |
 | Lights tab | Lights tab | Reiter Licht |

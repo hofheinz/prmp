@@ -11,12 +11,13 @@ members = [
     "crates/prmp-zigbee",
     "crates/prmp-teletext",
     "crates/prmp-dvb",
+    "crates/prmp-info",
     "prmpd",
     "prmpctl",
 ]
 
 [workspace.package]
-version = "0.8.39"
+version = "0.8.40"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/hofheinz/prmp"
@@ -33,6 +34,7 @@ prmp-lights = { path = "crates/prmp-lights" }
 prmp-zigbee = { path = "crates/prmp-zigbee" }
 prmp-teletext = { path = "crates/prmp-teletext" }
 prmp-dvb = { path = "crates/prmp-dvb" }
+prmp-info = { path = "crates/prmp-info" }
 anyhow = "1"
 thiserror = "2"
 tracing = "0.1"
@@ -44,3 +46,11 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Drawing the information pages takes seconds without optimisation.
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.prmp-info]
+opt-level = 3

@@ -13,9 +13,10 @@
 //!    `lyrics.rs`; the table stays for older files).
 //!
 //! `kv` holds JSON values by key ([`StateDb::get`], [`StateDb::put`]):
-//! `player` (the queue and player settings, `player::PState`) and
-//! `lights` (following the music, `lights::Stored`). Fields added later
-//! carry serde defaults, so older values still read; a value that does not
+//! `player` (the queue and player settings, `player::PState`), `lights`
+//! (following the music, `lights::Stored`), `info` (the information
+//! pages, `info::Settings`) and `info_fuel_key` (the key for their fuel
+//! prices). Fields added later carry serde defaults, so older values still read; a value that does not
 //! read at all is taken as the default.
 //!
 //! One connection behind a mutex. The API's handlers use it from

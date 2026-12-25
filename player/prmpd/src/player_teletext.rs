@@ -241,6 +241,7 @@ impl Player {
         if self.screen_guide_open() {
             self.screen_guide_close().await;
         }
+        self.info_hide();
         let page = page.filter(|p| (100..=899).contains(p));
         let id = {
             let mut t = self.teletext_screen.lock().unwrap();

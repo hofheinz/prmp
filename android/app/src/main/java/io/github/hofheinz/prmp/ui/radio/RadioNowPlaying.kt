@@ -46,6 +46,8 @@ import io.github.hofheinz.prmp.ui.components.NowButtonRows
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TvPowerButton
+import io.github.hofheinz.prmp.ui.pages.InfoPageButton
+import io.github.hofheinz.prmp.ui.pages.infoPageWidth
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
@@ -135,6 +137,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
         // the radio has: the station's favourite star, the neighbouring
         // favourites, play/pause, stop, the volume.
         val vol = s.volumeControl
+        val info by repo.info.collectAsStateWithLifecycle()
         NowButtonRows(
             rows,
             { b, z ->
@@ -145,6 +148,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
                     NowButton.STOP -> z.stop
                     NowButton.VOLUME -> volumeWidth(vol, z)
                     NowButton.TV_OFF -> tvPowerWidth(s, z)
+                    NowButton.INFO_PAGE -> infoPageWidth(info, z)
                     else -> null
                 }
             },
@@ -186,6 +190,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
                 NowButton.STOP -> StopButton(z, onClick = { repo.command { radioStop() } })
                 NowButton.VOLUME -> VolumeButtons(vol, z)
                 NowButton.TV_OFF -> TvPowerButton(s, z)
+                NowButton.INFO_PAGE -> InfoPageButton(s, info, z)
                 else -> {}
             }
         }

@@ -140,6 +140,8 @@ import kotlin.reflect.KClass
 @Serializable object TvChannelsRoute
 @Serializable object RecordingsRoute
 @Serializable data class TeletextRoute(val channel: Long)
+@Serializable data class InfoPagesRoute(val page: Int)
+@Serializable object InfoPagesEditorRoute
 @Serializable object OnlineRoute
 @Serializable object RadioRoute
 @Serializable object WebRoute
@@ -213,6 +215,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
             }
             override fun help(topic: String) = nav.navigate(HelpRoute(topic))
             override fun teletext(channel: Long) = nav.navigate(TeletextRoute(channel))
+            override fun infoPages(page: Int) = nav.navigate(InfoPagesRoute(page))
         }
     }
 
@@ -391,6 +394,14 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                         val r = it.toRoute<TeletextRoute>()
                         io.github.hofheinz.prmp.ui.tv.TeletextScreen(r.channel, onBack = nav::popBackStack)
                     }
+                    composable<InfoPagesRoute> {
+                        io.github.hofheinz.prmp.ui.pages.InfoPagesScreen(
+                            it.toRoute<InfoPagesRoute>().page,
+                            onBack = nav::popBackStack,
+                            onEdit = { nav.navigate(InfoPagesEditorRoute) },
+                        )
+                    }
+                    composable<InfoPagesEditorRoute> { io.github.hofheinz.prmp.ui.pages.InfoPagesEditor(onBack = nav::popBackStack) }
                     composable<OnlineRoute> {
                         io.github.hofheinz.prmp.ui.online.OnlineScreen(onPlaylist = { nav.navigate(OnlinePlaylistRoute(it)) })
                     }

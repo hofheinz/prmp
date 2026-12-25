@@ -71,6 +71,7 @@ pub fn router(s: AdminState) -> Router {
                 .merge(crate::api::online_routes())
                 .merge(crate::api::radio_routes())
                 .merge(crate::api::web_routes())
+                .merge(crate::api::info_routes())
                 .merge(crate::api::lights_atmosphere_routes())
                 .merge(crate::api::lights_routine_routes())
                 .merge(crate::api::artist_image_routes())

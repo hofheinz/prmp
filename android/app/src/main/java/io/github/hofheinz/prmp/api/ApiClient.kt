@@ -885,6 +885,44 @@ class ApiClient(val server: ServerConfig) {
     /** `POST /tv/teletext/hide`: teletext off the TV. */
     suspend fun teletextHide(): TeletextShowResult = send("POST", "tv/teletext/hide")
 
+    // ---- information pages (0.8.40, capability `info_pages`) ----
+    /** `GET /info`: the pages as they are set up. */
+    suspend fun info(): InfoSettings = get("info")
+    /** `PUT /info` (admin): what is not null replaces what is there; [fuelKey] "" removes the key. */
+    suspend fun setInfo(pages: List<InfoPage>? = null, closeAfter: Int? = null, fuelKey: String? = null): InfoSettings =
+        send("PUT", "info", buildJsonObject {
+            pages?.let { put("pages", ApiJson.encodeToJsonElement(serializer<List<InfoPage>>(), it)) }
+            closeAfter?.let { put("close_after", it) }
+            fuelKey?.let { put("fuel_key", it) }
+        })
+    /** `POST /info/show`: a page on the TV, or one item of it in full. */
+    suspend fun infoShow(page: Int, item: Int? = null, view: Int? = null, step: Int = 0, force: Boolean = false): PlayerStatus =
+        send("POST", "info/show", buildJsonObject {
+            put("page", page)
+            item?.let { put("item", it) }
+            view?.let { put("view", it) }
+            put("step", step)
+            put("force", force)
+        })
+    /** `POST /info/hide`: the information page off the TV. */
+    suspend fun infoHide(): PlayerStatus = send("POST", "info/hide")
+    /** `GET /info/views`: the tiles of a page and, with [item], its views; waits a while for data not there yet. */
+    suspend fun infoViews(page: Int, item: Int?, lang: String): InfoViews =
+        get("info/views", "page" to page, "item" to item, "lang" to lang)
+    /** `GET /info/image`: a page, or one item of it, as a picture (PNG) [width] pixels wide. */
+    suspend fun infoImage(page: Int, item: Int?, view: Int?, step: Int, lang: String, width: Int): ByteArray =
+        withContext(Dispatchers.IO) {
+            val u = url("info/image", "page" to page, "item" to item, "view" to view, "step" to step, "lang" to lang, "width" to width)
+            http.newCall(Request.Builder().url(u).build()).execute().use {
+                if (!it.isSuccessful) it.bodyOrThrow()
+                it.body.bytes()
+            }
+        }
+    /** `GET /info/places`: places by name or postal code. */
+    suspend fun infoPlaces(q: String, lang: String): InfoPlaces = get("info/places", "q" to q, "lang" to lang)
+    /** `GET /info/leagues`: the football leagues there are. */
+    suspend fun infoLeagues(): InfoLeagues = get("info/leagues")
+
     // ---- online videos ----
     /** `GET /online/search`: videos, or ([kind] "playlist") online playlists; [source] "mediathek": the broadcasters' Mediatheken. */
     suspend fun onlineSearch(q: String, kind: String = "video", limit: Int? = null, source: String = "youtube"): OnlineSearch =

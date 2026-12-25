@@ -316,6 +316,19 @@ pub fn web_routes() -> Router<AppState> {
         .route("/web/watch", post(web_watch))
 }
 
+/// Information pages (0.8.40; also on the admin socket, for prmpctl).
+pub fn info_routes() -> Router<AppState> {
+    Router::new()
+        .route("/info", get(info_get).put(info_put))
+        .route("/info/show", post(info_show))
+        .route("/info/hide", post(info_hide))
+        .route("/info/key", post(info_key))
+        .route("/info/views", get(info_views))
+        .route("/info/image", get(info_image))
+        .route("/info/places", get(info_places))
+        .route("/info/leagues", get(info_leagues))
+}
+
 /// Atmospheres (also on the admin socket, for prmpctl).
 pub fn lights_atmosphere_routes() -> Router<AppState> {
     Router::new()
@@ -546,6 +559,7 @@ pub fn router(app: AppState) -> Router {
         .merge(online_routes())
         .merge(radio_routes())
         .merge(web_routes())
+        .merge(info_routes())
         .route("/devices", get(devices))
         .route("/devices/me", get(device_me))
         .route("/devices/{id}", put(device_put).delete(device_delete))
@@ -756,6 +770,10 @@ fn server_info(app: &AppState) -> Value {
     // Internet radio, played by the music engine (0.6.17).
     if app.player.radio().is_some() {
         v["capabilities"].as_array_mut().unwrap().push("radio".into());
+    }
+    // Pages with the weather, football and the like (0.8.40).
+    if app.player.info().is_some() {
+        v["capabilities"].as_array_mut().unwrap().push("info_pages".into());
     }
     // Web pages on the TV (0.8.0).
     if app.player.web().is_some() {
@@ -2576,6 +2594,228 @@ async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
         }
     }
     Ok(Json(json!({"open": p.screen_guide_open()})))
+}
+
+// ---- information pages ----
+
+fn info_of(app: &AppState) -> Result<&Arc<crate::info::Info>, ApiError> {
+    app.player.info().ok_or_else(|| {
+        ApiError::new(StatusCode::NOT_FOUND, "no_info_pages", "information pages are switched off on the player")
+    })
+}
+
+fn info_settings(app: &AppState, info: &crate::info::Info) -> Value {
+    let s = info.settings();
+    json!({
+        "pages": s.pages,
+        "close_after": s.close_after,
+        "fuel_key": info.has_fuel_key(),
+        "shown": app.player.info_shown(),
+        "max_pages": prmp_info::page::MAX_PAGES,
+        "max_items": prmp_info::page::MAX_ITEMS,
+    })
+}
+
+/// The pages as they are set up; of the key for the fuel prices only
+/// whether there is one.
+async fn info_get(State(app): State<AppState>) -> ApiResult {
+    Ok(Json(info_settings(&app, info_of(&app)?)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InfoReq {
+    pages: Option<Vec<prmp_info::page::Page>>,
+    close_after: Option<u32>,
+    /// Tankerkönig's key; "" removes it.
+    fuel_key: Option<String>,
+}
+
+/// Change the pages (admin devices only); what is left out stays.
+async fn info_put(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
+    let info = info_of(&app)?.clone();
+    if !admin {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only admin devices may change the information pages",
+        ));
+    }
+    let r: InfoReq = body_req(&b)?;
+    let i = info.clone();
+    blocking(move || {
+        if let Some(k) = &r.fuel_key {
+            i.set_fuel_key(k).map_err(ApiError::bad)?;
+        }
+        if r.pages.is_some() || r.close_after.is_some() {
+            let mut s = (*i.settings()).clone();
+            s.pages = r.pages.unwrap_or(s.pages);
+            s.close_after = r.close_after.unwrap_or(s.close_after);
+            i.set(s).map_err(ApiError::bad)?;
+        }
+        Ok(())
+    })
+    .await?;
+    app.player.emit(json!({"type": "info_pages"}));
+    Ok(Json(info_settings(&app, &info)))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct InfoShowReq {
+    /// From 0; the first if left out.
+    #[serde(default)]
+    page: usize,
+    /// One item in full, and one of its views.
+    item: Option<usize>,
+    view: Option<usize>,
+    #[serde(default)]
+    step: usize,
+    #[serde(default)]
+    force: bool,
+}
+
+/// Show a page on the TV.
+async fn info_show(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    info_of(&app)?;
+    let r: InfoShowReq = body(&b)?;
+    app.player.info_show(r.page, r.item.map(|i| (i, r.view, r.step)), r.force).await?;
+    Ok(Json(app.player.status()))
+}
+
+async fn info_hide(State(app): State<AppState>) -> ApiResult {
+    info_of(&app)?;
+    app.player.info_hide();
+    Ok(Json(app.player.status()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InfoKeyReq {
+    key: String,
+}
+
+/// A key of a remote control for the page on the TV.
+async fn info_key(State(app): State<AppState>, b: Bytes) -> ApiResult {
+    use prmp_info::page::Key;
+    info_of(&app)?;
+    let r: InfoKeyReq = body_req(&b)?;
+    let key = match r.key.as_str() {
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "ok" => Key::Ok,
+        "back" => Key::Back,
+        "next" => Key::Next,
+        "previous" => Key::Previous,
+        k => {
+            return Err(ApiError::bad(format!("no key {k} (up, down, left, right, ok, back, next, previous)")));
+        }
+    };
+    app.player.info_key(key);
+    Ok(Json(app.player.status()))
+}
+
+/// Which part of the pages is asked for, for the app's own view of them.
+#[derive(Deserialize, Default)]
+struct InfoQ {
+    #[serde(default)]
+    page: usize,
+    item: Option<usize>,
+    view: Option<usize>,
+    #[serde(default)]
+    step: usize,
+    /// "de" or "en"; the TV's language if left out.
+    lang: Option<String>,
+    width: Option<u32>,
+    /// Wait this long for data not known yet (ms, at most 15 s).
+    wait: Option<u64>,
+}
+
+/// The pages, a place on them and the language that a request means.
+type InfoWhat = (Arc<crate::info::Settings>, prmp_info::page::Page, prmp_info::page::Spot, prmp_info::Lang);
+
+fn info_what(app: &AppState, q: &InfoQ) -> Result<InfoWhat, ApiError> {
+    use prmp_info::page::{Spot, first_view};
+    let s = info_of(app)?.settings();
+    let page = s.pages.get(q.page).ok_or_else(ApiError::not_found)?.clone();
+    let mut spot = Spot::page(q.page, &s.pages);
+    if let Some(i) = q.item {
+        let item = page.items.get(i).ok_or_else(ApiError::not_found)?;
+        (spot.open, spot.view) = (Some(i), first_view(item));
+    }
+    if spot.open.is_some() {
+        spot.view = q.view.unwrap_or(spot.view);
+        spot.step = q.step;
+    }
+    let lang = match q.lang.as_deref() {
+        Some("de") => prmp_info::Lang::De,
+        Some(_) => prmp_info::Lang::En,
+        None => app.player.info_language(),
+    };
+    Ok((s, page, spot, lang))
+}
+
+/// How long the picture of a page waits for data by default (ms).
+const INFO_WAIT: u64 = 8000;
+
+/// What an app needs to move through a page by itself: where the items
+/// are in its picture, and the views of the one in full.
+async fn info_views(State(app): State<AppState>, Query(q): Query<InfoQ>) -> ApiResult {
+    use prmp_info::page::{steps, views};
+    let (_, page, spot, lang) = info_what(&app, &q)?;
+    let wait = Duration::from_millis(q.wait.unwrap_or(INFO_WAIT).min(15_000));
+    let data = info_of(&app)?.data_soon(&page, &spot, wait).await;
+    let tiles: Vec<_> = prmp_info::view::places(page.items.len())
+        .iter()
+        .map(|r| [r.x / 1920.0, r.y / 1080.0, r.w / 1920.0, r.h / 1080.0].map(|f| (f as f64 * 1e4).round() / 1e4))
+        .collect();
+    let of = spot.open.and_then(|i| Some((page.items.get(i)?, data.get(i)?)));
+    let names = of.map(|(i, d)| views(i, d, lang)).unwrap_or_default();
+    let steps: Vec<usize> = of.map(|(i, d)| (0..names.len()).map(|v| steps(i, d, v)).collect()).unwrap_or_default();
+    Ok(Json(json!({"tiles": tiles, "item": spot.open, "view": spot.view, "views": names, "steps": steps})))
+}
+
+/// A page (or one item of it) as a PNG picture.
+async fn info_image(State(app): State<AppState>, Query(q): Query<InfoQ>) -> Result<Response, ApiError> {
+    let (settings, page, mut spot, lang) = info_what(&app, &q)?;
+    let wait = Duration::from_millis(q.wait.unwrap_or(INFO_WAIT).min(15_000));
+    let data = info_of(&app)?.data_soon(&page, &spot, wait).await;
+    let width = q.width.unwrap_or(1920).clamp(320, 3840);
+    let png = tokio::task::spawn_blocking(move || {
+        spot.settle(&settings.pages, &data, lang);
+        let to = prmp_info::view::Target { width, height: width * 9 / 16, over: false, keys: false };
+        crate::player::info_ctl::draw(&settings.pages, &spot, &data, lang, to).still().png()
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+}
+
+#[derive(Deserialize)]
+struct InfoPlacesQ {
+    q: String,
+    lang: Option<String>,
+}
+
+fn info_download(e: crate::net::NetError) -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e.to_string())
+}
+
+/// Places by name or postal code, for the pages' settings.
+async fn info_places(State(app): State<AppState>, Query(q): Query<InfoPlacesQ>) -> ApiResult {
+    let info = info_of(&app)?.clone();
+    let lang = if q.lang.as_deref() == Some("de") { "de" } else { "en" };
+    let places = blocking(move || info.places(&q.q, lang).map_err(info_download)).await?;
+    Ok(Json(json!({"places": places})))
+}
+
+/// The football leagues there are.
+async fn info_leagues(State(app): State<AppState>) -> ApiResult {
+    let info = info_of(&app)?.clone();
+    let leagues = blocking(move || info.known_leagues().map_err(info_download)).await?;
+    Ok(Json(json!({"leagues": *leagues})))
 }
 
 // ---- teletext ----

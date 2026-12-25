@@ -426,7 +426,7 @@ const DE: Words = Words {
     live_again: "Live (zu lange angehalten)",
     no_signal: "Kein Signal",
     after_standstill: "Wieder live (die Wiedergabe war stehen geblieben)",
-    paused: "Angehalten",
+    paused: "Pausiert",
     live: "Live",
     chapter: "Kapitel",
     subtitles: "Untertitel",

@@ -53,6 +53,24 @@ impl Card {
     }
 }
 
+impl Card {
+    /// The card in few words, for a place that shows cards in its own
+    /// style (an information page): a heading, a text, a level (0 to 100).
+    pub fn brief(&self) -> (String, String, Option<u8>) {
+        let done = self.progress.as_ref().map(|p| (p.done.clamp(0.0, 1.0) * 100.0).round() as u8);
+        let Some(text) = self.more.as_ref().or(self.detail.as_ref()) else {
+            return (self.kicker.clone().unwrap_or_default(), self.title.clone(), self.level);
+        };
+        let detail = self.more.as_ref().and(self.detail.as_deref());
+        let heading: Vec<&str> = [self.kicker.as_deref(), Some(&self.title), detail]
+            .into_iter()
+            .flatten()
+            .filter(|t| !t.is_empty())
+            .collect();
+        (cut(&heading.join(" · "), 70), text.clone(), done.or(self.level))
+    }
+}
+
 /// The card is this wide, centred, its bottom this far above the screen's.
 const CARD_W: i32 = 1240;
 const BOTTOM: i32 = 72;
@@ -302,6 +320,28 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(none.matches(&format!("&H{ACCENT}&")).count(), 1, "only the stripe: {none}");
+    }
+
+    #[test]
+    fn in_few_words() {
+        let c = Card::notice("Aspect ratio", "16:9");
+        assert_eq!(c.brief(), ("Aspect ratio".into(), "16:9".into(), None));
+        assert_eq!(Card::volume("Volume", "35", Some(35)).brief(), ("Volume".into(), "35".into(), Some(35)));
+        let mut film = Card {
+            icon: Icon::Pause,
+            kicker: Some("Paused".into()),
+            title: "A film".into(),
+            detail: Some("Chapter 3 / 12".into()),
+            progress: Some(Progress { done: 0.25, left: "0:30:00".into(), right: "−1:30:00".into() }),
+            more: Some("0:30:00 / 2:00:00".into()),
+            ..Default::default()
+        };
+        let text = "0:30:00 / 2:00:00".to_string();
+        assert_eq!(film.brief(), ("Paused · A film · Chapter 3 / 12".into(), text.clone(), Some(25)));
+        (film.kicker, film.detail) = (None, None);
+        assert_eq!(film.brief(), ("A film".into(), text, Some(25)));
+        let live = Card { title: "Channel".into(), detail: Some("Live".into()), ..Default::default() };
+        assert_eq!(live.brief(), ("Channel".into(), "Live".into(), None));
     }
 
     #[test]

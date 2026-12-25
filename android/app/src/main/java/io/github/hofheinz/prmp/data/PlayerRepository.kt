@@ -7,6 +7,7 @@ import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.Favorites
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.InfoSettings
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -144,6 +145,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** The guide's address or schedule changed, or an update started or ended: event `tv_guide`. */
     val tvGuideChanged: SharedFlow<Unit> = _tvGuideChanged.asSharedFlow()
+    private val _info = MutableStateFlow<InfoSettings?>(null)
+    /** The information pages as they are set up; null until loaded, or without capability `info_pages`. */
+    val info: StateFlow<InfoSettings?> = _info.asStateFlow()
     /** A recording was planned, started, finished or removed: event `recordings`. */
     val recordingsChanged: SharedFlow<Unit> = _recordingsChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -273,6 +277,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         synchronized(this) { lastSeq = 0 }
         _queue.value = null
         _favorites.value = null
+        _info.value = null
         _scanning.value = false
         if (config != null && users > 0) connect()
     }
@@ -403,6 +408,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _lyricsChanged.tryEmit(null)
         _devicesChanged.tryEmit(Unit)
         refreshFavorites()
+        refreshInfo()
     }
 
     /** The role may have changed since pairing (by an admin device or `prmpctl role`). */
@@ -460,7 +466,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /**
      * One event of the player, by its `type`: `status` is applied; `queue`,
-     * `favorites` and `devices` load again what changed; `library`, `playlists`,
+     * `favorites`, `info_pages` and `devices` load again what changed; `library`, `playlists`,
      * `videos`, `artist_image`, `lights`, `zigbee`, `tv`, `tv_guide`,
      * `recordings`, `online`, `radio`, `web`, `lyrics` fire their flow;
      * `error`, `notice` and `lights_problem` become messages. Unknown types and
@@ -494,6 +500,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             }
             "tv" -> _tvChanged.tryEmit(Unit)
             "tv_guide" -> _tvGuideChanged.tryEmit(Unit)
+            "info_pages" -> scope.launch { refreshInfo() }
             "recordings" -> _recordingsChanged.tryEmit(Unit)
             "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
             "radio" -> _radioChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
@@ -560,7 +567,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         val cur = _server.value
         if (name != null && cur != null && name != cur.name && name != "prmp") update(cur.copy(name = name))
         _statusUpdates.tryEmit(snap)
-        if (first) scope.launch { refreshFavorites() }
+        if (first) scope.launch { refreshFavorites(); refreshInfo() }
         s.library?.let { _scanning.value = it.scanning }
         if (s.queueVersion != _queue.value?.version) scope.launch { refreshQueue() }
     }
@@ -569,6 +576,19 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     suspend fun refreshQueue() {
         val a = api ?: return
         runCatching { a.queue() }.onSuccess { if (a === api) _queue.value = it }
+    }
+
+    /** Load the information pages' setup again; failures keep what is known. */
+    suspend fun refreshInfo() {
+        val a = api ?: return
+        if (_status.value?.status?.server?.capabilities?.contains("info_pages") == false) return
+        runCatching { a.info() }.onSuccess { if (a === api) _info.value = it }
+    }
+
+    /** Change the information pages ([exec]); [info] follows at once. */
+    suspend fun changeInfo(block: suspend ApiClient.() -> InfoSettings): Boolean {
+        val a = api ?: return false
+        return exec { block().also { if (a === api) _info.value = it } }
     }
 
     /** Load the favourites now, unless the player lacks them; failures are ignored. */

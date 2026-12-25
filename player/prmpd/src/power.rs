@@ -317,6 +317,14 @@ impl Power {
         self.display.wake();
     }
 
+    /// Something is on the screen though nothing plays (an information
+    /// page): the idle time does not run.
+    pub fn keep_awake(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.idle_since = None;
+        s.idle_done = false;
+    }
+
     pub fn playback_idle(&self) {
         let mut s = self.state.lock().unwrap();
         if s.idle_since.is_none() {

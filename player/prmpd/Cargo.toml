@@ -16,6 +16,7 @@ prmp-lights.workspace = true
 prmp-zigbee.workspace = true
 prmp-teletext.workspace = true
 prmp-dvb.workspace = true
+prmp-info.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

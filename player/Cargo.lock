@@ -108,6 +108,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "arrayref"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76a2e8124351fda1ef8aaaa3bbd7ebbcb486bbcd4225aca0aa0d84bb2db8fecb"
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1344,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-audio"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "alsa",
  "prmp-media",
@@ -1356,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-cec"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "libc",
  "nix",
@@ -1367,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-display"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "drm",
  "serde",
@@ -1377,11 +1383,24 @@ dependencies = [
 
 [[package]]
 name = "prmp-dvb"
-version = "0.8.39"
+version = "0.8.40"
+
+[[package]]
+name = "prmp-info"
+version = "0.8.40"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tiny-skia",
+ "ttf-parser",
+]
 
 [[package]]
 name = "prmp-library"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "image",
  "prmp-media",
@@ -1394,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-lights"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "image",
  "prmp-zigbee",
@@ -1409,7 +1428,7 @@ dependencies = [
 
 [[package]]
 name = "prmp-media"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "aes",
  "cbc",
@@ -1424,21 +1443,21 @@ dependencies = [
 
 [[package]]
 name = "prmp-ogg"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "prmp-teletext"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "prmp-zigbee"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "nix",
  "rand",
@@ -1452,7 +1471,7 @@ dependencies = [
 
 [[package]]
 name = "prmpctl"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "anyhow",
  "clap",
@@ -1463,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "prmpd"
-version = "0.8.39"
+version = "0.8.40"
 dependencies = [
  "anyhow",
  "axum",
@@ -1482,6 +1501,7 @@ dependencies = [
  "prmp-cec",
  "prmp-display",
  "prmp-dvb",
+ "prmp-info",
  "prmp-library",
  "prmp-lights",
  "prmp-media",
@@ -1960,6 +1980,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
 
 [[package]]
+name = "strict-num"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2192,6 +2218,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiny-skia"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
+dependencies = [
+ "arrayref",
+ "arrayvec",
+ "bytemuck",
+ "cfg-if",
+ "log",
+ "png",
+ "tiny-skia-path",
+]
+
+[[package]]
+name = "tiny-skia-path"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9"
+dependencies = [
+ "arrayref",
+ "bytemuck",
+ "strict-num",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2403,6 +2455,12 @@ dependencies = [
  "num-integer",
  "strength_reduce",
 ]
+
+[[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tungstenite"

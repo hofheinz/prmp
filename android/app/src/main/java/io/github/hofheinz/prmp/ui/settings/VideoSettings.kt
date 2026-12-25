@@ -60,6 +60,7 @@ fun VideoSettings() {
             teletext = "teletext" in caps,
             remote = "remote_input" in caps,
             lastChannel = "tv_previous" in caps,
+            info = "info_pages" in caps,
         )
     }
     if ("volume_on_tv" in caps && st.volumeControl.adjustable) {
@@ -121,7 +122,11 @@ internal val REMOTE_ACTIONS = listOf(
     "seek_back_minute", "seek_forward_minute",
     "volume_up", "volume_down", "mute", "channel_up", "channel_down", "channel_previous", "guide", "teletext", "picture", "subtitles", "audio_track",
     "zoom", "aspect", "deinterlace", "quality", "info", "osd", "shuffle", "repeat", "tv_power",
+    "info_page", "info_page_2", "info_page_3", "info_page_4",
 )
+
+/** The action that shows information page [page] (from 0). */
+internal fun infoAction(page: Int): String = if (page == 0) "info_page" else "info_page_${page + 1}"
 
 internal fun remoteKeyLabel(k: String) = when (k) {
     "up" -> R.string.remote_key_up
@@ -178,6 +183,10 @@ internal fun remoteActionLabel(a: String) = when (a) {
     "shuffle" -> R.string.remote_action_shuffle
     "repeat" -> R.string.remote_action_repeat
     "tv_power" -> R.string.remote_action_tv_power
+    "info_page" -> R.string.remote_action_info_page
+    "info_page_2" -> R.string.remote_action_info_page_2
+    "info_page_3" -> R.string.remote_action_info_page_3
+    "info_page_4" -> R.string.remote_action_info_page_4
     else -> R.string.remote_action_default
 }
 
@@ -185,13 +194,21 @@ internal fun remoteActionLabel(a: String) = when (a) {
  * The TV remote's arrow, center, volume and colour keys, each assigned to an action (or what it always did);
  * the guide on the TV only with a player that has it ([guide]), the colour keys and teletext likewise ([teletext]);
  * the keys of a remote control of the player's own with a player that reads one ([remote]);
- * the Back key and the last channel with a player that knows it ([lastChannel]).
+ * the Back key and the last channel with a player that knows it ([lastChannel]); an information page
+ * for each there is ([info]).
  */
 @Composable
-private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean, lastChannel: Boolean) {
+private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, teletext: Boolean, remote: Boolean, lastChannel: Boolean, info: Boolean) {
     val keys = REMOTE_KEYS.filter { (teletext || it !in COLOUR_KEYS) && (lastChannel || it != "back") } +
         if (remote) REMOTE_INPUT_KEYS else emptyList()
     val repo = LocalContext.current.app.repository
+    val pages by repo.info.collectAsStateWithLifecycle()
+    // An information page is told by its name, too.
+    val action: @Composable (String) -> String = { a ->
+        val label = stringResource(remoteActionLabel(a))
+        val name = pages?.pages.orEmpty().filterIndexed { i, _ -> infoAction(i) == a }.firstOrNull()?.name
+        if (name.isNullOrEmpty()) label else "$label ($name)"
+    }
     var open by rememberSaveable { mutableStateOf(false) }
     var key by rememberSaveable { mutableStateOf<String?>(null) }
     val summary = if (assigned.isEmpty()) {
@@ -199,7 +216,7 @@ private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, tel
     } else {
         val parts = mutableListOf<String>()
         for (k in keys.filter { it in assigned }) {
-            parts += stringResource(remoteKeyLabel(k)) + ": " + stringResource(remoteActionLabel(assigned.getValue(k)))
+            parts += stringResource(remoteKeyLabel(k)) + ": " + action(assigned.getValue(k))
         }
         parts.joinToString(", ")
     }
@@ -220,7 +237,7 @@ private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, tel
                     for (k in keys) {
                         ListItem(
                             headlineContent = { Text(stringResource(remoteKeyLabel(k))) },
-                            supportingContent = { Text(stringResource(remoteActionLabel(assigned[k] ?: "default"))) },
+                            supportingContent = { Text(action(assigned[k] ?: "default")) },
                             modifier = Modifier.clickable { key = k },
                         )
                     }
@@ -230,10 +247,12 @@ private fun RemoteKeysSetting(assigned: Map<String, String>, guide: Boolean, tel
         )
     }
     key?.let { k ->
+        val shown = pages?.pages.orEmpty().indices.map { infoAction(it) }
         val actions = REMOTE_ACTIONS.filter {
-            (guide || it != "guide") && (teletext || it != "teletext") && (lastChannel || it != "channel_previous")
+            (guide || it != "guide") && (teletext || it != "teletext") && (lastChannel || it != "channel_previous") &&
+                (!it.startsWith("info_page") || it == assigned[k] || (info && it in shown))
         }
-        Choice(R.string.settings_remote_key_action, actions, assigned[k] ?: "default", { stringResource(remoteActionLabel(it)) }, { key = null }) { a ->
+        Choice(R.string.settings_remote_key_action, actions, assigned[k] ?: "default", { action(it) }, { key = null }) { a ->
             repo.command { setOptions(remoteKeys = mapOf(k to a)) }
         }
     }

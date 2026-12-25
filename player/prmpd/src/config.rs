@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 28;
+pub const CONFIG_VERSION: u32 = 29;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -45,6 +45,23 @@ pub struct Config {
     pub radio: RadioConfig,
     pub web: WebConfig,
     pub input: InputConfig,
+    pub info_pages: InfoPagesConfig,
+}
+
+/// Pages with the weather, football and the like, on the TV (since config
+/// version 29, 0.8.40; see [`crate::info`]).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct InfoPagesConfig {
+    /// Default true. Off (or without `[downloads]`): the `/info` routes
+    /// answer 404 `no_info_pages`.
+    pub enabled: bool,
+}
+
+impl Default for InfoPagesConfig {
+    fn default() -> Self {
+        InfoPagesConfig { enabled: true }
+    }
 }
 
 /// Remote controls connected to the player itself (since config version
@@ -987,6 +1004,18 @@ devices = []
 # keys = { KEY_PROG1 = "app1", "217" = "app2" }
 "#;
 
+/// The `[info_pages]` section, added by the migration to version 29 (and
+/// in the example configuration).
+pub const INFO_PAGES_SECTION: &str = r#"
+[info_pages]
+# Pages on the TV with the weather, football, fuel prices and motorway
+# closures (0.8.40), put together in the app and shown at the press of a
+# button. What they show is fetched only while a page is on the TV or
+# looked at in the app; the providers get the places and leagues chosen
+# there, nothing else. Needs [downloads].
+enabled = true
+"#;
+
 const TV_SECTION: &str = r#"
 [tv]
 # Live TV (IPTV), played by mpv with the [video] settings. Channels come
@@ -1100,6 +1129,16 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 26 → 27: [cec] tv_on_idle is new (optional, "blank").
             // 27 → 28: [audio] volume_on_tv is new (optional, true).
             26 | 27 => {}
+            // 28 → 29: [info_pages] is new (the text gets it with
+            // comments).
+            28 => {
+                if !t.contains_key("info_pages")
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(INFO_PAGES_SECTION)
+                    && let Some(v) = s.remove("info_pages")
+                {
+                    t.insert("info_pages".into(), v);
+                }
+            }
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
             // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
             22 => {
@@ -1242,6 +1281,7 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             26 => out = add_tv_on_idle(&out),
             27 => out = add_to_section(&out, "audio", VOLUME_ON_TV_COMMENT),
             25 => add_section(&mut out, "input", INPUT_SECTION),
+            28 => add_section(&mut out, "info_pages", INFO_PAGES_SECTION),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if has_section(&out, "recordings") {
@@ -2308,8 +2348,12 @@ mod tests {
                     for (n, _) in parts {
                         assert_eq!(new[n]["enabled"].as_bool(), Some(on), "{what}: [{n}]");
                     }
-                    assert_eq!(m.parts.len(), parts.len(), "{what}");
-                    assert!(m.parts.iter().all(|p| p.on == on && !p.added), "{what}: {:?}", m.parts);
+                    // [info_pages] has no other key, so it cannot be in the
+                    // old file here; it is new and on.
+                    let (new, old): (Vec<_>, Vec<_>) = m.parts.iter().partition(|p| p.name == "info_pages");
+                    assert!(new.len() == 1 && new[0].on && new[0].added, "{what}: {new:?}");
+                    assert_eq!(old.len(), parts.len(), "{what}");
+                    assert!(old.iter().all(|p| p.on == on && !p.added), "{what}: {old:?}");
                 }
             }
         }
@@ -2479,6 +2523,19 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_28_to_29_adds_info_pages() {
+        let old = "version = 28\n[downloads]\nenabled = true\n";
+        let new = migrate_text_to(old, 28, 29);
+        assert_eq!(new, format!("version = 29\n[downloads]\nenabled = true\n{INFO_PAGES_SECTION}"));
+        let off = new
+            .replace("[info_pages]", "[info_pages] #")
+            .replace("there, nothing else. Needs [downloads].\nenabled = true", "x\nenabled = false");
+        assert!(!Config::parse(&off).unwrap().0.info_pages.enabled);
+        assert_eq!(migrate_text_to(&off, 28, 29), off);
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(INFO_PAGES_SECTION.trim_start()));
     }
 
     #[test]
@@ -2746,7 +2803,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}"
+                "version = {CONFIG_VERSION}\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n# mine\npath = \"/m\"\n\n[video]\n{V13_VIDEO_COMMENT}\nenabled = true\npath = \"/v\"\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = true\nzigbee_device = \"auto\"\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();
@@ -2763,7 +2820,7 @@ mod tests {
         assert_eq!(
             new,
             format!(
-                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}"
+                "version = {CONFIG_VERSION}\n[video]\n{V13_VIDEO_COMMENT}\nenabled = false\npath = \"\"\n\n[music]\n{V13_MUSIC_COMMENT}\nenabled = true\n\n[lights]\n{V13_LIGHTS_COMMENT}\nenabled = false\n{WEB_SECTION}{WEB_ZOOM_COMMENT}{INPUT_SECTION}{INFO_PAGES_SECTION}"
             )
         );
         let mut t: toml::Table = toml::from_str(old).unwrap();

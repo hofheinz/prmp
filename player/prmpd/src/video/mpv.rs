@@ -527,6 +527,8 @@ pub struct Mpv {
     info_run: AtomicU64,
     /// Bumped by each card on the TV: only the last one's timer hides it.
     card_run: AtomicU64,
+    /// An information page lies over the picture and takes the cards.
+    cover: Mutex<Option<Cover>>,
     /// What plays, for the cards (set by the player).
     label: Mutex<Label>,
     /// Itself, for timers that outlive a call.
@@ -541,6 +543,10 @@ struct Label {
     live: bool,
     lang: crate::screen_guide::Lang,
 }
+
+/// Shows a card in mpv's place, for so many milliseconds; false: it does
+/// not cover the picture any more.
+pub type Cover = Arc<dyn Fn(&super::card::Card, u64) -> bool + Send + Sync>;
 
 /// The id of mpv's overlay the cards are drawn into (the guide's is 47).
 const CARD_OVERLAY: u64 = 48;
@@ -900,6 +906,7 @@ impl Mpv {
         let mpv = Arc::new_cyclic(|me| Mpv {
             me: me.clone(),
             card_run: AtomicU64::new(0),
+            cover: Mutex::default(),
             label: Mutex::new(Label::default()),
             writer: tokio::sync::Mutex::new(write),
             pending: Arc::default(),
@@ -1284,10 +1291,26 @@ impl Mpv {
         self.label.lock().unwrap().lang
     }
 
+    /// While something covers the picture, it shows the cards itself: mpv
+    /// draws them below it (0.8.40). `None`: mpv shows them again.
+    pub async fn cover(&self, by: Option<Cover>) {
+        let covered = by.is_some();
+        *self.cover.lock().unwrap() = by;
+        if covered && self.osd {
+            self.card_run.fetch_add(1, Ordering::SeqCst);
+            let _ =
+                self.command(json!({"name": "osd-overlay", "id": CARD_OVERLAY, "format": "none", "data": ""})).await;
+        }
+    }
+
     /// A card on the TV for `ms` (0.7.22), replacing the one shown; not
     /// without a picture.
     pub async fn show_card(&self, card: &super::card::Card, ms: u64) {
         if !self.osd {
+            return;
+        }
+        let cover = self.cover.lock().unwrap().clone();
+        if cover.is_some_and(|c| c(card, ms)) {
             return;
         }
         let run = self.card_run.fetch_add(1, Ordering::SeqCst) + 1;

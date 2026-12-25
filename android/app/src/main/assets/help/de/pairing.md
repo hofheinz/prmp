@@ -9,7 +9,7 @@ Tippe dann auf dem neuen Gerät in prmp auf **QR-Code scannen** und scanne den Q
 Oder gib Adresse, Port und Code selbst ein (**Code von Hand eingeben**). Die App zeigt dann den Fingerabdruck des Players: Kopple nur, wenn er mit dem übereinstimmt, den prmpctl ausgibt.
 
 ## Rollen
-- **Administrator**: alles, auch Geräte entfernen, die Bibliothek ändern und das [Licht](lights) einrichten (Geräte hinzufügen, Räume, Gruppen).
+- **Administrator**: alles, auch Geräte entfernen, die Bibliothek ändern und das [Licht](lights) (Geräte hinzufügen, Räume, Gruppen) und die [Infoseiten](info-pages) einrichten.
 - **Steuerung**: Musik, Radio, Filme und Fernsehen abspielen, Warteschlange und Playlists ändern, Lampen schalten und Szenen abrufen.
 
 Das zuerst gekoppelte Gerät wird Administrator. Alle weiteren Geräte erhalten die Rolle Steuerung. Um die Rolle beim Koppeln festzulegen, führe **prmpctl pair --role admin** (oder **--role control**) aus.

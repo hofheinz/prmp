@@ -189,6 +189,11 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 VideoSettings()
             }
 
+            if ("info_pages" in snap?.status?.server?.capabilities.orEmpty()) {
+                Section(stringResource(R.string.pages_title), stringResource(R.string.settings_scope_player))
+                InfoPagesSetting()
+            }
+
             val smart = ctx.app.smartShuffle
             val smartState by smart.state.collectAsStateWithLifecycle()
             val plays by androidx.compose.runtime.produceState(0, smartState.historyVersion) { value = smart.count() }
@@ -356,6 +361,20 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
             dismissButton = { TextButton(onClick = { revoke = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+/** What is on the information pages; opens them. */
+@Composable
+private fun InfoPagesSetting() {
+    val info by LocalContext.current.app.repository.info.collectAsStateWithLifecycle()
+    val nav = io.github.hofheinz.prmp.ui.LocalNavigator.current
+    val pages = info?.pages.orEmpty()
+    val names = pages.indices.map { io.github.hofheinz.prmp.ui.pages.infoPageName(info, it) }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.pages_settings)) },
+        supportingContent = { Text(if (names.isEmpty()) stringResource(R.string.pages_settings_text) else names.joinToString(", ")) },
+        modifier = Modifier.clickable { nav.infoPages(0) },
+    )
 }
 
 /** A section heading; [note] says where its settings apply (the player, or this device). */

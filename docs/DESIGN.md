@@ -356,6 +356,7 @@ also say why. A map:
 | Remote controls of the player's own | `input.rs` (Bluetooth and USB input devices, 0.8.27) |
 | ARD programme guide | `ard_guide.rs` (details and Mediathek videos for the ARD channels, 0.8.29) |
 | Guide in the cable signal | `dvb_guide.rs`, `crates/prmp-dvb` (DVB EIT over SAT>IP, 0.8.30) |
+| Information pages | `info.rs` (settings, sources, cache), `player_info.rs` (on the TV), `crates/prmp-info` (reading the sources, drawing; 0.8.40) |
 | Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
 | Persistent state | `state.rs` (`state.db`) |
 
@@ -2703,7 +2704,7 @@ without going online unless asked:
   seek_forward_minute, volume_up, volume_down, mute, channel_up,
   channel_down, picture, subtitles, audio_track, deinterlace, aspect,
   zoom, quality, info, osd, shuffle, repeat, guide, teletext,
-  tv_power, channel_previous. Keys not assigned do what they did. Many TVs keep the volume keys for themselves or the soundbar
+  tv_power, channel_previous, info_page, info_page_2 … info_page_4 (0.8.40). Keys not assigned do what they did. Many TVs keep the volume keys for themselves or the soundbar
   and never pass them on over CEC.
 - *Disc titles* (`video/library.rs`): a title can hold several episodes
   (`PUT /videos/{id}/titles/{title}/episode {episode, season?, count}`,
@@ -5023,6 +5024,127 @@ goes there; reveal; show on the TV.
   Now by what the file says (`has_section`). A refusal names the setting
   it is about.
 
+### 8.13zzq Information pages (0.8.40)
+
+- *Wanted*: a page with the weather, football results, fuel prices and
+  motorway closures, set up in the app and shown and closed with a button,
+  also over a film or channel, different things on different buttons.
+- *Parts*: `crates/prmp-info` reads the providers' answers, holds the
+  pages and moves through them, and draws; it knows neither network nor
+  screen, so both are tested with made-up answers
+  (`cargo run --release -p prmp-info --example pages -- DIR` writes the
+  pictures). `prmpd/src/info.rs` has the settings (in `state.db`, not in
+  `prmp.toml`: they are made in the app) and asks the providers.
+  `player_info.rs` brings the page to the TV.
+
+**Providers**
+
+| What | From | Asked again after |
+|---|---|---|
+| Forecast (hours, days) | Open-Meteo, no key; if it refuses, in Germany the Deutscher Wetterdienst through Bright Sky | 15 min |
+| Rain radar, warnings | Deutscher Wetterdienst through Bright Sky, no key | 5 min, 10 min |
+| Football | OpenLigaDB, no key | 30 s while a match runs, else up to 30 min; the matchday itself only if its "last change" moved |
+| Regionalliga Südwest, West | SWR Text, WDR Text (the web pages the teletext part reads too) | 1 min while a match runs, else up to 30 min |
+| Fuel prices | Tankerkönig, the user's own key (its terms ask for one per user, and for 5 min between requests) | 5 min |
+| Motorways | Autobahn GmbH, no key; three lists per motorway | 5 min |
+
+- *Only while looked at*: a page on the TV or open in the app asks for
+  what is due; otherwise nothing is fetched. Pages showing the same share
+  one answer. After a failure: 30 s, then longer; what is known stays with
+  its age, up to a limit per provider.
+- *What they learn*: the player's address, places rounded to 0.001° (about
+  100 m), leagues and motorways. The key for the fuel prices goes to
+  Tankerkönig only; the API tells whether there is one, not which.
+- *Two sources for the forecast*: Open-Meteo counts requests per internet
+  address and answers 429 beyond 10,000 a day; an address shared by many
+  (a provider's NAT, a data centre) gets there without prmpd's help.
+  Bright Sky has the weather service's hourly forecast for ten days, from
+  which the days, the symbols and the sun's times are worked out
+  (`parse_dwd`). The hours gone by are measured, each value at the nearest
+  station that has it, maybe on a mountain: values from more than 300 m
+  above or below the place are replaced by the forecast's. The page names
+  the source used.
+- *Football is late*: volunteers type the goals. ESPN's results are faster
+  but its interface is undocumented and its terms forbid such use. The
+  ARD's teletext, which prmpd reads already, is a possible faster source.
+- *Two leagues from teletext* (`prmp-info/src/teletext.rs`): OpenLigaDB has
+  no Regionalliga Südwest (last entered for 2016/17) nor West (2024/25);
+  the broadcasters' teletext has both, a page of matches and a page with the
+  table. Names are matched to the table's by the beginnings of their
+  words, and only where one team fits. On SWR Text the result takes the
+  place of the kick-off time; the time, the score at half-time and the goals
+  come from the page with the statistics, asked for after a change. Until
+  then a match has its day only (`Match::untimed`). A match without a score
+  after its kick-off says "– : –", not "0 : 0" (`Match::unsaid`). Seen so
+  far: the winter break's pages, and results on other leagues' pages of
+  the same layout; not yet a matchday of these leagues being played.
+- *Which motorways*: the Autobahn API lists by motorway, not by place. The
+  crate's own map says which ones come within the radius, so a motorway
+  with a wrong number there would be missed. The source of the map lacks
+  the number of some stretches; `make_map.py` has them in a list. Compared
+  with 3300 positions of rest areas and roadworks the Autobahn API gives,
+  all but six lie within 1 km of their motorway on the map (those six at
+  junctions and the border).
+- *When a closure applies*: some entries name only times ("04.01.27 von
+  09:00 bis 15:00 Uhr"), weeks ahead; they appear from half a day before
+  the next one. The entries repeat the place up to four times and carry
+  the office's own numbers; the page shows the place, the direction, the
+  name of the works, their length and the speed limit.
+- *Which leagues OpenLigaDB has* depends on its volunteers: in 2026/27 the
+  Regionalliga divisions Nord, Nordost and Bayern exist (Bayern without any
+  matches). Leagues made for trying
+  the database out ("test" in the name) are left out of the list.
+
+**Drawing**
+
+- A picture of 1920×1080 made with tiny-skia: one style for all parts,
+  readable from the sofa (most text 20 px and more; notes and long tables
+  are smaller), a glance per tile and more in full. Colours carry meaning
+  only where a word or place says the same: the temperature curve has its
+  values, green prices are also the first in the list, a running match has
+  its result in red.
+- One scale per graph: rain has no axis of its own beside the
+  temperature's, but the highest amount written at its bar.
+- The base map (land, borders, rivers, motorways, towns) and the font are
+  in the binary (0.3 MB): no map server to ask, none to depend on. The
+  licences are in `crates/prmp-info/data/README.md`; every page names its
+  sources in the last line.
+- Crests are trademarks and OpenLigaDB only links to them; a club has a
+  small disc in its colours instead.
+
+**On the TV**
+
+- Over a video: mpv's `overlay-add` with the pixels in a file next to the
+  admin socket (memory, inside the sandbox), so the picture goes on below.
+  mpv draws such bitmaps above its texts: while a page is open, the page
+  shows the volume and the messages about jumps and pauses itself
+  (`Mpv::cover`). Pictures up to 1920×1080; mpv enlarges them for a 4K
+  picture.
+- Without a video: on prmpd's black screen (`prmp-display` got a picture
+  to show). It keeps the TV from being switched off as idle.
+- Over a web page: not possible (the browser has the display).
+- A page closes when something new starts, when the TV goes off, after
+  `close_after` minutes without a key, with its key, or with Back. A key
+  the page has no use for closes it and does its own work; play, pause,
+  jumps and volume work beside it.
+- The radar moves in 15 pictures of 5 minutes each; a page that does not
+  move is drawn once a minute.
+
+**In the app**: the player draws the same picture for the app
+(`GET /info/image`), so there is one design. The app lays touch areas over
+the tiles (`GET /info/views`).
+
+- *Checked*: with made-up answers of every kind; the real player with mpv
+  in a virtual screen and a simulated CEC adapter whose remote presses the
+  keys (`page.bgra` with the sandbox on as well). Then with each provider's
+  own answers (25 December 2026): forecasts of both sources, radar,
+  severe-weather warnings in the Alps, five leagues of OpenLigaDB and the
+  two from teletext, fuel prices with Tankerkönig's public demonstration
+  key, roadworks around two cities.
+- *Not checked yet*: a real TV (HDR, 4K, the black screen), how fast a Pi
+  draws (about 0.2 s on the build machine), a matchday being played,
+  reports of traffic jams (there were none).
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -5053,7 +5175,7 @@ goes there; reveal; show on the TV.
   (§8.13zu); 23 `[cec] volume_target` "auto" (§8.13zzb); 24
   `[online_video] mediathek` (§8.13zzc); 25 `[mpv] audio_description`
   (§8.13zzd); 26 `[input]` (§8.13zze); 27 `[cec] tv_on_idle` (§8.13zzi); 28
-  `[audio] volume_on_tv` (§8.13zzj).
+  `[audio] volume_on_tv` (§8.13zzj); 29 `[info_pages]` (§8.13zzq).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was
@@ -5089,6 +5211,7 @@ app shows its tab only when the player lists its capability.
 | Internet radio | `[radio]` | `radio.rs`, `player_radio.rs` | `radio` | §8.13f | `radio` | Internet radio |
 | Online videos | `[online_video]` | `online.rs`, `player_online.rs` | `online` | §8.13e, §8.13t | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13zd–§8.13zi, §8.13zn | `web` | Web pages on the TV |
+| Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.13zzq | `info-pages` | Information pages |
 | Lights, Zigbee | `[lights]` | `lights.rs`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.4, §8.5, §8.13, §8.13c | `lights*` | Lights |
 | TV power, CEC, remote | `[cec]`, `[display]` | `power.rs`, `player_remote.rs`, `player_tvpower.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §3.4, §8.13w, §8.13zb, §8.13zn | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
 | Pairing, devices, security | `[network]`, `[security]` | `auth.rs`, `tls.rs`, `netfilter.rs`, `admin.rs`, `sandbox.rs` | `pairing`, `settings` | §5, §8.13zm | `pairing` | After installing |

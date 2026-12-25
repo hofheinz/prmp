@@ -341,6 +341,8 @@ data class PlayerStatus(
     val radio: RadioNow? = null,
     /** The web page open on the TV (capability `web`). */
     val web: WebNow? = null,
+    /** The information page on the TV (capability `info_pages`). */
+    val info: InfoShown? = null,
     /** Only in `GET /status` and the first event; see [ServerInfo]. */
     val server: ServerInfo? = null,
     /** Only in `GET /status`. */
@@ -1890,3 +1892,79 @@ data class TeletextStep(val page: Int? = null)
 
 @Serializable
 data class TeletextShowResult(val shown: TeletextShown? = null)
+
+// ---- information pages (0.8.40, capability `info_pages`) ----
+
+/** A place chosen for an information page. */
+@Serializable
+data class InfoPlace(val name: String, val lat: Double, val lon: Double)
+
+/** A football league: the provider's short name ("bl1") and what to call it. */
+@Serializable
+data class InfoLeague(val key: String, val name: String)
+
+/**
+ * Something on an information page. [kind] says what, and which of the
+ * others there are (the rest null): `weather` ([place], [days], [hours] of
+ * the graph, [radar], [warnings]), `football` ([leagues], [table]), `fuel`
+ * ([place], [km], [fuel]: e5, e10 or diesel), `traffic` ([place], [km],
+ * [works]: roadworks too, [reports]: traffic jams too).
+ */
+@Serializable
+data class InfoItem(
+    val kind: String,
+    val place: InfoPlace? = null,
+    val days: Int? = null,
+    val hours: Int? = null,
+    val radar: Boolean? = null,
+    val warnings: Boolean? = null,
+    val leagues: List<InfoLeague>? = null,
+    val table: Boolean? = null,
+    val km: Double? = null,
+    val fuel: String? = null,
+    val works: Boolean? = null,
+    val reports: Boolean? = null,
+)
+
+/** An information page. */
+@Serializable
+data class InfoPage(val name: String, val items: List<InfoItem>)
+
+/** The page on the TV (from 0), and the [item] of it filling the screen (null: all of them), with its view. */
+@Serializable
+data class InfoShown(val page: Int = 0, val item: Int? = null, val view: Int = 0, val step: Int = 0)
+
+/** `GET /info`: the information pages as they are set up. */
+@Serializable
+data class InfoSettings(
+    val pages: List<InfoPage> = emptyList(),
+    /** Minutes after the last key until a page closes by itself; 0: it stays. */
+    @SerialName("close_after") val closeAfter: Int = 10,
+    /** Whether the player has a key for the fuel prices (it is never given back). */
+    @SerialName("fuel_key") val fuelKey: Boolean = false,
+    @SerialName("max_pages") val maxPages: Int = 4,
+    @SerialName("max_items") val maxItems: Int = 4,
+)
+
+/** `GET /info/views`: what the app needs to move through a page. */
+@Serializable
+data class InfoViews(
+    /** Where the items are in the page's picture: left, top, width, height, from 0 to 1. */
+    val tiles: List<List<Float>> = emptyList(),
+    val view: Int = 0,
+    /** The names of the item's views. */
+    val views: List<String> = emptyList(),
+    /** How many steps (parts of a list, sizes of a map) each view has. */
+    val steps: List<Int> = emptyList(),
+)
+
+/** A place found by name or postal code. */
+@Serializable
+data class InfoFound(val name: String = "", val region: String = "", val lat: Double = 0.0, val lon: Double = 0.0)
+
+@Serializable
+data class InfoPlaces(val places: List<InfoFound> = emptyList())
+
+/** The football leagues the provider has. */
+@Serializable
+data class InfoLeagues(val leagues: List<InfoLeague> = emptyList())
