@@ -939,10 +939,10 @@ enough to lose it. The service `prmp-bluetooth` (0.8.44) raises that time to
 32 s, the most Bluetooth allows, for every device that rests between its
 answers to save power. Keys pressed during a break arrive together after
 it. The service also says goodbye to the remote before Bluetooth stops, at
-a restart or when the player shuts down (0.8.45): Linux switches Bluetooth
-off so quickly that a resting remote misses the goodbye, takes the
-connection for lost and stays away. To add the service to a player whose
-remote is paired already:
+a restart or when the player shuts down (0.8.46), which takes some 5 s:
+Linux switches Bluetooth off so quickly that a resting remote misses the
+goodbye, takes the connection for lost and stays away. To add the service
+to a player whose remote is paired already:
 
 ```sh
 doas rc-update add prmp-bluetooth

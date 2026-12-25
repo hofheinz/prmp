@@ -5316,27 +5316,40 @@ had only the download in common.
   Linux changes a connection that is up this way since 6.11.
 - *Open*: keys pressed during a break all count when they arrive.
 
-### 8.13zzv A proper goodbye to Bluetooth devices (0.8.45)
+### 8.13zzv A proper goodbye to Bluetooth devices (0.8.45, 0.8.46)
 
 - *Observed*: after a restart of Bluetooth, the remote control of §8.13zzu
   came back by itself one time and stayed away another time, until it was in
   pairing mode.
-- *Cause*: when BlueZ stops, the kernel sends the devices a goodbye
-  (`Disconnect`, reason "power off") but does not wait until it is heard,
-  and switches the adapter off (`hci_disconnect_sync` in Linux 6.18). A
-  device that rests for up to a second between answers often misses it. To
-  the device the connection is then lost, not ended.
-- *Built*: `prmp-bluetooth` ends the connections of devices with Bluetooth
-  LE itself before Bluetooth stops, and waits for the kernel to say that
-  they have ended, for 3 s at most. It first tells the kernel not to connect
-  the device again (`Remove Device`), since the device calls at once; BlueZ
-  tells the kernel about it anew when it starts. The init script asks for
-  this with `SIGUSR1`, when the player goes down or the service `bluetooth`
-  stops. Stopped on its own, the program leaves the connections alone.
+- *Cause*, in two parts:
+  - When BlueZ stops, the kernel sends the devices a goodbye (`Disconnect`,
+    reason "power off") but does not wait until it is heard, and switches
+    the adapter off (`hci_disconnect_sync` in Linux 6.18). A device that
+    rests for up to a second between answers often misses it. To the device
+    the connection is then lost, not ended.
+  - 0.8.45 waited for the goodbye, but the remote stayed away although it
+    had heard it: the connection had the timeout of 32 s that
+    `prmp-bluetooth` sets. The reason "power off" instead of "ended by the
+    user" did not help alone. With its own 4 s back, set just before, and
+    the reason "power off", it called again within 0.04 s. Why this matters
+    to it is not known, so the goodbye repeats what worked, step by step.
+- *Built*: `prmp-bluetooth goodbye` gives each device with Bluetooth LE the
+  timeout back that it asked for, waits 3 s as in the trial that worked,
+  ends the connection with the reason "power off", and waits for the adapter
+  to say that it has ended, for 5 s at most. It first tells the kernel not to
+  connect the device again (`Remove Device`), since the device calls at once;
+  BlueZ tells the kernel about it anew when it starts. The init script runs
+  it when the player goes down or the service `bluetooth` stops, after the
+  service itself has stopped. Stopped on its own, the service leaves the
+  connections alone.
+- The management interface can neither give a reason nor tell when a new
+  timeout is in place, so the goodbye talks to the adapter itself (a raw HCI
+  socket). That takes root to the end; it is a program run of some 5 s that
+  only sends these two commands.
 - *Order*: to stop before `bluetooth`, the service has to start after it
   (`need bluetooth`), by when a device may have connected and asked for its
   short timeout. So the program asks the kernel for the connections there
-  are, and reads the times of their devices from BlueZ's files
+  are, and reads the times their devices asked for from BlueZ's files
   (`ConnectionParameters`), before it gives up root's rights.
 - *Tried with the real remote after a lost connection, without success*:
   - *Does it call in a way the player does not recognise?* No: with the
@@ -5353,10 +5366,11 @@ had only the download in common.
   So after a loss the remote waits for pairing mode, whatever the player
   does. The 32 s of §8.13zzu are what helps, and good reception.
 - *Tested* with BlueZ 5.88, OpenRC and Linux 6.18 in a virtual machine, with
-  a made-up remote that rests for up to 1 s and stays away after a loss: it
-  comes back after `rc-service bluetooth restart`, has heard the goodbye
-  before `openrc shutdown` ends, and stays connected when the service alone
-  restarts. Without the goodbye it stays away, as observed.
+  a made-up remote that rests for up to 1 s and calls again only after a
+  goodbye it has heard with a short timeout: with 0.8.45 it stays away after
+  `rc-service bluetooth restart`, with 0.8.46 it comes back; it has heard the
+  goodbye before `openrc shutdown` ends, and stays connected when the service
+  alone restarts.
 
 ### 8.14 Versions
 

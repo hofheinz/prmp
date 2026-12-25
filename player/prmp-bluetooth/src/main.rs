@@ -9,16 +9,20 @@
 //! connection and then raises that one time, for devices that rest between
 //! answers, to 32 s, the most Bluetooth allows.
 //!
-//! When Bluetooth is about to be switched off (the player restarts, say), it
-//! says goodbye to the devices first (signal `SIGUSR1`). The kernel does so
-//! too, but switches off without waiting; a device that rests then misses it,
-//! takes the connection for lost and may not call again either.
+//! `prmp-bluetooth goodbye` ends the connections in a way the devices notice,
+//! for the moment before Bluetooth is switched off (the player restarts,
+//! say). The kernel says goodbye too, but switches off without waiting; a
+//! device that rests then misses it, takes the connection for lost and may
+//! not call again either. The goodbye also gives a device the time back it
+//! asked for: with the long one, a remote control heard the goodbye and still
+//! did not call again.
 //!
 //! It uses the kernel's management interface for Bluetooth, as BlueZ does.
-//! That takes root to open; the program gives up all rights right after.
+//! That takes root to open; the program gives up all rights right after. The
+//! goodbye takes root to the end, some seconds.
 //! Linux changes a running connection this way since 6.11.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::Path;
@@ -37,29 +41,52 @@ const WAIT: Duration = Duration::from_secs(2);
 /// How often to raise the timeout in one connection. A device that asks for
 /// its own again each time gets it.
 const TRIES: u32 = 3;
-/// How long to wait for the devices to hear a goodbye. They answer within
-/// the time they rest, which is about a second.
-const GOODBYE: Duration = Duration::from_secs(3);
+/// How long to wait for an answer of a device that rests.
+const ANSWER: Duration = Duration::from_secs(5);
+/// How long after the change of the timeout to say goodbye: with this, a
+/// remote control was seen to call again.
+const SETTLE: Duration = Duration::from_secs(3);
 
 // Linux: include/net/bluetooth/{bluetooth,hci,mgmt}.h
 const BTPROTO_HCI: libc::c_int = 1;
 const HCI_DEV_NONE: u16 = 0xffff;
+const HCI_CHANNEL_RAW: u16 = 0;
 const HCI_CHANNEL_CONTROL: u16 = 3;
+const SOL_HCI: libc::c_int = 0;
+const HCI_FILTER: libc::c_int = 2;
+/// `_IOR('H', 212, int)`: the connections of an adapter.
+const HCIGETCONNLIST: u32 = 0x8004_48d4;
+const LE_LINK: u8 = 0x80;
+const BT_CONNECTED: u16 = 1;
 const MGMT_OP_READ_INDEX_LIST: u16 = 0x0003;
-const MGMT_OP_DISCONNECT: u16 = 0x0014;
 const MGMT_OP_GET_CONNECTIONS: u16 = 0x0015;
 const MGMT_OP_REMOVE_DEVICE: u16 = 0x0034;
 const MGMT_OP_LOAD_CONN_PARAM: u16 = 0x0035;
 const MGMT_EV_CMD_COMPLETE: u16 = 0x0001;
 const MGMT_EV_CMD_STATUS: u16 = 0x0002;
 const MGMT_EV_DEVICE_CONNECTED: u16 = 0x000b;
-const MGMT_EV_DEVICE_DISCONNECTED: u16 = 0x000c;
 const MGMT_EV_NEW_CONN_PARAM: u16 = 0x001c;
-/// The address type of devices with classic Bluetooth, which do not rest.
-const BDADDR_BREDR: u8 = 0;
+// The Bluetooth specification: commands to an adapter and its answers.
+const HCI_COMMAND: u8 = 1;
+const HCI_EVENT: u8 = 4;
+const HCI_OP_DISCONNECT: u16 = 0x0406;
+const HCI_OP_LE_CONN_UPDATE: u16 = 0x2013;
+const HCI_EV_DISCONN_COMPLETE: u8 = 0x05;
+const HCI_EV_LE_META: u8 = 0x3e;
+const HCI_EV_LE_CONN_UPDATE_COMPLETE: u8 = 0x03;
+/// The reason of the goodbye: "terminated due to power off".
+const POWER_OFF: u8 = 0x15;
 
+type Address = [u8; 6];
 /// A device: the adapter's number, its address and the address' type.
 type Device = (u16, [u8; 7]);
+
+/// A connection of an adapter.
+#[derive(Debug, PartialEq, Eq)]
+struct Connection {
+    handle: u16,
+    address: Address,
+}
 
 /// The times of a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,7 +123,6 @@ enum Event {
     /// The devices connected already.
     Connections(Vec<Device>),
     Connected(Device),
-    Disconnected(Device),
     /// The device has set the times of its connection.
     Times(Device, Times),
     /// The kernel refused a change, with this status.
@@ -114,7 +140,6 @@ fn event(msg: &[u8]) -> Option<Event> {
     let device = || Some((index, b.get(..7)?.try_into().ok()?));
     match code {
         MGMT_EV_DEVICE_CONNECTED => Some(Event::Connected(device()?)),
-        MGMT_EV_DEVICE_DISCONNECTED => Some(Event::Disconnected(device()?)),
         MGMT_EV_NEW_CONN_PARAM => {
             // Byte 7 says whether the kernel knows the device; it changes
             // the connections of those only.
@@ -162,14 +187,14 @@ fn set_times((index, address): Device, t: Times) -> Vec<u8> {
     command(MGMT_OP_LOAD_CONN_PARAM, index, &b)
 }
 
-/// Whether a device may rest between answers: only with Bluetooth LE.
-fn rests(d: &Device) -> bool {
-    d.1[6] != BDADDR_BREDR
+/// A device's address without its type.
+fn address(d: &Device) -> Address {
+    std::array::from_fn(|i| d.1[i])
 }
 
 /// The end of a device's address, enough to tell devices apart.
-fn name(d: &Device) -> String {
-    format!("device ..:{:02X}:{:02X}", d.1[1], d.1[0])
+fn name(address: &[u8]) -> String {
+    format!("device ..:{:02X}:{:02X}", address[1], address[0])
 }
 
 /// The times in a device's file of BlueZ's.
@@ -186,16 +211,19 @@ fn stored(text: &str) -> Option<Times> {
     })
 }
 
+/// Where BlueZ keeps what it knows of devices.
+const BLUEZ_FILES: &str = "/var/lib/bluetooth";
+
 /// The times devices asked for last, by address, from BlueZ's files
 /// (`<adapter>/<device>/info`). A device that connected before this program
 /// started has asked already, and the kernel does not tell it again.
-fn all_stored(dir: &Path) -> HashMap<[u8; 6], Times> {
+fn all_stored(dir: &Path) -> HashMap<Address, Times> {
     let sub = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     let mut all = HashMap::new();
     for device in sub(dir).iter().flat_map(|adapter| sub(adapter)) {
         let name = device.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         let bytes: Vec<u8> = name.split(':').rev().filter_map(|b| u8::from_str_radix(b, 16).ok()).collect();
-        let Ok(address) = <[u8; 6]>::try_from(bytes) else { continue };
+        let Ok(address) = Address::try_from(bytes) else { continue };
         if let Some(t) = std::fs::read_to_string(device.join("info")).ok().as_deref().and_then(stored) {
             all.insert(address, t);
         }
@@ -207,12 +235,10 @@ fn all_stored(dir: &Path) -> HashMap<[u8; 6], Times> {
 #[derive(Default)]
 struct Plan {
     /// What BlueZ had stored when this program started.
-    stored: HashMap<[u8; 6], Times>,
+    stored: HashMap<Address, Times>,
     due: HashMap<Device, (Instant, Times)>,
     /// How often the timeout was raised in the present connection.
     raised: HashMap<Device, u32>,
-    /// The devices connected now that may rest.
-    connected: HashSet<Device>,
 }
 
 impl Plan {
@@ -220,10 +246,8 @@ impl Plan {
         match e {
             Event::Adapters(_) => {}
             Event::Connections(list) => {
-                for d in list.into_iter().filter(rests) {
-                    self.connected.insert(d);
-                    let address: [u8; 6] = std::array::from_fn(|i| d.1[i]);
-                    if let Some(t) = self.stored.get(&address).copied()
+                for d in list {
+                    if let Some(t) = self.stored.get(&address(&d)).copied()
                         && !self.due.contains_key(&d)
                     {
                         self.take(Event::Times(d, t), now);
@@ -233,13 +257,6 @@ impl Plan {
             Event::Connected(d) => {
                 self.due.remove(&d);
                 self.raised.remove(&d);
-                if rests(&d) {
-                    self.connected.insert(d);
-                }
-            }
-            Event::Disconnected(d) => {
-                self.due.remove(&d);
-                self.connected.remove(&d);
             }
             Event::Times(d, t) => match t.longer() {
                 Some(t) if self.raised.get(&d).copied().unwrap_or(0) < TRIES => {
@@ -268,8 +285,8 @@ impl Plan {
     }
 }
 
-/// The kernel's management interface for Bluetooth.
-fn open() -> anyhow::Result<OwnedFd> {
+/// The kernel's management interface for Bluetooth, or an adapter itself.
+fn open(adapter: u16, channel: u16) -> anyhow::Result<OwnedFd> {
     // SAFETY: plain system calls; the address is a valid sockaddr_hci
     // (three 16-bit numbers) of the size given.
     unsafe {
@@ -278,10 +295,10 @@ fn open() -> anyhow::Result<OwnedFd> {
             return Err(io::Error::last_os_error()).context("this kernel has no Bluetooth");
         }
         let fd = OwnedFd::from_raw_fd(fd);
-        let address: [u16; 3] = [libc::AF_BLUETOOTH as u16, HCI_DEV_NONE, HCI_CHANNEL_CONTROL];
+        let address: [u16; 3] = [libc::AF_BLUETOOTH as u16, adapter, channel];
         let len = std::mem::size_of_val(&address) as libc::socklen_t;
         if libc::bind(fd.as_raw_fd(), address.as_ptr().cast(), len) != 0 {
-            return Err(io::Error::last_os_error()).context("cannot open the kernel's Bluetooth management");
+            return Err(io::Error::last_os_error()).context("cannot open the Bluetooth of the kernel");
         }
         Ok(fd)
     }
@@ -306,53 +323,28 @@ fn give_up_rights() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The signal to say goodbye (`SIGUSR1`), as a file to wait for.
-fn goodbye_signal() -> io::Result<OwnedFd> {
-    // SAFETY: plain system calls; the set is made by sigemptyset.
-    unsafe {
-        let mut set = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGUSR1);
-        if libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let fd = libc::signalfd(-1, &set, libc::SFD_CLOEXEC);
-        if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(OwnedFd::from_raw_fd(fd)) }
-    }
-}
-
-/// Why the waiting has ended.
-enum Woken {
-    Message(Vec<u8>),
-    Goodbye,
-    Time,
-}
-
-/// Wait for the next message or the signal, until `until` at most.
-fn wait(fd: &OwnedFd, signal: Option<&OwnedFd>, until: Option<Instant>) -> io::Result<Woken> {
+/// Wait for the next message, until `until` at most.
+fn receive(fd: &OwnedFd, until: Option<Instant>) -> io::Result<Option<Vec<u8>>> {
     let ms = until.map_or(-1, |t| {
         let left = t.saturating_duration_since(Instant::now());
         left.as_millis().min(60_000) as libc::c_int + 1
     });
-    // poll leaves out negative numbers.
-    let fds = [fd.as_raw_fd(), signal.map_or(-1, |s| s.as_raw_fd())];
-    let mut p = fds.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
     let mut buf = vec![0u8; 2048];
-    // SAFETY: valid pollfds, and a buffer of the length given.
+    // SAFETY: one valid pollfd, and a buffer of the length given.
     let n = unsafe {
-        match libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, ms) {
-            0 => return Ok(Woken::Time),
+        let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        match libc::poll(&mut p, 1, ms) {
+            0 => return Ok(None),
             n if n < 0 => n as isize,
-            _ if p[1].revents != 0 => return Ok(Woken::Goodbye),
             _ => libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()),
         }
     };
     if n < 0 {
         let e = io::Error::last_os_error();
-        return if e.kind() == io::ErrorKind::Interrupted { Ok(Woken::Time) } else { Err(e) };
+        return if e.kind() == io::ErrorKind::Interrupted { Ok(None) } else { Err(e) };
     }
     buf.truncate(n as usize);
-    Ok(Woken::Message(buf))
+    Ok(Some(buf))
 }
 
 fn send(fd: &OwnedFd, msg: &[u8]) -> io::Result<()> {
@@ -361,50 +353,147 @@ fn send(fd: &OwnedFd, msg: &[u8]) -> io::Result<()> {
     if n < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
-/// End the connections in a way the devices notice, and wait until they
-/// have. The kernel is told first not to connect them again by itself: they
-/// call at once. BlueZ tells it about them anew when it starts.
-fn say_goodbye(fd: &OwnedFd, plan: &mut Plan) -> anyhow::Result<()> {
-    let until = Instant::now() + GOODBYE;
-    let all = plan.connected.clone();
-    for (index, address) in &all {
-        send(fd, &command(MGMT_OP_REMOVE_DEVICE, *index, address))?;
-        send(fd, &command(MGMT_OP_DISCONNECT, *index, address))?;
+/// A command to an adapter.
+fn hci_command(op: u16, body: &[u8]) -> Vec<u8> {
+    let mut b = vec![HCI_COMMAND];
+    b.extend(op.to_le_bytes());
+    b.push(body.len() as u8);
+    b.extend(body);
+    b
+}
+
+/// What an adapter answers about a connection, by its handle.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    Changed(u16),
+    Ended(u16),
+}
+
+fn answer(msg: &[u8]) -> Option<Answer> {
+    if *msg.first()? != HCI_EVENT {
+        return None;
     }
-    while !plan.connected.is_empty() && Instant::now() < until {
-        if let Woken::Message(m) = wait(fd, None, Some(until))?
-            && let Some(e) = event(&m)
-        {
-            plan.take(e, Instant::now());
+    // After the event's code and length: its status and the handle.
+    match *msg.get(1)? {
+        HCI_EV_DISCONN_COMPLETE => Some(Answer::Ended(u16_at(msg, 4)?)),
+        HCI_EV_LE_META if *msg.get(3)? == HCI_EV_LE_CONN_UPDATE_COMPLETE => Some(Answer::Changed(u16_at(msg, 5)?)),
+        _ => None,
+    }
+}
+
+/// Send a command to an adapter and wait for the answer; whether it came.
+fn ask(fd: &OwnedFd, msg: &[u8], wanted: Answer) -> io::Result<bool> {
+    send(fd, msg)?;
+    let until = Instant::now() + ANSWER;
+    while Instant::now() < until {
+        if receive(fd, Some(until))?.as_deref().and_then(answer).is_some_and(|a| a == wanted) {
+            return Ok(true);
         }
     }
-    for d in &all {
-        let heard = if plan.connected.contains(d) { "has not answered to" } else { "has heard" };
-        println!("{} {heard} the goodbye", name(d));
+    Ok(false)
+}
+
+/// The kernel's answer to `HCIGETCONNLIST`: the handles and addresses of the
+/// devices connected with Bluetooth LE. The others do not rest.
+fn connections(list: &[u8]) -> Vec<Connection> {
+    let n = u16_at(list, 2).unwrap_or(0);
+    // Handle (2 bytes), address (6), type (1), direction (1), state (2), mode (4).
+    list.get(4..)
+        .unwrap_or_default()
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .take(n.into())
+        .filter(|c| c[8] == LE_LINK && u16_at(&c[..], 10) == Some(BT_CONNECTED))
+        .filter_map(|c| Some(Connection { handle: u16_at(&c[..], 0)?, address: c[2..8].try_into().ok()? }))
+        .collect()
+}
+
+/// An adapter itself, and the devices connected to it.
+fn open_adapter(adapter: u16) -> anyhow::Result<(OwnedFd, Vec<Connection>)> {
+    const MOST: u16 = 16;
+    let fd = open(adapter, HCI_CHANNEL_RAW)?;
+    // Which messages to pass on: events, of these two kinds.
+    let filter: [u32; 4] = [1 << HCI_EVENT, 1 << HCI_EV_DISCONN_COMPLETE, 1 << (HCI_EV_LE_META - 32), 0];
+    let mut list = [0u8; 4 + 16 * MOST as usize];
+    list[..2].copy_from_slice(&adapter.to_le_bytes());
+    list[2..4].copy_from_slice(&MOST.to_le_bytes());
+    // SAFETY: both point to memory of the size the kernel expects (struct
+    // hci_filter; struct hci_conn_list_req with room for MOST connections).
+    unsafe {
+        let len = std::mem::size_of_val(&filter) as libc::socklen_t;
+        if libc::setsockopt(fd.as_raw_fd(), SOL_HCI, HCI_FILTER, filter.as_ptr().cast(), len) != 0
+            || libc::ioctl(fd.as_raw_fd(), HCIGETCONNLIST as _, list.as_mut_ptr()) != 0
+        {
+            return Err(io::Error::last_os_error()).context("cannot read the connections");
+        }
+    }
+    Ok((fd, connections(&list)))
+}
+
+/// End the connections of an adapter in a way the devices notice.
+fn say_goodbye(control: &OwnedFd, adapter: u16, stored: &HashMap<Address, Times>) -> anyhow::Result<()> {
+    let (fd, all) = open_adapter(adapter)?;
+    // The time a device asked for, where the service has raised it.
+    let mut changed = false;
+    for Connection { handle, address } in &all {
+        if let Some(t) = stored.get(address).filter(|t| t.longer().is_some()) {
+            let body: Vec<u8> =
+                [*handle, t.min, t.max, t.latency, t.timeout, 1, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
+            changed |= ask(&fd, &hci_command(HCI_OP_LE_CONN_UPDATE, &body), Answer::Changed(*handle))?;
+        }
+    }
+    if changed {
+        std::thread::sleep(SETTLE);
+    }
+    for Connection { handle, address } in &all {
+        // The kernel is not to connect the device again by itself: it calls
+        // at once. BlueZ tells the kernel about it anew when it starts. An
+        // address is public or random; the kernel finds it with one of them.
+        for kind in [1, 2] {
+            let mut device = address.to_vec();
+            device.push(kind);
+            send(control, &command(MGMT_OP_REMOVE_DEVICE, adapter, &device))?;
+        }
+        let [low, high] = handle.to_le_bytes();
+        let heard = ask(&fd, &hci_command(HCI_OP_DISCONNECT, &[low, high, POWER_OFF]), Answer::Ended(*handle))?;
+        println!("{} {} the goodbye", name(address), if heard { "has heard" } else { "has not answered to" });
+    }
+    Ok(())
+}
+
+fn goodbye() -> anyhow::Result<()> {
+    let control = open(HCI_DEV_NONE, HCI_CHANNEL_CONTROL)?;
+    let stored = all_stored(Path::new(BLUEZ_FILES));
+    for entry in std::fs::read_dir("/sys/class/bluetooth").into_iter().flatten().flatten() {
+        // Adapters are called hci0, their connections hci0:64.
+        let adapter = entry.file_name().to_str().and_then(|n| n.strip_prefix("hci")?.parse().ok());
+        if let Some(adapter) = adapter {
+            say_goodbye(&control, adapter, &stored)?;
+        }
     }
     Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
-    if std::env::args().len() > 1 {
-        println!("prmp-bluetooth {}", env!("CARGO_PKG_VERSION"));
-        println!(
-            "Keeps a Bluetooth remote control's connection through short breaks. Takes no options; start it as root."
-        );
-        return Ok(());
+    match std::env::args().nth(1).as_deref() {
+        None => {}
+        Some("goodbye") => return goodbye(),
+        Some(_) => {
+            println!("prmp-bluetooth {}", env!("CARGO_PKG_VERSION"));
+            println!("Keeps a Bluetooth remote control's connection through short breaks. Start it as root.");
+            println!("With `goodbye`, it ends the connections properly, before Bluetooth stops.");
+            return Ok(());
+        }
     }
-    let fd = open()?;
-    let signal = goodbye_signal().context("cannot wait for signals")?;
-    let mut plan = Plan { stored: all_stored(Path::new("/var/lib/bluetooth")), ..Plan::default() };
+    let fd = open(HCI_DEV_NONE, HCI_CHANNEL_CONTROL)?;
+    let mut plan = Plan { stored: all_stored(Path::new(BLUEZ_FILES)), ..Plan::default() };
     give_up_rights()?;
     println!("prmp-bluetooth {} waits for connections", env!("CARGO_PKG_VERSION"));
     send(&fd, &command(MGMT_OP_READ_INDEX_LIST, HCI_DEV_NONE, &[]))?;
     loop {
-        let e = match wait(&fd, Some(&signal), plan.next()).context("the kernel's Bluetooth management ended")? {
-            Woken::Message(m) => event(&m),
-            Woken::Goodbye => return say_goodbye(&fd, &mut plan),
-            Woken::Time => None,
-        };
+        let msg = receive(&fd, plan.next()).context("the kernel's Bluetooth management ended")?;
+        let e = msg.as_deref().and_then(event);
         if let Some(Event::Adapters(list)) = &e {
             for index in list {
                 send(&fd, &command(MGMT_OP_GET_CONNECTIONS, *index, &[]))?;
@@ -416,7 +505,7 @@ fn main() -> anyhow::Result<()> {
         for (d, t) in plan.now(Instant::now()) {
             println!(
                 "{} rests up to {} ms between answers: its connection now ends after {} s without one",
-                name(&d),
+                name(&d.1),
                 t.rest_ms(),
                 t.timeout / 100
             );
@@ -475,7 +564,6 @@ mod tests {
         for n in 0..times_message(1, REMOTE).len() {
             assert_eq!(event(&times_message(1, REMOTE)[..n]), None, "cut short");
         }
-        assert_eq!(event(&message(MGMT_EV_DEVICE_DISCONNECTED, &connected)), Some(Event::Disconnected(D)));
         assert_eq!(
             event(&message(MGMT_EV_CMD_COMPLETE, &[3, 0, 0, 2, 0, 0, 0, 1, 0])),
             Some(Event::Adapters(vec![0, 1]))
@@ -485,7 +573,7 @@ mod tests {
         list.extend(D.1);
         assert_eq!(event(&message(MGMT_EV_CMD_COMPLETE, &list)), Some(Event::Connections(vec![D])));
         assert_eq!(event(&message(MGMT_EV_CMD_COMPLETE, &[0x15, 0, 0x0f])), None, "the adapter is off");
-        assert_eq!(command(MGMT_OP_DISCONNECT, 1, &D.1), [0x14, 0, 1, 0, 7, 0, 0x40, 0xa1, 3, 2, 1, 0xc0, 1]);
+        assert_eq!(command(MGMT_OP_REMOVE_DEVICE, 1, &D.1), [0x34, 0, 1, 0, 7, 0, 0x40, 0xa1, 3, 2, 1, 0xc0, 1]);
         assert_eq!(
             set_times(D, REMOTE),
             [0x35, 0, 0, 0, 17, 0, 1, 0, 0x40, 0xa1, 3, 2, 1, 0xc0, 1, 8, 0, 8, 0, 99, 0, 0x90, 1]
@@ -516,16 +604,31 @@ mod tests {
     }
 
     #[test]
-    fn who_is_connected() {
-        const CLASSIC: Device = (0, [1, 2, 3, 4, 5, 6, BDADDR_BREDR]);
-        let (mut p, t) = (Plan::default(), Instant::now());
-        p.take(Event::Connections(vec![D, CLASSIC]), t);
-        p.take(Event::Connected(CLASSIC), t);
-        assert_eq!(p.connected, HashSet::from([D]));
-        p.take(Event::Times(D, REMOTE), t);
-        p.take(Event::Disconnected(D), t);
-        assert!(p.connected.is_empty());
-        assert_eq!(p.next(), None, "nothing to change any more");
+    fn talking_to_an_adapter() {
+        assert_eq!(hci_command(HCI_OP_DISCONNECT, &[0x40, 0, POWER_OFF]), [1, 6, 4, 3, 0x40, 0, 0x15]);
+        let ended = [4, 5, 4, 0, 0x40, 0, 0x16];
+        let changed = [4, 0x3e, 10, 3, 0, 0x40, 0, 8, 0, 99, 0, 0x90, 1];
+        assert_eq!(answer(&ended), Some(Answer::Ended(0x40)));
+        assert_eq!(answer(&changed), Some(Answer::Changed(0x40)));
+        assert_eq!(answer(&[4, 0x3e, 12, 2, 1, 0, 0, 0]), None, "a device that calls");
+        for n in 0..6 {
+            assert_eq!(answer(&ended[..n]), None, "cut short");
+            assert_eq!(answer(&changed[..n]), None, "cut short");
+        }
+
+        let device = |handle: u8, kind: u8, state: u8| {
+            let mut c = vec![handle, 0];
+            c.extend(&D.1[..6]);
+            c.extend([kind, 1, state, 0, 0, 0, 0, 0]);
+            c
+        };
+        let mut list = vec![0, 0, 3, 0];
+        for c in [device(0x40, LE_LINK, 1), device(0x41, 1, 1), device(0x42, LE_LINK, 5), device(0x43, LE_LINK, 1)] {
+            list.extend(c);
+        }
+        // Three count: one that rests, a classic one, and one that connects.
+        assert_eq!(connections(&list), [Connection { handle: 0x40, address: address(&D) }]);
+        assert!(connections(&[]).is_empty());
     }
 
     #[test]

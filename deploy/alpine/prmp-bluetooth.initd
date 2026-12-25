@@ -20,9 +20,9 @@ depend() {
 	use logger
 }
 
-stop_pre() {
+stop_post() {
 	# Stopped on its own, it leaves the connections as they are.
 	if yesno "$RC_GOINGDOWN" || service_stopping bluetooth; then
-		stopsig=SIGUSR1
+		"$command" goodbye 2>&1 | $output_logger
 	fi
 }
