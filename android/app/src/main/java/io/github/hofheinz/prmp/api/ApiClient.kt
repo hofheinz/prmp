@@ -826,6 +826,10 @@ class ApiClient(val server: ServerConfig) {
     /** `GET /tv/guide`: programmes of channel [id] between [from] and [to] (Unix seconds; default: 3 h ago to 8 days ahead). */
     suspend fun guide(id: Long, from: Long? = null, to: Long? = null): ChannelGuide =
         get("tv/guide", "channel" to id, "from" to from, "to" to to)
+    /** `GET /tv/guide/day` (capability `tv_guide_day`, 0.8.51): what all visible channels show between [from] and [to] (Unix seconds). */
+    suspend fun guideDay(from: Long, to: Long): GuideDay = get("tv/guide/day", "from" to from, "to" to to)
+    /** `GET /tv/guide/search` (same capability): programmes to come with all words of [query]. */
+    suspend fun searchGuide(query: String): GuideHits = get("tv/guide/search", "q" to query)
     /** `PUT /tv/guide` (players before 0.6.14): [json] `{"source":…,"channels":{"<channel id>":[programme…]}}`. */
     suspend fun putGuide(json: ByteArray): GuideStats =
         decode { call("PUT", url("tv/guide"), raw = json.toRequestBody(JSON_TYPE)) }

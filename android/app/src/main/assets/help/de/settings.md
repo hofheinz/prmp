@@ -22,6 +22,13 @@ Wie die App aussieht und sich bedienen lässt. Diese Einstellungen gelten nur f�
 
 **Über**: die Version und die Lizenz der App sowie ein Link zum **Quellcode**.
 
+## Eine Ansicht vom Startbildschirm öffnen
+Ein Symbol auf dem Startbildschirm kann eine bestimmte Ansicht der App öffnen: das [TV-Programm](tv), die Senderliste, die Playlists, das Licht oder eine andere.
+- Halte eine freie Stelle des Startbildschirms gedrückt und wähle Widgets → prmp → **prmp-Ansicht**.
+- Lege das Symbol an seinen Platz und wähle die Ansicht. Für jede Ansicht, die du so öffnen willst, legst du ein eigenes Symbol an.
+
+Bedienst du mehrere Player, öffnet das Symbol die Ansicht beim Player, den die App gerade bedient.
+
 ## Musik & Klang
 **Klang**: auf dem Player gespeichert, für alle Geräte.
 - **5.1-Surround**: Der Player rechnet Stereo für die Soundbar auf 5.1 hoch. **Raumklang** wählt eine Voreinstellung und passt sie fein an (siehe [Raumklang](surround)).

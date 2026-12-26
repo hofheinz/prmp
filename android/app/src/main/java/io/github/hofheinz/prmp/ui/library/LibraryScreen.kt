@@ -69,6 +69,10 @@ import io.github.hofheinz.prmp.ui.components.rememberListSearch
 /** The tab of Music that shows the queue (the last one). */
 const val QUEUE_TAB = 4
 
+/** The tabs of the playlists and the favourites. */
+const val PLAYLISTS_TAB = 2
+const val FAVORITES_TAB = 3
+
 /**
  * Music: albums, artists, playlists, favourites and the queue as tabs.
  * The shown [tab] is kept by the caller, so that the queue can be opened

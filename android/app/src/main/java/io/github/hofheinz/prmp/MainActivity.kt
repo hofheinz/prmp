@@ -33,6 +33,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.media.PlaybackService
+import io.github.hofheinz.prmp.ui.AppScreen
 import io.github.hofheinz.prmp.ui.MainScaffold
 import io.github.hofheinz.prmp.ui.components.CrashReport
 import io.github.hofheinz.prmp.ui.components.VolumeFlash
@@ -49,7 +50,8 @@ import kotlinx.coroutines.launch
  * The app's only activity. Shows the pairing screen while not paired (or
  * when asked to pair again), else [MainScaffold]. Takes `prmp://pair` links
  * (QR code, see [PairingInfo]) and web addresses shared to the app (for
- * Online videos), routes the volume keys to the player, and keeps the
+ * Online videos), opens the screen a home screen shortcut names
+ * ([AppScreen]), routes the volume keys to the player, and keeps the
  * events connection and the media session open while visible.
  */
 class MainActivity : ComponentActivity() {
@@ -57,6 +59,9 @@ class MainActivity : ComponentActivity() {
 
     /** A prmp://pair link that opened the app. */
     private var link by mutableStateOf<PairingInfo?>(null)
+
+    /** The screen a shortcut on the home screen asks for. */
+    private var screen by mutableStateOf<AppScreen?>(null)
     private var controller: ListenableFuture<MediaController>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +69,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             link = intent?.data?.let(PairingInfo::parse)
+            screen = AppScreen.of(intent)
             shared(intent)
         }
         setContent {
@@ -94,6 +100,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.data?.let(PairingInfo::parse)?.let { link = it }
+        AppScreen.of(intent)?.let { screen = it }
         shared(intent)
     }
 
@@ -169,7 +176,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                    MainScaffold(onPairAgain = { pairingOver = key })
+                    MainScaffold(onPairAgain = { pairingOver = key }, open = screen, onOpened = { screen = null })
                 }
             }
             VolumeFlash(volumePress, repo)

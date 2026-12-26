@@ -101,14 +101,14 @@ private fun newClockFormat(locale: java.util.Locale, hours24: Boolean?): DateFor
     )
 }
 
-private fun dayStart(t: Long): Long = Calendar.getInstance().run {
+internal fun dayStart(t: Long): Long = Calendar.getInstance().run {
     timeInMillis = t * 1000
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     timeInMillis / 1000
 }
 
 @Composable
-private fun dayLabel(day: Long, today: Long): String = when ((day - today + 3600) / 86400) {
+internal fun dayLabel(day: Long, today: Long): String = when ((day - today + 3600) / 86400) {
     0L -> stringResource(R.string.tv_guide_today)
     1L -> stringResource(R.string.tv_guide_tomorrow)
     else -> androidx.compose.ui.platform.LocalLocale.current.platformLocale.let { locale ->
@@ -146,12 +146,12 @@ fun NowNext(list: List<Programme>, now: Long) {
     }
 }
 
-private fun Programme.details(): String? =
+internal fun Programme.details(): String? =
     listOfNotNull(episode, category, year?.toString()).joinToString(" · ").ifEmpty { null }
 
 /** "With subtitles · with audio description", if so. */
 @Composable
-private fun Programme.access(): String? = listOfNotNull(
+internal fun Programme.access(): String? = listOfNotNull(
     stringResource(R.string.tv_guide_subtitles).takeIf { subtitles },
     stringResource(R.string.tv_guide_audio_description).takeIf { audioDescription },
 ).joinToString(" · ").ifEmpty { null }
@@ -224,7 +224,7 @@ private fun ProgrammeRow(
 
 /** Watch a programme that has been on in the ARD Mediathek (the player plays it as an online video). */
 @Composable
-private fun MediathekButton(p: Programme) {
+internal fun MediathekButton(p: Programme) {
     val repo = LocalContext.current.app.repository
     val id = p.mediathek?.id ?: return
     OutlinedButton(

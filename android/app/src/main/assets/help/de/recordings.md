@@ -11,7 +11,7 @@ Aufnahmen werden im Abschnitt **[recordings]** der Konfiguration des Players ein
 - **start_early_minutes** und **end_late_minutes** geben vor und nach jeder Sendung ein paar Minuten dazu.
 
 ## Aufnehmen
-Öffne das TV-Programm eines Senders (die Kalender-Schaltfläche im Reiter [Fernsehen](tv)) und tippe auf den roten Ring neben einer Sendung. Bei einer laufenden Sendung wird der Rest aufgenommen. Während ein Sender läuft, hat [Läuft gerade](now-playing) die Schaltfläche **Den Rest aufnehmen** für die laufende Sendung. Ohne TV-Programm heißt sie **Jetzt aufnehmen** und nimmt eine Stunde auf. Der Player nimmt zur geplanten Zeit selbst auf, auch wenn dieses Gerät aus ist und während du etwas anderes schaust, sogar denselben Sender.
+Öffne das TV-Programm eines Senders (die Kalender-Schaltfläche in der Senderliste des Reiters [Fernsehen](tv)) und tippe auf den roten Ring neben einer Sendung. Im bebilderten TV-Programm tippst du zuerst auf die Sendung. Bei einer laufenden Sendung wird der Rest aufgenommen. Während ein Sender läuft, hat [Läuft gerade](now-playing) die Schaltfläche **Den Rest aufnehmen** für die laufende Sendung. Ohne TV-Programm heißt sie **Jetzt aufnehmen** und nimmt eine Stunde auf. Der Player nimmt zur geplanten Zeit selbst auf, auch wenn dieses Gerät aus ist und während du etwas anderes schaust, sogar denselben Sender.
 
 Die Schaltfläche zeigt, was geplant ist:
 - Ein roter Ring bedeutet: nicht aufgenommen.

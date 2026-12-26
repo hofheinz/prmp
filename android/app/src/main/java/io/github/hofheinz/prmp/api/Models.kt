@@ -1127,13 +1127,17 @@ data class Programme(
     /** As shown, e.g. "S2 E5". */
     val episode: String? = null,
     val year: Int? = null,
-    /** A picture of it (from the ARD guide, 0.8.29). */
+    /** `film`, `series`, `documentary`, `news`, `sport`, `show`, `magazine`, `children` or `music`, if known (0.8.51). */
+    val kind: String? = null,
+    /** A picture of it (from the ARD guide, 0.8.29, or the guide's own address, 0.8.51). */
     val image: String? = null,
     /** Shown with subtitles; with audio description. */
     val subtitles: Boolean = false,
     @SerialName("audio_description") val audioDescription: Boolean = false,
     /** Its video in the ARD Mediathek. */
     val mediathek: MediathekRef? = null,
+    /** The channel it is on: only in search results ([GuideHits]). */
+    val channel: Long? = null,
 ) {
     fun runsAt(t: Long): Boolean = t in start until stop
 
@@ -1160,6 +1164,25 @@ data class ChannelGuide(
     val source: String? = null,
     val programmes: List<Programme> = emptyList(),
 )
+
+/** `GET /tv/guide/day` (capability `tv_guide_day`, 0.8.51): the visible channels' programmes, descriptions cut short. */
+@Serializable
+data class GuideDay(
+    val fetched: Long = 0,
+    val from: Long = 0,
+    val to: Long = 0,
+    /** The guide knows nothing from here on. */
+    val until: Long = 0,
+    /** In the order of the channel list; those without programmes are left out. */
+    val channels: List<GuideDayChannel> = emptyList(),
+)
+
+@Serializable
+data class GuideDayChannel(val channel: Long, val programmes: List<Programme> = emptyList())
+
+/** `GET /tv/guide/search`: programmes to come, by time; each with its channel. */
+@Serializable
+data class GuideHits(val fetched: Long = 0, val programmes: List<Programme> = emptyList())
 
 /** How many channels got how many programmes from a guide. */
 @Serializable

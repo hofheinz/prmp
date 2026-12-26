@@ -11,7 +11,7 @@ Recording is switched on in the **[recordings]** section of the player's configu
 - **start_early_minutes** and **end_late_minutes** add a few minutes before and after each programme.
 
 ## Recording
-Open a channel's guide (the calendar button in the [Live TV](tv) tab) and tap the red ring next to a programme. For a programme on air now, this records the rest. While a channel plays, [Now playing](now-playing) has a **Record the rest** button for the programme on air (without a guide: **Record now**, for an hour). The player records at the planned time by itself, also while this device is off and while you watch something else, even the same channel.
+Open a channel's guide (the calendar button in the [Live TV](tv) tab's channel list) and tap the red ring next to a programme. In the illustrated TV guide, tap the programme first. For a programme on air now, this records the rest. While a channel plays, [Now playing](now-playing) has a **Record the rest** button for the programme on air (without a guide: **Record now**, for an hour). The player records at the planned time by itself, also while this device is off and while you watch something else, even the same channel.
 
 The button shows what is planned:
 - A red ring: not recorded.

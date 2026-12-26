@@ -231,7 +231,7 @@ Live TV is played by mpv (install it as for films). Set
 `[live_tv] enabled = true` and restart prmpd.
 
 The player keeps one channel list, numbered in its order, which can mix
-channels of every kind. In the app (Live TV tab → pencil) you can:
+channels of every kind. In the app (Live TV tab → ⋮ → **Edit channels**) you can:
 
 - import M3U playlists into it: enter the playlist's address (the app
   downloads it) or pick a file, then choose **Add to the list** or

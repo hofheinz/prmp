@@ -22,6 +22,13 @@ How the app looks and works. These settings apply to this device only.
 
 **About**: the app's version and licence, and a link to the **Source code**.
 
+## Opening a screen from the home screen
+An icon on the home screen can open a particular screen of the app: the [TV guide](tv), the channel list, the playlists, the lights or another one.
+- Long-press the home screen and choose Widgets → prmp → **prmp screen**.
+- Put the icon in its place and choose the screen. For each screen you want to open this way, add an icon of its own.
+
+With several paired players, the icon opens the screen of the player the app operates at the moment.
+
 ## Music & sound
 **Sound**: stored on the player, for all devices.
 - **5.1 surround**: the player upmixes stereo to 5.1 for the soundbar. **Surround sound** chooses a preset and fine-tunes it (see [Surround sound](surround)).

@@ -405,6 +405,8 @@ pub fn tv_list_routes() -> Router<AppState> {
         .route("/tv/channels/{id}", put(tv_channel_put).delete(tv_channel_delete))
         .route("/tv/channels/{id}/move", post(tv_channel_move))
         .route("/tv/guide/channels", get(tv_guide_channels))
+        .route("/tv/guide/day", get(tv_guide_day))
+        .route("/tv/guide/search", get(tv_guide_search))
 }
 
 /// Marks requests over the local admin socket (prmpctl on the player),
@@ -761,6 +763,8 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("tv_edit".into());
         // The guide on the TV screen, driven by the remote (0.7.18).
         v["capabilities"].as_array_mut().unwrap().push("tv_screen_guide".into());
+        // The programmes of all channels side by side, and a search in them (0.8.51).
+        v["capabilities"].as_array_mut().unwrap().push("tv_guide_day".into());
         // Teletext of the channel playing, in the app and on the TV (0.8.16).
         if app.player.teletext.enabled() {
             v["capabilities"].as_array_mut().unwrap().push("teletext".into());
@@ -2271,6 +2275,85 @@ async fn tv_guide_get(State(app): State<AppState>, Query(q): Query<GuideQ>) -> A
     let at = crate::tv_guide::now();
     let list = guide.programmes(q.channel, q.from.unwrap_or(at - 3 * 3600), q.to.unwrap_or(at + 8 * 86400));
     Ok(Json(json!({"channel": q.channel, "fetched": guide.fetched, "source": guide.source, "programmes": list})))
+}
+
+/// Longest stretch of [`tv_guide_day`].
+const MAX_DAY_S: i64 = 36 * 3600;
+/// Characters of a description there.
+const DAY_DESC: usize = 400;
+
+#[derive(Deserialize)]
+struct GuideDayQ {
+    /// Unix seconds; default: now to a day later.
+    from: Option<i64>,
+    to: Option<i64>,
+}
+
+/// The programmes of all visible channels side by side, for a guide like a
+/// printed one (0.8.51). Descriptions are cut short; [`tv_guide_get`] has
+/// them whole.
+async fn tv_guide_day(State(app): State<AppState>, Query(q): Query<GuideDayQ>) -> ApiResult {
+    let ch = channels(&app)?;
+    let from = q.from.unwrap_or_else(crate::tv_guide::now);
+    let to = q.to.unwrap_or(from + 86400).clamp(from, from.saturating_add(MAX_DAY_S));
+    blocking(move || {
+        let guide = ch.guide.get();
+        let list: Vec<Value> = visible(&ch)?
+            .into_iter()
+            .filter_map(|id| {
+                let mut l = guide.programmes(id, from, to);
+                for p in &mut l {
+                    if let Some(d) = &mut p.desc {
+                        shorten(d, DAY_DESC);
+                    }
+                }
+                (!l.is_empty()).then(|| json!({"channel": id, "programmes": l}))
+            })
+            .collect();
+        Ok(Json(json!({"fetched": guide.fetched, "from": from, "to": to, "until": guide.until(), "channels": list})))
+    })
+    .await
+}
+
+/// `s` cut at a word to `max` characters, with an ellipsis.
+fn shorten(s: &mut String, max: usize) {
+    if let Some((cut, _)) = s.char_indices().nth(max) {
+        let end = s[..cut].rfind(char::is_whitespace).unwrap_or(cut);
+        s.truncate(end);
+        s.push('…');
+    }
+}
+
+/// The channels that are not hidden, in list order.
+fn visible(ch: &crate::tv::Channels) -> Result<Vec<i64>, ApiError> {
+    Ok(ch.list().map_err(internal)?.into_iter().filter(|c| !c.hidden).map(|c| c.id).collect())
+}
+
+#[derive(Deserialize)]
+struct GuideSearchQ {
+    q: String,
+    limit: Option<usize>,
+}
+
+/// Programmes still to come (or on) by title, on all visible channels
+/// (0.8.51).
+async fn tv_guide_search(State(app): State<AppState>, Query(q): Query<GuideSearchQ>) -> ApiResult {
+    let ch = channels(&app)?;
+    blocking(move || {
+        let guide = ch.guide.get();
+        let max = q.limit.unwrap_or(100).clamp(1, 500);
+        let found = guide.search(&visible(&ch)?, &q.q, crate::tv_guide::now(), max);
+        let list: Vec<Value> = found
+            .into_iter()
+            .map(|(id, p)| {
+                let mut v = json!(p);
+                v["channel"] = json!(id);
+                v
+            })
+            .collect();
+        Ok(Json(json!({"fetched": guide.fetched, "programmes": list})))
+    })
+    .await
 }
 
 /// A guide prepared by an app, as until 0.6.14 (any paired device: it only

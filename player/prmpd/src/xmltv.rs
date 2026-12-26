@@ -201,6 +201,10 @@ pub fn episode_num(system: Option<&str>, v: &str) -> Option<String> {
     if s.is_empty() {
         return None;
     }
+    // A date is no number of an episode.
+    if system == Some("original-air-date") {
+        return None;
+    }
     if system != Some("xmltv_ns") {
         return Some(s.chars().take(40).collect());
     }
@@ -444,7 +448,7 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
                     let stop = s.attr("stop").and_then(time);
                     match start {
                         Some(start) if !ids.is_empty() && start < to && stop.unwrap_or(start) >= from => {
-                            if let Some(pr) = programme(&mut p, start, stop)? {
+                            if let Some(pr) = programme(&mut p, start, stop, crate::guide_kind::documentaries(ch))? {
                                 for id in &ids {
                                     out.entry(*id).or_default().push((ch.to_string(), pr.clone()));
                                 }
@@ -501,9 +505,20 @@ fn one_source(list: Vec<(String, Programme)>) -> Vec<Programme> {
     list.into_iter().filter(|(ch, _)| Some(ch) == best.as_ref()).map(|(_, p)| p).collect()
 }
 
-fn programme<R: BufRead>(p: &mut Pull<R>, start: i64, stop: Option<i64>) -> anyhow::Result<Option<Programme>> {
-    let (mut title, mut subtitle, mut desc, mut category, mut episode, mut year) =
-        (None, None, None, None, None::<String>, None);
+/// Categories of a programme that are looked at.
+const MAX_CATEGORIES: usize = 20;
+
+/// The programme just started; `documentaries`: on a channel that shows
+/// nothing else.
+fn programme<R: BufRead>(
+    p: &mut Pull<R>,
+    start: i64,
+    stop: Option<i64>,
+    documentaries: bool,
+) -> anyhow::Result<Option<Programme>> {
+    let (mut title, mut subtitle, mut desc, mut episode, mut year, mut image) =
+        (None, None, None, None::<String>, None, None);
+    let mut categories: Vec<String> = Vec::new();
     while let Some(c) = p.child()? {
         match c.name.as_slice() {
             b"title" => {
@@ -520,7 +535,18 @@ fn programme<R: BufRead>(p: &mut Pull<R>, start: i64, stop: Option<i64>) -> anyh
             }
             b"category" => {
                 let t = p.text_content()?;
-                category.get_or_insert(t);
+                if categories.len() < MAX_CATEGORIES
+                    && let Some(c) = clip(&t)
+                {
+                    categories.push(c);
+                }
+            }
+            // The first is the main one.
+            b"icon" => {
+                if let Some(u) = c.attr("src").map(str::trim).filter(|u| u.starts_with("https://")) {
+                    image.get_or_insert(u.to_string());
+                }
+                p.skip()?;
             }
             b"date" => {
                 let t = p.text_content()?;
@@ -541,15 +567,29 @@ fn programme<R: BufRead>(p: &mut Pull<R>, start: i64, stop: Option<i64>) -> anyh
         }
     }
     let Some(title) = title.as_deref().and_then(clip) else { return Ok(None) };
+    // Some sources repeat the title there.
+    let subtitle = subtitle.as_deref().and_then(clip).filter(|s| *s != title);
+    let kind = crate::guide_kind::of(&crate::guide_kind::Facts {
+        title: &title,
+        subtitle: subtitle.as_deref(),
+        categories: &categories,
+        episode: episode.as_deref(),
+        year,
+        start,
+        stop: stop.unwrap_or(0),
+        documentaries,
+    });
     Ok(Some(Programme {
         start,
         stop: stop.unwrap_or(0),
         title,
-        subtitle: subtitle.as_deref().and_then(clip),
+        subtitle,
         desc: desc.as_deref().and_then(clip),
-        category: category.as_deref().and_then(clip),
+        category: categories.into_iter().next(),
         episode,
         year,
+        kind,
+        image,
         ..Default::default()
     }))
 }
@@ -597,11 +637,14 @@ pub(crate) mod tests {
   <channel id="other"><display-name>Elsewhere TV</display-name></channel>
   <programme start="20261208190000 +0100" stop="20261208193000 +0100" channel="srf1">
     <title lang="de">Tagesschau</title><desc lang="de">Nachrichten &amp; Wetter &#x263A;</desc>
-    <category>News</category><episode-num system="xmltv_ns">1.4.</episode-num><date>2026</date>
+    <category>News</category><category>Weather</category><icon src="http://example.org/plain.jpg"/>
+    <icon src="https://example.org/a.jpg" width="640"/><icon src="https://example.org/b.jpg"/>
+    <episode-num system="original-air-date">2026-12-08 19:00:00</episode-num>
+    <episode-num system="xmltv_ns">1.4.</episode-num><date>2026</date>
   </programme>
-  <programme start="20261208193000 +0100" channel="srf1"><title>Meteo</title></programme>
+  <programme start="20261208193000 +0100" channel="srf1"><title>Meteo</title><sub-title>Meteo</sub-title></programme>
   <programme start="20261208200000 +0100" stop="20261208213000 +0100" channel="srf1">
-    <title>Film</title><sub-title>Teil 1</sub-title><credits><actor>A</actor></credits>
+    <title>Film</title><sub-title>Teil 1</sub-title><icon/><credits><actor>A</actor></credits>
     <episode-num system="xmltv_ns">0.2.</episode-num><episode-num system="onscreen">Folge 3</episode-num>
   </programme>
   <programme start="20261230200000 +0100" stop="20261230213000 +0100" channel="srf1"><title>Too late</title></programme>
@@ -749,6 +792,9 @@ pub(crate) mod tests {
         assert_eq!(srf[0].episode.as_deref(), Some("S2 E5"));
         assert_eq!(srf[0].year, Some(2026));
         assert_eq!(srf[0].category.as_deref(), Some("News"));
+        assert_eq!(srf[0].kind, Some(crate::guide_kind::Kind::News));
+        assert_eq!(srf[0].image.as_deref(), Some("https://example.org/a.jpg"), "the first over https");
+        assert_eq!((srf[1].subtitle.as_deref(), srf[2].image.as_deref()), (None, None));
         // Without a stop: until the next one.
         assert_eq!(srf[1].stop, srf[2].start);
         assert_eq!(srf[2].subtitle.as_deref(), Some("Teil 1"));

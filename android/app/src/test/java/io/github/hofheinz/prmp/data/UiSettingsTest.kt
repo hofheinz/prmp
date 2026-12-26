@@ -87,6 +87,16 @@ class UiSettingsTest {
     }
 
     @Test
+    fun theChannelListStaysTheFirstView() {
+        // 8 -> 9: nothing to change; without the new keys live TV opens with the channel list.
+        val p = MemoryPrefs("settings_version" to 8, "tap" to "PLAY_NOW")
+        migrate(p)
+        assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW"), p.map)
+        assertEquals(TvView.CHANNELS, UiPrefs().tvView)
+        assertFalse(UiPrefs().guideNarrow)
+    }
+
+    @Test
     fun layoutsStartAsTiles() {
         // 4 -> 5: nothing to change; the new keys are absent, so the views stay tiles.
         val p = MemoryPrefs("settings_version" to 4, "tap" to "PLAY_NOW")
@@ -106,7 +116,7 @@ class UiSettingsTest {
         val p = MemoryPrefs("settings_version" to 5, "tap" to "PLAY_NOW", "album_layout" to "LIST")
         migrate(p)
         assertEquals(mapOf("settings_version" to UI_SETTINGS_VERSION, "tap" to "PLAY_NOW", "album_layout" to "LIST"), p.map)
-        assertEquals(8, UI_SETTINGS_VERSION)
+        assertEquals(9, UI_SETTINGS_VERSION)
         val d = UiPrefs()
         assertEquals(ThemeMode.SYSTEM, d.themeMode)
         assertEquals(Palette.DYNAMIC, d.palette)

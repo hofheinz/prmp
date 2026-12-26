@@ -17,7 +17,7 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 ## Video
 - [Films and series](videos): DVD and Blu-ray disc images and video files on the TV
 - [Series on disc](videos-series): episodes, numbering, episode guides
-- [Live TV](tv): TV channels from your provider and the broadcasters' streams
+- [Live TV](tv): TV channels from your provider and the broadcasters' streams, and the illustrated TV guide
 - [Teletext](teletext): the channels' teletext pages, in the app and on the TV
 - [Recordings](recordings): recording TV programmes
 - [Online videos](online): YouTube and other sites, with search, favourites and playlists

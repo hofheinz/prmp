@@ -373,6 +373,15 @@ pub fn programme(ev: &prmp_dvb::Event) -> Option<Programme> {
     }
     p.subtitle = subtitle.filter(|s| !s.is_empty() && *s != p.title);
     p.desc = desc.filter(|d| !d.is_empty());
+    p.kind = crate::guide_kind::of(&crate::guide_kind::Facts {
+        title: &p.title,
+        subtitle: p.subtitle.as_deref(),
+        categories: p.category.as_slice(),
+        year: p.year,
+        start: p.start,
+        stop: p.stop,
+        ..Default::default()
+    });
     Some(p)
 }
 
@@ -385,15 +394,42 @@ pub fn programmes(c: &Collector, sid: u16) -> Vec<Programme> {
     out
 }
 
+/// Whether two sources mean the same programme by these titles: alike but
+/// for punctuation, one within the other ("newstime", "SAT.1 :newstime"), or
+/// with at least half of the longer words in common.
+fn same_title(a: &str, b: &str) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+    };
+    let (a, b) = (words(a), words(b));
+    let (x, y) = (a.concat(), b.concat());
+    if x == y {
+        return true;
+    }
+    if x.is_empty() || y.is_empty() {
+        return false;
+    }
+    let (short, long) = if x.len() < y.len() { (&x, &y) } else { (&y, &x) };
+    if short.chars().count() >= 4 && long.contains(short.as_str()) {
+        return true;
+    }
+    let longer = |l: &[String]| l.iter().filter(|w| w.chars().count() >= 4).cloned().collect::<HashSet<_>>();
+    let (a, b) = (longer(&a), longer(&b));
+    let n = a.len().min(b.len());
+    n > 0 && a.intersection(&b).count() * 2 >= n
+}
+
 /// What the base guide knows and the event does not (the episode, the
-/// picture…), from the base programme it mostly overlaps.
+/// picture…), from the base programme it mostly overlaps, if that is the
+/// same one (0.8.51; before, a regional window or a programme changed at
+/// short notice got the details of what the base guide had there).
 pub fn fill(base: &[Programme], list: &mut [Programme]) {
     for p in list {
         let len = p.stop - p.start;
         let best = base
             .iter()
             .map(|q| (q.stop.min(p.stop) - q.start.max(p.start), q))
-            .filter(|(o, _)| *o * 2 >= len && *o > 0)
+            .filter(|(o, q)| *o * 2 >= len && *o > 0 && same_title(&p.title, &q.title))
             .max_by_key(|(o, _)| *o)
             .map(|(_, q)| q);
         let Some(q) = best else { continue };
@@ -402,6 +438,7 @@ pub fn fill(base: &[Programme], list: &mut [Programme]) {
         p.category = p.category.take().or_else(|| q.category.clone());
         p.episode = p.episode.take().or_else(|| q.episode.clone());
         p.year = p.year.or(q.year);
+        p.kind = p.kind.or(q.kind);
         p.image = p.image.take().or_else(|| q.image.clone());
         p.subtitles |= q.subtitles;
         p.audio_description |= q.audio_description;
@@ -424,6 +461,7 @@ pub fn keep(new: &mut [Programme], old: &[Programme]) {
         p.category = p.category.take().or_else(|| q.category.clone());
         p.episode = p.episode.take().or_else(|| q.episode.clone());
         p.year = p.year.or(q.year);
+        p.kind = p.kind.or(q.kind);
         p.image = p.image.take().or_else(|| q.image.clone());
         p.subtitles |= q.subtitles;
         p.audio_description |= q.audio_description;
@@ -706,12 +744,30 @@ mod tests {
                 ..Default::default()
             },
             Programme { start: 9000, stop: 9600, title: "Y".into(), ..Default::default() },
+            // At the same time on another region's channel.
+            Programme { start: 1000, stop: 4600, title: "Z".into(), ..Default::default() },
         ];
         fill(&base, &mut list);
+        assert_eq!(list[2].image, None, "not another programme's picture");
         assert_eq!(list[0].episode.as_deref(), Some("S2 E5"));
         assert_eq!(list[0].category.as_deref(), Some("Krimi"), "its own stays");
         assert!(list[0].image.is_some());
         assert_eq!(list[1].episode, None);
+    }
+
+    #[test]
+    fn same_titles() {
+        for (a, b) in [
+            ("heute journal", "ZDF heute journal"),
+            (":newstime", "SAT.1 :newstime"),
+            ("Tatort: Der Fall", "Tatort - Der Fall"),
+            ("Die Sendung mit der Maus Spezial", "Sendung mit der Maus"),
+        ] {
+            assert!(same_title(a, b) && same_title(b, a), "{a} / {b}");
+        }
+        for (a, b) in [("Lokalzeit", "Tagesschau"), ("Das Magazin", "Der Krimi"), ("", "Film"), ("X", "Y")] {
+            assert!(!same_title(a, b), "{a} / {b}");
+        }
     }
 
     /// A whole round with a fake box: two channels on one transponder.

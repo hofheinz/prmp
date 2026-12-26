@@ -110,6 +110,7 @@ show a feature only when `server.capabilities` lists it:
 | `recordings` | `[recordings] enabled` with a path (and live TV on) |
 | `online_video` | `[online_video] enabled` |
 | `mediathek` | `[online_video] enabled` and `mediathek` (since 0.8.25) |
+| `tv_guide_day` (since 0.8.51) | `[live_tv] enabled` |
 | `guide_mediathek` | `[online_video]`, `[live_tv]` and `[downloads]` enabled (since 0.8.29) |
 | `keys` | `[cec] enabled` and `remote_keys`, or `[input] enabled`: [remote control keys](#remote-control-keys) (since 0.8.47; before: `remote_keys`, `remote_input`) |
 | `radio` | `[radio] enabled` |
@@ -372,7 +373,9 @@ Need `[live_tv] enabled` (else 404 `no_tv`).
 | `POST /tv/channels/{id}/move` **admin** | `{to}` | `{"ok": true}`. Event `tv` |
 | `POST /tv/play` | Body optional, one of `{channel}` (ID), `{number}`, `{step: 1 \| -1}`, `{previous: true}` (the channel watched before the one playing, since 0.8.33; while none plays, as none), none (the last one); `force` | Status; 400 for `previous` if there is none yet |
 | `POST /tv/screen-guide` | Body optional: `{key}`: `open`, `close`, `toggle` (default), `up`, `down`, `page_up`, `page_down`, `left`, `right` (a programme earlier or later), `ok`, `back`, `info` (the details of the programme chosen, where `up`, `down` and the page keys scroll; again or `back`: the list); since 0.8.36 `evening` (20:15, then the evening after), `day_back`, `day_forward`, `channel` (the chosen channel's programmes; again or `back`: all channels) | `{open}` |
-| `GET /tv/guide` | `channel`, `from`, `to` (default: 3 hours ago to 8 days ahead) | `{channel, fetched, source, programmes: [{start, stop, title, subtitle?, desc?, category?, episode?, year?, image?, subtitles?, audio_description?, mediathek?}]}`; the last four since 0.8.29: `image` a picture's https address, `subtitles` and `audio_description` true or absent, `mediathek` `{id, from?, to?}` its video in the ARD Mediathek (`id` for `GET /tv/guide/mediathek`) and from when until when it is there (Unix seconds) |
+| `GET /tv/guide` | `channel`, `from`, `to` (default: 3 hours ago to 8 days ahead) | `{channel, fetched, source, programmes: [{start, stop, title, subtitle?, desc?, category?, episode?, year?, kind?, image?, subtitles?, audio_description?, mediathek?}]}`; `kind` since 0.8.51: `film`, `series`, `documentary`, `news`, `sport`, `show`, `magazine`, `children` or `music`, absent where the player is not sure; the last four since 0.8.29: `image` a picture's https address (since 0.8.51 also from the XMLTV guide), `subtitles` and `audio_description` true or absent, `mediathek` `{id, from?, to?}` its video in the ARD Mediathek (`id` for `GET /tv/guide/mediathek`) and from when until when it is there (Unix seconds) |
+| `GET /tv/guide/day` | `from`, `to` (Unix seconds; default: the next 24 hours; at most 36 hours) | The guide of all visible channels (capability `tv_guide_day`, since 0.8.51): `{fetched, from, to, until, channels: [{channel, programmes}]}`, in the order of the channel list, without channels that have no programmes then. Programmes as in `GET /tv/guide`, with `desc` cut to 400 characters; those running at `from` are included. `until`: the guide knows nothing from here on (0: no guide) |
+| `GET /tv/guide/search` | `q`; `limit` (1–500, default 100) | Programmes of the visible channels, on now or to come, with every word of `q` in title or subtitle (or the episode, the category or the year); capability `tv_guide_day`. `{fetched, programmes: [programme + channel]}`, by time; of more than `limit`, those with a word in the title come first |
 | `PUT /tv/guide` | `{source?, channels: {channel id: [programme]}}` (≤ 48 MiB): a guide prepared by an app | `{channels, programmes}`. Event `tv` |
 | `DELETE /tv/guide` **admin** | — | `{"ok": true}`. Event `tv` |
 | `GET /tv/guide/channels` **admin** | — | The guide's channels `{channels: [{id, names, paired}], fetched, source}`; `paired`: the IDs of the player's channels it is used for |
@@ -629,7 +632,7 @@ there):
   `PUT /player/options`, `/volume/{cmd}`, `/tv-power/{cmd}`;
 - remote control keys (`/keys…`);
 - live TV: `/tv/channels…` (including import and editing),
-  `/tv/guide/channels`, `GET /tv/guide`, `GET`/`PUT /tv/guide/source`,
+  `/tv/guide/channels`, `GET /tv/guide`, `/tv/guide/day`, `/tv/guide/search`, `GET`/`PUT /tv/guide/source`,
   `POST /tv/guide/update`, `/tv/play`, `/tv/screen-guide`, and only here
   `GET /tv/guide/dvb` (below);
 - recordings: `/recordings…`;

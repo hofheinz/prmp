@@ -7,9 +7,11 @@ The Live TV tab. The player shows live TV channels on the TV, all in one channel
 
 The channels play like films, with the same picture and sound settings.
 
+At the top you switch between two views: **Channels** is the channel list, and **TV guide** an illustrated page like in a printed TV magazine (see below). The tab opens with the view you used last.
+
 ## Setting it up
 Live TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device fills the channel list:
-- Tap **Channels** (the pencil at the top).
+- Open the **⋮** menu at the top and tap **Edit channels**.
 - Choose what happens with the playlist. **Add to the list** adds the playlist's channels that are not in the list yet at its end; the others stay as they are. This way one list can hold channels from several sources. **Replace the list** makes the playlist the list; channels that were in it before keep their settings.
 - Enter the address of a channel list (an M3U playlist) and tap **Download**, or choose a playlist file with **From file…**.
 
@@ -22,7 +24,7 @@ Some playlists:
 On the player, **prmpctl live-tv import FILE** does the same (with **--add** to add).
 
 ## The channel list
-Under **Channels**:
+In the **⋮** menu → **Edit channels**:
 - The switch next to a channel shows or hides it. Hidden channels are left out of the list and of channel up/down, and the other channels are numbered without them.
 - Drag a channel by its handle to move it. The menu also moves it to the top.
 - **Add a channel** adds one by its stream address (rtsp://, https://, udp://…).
@@ -44,6 +46,23 @@ With the TV remote (HDMI-CEC), or a remote connected to the player:
 Not every TV passes the channel and number keys on to the player; the arrows usually work. Some keys always stay with the TV, whatever the player does: its own guide key and the volume keys on many TVs (Panasonic, for example), which then set the soundbar's volume through the TV. The player's log names each key the TV passes on but which does nothing yet ("CEC: the TV passed on …"); such keys can be given a function, like all others (see [Remote control keys](remote-keys)). A Bluetooth remote connected to the player itself has none of these limits: all its keys reach the player, including power and volume.
 
 Where a channel also sends an audio description (for the blind), the player starts with the ordinary sound; the audio description can be chosen in [Now playing](now-playing) under the sound. To always start with the audio description, set **[mpv] audio_description = true** in the player's configuration.
+
+## The illustrated TV guide
+**TV guide** at the top of the Live TV tab shows a whole day on one page: a column for each channel, with times, titles, pictures and short texts.
+- Swipe left and right for the other channels, up and down through the day. The day begins at 5 in the morning and is divided into parts, which begin at the same height for all channels. The evening from 20:15 is highlighted in yellow.
+- The page opens at the evening, or late in the evening at what is on now. **Now** and **20:15** at the bottom go there.
+- Choose the day at the top. If your channel list has groups, the button before the days chooses which channels to show.
+- A red line marks what is on now, a red dot a planned recording. What is over is pale.
+- The colour of a title shows the kind of programme, for example red for films, blue for series and green for sport. The player works it out from what the TV guide says. Where it is not sure, the title stays black.
+- If a part of the day has no room for all of a channel's programmes, it says how many are missing.
+
+Tap a programme for everything about it. There you can watch it while it is on, [record it](recordings) or, once it is over, watch it in the Mediathek if it is there. Tap a channel's name to see all its programmes in a list.
+
+The magnifying glass searches the TV guide of all channels shown in the list for titles, from now on for as long as the guide goes.
+
+**Narrow columns** in the **⋮** menu shows more channels side by side, in slightly smaller type.
+
+Whether there are pictures and texts depends on the TV guide's source (see below). The app loads the pictures from the internet, from the addresses the guide names. To open the TV guide straight from the home screen, add an [icon for this screen](settings) there.
 
 ## Pausing live TV
 **Pause** holds the programme. The player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live. The TV says so, for example "3 min behind live".
@@ -75,7 +94,7 @@ The guide's channels are paired with yours at every update. The player matches t
 
 If a name differs from the guide's (a FRITZ!Box calls BR Fernsehen Süd "BR Süd HD"), edit the channel and tap the search button next to **TV guide ID**. It lists the guide's channels (after the first update). The one you choose is paired with the channel from the next update on.
 
-With a guide, the channel list shows what runs now (with a progress bar) and next. The calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
+With a guide, there is the illustrated view (see above), and the channel list shows what runs now (with a progress bar) and next. The calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
 
 ## Details from the ARD guide
 For Das Erste, the regional ARD channels (with their regional programmes, such as the Lokalzeit of WDR Köln), ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, the player also fetches the ARD's own programme guide, about a week ahead. Its programmes take the other guide's place for those channels: long descriptions with cast and crew, a picture, episode numbers, and whether a programme has subtitles or audio description. ZDF itself is not in it and keeps the other guide.

@@ -5581,6 +5581,67 @@ thread or a broadcast.
   last have `avm=1` (changing channels while a recording runs). That this
   leaves the one in the middle alone follows from the table.
 
+### 8.13zzza Illustrated TV guide and home-screen shortcuts (0.8.51)
+
+- *Asked for*: a TV guide in the app like a printed one, with a column per
+  channel, pictures and short texts; and an easy way to it, without a button
+  in the main tab bar, which has one item per input. Three designs were tried
+  as mockups; built is the most magazine-like, with something of the app's
+  own look around it.
+- *Where it is*: a second view of the Live TV tab (**Channels | TV guide**).
+  The tab opens with the view used last (`tv_view`, app settings version 9),
+  so for someone who starts from the guide, one tap leads to it. Now playing
+  was considered and left alone: it is about what plays.
+- *Home screen*: the launcher's widget list has one entry of the app,
+  **prmp screen**, that asks for a screen and makes an icon that opens it
+  (`CREATE_SHORTCUT`, `ScreenShortcut`). It is one for all screens instead of
+  one for the guide, on request. The icon holds the screen's key
+  (`AppScreen.key`), never a route: the keys stay, the routes may change. The
+  app goes there once the player has said what it offers, says so if it does
+  not have the screen, and forgets it after a tap on another tab.
+- *Top bar*: editing channels and the narrow columns are in a ⋮ menu; the bar
+  leaves with scrolling down in the guide.
+
+Player:
+
+- `GET /tv/guide/day` gives all visible channels at once, in one request
+  instead of one per channel; descriptions are cut to 400 characters (24
+  channels: 180 kB a day). `GET /tv/guide/search` looks through all days.
+- Pictures: those of the XMLTV guide (`<icon>` of the programme, https only)
+  are kept too, not only the ARD's. An overlay (ARD, cable signal) takes the
+  picture and the kind from the guide below where it has none, but only from
+  the same programme: until now a changed schedule could give one programme
+  another's details.
+- Kind of programme (`guide_kind`): film, series, documentary, news, sport,
+  show, magazine, children, music. The guides say it differently (DVB
+  genres, German and English categories) or hardly at all, so it is worked
+  out from categories, title, subtitle, episode number, length and year.
+  Checked by reading through 10,000 programmes of a real guide. Where the
+  signs contradict each other there is none: no colour is better than a
+  wrong one.
+- Stored guides have a `format` (2); one from before is fetched again soon,
+  or there would be no pictures for up to 12 hours.
+
+The page (`GuideLayout`, `GuidePrint`, `GuidePage`):
+
+- The TV day runs from 5:00 to 5:00, in seven parts that begin at the same
+  height in all columns. In between the columns are not to scale: as in
+  print, a film of two hours takes no more room than its picture and text.
+- A part's height comes from the typical column, not the fullest: a channel
+  with 60 clips an hour has its titles cut to one line, then the shortest
+  left out, with "+ n more".
+- What fits into a column is decided by value: titles, the main programme of
+  the evening with its picture, a picture for the longest, second lines,
+  short texts, further pictures, longer texts.
+- Texts are measured in the background and drawn as they were measured. A
+  column is set when it comes near and forgotten when it is far away.
+- *Font*: Roboto Condensed (OFL, a variable font of 370 kB) for the page
+  only. Dark mode has its own colours for the kinds.
+- *Tests*: arrangement and heights, also on the days the clock changes, and
+  the lines under the titles; player: kinds, search, merging. By hand: the
+  whole app drawn against a real prmpd with 24 channels and a real guide,
+  phone and tablet, light and dark, German and English; every shortcut.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

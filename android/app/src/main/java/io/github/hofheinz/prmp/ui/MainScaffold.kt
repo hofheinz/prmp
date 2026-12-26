@@ -4,22 +4,24 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.LocalActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LiveTv
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -38,16 +39,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.currentWindowSize
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,8 +59,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -77,33 +79,35 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Connection
 import io.github.hofheinz.prmp.data.LocalNetwork
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import io.github.hofheinz.prmp.data.MbKind
+import io.github.hofheinz.prmp.data.TvView
 import io.github.hofheinz.prmp.data.UiEvent
 import io.github.hofheinz.prmp.ui.components.MiniPlayer
 import io.github.hofheinz.prmp.ui.components.rememberPosition
+import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
+import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.library.AlbumScreen
 import io.github.hofheinz.prmp.ui.library.ArtistScreen
+import io.github.hofheinz.prmp.ui.library.FAVORITES_TAB
 import io.github.hofheinz.prmp.ui.library.LibraryScreen
+import io.github.hofheinz.prmp.ui.library.PLAYLISTS_TAB
 import io.github.hofheinz.prmp.ui.library.QUEUE_TAB
 import io.github.hofheinz.prmp.ui.library.SearchScreen
-import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
-import io.github.hofheinz.prmp.data.MbKind
-import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.lyrics.LyricsScreen
-import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
-import io.github.hofheinz.prmp.ui.settings.SurroundScreen
-import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
+import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
 import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
 import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
 import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
+import io.github.hofheinz.prmp.ui.settings.SurroundScreen
+import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
 import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import io.github.hofheinz.prmp.ui.theme.ScreenTransitions
+import kotlin.reflect.KClass
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlin.reflect.KClass
 
 // Navigation destinations (type-safe Navigation Compose routes): an object
 // for a screen without arguments, a data class for one with them. The
@@ -167,10 +171,11 @@ private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector
  * the navigation host of all screens, the mini player, the snackbar for
  * [UiEvent.Message], the dialog for [UiEvent.ConfirmTakeOver], and banners
  * for a revoked pairing, missing local network access or a lost
- * connection. [onPairAgain] opens the pairing screen.
+ * connection. [onPairAgain] opens the pairing screen. [open]: the screen to
+ * go to, for a shortcut on the home screen; [onOpened] once that is done.
  */
 @Composable
-fun MainScaffold(onPairAgain: () -> Unit) {
+fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () -> Unit = {}) {
     val repo = LocalContext.current.app.repository
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -249,8 +254,10 @@ fun MainScaffold(onPairAgain: () -> Unit) {
     // A link shared to the app: the Online videos tab looks it up.
     val shared by repo.sharedLink.collectAsStateWithLifecycle()
     val notEnabled = stringResource(R.string.online_not_enabled)
-    LaunchedEffect(shared, snap?.status?.server?.capabilities) {
-        if (shared == null) return@LaunchedEffect
+    // There is nowhere to go before the navigation is set up.
+    val ready = entry != null
+    LaunchedEffect(shared, ready, snap?.status?.server?.capabilities) {
+        if (shared == null || !ready) return@LaunchedEffect
         val caps = snap?.status?.server?.capabilities ?: return@LaunchedEffect
         if ("online_video" in caps) {
             if (selected != Top.ONLINE) nav.goTop(OnlineRoute)
@@ -258,6 +265,69 @@ fun MainScaffold(onPairAgain: () -> Unit) {
         } else {
             repo.shareLink(null)
             snackbar.showSnackbar(notEnabled)
+        }
+    }
+
+    // A shortcut on the home screen: to its screen, as soon as the player
+    // has said what it offers. Not much later, or after a tap elsewhere.
+    val settings = ctx.app.settings
+    val notOffered = stringResource(R.string.screen_not_offered)
+    LaunchedEffect(open) {
+        if (open == null) return@LaunchedEffect
+        delay(15_000)
+        onOpened()
+    }
+    LaunchedEffect(open, ready, snap?.status?.server?.capabilities) {
+        if (open == null || !ready) return@LaunchedEffect
+        val known = snap?.status?.server?.capabilities
+        if (open.needs != null && known == null) return@LaunchedEffect
+        onOpened()
+        if (!open.offered(known)) {
+            scope.launch { snackbar.showSnackbar(notOffered) }
+            return@LaunchedEffect
+        }
+        // The tab's first screen, whatever was open in it.
+        fun top(t: Top) {
+            if (tab != t) nav.goTop(t.route)
+            nav.backToTop(t)
+            tab = t
+        }
+        fun music(i: Int) {
+            musicTab = i
+            top(Top.MUSIC)
+        }
+        when (open) {
+            AppScreen.NOW -> top(Top.NOW)
+            AppScreen.TV_GUIDE, AppScreen.TV_CHANNELS -> {
+                settings.update { it.copy(tvView = if (open == AppScreen.TV_GUIDE) TvView.GUIDE else TvView.CHANNELS) }
+                top(Top.TV)
+            }
+            AppScreen.RECORDINGS -> {
+                top(Top.TV)
+                nav.navigate(RecordingsRoute)
+            }
+            AppScreen.MUSIC -> music(0)
+            AppScreen.PLAYLISTS -> music(PLAYLISTS_TAB)
+            AppScreen.FAVORITES -> music(FAVORITES_TAB)
+            AppScreen.QUEUE -> music(QUEUE_TAB)
+            AppScreen.SMART -> {
+                top(Top.MUSIC)
+                nav.navigate(SmartRoute)
+            }
+            AppScreen.RADIO -> top(Top.RADIO)
+            AppScreen.FILMS -> top(Top.VIDEO)
+            AppScreen.ONLINE -> top(Top.ONLINE)
+            AppScreen.WEB -> top(Top.WEB)
+            AppScreen.LIGHTS -> top(Top.LIGHTS)
+            AppScreen.ROUTINES -> {
+                top(Top.LIGHTS)
+                nav.navigate(LightRoutinesRoute)
+            }
+            AppScreen.INFO_PAGES -> {
+                top(Top.NOW)
+                nav.navigate(InfoPagesRoute(0))
+            }
+            AppScreen.SETTINGS -> top(Top.SETTINGS)
         }
     }
 
@@ -308,6 +378,7 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                 item(
                     selected = t == selected,
                     onClick = {
+                        onOpened()
                         if (t == selected) nav.backToTop(t) else nav.goTop(t.route)
                         tab = t
                     },

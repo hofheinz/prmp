@@ -19,12 +19,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -32,8 +35,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,8 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +72,9 @@ import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.ChannelImport
 import io.github.hofheinz.prmp.api.GuideChannels
 import io.github.hofheinz.prmp.api.GuideInfo
+import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.TvView
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.components.SearchAction
 import io.github.hofheinz.prmp.ui.components.SearchField
@@ -250,7 +261,11 @@ fun ChannelLogo(c: Channel, size: Int = 40) {
     }
 }
 
-/** The channel list: tap to watch on the TV. */
+/**
+ * The live TV tab. Two views: the channel list (tap to watch on the TV) and,
+ * with a player that has it, the illustrated TV guide; the one used last
+ * comes again.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvScreen(
@@ -265,8 +280,16 @@ fun TvScreen(
     val playing = snap?.status?.video?.channel?.id
     val recording = snap?.status?.server?.capabilities?.contains("recordings") == true
     val teletext = snap?.status?.server?.capabilities?.contains("teletext") == true
+    val illustrated = snap?.status?.server?.capabilities?.contains("tv_guide_day") == true
+    val mediathek = snap?.status?.server?.capabilities?.contains("guide_mediathek") == true
+    val settings = LocalContext.current.app.settings
+    val prefs by settings.state.collectAsStateWithLifecycle()
+    val view = if (illustrated) prefs.tvView else TvView.CHANNELS
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     val search = rememberListSearch()
+    // A programme of the illustrated guide whose details are open.
+    var details by remember { mutableStateOf<Pair<Channel, Programme>?>(null) }
+    val recordings = rememberActiveRecordings(recording && illustrated)
     var guideFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val now = rememberNow()
     // Now/next come with the list: fetch it again now and then.
@@ -284,9 +307,31 @@ fun TvScreen(
             canRecord = recording,
         )
     }
-    Column(Modifier.fillMaxSize()) {
+    details?.let { (c, p) ->
+        ProgrammeSheet(
+            c,
+            p,
+            rec = recordings.of(c.id, p, listOf(p)),
+            now = now,
+            canRecord = recording,
+            mediathek = mediathek,
+            onWatch = { vm.play(c) },
+            onChannel = {
+                details = null
+                guideFor = c.id
+            },
+            onDismiss = { details = null },
+        )
+    }
+    // The guide gets the top bar's place as one scrolls down in it.
+    val bar = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    LaunchedEffect(view, search.active) { bar.state.heightOffset = 0f }
+    val guideShown = view == TvView.GUIDE && !search.active
+    Column(Modifier.fillMaxSize().then(if (guideShown) Modifier.nestedScroll(bar.nestedScrollConnection) else Modifier)) {
         TopAppBar(
             title = { Text(stringResource(R.string.tv_title)) },
+            scrollBehavior = bar,
+            colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
             actions = {
                 HelpAction("tv")
                 SearchAction(search)
@@ -295,10 +340,21 @@ fun TvScreen(
                     IconButton(onClick = { onTeletext(playing) }) { Icon(Icons.AutoMirrored.Filled.Article, stringResource(R.string.ttx_title)) }
                 }
                 if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
-                if (vm.admin) IconButton(onClick = onManage) { Icon(Icons.Filled.Edit, stringResource(R.string.tv_manage)) }
+                TvMenu(
+                    onManage = onManage.takeIf { vm.admin },
+                    narrow = prefs.guideNarrow.takeIf { view == TvView.GUIDE },
+                    onNarrow = { on -> settings.update { it.copy(guideNarrow = on) } },
+                )
             },
         )
         header()
+        if (illustrated) {
+            PrimaryTabRow(selectedTabIndex = view.ordinal) {
+                for ((v, label) in listOf(TvView.CHANNELS to R.string.tv_view_channels, TvView.GUIDE to R.string.tv_guide)) {
+                    Tab(selected = v == view, onClick = { settings.update { it.copy(tvView = v) } }, text = { Text(stringResource(label)) })
+                }
+            }
+        }
         val visible = state.channels.filter { !it.hidden }
         when {
             state.error != null && state.channels.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -309,6 +365,24 @@ fun TvScreen(
             visible.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(if (vm.admin) R.string.tv_empty_admin else R.string.tv_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (vm.admin) Button(onClick = onManage) { Text(stringResource(R.string.tv_import)) }
+            }
+            view == TvView.GUIDE -> {
+                SearchField(search, stringResource(R.string.guide_search_hint))
+                if (search.active) {
+                    GuideHitList(search.query.trim(), visible, recordings, now) { c, p -> details = c to p }
+                } else {
+                    GuidePage(
+                        channels = visible,
+                        groups = remember(visible) { visible.mapNotNull { it.group }.distinct() },
+                        group = group,
+                        onGroup = { group = it },
+                        narrow = prefs.guideNarrow,
+                        recordings = recordings,
+                        now = now,
+                        onProgramme = { c, p -> details = c to p },
+                        onChannel = { guideFor = it.id },
+                    )
+                }
             }
             else -> {
                 SearchField(search, stringResource(R.string.tv_search_hint))
@@ -372,6 +446,37 @@ fun TvScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The ⋮ menu of the live TV tab: what is not needed every day; nothing if there is nothing in it. */
+@Composable
+private fun TvMenu(onManage: (() -> Unit)?, narrow: Boolean?, onNarrow: (Boolean) -> Unit) {
+    if (onManage == null && narrow == null) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            if (narrow != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.guide_narrow)) },
+                    trailingIcon = { Checkbox(narrow, onCheckedChange = null) },
+                    onClick = {
+                        open = false
+                        onNarrow(!narrow)
+                    },
+                )
+            }
+            if (onManage != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.tv_manage)) },
+                    onClick = {
+                        open = false
+                        onManage()
+                    },
+                )
             }
         }
     }

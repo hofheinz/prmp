@@ -7,9 +7,11 @@ Im Reiter Fernsehen zeigt der Player Fernsehsender live auf dem Fernseher. Alle 
 
 Die Sender laufen wie Filme, mit denselben Einstellungen für Bild und Ton.
 
+Oben wechselst du zwischen zwei Ansichten: **Sender** ist die Senderliste, **TV-Programm** eine bebilderte Programmseite wie in einer Programmzeitschrift (siehe unten). Beim nächsten Mal zeigt der Reiter die Ansicht, die du zuletzt benutzt hast.
+
 ## Einrichten
 Das Fernsehen wird in der Konfiguration des Players eingeschaltet (**[live_tv] enabled = true**). Danach füllt ein Administrator-Gerät die Senderliste:
-- Tippe auf **Sender** (den Stift oben).
+- Tippe oben auf das Menü **⋮** und dort auf **Senderliste bearbeiten**.
 - Wähle, was mit der Playlist geschieht. **Zur Liste hinzufügen** hängt die Sender der Playlist, die noch nicht in der Liste stehen, an ihr Ende an. Die übrigen Sender bleiben, wie sie sind. So kann eine Liste Sender aus mehreren Quellen enthalten. **Liste ersetzen** macht die Playlist zur Liste. Sender, die schon darin waren, behalten ihre Einstellungen.
 - Gib die Adresse einer Senderliste (einer M3U-Playlist) ein und tippe auf **Herunterladen**, oder wähle mit **Aus Datei…** eine Playlist-Datei.
 
@@ -22,7 +24,7 @@ Einige Playlists:
 Auf dem Player tut **prmpctl live-tv import DATEI** dasselbe, mit **--add** zum Hinzufügen.
 
 ## Die Senderliste
-Unter **Sender**:
+Im Menü **⋮** → **Senderliste bearbeiten**:
 - Der Schalter neben einem Sender blendet ihn ein oder aus. Ausgeblendete Sender fehlen in der Liste und beim Umschalten. Die übrigen Sender werden ohne sie nummeriert.
 - Ziehe einen Sender an seinem Griff, um ihn zu verschieben. Über das Menü schiebst du ihn auch an den Anfang.
 - **Sender hinzufügen** fügt einen Sender über seine Stream-Adresse hinzu (rtsp://, https://, udp://…).
@@ -44,6 +46,23 @@ Mit der TV-Fernbedienung (HDMI-CEC) oder einer Fernbedienung, die mit dem Player
 Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter. Die Pfeiltasten funktionieren meist. Manche Tasten behält der Fernseher immer für sich, was der Player auch tut: seine eigene Programmtaste und bei vielen Fernsehern (etwa von Panasonic) die Lautstärketasten, die dann über den Fernseher die Lautstärke der Soundbar einstellen. Das Protokoll des Players nennt jede Taste, die der Fernseher weitergibt, die aber noch nichts tut („CEC: the TV passed on …“). Solchen Tasten kannst du wie allen anderen eine Funktion geben (siehe [Tasten der Fernbedienung](remote-keys)). Eine Bluetooth-Fernbedienung am Player selbst kennt diese Grenzen nicht: Alle ihre Tasten erreichen den Player, auch Ein/Aus und die Lautstärke.
 
 Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player mit dem gewöhnlichen Ton. Die Audiodeskription kannst du in [Läuft gerade](now-playing) beim Ton wählen. Soll er immer mit der Audiodeskription beginnen, setze **[mpv] audio_description = true** in der Konfiguration des Players.
+
+## Das bebilderte TV-Programm
+**TV-Programm** oben im Reiter Fernsehen zeigt einen ganzen Tag auf einer Seite: für jeden Sender eine Spalte mit Zeiten, Titeln, Bildern und kurzen Texten.
+- Wische nach links und rechts zu den anderen Sendern, nach oben und unten durch den Tag. Der Tag beginnt um 5 Uhr und ist in Abschnitte geteilt, die bei allen Sendern auf gleicher Höhe beginnen. Der Abend ab 20:15 Uhr ist gelb hervorgehoben.
+- Die Seite öffnet sich beim Abend, spät am Abend bei dem, was gerade läuft. **Jetzt** und **20.15** unten springen dorthin.
+- Oben wählst du den Tag. Hat deine Senderliste Gruppen, wählst du davor, welche Sender zu sehen sind.
+- Ein roter Strich steht neben dem, was gerade läuft, ein roter Punkt neben geplanten Aufnahmen. Was vorbei ist, ist blass.
+- Die Farbe der Titel zeigt die Art der Sendung, z. B. Rot für Filme, Blau für Serien und Grün für Sport. Der Player erkennt sie aus den Angaben des TV-Programms. Ist er sich nicht sicher, bleibt der Titel schwarz.
+- Passen nicht alle Sendungen eines Senders in einen Abschnitt, steht dort, wie viele fehlen.
+
+Tippe auf eine Sendung, um alles über sie zu sehen. Dort kannst du sie ansehen, während sie läuft, sie [aufnehmen](recordings) oder, wenn sie vorbei ist, in der Mediathek ansehen, sofern es sie dort gibt. Tippe auf den Namen eines Senders, um alle seine Sendungen untereinander zu sehen.
+
+Die Lupe sucht im TV-Programm aller Sender, die in der Liste zu sehen sind, nach Titeln: von jetzt an, solange das TV-Programm reicht.
+
+**Schmale Spalten** im Menü **⋮** zeigt mehr Sender nebeneinander, mit etwas kleinerer Schrift.
+
+Ob es Bilder und Texte gibt, hängt von der Quelle des TV-Programms ab (siehe unten). Die App lädt die Bilder aus dem Internet, von den Adressen, die im TV-Programm stehen. Willst du das TV-Programm direkt vom Startbildschirm öffnen, lege dort ein [Symbol für diese Ansicht](settings) an.
 
 ## Fernsehen pausieren
 **Pause** hält die Sendung an. Der Player behält, was inzwischen gesendet wird, in seinem Speicher. **Abspielen** macht dort weiter, wo du pausiert hast, und die Sendung läuft dann entsprechend zeitversetzt. Der Fernseher zeigt das an, z. B. „3 min zeitversetzt“.
@@ -75,7 +94,7 @@ Bei jeder Aktualisierung ordnet der Player die Sender des TV-Programms deinen Se
 
 Weicht ein Name von dem im TV-Programm ab (eine FRITZ!Box nennt das BR Fernsehen Süd „BR Süd HD“), bearbeite den Sender. Tippe neben **ID im Programm** auf **Aus dem Programm wählen**. Die Liste zeigt die Sender des TV-Programms, sobald es einmal aktualisiert wurde. Der gewählte Sender wird ab der nächsten Aktualisierung zugeordnet.
 
-Mit TV-Programm zeigt die Senderliste, was gerade läuft (mit Fortschrittsbalken) und was danach kommt. Die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen. Tippe auf eine Sendung, um ihre Beschreibung zu sehen, oder auf **Ansehen**, um zum Sender zu wechseln. [Läuft gerade](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt. Beim Umschalten blendet der Fernseher Sender und Sendung ein.
+Mit TV-Programm gibt es die bebilderte Ansicht (siehe oben), und die Senderliste zeigt, was gerade läuft (mit Fortschrittsbalken) und was danach kommt. Die Kalender-Schaltfläche neben einem Sender öffnet sein Programm nach Tagen. Tippe auf eine Sendung, um ihre Beschreibung zu sehen, oder auf **Ansehen**, um zum Sender zu wechseln. [Läuft gerade](now-playing) zeigt die laufende Sendung mit Beschreibung und was folgt. Beim Umschalten blendet der Fernseher Sender und Sendung ein.
 
 ## Details aus dem ARD-Programm
 Für Das Erste, die Dritten Programme der ARD (mit ihren Regionalsendungen, etwa der Lokalzeit von WDR Köln), ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo und ZDFneo holt der Player auch das eigene Programm der ARD, etwa eine Woche im Voraus. Für diese Sender tritt es an die Stelle des anderen TV-Programms: ausführliche Beschreibungen mit Besetzung und Stab, ein Bild, Folgennummern und ob eine Sendung Untertitel oder Audiodeskription hat. Das ZDF selbst ist nicht dabei und behält das andere TV-Programm.

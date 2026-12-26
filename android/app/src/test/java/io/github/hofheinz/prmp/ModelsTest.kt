@@ -3,13 +3,16 @@ package io.github.hofheinz.prmp
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.DiscEpisodes
 import io.github.hofheinz.prmp.api.DiscTitles
-import io.github.hofheinz.prmp.api.VideoDetails
+import io.github.hofheinz.prmp.api.GuideDay
+import io.github.hofheinz.prmp.api.GuideHits
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
 import io.github.hofheinz.prmp.api.RepeatMode
+import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.api.combinedEpisodeName
 import io.github.hofheinz.prmp.data.StatusSnapshot
+import io.github.hofheinz.prmp.ui.AppScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -254,5 +257,38 @@ class ModelsTest {
         assertNull(laid.episode(1971, 1))
         // Without an order the guide stays as it is.
         assertEquals("A", d.inSeriesOrder(null).episode(1971, 1)?.name)
+    }
+
+    @Test
+    fun theGuideOfADayAndSearchResults() {
+        val day = ApiJson.decodeFromString(
+            GuideDay.serializer(),
+            """{"fetched": 5, "from": 100, "to": 200, "until": 900, "channels": [{"channel": 3, "programmes": [
+                {"start": 100, "stop": 160, "title": "Beispiel", "kind": "film", "image": "https://example.org/a.jpg"},
+                {"start": 160, "stop": 200, "title": "Noch eins", "kind": "something new"}]}]}""",
+        )
+        assertEquals(900, day.until)
+        assertEquals(listOf("film", "something new"), day.channels.single().programmes.map { it.kind })
+        assertNull(day.channels.single().programmes[0].channel)
+        val hits = ApiJson.decodeFromString(GuideHits.serializer(), """{"fetched": 5, "programmes": [{"channel": 3, "start": 1, "stop": 2, "title": "X"}]}""")
+        assertEquals(3L, hits.programmes.single().channel)
+    }
+
+    @Test
+    fun shortcutsKeepTheirScreens() {
+        // Shortcuts on home screens hold these keys: none may change or go.
+        assertEquals(
+            listOf(
+                "now", "tv_guide", "tv_channels", "recordings", "music", "playlists", "favorites", "queue", "smart", "radio",
+                "films", "online", "web", "lights", "routines", "info_pages", "settings",
+            ),
+            AppScreen.entries.map { it.key },
+        )
+        assertEquals(AppScreen.TV_GUIDE, AppScreen.byKey("tv_guide"))
+        assertNull(AppScreen.byKey(null))
+        // Unknown yet what the player offers: all of them.
+        assertTrue(AppScreen.WEB.offered(null))
+        assertFalse(AppScreen.WEB.offered(listOf("tv")))
+        assertTrue(AppScreen.SETTINGS.offered(emptyList()))
     }
 }

@@ -3,6 +3,7 @@
 //! fetches it itself (`tv_guide_update.rs`); until then an app downloaded
 //! the guide (XMLTV) and sent it here, which is still accepted.
 
+use crate::guide_kind::Kind;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,11 @@ pub struct Programme {
     pub episode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
-    /// A picture of it (an https address; from the ARD guide, 0.8.29).
+    /// Film, series, news…, if known (0.8.51).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Kind>,
+    /// A picture of it (an https address; from the ARD guide, 0.8.29, or
+    /// the XMLTV guide, 0.8.51).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     /// Shown with subtitles; with audio description (ARD guide).
@@ -100,8 +105,16 @@ pub struct Upload {
     pub channels: HashMap<String, Vec<Programme>>,
 }
 
+/// What a stored guide holds of each programme: 2 since 0.8.51 (kinds, and
+/// pictures from the XMLTV guide). An older one is fetched again soon
+/// ([`crate::tv_guide_update::due`]).
+pub const GUIDE_FORMAT: u32 = 2;
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Guide {
+    /// See [`GUIDE_FORMAT`].
+    #[serde(default)]
+    pub format: u32,
     /// When it was sent (unix seconds); 0: no guide.
     pub fetched: i64,
     #[serde(default)]
@@ -175,7 +188,7 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
             channels.insert(id, out);
         }
     }
-    Ok(Guide { fetched: at, source: clip(up.source, 500), channels, guide_channels: Vec::new() })
+    Ok(Guide { format: GUIDE_FORMAT, fetched: at, source: clip(up.source, 500), channels, guide_channels: Vec::new() })
 }
 
 pub struct GuideStore {
@@ -301,6 +314,43 @@ impl Guide {
             .unwrap_or_default()
     }
 
+    /// The latest time the guide knows anything about.
+    pub fn until(&self) -> i64 {
+        self.channels.values().filter_map(|l| l.last()).map(|p| p.stop).max().unwrap_or(0)
+    }
+
+    /// The programmes of `channels` that end after `from` with every word of
+    /// `query` in title or subtitle (or in the episode, the category or the
+    /// year), by time, up to `max`: first those with a word of the query in
+    /// the title.
+    pub fn search(&self, channels: &[i64], query: &str, from: i64, max: usize) -> Vec<(i64, &Programme)> {
+        let words: Vec<String> = query.to_lowercase().split_whitespace().take(10).map(str::to_string).collect();
+        if words.is_empty() {
+            return Vec::new();
+        }
+        let mut found: Vec<(bool, i64, usize, &Programme)> = Vec::new();
+        for (place, id) in channels.iter().enumerate() {
+            for p in self.channels.get(id).into_iter().flatten().filter(|p| p.stop > from) {
+                let title = p.title.to_lowercase();
+                let mut rest = String::new();
+                for s in [&p.subtitle, &p.episode, &p.category].into_iter().flatten() {
+                    rest.push('\n');
+                    rest.push_str(&s.to_lowercase());
+                }
+                if let Some(y) = p.year {
+                    rest.push_str(&format!("\n{y}"));
+                }
+                if words.iter().all(|w| title.contains(w) || rest.contains(w)) {
+                    found.push((!words.iter().any(|w| title.contains(w)), *id, place, p));
+                }
+            }
+        }
+        found.sort_by_key(|(rest, _, place, p)| (*rest, p.start, *place));
+        found.truncate(max);
+        found.sort_by_key(|(_, _, place, p)| (p.start, *place));
+        found.into_iter().map(|(_, id, _, p)| (id, p)).collect()
+    }
+
     /// What runs at `at` and the following programmes (up to `n` in all).
     pub fn upcoming(&self, channel: i64, at: i64, n: usize) -> Vec<Programme> {
         self.channels
@@ -411,6 +461,28 @@ mod tests {
         );
         again.clear().unwrap();
         assert!(GuideStore::open(dir.path(), dir.path()).get().channels.is_empty());
+    }
+
+    #[test]
+    fn searches() {
+        let g = Guide {
+            channels: [
+                (1, vec![p(0, 100, "Der alte Hafen"), p(100, 200, "Hafenrundfahrt"), p(200, 300, "Nachrichten")]),
+                (2, vec![p(100, 200, "Magazin").with(|x| x.subtitle = Some("Alte Schiffe im Hafen".into()))]),
+                (3, vec![p(100, 200, "Hafen")]),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        let find = |q: &str, from, max| -> Vec<(i64, String)> {
+            g.search(&[2, 1], q, from, max).into_iter().map(|(c, p)| (c, p.title.clone())).collect()
+        };
+        let all = [(1, "Der alte Hafen".to_string()), (2, "Magazin".into()), (1, "Hafenrundfahrt".into())];
+        assert_eq!(find("hafen", 0, 10), all, "by time, then as in the channel list; not the hidden channel");
+        assert_eq!(find("HAFEN alte", 0, 10), all[..2]);
+        assert_eq!(find("hafen", 100, 10), all[1..]);
+        assert_eq!(find("hafen", 0, 2), [all[0].clone(), all[2].clone()], "titles first");
+        assert_eq!((find(" ", 0, 10).len(), g.until()), (0, 300));
     }
 
     trait With: Sized {

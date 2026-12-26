@@ -231,15 +231,27 @@ pub fn parse(v: &Value) -> Vec<Slot> {
             .or_else(|| text(s, &["links", "target", "urlId"]))
             .filter(|id| valid_id(id))
             .map(|id| MediathekRef { id, from: at("availableFrom"), to: at("availableTo") });
+        let subtitle = text(s, &["subline"]);
+        let kind = crate::guide_kind::of(&crate::guide_kind::Facts {
+            title: &title,
+            subtitle: subtitle.as_deref(),
+            categories: category.as_slice(),
+            episode: episode.as_deref(),
+            year,
+            start,
+            stop,
+            documentaries: false,
+        });
         let programme = Programme {
             start,
             stop,
             title,
-            subtitle: text(s, &["subline"]),
+            subtitle,
             desc,
             category,
             episode,
             year,
+            kind,
             image,
             subtitles: features.contains(&"UT"),
             audio_description: features.contains(&"AD"),
@@ -519,6 +531,7 @@ mod tests {
             (Some("Fernsehserie"), Some(2026), Some("S5 E1"))
         );
         assert_eq!(p.desc.as_deref(), Some("Eine Geschichte.\n\nMit A, B u.a. | Regie: C"));
+        assert_eq!(p.kind, Some(crate::guide_kind::Kind::Series));
         assert!(p.subtitles && p.audio_description);
         assert_eq!(p.image.as_deref(), Some("https://img.example/x?w=640"));
         let m = p.mediathek.as_ref().unwrap();

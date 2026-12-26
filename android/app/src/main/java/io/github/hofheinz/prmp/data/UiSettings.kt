@@ -264,6 +264,15 @@ enum class LibraryLayout {
     LIST,
 }
 
+/** The two views of the live TV tab (since 0.8.51). */
+enum class TvView {
+    /** The channel list (default). */
+    CHANNELS,
+
+    /** The illustrated TV guide, all channels side by side. */
+    GUIDE,
+}
+
 /** Light or dark (since 0.7.1). */
 enum class ThemeMode {
     /** As Android is set (default). */
@@ -342,6 +351,10 @@ data class UiPrefs(
     val albumLayout: LibraryLayout = LibraryLayout.TILES,
     /** Films & series: tiles or a list. */
     val videoLayout: LibraryLayout = LibraryLayout.TILES,
+    /** The live TV tab's view last used, shown again next time (since 0.8.51). */
+    val tvView: TvView = TvView.CHANNELS,
+    /** The illustrated TV guide with narrow columns: more channels at once (since 0.8.51). */
+    val guideNarrow: Boolean = false,
     /** Light, dark or as Android is set (since 0.7.1). */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** The app's colours (since 0.7.1). */
@@ -358,7 +371,7 @@ data class UiPrefs(
  * key is renamed or the meaning of a stored value changes; new keys with a
  * default that keeps the old behaviour need only the version (an empty step).
  */
-const val UI_SETTINGS_VERSION = 8
+const val UI_SETTINGS_VERSION = 9
 
 /**
  * Bring settings stored by an older app version up to [UI_SETTINGS_VERSION]
@@ -426,6 +439,9 @@ internal fun migrate(prefs: android.content.SharedPreferences) {
                 7 -> NowLayout.decodeRows(nowRows)?.let { rows ->
                     putString("now_rows", NowLayout(NowLayout.withInfoButton(rows), true).encodeRows())
                 }
+                // 8 -> 9 (0.8.51): "tv_view" and "guide_narrow" added; without
+                // them live TV shows the channel list, as until then.
+                8 -> {}
                 else -> {}
             }
         }
@@ -473,6 +489,8 @@ class UiSettings(context: Context) {
             volumeKeysOutside = prefs.getBoolean("volume_keys_outside", d.volumeKeysOutside),
             albumLayout = enumOf("album_layout", d.albumLayout),
             videoLayout = enumOf("video_layout", d.videoLayout),
+            tvView = enumOf("tv_view", d.tvView),
+            guideNarrow = prefs.getBoolean("guide_narrow", d.guideNarrow),
             themeMode = enumOf("theme", d.themeMode),
             palette = enumOf("palette", d.palette),
             pureBlack = prefs.getBoolean("pure_black", d.pureBlack),
@@ -517,6 +535,8 @@ class UiSettings(context: Context) {
             putBoolean("volume_keys_outside", p.volumeKeysOutside)
             putString("album_layout", p.albumLayout.name)
             putString("video_layout", p.videoLayout.name)
+            putString("tv_view", p.tvView.name)
+            putBoolean("guide_narrow", p.guideNarrow)
             putString("theme", p.themeMode.name)
             putString("palette", p.palette.name)
             putBoolean("pure_black", p.pureBlack)

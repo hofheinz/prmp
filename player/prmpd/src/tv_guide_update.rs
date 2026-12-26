@@ -194,6 +194,17 @@ pub fn due(src: &Source, last: Option<&Attempt>, fetched: i64, fetched_from: Opt
     next_due(src, last, fetched, fetched_from, now).is_some_and(|t| t <= now)
 }
 
+/// The date of the stored guide and the last attempt as the schedule counts
+/// them: a guide of an older format is as good as none, and the attempt
+/// that fetched it no reason to wait (0.8.51).
+fn counted<'a>(g: &crate::tv_guide::Guide, last: Option<&'a Attempt>) -> (i64, Option<&'a Attempt>) {
+    if g.fetched > 0 && g.format < crate::tv_guide::GUIDE_FORMAT {
+        (0, last.filter(|a| !a.ok))
+    } else {
+        (g.fetched, last)
+    }
+}
+
 /// After channels were added, renamed or given another guide id (at
 /// `changed`), the guide is read again for them (0.7.17): with automatic
 /// updates on, once the list has been left alone for [`RELIST_S`], and
@@ -308,7 +319,10 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
     let g = ch.guide.get();
     let at = now();
     let next = downloads
-        .then(|| next_due(&src, last.as_ref(), g.fetched, g.source.as_deref(), at))
+        .then(|| {
+            let (fetched, last) = counted(&g, last.as_ref());
+            next_due(&src, last, fetched, g.source.as_deref(), at)
+        })
         .flatten()
         .map(|t| t.max(at));
     let waiting = last.as_ref().map_or(0, |a| a.dvb_left.len());
@@ -407,9 +421,10 @@ fn update_blocking(
         match crate::ard_guide::fetch(net, &channels, at) {
             Ok(d) => {
                 let n = d.channels.len();
-                for (id, list) in d.channels {
+                for (id, mut list) in d.channels {
                     covered.insert(id);
                     let xmltv = up.channels.remove(&id.to_string()).unwrap_or_default();
+                    crate::dvb_guide::fill(&xmltv, &mut list);
                     up.channels.insert(id.to_string(), crate::tv_guide::overlay(xmltv, list));
                 }
                 tracing::debug!("ARD guide: {n} of the player's {} ARD channels, {} days", d.known, d.days);
@@ -430,6 +445,9 @@ fn update_blocking(
         let mut g = crate::tv_guide::clean(up, &known, at)?;
         g.guide_channels = listed.clone();
         g.fetched = fetched;
+        if failed && old.fetched > 0 {
+            g.format = old.format;
+        }
         anyhow::ensure!(!g.channels.is_empty(), "no programmes for the player's channels in the guide");
         ch.guide.put_update(g, &known, (!changed).then_some(at))
     };
@@ -704,7 +722,8 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
                 Ok(Err(e)) => tracing::warn!("tv guide: new channels from the ARD guide: {e:#}"),
             }
         }
-        if !due(&src, last.as_ref(), g.fetched, g.source.as_deref(), now())
+        let (counts, attempt) = counted(&g, last.as_ref());
+        if !due(&src, attempt, counts, g.source.as_deref(), now())
             && !relist_due(&src, last.as_ref(), g.fetched, changed, now())
         {
             // Changed lately: look again once it is quiet.
@@ -790,6 +809,15 @@ mod tests {
         assert!(!due(&s, Some(&failed(now - 3500, u, 2)), 0, None, now));
         assert!(due(&s, Some(&failed(now - 3600, u, 2)), 0, None, now));
         assert_eq!(next_due(&s, Some(&failed(now, u, 30)), 0, None, now), Some(now + 12 * 3600));
+        // One stored by an older version, without kinds and pictures: at
+        // once; but after a failure as above.
+        let g = |format| Guide { format, fetched: now - 60, source: Some(u.into()), ..Default::default() };
+        let due_with = |g: &Guide, last: Option<&Attempt>| {
+            let (fetched, last) = counted(g, last);
+            due(&s, last, fetched, g.source.as_deref(), now)
+        };
+        assert!(due_with(&g(0), Some(&ok)) && !due_with(&g(crate::tv_guide::GUIDE_FORMAT), Some(&ok)));
+        assert!(!due_with(&g(0), Some(&failed(now - 60, u, 1))));
         // A failure with another address does not hold a new one back.
         assert!(due(&s, Some(&failed(now - 60, "https://other.example/", 3)), 0, None, now));
         // Channels changed after the guide was fetched: read again, once

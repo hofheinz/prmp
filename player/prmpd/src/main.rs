@@ -34,6 +34,7 @@ mod config;
 mod devices;
 mod display;
 mod dvb_guide;
+mod guide_kind;
 mod info;
 mod input;
 mod keys;
