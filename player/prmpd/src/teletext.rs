@@ -583,7 +583,9 @@ fn only_pids(url: &str, pids: &[u16]) -> Option<String> {
 /// Ask ffprobe for the channel's programs (a few seconds of the stream).
 async fn probe(ffprobe: &Path, url: &str) -> Result<Probe, String> {
     let mut c = tokio::process::Command::new(ffprobe);
-    c.args(["-v", "error", "-rw_timeout", "15000000", "-analyzeduration", "3000000", "-show_programs"])
+    c.args(["-v", "error"])
+        .args(crate::recordings::stream_timeout(url))
+        .args(["-analyzeduration", "3000000", "-show_programs"])
         .args(["-show_entries", "program=pmt_pid:stream=id,codec_name", "-of", "json", url])
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
@@ -742,8 +744,9 @@ fn site_for(ch: &Channel, also: &[String]) -> Option<(Site, String)> {
 
 fn ffmpeg_command(ffmpeg: &Path, url: &str) -> tokio::process::Command {
     let mut c = tokio::process::Command::new(ffmpeg);
-    c.args(["-nostdin", "-hide_banner", "-nostats", "-loglevel", "level+info", "-rw_timeout", "15000000", "-i", url])
-        .args(["-map", "0:s?", "-c", "copy", "-f", "mpegts", "pipe:1"])
+    c.args(["-nostdin", "-hide_banner", "-nostats", "-loglevel", "level+info"])
+        .args(crate::recordings::stream_timeout(url))
+        .args(["-i", url, "-map", "0:s?", "-c", "copy", "-f", "mpegts", "pipe:1"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -1090,6 +1093,27 @@ mod tests {
             assert!(!p.teletext.is_empty(), "{p:?}");
             assert_ne!(p.pmt, 0);
         }
+    }
+
+    /// The same from a box over RTSP, which has options of its own.
+    #[tokio::test]
+    async fn through_ffmpeg_from_a_box() {
+        let Some(ffmpeg) = crate::recordings::find_program("ffmpeg") else { return };
+        let packets = vec![header(1, 0, 0, 0, "ZDFtext"), row(1, 1, b"Hallo"), header(1, 0, 1, 0, "ZDFtext")];
+        let ts = stream(&packets, Some(100), 1);
+        let box_ = prmp_dvb::rtsp::tests::fake(ts.chunks(188 * 7).map(<[u8]>::to_vec).collect(), false);
+        let s = Arc::new(Session::new(&channel("ZDF", &box_.url), Source::Stream, None));
+        let run = tokio::spawn(run_stream(s.clone(), ffmpeg, None, Arc::default()));
+        for _ in 0..100 {
+            if s.state().0 != State::Starting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        assert_eq!(s.state(), (State::Receiving, None));
+        assert!(s.decoder.lock().unwrap().pages().contains(&100));
+        s.stop();
+        tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap();
     }
 
     /// A local server stands in for the web view: a page, a redirect.

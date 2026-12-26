@@ -5496,6 +5496,34 @@ thread or a broadcast.
   app shows it like a crash report. The release build keeps the names of
   classes and methods (`-dontobfuscate`), so such reports can be read.
 
+### 8.13zzy Recordings from a FRITZ!Box (0.8.49)
+
+- *Observed*: a recording ended at once with "exit status: 8: Error opening
+  input files: Option not found".
+- *Cause*: ffmpeg was started with `-rw_timeout` (give up after 15 s without
+  data), which its RTSP input does not know. It says so only after it has
+  opened the stream, and then exits. So no RTSP channel could be recorded
+  with ffmpeg since 0.6.13; the tests used HLS. Reproduced with a stand-in
+  box and ffmpeg 6.1, 8.0 and 9.1 (Alpine edge). Teletext out of an RTSP
+  stream failed the same way: a box's channels had it only if their
+  broadcaster has a teletext web site that prmp reads (ZDF, for one, has
+  not).
+- *Changed*: RTSP gets its own `-timeout` (`recordings::stream_timeout`), in
+  the recorder, for teletext and for ffprobe.
+- *The next error behind it*: a DVB channel announces sound tracks that send
+  nothing (audio description between programmes, a PID not in the address's
+  `pids=`). ffmpeg does not know their sample rate and then writes no file at
+  all ("sample rate not set"). It now copies all picture and subtitle tracks,
+  and the sound tracks that send something (`-map 0:a:u`); all tracks, as
+  before, if there is no such sound. A track that begins to send during the
+  recording is not in it.
+- *Messages*: the line that names the cause (`method SETUP failed: 503 …`
+  when the box has no free tuner), not ffmpeg's last one, which only repeats
+  that the input could not be opened.
+- *Tests*: recording, refusal and teletext against the made-up box of
+  `prmp-dvb`; by hand with prmpd in its sandbox (ffmpeg 6.1), and with ffmpeg
+  9.1 (without the sandbox). Not tried with a real box.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

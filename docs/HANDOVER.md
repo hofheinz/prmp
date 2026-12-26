@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.48**, configuration format **30**, December 2026.
+State: version **0.8.49**, configuration format **30**, December 2026.
 
 ## 1. What prmp is
 

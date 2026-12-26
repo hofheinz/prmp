@@ -635,9 +635,7 @@ async fn copy_stream(
     let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let part = path.with_extension("ts.part");
     let mut failures = 0u32;
-    // Subtitles that MPEG-TS cannot hold (text, as in HLS or Matroska)
-    // make ffmpeg give up at once: then without subtitles.
-    let mut subtitles = true;
+    let mut tracks = Tracks { usable: true, subtitles: true };
     let mut breaks = 0u32;
     let mut last_error: String;
     loop {
@@ -646,13 +644,13 @@ async fn copy_stream(
         let target = if size(path) == 0 { path } else { part.as_path() };
         let _ = std::fs::remove_file(&part);
         let base = if target == path { 0 } else { size(path) };
-        let mut child = copier(ffmpeg, mpv, url, target, subtitles)
+        let mut child = copier(ffmpeg, mpv, url, target, tracks)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
-        let errors = last_line(child.stderr.take());
+        let errors = last_lines(child.stderr.take());
         let mut tick = tokio::time::interval(Duration::from_secs(2));
         let (mut grown, mut last) = (Instant::now(), 0u64);
         // None: the time is up or the recording was stopped.
@@ -683,11 +681,20 @@ async fn copy_stream(
         bytes.store(size(path), Ordering::Relaxed);
         let Some(why) = ended else { return Ok(()) };
         // The stream ended before the programme did.
-        let msg = errors.await.unwrap_or_default();
-        if ffmpeg.is_some() && subtitles && got == 0 && unsupported_subtitles(&msg) {
-            tracing::info!("recording {url}: without subtitles ({msg})");
-            subtitles = false;
-            continue;
+        let said = errors.await.unwrap_or_default();
+        let msg = telling(&said);
+        if ffmpeg.is_some() && got == 0 {
+            if tracks.usable && said.iter().any(|l| l.contains("matches no streams")) {
+                tracing::info!("recording {url}: no sound track sends anything");
+                tracks.usable = false;
+                continue;
+            }
+            tracks.usable = true;
+            if tracks.subtitles && said.iter().any(|l| unsupported_subtitles(l)) {
+                tracing::info!("recording {url}: without subtitles ({msg})");
+                tracks.subtitles = false;
+                continue;
+            }
         }
         last_error = if msg.is_empty() { why } else { format!("{why}: {msg}") };
         tracing::warn!("recording {url}: the stream ended early ({last_error})");
@@ -710,19 +717,42 @@ async fn copy_stream(
     Ok(())
 }
 
+/// How ffmpeg and ffprobe are told to give up on a stream that sends
+/// nothing for 15 s. Their RTSP input has an option of its own and refuses
+/// the general one ("Option not found"; up to 0.8.48 no channel of a
+/// FRITZ!Box could be recorded).
+pub fn stream_timeout(url: &str) -> [&'static str; 2] {
+    let rtsp = url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("rtsp://"));
+    [if rtsp { "-timeout" } else { "-rw_timeout" }, "15000000"]
+}
+
+/// Which tracks ffmpeg copies.
+#[derive(Debug, Clone, Copy)]
+struct Tracks {
+    /// Only sound tracks that send something. A DVB channel announces some
+    /// that do not (audio description between programmes, a track not asked
+    /// for from the box), and with one of these ffmpeg writes no file at
+    /// all. False: all tracks, for a stream without any such sound.
+    usable: bool,
+    /// Subtitles that MPEG-TS cannot hold (text, as in HLS or Matroska) can
+    /// make ffmpeg give up at once: then without them.
+    subtitles: bool,
+}
+
 /// The program that stores a stream as MPEG-TS in `file`.
-fn copier(ffmpeg: Option<&Path>, mpv: &Path, url: &str, file: &Path, subtitles: bool) -> tokio::process::Command {
+fn copier(ffmpeg: Option<&Path>, mpv: &Path, url: &str, file: &Path, tracks: Tracks) -> tokio::process::Command {
     match ffmpeg {
         // All programmes, video, audio and subtitle tracks, copied as they are.
         Some(ffmpeg) => {
             let mut c = tokio::process::Command::new(ffmpeg);
-            c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-rw_timeout", "15000000", "-i", url]).args([
-                "-map",
-                "0",
-                "-dn",
-                "-ignore_unknown",
-            ]);
-            if !subtitles {
+            c.args(["-nostdin", "-hide_banner", "-loglevel", "error"]).args(stream_timeout(url)).args(["-i", url]);
+            if tracks.usable {
+                c.args(["-map", "0:v?", "-map", "0:a:u", "-map", "0:s?"]);
+            } else {
+                c.args(["-map", "0"]);
+            }
+            c.args(["-dn", "-ignore_unknown"]);
+            if !tracks.subtitles {
                 c.arg("-sn");
             }
             c.args(["-c", "copy", "-f", "mpegts", "-y"]).arg(file);
@@ -752,20 +782,37 @@ fn unsupported_subtitles(msg: &str) -> bool {
         || ["subrip", "webvtt", "mov_text", "ass", "ttml"].iter().any(|c| m.contains(c))
 }
 
-/// The last line a child writes to stderr (read until it closes).
-fn last_line(err: Option<tokio::process::ChildStderr>) -> tokio::task::JoinHandle<String> {
+/// The last lines a child writes to stderr (read until it closes).
+fn last_lines(err: Option<tokio::process::ChildStderr>) -> tokio::task::JoinHandle<Vec<String>> {
     tokio::spawn(async move {
         use tokio::io::AsyncBufReadExt;
-        let Some(err) = err else { return String::new() };
+        let mut last = Vec::new();
+        let Some(err) = err else { return last };
         let mut lines = tokio::io::BufReader::new(err).lines();
-        let mut last = String::new();
         while let Ok(Some(l)) = lines.next_line().await {
-            if !l.trim().is_empty() {
-                last = l.trim().chars().take(200).collect();
+            // ffmpeg 8 and later say the second for `0:a:u`: not an error.
+            if !l.trim().is_empty() && !l.starts_with("Parsed '") {
+                if last.len() == 12 {
+                    last.remove(0);
+                }
+                last.push(l.trim().chars().take(200).collect());
             }
         }
         last
     })
+}
+
+/// The line that says most about a failure: ffmpeg's last ones only repeat
+/// that the input or output could not be opened.
+fn telling(said: &[String]) -> String {
+    let general = ["Error opening input", "Error opening output", "Error parsing options for", "Conversion failed"];
+    // "[in#0 @ 0x7f55] Error opening input: …": without the module.
+    let bare = |l: &String| match l.split_once(" @ 0x").and_then(|(_, r)| r.split_once("] ")) {
+        Some((_, text)) => text.to_string(),
+        None => l.clone(),
+    };
+    let lines: Vec<String> = said.iter().map(bare).collect();
+    lines.iter().rev().find(|l| !general.iter().any(|g| l.starts_with(g))).or(lines.last()).cloned().unwrap_or_default()
 }
 
 /// Ask the copier to finish its file (ffmpeg: SIGINT, mpv: SIGTERM), then kill it.
@@ -915,6 +962,79 @@ mod tests {
             assert!(r.as_ref().is_err_and(|e| e.to_string().contains("broke off")), "{tool:?}: {r:?}");
             assert!(!out.with_extension("ts.part").exists());
         }
+    }
+
+    /// A channel of a FRITZ!Box (RTSP) that announces a sound track which
+    /// sends nothing; and what is said when the box has no free tuner.
+    #[tokio::test]
+    async fn record_rtsp() {
+        let (Some(ffmpeg), Some(ffprobe)) = (find_program("ffmpeg"), find_program("ffprobe")) else {
+            eprintln!("ffmpeg not installed; skipped");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.ts");
+        let ok = std::process::Command::new(&ffmpeg)
+            .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=12"])
+            .args(["-f", "lavfi", "-i", "sine=f=440:duration=12", "-map", "0", "-map", "1", "-map", "1"])
+            .args(["-c:v", "mpeg2video", "-b:v", "2M", "-c:a:0", "mp2", "-c:a:1", "ac3", "-f", "mpegts"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        // The second sound track (PID 0x102) stays in the programme map only.
+        let ts = std::fs::read(&clip).unwrap();
+        let sent: Vec<u8> = ts.chunks(188).filter(|p| (p[1] & 0x1f, p[2]) != (1, 2)).flatten().copied().collect();
+        assert!(sent.len() < ts.len());
+        let data: Vec<Vec<u8>> = sent.chunks(188 * 7).map(<[u8]>::to_vec).collect();
+        let run = |refuse: bool, secs: u64, name: &str| {
+            let box_ = prmp_dvb::rtsp::tests::fake(data.clone(), refuse);
+            let (ffmpeg, out) = (ffmpeg.clone(), dir.path().join(name));
+            async move {
+                let (_tx, rx) = tokio::sync::watch::channel(false);
+                let until = tokio::time::Instant::now() + Duration::from_secs(secs);
+                let r = copy_stream(Some(&ffmpeg), Path::new("mpv"), &box_.url, &out, until, rx, Arc::default()).await;
+                (r, out)
+            }
+        };
+        let ((r, out), (refused, _)) = tokio::join!(run(false, 9, "a.ts"), run(true, 4, "b.ts"));
+        assert!(r.is_ok(), "{r:?}");
+        assert!(std::fs::metadata(&out).unwrap().len() >= MIN_BYTES);
+        let o = std::process::Command::new(ffprobe)
+            .args(["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let tracks: std::collections::BTreeSet<_> = String::from_utf8(o.stdout)
+            .unwrap()
+            .split([',', '\n'])
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+            .collect();
+        assert_eq!(tracks.into_iter().collect::<Vec<_>>(), ["mp2", "mpeg2video"]);
+        let e = refused.unwrap_err().to_string();
+        assert!(e.contains("503"), "{e}");
+    }
+
+    #[test]
+    fn what_ffmpeg_says() {
+        assert_eq!(stream_timeout("RTSP://box/?freq=1")[0], "-timeout");
+        assert_eq!(stream_timeout("https://x/live.m3u8")[0], "-rw_timeout");
+        let said = |l: &[&str]| telling(&l.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            said(&[
+                "[rtsp @ 0x7f55] method SETUP failed: 503 Service Unavailable",
+                "[in#0 @ 0x7f56] Error opening input: Server returned 5XX Server Error reply",
+                "Error opening input file rtsp://box/.",
+                "Error opening input files: Server returned 5XX Server Error reply",
+            ]),
+            "method SETUP failed: 503 Service Unavailable"
+        );
+        assert_eq!(
+            said(&["Error opening input files: Option not found"]),
+            "Error opening input files: Option not found"
+        );
+        assert_eq!(said(&[]), "");
     }
 
     /// Recordings of 0.6.12 that hold only a playlist are dropped on start.
