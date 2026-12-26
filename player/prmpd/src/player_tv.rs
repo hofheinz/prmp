@@ -356,13 +356,16 @@ impl Player {
                 let why = a.mpv.standstill().await;
                 let guide = self.channels().is_ok_and(|ch| ch.tuner.read_now());
                 let guide = if guide { "; the TV guide is reading the cable signal" } else { "" };
+                let recorder = self.videos.as_ref().and_then(|v| v.recorder.clone());
+                let rec = crate::dvb_guide::from_box(&c.url) && recorder.is_some_and(|r| r.at_box());
+                let rec = if rec { "; a recording is on that gets its channel from a box, too" } else { "" };
                 // Whether a remote control gets through (0.8.43).
                 let keys = match seen - keys {
                     0 => String::new(),
                     1 => "; 1 key from a remote control meanwhile".into(),
                     n => format!("; {n} keys from a remote control meanwhile"),
                 };
-                tracing::warn!("TV: \"{name}\" stands still for {} s: {why}{guide}{keys}", STILL.as_secs());
+                tracing::warn!("TV: \"{name}\" stands still for {} s: {why}{guide}{rec}{keys}", STILL.as_secs());
             }
             self.tv_again(&a).await;
             return;

@@ -394,7 +394,6 @@ pub mod tests {
         let url = format!("rtsp://127.0.0.1:{port}/?avm=1&freq=450&msys=dvbc&pids=0,17,18");
         let requests = Arc::new(Mutex::new(Vec::new()));
         let reqs = requests.clone();
-        let base = url.clone();
         std::thread::spawn(move || {
             let (s, _) = l.accept().unwrap();
             let mut r = BufReader::new(s.try_clone().unwrap());
@@ -423,6 +422,7 @@ pub mod tests {
                 match method.as_str() {
                     "DESCRIBE" => {
                         body = "v=0\r\ns=SatIPServer:1 0,0,4\r\nm=video 0 RTP/AVP 33\r\na=control:stream=1\r\n".into();
+                        let base = head[0].split(' ').nth(1).unwrap();
                         extra = format!("Content-Base: {base}\r\nContent-Type: application/sdp\r\n");
                     }
                     "SETUP" if refuse_setup => status = "503 Service Unavailable",

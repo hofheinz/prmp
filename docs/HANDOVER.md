@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.49**, configuration format **30**, December 2026.
+State: version **0.8.50**, configuration format **30**, December 2026.
 
 ## 1. What prmp is
 
@@ -108,7 +108,7 @@ cd android
    `deploy/INSTALL.md` for anything set up on the player.
 6. **Design record**: a new section `### 8.13… <title> (<version>)` in
    `DESIGN.md`, directly before `### 8.14 Versions` (the latest is
-   §8.13zzq for 0.8.40; the next is §8.13zzr). Say what was observed, what
+   §8.13zzz for 0.8.50; the next is §8.13zzza). Say what was observed, what
    the cause was (or is believed to be: say so when unconfirmed), what
    changed, and what was decided against. Update the earlier section that
    describes the same thing, and §9 if something remains to be confirmed.

@@ -282,8 +282,18 @@ ProSieben, VOX, kabel eins, RTLZWEI, …). An entry looks like this:
 rtsp://192.168.178.1:554/?avm=1&freq=330&bw=8&msys=dvbc&mtype=256qam&sr=6900&specinv=1&pids=0,16,17,18,20,5100,5101,5102,5103,5106
 ```
 
-The box has a few tuners, one per frequency in use. So only a few
-channels on different frequencies can play or record at the same time.
+The box has a few tuners (often four), one per frequency in use. So only
+a few channels on different frequencies can play or record at the same
+time; channels on the same frequency share a tuner. If none is free, the
+box answers `503 Service Unavailable`, which the log and the recording
+then show.
+
+Leave `avm=1` in the addresses: with it, the box hands the tuner on when
+you change channels. As this would stop another stream to the player,
+prmpd leaves it out by itself for recordings, for teletext and for the
+guide in the cable signal (since 0.8.50; before, watching and recording
+at the same time stopped each other).
+
 If the provider moves channels, import the lists again. A channel at an
 address that is no longer sent stops working: remove it, or replace the
 list.

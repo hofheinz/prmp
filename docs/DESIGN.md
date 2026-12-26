@@ -5239,7 +5239,8 @@ had only the download in common.
   little and in a session of its own. Not proven, nor is it known how (a
   tuner taken, the box busy tuning). A box made up for the test that stops
   other sessions while the guide is read gives the same picture and the same
-  line. The box is now left alone instead of read more gently.
+  line. The box is now left alone instead of read more gently. (The cause is
+  known since 0.8.50, §8.13zzz: the box gave the guide the channel's tuner.)
 - *Built*: the guide does not read while a channel from a box (`rtsp://`)
   is on or about to open (`dvb_guide::Tuner`), as it did not for recordings.
   It asks five times a second while it reads and ends its session at once;
@@ -5279,8 +5280,8 @@ had only the download in common.
   opens or its source has stopped (measured with 0.37; neither
   `--demuxer-termination-timeout` nor `--network-timeout` changes it). Only
   the connection closes. A box that waits for the session to time out would
-  keep a tuner for a minute or so after such a switch. Whether a FRITZ!Box
-  does is not known; the log would say `503 Service Unavailable`.
+  keep a tuner for a minute or so after such a switch. (A FRITZ!Box does, but
+  gives it to the next channel at once: §8.13zzz.)
 
 ### 8.13zzu A Bluetooth remote control that stays connected (0.8.44)
 
@@ -5523,6 +5524,59 @@ thread or a broadcast.
 - *Tests*: recording, refusal and teletext against the made-up box of
   `prmp-dvb`; by hand with prmpd in its sandbox (ffmpeg 6.1), and with ffmpeg
   9.1 (without the sandbox). Not tried with a real box.
+
+### 8.13zzz Several streams from a FRITZ!Box at once (0.8.50)
+
+- *Observed*: while a channel from the box was recorded, the one on TV froze
+  about once a minute, and the recording got a few hundred kB per attempt.
+- *Cause*, measured with a script that opens streams the way prmp does and
+  counts what each gets: the addresses in the box's playlists have `avm=1`.
+  A new stream with it takes the tuner of the last one that had it too, from
+  the same IP address. The older session stays open and still gets its status
+  reports, but no more data, also after the newer one has ended. So the
+  recording took the TV's tuner; prmpd opened the channel again after 8 s and
+  took the recording's; the recorder tried again after 60 s, and so on.
+- *Measured* with one box:
+
+  | First stream | Second stream | Frequency | Result |
+  |---|---|---|---|
+  | `avm=1` | `avm=1` | another | the first gets nothing any more |
+  | `avm=1` | `avm=1` | the same | the first gets nothing any more |
+  | `avm=1&fe=1` | `avm=1&fe=2` | another | the first gets nothing any more |
+  | `avm=1` | `avm=1`, from another IP address | another | both run |
+  | `avm=1` | without | another | both run, a tuner each |
+  | without | `avm=1` | another | both run, a tuner each |
+  | without | without | another | both run, a tuner each |
+  | `avm=1` | without | the same | both run, on one tuner |
+  | without | without | the same | both run, on one tuner |
+
+  Four frequencies ran at once; to the fifth stream the box answered `PLAY`
+  with `503 Service Unavailable`. A stream without `avm=1` whose connection
+  closed without `TEARDOWN` went on for 57 s, and kept its tuner as long.
+- *Built*: `dvb_guide::alongside` takes `avm=1` out of a box's address.
+  Recordings, teletext from the signal (ffprobe and ffmpeg) and reading the
+  guide use that address. Only the channel on TV keeps `avm=1`: the next
+  channel then gets the tuner at once, also after an mpv that left without a
+  goodbye (§8.13zzt), and it does not touch the other streams.
+- Teletext takes no tuner of its own, as it is on the channel's frequency.
+  The same goes for recording the channel that is on.
+- Teletext ends ffmpeg with SIGINT and no longer kills it, and lets ffprobe
+  finish: both say goodbye then, and the box has its tuner back at once.
+- *Decided against*: leaving `avm=1` out for the TV too, always or during a
+  recording. Changing channels quickly, with an mpv that leaves without a
+  goodbye, would use up the tuners for a minute (seen with the made-up box).
+- The guide still does not read while a channel from the box is on
+  (§8.13zzt): it would need a second tuner for minutes.
+- *Log*: the line about a channel that stands still says so if a recording
+  from a box is running. The reason a recording gives no longer reads "Last
+  message repeated 1 times".
+- *Tests*: the addresses that recorder, teletext and guide ask the made-up
+  box for; by hand, prmpd with mpv and ffmpeg against a box that behaves as
+  measured: watching, recording another channel, changing channels meanwhile,
+  also quickly. 0.8.49 shows the fault there, 0.8.50 does not.
+- *Not measured with a real box*: three streams of which the first and the
+  last have `avm=1` (changing channels while a recording runs). That this
+  leaves the one in the middle alone follows from the table.
 
 ### 8.14 Versions
 

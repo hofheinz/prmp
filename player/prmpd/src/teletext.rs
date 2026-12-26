@@ -608,7 +608,9 @@ async fn run_stream(
 ) {
     use tokio::io::AsyncReadExt;
     let mut stop = s.stop.subscribe();
-    let mut url = s.url.clone();
+    // The channel itself is on at the same time.
+    let address = crate::dvb_guide::alongside(&s.url);
+    let mut url = address.clone();
     let mut added = false;
     // A URL that names its PIDs (a FRITZ!Box): only the teletext ones.
     let mut narrowed = false;
@@ -616,10 +618,16 @@ async fn run_stream(
         let known = probed.lock().unwrap().get(&s.url).cloned();
         let found = match known {
             Some(p) => Ok(p),
-            None => tokio::select! {
-                _ = stop.changed() => return,
-                r = probe(fp, &s.url) => r,
-            },
+            None => {
+                // Not killed when no longer needed: it ends by itself, and
+                // then gives the box its tuner back.
+                let (fp, address) = (fp.clone(), address.clone());
+                let asked = tokio::spawn(async move { probe(&fp, &address).await });
+                tokio::select! {
+                    _ = stop.changed() => return,
+                    r = asked => r.unwrap_or_else(|e| Err(e.to_string())),
+                }
+            }
         };
         match found {
             Ok(p) if p.teletext.is_empty() => {
@@ -631,7 +639,7 @@ async fn run_stream(
             Ok(p) => {
                 let mut pids = vec![0, p.pmt];
                 pids.extend(&p.teletext);
-                if let Some(u) = only_pids(&s.url, &pids) {
+                if let Some(u) = only_pids(&address, &pids) {
                     tracing::info!(
                         "teletext for \"{}\": teletext on PID {:?}; asking the box for PIDs {pids:?} only",
                         s.name,
@@ -666,7 +674,7 @@ async fn run_stream(
         loop {
             tokio::select! {
                 _ = stop.changed() => {
-                    let _ = child.kill().await;
+                    crate::recordings::end_child(&mut child, true).await;
                     return;
                 }
                 r = out.read(&mut buf) => match r {
@@ -695,7 +703,7 @@ async fn run_stream(
                         url = u;
                         added = true;
                         restart = true;
-                        let _ = child.kill().await;
+                        crate::recordings::end_child(&mut child, true).await;
                         break;
                     }
                     _ => {
@@ -1114,6 +1122,10 @@ mod tests {
         assert!(s.decoder.lock().unwrap().pages().contains(&100));
         s.stop();
         tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap();
+        // Without stopping the channel on TV; and the tuner is given back.
+        let asked = box_.requests.lock().unwrap().join("\n");
+        assert!(asked.contains("DESCRIBE") && !asked.contains("avm=1"), "{asked}");
+        assert!(asked.contains("TEARDOWN"), "{asked}");
     }
 
     /// A local server stands in for the web view: a page, a redirect.

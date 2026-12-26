@@ -13,7 +13,8 @@
 //! Each transponder takes a tuner of the box for up to a minute and a
 //! quarter, so none is tuned while a recording runs or is due within
 //! [`RECORDING_MARGIN_S`], nor (0.8.43) while live TV shows a channel from
-//! the box: there the picture stood still while the guide was read. A
+//! the box: there the picture stood still while the guide was read (up to
+//! 0.8.49 the box gave the guide the channel's tuner, see [`alongside`]). A
 //! channel or a recording that starts meanwhile ends the reading at once;
 //! what is left is read once the box is free again
 //! (`tv_guide_update::start_rest`).
@@ -86,6 +87,21 @@ pub fn busy(rec: Option<Arc<crate::recordings::Recorder>>, tv: impl Fn() -> bool
 /// A channel that comes from a box with tuners.
 pub fn from_box(url: &str) -> bool {
     url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("rtsp://"))
+}
+
+/// The address for a stream next to the channel on TV. The addresses in a
+/// FRITZ!Box's playlists have `avm=1`: such a stream takes the tuner of the
+/// last one that had it too, which gets nothing any more (its session stays
+/// open). That suits changing channels, so the TV keeps it. A stream without
+/// it leaves the others alone: it shares the tuner of a stream on the same
+/// frequency or takes a free one (measured, DESIGN.md §8.13zzz).
+pub fn alongside(url: &str) -> String {
+    match url.split_once('?') {
+        Some((base, query)) if from_box(url) => {
+            format!("{base}?{}", query.split('&').filter(|kv| *kv != "avm=1").collect::<Vec<_>>().join("&"))
+        }
+        _ => url.to_string(),
+    }
 }
 
 /// Who uses the box: channels about to open, and the guide.
@@ -163,11 +179,13 @@ impl Tuner {
 }
 
 /// A channel's address split: the transponder (the address without
-/// `pids=`) and the PIDs it names. `None` unless `rtsp://` with a list.
+/// `pids=`, to be read [`alongside`] others) and the PIDs it names. `None`
+/// unless `rtsp://` with a list.
 fn transponder(url: &str) -> Option<(String, Vec<u16>)> {
-    if !url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("rtsp://")) {
+    if !from_box(url) {
         return None;
     }
+    let url = alongside(url);
     let (base, query) = url.split_once('?')?;
     let mut pids = None;
     let mut rest = Vec::new();
@@ -581,23 +599,35 @@ mod tests {
     const A: &str = "rtsp://192.168.178.1:554/?avm=1&freq=450&bw=8&msys=dvbc&mtype=256qam&sr=6900&specinv=1";
 
     #[test]
+    fn next_to_another_stream() {
+        assert_eq!(alongside("rtsp://box:554/?avm=1&freq=450&pids=0,1"), "rtsp://box:554/?freq=450&pids=0,1");
+        assert_eq!(alongside("RTSP://box/?freq=450&avm=1"), "RTSP://box/?freq=450");
+        for same in
+            ["rtsp://box/?freq=450&pids=0", "rtsp://box/", "https://example.org/?avm=1&x=2", "udp://@239.1.1.1:5"]
+        {
+            assert_eq!(alongside(same), same);
+        }
+    }
+
+    #[test]
     fn groups_channels_by_transponder() {
+        let own = A.replace("avm=1&", "");
         assert_eq!(
             transponder(&format!("{A}&pids=0,16,17,18,20,6100,6110")).unwrap(),
-            (A.to_string(), vec![0, 16, 17, 18, 20, 6100, 6110])
+            (own.clone(), vec![0, 16, 17, 18, 20, 6100, 6110])
         );
         assert_eq!(transponder("rtsp://box/?freq=1&pids=all"), None);
         assert_eq!(transponder("https://example.org/a.m3u8"), None);
         assert_eq!(transponder("rtsp://box/?freq=1"), None);
         let list = vec![
             ch(1, "Kanal Eins HD", &format!("{A}&pids=0,16,17,18,20,6100,6110")),
-            ch(2, "Kanal Zwei HD", &format!("{A}&pids=0,16,17,18,20,6200,6210")),
+            ch(2, "Kanal Zwei HD", &format!("{own}&pids=0,16,17,18,20,6200,6210")),
             ch(3, "Anderswo", "rtsp://192.168.178.1:554/?avm=1&freq=114&pids=0,100,101"),
             ch(4, "Internet", "https://example.org/live.m3u8"),
         ];
         let m = muxes(&list, &HashSet::new());
         assert_eq!(m.len(), 2);
-        assert_eq!(m[1].url, format!("{A}&pids=0,17,18"));
+        assert_eq!(m[1].url, format!("{own}&pids=0,17,18"));
         assert_eq!(m[1].channels.iter().map(|c| c.0).collect::<Vec<_>>(), [1, 2]);
         // A transponder whose channels all have the ARD guide is left out;
         // one with a channel left keeps them all.

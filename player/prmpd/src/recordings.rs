@@ -89,6 +89,8 @@ pub struct Space {
 struct Running {
     stop: tokio::sync::watch::Sender<bool>,
     bytes: Arc<AtomicU64>,
+    /// Its channel comes from a box with tuners.
+    from_box: bool,
 }
 
 pub struct Recorder {
@@ -468,6 +470,11 @@ impl Recorder {
         self.changed();
     }
 
+    /// Whether a recording gets its channel from a box with tuners now.
+    pub fn at_box(&self) -> bool {
+        self.running.lock().unwrap().values().any(|r| r.from_box)
+    }
+
     /// Start planned recordings when due, end running ones, watch the space.
     pub async fn run(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_secs(2));
@@ -540,7 +547,10 @@ impl Recorder {
         )?;
         let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
         let bytes = Arc::new(AtomicU64::new(0));
-        self.running.lock().unwrap().insert(r.id, Running { stop: stop_tx, bytes: bytes.clone() });
+        self.running.lock().unwrap().insert(
+            r.id,
+            Running { stop: stop_tx, bytes: bytes.clone(), from_box: crate::dvb_guide::from_box(&channel.url) },
+        );
         tracing::info!("recording \"{}\" on {} to {}", r.title, r.channel, path.display());
         self.changed();
         let me = self.clone();
@@ -633,6 +643,8 @@ async fn copy_stream(
 ) -> anyhow::Result<()> {
     use tokio::time::Instant;
     let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    // Without stopping the channel on TV.
+    let url = &crate::dvb_guide::alongside(url);
     let part = path.with_extension("ts.part");
     let mut failures = 0u32;
     let mut tracks = Tracks { usable: true, subtitles: true };
@@ -790,12 +802,14 @@ fn last_lines(err: Option<tokio::process::ChildStderr>) -> tokio::task::JoinHand
         let Some(err) = err else { return last };
         let mut lines = tokio::io::BufReader::new(err).lines();
         while let Ok(Some(l)) = lines.next_line().await {
-            // ffmpeg 8 and later say the second for `0:a:u`: not an error.
-            if !l.trim().is_empty() && !l.starts_with("Parsed '") {
+            // ffmpeg 8 and later say the first for `0:a:u`: not an error.
+            // The second stands for a line that is there already.
+            let l = l.trim();
+            if !l.is_empty() && !l.starts_with("Parsed '") && !l.starts_with("Last message repeated") {
                 if last.len() == 12 {
                     last.remove(0);
                 }
-                last.push(l.trim().chars().take(200).collect());
+                last.push(l.chars().take(200).collect());
             }
         }
         last
@@ -815,8 +829,9 @@ fn telling(said: &[String]) -> String {
     lines.iter().rev().find(|l| !general.iter().any(|g| l.starts_with(g))).or(lines.last()).cloned().unwrap_or_default()
 }
 
-/// Ask the copier to finish its file (ffmpeg: SIGINT, mpv: SIGTERM), then kill it.
-async fn end_child(child: &mut tokio::process::Child, ffmpeg: bool) {
+/// Ask the copier to finish its file and leave the server (ffmpeg: SIGINT,
+/// mpv: SIGTERM), then kill it.
+pub(crate) async fn end_child(child: &mut tokio::process::Child, ffmpeg: bool) {
     if let Some(pid) = child.id() {
         // SAFETY: plain signal to our own child.
         unsafe { libc::kill(pid as libc::pid_t, if ffmpeg { libc::SIGINT } else { libc::SIGTERM }) };
@@ -994,6 +1009,10 @@ mod tests {
                 let (_tx, rx) = tokio::sync::watch::channel(false);
                 let until = tokio::time::Instant::now() + Duration::from_secs(secs);
                 let r = copy_stream(Some(&ffmpeg), Path::new("mpv"), &box_.url, &out, until, rx, Arc::default()).await;
+                // Without stopping the channel on TV.
+                assert!(box_.url.contains("avm=1"));
+                let asked = box_.requests.lock().unwrap().join("\n");
+                assert!(asked.contains("DESCRIBE") && !asked.contains("avm=1"), "{asked}");
                 (r, out)
             }
         };
@@ -1014,6 +1033,18 @@ mod tests {
         assert_eq!(tracks.into_iter().collect::<Vec<_>>(), ["mp2", "mpeg2video"]);
         let e = refused.unwrap_err().to_string();
         assert!(e.contains("503"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn the_lines_that_say_something() {
+        let mut child = tokio::process::Command::new("sh")
+            .args(["-c", "printf \"a reason\\n    Last message repeated 1 times\\n\\nParsed 'x'\\n\" >&2"])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let lines = last_lines(child.stderr.take()).await.unwrap();
+        child.wait().await.unwrap();
+        assert_eq!(lines, ["a reason"]);
     }
 
     #[test]
