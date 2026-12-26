@@ -6,7 +6,7 @@ Pages for the TV with the weather, football results, fuel prices and motorway cl
 [Settings](settings) → TV & video → **Information pages** opens the pages, and the pencil at the top their setup. Administrator devices can change them; they are stored on the player.
 - **Add a page** makes up to four pages, each with up to four parts. **Add a part** puts the weather, football, fuel prices or motorways on it. Tap a part to change it. The menu next to it moves or removes it.
 - A page with a single part shows it in full at once. With several, the first one gets the most room.
-- **Key on the remote** chooses the key that shows this page, so each page can have its own, for example the app keys of a Bluetooth remote. The same is possible in Settings → TV & video → **TV remote keys**.
+- **Key on the remote** chooses the key that shows this page, so each page can have its own, for example the app keys of a Bluetooth remote. The same is possible in Settings → TV & video → **Remote control keys**.
 - **Close by itself** takes a page off the TV some minutes after the last key press. Choose *Never* to leave it there, for example for a match.
 
 ## On the TV

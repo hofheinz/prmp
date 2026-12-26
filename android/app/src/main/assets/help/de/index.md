@@ -26,6 +26,9 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 ## Information
 - [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen auf dem Fernseher
 
+## Fernbedienungen
+- [Tasten der Fernbedienung](remote-keys): was die Tasten bewirken, langes Drücken, Sendernummern eingeben
+
 ## Licht
 - [Licht](lights): eine Übersicht
 - [Lampen und Fernbedienungen hinzufügen](lights-add)

@@ -31,7 +31,7 @@
 //! caller; `op` is not re-entrant.
 
 use crate::config::{Config, OnTvStandby, TvOn, TvOnIdle};
-use crate::input;
+use crate::keys::Phase;
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
 use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec, UpmixParams};
@@ -142,9 +142,17 @@ pub struct PState {
     /// When black bars are removed by themselves (0.7.3; unset: DVDs).
     #[serde(default)]
     pub black_bars: Option<crate::video::view::BlackBars>,
-    /// Remote keys assigned to actions (0.7.3): key name → action.
+    /// Remote keys assigned to actions (0.7.3): the key's name, `_long`
+    /// behind it for holding it down → the action (see
+    /// [`crate::actions`]).
     #[serde(default)]
     pub remote_keys: std::collections::BTreeMap<String, String>,
+    /// How long a channel number's digits wait for more (`[input]
+    /// number_wait` unless set), and a long press lasts (`long_press`).
+    #[serde(default)]
+    pub number_wait_ms: Option<u32>,
+    #[serde(default)]
+    pub long_press_ms: Option<u32>,
     /// Whether a playlist of online videos goes on to the next video by
     /// itself (0.8.18; unset: yes). Other lists never do.
     #[serde(default)]
@@ -397,8 +405,8 @@ pub struct Player {
     videos: Option<Arc<crate::video::Videos>>,
     /// The lights (when `[lights] enabled` and reachable).
     pub lights: Option<Arc<crate::lights::LightsCtl>>,
-    /// Channel number being typed on the remote, and a counter per digit.
-    tv_number: Mutex<(u32, u64)>,
+    /// The keys of remote controls (0.8.47).
+    pub keys: keys_ctl::Keys,
     /// How often the channel was opened again by itself since it was
     /// chosen, or since it last played for a while (0.8.35).
     tv_tries: std::sync::atomic::AtomicUsize,
@@ -463,6 +471,8 @@ impl Drop for Starting<'_> {
 pub mod guide_ctl;
 #[path = "player_info.rs"]
 pub mod info_ctl;
+#[path = "player_keys.rs"]
+pub mod keys_ctl;
 #[path = "player_online.rs"]
 pub mod online_ctl;
 #[path = "player_radio.rs"]
@@ -556,8 +566,6 @@ pub struct Options {
     pub subtitles: Option<crate::video::SubtitleMode>,
     pub video_mode: Option<String>,
     pub black_bars: Option<crate::video::view::BlackBars>,
-    /// Key → action; "default" gives a key its own function back.
-    pub remote_keys: Option<std::collections::BTreeMap<String, String>>,
     pub online_autoplay: Option<bool>,
 }
 
@@ -601,6 +609,12 @@ impl Player {
             st.current = None;
             st.position_ms = 0;
         }
+        // Actions as an older player called them.
+        let (keys, bad) = crate::actions::read_assigned(&st.remote_keys);
+        for b in bad {
+            tracing::warn!("a remote key's assignment is dropped: {b}");
+        }
+        st.remote_keys = keys;
         st.status = if st.current.is_some() && st.position_ms > 0 { Status::Paused } else { Status::Stopped };
         if st.replaygain.is_empty() {
             st.replaygain = cfg.audio.replaygain.clone();
@@ -681,7 +695,7 @@ impl Player {
             display,
             videos,
             lights,
-            tv_number: Mutex::new((0, 0)),
+            keys: keys_ctl::Keys::new(&cfg.input),
             tv_tries: Default::default(),
             tv_steps: Default::default(),
             keys_seen: Default::default(),
@@ -841,7 +855,6 @@ impl Player {
             "subtitles": st.subtitles.unwrap_or_default(),
             "video_mode": st.video_mode.as_deref().unwrap_or(crate::video::picture::AUTO),
             "black_bars": st.black_bars.unwrap_or_default(),
-            "remote_keys": st.remote_keys,
             "online_autoplay": st.online_autoplay.unwrap_or(true),
             // Rises with every status: an app keeps the newest when the
             // answer to a command and an event arrive out of order.
@@ -1003,24 +1016,43 @@ impl Player {
         self.power.playback_idle();
     }
 
+    /// Play: `item` of the queue from its start, or (`None`) go on with
+    /// what is on or was on last.
     pub async fn play(self: &Arc<Self>, item: Option<u64>, force: bool) -> Result<(), PlayerError> {
+        self.play_or(item, item.is_none(), force).await
+    }
+
+    /// Go on with the music, whatever else is on (0.8.47).
+    pub async fn play_music(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
+        if !self.music_enabled() {
+            return Err(PlayerError::BadRequest("music is switched off".into()));
+        }
+        if self.state.lock().unwrap().first().is_none() {
+            return Err(PlayerError::EmptyQueue);
+        }
+        self.play_or(None, false, force).await
+    }
+
+    /// `any`: a video, the radio or a web page that is on goes on;
+    /// otherwise it ends for the music.
+    async fn play_or(self: &Arc<Self>, item: Option<u64>, any: bool, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
         let on_screen = self.on_screen();
         if let Some(s) = self.web_session() {
-            if item.is_none() {
+            if any {
                 self.web_media(&s, "play").await;
                 return Ok(());
             }
             self.web_stop_locked().await;
         }
         if let Some(a) = self.active_video() {
-            if item.is_none() {
+            if any {
                 return self.video_resume(&a, force).await;
             }
             self.video_stop_locked().await;
         }
         if self.radio_session().is_some() {
-            if item.is_none() {
+            if any {
                 return if self.radio_active() { Ok(()) } else { self.radio_resume_locked(force).await };
             }
             self.radio_yield().await;
@@ -1327,12 +1359,8 @@ impl Player {
             subtitles,
             video_mode,
             black_bars,
-            remote_keys,
             online_autoplay,
         } = o;
-        if let Some(m) = &remote_keys {
-            remote_ctl::check_keys(m)?;
-        }
         if let Some(m) = &video_mode
             && !crate::video::picture::valid_setting(m)
         {
@@ -1434,15 +1462,6 @@ impl Player {
             }
             if let Some(on) = online_autoplay {
                 st.online_autoplay = Some(on);
-            }
-            if let Some(m) = remote_keys {
-                for (k, a) in m {
-                    if a == "default" {
-                        st.remote_keys.remove(&k);
-                    } else {
-                        st.remote_keys.insert(k, a);
-                    }
-                }
             }
             layout_changed && st.status == Status::Playing
         };
@@ -1649,148 +1668,6 @@ impl Player {
         }
     }
 
-    /// A key as it comes from a remote control: [`Player::remote_key`], but
-    /// one that takes long (mpv does not answer, a channel is slow to end)
-    /// does not hold up those after it (0.8.43).
-    pub async fn remote_press(self: &Arc<Self>, k: u8, from: Option<&str>) {
-        self.keys_seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        // Between two channels nothing is on: OK would be Play, not the
-        // guide. So it has its turn after the start.
-        let starting = self.starting.lock().unwrap().as_ref().map(|s| s["kind"] == "channel");
-        if starting.is_some_and(|channel| remote_ctl::waits_for_start(k, self.remote_action(k).as_deref(), channel)) {
-            let _ = tokio::time::timeout(KEY_START, self.op.lock()).await;
-        }
-        let (p, from) = (self.clone(), from.map(str::to_string));
-        let mut key = tokio::spawn(async move {
-            let begun = Instant::now();
-            p.remote_key(k, from.as_deref()).await;
-            let took = begun.elapsed();
-            if took >= KEY_SLOW {
-                let name = remote_ctl::key_name(k).map_or_else(|| format!("{k:#04x}"), str::to_string);
-                tracing::info!("remote control: the key {name} took {:.1} s", took.as_secs_f64());
-            }
-        });
-        // Not over by then: it goes on by itself.
-        let _ = tokio::time::timeout(KEY_WAIT, &mut key).await;
-    }
-
-    /// A key of the TV remote (by CEC, `from` none) or of a remote control
-    /// connected to the player itself (`from` its name; see
-    /// [`crate::input`]), as a CEC key code: the guide, teletext and an
-    /// information page on the TV take it while open, a web page while shown; else what the user
-    /// assigned to it, else what it always does.
-    pub async fn remote_key(self: &Arc<Self>, k: u8, from: Option<&str>) {
-        // Samsung's own code for Back.
-        let k = if k == key::AN_RETURN { key::EXIT } else { k };
-        if from.is_some() {
-            self.tv.lock().unwrap().last_key = Some(Instant::now());
-        }
-        // Volume (unless assigned otherwise) whatever the TV shows: it
-        // would close the guide or teletext.
-        if matches!(k, key::VOLUME_UP | key::VOLUME_DOWN | key::MUTE) && self.remote_action(k).is_none() {
-            let cmd = match k {
-                key::VOLUME_UP => "up",
-                key::VOLUME_DOWN => "down",
-                _ => "mute",
-            };
-            if let Err(e) = self.volume(cmd, None).await {
-                tracing::debug!("remote key {k:#x}: {e}");
-            }
-            return;
-        }
-        if self.screen_guide_remote(k).await || self.teletext_remote(k).await || self.info_remote(k) {
-            return;
-        }
-        if let Some(s) = self.web_session()
-            && self.web_remote(&s, k).await
-        {
-            return;
-        }
-        let video = self.active_video();
-        // The radio plays (or is paused): channel and number keys choose stations.
-        let radio = video.is_none() && self.radio_session().is_some();
-        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
-        if let Some(action) = self.remote_action(k) {
-            if let Err(e) = self.remote_do(&action).await {
-                tracing::debug!("remote key {k:#x} ({action}): {e}");
-            }
-            return;
-        }
-        let r = match k {
-            // Live TV: OK, the guide key or the channel list key
-            // (Samsung) show the guide on the TV; the guide key
-            // also starts TV.
-            key::SELECT if tv_on => self.screen_guide_show().await,
-            // The teletext key and the colour keys open teletext.
-            k if tv_on && ttx_ctl::opens_teletext(k) && self.teletext.enabled() => {
-                self.teletext_show(None, None, None).await
-            }
-            key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
-                self.screen_guide_show().await
-            }
-            key::DISPLAY_INFORMATION if tv_on => {
-                self.tv_banner_again().await;
-                Ok(())
-            }
-            key::PLAY | key::PLAY_FUNCTION => self.play(None, true).await,
-            key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
-            key::STOP | key::STOP_FUNCTION => {
-                self.stop().await;
-                Ok(())
-            }
-            key::FORWARD | key::FAST_FORWARD => self.next().await,
-            key::BACKWARD | key::REWIND => self.previous().await,
-            // Radio: channel keys and up/down step through the
-            // favourites, number keys choose one.
-            key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN if radio => {
-                let step = if k == key::CHANNEL_UP || k == key::UP { 1 } else { -1 };
-                self.radio_play(radio_ctl::RadioPick::Step(step), true).await
-            }
-            key::NUMBER_0..=key::NUMBER_9 if radio => {
-                self.radio_digit(k - key::NUMBER_0);
-                Ok(())
-            }
-            // Live TV: channel keys, and up/down (not every TV
-            // passes the channel keys on); they also switch TV on.
-            key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
-                let step = if k == key::CHANNEL_UP { 1 } else { -1 };
-                self.tv_step(step).await
-            }
-            // Back during live TV, or a "last channel" key: the channel
-            // watched before (0.8.33).
-            key::EXIT if tv_on => self.tv_play(tv_ctl::Pick::Previous, true).await,
-            key::PREVIOUS_CHANNEL if self.tv_enabled() && !radio => self.tv_play(tv_ctl::Pick::Previous, true).await,
-            key::UP | key::DOWN if tv_on || self.tv_starting() => self.tv_step(if k == key::UP { 1 } else { -1 }).await,
-            key::NUMBER_0..=key::NUMBER_9 if self.tv_enabled() => {
-                self.tv_digit(k - key::NUMBER_0);
-                Ok(())
-            }
-            key::LEFT | key::RIGHT if video.as_ref().is_some_and(|a| a.channel.is_some()) => Ok(()),
-            key::LEFT | key::RIGHT if video.is_some() => {
-                self.video_nudge(video.as_ref().unwrap(), k == key::RIGHT).await;
-                Ok(())
-            }
-            // A remote control of the player's own (0.8.27): power and
-            // volume (a TV keeps its own keys for these), subtitles.
-            key::POWER | input::POWER_TOGGLE | key::POWER_OFF_FUNCTION | key::POWER_ON_FUNCTION if from.is_some() => {
-                self.tv_power(match k {
-                    key::POWER_OFF_FUNCTION => Some(false),
-                    key::POWER_ON_FUNCTION => Some(true),
-                    _ => None,
-                })
-                .await
-            }
-            input::SUBTITLES if video.is_some() => self.remote_do("subtitles").await,
-            _ => {
-                remote_ctl::unused_key(&[k], false, from);
-                Ok(())
-            }
-        };
-        if let Err(e) = r {
-            tracing::debug!("remote key {k:#x}: {e}");
-        }
-    }
-
     /// React to CEC bus events.
     pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
         match &ev {
@@ -1798,7 +1675,7 @@ impl Player {
                 let mut tv = self.tv.lock().unwrap();
                 tv.on_since.get_or_insert_with(Instant::now);
             }
-            BusEvent::Key(_) => self.tv.lock().unwrap().last_key = Some(Instant::now()),
+            BusEvent::Key(_) | BusEvent::VendorKey(_) => self.tv.lock().unwrap().last_key = Some(Instant::now()),
             BusEvent::AddressChanged(Some(_)) => self.power.address_seen(),
             _ => {}
         }
@@ -1809,17 +1686,16 @@ impl Player {
             BusEvent::ActiveSource { ours: false, .. } => self.on_tv_input(false).await,
             _ => {}
         }
-        // The TV remote's keys: as those of a remote control of the
-        // player's own (see `remote_key`).
-        if let BusEvent::Key(k) = ev {
+        // The TV remote's keys (see `keys_ctl`).
+        let key = match &ev {
+            BusEvent::Key(k) => Some((Some(crate::keys::Key::cec(*k)), Phase::Down)),
+            BusEvent::VendorKey(code) => Some((Some(crate::keys::Key::Vendor(code.clone())), Phase::Down)),
+            BusEvent::KeyReleased => Some((None, Phase::Up)),
+            _ => None,
+        };
+        if let Some((k, phase)) = key {
             if self.cfg.cec.remote_keys {
-                self.remote_press(k, None).await;
-            }
-            return;
-        }
-        if let BusEvent::VendorKey(code) = &ev {
-            if self.cfg.cec.remote_keys {
-                remote_ctl::unused_key(code, true, None);
+                self.keys.tv_key(k, phase);
             }
             return;
         }

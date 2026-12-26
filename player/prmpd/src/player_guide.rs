@@ -237,23 +237,15 @@ impl Player {
 
     /// A remote key while the guide may be open: true if the guide took it.
     /// Keys it does not use close it (and then do what they always do).
-    pub(super) async fn screen_guide_remote(self: &Arc<Self>, code: u8) -> bool {
-        if !self.screen_guide_open() {
-            return false;
-        }
+    pub(super) async fn screen_guide_remote(self: &Arc<Self>, code: u8) {
         let r = match guide_key(code) {
             Some(GuideKey::Key(k)) => self.screen_guide_key(k).await.map(|_| ()),
             Some(GuideKey::Toggle) => self.screen_guide_toggle().await,
-            None => {
-                tracing::info!("remote key {code:#04x}: closes the TV guide");
-                self.screen_guide_close().await;
-                return false;
-            }
+            None => return,
         };
         if let Err(e) = r {
             tracing::info!("TV guide, key {code:#04x}: {e}");
         }
-        true
     }
 }
 

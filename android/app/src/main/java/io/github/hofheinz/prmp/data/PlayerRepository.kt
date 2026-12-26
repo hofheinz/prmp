@@ -12,6 +12,7 @@ import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
 import io.github.hofheinz.prmp.api.QueueAddResult
+import io.github.hofheinz.prmp.api.RemoteKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
@@ -148,6 +149,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _info = MutableStateFlow<InfoSettings?>(null)
     /** The information pages as they are set up; null until loaded, or without capability `info_pages`. */
     val info: StateFlow<InfoSettings?> = _info.asStateFlow()
+    private val _keys = MutableStateFlow<RemoteKeys?>(null)
+    /** What the keys of remote controls do; null until [refreshKeys]. */
+    val keys: StateFlow<RemoteKeys?> = _keys.asStateFlow()
     /** A recording was planned, started, finished or removed: event `recordings`. */
     val recordingsChanged: SharedFlow<Unit> = _recordingsChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -278,6 +282,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _queue.value = null
         _favorites.value = null
         _info.value = null
+        _keys.value = null
         _scanning.value = false
         if (config != null && users > 0) connect()
     }
@@ -466,7 +471,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /**
      * One event of the player, by its `type`: `status` is applied; `queue`,
-     * `favorites`, `info_pages` and `devices` load again what changed; `library`, `playlists`,
+     * `favorites`, `info_pages`, `keys` and `devices` load again what changed; `library`, `playlists`,
      * `videos`, `artist_image`, `lights`, `zigbee`, `tv`, `tv_guide`,
      * `recordings`, `online`, `radio`, `web`, `lyrics` fire their flow;
      * `error`, `notice` and `lights_problem` become messages. Unknown types and
@@ -501,6 +506,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "tv" -> _tvChanged.tryEmit(Unit)
             "tv_guide" -> _tvGuideChanged.tryEmit(Unit)
             "info_pages" -> scope.launch { refreshInfo() }
+            // Loaded where they are shown.
+            "keys" -> if (_keys.value != null) scope.launch { refreshKeys() }
             "recordings" -> _recordingsChanged.tryEmit(Unit)
             "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
             "radio" -> _radioChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
@@ -589,6 +596,19 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     suspend fun changeInfo(block: suspend ApiClient.() -> InfoSettings): Boolean {
         val a = api ?: return false
         return exec { block().also { if (a === api) _info.value = it } }
+    }
+
+    /** Load what the keys of remote controls do; failures are ignored. */
+    suspend fun refreshKeys() {
+        val a = api ?: return
+        if (_status.value?.status?.server?.capabilities?.contains("keys") == false) return
+        runCatching { a.keys(detailsLanguage()) }.onSuccess { if (a === api) _keys.value = it }
+    }
+
+    /** Assign keys to actions, or set their waiting times ([exec]); [keys] follows at once. */
+    suspend fun changeKeys(assign: Map<String, String?> = emptyMap(), numberWait: Double? = null, longPress: Double? = null): Boolean {
+        val a = api ?: return false
+        return exec { setKeys(detailsLanguage(), assign, numberWait, longPress).also { if (a === api) _keys.value = it } }
     }
 
     /** Load the favourites now, unless the player lacks them; failures are ignored. */

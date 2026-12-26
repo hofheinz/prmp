@@ -28,7 +28,7 @@ Die letzten 20 gehörten Sender, die neuesten zuerst. Über das Menü entfernst 
 
 Auch die TV-Fernbedienung funktioniert (HDMI-CEC):
 - **CH+** und **CH−** oder die Pfeiltasten **Nach oben** und **Nach unten** schalten zum nächsten oder vorherigen Favoriten.
-- Die **Zifferntasten** wählen einen Favoriten nach seinem Platz in der Liste. 1 ist der erste.
+- Die **Zifferntasten** wählen einen Favoriten nach seinem Platz in der Liste, auch mit zwei Ziffern. 1 ist der erste. Mehr dazu steht unter [Tasten der Fernbedienung](remote-keys).
 
 Bricht die Verbindung ab, verbindet sich der Player von selbst einige Male neu, mit wachsenden Pausen. Bleibt der Sender stumm, zeigt [Läuft gerade](now-playing) das an. Radio lässt sich nicht vor- oder zurückspulen.
 

@@ -39,27 +39,18 @@ private fun tvOnIdleLabel(t: String) = when (t) {
 }
 
 /**
- * The TV's remote control, the volume shown on the TV, and what the player
+ * The keys of remote controls, the volume shown on the TV, and what the player
  * does when the TV switches off and comes back on: options stored on the
  * player (shared by all devices).
  */
 @Composable
-fun TvSettings() {
+fun TvSettings(onRemoteKeys: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
     val caps = st.server?.capabilities.orEmpty()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    if ("remote_keys" in caps) {
-        RemoteKeysSetting(
-            st.remoteKeys,
-            guide = "tv_screen_guide" in caps,
-            teletext = "teletext" in caps,
-            remote = "remote_input" in caps,
-            lastChannel = "tv_previous" in caps,
-            info = "info_pages" in caps,
-        )
-    }
+    if ("keys" in caps) RemoteKeysSetting(onRemoteKeys)
     if ("volume_on_tv" in caps && st.volumeControl.adjustable) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_volume_on_tv)) },

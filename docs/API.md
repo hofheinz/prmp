@@ -111,8 +111,7 @@ show a feature only when `server.capabilities` lists it:
 | `online_video` | `[online_video] enabled` |
 | `mediathek` | `[online_video] enabled` and `mediathek` (since 0.8.25) |
 | `guide_mediathek` | `[online_video]`, `[live_tv]` and `[downloads]` enabled (since 0.8.29) |
-| `remote_keys` | `[cec] enabled` and `remote_keys`, or `[input] enabled` |
-| `remote_input` | `[input] enabled`: a remote control of the player's own, with more keys to assign (since 0.8.27) |
+| `keys` | `[cec] enabled` and `remote_keys`, or `[input] enabled`: [remote control keys](#remote-control-keys) (since 0.8.47; before: `remote_keys`, `remote_input`) |
 | `radio` | `[radio] enabled` |
 | `web` | `[web] enabled` |
 | `info_pages` | `[info_pages]` and `[downloads]` enabled (since 0.8.40) |
@@ -143,7 +142,7 @@ the same object. Keys:
 | `position_ms`, `duration_ms` | Of the current track |
 | `queue_version`, `queue_length` | The queue |
 | `shuffle`, `repeat` (`off`, `all`, `one`), `replaygain`, `layout`, `upmix`, `upmix_params` | Music settings |
-| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `tv_on_idle` (`blank`, `live_tv`, `radio`: when nothing was on before), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `online_autoplay` (bool, default true), `volume_on_tv` (bool: the volume is shown on the TV when it changes), `remote_keys` | Player settings (see `PUT /player/options`) |
+| `tv_standby` (`pause`, `stop`, `rewake`), `tv_on` (`live_tv`, `resume`, `blank`), `tv_on_idle` (`blank`, `live_tv`, `radio`: when nothing was on before), `subtitles` (`off`, `forced`, `on`), `video_mode`, `black_bars` (`never`, `always`, `dvd`), `online_autoplay` (bool, default true), `volume_on_tv` (bool: the volume is shown on the TV when it changes) | Player settings (see `PUT /player/options`) |
 | `power` | `{cec, tv, active_source, switched_on_by_us}`. `tv`: `on`, `standby`, `to_on`, `to_standby`, `unknown`, or null if the player does not know, as with a TV that was off when the player started and gives it no HDMI-CEC address: a power button should send `on` then, unless something is on |
 | `volume` | `{kind: "cec" \| "software" \| "none", player: {level, muted}}`; with `software` also `level` and `muted` |
 | `mode` | What has the TV and the sound: `music`, `radio`, `video` or `web` |
@@ -185,6 +184,7 @@ the connection). Largest message accepted: 64 KiB.
 | `radio` | `what` (`favorites`, `recent`) | Radio lists changed |
 | `web` | `what: "bookmarks"` | Bookmarks changed |
 | `info_pages` | — | The information pages were set up anew (fetch `GET /info`); what the TV shows of them is in the status (`info`) |
+| `keys` | — | What a remote's keys do, or their waiting times, changed (fetch `GET /keys`; since 0.8.47) |
 | `lights` | — | Light setup or state changed (fetch `GET /lights`) |
 | `zigbee` | `event`: `changed`, `joined`, `interview`, `left`, `action`, `permit_join`, with `name`, `ieee`, `status`, `supported`, `action`, `group`, `seconds` as they apply | The Zigbee network |
 | `lights_problem` | `target`, `what` | A frame not delivered (only while the lights' debug mode is on) |
@@ -210,11 +210,50 @@ the connection). Largest message accepted: 64 KiB.
 | `POST /player/pause`, `/player/stop`, `/player/next`, `/player/previous` | — | Status. They act on what plays: music, a video, a channel (next/previous: the next channel), the radio (the next favourite), a list of online videos |
 | `POST /player/toggle` | Body optional: `{force}` | Status. Play or pause |
 | `POST /player/seek` | `{"position_ms"}` | Status |
-| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `tv_on_idle`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `volume_on_tv` (bool), `remote_keys` ({key: action}; `default`: the key's own function; keys `up`, `down`, `left`, `right`, `select`, `back`, `volume_up`, `volume_down`, `mute`, `red`, `green`, `yellow`, `blue`, and of a remote control of the player's own (`remote_input`) `power`, `home`, `settings`, `info`, `subtitles`, `app1`–`app4`; actions as in DESIGN §8.13 *Remote keys*, among them `guide`, `teletext`, `channel_previous`, `tv_power` and (since 0.8.40) `info_page`, `info_page_2` to `info_page_4`) | Status. Shared by all apps and kept across restarts |
+| `PUT /player/options` | Body optional, each field optional: `shuffle` (bool), `repeat`, `replaygain` (`auto`, `album`, `track`, `off`), `layout` (`stereo`, `5.1`), `upmix` (a preset), `upmix_params` ({field: number}, makes the upmix `custom`), `tv_standby`, `tv_on`, `tv_on_idle`, `subtitles`, `video_mode` (`auto` or a name from `GET /video/modes`), `black_bars`, `online_autoplay` (bool: an online playlist goes on to its next video by itself), `volume_on_tv` (bool) | Status. Shared by all apps and kept across restarts |
 | `GET /player/upmix` | — | `{presets: [{name, params}], fields: [{name, min, max, step, unit}], current, params, custom}` |
 | `POST /player/speaker-test` | `{"channel": "fl" \| "fr" \| "c" \| "lfe" \| "sl" \| "sr" \| "all", force}` | Status. Pink noise on one speaker or each in turn; pauses playback; 400 while a video plays |
 | `POST /volume/{cmd}` | `cmd`: `up`, `down`, `mute` (toggle), `unmute`, or a level `0`–`100` (not by CEC). Query `target`: `tv` (CEC) or `player` (the player's own level); none: the configured control | `{"ok": true}`; 400 if that control is not there; 503 `cec_error` |
 | `POST /tv-power/{cmd}` | `cmd`: `on` (the TV shows the player), `off` (standby) or `toggle`, by HDMI-CEC (since 0.8.33) | Status. `off` does what the TV's own remote does: what plays stops or pauses (`tv_standby`; never woken again), and `power.tv` is `to_standby` at once. `on` answers once the TV is on, up to 30 s later, with `starting` of kind `tv` meanwhile; then starts what `tv_on` or `tv_on_idle` says, as when the TV is switched on with its own remote (since 0.8.34); with nothing on, `tv_on_idle` also if the TV was on already (since 0.8.39). While something is `starting`, `on` does nothing. 400 without HDMI-CEC; 503 `video_error` if the TV did not take the standby or did not come on |
+
+## Remote control keys
+
+Need the capability `keys` (since 0.8.47; before, `remote_keys` in
+`PUT /player/options` and in the status). What the keys of the TV's remote
+(over HDMI-CEC) and of a remote of the player's own do. Any paired device may
+change it. All answers with texts take the query `lang` (`en`, `de`; default:
+the language of the TV's texts).
+
+A **key** has a name: one of `keys` (`red`, `up`, `number_5`, `app1` …),
+Linux's (`KEY_PROG1`) or `usage_` with the code the remote sends. `_long`
+behind it: held down. An **action** is one of `actions`, with a value after a
+colon if it takes one: `seek_back:30`, `channel:Arte`. Actions with a value
+that is not `needed` work without. A name that stands for a thing (`kind`
+`name`) is looked up when the key is pressed: as its number in the list, or
+its name, whatever the case.
+
+| Route | Request | Answer, notes |
+|---|---|---|
+| `GET /keys` | — | The overview (below) |
+| `PUT /keys` | Each optional: `assign` ({key: action, or null}), `number_wait`, `long_press` (seconds) | The overview with `changed`, the names of the keys assigned as the player writes them. `usual`: the key's own function, also if the configuration says otherwise; null: what the configuration says. 400 `bad_request` for a key, action, value or time that cannot be, and then nothing changes. Event `keys` |
+| `POST /keys/learn` | Body optional: `{wait}`, seconds (1–60, default 30) | Waits for the next key on a remote; it does nothing else that time, and a long press is told from a short one. `{key, of, long, key_text, of_text, remote, action, text}`: `of` is the key without `_long`, `remote` the name of the player's own remote (null: the TV's), `action` and `text` what it is assigned to (null: nothing). `{"key": null}`: none came |
+| `POST /keys/press` | `{"key"}` | `{"ok": true}`. As if the key were pressed on a remote of the player's own |
+| `POST /keys/do` | `{"action"}` | Status. Carries out an action; errors as for the route that does the same |
+
+The overview: `assigned` (`[{key, of, long, key_text, of_text, action, text,
+by}]`, `by` `app` or `config`), `keys` (`[{name, text}]`), `groups` (`[{name,
+text}]`), `actions`, `choices` (by what a name stands for, such as `channel`:
+`[{value, text}]`), `number_wait` (seconds the digits of a channel number wait
+for more) and `long_press` (seconds until a key counts as held down), each with
+its `_range` (`[least, most]`), `tv` (the TV's keys are taken) and `remotes`
+(names of the player's own remotes connected now).
+
+An action is `{name, group, text, with, value, repeats, available}`: `with` is
+its text with a value, which stands in place of `{}` (null: it takes none);
+`value` is null or `{kind: "number", needed, usual, min, max, unit}` or
+`{kind: "name", of, needed}`, `of` being the key into `choices`; `repeats`: it
+repeats while the key is held; `available`: the player has what it needs (else
+it can still be assigned).
 
 ## Queue
 
@@ -588,6 +627,7 @@ there):
 - playlists and favourites (`/playlists…`, `/favorites…`);
 - transport: `/player/{play,pause,toggle,stop,next,previous,seek}`,
   `PUT /player/options`, `/volume/{cmd}`, `/tv-power/{cmd}`;
+- remote control keys (`/keys…`);
 - live TV: `/tv/channels…` (including import and editing),
   `/tv/guide/channels`, `GET /tv/guide`, `GET`/`PUT /tv/guide/source`,
   `POST /tv/guide/update`, `/tv/play`, `/tv/screen-guide`, and only here

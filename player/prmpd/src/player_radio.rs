@@ -294,31 +294,6 @@ impl Player {
         self.radio_end(true).await;
     }
 
-    /// A digit from the remote while the radio plays: the favourite with
-    /// that number, after a pause (as for TV channels).
-    pub(super) fn radio_digit(self: &Arc<Self>, d: u8) {
-        let seq = {
-            let mut n = self.tv_number.lock().unwrap();
-            n.0 = (n.0 * 10 + d as u32) % 10_000;
-            n.1 += 1;
-            n.1
-        };
-        let p = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(tv_ctl::NUMBER_PAUSE).await;
-            let number = {
-                let mut n = p.tv_number.lock().unwrap();
-                if n.1 != seq {
-                    return; // another digit came
-                }
-                std::mem::take(&mut n.0)
-            };
-            if let Err(e) = p.radio_play(RadioPick::Number(number), true).await {
-                tracing::debug!("radio favourite {number}: {e}");
-            }
-        });
-    }
-
     /// The favourites changed: the playing station shows its new name,
     /// logo and favourite state.
     pub fn radio_refresh(&self) {

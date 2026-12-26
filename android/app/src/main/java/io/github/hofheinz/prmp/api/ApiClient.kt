@@ -165,6 +165,9 @@ class ApiClient(val server: ServerConfig) {
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T =
         ApiJson.decodeFromString(serializer<T>(), call("GET", url(path, *query)))
 
+    /** Decode an answer as [T]. */
+    private inline fun <reified T> decode(text: String): T = ApiJson.decodeFromString(serializer<T>(), text)
+
     /** [method] on [path] with [body] (and `If-Match` [version]); decode the answer as [T]. */
     private suspend inline fun <reified T> send(method: String, path: String, body: JsonObject? = null, version: Long? = null): T =
         ApiJson.decodeFromString(serializer<T>(), call(method, url(path), body, version))
@@ -216,8 +219,6 @@ class ApiClient(val server: ServerConfig) {
         subtitles: String? = null,
         videoMode: String? = null,
         blackBars: String? = null,
-        /** Key → action; "default" gives a key its own function back. */
-        remoteKeys: Map<String, String>? = null,
         onlineAutoplay: Boolean? = null,
         volumeOnTv: Boolean? = null,
     ): PlayerStatus =
@@ -234,7 +235,6 @@ class ApiClient(val server: ServerConfig) {
             subtitles?.let { put("subtitles", it) }
             videoMode?.let { put("video_mode", it) }
             blackBars?.let { put("black_bars", it) }
-            remoteKeys?.let { m -> put("remote_keys", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
             onlineAutoplay?.let { put("online_autoplay", it) }
             volumeOnTv?.let { put("volume_on_tv", it) }
         })
@@ -884,6 +884,23 @@ class ApiClient(val server: ServerConfig) {
         })
     /** `POST /tv/teletext/hide`: teletext off the TV. */
     suspend fun teletextHide(): TeletextShowResult = send("POST", "tv/teletext/hide")
+
+    // ---- the keys of remote controls (0.8.47, capability `keys`) ----
+    /** `GET /keys`: what they do and can do, in words of [lang]. */
+    suspend fun keys(lang: String): RemoteKeys = get("keys", "lang" to lang)
+    /**
+     * `PUT /keys`: [assign] keys to actions (null: no longer), and set the
+     * waiting times in seconds; what is null stays.
+     */
+    suspend fun setKeys(lang: String, assign: Map<String, String?> = emptyMap(), numberWait: Double? = null, longPress: Double? = null): RemoteKeys =
+        decode(call("PUT", url("keys", "lang" to lang), buildJsonObject {
+            put("assign", buildJsonObject { assign.forEach { (k, v) -> put(k, v) } })
+            numberWait?.let { put("number_wait", it) }
+            longPress?.let { put("long_press", it) }
+        }))
+    /** `POST /keys/learn`: the next key pressed on a remote control within [wait] seconds; it does nothing else. */
+    suspend fun learnKey(lang: String, wait: Int = 30): LearntKey =
+        decode(call("POST", url("keys/learn", "lang" to lang), buildJsonObject { put("wait", wait) }, slow = true))
 
     // ---- information pages (0.8.40, capability `info_pages`) ----
     /** `GET /info`: the pages as they are set up. */

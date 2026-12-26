@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 29;
+pub const CONFIG_VERSION: u32 = 30;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -64,9 +64,10 @@ impl Default for InfoPagesConfig {
     }
 }
 
-/// Remote controls connected to the player itself (since config version
-/// 26, 0.8.27): Bluetooth or USB input devices, read by prmpd (see
-/// [`crate::input`]).
+/// Remote controls: which ones connected to the player itself it takes
+/// (since config version 26, 0.8.27; Bluetooth or USB input devices, see
+/// [`crate::input`]), and what the keys of these and of the TV's remote do
+/// (since 30, 0.8.47, see [`crate::player::keys_ctl`]).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct InputConfig {
@@ -75,14 +76,22 @@ pub struct InputConfig {
     /// The devices to take, by (a part of) their names, case ignored;
     /// empty: every Bluetooth input device.
     pub devices: Vec<String>,
-    /// More keys: a Linux key name (`KEY_PROG1`) or number → one of
-    /// prmp's key names (e.g. `app1`, `home`, `subtitles`).
+    /// What keys do: a key's name ([`crate::keys::Slot`]) → an action
+    /// ([`crate::actions::Do`]). What is assigned in an app goes before.
     pub keys: std::collections::BTreeMap<String, String>,
+    /// Seconds a channel number's digits wait for more ([`NUMBER_WAIT`]).
+    pub number_wait: f64,
+    /// Seconds a key is held for a long press ([`LONG_PRESS`]).
+    pub long_press: f64,
 }
+
+/// What `[input] number_wait` and `long_press` can be, in seconds.
+pub const NUMBER_WAIT: std::ops::RangeInclusive<f64> = 0.5..=10.0;
+pub const LONG_PRESS: std::ops::RangeInclusive<f64> = 0.3..=3.0;
 
 impl Default for InputConfig {
     fn default() -> Self {
-        InputConfig { enabled: true, devices: Vec::new(), keys: Default::default() }
+        InputConfig { enabled: true, devices: Vec::new(), keys: Default::default(), number_wait: 2.0, long_press: 0.6 }
     }
 }
 
@@ -984,9 +993,9 @@ args = []
 tcp_ports = [80, 443]
 "#;
 
-/// The `[input]` section, added by the migration to version 26 (and in
-/// the example configuration).
-pub const INPUT_SECTION: &str = r#"
+/// The `[input]` section, added by the migration to version 26, as it
+/// was until version 29.
+const INPUT_SECTION_26: &str = r#"
 [input]
 # Remote controls connected to the player itself (0.8.27): a Bluetooth
 # remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
@@ -1003,6 +1012,115 @@ devices = []
 # power. E.g.:
 # keys = { KEY_PROG1 = "app1", "217" = "app2" }
 "#;
+
+/// The `[input]` section as it is since version 30.
+pub const INPUT_SECTION: &str = r#"
+[input]
+# Remote controls connected to the player itself (0.8.27): a Bluetooth
+# remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
+# (the user it runs as needs the group "input"); they do what the TV
+# remote's keys do, and also switch the TV on and off (power), set the
+# volume and show subtitles.
+enabled = true
+# Which input devices: their names, or parts of them (the log names each
+# remote control it takes); empty: every Bluetooth input device.
+devices = []
+# What keys do, on the TV's remote and on the player's own (0.8.47): a key
+# and an action, some with a value; "_long" behind the key: held down.
+# `prmpctl keys learn` says what a key is called, `prmpctl keys actions`
+# lists what keys can do. What is assigned in the app or with prmpctl goes
+# before what is said here. E.g.:
+# keys = { red = "info_page", app1 = "channel:Arte", app1_long = "radio" }
+# Seconds the digits of a channel number wait for more (0.5 to 10).
+# number_wait = 2.0
+# Seconds a key is held for a long press (0.3 to 3).
+# long_press = 0.6
+"#;
+
+/// The names keys had in `[input] keys` until version 29, where a Linux key
+/// was given one of them; since 30 it is given an action, such as acting
+/// as that key.
+const V30_KEYS: [&str; 22] = [
+    "up",
+    "down",
+    "left",
+    "right",
+    "select",
+    "back",
+    "volume_up",
+    "volume_down",
+    "mute",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "power",
+    "home",
+    "settings",
+    "info",
+    "subtitles",
+    "app1",
+    "app2",
+    "app3",
+    "app4",
+];
+
+/// 29 → 30 on the text: `[input] keys` gives actions (`"app1"` becomes
+/// `"key:app1"`), and the comments say so.
+fn v30_input_text(text: &str) -> String {
+    let comment = |s: &'static str, from: &str| -> &'static str {
+        let at = s.find(from).unwrap_or(0);
+        &s[at..]
+    };
+    let (old, new) =
+        (comment(INPUT_SECTION_26, "# Keys the player does not know"), comment(INPUT_SECTION, "# What keys do, on"));
+    let mut in_keys = false;
+    let mut in_input = false;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if let Some(h) = header_name(l) {
+                in_input = h == "input";
+                in_keys = h == "input.keys";
+            }
+            let t = l.trim_start();
+            if t.starts_with('#') || !(in_input || in_keys || t.starts_with("input.")) {
+                return l.to_string();
+            }
+            let mut out = String::new();
+            for (i, part) in l.split('=').enumerate() {
+                if i > 0 {
+                    out.push('=');
+                }
+                let value = part.trim_start();
+                let old = V30_KEYS.iter().find(|k| {
+                    ['"', '\'']
+                        .iter()
+                        .any(|q| value.strip_prefix(*q).is_some_and(|v| v.starts_with(&format!("{k}{q}"))))
+                });
+                match old {
+                    Some(_) if i > 0 => {
+                        out.push_str(&part[..part.len() - value.len()]);
+                        out.push_str(&value[..1]);
+                        out.push_str("key:");
+                        out.push_str(&value[1..]);
+                    }
+                    _ => out.push_str(part),
+                }
+            }
+            out
+        })
+        .collect();
+    let mut out = lines.join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out = out.replace(
+        " set the\n# volume and show subtitles. The app's Settings assign keys to actions.\n",
+        " set the\n# volume and show subtitles.\n",
+    );
+    if out.contains(old) { out.replace(old, new) } else { add_to_section(&out, "input", new) }
+}
 
 /// The `[info_pages]` section, added by the migration to version 29 (and
 /// in the example configuration).
@@ -1120,7 +1238,7 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
             // 25 → 26: [input] is new (the text gets it with comments).
             25 => {
                 if !t.contains_key("input")
-                    && let Ok(mut s) = toml::from_str::<toml::Table>(INPUT_SECTION)
+                    && let Ok(mut s) = toml::from_str::<toml::Table>(INPUT_SECTION_26)
                     && let Some(v) = s.remove("input")
                 {
                     t.insert("input".into(), v);
@@ -1137,6 +1255,16 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     && let Some(v) = s.remove("info_pages")
                 {
                     t.insert("info_pages".into(), v);
+                }
+            }
+            // 29 → 30: `[input] keys` gives a key an action, not the name
+            // of a key it stands for.
+            29 => {
+                let keys = t.get_mut("input").and_then(|i| i.get_mut("keys")).and_then(|k| k.as_table_mut());
+                for (_, v) in keys.into_iter().flatten() {
+                    if let Some(k) = v.as_str().filter(|k| V30_KEYS.contains(k)) {
+                        *v = toml::Value::String(format!("key:{k}"));
+                    }
                 }
             }
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
@@ -1280,8 +1408,9 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             24 => out = add_to_section(&out, "mpv", AUDIO_DESCRIPTION_COMMENT),
             26 => out = add_tv_on_idle(&out),
             27 => out = add_to_section(&out, "audio", VOLUME_ON_TV_COMMENT),
-            25 => add_section(&mut out, "input", INPUT_SECTION),
+            25 => add_section(&mut out, "input", INPUT_SECTION_26),
             28 => add_section(&mut out, "info_pages", INFO_PAGES_SECTION),
+            29 => out = v30_input_text(&out),
             18 => {
                 // A file without the section keeps recording off (the default).
                 if has_section(&out, "recordings") {
@@ -2238,6 +2367,16 @@ impl Config {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        for (name, s, range) in
+            [("number_wait", self.input.number_wait, NUMBER_WAIT), ("long_press", self.input.long_press, LONG_PRESS)]
+        {
+            anyhow::ensure!(
+                range.contains(&s),
+                "[input] {name} must be from {} to {} (seconds)",
+                range.start(),
+                range.end()
+            );
+        }
         anyhow::ensure!(
             matches!(self.audio.layout.as_str(), "stereo" | "5.1"),
             "[audio] layout must be \"stereo\" or \"5.1\""
@@ -2420,9 +2559,10 @@ mod tests {
                         assert_eq!(new[n]["enabled"].as_bool(), Some(on), "{what}: [{n}]");
                     }
                     // [info_pages] has no other key, so it cannot be in the
-                    // old file here; it is new and on.
+                    // old file here; before version 29 it is new and on.
                     let (new, old): (Vec<_>, Vec<_>) = m.parts.iter().partition(|p| p.name == "info_pages");
-                    assert!(new.len() == 1 && new[0].on && new[0].added, "{what}: {new:?}");
+                    let is_new: Vec<_> = new.iter().map(|p| (p.on, p.added)).collect();
+                    assert_eq!(is_new, if version < 29 { vec![(true, true)] } else { vec![] }, "{what}");
                     assert_eq!(old.len(), parts.len(), "{what}");
                     assert!(old.iter().all(|p| p.on == on && !p.added), "{what}: {old:?}");
                 }
@@ -2482,7 +2622,10 @@ mod tests {
         let old = "version = 22\n[music]\npath = \"/m\"\n";
         std::fs::write(&target, old).unwrap();
         assert_eq!(Config::migrate_file(&f).unwrap().unwrap().put_back, None);
-        assert!(f.is_symlink() && std::fs::read_to_string(&target).unwrap().contains("version = 29"));
+        assert!(
+            f.is_symlink()
+                && std::fs::read_to_string(&target).unwrap().contains(&format!("version = {CONFIG_VERSION}"))
+        );
         std::fs::write(&target, "version = 27\n[music]\nenabled = false\n").unwrap();
         assert_eq!(Config::migrate_file(&f).unwrap().unwrap().put_back, None, "only older backups");
         std::fs::write(&target, old).unwrap();
@@ -2657,6 +2800,37 @@ mod tests {
     }
 
     #[test]
+    fn migration_29_to_30_gives_keys_actions() {
+        // The section as it was: the new comments.
+        let old = format!("version = 29\n[audio]\n{INPUT_SECTION_26}\n[web]\nenabled = true\n");
+        let new = migrate_text_to(&old, 29, 30);
+        assert_eq!(new, format!("version = 30\n[audio]\n{INPUT_SECTION}\n[web]\nenabled = true\n"));
+        assert!(include_str!("../../../deploy/prmp.toml.example").contains(INPUT_SECTION.trim_start()));
+        // Keys in each way they can be written; other sections stay.
+        for keys in [
+            "[input]\nkeys = { KEY_PROG1 = \"app1\", \"217\"=\"mute\" } # mine\ndevices = [\"home\"]\n",
+            "[input]\n# mine\n\n[input.keys]\nKEY_PROG1 = 'app1' # \"=\"\n217 = \"mute\"\n[web]\nenabled = true\n",
+            "input.keys.KEY_PROG1 = \"app1\"\ninput.keys.217 = \"mute\"\n",
+        ] {
+            let old = format!("version = 29\n{keys}");
+            let new = migrate_text_to(&old, 29, 30);
+            let mut table: toml::Table = toml::from_str(&old).unwrap();
+            migrate_table_to(&mut table, 29, 30);
+            assert_eq!(toml::from_str::<toml::Table>(&new).unwrap(), table, "{new}");
+            let cfg = Config::parse(&new).unwrap().0;
+            assert_eq!(cfg.input.keys["KEY_PROG1"], "key:app1");
+            assert_eq!(cfg.input.keys["217"], "key:mute");
+            assert_eq!((cfg.input.number_wait, cfg.input.long_press), (2.0, 0.6));
+        }
+        // The waiting times: whole numbers too, within their ranges.
+        let input = |s: &str| {
+            Config::parse(&format!("version = 30\n[input]\n{s}\n")).and_then(|(c, _)| c.validate().map(|_| c))
+        };
+        assert_eq!(input("number_wait = 3").unwrap().input.number_wait, 3.0);
+        assert!(input("number_wait = 0").is_err() && input("long_press = 5.0").is_err());
+    }
+
+    #[test]
     fn migration_28_to_29_adds_info_pages() {
         let old = "version = 28\n[downloads]\nenabled = true\n";
         let new = migrate_text_to(old, 28, 29);
@@ -2706,15 +2880,15 @@ mod tests {
     fn migration_25_to_26_adds_input() {
         let old = "version = 25\n[audio]\ndevice = \"x\"\n";
         let new = migrate_text_to(old, 25, 26);
-        assert_eq!(new, format!("version = 26\n[audio]\ndevice = \"x\"\n{INPUT_SECTION}"));
+        assert_eq!(new, format!("version = 26\n[audio]\ndevice = \"x\"\n{INPUT_SECTION_26}"));
         assert_eq!(migrate_text_to(&new, 25, 26), new);
         let (cfg, _) = Config::parse(&new).unwrap();
         assert!(cfg.input.enabled && cfg.input.devices.is_empty() && cfg.input.keys.is_empty());
         let set = new.replace("# keys = {", "keys = {").replace("devices = []", "devices = [\"Remote\"]");
         let (cfg, _) = Config::parse(&set).unwrap();
         assert_eq!(cfg.input.devices, ["Remote"]);
-        assert_eq!(cfg.input.keys.get("KEY_PROG1").map(String::as_str), Some("app1"));
-        assert_eq!(cfg.input.keys.get("217").map(String::as_str), Some("app2"));
+        assert_eq!(cfg.input.keys.get("KEY_PROG1").map(String::as_str), Some("key:app1"));
+        assert_eq!(cfg.input.keys.get("217").map(String::as_str), Some("key:app2"));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(INPUT_SECTION.trim_start()));
     }
 

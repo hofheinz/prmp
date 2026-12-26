@@ -24,6 +24,7 @@
 //! position, ends mpv, the radio and the browser, and gives the display
 //! back.
 
+mod actions;
 mod admin;
 mod api;
 mod ard_guide;
@@ -35,6 +36,7 @@ mod display;
 mod dvb_guide;
 mod info;
 mod input;
+mod keys;
 mod lights;
 mod lyrics;
 mod mediathek;
@@ -485,33 +487,11 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
             }
         });
     }
-    // Remote controls of the player's own (0.8.27).
+    // Remote controls: the player's own (0.8.27), and the TV's through CEC.
     if cfg.input.enabled {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<input::Press>();
-        input::start(&cfg.input, tx);
-        let keys = input::KeyMap::new(&cfg.input.keys);
-        let p = player.clone();
-        tokio::spawn(async move {
-            let mut held = input::Repeats::default();
-            let mut unknown = std::collections::BTreeSet::new();
-            while let Some(press) = rx.recv().await {
-                let Some(k) = keys.get(press.code) else {
-                    if !press.repeat && unknown.insert(press.code) {
-                        tracing::info!(
-                            "remote control \"{}\": {} does nothing here; [input] keys can give it a meaning",
-                            press.device,
-                            press.describe()
-                        );
-                    }
-                    continue;
-                };
-                if held.pass(&press, k, std::time::Instant::now()) {
-                    tracing::debug!("remote control \"{}\": {}", press.device, press.describe());
-                    p.remote_press(k, Some(&press.device)).await;
-                }
-            }
-        });
+        input::start(&cfg.input, player.keys.remotes.clone(), player.keys.sender());
     }
+    tokio::spawn(player.clone().keys_run());
     {
         let p = player.clone();
         let display = display.clone();

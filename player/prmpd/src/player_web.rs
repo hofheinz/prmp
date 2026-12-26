@@ -96,6 +96,25 @@ impl WebSession {
     }
 }
 
+/// Whether a remote key (by CEC code) is for the web page shown (see
+/// [`Player::web_remote`]).
+pub fn web_takes(code: u8) -> bool {
+    use prmp_cec::key;
+    matches!(
+        code,
+        key::UP | key::DOWN | key::LEFT | key::RIGHT | key::SELECT | key::CHANNEL_UP | key::CHANNEL_DOWN | key::NUMBER_0
+            ..=key::NUMBER_9
+                | key::EXIT
+                | key::BACKWARD
+                | key::PLAY
+                | key::PLAY_FUNCTION
+                | key::PAUSE
+                | key::PAUSE_PLAY_FUNCTION
+                | key::STOP
+                | key::STOP_FUNCTION
+    )
+}
+
 impl Player {
     /// Web pages, when `[web] enabled` (and the store could be opened).
     pub fn web(&self) -> Option<&Arc<Web>> {
@@ -543,7 +562,7 @@ impl Player {
 
     /// A remote key while a page is shown: arrows, OK and back move
     /// through the page; play, pause and stop act on its video.
-    pub(super) async fn web_remote(self: &Arc<Self>, s: &WebSession, k: u8) -> bool {
+    pub(super) async fn web_remote(self: &Arc<Self>, s: &WebSession, k: u8) {
         use prmp_cec::key;
         let press = |name: &'static str| async move {
             if let Err(e) = s.browser.key(name).await {
@@ -579,9 +598,8 @@ impl Player {
             key::PLAY | key::PLAY_FUNCTION => self.web_media(s, "play").await,
             key::PAUSE | key::PAUSE_PLAY_FUNCTION => self.web_media(s, "toggle").await,
             key::STOP | key::STOP_FUNCTION => self.stop().await,
-            _ => return false,
+            _ => {}
         }
-        true
     }
 
     /// The `web` part of the status.

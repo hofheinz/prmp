@@ -74,16 +74,18 @@ import io.github.hofheinz.prmp.api.InfoItem
 import io.github.hofheinz.prmp.api.InfoLeague
 import io.github.hofheinz.prmp.api.InfoPage
 import io.github.hofheinz.prmp.api.InfoPlace
+import io.github.hofheinz.prmp.api.NamedText
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.ui.MenuItem
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.openUrl
 import io.github.hofheinz.prmp.ui.settings.Choice
-import io.github.hofheinz.prmp.ui.settings.REMOTE_INPUT_KEYS
-import io.github.hofheinz.prmp.ui.settings.REMOTE_KEYS
-import io.github.hofheinz.prmp.ui.settings.infoAction
-import io.github.hofheinz.prmp.ui.settings.remoteKeyLabel
+import io.github.hofheinz.prmp.ui.settings.KeyDialog
+import io.github.hofheinz.prmp.ui.settings.LearnKeyDialog
+import io.github.hofheinz.prmp.ui.settings.USUAL
+import io.github.hofheinz.prmp.ui.settings.actionName
+import io.github.hofheinz.prmp.ui.settings.actionValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -115,10 +117,19 @@ internal fun <T> List<T>.moved(i: Int, by: Int): List<T> {
  */
 internal fun keysAfter(assigned: Map<String, String>, order: List<Int>): Map<String, String> = buildMap {
     for ((key, action) in assigned) {
-        val old = (0 until 4).firstOrNull { infoAction(it) == action } ?: continue
+        val old = infoPageOf(action) ?: continue
         val new = order.indexOf(old)
-        if (new != old) put(key, if (new < 0) "default" else infoAction(new))
+        if (new != old) put(key, if (new < 0) USUAL else infoAction(new))
     }
+}
+
+/** The action that shows information page [page] (from 0). */
+internal fun infoAction(page: Int): String = if (page == 0) "info_page" else "info_page:${page + 1}"
+
+/** The page (from 0) that [action] shows, if it shows one by its number. */
+internal fun infoPageOf(action: String): Int? = when {
+    actionName(action) != "info_page" -> null
+    else -> (actionValue(action) ?: "1").toIntOrNull()?.let { it - 1 }
 }
 
 /** A new item of [kind], at [place] if it needs one. */
@@ -130,6 +141,12 @@ internal fun newItem(kind: String, place: InfoPlace?): InfoItem = when (kind) {
 }
 
 // ---- the setup ----
+
+/** Among the keys to choose from: press one on the remote control instead. */
+private const val LEARN = "?"
+
+/** Keys that do too much else to be offered for a page. */
+private val KEPT_KEYS = setOf("up", "down", "left", "right", "select", "back")
 
 /** What is being edited: item [item] of page [page], or a new one (not in the page yet). */
 private data class Editing(val page: Int, val item: Int?, val value: InfoItem)
@@ -144,14 +161,19 @@ fun InfoPagesEditor(onBack: () -> Unit) {
     val settings by repo.info.collectAsStateWithLifecycle()
     val snap by repo.status.collectAsStateWithLifecycle()
     val caps = snap?.status?.server?.capabilities.orEmpty()
-    val assigned = snap?.status?.remoteKeys.orEmpty()
+    val remote by repo.keys.collectAsStateWithLifecycle()
+    val assigned = remote?.assigned.orEmpty().associate { it.key to it.action }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var naming by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf<Int?>(null) }
     var keyFor by remember { mutableStateOf<Int?>(null) }
+    var learnFor by remember { mutableStateOf<Int?>(null) }
     var closing by remember { mutableStateOf(false) }
     var fuelKey by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { repo.refreshInfo() }
+    LaunchedEffect(Unit) {
+        repo.refreshInfo()
+        repo.refreshKeys()
+    }
     val s = settings
     val pages = s?.pages.orEmpty()
 
@@ -159,7 +181,7 @@ fun InfoPagesEditor(onBack: () -> Unit) {
         scope.launch {
             if (repo.changeInfo { setInfo(pages = new) } && order != null) {
                 val keys = keysAfter(assigned, order)
-                if (keys.isNotEmpty()) repo.exec { setOptions(remoteKeys = keys) }
+                if (keys.isNotEmpty()) repo.changeKeys(keys)
             }
         }
     }
@@ -207,9 +229,8 @@ fun InfoPagesEditor(onBack: () -> Unit) {
                         val place = (p.items + pages.flatMap { it.items }).firstNotNullOfOrNull { it.place }
                         AddItem { kind -> editing = Editing(i, null, newItem(kind, place)) }
                     }
-                    if ("remote_keys" in caps) {
-                        val keys = assigned.filterValues { it == infoAction(i) }.keys
-                        val names = keys.map { stringResource(remoteKeyLabel(it)) }
+                    if ("keys" in caps) {
+                        val names = remote?.assigned.orEmpty().filter { infoPageOf(it.action) == i }.map { it.keyText }
                         ListItem(
                             leadingContent = { Icon(Icons.Filled.SettingsRemote, null) },
                             headlineContent = { Text(stringResource(R.string.pages_key)) },
@@ -268,20 +289,28 @@ fun InfoPagesEditor(onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+    // One key for each page; what opened it before does its usual again.
+    fun assign(page: Int, key: String?) {
+        val before = assigned.filterValues { infoPageOf(it) == page }.keys.filter { it != key }
+        val new = before.associateWith { USUAL } + if (key == null) emptyMap() else mapOf(key to infoAction(page))
+        scope.launch { repo.changeKeys(new) }
+    }
     keyFor?.let { i ->
-        // The keys as the player knows them: those of its own remote control only with one.
-        val keys = REMOTE_KEYS.filter { it !in listOf("up", "down", "left", "right", "select", "back") } +
-            if ("remote_input" in caps) REMOTE_INPUT_KEYS else emptyList()
-        val now = assigned.filterValues { it == infoAction(i) }.keys
-        Choice(
-            R.string.pages_key,
-            listOf("") + keys,
-            now.firstOrNull().orEmpty(),
-            { k -> if (k.isEmpty()) stringResource(R.string.pages_key_none) else stringResource(remoteKeyLabel(k)) },
-            { keyFor = null },
+        val now = assigned.filterValues { infoPageOf(it) == i }.keys.firstOrNull()
+        KeyDialog(
+            listOf(NamedText(LEARN, stringResource(R.string.keys_press))) + remote?.keys.orEmpty().filter { it.name !in KEPT_KEYS },
+            stringResource(R.string.pages_key_none),
+            onDismiss = { keyFor = null },
+            selected = now.orEmpty(),
         ) { k ->
-            val new = now.filter { it != k }.associateWith { "default" } + if (k.isEmpty()) emptyMap() else mapOf(k to infoAction(i))
-            repo.command { setOptions(remoteKeys = new) }
+            keyFor = null
+            if (k.name == LEARN) learnFor = i else assign(i, k.name.ifEmpty { null })
+        }
+    }
+    learnFor?.let { i ->
+        LearnKeyDialog({ learnFor = null }) { l ->
+            learnFor = null
+            assign(i, l.key)
         }
     }
     if (closing && s != null) {

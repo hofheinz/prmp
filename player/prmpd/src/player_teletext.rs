@@ -421,25 +421,18 @@ impl Player {
         Ok(())
     }
 
-    /// A remote key while a page may be shown: true if teletext took it.
-    /// Keys it does not use close it (and then do what they always do).
-    pub(super) async fn teletext_remote(self: &Arc<Self>, code: u8) -> bool {
-        if !self.teletext_open() {
-            return false;
+    /// One of teletext's keys (see [`ttx_key`]), by CEC code.
+    pub(super) async fn teletext_remote(self: &Arc<Self>, code: u8) {
+        if let Some(k) = ttx_key(code)
+            && let Err(e) = self.teletext_key(k).await
+        {
+            tracing::info!("teletext, key {code:#04x}: {e}");
         }
-        match ttx_key(code) {
-            Some(k) => {
-                if let Err(e) = self.teletext_key(k).await {
-                    tracing::info!("teletext, key {code:#04x}: {e}");
-                }
-                true
-            }
-            None => {
-                tracing::info!("remote key {code:#04x}: closes teletext");
-                self.teletext_hide().await;
-                false
-            }
-        }
+    }
+
+    /// The number of the page on the TV.
+    pub(super) fn teletext_page_shown(&self) -> Option<u16> {
+        self.teletext_open().then(|| self.teletext_screen.lock().unwrap().as_ref().map(|s| s.page)).flatten()
     }
 
     /// Open teletext on the TV, or close it if shown (the "teletext"

@@ -807,9 +807,8 @@ after about 10 s. By default this happens for DVDs;
 *Remove on DVDs* or *Remove whenever possible*. It works only for video
 decoded in software, not for HEVC decoded in hardware. Now playing has
 the same as a button (**Zoom**), along with aspect ratio, deinterlacing,
-picture quality, audio delay and mpv's statistics. The TV remote's
-arrow, OK, Back and volume keys can be given these actions too
-(**Settings → TV & video → TV remote keys**).
+picture quality, audio delay and mpv's statistics. Keys of
+the remote can be given these functions too (see "What the keys do" below).
 
 If **jumping** in some recordings shows blocky artefacts for a moment,
 try `--hr-seek=yes` in `[mpv] args`. mpv then also decodes the 10-second
@@ -894,8 +893,7 @@ channel and colour keys do what the TV remote's keys do (the guide and
 teletext on the TV, web pages), and unlike those, power switches the TV
 on and off over CEC, the volume keys set the soundbar's volume, and the
 subtitle key switches subtitles. A voice (microphone) key does not work.
-The app's Settings → TV & video → **TV remote keys** assign the keys to other
-actions.
+Each key can be given another function (see "What the keys do" below).
 
 Pair it once:
 
@@ -957,12 +955,59 @@ restarts this service too; after `stop` and `start`, start it again as well.
 By default prmpd takes every Bluetooth input device; `[input] devices`
 names the ones to take instead (parts of their names; a USB remote must
 be named), and `[input] enabled = false` leaves them all alone. A key
-the player does not know (such as a remote's app keys) is named in the
-log the first time it is pressed: `remote control "NAME": KEY_… (217)
-does nothing here`. `[input] keys` gives it one of the player's key
-names, e.g. `keys = { "217" = "app1" }`, which the app can then assign
-to an action. The four app keys of some TV-box remotes are known
-already: they are app1 to app4, in reading order.
+that does nothing by itself (such as a remote's app keys) is named in the
+log the first time it is pressed: `remote control "NAME": the key KEY_…
+does nothing unless assigned`.
+
+## What the keys do
+
+Every key that reaches prmpd can be given a function, those of the TV's
+remote (over HDMI-CEC) and those of a remote of the player's own alike
+(0.8.47). The easiest way is the app: Settings → TV & video → **Remote
+control keys**, then **Press a key**. The same on the player:
+
+```sh
+doas prmpctl keys learn                       # press a key: what is it called?
+doas prmpctl keys learn channel:Arte          # … and give it a function at once
+doas prmpctl keys set red info_page           # the red key: the first information page
+doas prmpctl keys set red_long lights_off     # held down: all lights off
+doas prmpctl keys set app1 "station:My station"
+doas prmpctl keys                             # what is assigned
+doas prmpctl keys reset red                   # as usual again
+```
+
+`prmpctl keys names` lists the keys that have a name, `prmpctl keys actions`
+what they can do, and `prmpctl keys actions channel` the channels to choose
+from. Some functions take a value after a colon: a number (`seek_back:30`,
+`volume:40`, `teletext:100`) or a name, written as in the app or as its
+number in the list (`channel:Arte`, `channel:155`, `scene:Evening`). `none`
+switches a key off, `key:NAME` lets it act as another key, and `usual` gives
+it its own function back.
+
+Keys without a name of prmp's own go by Linux's (`KEY_PROG1`), or by the code
+the remote sends if Linux has none either (`usage_c0077`). The four app keys
+of some TV-box remotes are app1 to app4, in reading order. `_long` behind a
+name means the key held down for 0.6 s. The TV's remote can do that only if
+the TV reports when a key is let go; prmpd's log at the level `debug` shows
+each key as it arrives.
+
+The digits of a channel number wait 2 s for more, and the TV shows the number
+meanwhile. Both times can be changed in the app, or with
+`prmpctl keys times --number-wait 1.5 --long-press 0.8`.
+
+The configuration file can hold all this as well, for instance to set up
+several players alike. What is assigned in the app or with `prmpctl` goes
+before it:
+
+```toml
+[input]
+keys = { red = "info_page", app1 = "channel:Arte", app1_long = "radio" }
+number_wait = 2.0
+long_press = 0.6
+```
+
+`prmpctl do ACTION` carries out a function at once, without any key, for
+example from a script or a cron job (`prmpctl do lights_off`).
 
 ## Information pages
 

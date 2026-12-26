@@ -122,6 +122,7 @@ import kotlin.reflect.KClass
 @Serializable data class LyricsRoute(val id: Long)
 @Serializable object SmartRoute
 @Serializable object SurroundRoute
+@Serializable object RemoteKeysRoute
 @Serializable object LightsRoute
 @Serializable object MusicLightsRoute
 @Serializable object LightsDiagnosticsRoute
@@ -423,7 +424,8 @@ fun MainScaffold(onPairAgain: () -> Unit) {
                             tab = Top.NOW
                         })
                     }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }, onLights = { nav.navigate(MusicLightsRoute) }) }
+                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }, onLights = { nav.navigate(MusicLightsRoute) }, onRemoteKeys = { nav.navigate(RemoteKeysRoute) }) }
+                    composable<RemoteKeysRoute> { io.github.hofheinz.prmp.ui.settings.RemoteKeysScreen(onBack = nav::popBackStack) }
                     composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
                     composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
                     composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }

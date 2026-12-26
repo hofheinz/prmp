@@ -336,6 +336,8 @@ pub enum BusEvent {
     /// A key the TV passes on in its maker's own code (`<Vendor Remote
     /// Button Down>`): the operands as sent.
     VendorKey(Vec<u8>),
+    /// The key pressed last was released (not every TV says so).
+    KeyReleased,
     /// The TV said who made it (`<Device Vendor ID>`, or a `<Vendor Command
     /// With ID>` of its own), the first time or a different one.
     TvVendor(u32),
@@ -577,10 +579,9 @@ impl BusState {
             op::VENDOR_REMOTE_BUTTON_DOWN if !m.operands.is_empty() => {
                 events.push(BusEvent::VendorKey(m.operands.clone()));
             }
+            op::USER_CONTROL_RELEASED | op::VENDOR_REMOTE_BUTTON_UP => events.push(BusEvent::KeyReleased),
             // Messages we see but need not answer.
-            op::USER_CONTROL_RELEASED
-            | op::VENDOR_REMOTE_BUTTON_UP
-            | op::FEATURE_ABORT
+            op::FEATURE_ABORT
             | op::REPORT_PHYSICAL_ADDR
             | op::SET_OSD_NAME
             | op::REPORT_AUDIO_STATUS
@@ -768,7 +769,9 @@ mod tests {
         let (r, e) = s.handle(&Message::new(0, 4, op::VENDOR_REMOTE_BUTTON_DOWN, &[0x12, 0x34]));
         assert_eq!((r, e), (vec![], vec![BusEvent::VendorKey(vec![0x12, 0x34])]));
         let (r, e) = s.handle(&Message::new(0, 4, op::VENDOR_REMOTE_BUTTON_UP, &[]));
-        assert!(r.is_empty() && e.is_empty());
+        assert_eq!((r, e), (vec![], vec![BusEvent::KeyReleased]));
+        let (r, e) = s.handle(&Message::new(0, 4, op::USER_CONTROL_RELEASED, &[]));
+        assert_eq!((r, e), (vec![], vec![BusEvent::KeyReleased]));
         // The menu status follows prmpd's guide on the TV.
         let (r, _) = s.handle(&Message::new(0, 4, op::MENU_REQUEST, &[2]));
         assert_eq!(r, vec![Message::new(4, 0, op::MENU_STATUS, &[1])]);

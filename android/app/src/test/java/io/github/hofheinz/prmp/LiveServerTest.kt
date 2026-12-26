@@ -183,6 +183,7 @@ class LiveServerTest {
         if (status.server?.capabilities?.contains("tv") == true) liveTv(api)
         if (status.server?.capabilities?.contains("radio") == true) radio(api)
         if (status.server?.capabilities?.contains("lights") == true) lights(api)
+        if (status.server?.capabilities?.contains("keys") == true) remoteKeys(api)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
         val first = detail.tracks.first()
@@ -261,6 +262,22 @@ class LiveServerTest {
             info = api.lights()
         }
         throw AssertionError("timed out waiting for $what: $info")
+    }
+
+    /** What the keys of a remote control do: every action there is, assigning, the waiting times. */
+    private suspend fun remoteKeys(api: ApiClient) {
+        val all = api.keys("de")
+        assertTrue(all.actions.any { it.name == "channel" && it.value?.of == "channel" } && all.keys.any { it.name == "app1" })
+        assertEquals(all.groups.map { it.name }.toSet(), all.actions.map { it.group }.toSet())
+        val set = api.setKeys("en", mapOf("red" to "volume:20", "green_long" to "seek_back:30"), numberWait = 3.0)
+        assertEquals(listOf("volume:20", "Volume to 20 %", "app"), set.of("red")!!.let { listOf(it.action, it.text, it.by) })
+        assertEquals(listOf("green", "Green key", true), set.of("green_long")!!.let { listOf(it.of, it.ofText, it.long) })
+        assertEquals(3.0, set.numberWait, 0.0)
+        assertEquals("bad_request", (runCatching { api.setKeys("en", mapOf("red" to "volume:200")) }.exceptionOrNull() as ApiException).code)
+        val back = api.setKeys("en", mapOf("red" to null, "green_long" to null), numberWait = all.numberWait)
+        assertEquals(all.assigned.size, back.assigned.size)
+        // No key comes here.
+        assertEquals(null, api.learnKey("en", 1).key)
     }
 
     private suspend fun lights(api: ApiClient) {

@@ -9,7 +9,7 @@
 # of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 29
+version = 30
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -325,16 +325,21 @@ tcp_ports = [80, 443]
 # remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
 # (the user it runs as needs the group "input"); they do what the TV
 # remote's keys do, and also switch the TV on and off (power), set the
-# volume and show subtitles. The app's Settings assign keys to actions.
+# volume and show subtitles.
 enabled = true
 # Which input devices: their names, or parts of them (the log names each
 # remote control it takes); empty: every Bluetooth input device.
 devices = []
-# Keys the player does not know by itself, such as a remote's app keys:
-# the log names each key that does nothing ("KEY_… (code)"); give it one of
-# the player's key names: app1 to app4, home, settings, info, subtitles,
-# power. E.g.:
-# keys = { KEY_PROG1 = "app1", "217" = "app2" }
+# What keys do, on the TV's remote and on the player's own (0.8.47): a key
+# and an action, some with a value; "_long" behind the key: held down.
+# `prmpctl keys learn` says what a key is called, `prmpctl keys actions`
+# lists what keys can do. What is assigned in the app or with prmpctl goes
+# before what is said here. E.g.:
+# keys = { red = "info_page", app1 = "channel:Arte", app1_long = "radio" }
+# Seconds the digits of a channel number wait for more (0.5 to 10).
+# number_wait = 2.0
+# Seconds a key is held for a long press (0.3 to 3).
+# long_press = 0.6
 
 [info_pages]
 # Pages on the TV with the weather, football, fuel prices and motorway

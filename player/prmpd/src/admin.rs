@@ -64,6 +64,7 @@ pub fn router(s: AdminState) -> Router {
         .nest(
             "/admin/api",
             crate::api::playlist_routes()
+                .merge(crate::api::keys_routes())
                 .merge(crate::api::tv_admin_routes())
                 .merge(crate::api::control_routes())
                 .merge(crate::api::lights_test_routes())

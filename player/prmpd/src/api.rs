@@ -222,6 +222,11 @@ pub fn playlist_routes() -> Router<AppState> {
         .route("/favorites/{kind}/{id}", put(fav_put).delete(fav_delete))
 }
 
+#[path = "api_keys.rs"]
+mod keys;
+/// Keys of remote controls (also on the admin socket, for prmpctl).
+pub use keys::routes as keys_routes;
+
 /// Tests and diagnostics of the lights (also on the admin socket, for prmpctl).
 pub fn lights_test_routes() -> Router<AppState> {
     Router::new()
@@ -557,6 +562,7 @@ pub fn router(app: AppState) -> Router {
         .route("/lights/groups/{id}/shortcuts", put(lights_shortcuts_put))
         .route("/covers/{album_id}", get(cover))
         .merge(playlist_routes())
+        .merge(keys_routes())
         .merge(online_routes())
         .merge(radio_routes())
         .merge(web_routes())
@@ -760,13 +766,9 @@ fn server_info(app: &AppState) -> Value {
             v["capabilities"].as_array_mut().unwrap().push("guide_mediathek".into());
         }
     }
-    // Remote keys assigned to actions (`{remote_keys}` option, 0.7.3).
+    // What the keys of remote controls do (`/keys`, 0.8.47).
     if app.player.cfg_remote_keys() {
-        v["capabilities"].as_array_mut().unwrap().push("remote_keys".into());
-    }
-    // A remote control of the player's own (0.8.27): more keys to assign.
-    if app.player.cfg_remote_input() {
-        v["capabilities"].as_array_mut().unwrap().push("remote_input".into());
+        v["capabilities"].as_array_mut().unwrap().push("keys".into());
     }
     // Internet radio, played by the music engine (0.6.17).
     if app.player.radio().is_some() {
@@ -950,8 +952,6 @@ struct OptionsReq {
     video_mode: Option<String>,
     /// When black bars are removed by themselves: never, always or dvd.
     black_bars: Option<crate::video::view::BlackBars>,
-    /// Remote keys assigned (key → action, "default": its own function).
-    remote_keys: Option<std::collections::BTreeMap<String, String>>,
     /// Whether a playlist of online videos goes on by itself.
     online_autoplay: Option<bool>,
 }
@@ -973,7 +973,6 @@ async fn options(State(app): State<AppState>, b: Bytes) -> ApiResult {
             subtitles: r.subtitles,
             video_mode: r.video_mode,
             black_bars: r.black_bars,
-            remote_keys: r.remote_keys,
             online_autoplay: r.online_autoplay,
         })
         .await?;

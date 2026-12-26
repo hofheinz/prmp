@@ -28,7 +28,7 @@ The last 20 stations played, newest first. The menu removes one. **Clear the lis
 
 The TV remote works too (HDMI-CEC):
 - **CH+** and **CH−**, or the arrows **up** and **down**, switch to the next or previous favourite.
-- The **number keys** choose a favourite by its place in the list (1 is the first).
+- The **number keys** choose a favourite by its place in the list (1 is the first), also with two digits. They are described under [Remote control keys](remote-keys).
 
 If the connection drops, the player tunes in again by itself a few times, with growing pauses. If the station stays silent, the screen says so. Radio cannot be fast-forwarded or rewound.
 

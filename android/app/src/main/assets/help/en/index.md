@@ -26,6 +26,9 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 ## Information
 - [Information pages](info-pages): weather, football, fuel prices and motorways on the TV
 
+## Remote controls
+- [Remote control keys](remote-keys): what the keys do, long presses, typing channel numbers
+
 ## Lights
 - [Lights](lights): an overview
 - [Adding bulbs and remotes](lights-add)

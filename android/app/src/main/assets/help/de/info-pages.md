@@ -6,7 +6,7 @@ Seiten für den Fernseher mit Wetter, Fußballergebnissen, Spritpreisen und Auto
 [Einstellungen](settings) → TV & Video → **Infoseiten** öffnet die Seiten, der Stift oben ihre Einrichtung. Ändern können sie Administrator-Geräte; gespeichert sind sie auf dem Player.
 - **Seite hinzufügen** legt bis zu vier Seiten an, jede mit bis zu vier Teilen. **Teil hinzufügen** setzt Wetter, Fußball, Spritpreise oder Autobahnen darauf. Tippe auf einen Teil, um ihn zu ändern. Das Menü daneben verschiebt oder entfernt ihn.
 - Eine Seite mit nur einem Teil zeigt ihn gleich ganz. Bei mehreren bekommt der erste am meisten Platz.
-- **Taste der Fernbedienung** legt fest, welche Taste diese Seite zeigt. So kann jede Seite ihre eigene haben, zum Beispiel die App-Tasten einer Bluetooth-Fernbedienung. Das geht auch unter Einstellungen → TV & Video → **Tasten der TV-Fernbedienung**.
+- **Taste der Fernbedienung** legt fest, welche Taste diese Seite zeigt. So kann jede Seite ihre eigene haben, zum Beispiel die App-Tasten einer Bluetooth-Fernbedienung. Das geht auch unter Einstellungen → TV & Video → **Tasten der Fernbedienung**.
 - **Von selbst schließen** nimmt eine Seite einige Minuten nach dem letzten Tastendruck vom Fernseher. Mit *Nie* bleibt sie stehen, zum Beispiel für ein Spiel.
 
 ## Auf dem Fernseher

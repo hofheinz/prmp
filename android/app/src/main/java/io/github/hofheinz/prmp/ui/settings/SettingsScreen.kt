@@ -112,7 +112,7 @@ internal enum class SettingsTab(val label: Int) {
 }
 
 /** Parts of a player (its capabilities) with settings on the tab for TV and video. */
-private val ON_TV = setOf("subtitle_default", "remote_keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle", "info_pages", "tv")
+private val ON_TV = setOf("subtitle_default", "keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle", "info_pages", "tv")
 
 /** The tabs for a player with [capabilities]; null: not known yet. */
 internal fun settingsTabs(capabilities: Collection<String>?): List<SettingsTab> =
@@ -121,7 +121,7 @@ internal fun settingsTabs(capabilities: Collection<String>?): List<SettingsTab> 
 /** The Settings: a tab each for this app, music and sound, TV and video, and the player itself. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit, onSurround: () -> Unit, onLights: () -> Unit) {
+fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSmartShuffle: () -> Unit, onSurround: () -> Unit, onLights: () -> Unit, onRemoteKeys: () -> Unit) {
     val vm: SettingsViewModel = viewModel()
     val server by vm.repo.server.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
@@ -144,7 +144,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 when (tab) {
                     SettingsTab.APP -> AppTab(onEditNowPlaying)
                     SettingsTab.MUSIC -> MusicTab(snap != null, onSmartShuffle, onSurround, onLights)
-                    SettingsTab.TV -> TvTab(snap?.status?.server?.capabilities)
+                    SettingsTab.TV -> TvTab(snap?.status?.server?.capabilities, onRemoteKeys)
                     SettingsTab.PLAYER -> PlayerTab(vm, s, onPairAnother)
                 }
             }
@@ -200,7 +200,7 @@ private fun MusicTab(known: Boolean, onSmartShuffle: () -> Unit, onSurround: () 
 
 /** What is seen on the TV, and the TV itself, for a player with [capabilities] (null: not known yet). */
 @Composable
-private fun TvTab(capabilities: Collection<String>?) {
+private fun TvTab(capabilities: Collection<String>?, onRemoteKeys: () -> Unit) {
     if (capabilities == null) {
         Note(stringResource(R.string.settings_not_yet))
         return
@@ -212,9 +212,9 @@ private fun TvTab(capabilities: Collection<String>?) {
         VideoSettings()
         first = false
     }
-    if (listOf("remote_keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle").any { it in capabilities }) {
+    if (listOf("keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle").any { it in capabilities }) {
         Section(stringResource(R.string.settings_tv), line = !first)
-        TvSettings()
+        TvSettings(onRemoteKeys)
         first = false
     }
     if ("info_pages" in capabilities) {

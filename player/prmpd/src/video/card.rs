@@ -58,15 +58,16 @@ impl Card {
     /// style (an information page): a heading, a text, a level (0 to 100).
     pub fn brief(&self) -> (String, String, Option<u8>) {
         let done = self.progress.as_ref().map(|p| (p.done.clamp(0.0, 1.0) * 100.0).round() as u8);
+        let title = match &self.badge {
+            Some(b) => format!("{b}  {}", self.title),
+            None => self.title.clone(),
+        };
         let Some(text) = self.more.as_ref().or(self.detail.as_ref()) else {
-            return (self.kicker.clone().unwrap_or_default(), self.title.clone(), self.level);
+            return (self.kicker.clone().unwrap_or_default(), title, self.level);
         };
         let detail = self.more.as_ref().and(self.detail.as_deref());
-        let heading: Vec<&str> = [self.kicker.as_deref(), Some(&self.title), detail]
-            .into_iter()
-            .flatten()
-            .filter(|t| !t.is_empty())
-            .collect();
+        let heading: Vec<&str> =
+            [self.kicker.as_deref(), Some(&title), detail].into_iter().flatten().filter(|t| !t.is_empty()).collect();
         (cut(&heading.join(" · "), 70), text.clone(), done.or(self.level))
     }
 }

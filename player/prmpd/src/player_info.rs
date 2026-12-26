@@ -116,48 +116,37 @@ fn info_key(code: u8, pages: usize) -> Option<Key> {
     })
 }
 
-/// Whether a key (`action`: what it is assigned to) does its work while the
-/// page stays.
-fn beside_the_page(code: u8, action: Option<&str>) -> bool {
-    const ACTIONS: &[&str] = &[
-        "none",
-        "play_pause",
-        "next",
-        "previous",
-        "volume_up",
-        "volume_down",
-        "mute",
-        "tv_power",
-        "shuffle",
-        "repeat",
-        "audio_track",
-    ];
-    match action {
-        Some(a) => ACTIONS.contains(&a) || a.starts_with("seek_") || a.starts_with("info_page"),
-        None => matches!(
-            code,
-            key::PLAY
-                | key::PLAY_FUNCTION
-                | key::PAUSE
-                | key::PAUSE_PLAY_FUNCTION
-                | key::FORWARD
-                | key::FAST_FORWARD
-                | key::BACKWARD
-                | key::REWIND
-                | key::POWER
-                | key::POWER_OFF_FUNCTION
-                | key::POWER_ON_FUNCTION
-                | input::POWER_TOGGLE
-        ),
-    }
+/// Whether an unassigned key does its work while the page stays.
+pub(super) fn beside_the_page(m: &keys_ctl::Meaning) -> bool {
+    m.act.is_none()
+        && matches!(
+            m.key,
+            crate::keys::Key::Cec(
+                key::PLAY
+                    | key::PAUSE
+                    | key::PAUSE_PLAY_FUNCTION
+                    | key::FORWARD
+                    | key::FAST_FORWARD
+                    | key::BACKWARD
+                    | key::REWIND
+                    | key::POWER_OFF_FUNCTION
+                    | key::POWER_ON_FUNCTION
+                    | crate::keys::POWER_TOGGLE
+            )
+        )
 }
 
-/// The page an action opens: `info_page` the first, `info_page_2` …
-pub(super) fn action_page(action: &str) -> Option<usize> {
-    match action.strip_prefix("info_page")? {
-        "" => Some(0),
-        n => n.strip_prefix('_')?.parse::<usize>().ok()?.checked_sub(1),
-    }
+/// A message on the black screen, in the style of the pages' own: a
+/// heading, a text and perhaps a level for a bar. False: there is no black
+/// screen now. Takes a while: not on the runtime's threads.
+pub(super) fn draw_message(d: &crate::display::Display, heading: &str, text: &str, level: Option<u8>) -> bool {
+    let Some((w, h)) = d.size(true) else { return false };
+    let size = black_size(w, h);
+    let (w, h) = size.draw;
+    let mut c = prmp_info::canvas::Canvas::new(w, h, h as f32 / view::HEIGHT);
+    view::toast(&mut c, heading, text, level);
+    let scale = (size.show.0 / w).max(1);
+    d.show(prmp_display::Picture { width: w, height: h, scale, pixels: Arc::new(c.bgra()) })
 }
 
 /// The player's local time: seconds ahead of UTC at a Unix time.
@@ -323,27 +312,16 @@ impl Player {
         }
     }
 
-    /// A remote key (by CEC code) while a page is shown; false: not for
-    /// the page, and it does what it always does (the page has closed,
-    /// unless the key works beside it).
-    pub(super) fn info_remote(&self, code: u8) -> bool {
-        if !self.info_open() {
-            return false;
-        }
-        let action = self.remote_action(code);
-        // The key that opened it closes it, whichever key that is.
-        if action.as_deref().is_some_and(|a| a.starts_with("info_page")) {
-            return false;
-        }
-        let pages = self.info.as_ref().map_or(0, |i| i.settings().pages.len());
-        if let Some(k) = info_key(code, pages) {
+    /// Whether a remote key (by CEC code) is for the page shown.
+    pub(super) fn info_takes(&self, code: u8) -> bool {
+        info_key(code, self.info.as_ref().map_or(0, |i| i.settings().pages.len())).is_some()
+    }
+
+    /// One of the page's keys, by CEC code.
+    pub(super) fn info_remote(&self, code: u8) {
+        if let Some(k) = info_key(code, self.info.as_ref().map_or(0, |i| i.settings().pages.len())) {
             self.info_key(k);
-            return true;
         }
-        if !beside_the_page(code, action.as_deref()) {
-            self.info_hide();
-        }
-        false
     }
 
     /// A changed volume while a page is shown: on the page, which covers
@@ -634,17 +612,15 @@ mod tests {
         assert_eq!(info_key(key::SELECT, 1), Some(Key::Ok));
         assert_eq!((info_key(key::CHANNEL_UP, 1), info_key(key::CHANNEL_UP, 2)), (None, Some(Key::Next)));
         assert_eq!(info_key(key::PLAY, 2), None);
-        assert!(beside_the_page(key::PAUSE, None) && !beside_the_page(key::PAUSE, Some("guide")));
-        assert!(beside_the_page(key::F2_RED, Some("seek_back")) && !beside_the_page(key::F2_RED, None));
-        assert!(!beside_the_page(key::STOP, None));
-        let pages: Vec<_> = ["info_page", "info_page_2", "info_page_4", "info", "info_page_0", "info_pagex"]
-            .iter()
-            .map(|a| action_page(a))
-            .collect();
-        assert_eq!(pages, [Some(0), Some(1), Some(3), None, None, None]);
-        for n in 1..=prmp_info::page::MAX_PAGES {
-            let a = if n == 1 { "info_page".to_string() } else { format!("info_page_{n}") };
-            assert!(remote_ctl::ACTIONS.contains(&a.as_str()) && action_page(&a) == Some(n - 1));
+        let m = |c: u8, a: Option<&str>| keys_ctl::Meaning {
+            key: crate::keys::Key::Cec(c),
+            act: a.map(|a| crate::actions::Do::parse(a).unwrap()),
+        };
+        assert!(beside_the_page(&m(key::PAUSE, None)) && !beside_the_page(&m(key::PAUSE, Some("guide"))));
+        assert!(!beside_the_page(&m(key::STOP, None)) && !beside_the_page(&m(key::F2_RED, None)));
+        // Assigned: as the list of actions says.
+        for (a, stays) in [("seek_back", true), ("lights:Kitchen", true), ("guide", false), ("stop", false)] {
+            assert_eq!(m(key::F2_RED, Some(a)).act.unwrap().action.beside, stays, "{a}");
         }
     }
 }

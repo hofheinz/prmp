@@ -208,10 +208,9 @@ class ModelsTest {
         assertEquals("Pilot", t.name)
         val st = ApiJson.decodeFromString(
             PlayerStatus.serializer(),
-            statusJson.replaceFirst("{", """{"black_bars":"always","remote_keys":{"up":"zoom"},"""),
+            statusJson.replaceFirst("{", """{"black_bars":"always","""),
         )
         assertEquals("always", st.blackBars)
-        assertEquals(mapOf("up" to "zoom"), st.remoteKeys)
         val view = ApiJson.decodeFromString(
             io.github.hofheinz.prmp.api.VideoView.serializer(),
             """{"deinterlace":"auto","aspect":"16:9","zoom":"bars","quality":"normal","audio_delay_ms":-40,"crop":"720x432+0+72","info":false}""",

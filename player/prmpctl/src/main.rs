@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 mod control;
+mod keys;
 
 /// A user's prmpd: `$XDG_RUNTIME_DIR/prmp/admin.sock` or
 /// `$XDG_STATE_HOME/prmp/admin.sock` (as prmpd chooses), if it exists.
@@ -151,6 +152,19 @@ enum Cmd {
     /// motorways ([info_pages] enabled = true). Set up in the app.
     #[command(subcommand)]
     Info(InfoCmd),
+    /// The keys of remote controls, the TV's and the player's own: what
+    /// they do, what they can do, and assigning them. Without a command:
+    /// the keys assigned.
+    Keys {
+        #[command(subcommand)]
+        cmd: Option<keys::KeysCmd>,
+    },
+    /// Do what a key can be assigned to, e.g. `do channel:Arte`, `do
+    /// lights_off` (`prmpctl keys actions` lists the actions).
+    Do { action: String },
+    /// Press a key, as on a remote control: e.g. `press 5`, `press ok`,
+    /// `press red_long` (`prmpctl keys names` lists them).
+    Press { key: String },
     /// Pictures of artists: download them from Wikimedia Commons (by the
     /// MusicBrainz ID) into the metadata folder. Needs [downloads] enabled.
     #[command(subcommand)]
@@ -341,13 +355,6 @@ enum VideoCmd {
         setting: ViewSetting,
         value: String,
     },
-    /// Assign a key of the TV remote (up, down, left, right, select,
-    /// volume_up, volume_down, mute, red, green, yellow, blue) or of a
-    /// remote control of the player's own (also power, home, settings,
-    /// info, subtitles, app1 to app4) to an action, e.g. zoom, deinterlace,
-    /// picture, subtitles, seek_back, play_pause, tv_power; "default" gives
-    /// it its own function back. Without arguments: show the assignments.
-    Key { key: Option<String>, action: Option<String> },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -2103,26 +2110,6 @@ fn main() -> anyhow::Result<()> {
                 println!("{name}: {v}");
             }
         }
-        Cmd::Video(VideoCmd::Key { key, action }) => {
-            if let Some(k) = &key {
-                let a = action.as_deref().context("an action, or \"default\"")?;
-                // OK, as the app calls it, is the remote's "select" key.
-                let k = if k == "ok" { "select" } else { k.as_str() };
-                let body = serde_json::json!({ "remote_keys": { k: a } }).to_string();
-                request_with(&args.socket, "PUT", "/admin/api/player/options", body.as_bytes())?;
-            }
-            let st = request(&args.socket, "GET", "/admin/status")?;
-            match st["remote_keys"].as_object() {
-                Some(m) if m.is_empty() => println!("All remote keys do what they always do."),
-                Some(m) => {
-                    for (k, a) in m {
-                        let k = if k == "select" { "ok" } else { k.as_str() };
-                        println!("{k}: {}", a.as_str().unwrap_or("?"));
-                    }
-                }
-                None => bail!("this player does not assign remote keys"),
-            }
-        }
         Cmd::LiveTv(TvCmd::Import { file, add }) => {
             let mode = if add { "add" } else { "replace" };
             let address = file.to_str().filter(|f| f.starts_with("http://") || f.starts_with("https://"));
@@ -2509,6 +2496,9 @@ fn main() -> anyhow::Result<()> {
             let st = request_with(&args.socket, "POST", "/admin/api/radio/play", body.to_string().as_bytes())?;
             println!("Playing \"{}\".", st["radio"]["station"]["name"].as_str().unwrap_or("?"));
         }
+        Cmd::Keys { cmd } => keys::run(&args.socket, cmd)?,
+        Cmd::Do { action } => keys::act(&args.socket, &action)?,
+        Cmd::Press { key } => keys::press(&args.socket, &key)?,
         Cmd::Info(InfoCmd::List) => {
             let r = request(&args.socket, "GET", "/admin/api/info")?;
             let pages = r["pages"].as_array().cloned().unwrap_or_default();

@@ -84,8 +84,9 @@ stands under a heading:
   **Lyrics and MusicBrainz** (both for this device).
 - **TV & video** / **TV & Video** (stored on the player; left out if the player
   has none of it): **Video** (subtitles, **Display mode**, black bars, autoplay
-  of online playlists), **TV and remote control** (**TV remote keys**, the volume
-  on the TV, **When the TV switches off …**, **When the TV comes back on**),
+  of online playlists), **TV and remote control** (**Remote control keys** /
+  **Tasten der Fernbedienung** with a screen of their own, the volume on the
+  TV, **When the TV switches off …**, **When the TV comes back on**),
   **Information pages**, **TV guide**.
 - **Player** / **Player**: **Players**, **Library** (counts and **Rescan**, fetch
   all missing details, export metadata files), **Paired devices**.

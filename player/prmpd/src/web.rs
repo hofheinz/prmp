@@ -1841,12 +1841,12 @@ impl Browser {
         self.draw("cursor", arg).await
     }
 
-    /// The volume after a change (0.8.33), over the page for `ms`: a
-    /// heading, the level or a word, and the level for its bar.
-    pub async fn show_volume(&self, kicker: &str, text: &str, level: Option<u8>, ms: u64) {
+    /// A message over the page for `ms`: a heading, a text, and a level
+    /// for a bar (the volume after a change, 0.8.33).
+    pub async fn show_message(&self, kicker: &str, text: &str, level: Option<u8>, ms: u64) {
         let arg = json!({"kicker": kicker, "text": text, "level": level, "ms": ms});
         if let Err(e) = self.draw("volume", &arg).await {
-            tracing::debug!("web: showing the volume: {e}");
+            tracing::debug!("web: showing a message: {e}");
         }
     }
 

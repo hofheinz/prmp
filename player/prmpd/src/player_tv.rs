@@ -41,9 +41,6 @@ const AGAIN_S: [u64; 5] = [0, 2, 5, 15, 30];
 /// again.
 const WORKS: Duration = Duration::from_secs(60);
 
-/// Digits typed on the remote switch after this pause.
-pub const NUMBER_PAUSE: Duration = Duration::from_millis(1500);
-
 /// Continued this many seconds or more behind live (after a pause), a
 /// channel says so on the TV, and choosing it again starts it from live.
 /// Less is about the delay of a web stream (HLS) anyway.
@@ -414,30 +411,6 @@ impl Player {
         let (Some(c), Ok(ch)) = (a.channel.as_ref(), self.channels()) else { return false };
         tv_banner(ch, &a.mpv, c, self.guide_lang(), None, BANNER_MS).await;
         true
-    }
-
-    /// A digit from the remote: collect the number, switch after a pause.
-    pub(super) fn tv_digit(self: &Arc<Self>, d: u8) {
-        let seq = {
-            let mut n = self.tv_number.lock().unwrap();
-            n.0 = (n.0 * 10 + d as u32) % 10_000;
-            n.1 += 1;
-            n.1
-        };
-        let p = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(NUMBER_PAUSE).await;
-            let number = {
-                let mut n = p.tv_number.lock().unwrap();
-                if n.1 != seq {
-                    return; // another digit came
-                }
-                std::mem::take(&mut n.0)
-            };
-            if let Err(e) = p.tv_play(Pick::Number(number), true).await {
-                tracing::debug!("channel {number}: {e}");
-            }
-        });
     }
 }
 

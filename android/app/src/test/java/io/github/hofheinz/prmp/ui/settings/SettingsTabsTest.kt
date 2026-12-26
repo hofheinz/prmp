@@ -12,6 +12,6 @@ class SettingsTabsTest {
         assertEquals(all, settingsTabs(null))
         assertEquals(all - SettingsTab.TV, settingsTabs(emptyList()))
         assertEquals(all - SettingsTab.TV, settingsTabs(listOf("music", "upmix")))
-        for (c in listOf("tv", "remote_keys", "info_pages", "subtitle_default")) assertEquals(c, all, settingsTabs(listOf("music", c)))
+        for (c in listOf("tv", "keys", "info_pages", "subtitle_default")) assertEquals(c, all, settingsTabs(listOf("music", c)))
     }
 }

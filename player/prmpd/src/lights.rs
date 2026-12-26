@@ -322,6 +322,14 @@ impl LightsCtl {
             });
         }
         let Some(group) = room else { return };
+        self.room_button(group, action, groupcast, &format!("remote {ieee}"));
+    }
+
+    /// A button for a room (or group), as the Zigbee remotes have them:
+    /// `on`, `off`, `toggle`, `brightness_up_click`, `arrow_right_click` …
+    /// `groupcast`: the lights got it themselves. `by`: whose button, for
+    /// the log.
+    fn room_button(self: &Arc<Self>, group: u32, action: &str, groupcast: bool, by: &str) {
         let Some(g) = self.lights.z2m().group(group) else { return };
         // A routine under way in the room: "on" brings a wake-up light to
         // its end; any other button stops the routine.
@@ -360,7 +368,7 @@ impl LightsCtl {
                 if let Some(id) = next
                     && self.send_scene(group, id).is_ok()
                 {
-                    tracing::info!("lights: remote {ieee} recalled scene {id} of group {group}");
+                    tracing::info!("lights: {by} recalled scene {id} of group {group}");
                 }
                 return;
             }
@@ -382,12 +390,12 @@ impl LightsCtl {
             if st.enabled && st.room == Some(group) {
                 let _ = self.update(Stored { enabled: false, ..st });
                 self.emit(json!({"type": "lights"}));
-                tracing::info!("lights: remote {ieee} switched room {group} off; music lights off");
+                tracing::info!("lights: {by} switched room {group} off; music lights off");
             }
         }
         let z = self.lights.z2m();
         if z.set(&g.name, &payload) {
-            tracing::debug!("lights: remote {ieee}: {action} for {}", g.name);
+            tracing::debug!("lights: {by}: {action} for {}", g.name);
         }
         // Where a move stopped is only known from the lights.
         if payload["brightness_move"] == "stop" {
@@ -405,9 +413,15 @@ impl LightsCtl {
     /// still bound to the group switches them without prmp). Presses in
     /// quick succession are asked about once, after the last.
     fn after_remote(self: &Arc<Self>, ieee: &str) {
-        static PRESSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         self.emit(json!({"type": "lights"}));
-        let Some(group) = self.setup.lock().unwrap().remote_group(ieee) else { return };
+        let group = self.setup.lock().unwrap().remote_group(ieee);
+        if let Some(group) = group {
+            self.ask_soon(group);
+        }
+    }
+
+    fn ask_soon(self: &Arc<Self>, group: u32) {
+        static PRESSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let press = PRESSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let me = self.clone();
         tokio::spawn(async move {
@@ -420,6 +434,36 @@ impl LightsCtl {
             tokio::time::sleep(Duration::from_millis(1500)).await;
             me.emit(json!({"type": "lights"}));
         });
+    }
+
+    /// A key of the TV remote or of the player's own remote control for a
+    /// room (0.8.47): `button` as in [`LightsCtl::room_button`].
+    pub fn press(self: &Arc<Self>, group: u32, button: &str) -> Res<()> {
+        self.group(group)?;
+        if !self.lights.z2m().connected() {
+            return Err(RequestError::NotConnected.into());
+        }
+        self.room_button(group, button, false, "a remote control");
+        self.emit(json!({"type": "lights"}));
+        self.ask_soon(group);
+        Ok(())
+    }
+
+    /// Whether a light of the group is on.
+    pub fn any_on(&self, group: u32) -> bool {
+        let z = self.lights.z2m();
+        z.group(group).is_some_and(|g| g.members.iter().any(|m| z.state(m).is_some_and(|s| s["state"] == "ON")))
+    }
+
+    /// The rooms and the other groups: ID, name, whether a room.
+    pub fn rooms(&self) -> Vec<(u32, String, bool)> {
+        let setup = self.setup.lock().unwrap().clone();
+        self.lights.z2m().groups().into_iter().map(|g| (g.id, g.name, setup.is_room(g.id))).collect()
+    }
+
+    /// The setup (rooms, scenes, palettes, routines) as it is now.
+    pub fn setup(&self) -> Setup {
+        self.setup.lock().unwrap().clone()
     }
 
     /// Bind a remote's buttons to the coordinator (prmp acts on them for

@@ -33,15 +33,15 @@ The channels are numbered in the order of the list. On the player, **prmpctl liv
 ## Watching
 Tap a channel to show it on the TV. The [Now playing](now-playing) screen then shows the channel, and the skip buttons switch to the next or previous channel. Search and the group buttons at the top help with long lists.
 
-With the TV remote (HDMI-CEC; see also [Settings](settings) → TV & video → **TV remote keys**):
+With the TV remote (HDMI-CEC), or a remote connected to the player:
 - **CH+** and **CH−**, or the **up** and **down** arrows while live TV plays, switch channels. **CH+** and **CH−** also start live TV with the channel watched last. While the [radio](radio) plays, they change the station instead.
-- The **number keys** choose a channel by its number. Wait a moment after the last digit.
+- The **number keys** choose a channel by its number, also one with several digits. The TV shows the number and the channel's name while you type; the player goes there two seconds after the last digit, or at once with **OK**.
 - **Back** goes back to the channel you watched before; pressed again, it switches back and forth between the two. A "last channel" key does the same, where the remote has one. Channels you only pass through with **CH+**, **CH−** or the arrows within a few seconds do not count. [Now playing](now-playing) has a button for it as well.
 - **Play**, **pause** and **stop** work as for videos. For pausing live TV, see below.
 - **OK** shows the TV guide on the TV (see below). **Info** shows the channel and its programme again.
 - **Text** and the **colour keys** show the channel's [teletext](teletext) on the TV.
 
-Not every TV passes the channel and number keys on to the player; the arrows usually work. Some keys always stay with the TV, whatever the player does: its own guide key and the volume keys on many TVs (Panasonic, for example), which then set the soundbar's volume through the TV. The player's log names each key the TV passes on but which does nothing yet ("CEC: the TV passed on …"); such keys can be given an action in **TV remote keys**, if listed there. A Bluetooth remote connected to the player itself has none of these limits: all its keys reach the player, including power and volume (see [Settings](settings)).
+Not every TV passes the channel and number keys on to the player; the arrows usually work. Some keys always stay with the TV, whatever the player does: its own guide key and the volume keys on many TVs (Panasonic, for example), which then set the soundbar's volume through the TV. The player's log names each key the TV passes on but which does nothing yet ("CEC: the TV passed on …"); such keys can be given a function, like all others (see [Remote control keys](remote-keys)). A Bluetooth remote connected to the player itself has none of these limits: all its keys reach the player, including power and volume.
 
 Where a channel also sends an audio description (for the blind), the player starts with the ordinary sound; the audio description can be chosen in [Now playing](now-playing) under the sound. To always start with the audio description, set **[mpv] audio_description = true** in the player's configuration.
 
@@ -60,7 +60,7 @@ While a channel plays, **OK** on the TV remote shows the channels on the TV with
 - Below the list are the chosen programme's time, the start of its description, and what follows.
 - **Info** or the **yellow** key shows everything the TV guide has about the chosen programme: the whole description, the genre, the year, the people in it, and whether it has subtitles or an audio description. **Up** and **down** scroll, **left** and **right** show the channel's programme before or after. **Back** leads to the list again. How much there is, and for how many days, depends on the TV guide's source. What is over stays for about a day.
 - **OK** switches to the chosen channel, also from a later programme. **Back** (or **Exit**) leads from another time back to now, then closes the guide. Most other keys close it too. It also closes by itself: after half a minute, after a minute at another time or with one channel's programmes, and after 3 minutes with a description.
-- The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → TV & video → **TV remote keys**, a key can be set to *TV guide on the TV* as well.
+- The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → TV & video → **Remote control keys**, any key can be set to *TV guide on the TV* as well.
 
 Its few words are in German if the preferred audio language in the player's configuration (**[mpv] audio_languages**) is German. Without a TV guide (see below) it shows only the channels.
 

@@ -348,13 +348,13 @@ also say why. A map:
 |---|---|
 | Start-up, paths, configuration | `main.rs` (start-up order, Landlock before the runtime, background tasks), `places.rs` (system or user paths), `config.rs` (every setting, defaults, validation, the step-by-step migration of old files), `devices.rs` (start-up checks of devices), `sandbox.rs` |
 | Network, security | `api.rs` (all routes, error codes, the status JSON, events), `auth.rs`, `tls.rs`, `netfilter.rs`, `admin.rs` |
-| Player | `player.rs` (queue, transport, modes, status, CEC events), `player_video.rs` (hand-over between the engine and mpv), `player_tv.rs`, `player_radio.rs`, `player_online.rs`, `player_web.rs`, `player_guide.rs` and `screen_guide.rs` (the programme guide drawn on the TV), `player_remote.rs` (TV remote keys), `player_tvpower.rs` (the TV switched off and on) |
+| Player | `player.rs` (queue, transport, modes, status, CEC events), `player_video.rs` (hand-over between the engine and mpv), `player_tv.rs`, `player_radio.rs`, `player_online.rs`, `player_web.rs`, `player_guide.rs` and `screen_guide.rs` (the programme guide drawn on the TV), `player_keys.rs` (remote controls' keys: short, long, typed numbers, what is assigned; 0.8.47), `player_remote.rs` (what each action does), `player_tvpower.rs` (the TV switched off and on) |
 | TV and display | `power.rs` (CEC policy), `display.rs` (the black screen and who holds the display) |
 | Music | `scan.rs`, `watch.rs`, `playlists.rs`, `lyrics.rs`, `artist_images.rs` |
 | Videos | `video/mod.rs` (overview), `video/library.rs` (scan, `.nfo`, database), `video/bluray.rs`, `video/dvd.rs`, `video/series.rs` (episodes on discs), `video/metafile.rs` (`.prmp.toml` files), `video/lookup.rs` (details online), `video/mpv.rs`, `video/picture.rs` (display mode, HDR), `video/view.rs`, `video/card.rs` (messages on the TV), `video/wake.rs` (sleeping disks) |
 | Live TV | `tv.rs` (the channel list), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `recordings.rs` |
 | Radio, online video, web | `radio.rs`, `online.rs`, `mediathek.rs` (the Mediathek search, 0.8.25), `web.rs` |
-| Remote controls of the player's own | `input.rs` (Bluetooth and USB input devices, 0.8.27) |
+| Remote controls | `input.rs` (Bluetooth and USB input devices, 0.8.27), `keys.rs` (names of keys, short and long presses), `linux_keys.txt` (Linux's names), `actions.rs` (every action with its texts and values), `api_keys.rs` (0.8.47) |
 | ARD programme guide | `ard_guide.rs` (details and Mediathek videos for the ARD channels, 0.8.29) |
 | Guide in the cable signal | `dvb_guide.rs`, `crates/prmp-dvb` (DVB EIT over SAT>IP, 0.8.30) |
 | Information pages | `info.rs` (settings, sources, cache), `player_info.rs` (on the TV), `crates/prmp-info` (reading the sources, drawing; 0.8.40) |
@@ -2697,7 +2697,8 @@ without going online unless asked:
   and `info` (mpv's statistics page on the TV). Each also takes `cycle`.
   They hold for the running mpv; the status reports `video.view`. mpv
   confirms each change on the TV (`show-text`).
-- *Remote keys* (player state `remote_keys`, capability `remote_keys`):
+- *Remote keys* (player state `remote_keys`, capability `remote_keys`;
+  replaced by §8.13zzw in 0.8.47):
   the CEC keys up, down, left, right, select, volume up/down, mute and
   the colour keys (red, green, yellow, blue; since 0.8.16) and back
   (since 0.8.33) can each be given an action: none, play_pause, stop, next, previous,
@@ -5372,6 +5373,63 @@ had only the download in common.
   goodbye before `openrc shutdown` ends, and stays connected when the service
   alone restarts.
 
+### 8.13zzw Keys that can do anything (0.8.47)
+
+- *Asked*: a friendlier and more flexible way to assign keys. Before, 24 keys
+  of prmp's own names could each get one of 33 actions without a value; other
+  keys first had to be mapped to such a name in the configuration, by a code
+  to be found in the log. And channel numbers of several digits with a visible
+  number and a wait of one's choosing.
+- *One table of actions* (`actions.rs`): name, group, texts in both languages,
+  the value it takes (a number with its usual one, range and unit; or a name
+  and what it stands for), whether it repeats while held, whether it leaves
+  open what covers the TV. The configuration, `PUT /keys`, `prmpctl keys` and
+  the app all read it, so an action added there appears everywhere. A value
+  follows a colon (`seek_back:30`, `channel:Arte`); only the first colon
+  counts, so names may contain some. Names are looked up when the key is
+  pressed (as the ID or number, then the name whatever the case), so an
+  assignment follows a channel that moves in the list.
+- *Every key has a name* (`keys.rs`): prmp's own for those with a meaning
+  here, else Linux's (`linux_keys.txt`, from `input-event-codes.h`), else the
+  code the remote sent (`usage_c0077`), for keys Linux reports as
+  `KEY_UNKNOWN`. A TV's vendor codes have names of their own.
+- *"Press a key"* (`POST /keys/learn`): the next press goes to who asked and
+  does nothing else, whatever is open on the TV. This replaces finding codes
+  in the log.
+- *Presses* (`keys::Holds`): devices report down and up, the TV down, repeats
+  and (most of them) up. A key waits for its release only if its `_long` form
+  is assigned; all others act when pressed down, as before. A long press acts
+  once the time is over, not at the release. While a key is held, what it does
+  repeats at most every 0.2 s (Linux repeats some 30 times a second, a TV a
+  few times), and only where that makes sense. A TV that does not report the
+  release sends the key again and again as if it were pressed anew; once it
+  has reported one, a key soon sent again counts as held.
+- *Order*: what is open on the TV (guide, teletext, information page, web
+  page) takes the keys it uses; then what is assigned in the app
+  (`remote_keys` in the player's state), then in the configuration (`[input]
+  keys`), then the usual meaning (`key_usual`). `usual` in the state thus also
+  overrides the configuration. `key:X` stands for another key including what
+  that is assigned to, but not in a circle.
+- *Numbers*: digits collect until none came for `number_wait` (2 s), OK is
+  pressed, or no longer number begins like that (channel 155 of 160 goes at
+  once, 15 waits). Back removes the last one. A card shows the number and the
+  name it stands for, also on the black screen (radio, nothing on); it stays
+  until the wait is over.
+- *What fails says so*: an action that cannot be done now shows why on the TV
+  ("Not possible now", "Not found"), as the key gave no other sign.
+- *Old settings*: configuration format 30 rewrites `[input] keys` (`"217" =
+  "app1"` → `KEY_SEARCH = "key:app1"`), the state's action names are renamed
+  when it is read (`seek_back_minute` → `seek_back:60`, `info_page_2` →
+  `info_page:2`, `default` → `usual`).
+- *Interface*: `/keys` and the capability `keys` replace `remote_keys` in the
+  status and the options, and `remote_input`. `prmpctl keys`, `do` and `press`
+  replace `video key`.
+- *Tried*: with a made-up remote control (Linux `uinput`) in a virtual
+  machine: short, long, repeated and unknown keys, learning each of them, both
+  waiting times; with a list of 160 channels: typing, OK, Back, the pause, a
+  number that does not exist. Not tried: which TVs report the release of a key
+  over CEC, which a long press on the TV's own remote needs.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -5402,7 +5460,8 @@ had only the download in common.
   (§8.13zu); 23 `[cec] volume_target` "auto" (§8.13zzb); 24
   `[online_video] mediathek` (§8.13zzc); 25 `[mpv] audio_description`
   (§8.13zzd); 26 `[input]` (§8.13zze); 27 `[cec] tv_on_idle` (§8.13zzi); 28
-  `[audio] volume_on_tv` (§8.13zzj); 29 `[info_pages]` (§8.13zzq).
+  `[audio] volume_on_tv` (§8.13zzj); 29 `[info_pages]` (§8.13zzq);
+  30 `[input] number_wait`, `long_press` and `keys` with actions (§8.13zzw).
 - Names (0.4.0): prmp grew from a music player into a player for music,
   films and live TV that also runs Zigbee lights, so "library" alone no
   longer said which. The app's tabs are Now playing, **Music** (was

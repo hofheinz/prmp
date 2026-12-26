@@ -27,7 +27,7 @@ For films, recordings, online videos and live TV, the picture controls change th
 - **Audio**: the audio delay, for sound and picture out of step, from −300 to +300 ms.
 - **Statistics on the TV**: the video's format and size, hardware decoding, the TV's mode, dropped frames, the sound and its sync, and the stream's buffer, renewed every second. The player needs a font for any text on the TV; its package installs one.
 
-The same functions can be put on the arrow keys of the TV remote ([Settings](settings) → TV & video → **TV remote keys**).
+The same functions can be put on keys of the remote, see [Remote control keys](remote-keys) ([Settings](settings) → TV & video → **Remote control keys**).
 
 ## Arranging the screen
 In [Settings](settings) → App → **“Now playing” screen**, or with the button at the top right, you choose which buttons appear, in which row and order. **Details** adds the album artist, track number, genre, position in the queue and the next track. A preview shows the rows.

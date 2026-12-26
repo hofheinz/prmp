@@ -2,217 +2,22 @@
 //! remote, or a USB one, that Linux presents as an input device
 //! (`/dev/input/eventN`). prmpd finds them (again after each reconnect,
 //! as a Bluetooth remote sleeps and wakes), takes their keys for itself
-//! (`EVIOCGRAB`: not to the console or the web browser too) and turns each
-//! key into the code of the TV remote's key that does the same over
-//! HDMI-CEC, so that they do what the TV remote's keys do (the guide and
-//! teletext on the TV, web pages, the user's key assignments). Keys that
-//! CEC lacks (subtitles, the app keys) get codes of their own above CEC's
-//! range ([`SUBTITLES`], [`APP_KEYS`]).
+//! (`EVIOCGRAB`: not to the console or the web browser too) and hands
+//! them on as [`crate::keys::Event`]s, where they join the keys of the
+//! TV's remote.
 //!
 //! Which devices: those named in `[input] devices`, else every Bluetooth
 //! input device (from sysfs: its name and bus, before it is opened).
 
 use crate::config::InputConfig;
-use prmp_cec::key;
-use std::collections::{BTreeMap, BTreeSet};
+use crate::keys::{Event, Key, Phase, UNKNOWN};
+use crate::player::keys_ctl::Remotes;
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
-
-/// Subtitles (no CEC key): prmp's own code.
-pub const SUBTITLES: u8 = 0xe0;
-/// The app keys of a remote (`app1` … `app4`, for its YouTube, Netflix
-/// and other keys, as `[input] keys` names them): prmp's own codes.
-pub const APP_KEYS: [u8; 4] = [0xe1, 0xe2, 0xe3, 0xe4];
-/// Settings (CEC "setup menu").
-pub const SETUP_MENU: u8 = 0x0a;
-/// Power toggle (CEC).
-pub const POWER_TOGGLE: u8 = 0x6b;
-
-/// Linux key codes (`linux/input-event-codes.h`) with their names, and the
-/// CEC key (or prmp's own code) each stands for.
-const KEYS: &[(u16, &str, Option<u8>)] = &[
-    (1, "KEY_ESC", Some(key::EXIT)),
-    (2, "KEY_1", Some(key::NUMBER_0 + 1)),
-    (3, "KEY_2", Some(key::NUMBER_0 + 2)),
-    (4, "KEY_3", Some(key::NUMBER_0 + 3)),
-    (5, "KEY_4", Some(key::NUMBER_0 + 4)),
-    (6, "KEY_5", Some(key::NUMBER_0 + 5)),
-    (7, "KEY_6", Some(key::NUMBER_0 + 6)),
-    (8, "KEY_7", Some(key::NUMBER_0 + 7)),
-    (9, "KEY_8", Some(key::NUMBER_0 + 8)),
-    (10, "KEY_9", Some(key::NUMBER_0 + 9)),
-    (11, "KEY_0", Some(key::NUMBER_0)),
-    (14, "KEY_BACKSPACE", Some(key::EXIT)),
-    (28, "KEY_ENTER", Some(key::SELECT)),
-    (96, "KEY_KPENTER", Some(key::SELECT)),
-    (102, "KEY_HOME", Some(key::ROOT_MENU)),
-    (103, "KEY_UP", Some(key::UP)),
-    (104, "KEY_PAGEUP", Some(key::CHANNEL_UP)),
-    (105, "KEY_LEFT", Some(key::LEFT)),
-    (106, "KEY_RIGHT", Some(key::RIGHT)),
-    (108, "KEY_DOWN", Some(key::DOWN)),
-    (109, "KEY_PAGEDOWN", Some(key::CHANNEL_DOWN)),
-    (113, "KEY_MUTE", Some(key::MUTE)),
-    (114, "KEY_VOLUMEDOWN", Some(key::VOLUME_DOWN)),
-    (115, "KEY_VOLUMEUP", Some(key::VOLUME_UP)),
-    (116, "KEY_POWER", Some(POWER_TOGGLE)),
-    (119, "KEY_PAUSE", Some(key::PAUSE)),
-    (127, "KEY_COMPOSE", Some(SETUP_MENU)),
-    (128, "KEY_STOP", Some(key::STOP)),
-    (139, "KEY_MENU", Some(SETUP_MENU)),
-    (141, "KEY_SETUP", Some(SETUP_MENU)),
-    (142, "KEY_SLEEP", Some(POWER_TOGGLE)),
-    (148, "KEY_PROG1", None),
-    (149, "KEY_PROG2", None),
-    (156, "KEY_BOOKMARKS", None),
-    (158, "KEY_BACK", Some(key::EXIT)),
-    (163, "KEY_NEXTSONG", Some(key::FORWARD)),
-    (164, "KEY_PLAYPAUSE", Some(key::PAUSE_PLAY_FUNCTION)),
-    (165, "KEY_PREVIOUSSONG", Some(key::BACKWARD)),
-    (166, "KEY_STOPCD", Some(key::STOP)),
-    (167, "KEY_RECORD", None),
-    (168, "KEY_REWIND", Some(key::REWIND)),
-    (171, "KEY_CONFIG", Some(SETUP_MENU)),
-    (172, "KEY_HOMEPAGE", Some(key::ROOT_MENU)),
-    (174, "KEY_EXIT", Some(key::EXIT)),
-    (200, "KEY_PLAYCD", Some(key::PLAY)),
-    (201, "KEY_PAUSECD", Some(key::PAUSE)),
-    (202, "KEY_PROG3", None),
-    (203, "KEY_PROG4", None),
-    (207, "KEY_PLAY", Some(key::PLAY)),
-    (208, "KEY_FASTFORWARD", Some(key::FAST_FORWARD)),
-    (217, "KEY_SEARCH", None),
-    (226, "KEY_MEDIA", None),
-    // The four app keys of some TV-box remotes (Android TV), which their
-    // HID usages turn into these: in reading order app1, app2 (top),
-    // app3, app4 (bottom).
-    (229, "KEY_KBDILLUMDOWN", Some(APP_KEYS[3])),
-    (230, "KEY_KBDILLUMUP", Some(APP_KEYS[2])),
-    (240, "KEY_UNKNOWN", None),
-    (352, "KEY_OK", Some(key::SELECT)),
-    (353, "KEY_SELECT", Some(key::SELECT)),
-    (358, "KEY_INFO", Some(key::DISPLAY_INFORMATION)),
-    (362, "KEY_PROGRAM", Some(key::ELECTRONIC_PROGRAM_GUIDE)),
-    (365, "KEY_EPG", Some(key::ELECTRONIC_PROGRAM_GUIDE)),
-    (368, "KEY_LANGUAGE", None),
-    (370, "KEY_SUBTITLE", Some(SUBTITLES)),
-    (377, "KEY_TV", None),
-    (388, "KEY_TEXT", Some(key::DATA)),
-    (392, "KEY_AUDIO", None),
-    (393, "KEY_VIDEO", None),
-    (395, "KEY_LIST", Some(key::AN_CHANNELS_LIST)),
-    (398, "KEY_RED", Some(key::F2_RED)),
-    (399, "KEY_GREEN", Some(key::F3_GREEN)),
-    (400, "KEY_YELLOW", Some(key::F4_YELLOW)),
-    (401, "KEY_BLUE", Some(key::F1_BLUE)),
-    (402, "KEY_CHANNELUP", Some(key::CHANNEL_UP)),
-    (403, "KEY_CHANNELDOWN", Some(key::CHANNEL_DOWN)),
-    (405, "KEY_LAST", Some(key::PREVIOUS_CHANNEL)),
-    (438, "KEY_CONTEXT_MENU", Some(SETUP_MENU)),
-    (512, "KEY_NUMERIC_0", Some(key::NUMBER_0)),
-    (513, "KEY_NUMERIC_1", Some(key::NUMBER_0 + 1)),
-    (514, "KEY_NUMERIC_2", Some(key::NUMBER_0 + 2)),
-    (515, "KEY_NUMERIC_3", Some(key::NUMBER_0 + 3)),
-    (516, "KEY_NUMERIC_4", Some(key::NUMBER_0 + 4)),
-    (517, "KEY_NUMERIC_5", Some(key::NUMBER_0 + 5)),
-    (518, "KEY_NUMERIC_6", Some(key::NUMBER_0 + 6)),
-    (519, "KEY_NUMERIC_7", Some(key::NUMBER_0 + 7)),
-    (520, "KEY_NUMERIC_8", Some(key::NUMBER_0 + 8)),
-    (521, "KEY_NUMERIC_9", Some(key::NUMBER_0 + 9)),
-    (580, "KEY_APPSELECT", None),
-    (582, "KEY_VOICECOMMAND", None),
-    (583, "KEY_ASSISTANT", None),
-    (588, "KEY_CAMERA_ACCESS_DISABLE", Some(APP_KEYS[0])),
-    (589, "KEY_CAMERA_ACCESS_TOGGLE", Some(APP_KEYS[1])),
-];
-
-/// The Linux name of a key code (for the log), if known.
-pub fn key_name(code: u16) -> Option<&'static str> {
-    KEYS.iter().find(|k| k.0 == code).map(|k| k.1)
-}
-
-/// A key's code from its Linux name (`KEY_PROG1`) or number (`148`).
-fn key_code(name: &str) -> Option<u16> {
-    let n = name.trim();
-    n.parse().ok().or_else(|| KEYS.iter().find(|k| k.1.eq_ignore_ascii_case(n)).map(|k| k.0))
-}
-
-/// What prmp makes of the keys: the built-in table, with `[input] keys`
-/// on top (Linux key → one of prmp's key names, see
-/// [`crate::player::remote_ctl::KEYS`]).
-#[derive(Debug, Clone)]
-pub struct KeyMap(BTreeMap<u16, u8>);
-
-impl KeyMap {
-    pub fn new(extra: &BTreeMap<String, String>) -> Self {
-        let mut m: BTreeMap<u16, u8> = KEYS.iter().filter_map(|k| Some((k.0, k.2?))).collect();
-        for (from, to) in extra {
-            let Some(code) = key_code(from) else {
-                tracing::warn!("[input] keys: no key \"{from}\" (a name such as KEY_PROG1, or a number)");
-                continue;
-            };
-            match crate::player::remote_ctl::key_code(to) {
-                Some(k) => {
-                    m.insert(code, k);
-                }
-                None => tracing::warn!("[input] keys: \"{to}\" is no key of prmp's (e.g. app1, home, subtitles)"),
-            }
-        }
-        KeyMap(m)
-    }
-
-    /// The CEC key (or prmp's own code) for a Linux key code.
-    pub fn get(&self, code: u16) -> Option<u8> {
-        self.0.get(&code).copied()
-    }
-}
-
-/// A key pressed on a remote control.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Press {
-    /// The input device's name.
-    pub device: String,
-    /// The Linux key code.
-    pub code: u16,
-    /// The HID usage the device reported with it (`MSC_SCAN`), if any.
-    pub scan: Option<u32>,
-    /// Held down: the kernel's key repeat.
-    pub repeat: bool,
-}
-
-impl Press {
-    /// "KEY_UP (103)", for the log.
-    pub fn describe(&self) -> String {
-        let name = key_name(self.code).map_or_else(|| format!("key {}", self.code), |n| format!("{n} ({})", self.code));
-        match self.scan {
-            Some(s) => format!("{name}, usage {s:#x}"),
-            None => name,
-        }
-    }
-}
-
-/// Keys that repeat while held: moving in lists, seeking, volume.
-pub fn repeats(k: u8) -> bool {
-    matches!(
-        k,
-        key::UP
-            | key::DOWN
-            | key::LEFT
-            | key::RIGHT
-            | key::VOLUME_UP
-            | key::VOLUME_DOWN
-            | key::CHANNEL_UP
-            | key::CHANNEL_DOWN
-    )
-}
-
-/// Held keys: at most one repeat this often (the kernel repeats some 30
-/// times a second, a TV remote over CEC a few times).
-pub const REPEAT_EVERY: Duration = Duration::from_millis(200);
 
 /// An input device as sysfs describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,10 +96,9 @@ pub fn wanted(d: &Device, names: &[String]) -> bool {
 
 /// Start watching for remote controls: a thread looks every
 /// [`SCAN_EVERY`] for new devices; each device read by a thread of its own
-/// until it goes away. Key presses go to `tx`.
-pub fn start(cfg: &InputConfig, tx: UnboundedSender<Press>) {
+/// until it goes away. Their keys go to `tx`; `open` holds those there now.
+pub fn start(cfg: &InputConfig, open: Remotes, tx: UnboundedSender<Event>) {
     let names = cfg.devices.clone();
-    let open: Arc<Mutex<BTreeSet<PathBuf>>> = Arc::default();
     let spawned = std::thread::Builder::new().name("input-scan".into()).spawn(move || {
         let mut refused: BTreeSet<PathBuf> = BTreeSet::new();
         let mut bluetooth = Links::default();
@@ -308,13 +112,13 @@ pub fn start(cfg: &InputConfig, tx: UnboundedSender<Press>) {
                 }
                 found += 1;
                 remotes += u32::from(d.bus == BUS_BLUETOOTH);
-                if open.lock().unwrap().contains(&d.node) {
+                if open.lock().unwrap().contains_key(&d.node) {
                     continue;
                 }
                 match std::fs::File::open(&d.node) {
                     Ok(f) => {
                         refused.remove(&d.node);
-                        open.lock().unwrap().insert(d.node.clone());
+                        open.lock().unwrap().insert(d.node.clone(), d.name.clone());
                         let (open, tx) = (open.clone(), tx.clone());
                         let r = std::thread::Builder::new().name("input".into()).spawn(move || {
                             read_device(f, &d, &tx);
@@ -369,7 +173,7 @@ const EVIOCGRAB: libc::c_ulong =
     (1 << 30) | ((std::mem::size_of::<libc::c_int>() as libc::c_ulong) << 16) | (0x45 << 8) | 0x90;
 
 /// Read one device until it goes away (unplugged, out of range, off).
-fn read_device(mut f: std::fs::File, d: &Device, tx: &UnboundedSender<Press>) {
+fn read_device(mut f: std::fs::File, d: &Device, tx: &UnboundedSender<Event>) {
     // SAFETY: a valid descriptor and an int argument, as EVIOCGRAB takes.
     let grabbed = unsafe { libc::ioctl(f.as_raw_fd(), EVIOCGRAB as _, 1 as libc::c_int) } == 0;
     if grabbed {
@@ -404,45 +208,35 @@ fn read_device(mut f: std::fs::File, d: &Device, tx: &UnboundedSender<Press>) {
             let ev: libc::input_event = unsafe { std::ptr::read_unaligned(chunk.as_ptr().cast()) };
             match (ev.type_, ev.code, ev.value) {
                 (EV_MSC, MSC_SCAN, v) => scan = Some(v as u32),
-                (EV_KEY, code, 1 | 2) => {
-                    let press = Press { device: d.name.clone(), code, scan: scan.take(), repeat: ev.value == 2 };
-                    if tx.send(press).is_err() {
+                (EV_KEY, code, value) => {
+                    let phase = match value {
+                        0 => Phase::Up,
+                        1 => Phase::Down,
+                        _ => Phase::Repeat,
+                    };
+                    let usage = scan.take();
+                    let key = match (code, usage) {
+                        // Repeats come without the usage: the key held now.
+                        (UNKNOWN, None) if phase != Phase::Down => None,
+                        (UNKNOWN, Some(u)) => Some(Key::Usage(u)),
+                        _ => Some(Key::linux(code)),
+                    };
+                    if phase == Phase::Down {
+                        let usage = usage.map_or_else(String::new, |u| format!(", usage {u:#x}"));
+                        tracing::debug!("remote control \"{}\": code {code}{usage}", d.name);
+                    }
+                    let e = Event { key, phase, from: Some(d.name.clone()), at: Instant::now() };
+                    if tx.send(e).is_err() {
                         return;
                     }
                 }
-                (EV_KEY, ..) => scan = None,
                 _ => {}
             }
         }
     }
+    // A key held then counts as released.
+    let _ = tx.send(Event { key: None, phase: Phase::Up, from: Some(d.name.clone()), at: Instant::now() });
     tracing::info!("remote control \"{}\" gone (asleep or out of range); waiting for it", d.name);
-}
-
-/// Passes on key presses with held keys thinned out (see [`repeats`],
-/// [`REPEAT_EVERY`]).
-#[derive(Debug, Default)]
-pub struct Repeats {
-    last: Option<(u16, Instant)>,
-}
-
-impl Repeats {
-    /// Whether to act on this press.
-    pub fn pass(&mut self, p: &Press, k: u8, now: Instant) -> bool {
-        if !p.repeat {
-            self.last = Some((p.code, now));
-            return true;
-        }
-        if !repeats(k) {
-            return false;
-        }
-        match self.last {
-            Some((c, at)) if c == p.code && now.duration_since(at) < REPEAT_EVERY => false,
-            _ => {
-                self.last = Some((p.code, now));
-                true
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -469,67 +263,6 @@ mod tests {
         assert_eq!(l.look(one, true).as_deref(), Some("1 connection"));
     }
 
-    #[test]
-    fn key_table() {
-        let m = KeyMap::new(&BTreeMap::new());
-        assert_eq!(m.get(103), Some(key::UP));
-        assert_eq!(m.get(158), Some(key::EXIT), "back");
-        assert_eq!(m.get(172), Some(key::ROOT_MENU), "home");
-        assert_eq!(m.get(352), Some(key::SELECT));
-        assert_eq!(m.get(164), Some(key::PAUSE_PLAY_FUNCTION));
-        assert_eq!(m.get(370), Some(SUBTITLES));
-        assert_eq!(m.get(398), Some(key::F2_RED));
-        assert_eq!(m.get(11), Some(key::NUMBER_0));
-        assert_eq!(m.get(405), Some(key::PREVIOUS_CHANNEL));
-        assert_eq!(m.get(148), None, "app keys: only as configured");
-        // No code twice in the table.
-        let codes: BTreeSet<u16> = KEYS.iter().map(|k| k.0).collect();
-        assert_eq!(codes.len(), KEYS.len());
-        // Configured: by name or number; unknown names are left out.
-        let extra: BTreeMap<String, String> = [
-            ("KEY_PROG1", "app1"),
-            ("217", "app2"),
-            ("key_info", "subtitles"),
-            ("KEY_NOPE", "app3"),
-            ("KEY_PROG2", "nothing"),
-        ]
-        .iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
-        let m = KeyMap::new(&extra);
-        assert_eq!(m.get(148), Some(APP_KEYS[0]));
-        assert_eq!(m.get(217), Some(APP_KEYS[1]));
-        assert_eq!(m.get(358), Some(SUBTITLES));
-        assert_eq!(m.get(149), None);
-        let p = Press { device: "Remote".into(), code: 148, scan: Some(0xc0077), repeat: false };
-        assert_eq!(p.describe(), "KEY_PROG1 (148), usage 0xc0077");
-        assert_eq!(Press { code: 999, scan: None, ..p }.describe(), "key 999");
-    }
-
-    #[test]
-    fn app_keys() {
-        let map = KeyMap::new(&Default::default());
-        let got: Vec<_> = [588, 589, 230, 229].iter().map(|&c| map.get(c)).collect();
-        assert_eq!(got, APP_KEYS.map(Some));
-        // The configuration still decides.
-        let map = KeyMap::new(&[("229".to_string(), "info".to_string())].into());
-        assert_eq!(map.get(229), Some(key::DISPLAY_INFORMATION));
-    }
-
-    #[test]
-    fn held_keys() {
-        let mut r = Repeats::default();
-        let t = Instant::now();
-        let press = |code, repeat| Press { device: "Remote".into(), code, scan: None, repeat };
-        assert!(r.pass(&press(115, false), key::VOLUME_UP, t));
-        assert!(!r.pass(&press(115, true), key::VOLUME_UP, t + Duration::from_millis(50)));
-        assert!(r.pass(&press(115, true), key::VOLUME_UP, t + Duration::from_millis(250)));
-        assert!(!r.pass(&press(115, true), key::VOLUME_UP, t + Duration::from_millis(300)));
-        // OK held: once.
-        assert!(r.pass(&press(352, false), key::SELECT, t));
-        assert!(!r.pass(&press(352, true), key::SELECT, t + Duration::from_secs(1)));
-    }
-
     /// Kernel events as the device node gives them: scan codes, presses,
     /// repeats and releases, among synchronisation events.
     #[test]
@@ -551,8 +284,11 @@ mod tests {
             ev(EV_KEY, 115, 1),
             ev(EV_KEY, 115, 2),
             ev(EV_KEY, 115, 0),
-            ev(EV_MSC, MSC_SCAN, 0x70004),
-            ev(EV_KEY, 30, 0),
+            ev(EV_MSC, MSC_SCAN, 0xc0077),
+            ev(EV_KEY, 240, 1),
+            ev(EV_KEY, 240, 2),
+            ev(EV_MSC, MSC_SCAN, 0xc0077),
+            ev(EV_KEY, 240, 0),
         ] {
             bytes.extend(e);
         }
@@ -563,10 +299,24 @@ mod tests {
         let dev = Device { node: path.clone(), name: "Remote".into(), bus: BUS_BLUETOOTH };
         read_device(std::fs::File::open(&path).unwrap(), &dev, &tx);
         let mut got = Vec::new();
-        while let Ok(p) = rx.try_recv() {
-            got.push((p.code, p.scan, p.repeat));
+        while let Ok(e) = rx.try_recv() {
+            assert_eq!(e.from.as_deref(), Some("Remote"));
+            got.push(format!("{} {:?}", e.key.map_or("-".into(), |k| k.name()), e.phase));
         }
-        assert_eq!(got, [(352, Some(0xc0041), false), (115, None, false), (115, None, true)]);
+        let want = [
+            "select Down",
+            "select Up",
+            "volume_up Down",
+            "volume_up Repeat",
+            "volume_up Up",
+            // Keys Linux has no code for are told apart by their usage.
+            "usage_c0077 Down",
+            "- Repeat",
+            "usage_c0077 Up",
+            // Gone: whatever was held is not any more.
+            "- Up",
+        ];
+        assert_eq!(got, want);
     }
 
     #[test]

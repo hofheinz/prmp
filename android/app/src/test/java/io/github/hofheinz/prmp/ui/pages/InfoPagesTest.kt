@@ -26,13 +26,17 @@ class InfoPagesTest {
 
     @Test
     fun keysFollowTheirPages() {
-        val keys = mapOf("red" to "info_page", "blue" to "info_page_2", "up" to "seek_forward")
+        val keys = mapOf("red" to "info_page", "blue" to "info_page:2", "up" to "seek_forward")
         // Unchanged.
         assertEquals(emptyMap<String, String>(), keysAfter(keys, listOf(0, 1)))
         // Swapped.
-        assertEquals(mapOf("red" to "info_page_2", "blue" to "info_page"), keysAfter(keys, listOf(1, 0)))
+        assertEquals(mapOf("red" to "info_page:2", "blue" to "info_page"), keysAfter(keys, listOf(1, 0)))
         // The first one removed: its key does what it always did, the other page is the first now.
-        assertEquals(mapOf("red" to "default", "blue" to "info_page"), keysAfter(keys, listOf(1)))
+        assertEquals(mapOf("red" to "usual", "blue" to "info_page"), keysAfter(keys, listOf(1)))
+        // Written with the number, or by the page's name (which stays right).
+        assertEquals(mapOf("app1" to "info_page:2"), keysAfter(mapOf("app1" to "info_page:1", "app2" to "info_page:Home"), listOf(1, 0)))
+        assertEquals(listOf(0, 0, 3, null, null), listOf("info_page", "info_page:1", "info_page:4", "info_page:Home", "guide").map(::infoPageOf))
+        for (i in 0..3) assertEquals(i, infoPageOf(infoAction(i)))
     }
 
     @Test

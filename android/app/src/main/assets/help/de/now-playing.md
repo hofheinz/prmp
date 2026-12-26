@@ -29,7 +29,7 @@ Bei Filmen, Aufnahmen, Online-Videos und beim Fernsehen gibt es Schaltflächen f
 - **Ton**: die Tonverzögerung von −300 bis +300 ms, wenn Ton und Bild nicht zusammenpassen.
 - **Statistik auf dem Fernseher**: Der Fernseher zeigt, jede Sekunde erneuert, Format und Größe des Videos, die Hardware-Dekodierung, den Modus des Fernsehers, ausgelassene Bilder, den Ton und seinen Abgleich sowie den Puffer des Streams. Für Text auf dem Fernseher braucht der Player eine Schrift. Sein Paket installiert sie mit.
 
-Diese Einstellungen gelten für das, was gerade läuft. Der Fernseher zeigt jede Änderung an. Dieselben Funktionen lassen sich auf die Pfeiltasten der TV-Fernbedienung legen (siehe [Einstellungen](settings) → TV & Video → **Tasten der TV-Fernbedienung**).
+Diese Einstellungen gelten für das, was gerade läuft. Der Fernseher zeigt jede Änderung an. Dieselben Funktionen lassen sich auf Tasten der Fernbedienung legen, siehe [Tasten der Fernbedienung](remote-keys) ([Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung**).
 
 ## Die Ansicht einrichten
 Unter [Einstellungen](settings) → App → **Ansicht „Läuft gerade“** legst du fest, welche Schaltflächen in welcher Reihe und Reihenfolge erscheinen. Mit **Details** blendest du zusätzliche Angaben ein: Albuminterpret, Titelnummer, Genre, Position in der Warteschlange und nächster Titel. Eine **Vorschau** zeigt die Reihen.

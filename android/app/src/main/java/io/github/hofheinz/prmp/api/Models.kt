@@ -320,8 +320,6 @@ data class PlayerStatus(
     @SerialName("video_mode") val videoMode: String = "auto",
     /** When black bars are removed by themselves: never, always or dvd (capability `video_view`). */
     @SerialName("black_bars") val blackBars: String = "dvd",
-    /** Remote keys assigned to actions: key → action (capability `remote_keys`). */
-    @SerialName("remote_keys") val remoteKeys: Map<String, String> = emptyMap(),
     /** Whether a playlist of online videos goes on to its next video by itself (0.8.18; null on older players). */
     @SerialName("online_autoplay") val onlineAutoplay: Boolean? = null,
     /** Rises with every status the player makes (absent on older players): the newest wins. */
@@ -1977,3 +1975,89 @@ data class InfoLeagues(val leagues: List<InfoLeague> = emptyList())
 /** The teams of a football league, by name. */
 @Serializable
 data class InfoTeams(val teams: List<String> = emptyList())
+
+/** `GET /keys`: what the keys of remote controls do and can do (capability `keys`); texts in the language asked for. */
+@Serializable
+data class RemoteKeys(
+    /** The keys that are assigned to something. */
+    val assigned: List<AssignedKey> = emptyList(),
+    /** The keys the player knows by name; others get a name once they are pressed. */
+    val keys: List<NamedText> = emptyList(),
+    val groups: List<NamedText> = emptyList(),
+    val actions: List<KeyAction> = emptyList(),
+    /** What an action can be given, by [KeyValue.of]: channels, playlists, scenes and so on. */
+    val choices: Map<String, List<KeyChoice>> = emptyMap(),
+    /** Seconds the digits of a channel number wait for more. */
+    @SerialName("number_wait") val numberWait: Double = 2.0,
+    /** Seconds after which a key held down is a long press. */
+    @SerialName("long_press") val longPress: Double = 0.6,
+    /** Whether the TV's remote is listened to. */
+    val tv: Boolean = false,
+    /** The remote controls connected to the player itself. */
+    val remotes: List<String> = emptyList(),
+) {
+    /** What [key] (`red`, `red_long`) is assigned to, if to anything. */
+    fun of(key: String): AssignedKey? = assigned.firstOrNull { it.key == key }
+}
+
+/** A name and what people call it. */
+@Serializable
+data class NamedText(val name: String, val text: String = "")
+
+/** One key's assignment. */
+@Serializable
+data class AssignedKey(
+    /** The key's name, with `_long` for holding it down. */
+    val key: String,
+    /** The key's name alone. */
+    val of: String = key,
+    val long: Boolean = false,
+    @SerialName("key_text") val keyText: String = key,
+    /** What the key alone is called. */
+    @SerialName("of_text") val ofText: String = keyText,
+    /** The action with its value: `channel:Arte`. */
+    val action: String = "",
+    val text: String = action,
+    /** `app`, or `config` for the player's configuration file. */
+    val by: String = "app",
+)
+
+/** Something a key can do. */
+@Serializable
+data class KeyAction(
+    val name: String,
+    val group: String = "",
+    val text: String = name,
+    /** The value it takes, if it takes one. */
+    val value: KeyValue? = null,
+    /** Whether the part of the player it belongs to is switched on. */
+    val available: Boolean = true,
+)
+
+/** The value an action takes: `number` from [min] to [max], or a `name` out of [RemoteKeys.choices]. */
+@Serializable
+data class KeyValue(
+    val kind: String,
+    val of: String = "",
+    /** The action does nothing without one. */
+    val needed: Boolean = false,
+    /** The number taken without one. */
+    val usual: Long? = null,
+    val min: Long = 0,
+    val max: Long = 0,
+    val unit: String = "",
+)
+
+@Serializable
+data class KeyChoice(val value: String, val text: String = value)
+
+/** `POST /keys/learn`: the key that was pressed; [key] null: none came. */
+@Serializable
+data class LearntKey(
+    val key: String? = null,
+    val of: String = "",
+    val long: Boolean = false,
+    @SerialName("of_text") val ofText: String = "",
+    /** The remote control's name; null: the TV's. */
+    val remote: String? = null,
+)

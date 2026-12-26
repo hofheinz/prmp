@@ -73,7 +73,7 @@ impl Player {
         } else if let Some(a) = self.active_video() {
             a.mpv.show_card(&Card::volume(kicker, &text, level), SHOWN_MS).await;
         } else if let Some(w) = self.web_session() {
-            w.browser.show_volume(kicker, &text, level, SHOWN_MS).await;
+            w.browser.show_message(kicker, &text, level, SHOWN_MS).await;
         }
     }
 

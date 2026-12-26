@@ -25,7 +25,7 @@ While a channel plays, the **Text** key of the TV remote or one of the **colour 
 - **OK** shows the page over the picture and back again. **Text** does the same, and closes teletext the second time.
 - **Back** (or **Exit**) closes teletext, and so does any other key.
 
-In [Settings](settings) → TV & video → **TV remote keys**, a key can also be set to *Teletext on the TV*, for TVs that keep the Text key for themselves.
+In [Settings](settings) → TV & video → **Remote control keys**, a key can also be set to *Teletext on the TV*, with a certain page if you like, for TVs that keep the Text key for themselves.
 
 ## Setting it up
 Teletext is on as long as live TV is. In the player's configuration, **teletext = false** in the **[live_tv]** section switches it off.

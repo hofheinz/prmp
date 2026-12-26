@@ -25,7 +25,7 @@ Während ein Sender läuft, zeigt die **Text**-Taste der TV-Fernbedienung oder e
 - **OK** zeigt die Seite über dem Bild und wieder davor. **Text** tut dasselbe und schließt den Videotext beim zweiten Mal.
 - **Zurück** oder **Exit** schließt den Videotext, ebenso jede andere Taste.
 
-Unter [Einstellungen](settings) → TV & Video → **Tasten der TV-Fernbedienung** kannst du außerdem einer Taste *Videotext auf dem Fernseher* zuweisen, für Fernseher, die die Text-Taste für sich behalten.
+Unter [Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung** kannst du außerdem einer Taste *Videotext auf dem Fernseher* zuweisen, auf Wunsch mit einer bestimmten Seite, für Fernseher, die die Text-Taste für sich behalten.
 
 ## Einrichten
 Der Videotext ist an, solange das Fernsehen an ist. In der Konfiguration des Players schaltet **teletext = false** im Abschnitt **[live_tv]** ihn aus.
