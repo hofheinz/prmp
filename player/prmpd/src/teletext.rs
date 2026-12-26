@@ -674,7 +674,7 @@ async fn run_stream(
         loop {
             tokio::select! {
                 _ = stop.changed() => {
-                    crate::recordings::end_child(&mut child, true).await;
+                    leave(&mut child, &mut out).await;
                     return;
                 }
                 r = out.read(&mut buf) => match r {
@@ -703,7 +703,7 @@ async fn run_stream(
                         url = u;
                         added = true;
                         restart = true;
-                        crate::recordings::end_child(&mut child, true).await;
+                        leave(&mut child, &mut out).await;
                         break;
                     }
                     _ => {
@@ -748,6 +748,20 @@ fn site_for(ch: &Channel, also: &[String]) -> Option<(Site, String)> {
         return Some((s, "the channel's name".into()));
     }
     also.iter().find_map(|n| Site::for_channel(n).map(|s| (s, format!("its guide channel \"{n}\""))))
+}
+
+/// Have ffmpeg say goodbye to the box and end. What it still writes is read:
+/// since version 7 it goes on for up to half a second, and with nobody
+/// reading it would hang there, until it is killed without a goodbye.
+async fn leave(child: &mut tokio::process::Child, out: &mut tokio::process::ChildStdout) {
+    let read = async {
+        let _ = tokio::io::copy(out, &mut tokio::io::sink()).await;
+        std::future::pending::<()>().await
+    };
+    tokio::select! {
+        _ = crate::recordings::end_child(child, true) => {}
+        _ = read => {}
+    }
 }
 
 fn ffmpeg_command(ffmpeg: &Path, url: &str) -> tokio::process::Command {

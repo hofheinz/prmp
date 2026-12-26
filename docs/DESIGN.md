@@ -5562,6 +5562,9 @@ thread or a broadcast.
   The same goes for recording the channel that is on.
 - Teletext ends ffmpeg with SIGINT and no longer kills it, and lets ffprobe
   finish: both say goodbye then, and the box has its tuner back at once.
+  prmpd reads on until ffmpeg has ended: since version 7 it writes for up to
+  half a second more, and hung on the full pipe until it was killed (found by
+  the build with 8.0, the same with 9.1; 6.1 ends at once).
 - *Decided against*: leaving `avm=1` out for the TV too, always or during a
   recording. Changing channels quickly, with an mpv that leaves without a
   goodbye, would use up the tuners for a minute (seen with the made-up box).
