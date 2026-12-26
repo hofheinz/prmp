@@ -80,8 +80,6 @@ class SmartShuffle(
 
     /** Starts recording plays and topping up the queue; call once. */
     fun start() {
-        // Before 0.8.9 the one player's catalogue was "catalog.json"; it is only a cache.
-        File(files, "catalog.json").delete()
         scope.launch {
             // Another player operated: its own catalogue; the old one's stays cached.
             repo.server.map { it?.id }.distinctUntilChanged().drop(1).collect {
@@ -90,6 +88,8 @@ class SmartShuffle(
             }
         }
         scope.launch(Dispatchers.IO) {
+            // Before 0.8.9 the one player's catalogue was "catalog.json"; it is only a cache.
+            File(files, "catalog.json").delete()
             // A player forgotten: its catalogue too.
             repo.servers.collect { list ->
                 val ids = list.map { "catalog-${it.id}.json" }.toSet()
@@ -176,9 +176,9 @@ class SmartShuffle(
                 val queue = repo.queue.value
                 val inQueue = if (mode == AddMode.REPLACE) emptyList() else queue?.inPlayOrder().orEmpty()
                 val exclude = inQueue.mapNotNull { it.track?.id }.toSet()
-                val artistIndex = c.artists.withIndex().associate { (i, a) -> a to i }
-                val recent = inQueue.takeLast(SmartParams().artistGap).mapNotNull { e -> e.track?.artist?.let(artistIndex::get) }
                 val picks = withContext(Dispatchers.Default) {
+                    val artistIndex = c.artists.withIndex().associate { (i, a) -> a to i }
+                    val recent = inQueue.takeLast(SmartParams().artistGap).mapNotNull { e -> e.track?.artist?.let(artistIndex::get) }
                     Scoring.pick(c, p, favorites(), params(), n, System.currentTimeMillis(), exclude, recent)
                 }
                 if (picks.isEmpty()) {
@@ -199,9 +199,11 @@ class SmartShuffle(
     /** Why smart shuffle would (or would not) pick this track now. */
     suspend fun explain(trackId: Long): Scored? {
         val c = catalog()
-        val t = c.byId[trackId] ?: return null
         val p = profile()
-        return Scoring.score(t, c, p, favorites(), params(), System.currentTimeMillis(), explain = true)
+        return withContext(Dispatchers.Default) {
+            val t = c.byId[trackId] ?: return@withContext null
+            Scoring.score(t, c, p, favorites(), params(), System.currentTimeMillis(), explain = true)
+        }
     }
 
     /** The likes and dislikes per facet, for the overview page. */

@@ -15,6 +15,7 @@ Shows the track that is playing, its cover and the playback buttons. For films, 
 - **Shuffle** plays the queue in random order. **Repeat** repeats the queue or the track.
 - The volume buttons change the volume of the output device. With HDMI-CEC this is the TV or soundbar; otherwise it is the player's own volume, and its level is shown. The TV remote and the soundbar have their own volume as well. While a video or a web page plays, the TV shows each change too (see [Settings](settings) → TV & video → **Show the volume on the TV**).
 - The **volume keys** of this device do the same as the volume buttons here by default, and a short note at the top shows the level or the direction. In [Settings](settings) → App → **Volume keys** they can change the player's own volume instead, or stay with this device. **Also outside the app** lets them work with the screen locked while the player plays.
+- While something plays, a **notification** on this device shows it and can pause it. Swiping the notification away removes it here only: the player plays on. It is back when you open the app again.
 - The **queue** button at the top left opens the [queue](queue) (a tab of [Music](music)). The button at the top right arranges the buttons of this screen.
 - The menu leads to the album or artist in the [music library](music), to the [lyrics](lyrics) and to [track info](track-info).
 

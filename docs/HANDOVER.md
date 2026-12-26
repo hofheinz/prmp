@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.47**, configuration format **30**, December 2026.
+State: version **0.8.48**, configuration format **30**, December 2026.
 
 ## 1. What prmp is
 
@@ -71,13 +71,13 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 119 as of 0.8.47, one skipped (`LiveServerTest`, which runs
+- Unit tests: 129 as of 0.8.48 without the Robolectric ones, one skipped (`LiveServerTest`, which runs
   the API client against a real player when `PRMP_E2E_URI` holds a
   pairing link; CI does that in the `android-e2e` job).
-- `NowLayoutDragTest` is the one Robolectric test. Robolectric downloads
-  its Android runtime from Maven Central when it first runs; in a sandbox
-  without that access, leave this test (and the Robolectric dependency)
-  out of a local run, and let CI run it.
+- `NowLayoutDragTest` and `PlaybackServiceTest` are the Robolectric tests.
+  Robolectric downloads its Android runtime from Maven Central when it first
+  runs; in a sandbox without that access, leave these tests (and the
+  Robolectric dependency) out of a local run, and let CI run them.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 14 issues as of
   0.8.40 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use

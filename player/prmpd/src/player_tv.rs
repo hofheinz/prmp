@@ -24,9 +24,6 @@ pub enum Pick {
     Previous,
 }
 
-/// The channel's banner waits this long for the picture, then it shows on
-/// the black screen (0.8.35; before, it came after 10 s).
-const BANNER_AFTER: Duration = Duration::from_millis(1500);
 /// No picture this long after switching: tell the user.
 const NO_SIGNAL: Duration = Duration::from_secs(10);
 /// No picture this long after switching: open the channel again. ffmpeg
@@ -289,17 +286,16 @@ impl Player {
         Ok(())
     }
 
-    /// The banner of a channel just opened: with the picture, or on the
-    /// black screen if that takes a while.
+    /// The banner of a channel just opened: at once, while the TV is still
+    /// black (0.8.48; before, after 1.5 s), then with the picture.
     async fn tv_banner_at_start(self: Arc<Self>, a: Active, note: Option<&'static str>, begun: Instant) {
         let Some(ch) = self.videos.as_ref().and_then(|v| v.channels.clone()) else { return };
         let Some(c) = a.channel.as_ref() else { return };
         let lang = self.guide_lang();
         // Until the picture comes, or the channel is opened again.
         const LONG_MS: u64 = 60_000;
-        let mut started = a.mpv.wait_for(BANNER_AFTER, |s| s.started).await;
-        for (note, wait) in [(note, NO_SIGNAL - BANNER_AFTER), (Some(lang.words().no_signal), Duration::from_secs(60))]
-        {
+        let mut started = false;
+        for (note, wait) in [(note, NO_SIGNAL), (Some(lang.words().no_signal), Duration::from_secs(60))] {
             if started || a.mpv.has_exited() {
                 break;
             }

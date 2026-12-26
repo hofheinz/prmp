@@ -233,6 +233,21 @@ impl Player {
         self.state.lock().unwrap().tv_on_idle.unwrap_or(self.cfg.cec.tv_on_idle)
     }
 
+    /// What is on (paused or not), by its name, for the log.
+    pub(super) fn now_named(&self) -> Option<String> {
+        if let Some(s) = self.web_session() {
+            return Some(s.bookmark.as_ref().map_or("the web page".into(), |b| format!("the web page \"{}\"", b.name)));
+        }
+        if let Some(a) = self.active_video() {
+            let kind = if a.channel.is_some() { "the channel" } else { "the video" };
+            return Some(format!("{kind} \"{}\"", a.label()));
+        }
+        if let Some(r) = self.radio_session() {
+            return Some(format!("the radio \"{}\"", r.station().name));
+        }
+        (self.state.lock().unwrap().status != Status::Stopped).then(|| "the music".into())
+    }
+
     /// Something plays now (not paused): started by someone meanwhile.
     pub(super) fn something_plays(&self) -> bool {
         self.radio_active()
@@ -275,7 +290,7 @@ impl Player {
             if live { "stopping".to_string() } else { format!("{reaction:?}") }
         );
         let action = if live {
-            self.stop().await;
+            self.stop("the TV").await;
             "stopped"
         } else if !self.something_plays() {
             // A paused film: it waits as it is.
@@ -283,7 +298,7 @@ impl Player {
         } else {
             match reaction {
                 Reaction::Stop => {
-                    self.stop().await;
+                    self.stop("the TV").await;
                     "stopped"
                 }
                 Reaction::Pause | Reaction::Rewake => {
@@ -456,7 +471,7 @@ impl Player {
             Comeback::Nothing => Ok(()),
             Comeback::Blank => {
                 if self.what_is_on().is_some() {
-                    self.stop().await;
+                    self.stop("the TV").await;
                 }
                 Ok(())
             }

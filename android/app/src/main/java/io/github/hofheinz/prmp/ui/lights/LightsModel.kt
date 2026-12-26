@@ -3,8 +3,13 @@ package io.github.hofheinz.prmp.ui.lights
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
@@ -15,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /** The lights as the player sees them; every lights screen has its own. */
@@ -26,14 +32,24 @@ class LightsModel(application: Application) : AndroidViewModel(application) {
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     init {
-        viewModelScope.launch { repo.lightsChanged.collect { refresh() } }
+        // One after the other: lights in motion report often, and only the newest state counts.
+        viewModelScope.launch {
+            repo.lightsChanged.conflate().collect {
+                load()
+                delay(200)
+            }
+        }
     }
 
     val admin: Boolean get() = repo.server.value?.role == "admin"
 
     fun refresh() {
+        viewModelScope.launch { load() }
+    }
+
+    private suspend fun load() {
         val api = repo.api ?: return
-        viewModelScope.launch { runCatching { api.lights() }.onSuccess { _info.value = it } }
+        runCatching { api.lights() }.onSuccess { _info.value = it }
     }
 
     /** Run a call; a [LightsInfo] it returns becomes the new state. Errors show as a message. */
@@ -95,11 +111,19 @@ class LightsModel(application: Application) : AndroidViewModel(application) {
 
 /** Refresh while the screen is shown (states change without events). */
 @Composable
-fun PollLights(vm: LightsModel, everyMs: Long = 2500) {
-    LaunchedEffect(Unit) {
-        while (true) {
-            vm.refresh()
-            delay(everyMs)
+fun PollLights(vm: LightsModel, everyMs: Long = 2500) = WhileShown(everyMs) { vm.refresh() }
+
+/** Runs [block] now and [everyMs] after it ended, over and over, while the app is on screen. */
+@Composable
+fun WhileShown(everyMs: Long, block: suspend () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by rememberUpdatedState(block)
+    LaunchedEffect(lifecycle, everyMs) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now()
+                delay(everyMs)
+            }
         }
     }
 }

@@ -92,6 +92,8 @@ class ModelsTest {
         )
         assertEquals(listOf(3L, 1L, 2L), q.inPlayOrder().map { it.id })
         assertEquals(listOf(1L, 2L, 3L), q.copy(playOrder = null).inPlayOrder().map { it.id })
+        // Asked for with every status: put in order once.
+        assertTrue(q.inPlayOrder() === q.inPlayOrder())
     }
 
     @Test

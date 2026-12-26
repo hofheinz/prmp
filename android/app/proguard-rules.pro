@@ -8,6 +8,8 @@
 }
 -keep,includedescriptorclasses class io.github.hofheinz.prmp.**$$serializer { *; }
 
-# Readable stack traces in bug reports.
+# Readable stack traces in bug reports: the source is public, so shortened
+# names hide nothing.
+-dontobfuscate
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

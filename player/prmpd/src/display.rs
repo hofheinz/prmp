@@ -11,6 +11,8 @@ use std::time::Duration;
 /// How long to keep trying to get the display back after mpv.
 const RETRY_FOR: Duration = Duration::from_secs(10);
 const RETRY_EVERY: Duration = Duration::from_millis(250);
+/// What was drawn when the display was given up is taken off after this.
+const DRAWN_FOR: Duration = Duration::from_secs(3);
 /// Between tries while waiting for the display (see `acquire_settled`).
 const RETRY_SHORT: Duration = Duration::from_millis(100);
 
@@ -161,17 +163,39 @@ impl Display {
     /// Give the display up (for mpv, or the browser), keeping the black
     /// screen: see [`prmp_display::BlackScreen::yield_output`].
     pub fn release(&self) {
+        self.give_up(false);
+    }
+
+    /// The same with what is drawn on the black screen: it stays on the TV
+    /// until mpv is there (0.8.48), and is black again by the time mpv
+    /// ends, which shows this screen once more.
+    pub fn release_drawn(self: &Arc<Self>) {
+        let generation = self.give_up(true);
+        let d = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(DRAWN_FOR);
+            let mut s = d.screen.lock().unwrap();
+            if d.generation.load(Ordering::SeqCst) == generation
+                && let Some(Err(e)) = s.black.as_mut().map(|b| b.clear())
+            {
+                tracing::debug!("display: black under a video: {e}");
+            }
+        });
+    }
+
+    fn give_up(&self, drawn: bool) -> u64 {
         let mut s = self.screen.lock().unwrap();
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(b) = s.black.as_mut() {
             // The TV shows this again for a moment when mpv ends.
-            if let Err(e) = b.clear() {
+            if !drawn && let Err(e) = b.clear() {
                 tracing::debug!("display: black before a video: {e}");
             }
             b.yield_output();
         }
         s.blanked = false;
         s.released = true;
+        generation
     }
 
     /// Show black in display mode `name` (one of the TV's, as

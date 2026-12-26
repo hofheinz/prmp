@@ -36,6 +36,7 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        HangLog.install(this)
         smartShuffle.start()
         // A TV guide switched on in an app before 0.6.14 goes to the player once.
         io.github.hofheinz.prmp.data.GuideHandover(repository, settings, scope).start()

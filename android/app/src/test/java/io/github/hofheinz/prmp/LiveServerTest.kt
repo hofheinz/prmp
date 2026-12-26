@@ -11,6 +11,7 @@ import io.github.hofheinz.prmp.api.RadioStation
 import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
+import io.github.hofheinz.prmp.data.Token
 import kotlinx.coroutines.runBlocking
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -42,7 +43,7 @@ class LiveServerTest {
         assertEquals("wrong_code", (wrong.exceptionOrNull() as ApiException).code)
 
         val res = ApiClient.pair(info.host, info.port, info.fingerprint!!, info.code, "JVM test")
-        val api = ApiClient(ServerConfig(info.host, info.port, info.fingerprint!!, res.token, res.device.id, res.device.role))
+        val api = ApiClient(ServerConfig(info.host, info.port, info.fingerprint!!, Token(res.token), res.device.id, res.device.role))
 
         val status = api.status()
         assertNotNull(status.server)

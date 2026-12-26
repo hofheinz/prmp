@@ -127,7 +127,8 @@ online videos, web pages and lights.
   reason (timeout, refused, blocked). On Android 17 and later, prmp needs
   the local network permission ("Nearby devices"), which it asks for.
 - **Crash reports**: if the app crashed, it shows the error report at
-  the next start. The report stays on this device unless you share it.
+  the next start; if it did not respond for 5 seconds or more, a report
+  of what it was doing. The report stays on this device unless you share it.
 
 ## Release signing key (one-time setup)
 

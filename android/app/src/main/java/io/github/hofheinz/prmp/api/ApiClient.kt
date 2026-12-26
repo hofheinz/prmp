@@ -1,7 +1,10 @@
 package io.github.hofheinz.prmp.api
 
 import io.github.hofheinz.prmp.data.ServerConfig
+import io.github.hofheinz.prmp.data.Token
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +15,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.serializer
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -42,7 +46,7 @@ private val M3U_TYPE = "audio/x-mpegurl; charset=utf-8".toMediaType()
  * the pin is the identity. Returns the client and its trust manager, whose
  * `seen` holds the fingerprint met on the last handshake.
  */
-fun pinnedClient(fingerprint: String?, token: String? = null): Pair<OkHttpClient, PinnedTrustManager> {
+fun pinnedClient(fingerprint: String?, token: Token? = null): Pair<OkHttpClient, PinnedTrustManager> {
     val tm = PinnedTrustManager(fingerprint)
     val builder = OkHttpClient.Builder()
         .sslSocketFactory(tm.socketFactory(), tm)
@@ -55,7 +59,13 @@ fun pinnedClient(fingerprint: String?, token: String? = null): Pair<OkHttpClient
         .retryOnConnectionFailure(true)
     if (token != null) {
         builder.addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer $token").build())
+            // Decrypted with the first request, on this thread (see [Token]).
+            val text = try {
+                token.text
+            } catch (e: Exception) {
+                throw ApiException(401, "unauthorized", "the stored token cannot be read: $e")
+            }
+            chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer $text").build())
         }
     }
     return builder.build() to tm
@@ -71,8 +81,9 @@ fun baseUrl(host: String, port: Int): HttpUrl =
  * comment. [io.github.hofheinz.prmp.data.PlayerRepository] holds the one
  * of the current pairing (a new pairing makes a new client).
  *
- * Contract of every `suspend` function: it runs on [Dispatchers.IO], so it
- * may be called from the main thread, and is cancelled with its coroutine.
+ * Contract of every `suspend` function: the request and reading its answer
+ * run on [Dispatchers.IO], so it may be called from the main thread, and it
+ * returns at once when its coroutine is cancelled (see [call]).
  * It throws [ApiException] for an error answer (401 `unauthorized`: the
  * token was revoked; 403 `forbidden`: the call needs the admin role; 404
  * for an unknown id, or a part not enabled on the player (`no_videos`,
@@ -91,8 +102,8 @@ fun baseUrl(host: String, port: Int): HttpUrl =
  * lengths milliseconds unless a name says otherwise.
  */
 class ApiClient(val server: ServerConfig) {
-    /** Pinned, with the token: for the calls here and for the player's pictures. */
-    val http: OkHttpClient = pinnedClient(server.fingerprint, server.token).first
+    /** Pinned, with the token: for the calls here and for the player's pictures. Made (TLS, the token) when first used. */
+    val http: OkHttpClient by lazy { pinnedClient(server.fingerprint, server.token).first }
     /** `https://host:port/api/v1` of [server]. */
     val base: HttpUrl = baseUrl(server.host, server.port)
 
@@ -137,6 +148,9 @@ class ApiClient(val server: ServerConfig) {
      * One request: [body] as JSON or [raw] as it is (a POST or PUT with
      * neither sends an empty JSON body), [version] as `If-Match`, [slow] with
      * the long read timeout. Answers the body's text; throws as the class says.
+     * Cancelled, it returns at once: a GET is given up, anything else goes on
+     * by itself, as the player drops what it does for a request whose
+     * connection closes, perhaps half-way.
      */
     private suspend fun call(
         method: String,
@@ -155,7 +169,7 @@ class ApiClient(val server: ServerConfig) {
             }
             val req = Request.Builder().url(url).method(method, rb)
             if (version != null) req.header("If-Match", "\"$version\"")
-            (if (slow) slowHttp else http).newCall(req.build()).execute().use { it.bodyOrThrow() }
+            (if (slow) slowHttp else http).newCall(req.build()).text(giveUp = method == "GET")
         }
 
     /** For requests that make the player download (several sites, one after the other). */
@@ -163,14 +177,19 @@ class ApiClient(val server: ServerConfig) {
 
     /** `GET` [path] and decode the answer as [T]. */
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T =
-        ApiJson.decodeFromString(serializer<T>(), call("GET", url(path, *query)))
+        decode { call("GET", url(path, *query)) }
 
-    /** Decode an answer as [T]. */
-    private inline fun <reified T> decode(text: String): T = ApiJson.decodeFromString(serializer<T>(), text)
+    /**
+     * What [ask] answers (a [call]), decoded as [T]. Both off the caller's
+     * thread, mostly the main one: the library, the queue or the TV guide
+     * take a while to read.
+     */
+    private suspend inline fun <reified T> decode(crossinline ask: suspend () -> String): T =
+        withContext(Dispatchers.IO) { ApiJson.decodeFromString(serializer<T>(), ask()) }
 
     /** [method] on [path] with [body] (and `If-Match` [version]); decode the answer as [T]. */
     private suspend inline fun <reified T> send(method: String, path: String, body: JsonObject? = null, version: Long? = null): T =
-        ApiJson.decodeFromString(serializer<T>(), call(method, url(path), body, version))
+        decode { call(method, url(path), body, version) }
 
     // ---- status and transport ----
     /** `GET /status`: the whole status, with the server's name, version and capabilities. */
@@ -323,10 +342,7 @@ class ApiClient(val server: ServerConfig) {
      * `downloads_off`, 502 `download_failed`.
      */
     suspend fun lookupVideo(id: Long, imdb: String?, lang: String): VideoLookup =
-        ApiJson.decodeFromString(
-            VideoLookup.serializer(),
-            call("POST", url("videos/$id/lookup"), buildJsonObject { imdb?.let { put("imdb", it) }; put("lang", lang) }, slow = true),
-        )
+        decode { call("POST", url("videos/$id/lookup"), buildJsonObject { imdb?.let { put("imdb", it) }; put("lang", lang) }, slow = true) }
 
     /** `POST /videos/lookup_missing`: start the player's job that fetches all missing details (or join a running one). */
     suspend fun lookupMissing(lang: String): VideoFill = send("POST", "videos/lookup_missing", buildJsonObject { put("lang", lang) })
@@ -410,7 +426,7 @@ class ApiClient(val server: ServerConfig) {
 
     /** `DELETE /lights/devices/{ieee}`: leave the network ([force]: forget it even if it does not answer). Admin. */
     suspend fun removeLightDevice(ieee: String, force: Boolean): LightsInfo =
-        ApiJson.decodeFromString(LightsInfo.serializer(), call("DELETE", url("lights/devices/$ieee", "force" to force)))
+        decode { call("DELETE", url("lights/devices/$ieee", "force" to force)) }
 
     /** `POST /lights/devices/{ieee}/bind`: bind a remote to prmp again (after it was asleep). Admin. */
     suspend fun bindRemote(ieee: String) {
@@ -593,15 +609,14 @@ class ApiClient(val server: ServerConfig) {
         mode: AddMode = AddMode.END,
         play: Boolean = false,
         force: Boolean = false,
-    ): QueueAddResult {
-        val text = call("POST", url("queue"), buildJsonObject {
+    ): QueueAddResult = decode {
+        call("POST", url("queue"), buildJsonObject {
             putJsonArray("tracks") { tracks.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
             album?.let { put("album", it) }
             put("mode", mode.wire)
             put("play", play)
             put("force", force)
         })
-        return ApiJson.decodeFromString(QueueAddResult.serializer(), text)
     }
     /** `DELETE /queue/{itemId}`. */
     suspend fun queueRemove(itemId: Long) { call("DELETE", url("queue/$itemId")) }
@@ -636,20 +651,16 @@ class ApiClient(val server: ServerConfig) {
      * `no_picture`, 409 `ambiguous`, 503 `downloads_off`, 502 `download_failed`.
      */
     suspend fun lookupArtistImage(name: String, mbid: String? = null, file: String? = null): ArtistLookup =
-        ApiJson.decodeFromString(
-            ArtistLookup.serializer(),
+        decode {
             call(
                 "POST", url("library/artists/image/lookup"),
                 buildJsonObject { put("name", name); mbid?.let { put("mbid", it) }; file?.let { put("file", it) } },
                 slow = true,
-            ),
-        )
+            )
+        }
     /** `GET /library/artists/image/candidates` (slow): pictures to choose from. */
     suspend fun artistCandidates(name: String, mbid: String? = null): List<ArtistCandidate> =
-        ApiJson.decodeFromString(
-            ArtistCandidates.serializer(),
-            call("GET", url("library/artists/image/candidates", "name" to name, "mbid" to mbid), slow = true),
-        ).candidates
+        decode<ArtistCandidates> { call("GET", url("library/artists/image/candidates", "name" to name, "mbid" to mbid), slow = true) }.candidates
     /** `GET /library/artists/image/preview`: a candidate's picture. */
     fun artistPreviewUrl(file: String): String = url("library/artists/image/preview", "file" to file).toString()
     /** `DELETE /library/artists/image`: forget a downloaded picture (one from the folder stays). */
@@ -726,7 +737,7 @@ class ApiClient(val server: ServerConfig) {
         send("PUT", "playlists/$id/entries", buildJsonObject { source(tracks, null, fromQueue) }, version)
     /** `DELETE /playlists/{id}/entries/{index}` ([version] as for [playlistAdd]). */
     suspend fun playlistRemove(id: Long, index: Int, version: Long? = null): PlaylistSummary =
-        ApiJson.decodeFromString(PlaylistSummary.serializer(), call("DELETE", url("playlists/$id/entries/$index"), version = version))
+        decode { call("DELETE", url("playlists/$id/entries/$index"), version = version) }
     /** `POST /playlists/{id}/move`: entry [from] to [to] ([version] as for [playlistAdd]). */
     suspend fun playlistMove(id: Long, from: Int, to: Int, version: Long? = null): PlaylistSummary =
         send("POST", "playlists/$id/move", buildJsonObject { put("from", from); put("to", to) }, version)
@@ -737,10 +748,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun exportPlaylist(id: Long): String = call("GET", url("playlists/$id/m3u8"))
     /** `POST /playlists/import`: an M3U8 file as a new playlist named [name] (null: from the file). */
     suspend fun importPlaylist(text: String, name: String?): ImportResult =
-        ApiJson.decodeFromString(
-            ImportResult.serializer(),
-            call("POST", url("playlists/import", "name" to name), raw = text.toRequestBody(M3U_TYPE)),
-        )
+        decode { call("POST", url("playlists/import", "name" to name), raw = text.toRequestBody(M3U_TYPE)) }
 
     // ---- favourites ----
     /** `GET /favorites`: tracks, albums and artists. */
@@ -773,24 +781,20 @@ class ApiClient(val server: ServerConfig) {
     suspend fun channels(): ChannelList = get("tv/channels")
     /** `POST /tv/channels/import`: a playlist's channels added to the list ([add]: those not in it yet), or as the list. Admin. */
     suspend fun importChannels(m3u: String, add: Boolean): ChannelImport =
-        ApiJson.decodeFromString(
-            ChannelImport.serializer(),
-            call("POST", url("tv/channels/import", "mode" to if (add) "add" else "replace"), raw = m3u.toRequestBody(M3U_TYPE)),
-        )
+        decode { call("POST", url("tv/channels/import", "mode" to if (add) "add" else "replace"), raw = m3u.toRequestBody(M3U_TYPE)) }
     /**
      * `POST /tv/channels/import?url=`: the player downloads the playlist at
      * [address] (http or https) and takes its channels as [importChannels]
      * does; 503 `downloads_off`, 502 `download_failed`. Admin.
      */
     suspend fun importChannelsFrom(address: String, add: Boolean): ChannelImport =
-        ApiJson.decodeFromString(
-            ChannelImport.serializer(),
+        decode {
             call(
                 "POST",
                 url("tv/channels/import", "mode" to if (add) "add" else "replace", "url" to address),
                 raw = ByteArray(0).toRequestBody(M3U_TYPE),
-            ),
-        )
+            )
+        }
     /** `PUT /tv/channels/{id}`: hide or show a channel. Admin. */
     suspend fun setChannelHidden(id: Long, hidden: Boolean) {
         call("PUT", url("tv/channels/$id"), buildJsonObject { put("hidden", hidden) })
@@ -824,7 +828,7 @@ class ApiClient(val server: ServerConfig) {
         get("tv/guide", "channel" to id, "from" to from, "to" to to)
     /** `PUT /tv/guide` (players before 0.6.14): [json] `{"source":…,"channels":{"<channel id>":[programme…]}}`. */
     suspend fun putGuide(json: ByteArray): GuideStats =
-        ApiJson.decodeFromString(GuideStats.serializer(), call("PUT", url("tv/guide"), raw = json.toRequestBody(JSON_TYPE)))
+        decode { call("PUT", url("tv/guide"), raw = json.toRequestBody(JSON_TYPE)) }
     /** `DELETE /tv/guide`: remove the stored guide. Admin. */
     suspend fun deleteGuide() { call("DELETE", url("tv/guide")) }
 
@@ -893,14 +897,14 @@ class ApiClient(val server: ServerConfig) {
      * waiting times in seconds; what is null stays.
      */
     suspend fun setKeys(lang: String, assign: Map<String, String?> = emptyMap(), numberWait: Double? = null, longPress: Double? = null): RemoteKeys =
-        decode(call("PUT", url("keys", "lang" to lang), buildJsonObject {
+        decode { call("PUT", url("keys", "lang" to lang), buildJsonObject {
             put("assign", buildJsonObject { assign.forEach { (k, v) -> put(k, v) } })
             numberWait?.let { put("number_wait", it) }
             longPress?.let { put("long_press", it) }
-        }))
+        }) }
     /** `POST /keys/learn`: the next key pressed on a remote control within [wait] seconds; it does nothing else. */
     suspend fun learnKey(lang: String, wait: Int = 30): LearntKey =
-        decode(call("POST", url("keys/learn", "lang" to lang), buildJsonObject { put("wait", wait) }, slow = true))
+        decode { call("POST", url("keys/learn", "lang" to lang), buildJsonObject { put("wait", wait) }, slow = true) }
 
     // ---- information pages (0.8.40, capability `info_pages`) ----
     /** `GET /info`: the pages as they are set up. */
@@ -950,7 +954,7 @@ class ApiClient(val server: ServerConfig) {
     fun onlinePictureUrl(page: String): String = url("online/picture", "page" to page).toString()
     /** `GET /online/resolve` (slow): what an address is, a video or a playlist with its videos. */
     suspend fun onlineResolve(url: String): OnlineResolved =
-        ApiJson.decodeFromString(OnlineResolved.serializer(), call("GET", url("online/resolve", "url" to url), slow = true))
+        decode { call("GET", url("online/resolve", "url" to url), slow = true) }
 
     /** [items] as the JSON array [name], without the fields the player does not keep. */
     private fun JsonObjectBuilder.items(name: String, items: List<OnlineItem>) {
@@ -998,10 +1002,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun onlineFavorites(): List<OnlineItem> = get<OnlineFavorites>("online/favorites").favorites
     /** `POST /online/favorites`: answers the favourite with its [OnlineItem.favId]. */
     suspend fun addOnlineFavorite(item: OnlineItem): OnlineItem =
-        ApiJson.decodeFromString(
-            OnlineItem.serializer(),
-            call("POST", url("online/favorites"), ApiJson.encodeToJsonElement(OnlineItem.serializer(), sendable(item)) as JsonObject),
-        )
+        decode { call("POST", url("online/favorites"), ApiJson.encodeToJsonElement(OnlineItem.serializer(), sendable(item)) as JsonObject) }
     /** `DELETE /online/favorites/{favId}`. */
     suspend fun removeOnlineFavorite(favId: Long) { call("DELETE", url("online/favorites/$favId")) }
 
@@ -1014,13 +1015,10 @@ class ApiClient(val server: ServerConfig) {
         send("POST", "online/playlists", buildJsonObject { put("name", name); items("entries", entries) })
     /** `POST /online/playlists` (slow): keep the online playlist at [source] as one of ours (named [name], else as it is online). */
     suspend fun saveOnlinePlaylist(source: String, name: String? = null): OnlinePlaylistInfo =
-        ApiJson.decodeFromString(
-            OnlinePlaylistInfo.serializer(),
-            call("POST", url("online/playlists"), buildJsonObject { put("source", source); name?.let { put("name", it) } }, slow = true),
-        )
+        decode { call("POST", url("online/playlists"), buildJsonObject { put("source", source); name?.let { put("name", it) } }, slow = true) }
     /** `POST /online/playlists/{id}/update` (slow): fetch a playlist kept from an online one anew. */
     suspend fun updateOnlinePlaylist(id: Long): OnlinePlaylistInfo =
-        ApiJson.decodeFromString(OnlinePlaylistInfo.serializer(), call("POST", url("online/playlists/$id/update"), slow = true))
+        decode { call("POST", url("online/playlists/$id/update"), slow = true) }
     /** `PUT /online/playlists/{id}`. */
     suspend fun renameOnlinePlaylist(id: Long, name: String): OnlinePlaylistInfo =
         send("PUT", "online/playlists/$id", buildJsonObject { put("name", name) })
@@ -1031,7 +1029,7 @@ class ApiClient(val server: ServerConfig) {
         send("POST", "online/playlists/$id/entries", buildJsonObject { items("entries", entries); index?.let { put("index", it) } }, version)
     /** `DELETE /online/playlists/{id}/entries/{index}`; [version] as for [playlistAdd]. */
     suspend fun onlinePlaylistRemove(id: Long, index: Int, version: Long? = null): OnlinePlaylistInfo =
-        ApiJson.decodeFromString(OnlinePlaylistInfo.serializer(), call("DELETE", url("online/playlists/$id/entries/$index"), version = version))
+        decode { call("DELETE", url("online/playlists/$id/entries/$index"), version = version) }
     /** `POST /online/playlists/{id}/move`: entry [from] to [to]; [version] as for [playlistAdd]. */
     suspend fun onlinePlaylistMove(id: Long, from: Int, to: Int, version: Long? = null): OnlinePlaylistInfo =
         send("POST", "online/playlists/$id/move", buildJsonObject { put("from", from); put("to", to) }, version)
@@ -1221,6 +1219,18 @@ class ApiClient(val server: ServerConfig) {
             tm.seen ?: throw IOException("no certificate received")
         }
     }
+}
+
+/**
+ * Runs this call on [Dispatchers.IO] and answers its text ([bodyOrThrow]).
+ * The coroutine can be cancelled any time without waiting for the network
+ * (a time limit then holds); the request itself is then dropped if [giveUp],
+ * else runs to its end unheard.
+ */
+internal suspend fun Call.text(giveUp: Boolean): String = suspendCancellableCoroutine { cont ->
+    if (giveUp) cont.invokeOnCancellation { cancel() }
+    // Not `enqueue`: OkHttp runs only five of those at a time per player.
+    Dispatchers.IO.asExecutor().execute { cont.resumeWith(runCatching { execute().use { it.bodyOrThrow() } }) }
 }
 
 /** The answer's text if successful, else [ApiException] from the player's error body. */

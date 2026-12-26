@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import io.github.hofheinz.prmp.MainActivity
@@ -35,6 +36,7 @@ import kotlinx.coroutines.cancel
 class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: MediaSession? = null
+    private lateinit var player: RemotePlayer
 
     override fun onCreate() {
         super.onCreate()
@@ -46,7 +48,9 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, RemotePlayer(repo, app.settings.state, scope))
+        player = RemotePlayer(repo, app.settings.state, scope)
+        session = MediaSession.Builder(this, player)
+            .setCallback(Dismissal())
             .setBitmapLoader(CacheBitmapLoader(AuthBitmapLoader(repo, scope)))
             .setSessionActivity(open)
             .build()
@@ -57,6 +61,27 @@ class PlaybackService : MediaSessionService() {
 
     /** The one session, for every controller. */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    /** The notification was swiped away: the session ends, what plays goes on. */
+    private inner class Dismissal : MediaSession.Callback {
+        override fun onMediaButtonEvent(session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent): Boolean {
+            if (!intent.getBooleanExtra(MediaNotification.NOTIFICATION_DISMISSED_EVENT_KEY, false)) return false
+            leave()
+            return true
+        }
+    }
+
+    /**
+     * End the service without a word to the player. While the app is on
+     * screen the service stays, bound to it; else the notification and the
+     * volume keys are back when the app is opened again.
+     */
+    private fun leave() = player.unheard { pauseAllPlayersAndStopSelf() }
+
+    /** The app was swiped from the list of recent apps: stay while something plays (or loads), as the notification does. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!isPlaybackOngoing || !player.playWhenReady) leave()
+    }
 
     override fun onDestroy() {
         session?.run {

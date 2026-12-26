@@ -17,7 +17,7 @@ use prmp_teletext::page::text_row;
 
 /// The id of mpv's on-screen overlay the page is drawn into (the guide
 /// has 47).
-const OVERLAY: u64 = 48;
+const OVERLAY: u64 = 45;
 /// While shown, the page is drawn again when it changes; checked this often.
 const REFRESH: Duration = Duration::from_millis(1000);
 

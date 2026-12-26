@@ -740,7 +740,7 @@ playlists, streams and web pages).
 
 | Package | Contents |
 |---|---|
-| (root) | `PrmpApp` (the repository, crash log), `MainActivity` (one `PlayerViewModels` store per paired player, keyed by its id) |
+| (root) | `PrmpApp` (the repository), `CrashLog` and `HangLog` (reports), `MainActivity` (one `PlayerViewModels` store per paired player, keyed by its id) |
 | `api` | `ApiClient` (every route, OkHttp), `Models` (hand-written against API.md), `PinnedTls` |
 | `data` | `PlayerRepository` (the active player: status from the events WebSocket, commands, `exec` with error reporting; switching players), `ServerStore`/`ServerConfig` (paired players), `UiSettings` (the app's settings), lyrics, MusicBrainz, TV guide cache |
 | `media` | `PlaybackService` and `RemotePlayer` (Media3 session: notification, lock screen, volume keys) |
@@ -5429,6 +5429,72 @@ had only the download in common.
   waiting times; with a list of 160 channels: typing, OK, Back, the pause, a
   number that does not exist. Not tried: which TVs report the release of a key
   over CEC, which a long press on the TV's own remote needs.
+
+### 8.13zzx Numbers in sight, a phone that stops nothing, an app that answers (0.8.48)
+
+**The number typed was not to be seen.** The card of 0.8.47 went over mpv's
+picture only, and there is none in many of the moments in which one types a
+number.
+
+- It follows what the TV shows now (`player_keys::Place`): mpv's picture, the
+  black screen that prmpd draws, or the information page; while a channel
+  opens, a small task moves it from the one to the other. It is large, in the
+  top right corner, and has an overlay number of its own, so that the
+  channel's banner, a volume bar or teletext no longer replace it.
+- A picture switched off after the idle time comes back on for it.
+- Digits are taken while a channel opens. Before, the keys waited for it.
+- prmpd's own drawings were invisible on some drivers until the next mode
+  change: they have to be told what changed (`dirty_framebuffer` with the
+  whole picture as its rectangle; none at all is refused).
+- *Tried* in a virtual machine with a virtual display and mpv's `--vo=drm`:
+  over a channel, while one opens, on the black screen, after the idle time,
+  after an information page.
+
+**The TV went black by itself, "nothing playing".** The log had one line about
+that time, prmpd's black screen taking the display back after a video
+(`HDR_OUTPUT_METADATA reset`): what follows an end, not its cause. An end that
+mpv brings about is logged as a warning, and a channel is opened again. So
+somebody had said "stop", and that was not logged.
+
+- *Found*: Media3's notification sends the player a stop when it is swiped
+  away. That suits a player on the phone; here it stopped the TV for everyone.
+  Likewise, closing the app from the recent apps while the TV was loading or
+  buffering sent a pause.
+- The session no longer offers a stop at all: no button of Android's controls
+  is one, so a stop comes only from such a dismissal or a headset switched
+  off. Swiping the notification away ends the session on that phone
+  (`PlaybackService.leave`), without a word to the player
+  (`RemotePlayer.unheard`). Media keys pause as before.
+- The log says who asked for a stop, a pause or the TV's power: the device by
+  its name, `prmpctl`, a key, the TV. What ends unasked is logged with mpv's
+  reason, also the case that was silent before (mpv told to quit by somebody
+  else).
+
+**The app did not respond at times** (Android asks whether to wait). There was
+no report to go by, so everything was looked at that can hold up the main
+thread or a broadcast.
+
+- *The widget*: a tap or an update held its broadcast until the player had
+  answered, and the limit of 9 s did not interrupt a request under way. With a
+  player out of reach (the phone in another network) that took up to 40 s;
+  Android allows 10, and shows the dialog also for a broadcast if the app is
+  visible or its media notification is there. Requests can now be cancelled at
+  any moment (`Call.text`), the limit is 7 s, and the second look at the lamps
+  after a tap happens outside the broadcast. Measured with a player that answers
+  after 25 s: the broadcast took as long, now 7 s.
+- *The start*: the token was decrypted on the main thread, by the Android
+  Keystore, which takes from milliseconds to seconds. Now when it is first
+  needed, on the network's thread (`Token`). Storing a pairing likewise.
+- *Answers and events* are parsed off the main thread; a changed queue is
+  fetched once, not twice. A queue of 8000 titles held up the main thread for
+  up to 98 ms on a fast computer, now 1 to 6 ms.
+- *Lights* are asked for only while their screen is in front, and a burst of
+  events leads to one more request, not to one each.
+- *If it happens again* (`HangLog`): a thread notes what the main thread does
+  once it has not answered for 1.5 s, and keeps a report from 5 s on; Android's
+  own record of having ended the app is read as well (Android 11 or newer). The
+  app shows it like a crash report. The release build keeps the names of
+  classes and methods (`-dontobfuscate`), so such reports can be read.
 
 ### 8.14 Versions
 

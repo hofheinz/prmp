@@ -16,7 +16,7 @@ data class ServerConfig(
     /** SHA-256 of the player's certificate (DER), lower-case hex. */
     val fingerprint: String,
     /** Device token from pairing, sent as `Authorization: Bearer`; revoked on the player when the device is removed. */
-    val token: String,
+    val token: Token,
     /** This device's id on the player (for [io.github.hofheinz.prmp.api.ApiClient.revoke]). */
     val deviceId: Long,
     /** "admin" or "control" as last seen; the player decides, this only hides what would be refused. */
@@ -30,6 +30,33 @@ data class ServerConfig(
 ) {
     /** What to call the player: the name given here, else its own, else its address. */
     val title: String get() = label.ifBlank { name.ifBlank { host } }
+}
+
+/**
+ * A device token, a secret. One from [ServerStore] is decrypted only when
+ * [text] is first asked for: the Android Keystore answers in milliseconds
+ * on a good day and in seconds on a bad one, too long for the main thread
+ * when the app starts.
+ */
+class Token private constructor(
+    /** As stored: encrypted, in Base64. Null for one just received. */
+    val stored: String?,
+    private val plain: String?,
+    private val decrypt: (String) -> String,
+) {
+    /** A token as the player gave it. */
+    constructor(text: String) : this(null, text, { it })
+
+    /** A [stored] one; [decrypt] throws if the key for it is gone. */
+    constructor(stored: String, decrypt: (String) -> String) : this(stored, null, decrypt)
+
+    /** The token itself. Not on the main thread; throws if it does not decrypt (and tries again when asked again). */
+    val text: String by lazy { plain ?: decrypt(stored!!) }
+
+    override fun equals(other: Any?): Boolean = other is Token && other.stored == stored && other.plain == plain
+    /** Differs with every pairing, as each is encrypted with a salt of its own. */
+    override fun hashCode(): Int = (stored ?: plain).hashCode()
+    override fun toString(): String = "Token"
 }
 
 /**

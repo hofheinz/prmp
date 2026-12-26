@@ -416,10 +416,13 @@ data class Queue(
     @SerialName("play_order") val playOrder: List<Long>? = null,
 ) {
     /** Items in the order they will be played (shuffle order if shuffled). */
-    fun inPlayOrder(): List<QueueEntry> {
-        val order = playOrder ?: return items
+    fun inPlayOrder(): List<QueueEntry> = ordered
+
+    /** Put in order once (asked for with every status, and queues can be long). */
+    private val ordered: List<QueueEntry> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val order = playOrder ?: return@lazy items
         val byId = items.associateBy { it.id }
-        return order.mapNotNull { byId[it] }
+        order.mapNotNull { byId[it] }
     }
 }
 

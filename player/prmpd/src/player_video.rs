@@ -47,7 +47,12 @@ impl Player {
                 plan.switched = true;
             }
         }
-        self.display.release();
+        // A number just typed stays while mpv starts.
+        if self.number_on_black().await {
+            self.display.release_drawn();
+        } else {
+            self.display.release();
+        }
     }
 
     /// The next mpv run right after one ended (the next video of a list,
@@ -411,6 +416,7 @@ impl Player {
         if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
             *cur = None;
             drop(cur);
+            tracing::info!("\"{}\" is over ({})", a.label(), fin.how_it_ended());
             self.display.acquire();
             self.after_video();
             self.power.playback_idle();

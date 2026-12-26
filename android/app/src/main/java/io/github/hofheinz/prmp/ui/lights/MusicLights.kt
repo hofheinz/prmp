@@ -43,7 +43,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.api.LightsSettings
 import io.github.hofheinz.prmp.app
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -71,16 +71,10 @@ fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit = {}) {
     var info by remember { mutableStateOf<LightsInfo?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        info = runCatching { repo.api?.lights() }.getOrNull()
-        repo.lightsChanged.collect { info = runCatching { repo.api?.lights() }.getOrNull() ?: info }
+        repo.lightsChanged.conflate().collect { info = runCatching { repo.api?.lights() }.getOrNull() ?: info }
     }
     // Status (connection, tempo) changes without events: poll while open.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(3000)
-            runCatching { repo.api?.lights() }.getOrNull()?.let { info = it }
-        }
-    }
+    WhileShown(3000) { runCatching { repo.api?.lights() }.getOrNull()?.let { info = it } }
     fun save(enabled: Boolean, s: LightsSettings, room: Long? = info?.room) {
         info = info?.copy(enabled = enabled, settings = s, room = room)
         scope.launch { runCatching { repo.api?.putLights(enabled, room, s) }.getOrNull()?.let { info = it } }

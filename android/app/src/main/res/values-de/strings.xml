@@ -426,6 +426,8 @@
     <!-- Crash report -->
     <string name="crash_title">prmp ist beim letzten Mal abgestürzt</string>
     <string name="crash_text">Dieser Bericht bleibt auf diesem Gerät, außer du teilst ihn. Wenn du ihn an die Entwickler schickst, können sie das Problem leichter beheben.</string>
+    <string name="hang_title">prmp hat nicht reagiert</string>
+    <string name="hang_text">Die App hat mehrere Sekunden lang nicht reagiert. Dieser Bericht zeigt, was sie dabei getan hat. Er bleibt auf diesem Gerät, außer du teilst ihn. Wenn du ihn an die Entwickler schickst, können sie das Problem leichter beheben.</string>
     <string name="crash_share">Bericht teilen</string>
     <string name="crash_close">Schließen</string>
     <!-- Smart shuffle -->

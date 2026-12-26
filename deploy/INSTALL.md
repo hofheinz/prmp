@@ -1357,6 +1357,10 @@ collects what differs between them.
   `prmpctl video mode auto` goes back). A `--drm-mode` in `[mpv] args`
   (or `video=` in `cmdline.txt`, which only sets the mode at boot) is not
   needed for that.
+- *Playback stopped and nobody knows why*: the log names who asked
+  (`stopped by the device "Kitchen tablet": the channel "1  Arte"`, `stopped
+  by the Stop key: …`, `TV went off …`). What ended without being asked to is
+  logged as `"…" is over (…)`, with mpv's reason.
 - *Console visible between videos*: the init script clears tty1 at start
   (`PRMPD_CLEAR_CONSOLE` in `/etc/conf.d/prmpd`). Adding
   `consoleblank=0 vt.global_cursor_default=0` to `cmdline.txt` hides the

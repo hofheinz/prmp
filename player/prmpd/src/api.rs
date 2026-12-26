@@ -428,6 +428,20 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for IsAdmin {
     }
 }
 
+/// Who asks, for the log: the paired device by its name, or `prmpctl`.
+struct By(String);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for By {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(By(match parts.extensions.get::<Device>() {
+            Some(d) => format!("the device {:?}", d.name),
+            None => "prmpctl".into(),
+        }))
+    }
+}
+
 /// Pages on the player itself ([`crate::web::on_this_player`]) are for
 /// admins: the browser there could reach services meant for the player
 /// alone. 403 `forbidden` for other devices.
@@ -888,7 +902,8 @@ async fn play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     Ok(Json(app.player.status()))
 }
 
-async fn pause(State(app): State<AppState>) -> ApiResult {
+async fn pause(State(app): State<AppState>, By(by): By) -> ApiResult {
+    tracing::info!("pause, asked for by {by}");
     app.player.pause().await;
     Ok(Json(app.player.status()))
 }
@@ -899,14 +914,15 @@ struct ForceReq {
     force: bool,
 }
 
-async fn toggle(State(app): State<AppState>, b: Bytes) -> ApiResult {
+async fn toggle(State(app): State<AppState>, By(by): By, b: Bytes) -> ApiResult {
     let r: ForceReq = body(&b)?;
+    tracing::info!("play or pause, asked for by {by}");
     app.player.toggle(r.force).await?;
     Ok(Json(app.player.status()))
 }
 
-async fn stop(State(app): State<AppState>) -> ApiResult {
-    app.player.stop().await;
+async fn stop(State(app): State<AppState>, By(by): By) -> ApiResult {
+    app.player.stop(&by).await;
     Ok(Json(app.player.status()))
 }
 
@@ -1026,13 +1042,14 @@ async fn volume(State(app): State<AppState>, Path(cmd): Path<String>, Query(q): 
 
 /// The TV itself: `on` (showing the player), `off` (standby) or `toggle`,
 /// by HDMI-CEC (0.8.33).
-async fn tv_power(State(app): State<AppState>, Path(cmd): Path<String>) -> ApiResult {
+async fn tv_power(State(app): State<AppState>, By(by): By, Path(cmd): Path<String>) -> ApiResult {
     let on = match cmd.as_str() {
         "on" => Some(true),
         "off" => Some(false),
         "toggle" => None,
         _ => return Err(ApiError::bad("on, off or toggle")),
     };
+    tracing::info!("TV {cmd}, asked for by {by}");
     app.player.tv_power(on).await?;
     Ok(Json(app.player.status()))
 }
@@ -2962,9 +2979,9 @@ async fn rec_stop(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult
 }
 
 /// Delete a recording and its file.
-async fn rec_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+async fn rec_delete(State(app): State<AppState>, By(by): By, Path(id): Path<i64>) -> ApiResult {
     if app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording) == Some(id) {
-        app.player.stop().await;
+        app.player.stop(&by).await;
     }
     let rec = recorder(&app)?;
     let r = rec.clone();
@@ -3916,9 +3933,9 @@ async fn radio_by_uuid(app: &AppState, uuid: String) -> Result<crate::radio::Sta
     .await
 }
 
-async fn radio_stop(State(app): State<AppState>) -> ApiResult {
+async fn radio_stop(State(app): State<AppState>, By(by): By) -> ApiResult {
     radio(&app)?;
-    app.player.radio_stop().await;
+    app.player.radio_stop(&by).await;
     Ok(Json(app.player.status()))
 }
 

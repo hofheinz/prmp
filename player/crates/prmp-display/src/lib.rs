@@ -18,7 +18,9 @@
 #![warn(missing_docs)]
 
 use drm::buffer::DrmFourcc;
-use drm::control::{Device as ControlDevice, ModeTypeFlags, connector, crtc, dumbbuffer::DumbBuffer, framebuffer};
+use drm::control::{
+    ClipRect, Device as ControlDevice, ModeTypeFlags, connector, crtc, dumbbuffer::DumbBuffer, framebuffer,
+};
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
@@ -127,6 +129,12 @@ fn is_hdmi(info: &connector::Info) -> bool {
     matches!(info.interface(), connector::Interface::HDMIA | connector::Interface::HDMIB)
 }
 
+/// Whether a connector is the one to use: the one named, of whatever kind
+/// (a screen on DisplayPort), else any HDMI one.
+fn is_wanted(info: &connector::Info, preferred: Option<&str>) -> bool {
+    preferred.map_or_else(|| is_hdmi(info), |p| p == connector_name(info))
+}
+
 /// One display mode of a connector, as mpv's `--drm-mode` names it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Mode {
@@ -213,10 +221,10 @@ fn cards() -> Result<Vec<PathBuf>> {
     Ok(cards)
 }
 
-/// The names of all HDMI connectors (e.g. `HDMI-A-1`, `HDMI-A-2`), with
+/// The names of all connectors (e.g. `HDMI-A-1`, `HDMI-A-2`), with
 /// whether a display is connected, on every DRM device: for telling the
 /// user which names a setting may take. Needs no DRM master.
-pub fn hdmi_connectors() -> Vec<(String, bool)> {
+pub fn connectors() -> Vec<(String, bool)> {
     let mut all = Vec::new();
     for path in cards().unwrap_or_default() {
         let Ok(f) = OpenOptions::new().read(true).open(&path) else { continue };
@@ -224,9 +232,7 @@ pub fn hdmi_connectors() -> Vec<(String, bool)> {
         let Ok(res) = card.resource_handles() else { continue };
         for &h in res.connectors() {
             let Ok(info) = card.get_connector(h, false) else { continue };
-            if is_hdmi(&info) {
-                all.push((connector_name(&info), info.state() == connector::State::Connected));
-            }
+            all.push((connector_name(&info), info.state() == connector::State::Connected));
         }
     }
     all
@@ -242,11 +248,7 @@ pub fn output(preferred: Option<&str>) -> Result<Output> {
         for &h in res.connectors() {
             let Ok(info) = card.get_connector(h, false) else { continue };
             let name = connector_name(&info);
-            if is_hdmi(&info)
-                && preferred.is_none_or(|p| p == name)
-                && info.state() == connector::State::Connected
-                && !info.modes().is_empty()
-            {
+            if is_wanted(&info, preferred) && info.state() == connector::State::Connected && !info.modes().is_empty() {
                 let hdr = edid::read(&path, &name).map(|e| edid::hdr(&e)).unwrap_or_default();
                 return Ok(Output {
                     card: path,
@@ -287,9 +289,7 @@ impl BlackScreen {
         let mut chosen = None;
         for &h in res.connectors() {
             let info = card.get_connector(h, false)?;
-            let name = connector_name(&info);
-            let wanted = preferred.is_none_or(|p| p == name);
-            if is_hdmi(&info) && wanted && info.state() == connector::State::Connected && !info.modes().is_empty() {
+            if is_wanted(&info, preferred) && info.state() == connector::State::Connected && !info.modes().is_empty() {
                 chosen = Some(info);
                 break;
             }
@@ -438,7 +438,12 @@ impl BlackScreen {
     /// directly and needs no telling; others keep a copy.
     fn dirty(&self) {
         if let Some(fb) = self.fb {
-            let _ = self.card.dirty_framebuffer(fb, &[]);
+            // All of it, said in so many words: the kernel refuses an
+            // empty list as the library passes it (0.8.48).
+            let (w, h) = self.mode.size();
+            if let Err(e) = self.card.dirty_framebuffer(fb, &[ClipRect::new(0, 0, w, h)]) {
+                tracing::trace!("display: no word to the driver: {e}");
+            }
         }
     }
 

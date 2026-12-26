@@ -12,9 +12,11 @@ import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.api.VideoHit
 import io.github.hofheinz.prmp.api.VideoInfo
 import io.github.hofheinz.prmp.app
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -32,7 +34,13 @@ class VideosViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         load()
-        viewModelScope.launch { repo.videosChanged.collect { load(quiet = true) } }
+        // One after the other: looking up details changes one video after another.
+        viewModelScope.launch {
+            repo.videosChanged.conflate().collect {
+                fetch()
+                delay(500)
+            }
+        }
     }
 
     fun setSort(s: String) {
@@ -42,14 +50,16 @@ class VideosViewModel(application: Application) : AndroidViewModel(application) 
 
     fun load(quiet: Boolean = false) {
         if (!quiet) _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            try {
-                val l = repo.api!!.videos(_sort.value)
-                _state.value = VideosUi(l.videos, loading = false, scanning = l.scanning)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
-            }
+        viewModelScope.launch { fetch() }
+    }
+
+    private suspend fun fetch() {
+        try {
+            val l = repo.api!!.videos(_sort.value)
+            _state.value = VideosUi(l.videos, loading = false, scanning = l.scanning)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
         }
     }
 
@@ -282,25 +292,32 @@ class SeriesViewModel(application: Application, handle: SavedStateHandle) : Andr
 
     init {
         load()
-        viewModelScope.launch { repo.videosChanged.collect { load() } }
+        viewModelScope.launch {
+            repo.videosChanged.conflate().collect {
+                fetch()
+                delay(500)
+            }
+        }
     }
 
     fun load() {
-        viewModelScope.launch {
-            try {
-                val api = repo.api!!
-                val discs = sortDiscs(api.videos().videos.filter { it.groupKey == key })
-                _state.update { it.copy(discs = discs, loading = false, error = null) }
-                discs.firstOrNull()?.let { d -> _state.update { it.copy(details = api.video(d.id).details) } }
-                // DVDs are read quickly; Blu-rays only if already known.
-                for (d in discs.filter { it.series && it.kind == "dvd" }) {
-                    val t = runCatching { api.videoTitles(d.id) }.getOrNull() ?: continue
-                    _state.update { it.copy(titles = it.titles + (d.id to t)) }
-                }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
+        viewModelScope.launch { fetch() }
+    }
+
+    private suspend fun fetch() {
+        try {
+            val api = repo.api!!
+            val discs = sortDiscs(api.videos().videos.filter { it.groupKey == key })
+            _state.update { it.copy(discs = discs, loading = false, error = null) }
+            discs.firstOrNull()?.let { d -> _state.update { it.copy(details = api.video(d.id).details) } }
+            // DVDs are read quickly; Blu-rays only if already known.
+            for (d in discs.filter { it.series && it.kind == "dvd" }) {
+                val t = runCatching { api.videoTitles(d.id) }.getOrNull() ?: continue
+                _state.update { it.copy(titles = it.titles + (d.id to t)) }
             }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
         }
     }
 }

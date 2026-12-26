@@ -84,15 +84,21 @@ var clock24: Boolean? = null
 
 /** Time of day of [t] (Unix seconds), short, in this device's format (12 or 24 hours) and time zone. */
 fun clock(t: Long): String {
-    val locale = java.util.Locale.getDefault()
-    val fmt = when (clock24) {
-        null -> DateFormat.getTimeInstance(DateFormat.SHORT, locale)
-        else -> java.text.SimpleDateFormat(
-            android.text.format.DateFormat.getBestDateTimePattern(locale, if (clock24 == true) "Hm" else "hm"),
-            locale,
-        )
-    }
-    return fmt.format(Date(t * 1000))
+    val key = Triple(java.util.Locale.getDefault(), java.util.TimeZone.getDefault(), clock24)
+    val (_, fmt) = clockFormat?.takeIf { it.first == key } ?: (key to newClockFormat(key.first, key.third)).also { clockFormat = it }
+    return synchronized(fmt) { fmt.format(Date(t * 1000)) }
+}
+
+/** The format of [clock] for its settings: making one takes long, and lists show many times. */
+@Volatile
+private var clockFormat: Pair<Triple<java.util.Locale, java.util.TimeZone, Boolean?>, DateFormat>? = null
+
+private fun newClockFormat(locale: java.util.Locale, hours24: Boolean?): DateFormat = when (hours24) {
+    null -> DateFormat.getTimeInstance(DateFormat.SHORT, locale)
+    else -> java.text.SimpleDateFormat(
+        android.text.format.DateFormat.getBestDateTimePattern(locale, if (hours24) "Hm" else "hm"),
+        locale,
+    )
 }
 
 private fun dayStart(t: Long): Long = Calendar.getInstance().run {

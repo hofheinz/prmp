@@ -13,6 +13,7 @@ import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
+import io.github.hofheinz.prmp.data.Token
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,7 +108,7 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val res = ApiClient.pair(info.host, info.port, fingerprint, info.code, name)
                 ctx.app.repository.setServer(
-                    ServerConfig(info.host, info.port, fingerprint, res.token, res.device.id, res.device.role),
+                    ServerConfig(info.host, info.port, fingerprint, Token(res.token), res.device.id, res.device.role),
                 )
                 _state.update { it.copy(busy = false) }
             } catch (e: ApiException) {

@@ -1211,8 +1211,13 @@ impl Player {
         }
     }
 
-    pub async fn stop(&self) {
+    /// Stop what plays. `by`: who or what asked, for the log ("why did the
+    /// TV go black?").
+    pub async fn stop(&self, by: &str) {
         let _op = self.op.lock().await;
+        if let Some(what) = self.now_named() {
+            tracing::info!("stopped by {by}: {what}");
+        }
         if self.web_session().is_some() {
             self.web_stop_locked().await;
             return;

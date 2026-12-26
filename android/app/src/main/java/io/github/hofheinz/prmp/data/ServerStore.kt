@@ -28,8 +28,10 @@ import javax.crypto.spec.GCMParameterSpec
  * pairing's fields without prefix; it becomes pairing 1, operated, and
  * the old preferences are removed ([migrate]).
  *
- * Writes are synchronous (`commit`), so call from a background thread
- * where it matters; the calls are cheap but touch disk and the Keystore.
+ * Any thread, except where the Keystore works, which can take long:
+ * [add] encrypts, and [Token.text] of a pairing decrypts when first asked
+ * for. Neither belongs on the main thread. Writes go to memory at once and
+ * to disk in the background.
  */
 class ServerStore(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("servers", Context.MODE_PRIVATE).also { migrate(it) }
@@ -40,18 +42,19 @@ class ServerStore(private val context: Context) {
     private fun ids(): List<Long> = prefs.getString("ids", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
     /**
-     * The pairing [id], or null if there is none or it cannot be used: a
-     * missing field, or a token that does not decrypt (the Keystore key lost,
-     * e.g. after a restore onto another device). The user then pairs again.
+     * The pairing [id], or null if there is none or a field is missing. The
+     * token may turn out not to decrypt (the Keystore key lost, e.g. after a
+     * restore onto another device): requests then fail as if it had been
+     * revoked (401), and the user pairs again.
      */
     fun load(id: Long): ServerConfig? {
         val host = prefs.getString("$id.host", null) ?: return null
-        val token = prefs.getString("$id.token", null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: return null
+        val token = prefs.getString("$id.token", null) ?: return null
         return ServerConfig(
             host = host,
             port = prefs.getInt("$id.port", PairingInfo.DEFAULT_PORT),
             fingerprint = prefs.getString("$id.fingerprint", null) ?: return null,
-            token = token,
+            token = Token(token, ::decrypt),
             deviceId = prefs.getLong("$id.device_id", 0),
             role = prefs.getString("$id.role", "control") ?: "control",
             id = id,
@@ -67,18 +70,24 @@ class ServerStore(private val context: Context) {
     val active: Long get() = prefs.getLong("active", 0)
 
     /** Operate pairing [id] from now on. */
-    fun activate(id: Long) = prefs.edit(commit = true) { putLong("active", id) }
+    fun activate(id: Long) = prefs.edit { putLong("active", id) }
 
     /**
      * Stores a new pairing: one with the same player (the same certificate
      * fingerprint) is replaced and keeps its id and name given here, else
-     * the pairing gets the next id. Returns it as stored.
+     * the pairing gets the next id. Returns it as stored. Not on the main
+     * thread.
      */
     fun add(s: ServerConfig): ServerConfig {
         val same = all().firstOrNull { it.fingerprint == s.fingerprint }
         val id = same?.id ?: prefs.getLong("next_id", 1)
-        val stored = s.copy(id = id, label = same?.label ?: s.label, name = s.name.ifEmpty { same?.name.orEmpty() })
-        prefs.edit(commit = true) {
+        val stored = s.copy(
+            token = if (s.token.stored != null) s.token else Token(encrypt(s.token.text), ::decrypt),
+            id = id,
+            label = same?.label ?: s.label,
+            name = s.name.ifEmpty { same?.name.orEmpty() },
+        )
+        prefs.edit {
             write(stored)
             if (same == null) {
                 putLong("next_id", id + 1)
@@ -88,15 +97,15 @@ class ServerStore(private val context: Context) {
         return stored
     }
 
-    /** Writes [s]'s fields (its id must be stored), the token encrypted anew. */
-    fun update(s: ServerConfig) = prefs.edit(commit = true) { write(s) }
+    /** Writes [s]'s fields (a stored pairing, changed). */
+    fun update(s: ServerConfig) = prefs.edit { write(s) }
 
     private fun SharedPreferences.Editor.write(s: ServerConfig) {
         val id = s.id
         putString("$id.host", s.host)
         putInt("$id.port", s.port)
         putString("$id.fingerprint", s.fingerprint)
-        putString("$id.token", encrypt(s.token))
+        s.token.stored?.let { putString("$id.token", it) }
         putLong("$id.device_id", s.deviceId)
         putString("$id.role", s.role)
         putString("$id.name", s.name)
@@ -104,7 +113,7 @@ class ServerStore(private val context: Context) {
     }
 
     /** Forgets pairing [id] (the Keystore key stays, for the others). Not the active one's choice: see [activate]. */
-    fun remove(id: Long) = prefs.edit(commit = true) {
+    fun remove(id: Long) = prefs.edit {
         prefs.all.keys.filter { it.startsWith("$id.") }.forEach { remove(it) }
         putString("ids", ids().filter { it != id }.joinToString(","))
         if (prefs.getLong("active", 0) == id) putLong("active", 0)
@@ -132,7 +141,16 @@ class ServerStore(private val context: Context) {
         return Base64.encodeToString(out, Base64.NO_WRAP)
     }
 
+    /** The Keystore fails for a moment now and then: tried again before it counts. */
     private fun decrypt(enc: String): String {
+        repeat(2) {
+            runCatching { decryptOnce(enc) }.onSuccess { return it }
+            Thread.sleep(300)
+        }
+        return decryptOnce(enc)
+    }
+
+    private fun decryptOnce(enc: String): String {
         val data = Base64.decode(enc, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))

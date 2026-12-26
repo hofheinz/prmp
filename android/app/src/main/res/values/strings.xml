@@ -428,6 +428,8 @@
     <!-- Crash report -->
     <string name="crash_title">prmp crashed last time</string>
     <string name="crash_text">This report stays on this device unless you share it. Sending it to the developers helps to fix the problem.</string>
+    <string name="hang_title">prmp stopped responding</string>
+    <string name="hang_text">The app did not respond for several seconds. This report shows what it was doing. It stays on this device unless you share it. Sending it to the developers helps to fix the problem.</string>
     <string name="crash_share">Share report</string>
     <string name="crash_close">Close</string>
     <!-- Smart shuffle -->

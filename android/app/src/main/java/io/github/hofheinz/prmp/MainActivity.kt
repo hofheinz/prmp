@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         val server by repo.server.collectAsStateWithLifecycle()
         // Pairing screen open "on top of" the pairing identified by this key
-        // (the player's number and a hash of the token, "" if none). A
+        // (the player's number and a hash of the stored token, "" if none). A
         // successful pairing (with this player again or another one) changes
         // it and so closes the screen; rotation keeps it open.
         val key = server?.let { "${it.id}:${it.token.hashCode()}" } ?: ""

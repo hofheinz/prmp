@@ -50,7 +50,7 @@ import io.github.hofheinz.prmp.api.MusicStats
 import io.github.hofheinz.prmp.api.TestStep
 import io.github.hofheinz.prmp.api.ZigbeeDiag
 import io.github.hofheinz.prmp.app
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import io.github.hofheinz.prmp.ui.plural
@@ -83,15 +83,12 @@ fun LightsDiagnosticsScreen(onBack: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         info = runCatching { repo.api?.lights() }.getOrNull()
-        repo.lightsChanged.collect { info = runCatching { repo.api?.lights() }.getOrNull() ?: info }
+        repo.lightsChanged.conflate().collect { info = runCatching { repo.api?.lights() }.getOrNull() ?: info }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val d = runCatching { repo.api?.lightsDiagnostics() }
-            d.getOrNull()?.let { diag = it }
-            failed = d.isFailure && diag == null
-            delay(1000)
-        }
+    WhileShown(1000) {
+        val d = runCatching { repo.api?.lightsDiagnostics() }
+        d.getOrNull()?.let { diag = it }
+        failed = d.isFailure && diag == null
     }
     fun update(block: suspend io.github.hofheinz.prmp.api.ApiClient.() -> LightsDiagnostics?) {
         scope.launch { runCatching { repo.api?.block() }.getOrNull()?.let { diag = it } }

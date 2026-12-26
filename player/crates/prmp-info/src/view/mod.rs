@@ -461,6 +461,24 @@ pub fn toast(c: &mut Canvas, label: &str, text: &str, level: Option<u8>) {
     }
 }
 
+/// A number being typed on the remote control: `digits` large in the upper
+/// right corner of an otherwise empty picture, `label` above it and `name`,
+/// what it stands for, below.
+pub fn number(c: &mut Canvas, label: &str, digits: &str, name: &str) {
+    let (w, h) = (c.size().0 as f32 / c.scale(), c.size().1 as f32 / c.scale());
+    let small = theme::medium(28.0).color(SOFT);
+    let (large, under) = (theme::semi(150.0).tabular(), theme::semi(42.0));
+    let name = under.fit(name, 760.0);
+    let width = small.width(label).max(large.width(digits)).max(under.width(&name)).max(240.0) + 96.0;
+    let edge = |all: f32, page: f32| ((all - page) / 2.0).max(0.0);
+    let r = Rect::new(w - edge(w, WIDTH) - 72.0 - width, edge(h, HEIGHT) + 64.0, width, 296.0);
+    c.rrect(r, 26.0, DEEP);
+    c.frame(r, 26.0, 2.0, theme::LINE);
+    c.text(r.x + 48.0, r.y + 58.0, label, &small);
+    c.text(r.x + 48.0, r.y + 190.0, digits, &large);
+    c.text(r.x + 48.0, r.y + 254.0, &name, &under);
+}
+
 /// An empty picture as large as `r`, for a map.
 pub(crate) fn panel(c: &Canvas, r: Rect) -> Canvas {
     let k = c.scale();
@@ -470,4 +488,36 @@ pub(crate) fn panel(c: &Canvas, r: Rect) -> Canvas {
 /// A colour that stays visible on a card.
 pub(crate) fn on_card(c: Color) -> Color {
     if c.luminance() < 0.04 { c.mix(INK, 0.25) } else { c }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the panel of [`number`] is on a screen of `w` × `h` pixels:
+    /// left, top, right and bottom of what is drawn, in per mille.
+    fn number_at(w: u32, h: u32, digits: &str, name: &str) -> [u32; 4] {
+        let mut c = Canvas::new(w, h, h as f32 / HEIGHT);
+        number(&mut c, "CHANNEL", digits, name);
+        let drawn: Vec<(u32, u32)> = (0..w * h)
+            .filter(|i| c.data()[*i as usize * 4..][..3].iter().any(|v| *v > 8))
+            .map(|i| (i % w, i / w))
+            .collect();
+        let xs = drawn.iter().map(|p| p.0 * 1000 / w);
+        let ys = drawn.iter().map(|p| p.1 * 1000 / h);
+        [xs.clone().min().unwrap(), ys.clone().min().unwrap(), xs.max().unwrap(), ys.max().unwrap()]
+    }
+
+    #[test]
+    fn number_in_the_corner() {
+        // A wide and an old 4:3 screen: within the picture, upper right.
+        for (w, h) in [(1920, 1080), (1280, 720), (640, 480), (720, 576)] {
+            let [l, t, r, b] = number_at(w, h, "155", "Beispiel TV");
+            assert!(l > 500 && (900..990).contains(&r), "{w}x{h}: {l}…{r}");
+            assert!((20..100).contains(&t) && b < 400, "{w}x{h}: {t}…{b}");
+        }
+        // A long name makes it wider, but not without end.
+        let [l, _, r, _] = number_at(1920, 1080, "1234", &"Ein sehr langer Sendername ".repeat(5));
+        assert!(l > 400 && r < 990, "{l}…{r}");
+    }
 }

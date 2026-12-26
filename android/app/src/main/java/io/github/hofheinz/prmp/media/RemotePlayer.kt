@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.PlayState
@@ -50,6 +51,11 @@ import kotlinx.coroutines.launch
  * - music: the queue window, with shuffle and repeat;
  * - nothing (or not paired): idle, an empty playlist.
  *
+ * There is no `COMMAND_STOP`: nothing in Android's controls is a stop
+ * button, but Media3 sends a stop when the notification is swiped away, and
+ * some headsets do when they are switched off. Meant for players that play
+ * on this device, it would turn the TV black for everyone (0.8.48).
+ *
  * Commands go to the player through [PlayerRepository.exec]; play may ask
  * to take the TV over ([PlayerRepository.execStart]). Seeking to another
  * item of the window plays that queue item. The state shown is always the
@@ -70,7 +76,6 @@ class RemotePlayer(
     /** The commands for music and videos, without the volume. */
     private val commands = Player.Commands.Builder().addAll(
         COMMAND_PLAY_PAUSE,
-        COMMAND_STOP,
         COMMAND_GET_CURRENT_MEDIA_ITEM,
         COMMAND_GET_METADATA,
         COMMAND_GET_TIMELINE,
@@ -299,11 +304,29 @@ class RemotePlayer(
     /** Runs a command on [scope]; Media3 waits for the future before it updates the state. */
     private fun run(block: suspend () -> Unit): ListenableFuture<*> = scope.future { block() }
 
-    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = run {
-        if (playWhenReady) repo.execStart { force -> play(force = force) } else repo.exec { pause() }
+    /** Commands are not passed on (see [unheard]). */
+    private var deaf = false
+
+    /**
+     * Do [block] without passing on what it asks this player: when Android
+     * winds the media session down it pauses its player first, but ours
+     * plays elsewhere and goes on. Main thread.
+     */
+    fun unheard(block: () -> Unit) {
+        deaf = true
+        try {
+            block()
+        } finally {
+            deaf = false
+        }
     }
 
-    override fun handleStop() = run { repo.exec { stop() } }
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
+        if (deaf) {
+            Futures.immediateVoidFuture()
+        } else {
+            run { if (playWhenReady) repo.execStart { force -> play(force = force) } else repo.exec { pause() } }
+        }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = run {
         when (seekCommand) {

@@ -139,12 +139,22 @@ pub(super) fn beside_the_page(m: &keys_ctl::Meaning) -> bool {
 /// A message on the black screen, in the style of the pages' own: a
 /// heading, a text and perhaps a level for a bar. False: there is no black
 /// screen now. Takes a while: not on the runtime's threads.
-pub(super) fn draw_message(d: &crate::display::Display, heading: &str, text: &str, level: Option<u8>) -> bool {
-    let Some((w, h)) = d.size(true) else { return false };
+///
+/// `readable`: see [`crate::display::Display::size`].
+pub(super) fn draw_message(d: &crate::display::Display, card: &crate::video::card::Card, readable: bool) -> bool {
+    let Some((w, h)) = d.size(readable) else { return false };
     let size = black_size(w, h);
     let (w, h) = size.draw;
     let mut c = prmp_info::canvas::Canvas::new(w, h, h as f32 / view::HEIGHT);
-    view::toast(&mut c, heading, text, level);
+    match &card.badge {
+        Some(digits) if card.number => {
+            view::number(&mut c, card.kicker.as_deref().unwrap_or_default(), digits, &card.title)
+        }
+        _ => {
+            let (heading, text, level) = card.brief();
+            view::toast(&mut c, &heading, &text, level);
+        }
+    }
     let scale = (size.show.0 / w).max(1);
     d.show(prmp_display::Picture { width: w, height: h, scale, pixels: Arc::new(c.bgra()) })
 }

@@ -27,6 +27,9 @@ After 10 minutes without playback, the player switches the TV off by HDMI-CEC if
 - With two displays connected, the player's configuration names the TV's connection (**[display] connector**). If the name is wrong, the player's log lists the right ones.
 - The installation guide on the player (INSTALL.md, “Other TVs, monitors and sound systems”) has more.
 
+## Playback stopped by itself
+The player's log says who stopped it: a paired device by its name, a key of the remote control, or the TV when it was switched off. If nobody did, it says how playback ended.
+
 ## A film is silent, or there is no 5.1
 - A soundbar connected through the TV (ARC) often takes fewer formats than the TV announces. If a film stays silent, let the player decode its sound: **[mpv] audio_passthrough = "ac3,eac3"** in the player's configuration.
 - [5.1 surround](surround) for music needs eARC, or a receiver between the player and the TV. Over ARC the player plays stereo.

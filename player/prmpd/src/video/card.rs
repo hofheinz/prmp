@@ -22,6 +22,10 @@ pub struct Card {
     pub progress: Option<Progress>,
     pub more: Option<String>,
     pub note: Option<String>,
+    /// A number being typed (0.8.48): `badge` large in the upper right
+    /// corner, where nothing else is drawn, with the kicker above it and
+    /// the title below.
+    pub number: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -50,6 +54,11 @@ impl Card {
     /// The volume (0.8.33): `text` the level or a word, `level` the bar.
     pub fn volume(kicker: &str, text: &str, level: Option<u8>) -> Card {
         Card { icon: Icon::Speaker, level, ..Card::notice(kicker, text) }
+    }
+
+    /// The number typed so far, and what it stands for (0.8.48).
+    pub fn number(kicker: &str, digits: &str, title: &str) -> Card {
+        Card { badge: Some(digits.to_string()), number: true, ..Card::notice(kicker, title) }
     }
 }
 
@@ -89,8 +98,16 @@ const LEVEL_W: i32 = 116;
 /// The panel a little more transparent than the guide's: a message, not a page.
 const CARD_ALPHA: &str = "20";
 
+/// A number typed: this far from the right and the upper edge.
+const NUMBER_X: i32 = 72;
+const NUMBER_Y: i32 = 64;
+const DIGITS_H: i32 = 168;
+
 /// The card as ASS events.
 pub fn render(c: &Card) -> String {
+    if c.number {
+        return render_number(c);
+    }
     let w = width(c);
     let x0 = (WIDTH - w) / 2;
     let x1 = x0 + w;
@@ -176,6 +193,27 @@ pub fn render(c: &Card) -> String {
     if let Some(n) = &c.note {
         out.push(text(tx, y + NOTE_H / 2, Align::Left, 32, ACCENT, &cut(n, 66), Some((tx, right)), true));
     }
+    out.join("\n")
+}
+
+fn render_number(c: &Card) -> String {
+    let (kicker, digits) = (c.kicker.as_deref().unwrap_or_default(), c.badge.as_deref().unwrap_or_default());
+    let title = cut(&c.title, 28);
+    let len = |s: &str| s.chars().count() as i32;
+    let inner = (122 * len(digits)).max(31 * len(&title) + 12).max(22 * len(kicker)).max(280);
+    let x1 = WIDTH - NUMBER_X;
+    let x0 = x1 - (STRIPE + PAD + 6 + inner + PAD);
+    let y0 = NUMBER_Y;
+    let y1 = y0 + PAD + KICKER_H + DIGITS_H + TITLE_H + PAD - 8;
+    let tx = x0 + STRIPE + PAD + 6;
+    let mut y = y0 + PAD;
+    let mut out =
+        vec![rounded(x0, y0, x1, y1, PANEL, CARD_ALPHA, 18), rounded(x0, y0, x0 + STRIPE, y1, ACCENT, "10", 4)];
+    out.push(text(tx, y + KICKER_H / 2, Align::Left, 28, ACCENT, &cut(&kicker.to_uppercase(), 40), None, true));
+    y += KICKER_H;
+    out.push(text(tx, y + DIGITS_H / 2, Align::Left, 190, WHITE, &cut(digits, 5), None, true));
+    y += DIGITS_H;
+    out.push(text(tx, y + TITLE_H / 2, Align::Left, 46, WHITE, &title, Some((tx, x1 - PAD)), true));
     out.join("\n")
 }
 
@@ -280,6 +318,7 @@ mod tests {
             progress: Some(Progress { done: 0.25, left: "0:30:00".into(), right: "2:00:00".into() }),
             more: Some("Next 20:15 News".into()),
             note: Some("Live (paused too long)".into()),
+            number: false,
         });
         // Text from outside cannot become override codes; long text is cut.
         assert!(!full.contains("{very}") && full.contains("(very)"), "{full}");
@@ -321,6 +360,23 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(none.matches(&format!("&H{ACCENT}&")).count(), 1, "only the stripe: {none}");
+    }
+
+    /// Large, in the upper right corner, whatever its length.
+    #[test]
+    fn numbers() {
+        for (digits, title) in [("1", "Sender 1"), ("155", "…"), ("1234", &"x".repeat(60))] {
+            let s = render(&Card::number("Channel", digits, title));
+            assert!(s.contains("CHANNEL") && s.contains(digits), "{s}");
+            let panel = s.lines().next().unwrap();
+            let at: Vec<i32> =
+                panel[panel.find("}m ").unwrap() + 3..].split(' ').take(2).map(|n| n.parse().unwrap()).collect();
+            // The longest names reach a little beyond the middle.
+            assert!(at[0] > WIDTH * 9 / 20 && at[1] == NUMBER_Y, "{panel}");
+            assert!(panel.contains(&format!(" {} ", WIDTH - NUMBER_X)), "{panel}");
+        }
+        let c = Card::number("Channel", "15", "Sender 15");
+        assert_eq!(c.brief(), ("Channel".into(), "15  Sender 15".into(), None));
     }
 
     #[test]

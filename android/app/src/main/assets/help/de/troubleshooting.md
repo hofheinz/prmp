@@ -27,6 +27,9 @@ Nach 10 Minuten ohne Wiedergabe schaltet der Player den Fernseher über HDMI-CEC
 - Sind zwei Bildschirme angeschlossen, nennt die Konfiguration des Players den Anschluss des Fernsehers (**[display] connector**). Ist der Name falsch, listet das Protokoll des Players die richtigen auf.
 - Mehr steht in der Installationsanleitung auf dem Player (INSTALL.md, „Other TVs, monitors and sound systems“).
 
+## Die Wiedergabe hat von selbst gestoppt
+Das Protokoll des Players sagt, wer sie gestoppt hat: ein gekoppeltes Gerät mit seinem Namen, eine Taste der Fernbedienung oder der Fernseher, als er ausgeschaltet wurde. War es niemand davon, steht dort, wie die Wiedergabe geendet hat.
+
 ## Ein Film bleibt stumm, oder es gibt kein 5.1
 - Eine Soundbar, die über den Fernseher angeschlossen ist (ARC), nimmt oft weniger Formate an, als der Fernseher meldet. Bleibt ein Film stumm, lass den Player den Ton selbst decodieren: **[mpv] audio_passthrough = "ac3,eac3"** in der Konfiguration des Players.
 - [Raumklang](surround) mit 5.1 für Musik braucht eARC oder einen Receiver zwischen Player und Fernseher. Über ARC spielt der Player Stereo.

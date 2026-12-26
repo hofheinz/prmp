@@ -455,6 +455,17 @@ impl State {
         }
     }
 
+    /// How a run that nobody here stopped came to its end, for the log.
+    pub fn how_it_ended(&self) -> String {
+        match (self.end.as_deref(), self.failure()) {
+            (Some("eof"), _) => "at its end".into(),
+            (Some("quit" | "stop"), _) => "mpv was told to quit, not by prmpd".into(),
+            (_, Some(why)) => why,
+            (Some(end), None) => format!("mpv says: {end}"),
+            (None, None) => "mpv ended without giving a reason".into(),
+        }
+    }
+
     /// The message for a run that did not play.
     pub fn not_played(&self) -> String {
         if let Some(e) = &self.ytdl_error {
@@ -527,8 +538,10 @@ pub struct Mpv {
     info_run: AtomicU64,
     /// When it was last said that mpv does not answer.
     silent: Mutex<Option<Instant>>,
-    /// Bumped by each card on the TV: only the last one's timer hides it.
+    /// Bumped by each card on the TV, and by each number: only the last
+    /// one's timer hides it.
     card_run: AtomicU64,
+    number_run: AtomicU64,
     /// An information page lies over the picture and takes the cards.
     cover: Mutex<Option<Cover>>,
     /// What plays, for the cards (set by the player).
@@ -552,6 +565,8 @@ pub type Cover = Arc<dyn Fn(&super::card::Card, u64) -> bool + Send + Sync>;
 
 /// The id of mpv's overlay the cards are drawn into (the guide's is 47).
 const CARD_OVERLAY: u64 = 48;
+/// A number being typed: beside a card, not in its place (0.8.48).
+const NUMBER_OVERLAY: u64 = 49;
 
 /// How long after a jump or track change the audio device is reopened
 /// (long enough for mpv to have restarted playback, and to collect bursts).
@@ -908,6 +923,7 @@ impl Mpv {
         let mpv = Arc::new_cyclic(|me| Mpv {
             me: me.clone(),
             card_run: AtomicU64::new(0),
+            number_run: AtomicU64::new(0),
             cover: Mutex::default(),
             label: Mutex::new(Label::default()),
             writer: tokio::sync::Mutex::new(write),
@@ -1305,42 +1321,64 @@ impl Mpv {
         let covered = by.is_some();
         *self.cover.lock().unwrap() = by;
         if covered && self.osd {
-            self.card_run.fetch_add(1, Ordering::SeqCst);
-            let _ =
-                self.command(json!({"name": "osd-overlay", "id": CARD_OVERLAY, "format": "none", "data": ""})).await;
+            for (id, run) in [(CARD_OVERLAY, &self.card_run), (NUMBER_OVERLAY, &self.number_run)] {
+                run.fetch_add(1, Ordering::SeqCst);
+                let _ = self.no_overlay(id).await;
+            }
         }
     }
 
+    async fn no_overlay(&self, id: u64) -> Result<Value, MpvError> {
+        self.command(json!({"name": "osd-overlay", "id": id, "format": "none", "data": ""})).await
+    }
+
     /// A card on the TV for `ms` (0.7.22), replacing the one shown; not
-    /// without a picture.
-    pub async fn show_card(&self, card: &super::card::Card, ms: u64) {
+    /// without a picture. False if mpv did not take it (yet).
+    pub async fn show_card(&self, card: &super::card::Card, ms: u64) -> bool {
         if !self.osd {
-            return;
+            return true;
         }
         let cover = self.cover.lock().unwrap().clone();
         if cover.is_some_and(|c| c(card, ms)) {
-            return;
+            return true;
         }
-        let run = self.card_run.fetch_add(1, Ordering::SeqCst) + 1;
-        let _ = self
+        let number = card.number;
+        let (id, z) = if number { (NUMBER_OVERLAY, 21) } else { (CARD_OVERLAY, 20) };
+        let run = self.card_runs(number).fetch_add(1, Ordering::SeqCst) + 1;
+        let shown = self
             .command(json!({
                 "name": "osd-overlay",
-                "id": CARD_OVERLAY,
+                "id": id,
                 "format": "ass-events",
                 "data": super::card::render(card),
                 "res_x": crate::screen_guide::WIDTH,
                 "res_y": crate::screen_guide::HEIGHT,
-                "z": 20,
+                "z": z,
             }))
             .await;
-        let Some(me) = self.me.upgrade() else { return };
+        if let Err(e) = &shown {
+            tracing::debug!("not on the picture: {}: {e}", card.title);
+        }
+        let Some(me) = self.me.upgrade() else { return shown.is_ok() };
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
-            if me.card_run.load(Ordering::SeqCst) == run && !me.has_exited() {
-                let _ =
-                    me.command(json!({"name": "osd-overlay", "id": CARD_OVERLAY, "format": "none", "data": ""})).await;
+            if me.card_runs(number).load(Ordering::SeqCst) == run && !me.has_exited() {
+                let _ = me.no_overlay(id).await;
             }
         });
+        shown.is_ok()
+    }
+
+    /// The number typed goes.
+    pub async fn hide_number(&self) {
+        self.number_run.fetch_add(1, Ordering::SeqCst);
+        if self.osd {
+            let _ = self.no_overlay(NUMBER_OVERLAY).await;
+        }
+    }
+
+    fn card_runs(&self, number: bool) -> &AtomicU64 {
+        if number { &self.number_run } else { &self.card_run }
     }
 
     /// Where playback is, as a card: paused or playing, the title, the

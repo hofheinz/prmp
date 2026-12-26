@@ -237,8 +237,12 @@ impl Player {
         self.emit_status();
     }
 
-    pub async fn radio_stop(&self) {
+    /// Stop the radio (only), for `by`.
+    pub async fn radio_stop(&self, by: &str) {
         let _op = self.op.lock().await;
+        if let Some(r) = self.radio_session() {
+            tracing::info!("stopped by {by}: the radio \"{}\"", r.station().name);
+        }
         self.radio_stop_locked().await;
     }
 

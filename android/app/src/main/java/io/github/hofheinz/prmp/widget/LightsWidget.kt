@@ -16,6 +16,8 @@ import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.lights.paletteNameRes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -190,8 +192,8 @@ fun WidgetButton.text(context: Context, info: LightsInfo? = null): String {
  *
  * The widget talks to the player it was set up for (also while the app
  * operates another one) through that pairing's client, without
- * the event socket: each refresh and tap asks `GET /lights` (9 s at most;
- * the receiver's process is kept alive meanwhile). It is drawn again by
+ * the event socket: each refresh and tap asks `GET /lights` ([LIMIT_MS] at
+ * most; the receiver's process is kept alive meanwhile). It is drawn again by
  * Android every half hour (see `lights_widget_info.xml`), after a change
  * the app sees, when the screen is unlocked and when the phone joins a
  * network (see `PrmpApp`). Taps arrive as [ACTION_TOGGLE] broadcasts to
@@ -214,19 +216,23 @@ class LightsWidget : AppWidgetProvider() {
         if (intent.action == ACTION_TOGGLE) {
             val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             val index = intent.getIntExtra(EXTRA_INDEX, -1)
-            val button = WidgetStore.load(context, widget).getOrNull(index) ?: return
-            background { act(context, widget, button) }
+            background { WidgetStore.load(context, widget).getOrNull(index)?.let { act(context, widget, it) } }
         } else {
             super.onReceive(context, intent)
         }
     }
 
-    /** Work off the main thread, the process kept alive until done (at most ~10 s). */
+    /**
+     * Work off the main thread, the process kept alive until done. A
+     * broadcast not finished within 10 s counts as the app not responding,
+     * and the next one (another tap) waits for it: hence the limit, which
+     * holds even while the player does not answer.
+     */
     private fun background(block: suspend () -> Unit) {
         val pending = goAsync()
         scope.launch {
             try {
-                withTimeoutOrNull(9_000) { block() }
+                withTimeoutOrNull(LIMIT_MS) { block() }
             } finally {
                 pending.finish()
             }
@@ -239,6 +245,9 @@ class LightsWidget : AppWidgetProvider() {
         private const val EXTRA_INDEX = "index"
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        /** For an update or a tap, all requests together. */
+        private const val LIMIT_MS = 7_000L
+
         /** Buttons per row. */
         private const val COLUMNS = 3
 
@@ -249,10 +258,12 @@ class LightsWidget : AppWidgetProvider() {
         /** When the widgets were last drawn with the player's states (elapsed realtime). */
         @Volatile private var refreshed = 0L
 
-        /** Draw all widgets again with fresh states (after a change in the app). */
+        /** Draw all widgets again with fresh states (after a change in the app). Returns at once. */
         fun refreshAll(context: Context) {
-            val ids = ids(context)
-            if (ids.isNotEmpty()) scope.launch { withTimeoutOrNull(9_000) { refresh(context, ids) } }
+            scope.launch {
+                val ids = ids(context)
+                if (ids.isNotEmpty()) withTimeoutOrNull(LIMIT_MS) { refresh(context, ids) }
+            }
         }
 
         /**
@@ -284,16 +295,44 @@ class LightsWidget : AppWidgetProvider() {
         suspend fun refresh(context: Context, ids: IntArray) {
             // Drawn at once from what is known, then with the player's states.
             ids.forEach { draw(context, it, null) }
-            // One request per player, for all its widgets.
-            ids.groupBy { WidgetStore.player(context, it) }.forEach { (_, widgets) ->
-                val info = lights(context, widgets.first()) ?: return@forEach
-                refreshed = android.os.SystemClock.elapsedRealtime()
-                widgets.forEach { draw(context, it, info) }
+            // One request per player, for all its widgets; one out of reach
+            // does not hold up the others.
+            coroutineScope {
+                ids.groupBy { WidgetStore.player(context, it) }.values.forEach { widgets ->
+                    launch {
+                        val info = lights(context, widgets.first()) ?: return@launch
+                        refreshed = android.os.SystemClock.elapsedRealtime()
+                        widgets.forEach { draw(context, it, info) }
+                    }
+                }
             }
+        }
+
+        /** Per widget: what looks at the lights again after a tap. */
+        private val following = java.util.concurrent.ConcurrentHashMap<Int, Job>()
+
+        /**
+         * Look at the lights again after a tap: bulbs report their new state
+         * a moment later, some only after seconds. Without the broadcast (the
+         * next tap need not wait); should Android stop the process before,
+         * the next refresh makes up for it.
+         */
+        private fun follow(context: Context, widget: Int) {
+            following.put(
+                widget,
+                scope.launch {
+                    for (wait in listOf(600L, 2500L)) {
+                        delay(wait)
+                        draw(context, widget, withTimeoutOrNull(LIMIT_MS) { lights(context, widget) })
+                    }
+                },
+            )?.cancel()
         }
 
         /** A tap: switch, recall a scene (or the next one), start or stop an atmosphere or routine. */
         private suspend fun act(context: Context, widget: Int, b: WidgetButton) {
+            // What follows an earlier tap would draw over this one.
+            following.remove(widget)?.cancel()
             val api = api(context, widget)
             val info = lights(context, widget)
             val target = info?.target(b)
@@ -322,12 +361,9 @@ class LightsWidget : AppWidgetProvider() {
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+            } finally {
+                follow(context, widget)
             }
-            // Bulbs report their new state a moment later, some only after seconds.
-            delay(600)
-            draw(context, widget, lights(context, widget))
-            delay(2500)
-            draw(context, widget, lights(context, widget))
         }
 
         /**

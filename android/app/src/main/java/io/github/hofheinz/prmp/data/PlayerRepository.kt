@@ -14,25 +14,35 @@ import io.github.hofheinz.prmp.api.Queue
 import io.github.hofheinz.prmp.api.QueueAddResult
 import io.github.hofheinz.prmp.api.RemoteKeys
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+
+/** Events of the player that may wait to be read (each at most a few kB). */
+private const val EVENTS_WAITING = 1024
 
 /** State of the event WebSocket to the player ([PlayerRepository.connection]). */
 enum class Connection { DISCONNECTED, CONNECTING, CONNECTED }
@@ -248,11 +258,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /**
      * A new pairing: stores [config] (replacing an earlier pairing with the
-     * same player) and operates that player from now on. Writes to disk on
-     * the calling thread.
+     * same player) and operates that player from now on.
      */
-    fun setServer(config: ServerConfig) {
-        val stored = store.add(config)
+    suspend fun setServer(config: ServerConfig) {
+        val stored = withContext(Dispatchers.IO) { store.add(config) }
         others.remove(stored.id)
         _servers.value = store.all()
         activate(stored)
@@ -270,7 +279,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
      * (the activity keys them by [ServerConfig.id]); caches of the app
      * that belong to one player follow [server].
      */
-    private fun activate(config: ServerConfig?) {
+    @androidx.annotation.VisibleForTesting
+    internal fun activate(config: ServerConfig?) {
         store.activate(config?.id ?: 0)
         disconnect()
         api = config?.let(::ApiClient)
@@ -280,6 +290,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _status.value = null
         synchronized(this) { lastSeq = 0 }
         _queue.value = null
+        fetching = null
         _favorites.value = null
         _info.value = null
         _keys.value = null
@@ -380,7 +391,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                             if (everConnected) catchUp()
                             everConnected = true
                         }
-                        is WsEvent.Text -> if (a === api) handle(ev.text)
+                        is WsEvent.Text -> {} // Read by [events] already.
+                        is WsEvent.Message -> if (a === api) handle(ev)
                         is WsEvent.Failure -> code = ev.code
                     }
                 }
@@ -433,23 +445,29 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     private sealed interface WsEvent {
         data object Open : WsEvent
-        data class Text(val text: String) : WsEvent
+        /** A text as it came, not read yet; [at]: when (`elapsedRealtime` ms). */
+        data class Text(val text: String, val at: Long) : WsEvent
+        /** A text read: the event's fields, and the [status] of a `status` event. */
+        data class Message(val fields: JsonObject, val status: PlayerStatus?, val at: Long) : WsEvent
         data class Failure(val code: Int?) : WsEvent
     }
 
     /**
-     * The event socket as a flow: [WsEvent.Open], each text, and a
-     * [WsEvent.Failure] with the HTTP status of a refused upgrade (401: token
-     * revoked). Completes when the socket closes; cancelling closes it.
+     * The event socket as a flow: [WsEvent.Open], a [WsEvent.Message] for
+     * each text, and a [WsEvent.Failure] with the HTTP status of a refused
+     * upgrade (401: token revoked). Completes when the socket closes;
+     * cancelling closes it. Texts are read off the main thread, in order;
+     * should [EVENTS_WAITING] of them ever wait, the socket is closed
+     * rather than some of them lost: connecting again loads everything.
      */
-    private fun events(a: ApiClient) = callbackFlow {
+    private fun events(a: ApiClient): Flow<WsEvent> = callbackFlow<WsEvent> {
         val ws = a.http.newWebSocket(a.eventsRequest(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 trySend(WsEvent.Open)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                trySend(WsEvent.Text(text))
+                if (trySend(WsEvent.Text(text, SystemClock.elapsedRealtime())).isFailure) webSocket.cancel()
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -462,29 +480,36 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                trySend(WsEvent.Failure(response?.code))
+                trySend(WsEvent.Failure(response?.code ?: (t as? ApiException)?.status))
                 channel.close()
             }
         })
         awaitClose { ws.cancel() }
     }
+        .buffer(EVENTS_WAITING)
+        .mapNotNull { if (it is WsEvent.Text) read(it) else it }
+        .flowOn(Dispatchers.Default)
+
+    /** The event in [e]; null if it does not parse. */
+    private fun read(e: WsEvent.Text): WsEvent.Message? = runCatching {
+        val o = ApiJson.parseToJsonElement(e.text).jsonObject
+        val status = o["type"]?.jsonPrimitive?.content == "status"
+        WsEvent.Message(o, if (status) ApiJson.decodeFromJsonElement(PlayerStatus.serializer(), o) else null, e.at)
+    }.getOrNull()
 
     /**
      * One event of the player, by its `type`: `status` is applied; `queue`,
      * `favorites`, `info_pages`, `keys` and `devices` load again what changed; `library`, `playlists`,
      * `videos`, `artist_image`, `lights`, `zigbee`, `tv`, `tv_guide`,
      * `recordings`, `online`, `radio`, `web`, `lyrics` fire their flow;
-     * `error`, `notice` and `lights_problem` become messages. Unknown types and
-     * texts that do not parse are ignored (newer players may send more).
+     * `error`, `notice` and `lights_problem` become messages. Unknown types
+     * are ignored (newer players may send more).
      */
-    private fun handle(text: String) {
-        val obj = runCatching { ApiJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return
+    private fun handle(event: WsEvent.Message) {
+        val obj = event.fields
         when (obj["type"]?.jsonPrimitive?.content) {
-            "status" -> applyStatus(ApiJson.decodeFromJsonElement(PlayerStatus.serializer(), obj))
-            "queue" -> {
-                val v = obj["version"]?.jsonPrimitive?.longOrNull
-                if (v == null || v != _queue.value?.version) scope.launch { refreshQueue() }
-            }
+            "status" -> event.status?.let { applyStatus(it, event.at) }
+            "queue" -> queueChanged(obj["version"]?.jsonPrimitive?.longOrNull)
             "library" -> {
                 val scanning = obj["scanning"]?.jsonPrimitive?.booleanOrNull ?: false
                 val was = _scanning.value
@@ -551,9 +576,10 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /**
      * Shows [status] unless an older one (lower `seq`) arrives late; fetches
      * the queue if its version changed and the favourites with the first
-     * status. Called from the socket and with command answers.
+     * status. Called from the socket and with command answers; [at]: when it
+     * arrived.
      */
-    private fun applyStatus(status: PlayerStatus) {
+    private fun applyStatus(status: PlayerStatus, at: Long = SystemClock.elapsedRealtime()) {
         // The answer to a command and a status event can arrive in either
         // order: never go back to an older status (e.g. "playing" after the
         // event "paused" for the same press).
@@ -567,7 +593,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         // server and its capabilities; later events leave them out.
         val prev = _status.value?.status
         val s = if (status.server == null && prev?.server != null) status.copy(server = prev.server) else status
-        val snap = StatusSnapshot(s)
+        val snap = StatusSnapshot(s, at)
         _status.value = snap
         // The player's own name (its host name, since 0.8.9), kept with the pairing.
         val name = status.server?.name
@@ -576,7 +602,27 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _statusUpdates.tryEmit(snap)
         if (first) scope.launch { refreshFavorites(); refreshInfo() }
         s.library?.let { _scanning.value = it.scanning }
-        if (s.queueVersion != _queue.value?.version) scope.launch { refreshQueue() }
+        queueChanged(s.queueVersion)
+    }
+
+    /** The version of the queue being fetched, if any. */
+    private var fetching: Long? = null
+
+    /**
+     * The queue is at [version] now (null: not said): fetch it, unless it
+     * is known or on its way (one change arrives as an event and with the
+     * status).
+     */
+    private fun queueChanged(version: Long?) {
+        if (version != null && (version == _queue.value?.version || version == fetching)) return
+        fetching = version
+        scope.launch {
+            try {
+                refreshQueue()
+            } finally {
+                if (fetching == version) fetching = null
+            }
+        }
     }
 
     /** Load the queue now; failures are ignored (the next event tries again). */

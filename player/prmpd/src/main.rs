@@ -170,7 +170,7 @@ fn main() -> anyhow::Result<()> {
     if !args.no_display {
         // A mistyped name (0.8.6): say which there are.
         if let Some(name) = &cfg.display.connector {
-            let all = prmp_display::hdmi_connectors();
+            let all = prmp_display::connectors();
             if !all.is_empty() && !all.iter().any(|(n, _)| n == name) {
                 let names: Vec<String> =
                     all.iter().map(|(n, on)| if *on { format!("{n} (connected)") } else { n.clone() }).collect();

@@ -30,6 +30,12 @@ pub type Remotes = Arc<Mutex<BTreeMap<PathBuf, String>>>;
 const CHAIN: usize = 8;
 /// A message on the TV stays this long.
 pub(super) const NOTICE_MS: u64 = 2500;
+/// The number chosen stays while the channel or station opens (at most
+/// this long), and a little once it is there.
+const OPENING_MS: u64 = 30_000;
+const ARRIVED_MS: u64 = 3000;
+/// What the TV shows is checked this often while a message is there.
+const FOLLOW: Duration = Duration::from_millis(100);
 
 /// The keys' part of the player.
 pub struct Keys {
@@ -40,9 +46,12 @@ pub struct Keys {
     /// Someone wants to know the next key.
     learner: Mutex<Option<oneshot::Sender<Press>>>,
     typed: Mutex<Typed>,
-    /// Counts messages on the black screen, so that the last one's end
-    /// clears it.
+    /// Counts the messages on the TV: only the last one is shown.
     notices: std::sync::atomic::AtomicU64,
+    /// The last one: its number, and until when it shows.
+    notice: Mutex<Option<(u64, Card, Instant)>>,
+    /// One is drawn at a time.
+    drawing: tokio::sync::Mutex<()>,
     /// The remote controls connected now (filled in by [`crate::input`]).
     pub remotes: Remotes,
 }
@@ -53,6 +62,27 @@ struct Typed {
     digits: String,
     /// Counts key presses: the wait of an earlier one is over.
     seq: u64,
+}
+
+/// Where a message on the TV is.
+enum Place {
+    /// Over an information page.
+    Page,
+    Video(Arc<crate::video::mpv::Mpv>),
+    Web,
+    /// On the black screen.
+    Black,
+}
+
+impl Place {
+    fn name(&self) -> &'static str {
+        match self {
+            Place::Page => "the information page",
+            Place::Video(_) => "the video",
+            Place::Web => "the web page",
+            Place::Black => "the black screen",
+        }
+    }
 }
 
 /// The longest number, in digits.
@@ -145,6 +175,8 @@ impl Keys {
             learner: Mutex::new(None),
             typed: Default::default(),
             notices: Default::default(),
+            notice: Default::default(),
+            drawing: Default::default(),
             remotes: Default::default(),
         }
     }
@@ -387,7 +419,7 @@ impl Player {
     /// Give a key to what is open on the TV.
     async fn key_to_open(self: &Arc<Self>, code: u8) {
         if self.number_open() && matches!(code, key::SELECT | key::EXIT) {
-            if code == key::SELECT { self.number_go().await } else { self.number_back().await }
+            if code == key::SELECT { self.number_go() } else { self.number_back() }
         } else if self.screen_guide_open() {
             self.screen_guide_remote(code).await;
         } else if self.teletext_open() {
@@ -456,7 +488,7 @@ impl Player {
             Some(d) => {
                 if let Err(e) = self.remote_do(&d).await {
                     tracing::info!("key {}: {}: {e}", p.slot.name(), d.name());
-                    self.show_trouble(&d, &e).await;
+                    self.show_trouble(&d, &e);
                 }
             }
             None => {
@@ -496,7 +528,7 @@ impl Player {
             key::PLAY => self.play(None, true).await,
             key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
             key::STOP => {
-                self.stop().await;
+                self.stop("the Stop key").await;
                 Ok(())
             }
             key::FORWARD | key::FAST_FORWARD => self.next().await,
@@ -521,7 +553,7 @@ impl Player {
                 self.tv_step(if code == key::UP { 1 } else { -1 }).await
             }
             key::NUMBER_0..=key::NUMBER_9 if radio || self.tv_enabled() => {
-                self.number_digit(code - key::NUMBER_0).await;
+                self.number_digit(code - key::NUMBER_0);
                 Ok(())
             }
             key::LEFT | key::RIGHT if tv_on => Ok(()),
@@ -555,10 +587,14 @@ impl Player {
         !self.keys.typed.lock().unwrap().digits.is_empty()
     }
 
-    fn number_forget(&self) {
+    /// Another key: what was typed so far is given up, and gone from the TV.
+    fn number_forget(self: &Arc<Self>) {
         let mut t = self.keys.typed.lock().unwrap();
-        t.digits.clear();
         t.seq += 1;
+        if !std::mem::take(&mut t.digits).is_empty() {
+            drop(t);
+            self.notice_end();
+        }
     }
 
     /// The radio is on, so the numbers are stations'.
@@ -580,7 +616,7 @@ impl Player {
     /// stands for so far. The player goes there after a pause
     /// ([`Player::number_wait`]), with OK, or as soon as no longer number
     /// begins like that.
-    async fn number_digit(self: &Arc<Self>, d: u8) {
+    fn number_digit(self: &Arc<Self>, d: u8) {
         let (digits, seq) = {
             let mut t = self.keys.typed.lock().unwrap();
             t.digits.push(char::from(b'0' + d));
@@ -589,121 +625,246 @@ impl Player {
         };
         let list = self.number_list();
         if !could_go_on(&digits, &list.iter().map(|c| c.0).collect::<Vec<_>>()) {
-            return self.number_go().await;
+            return self.number_go();
         }
-        self.number_shown(&digits, &list, seq).await;
+        self.number_shown(&digits, &list, seq);
     }
 
     /// Back: the last digit is taken away.
-    async fn number_back(self: &Arc<Self>) {
+    fn number_back(self: &Arc<Self>) {
         let (digits, seq) = {
             let mut t = self.keys.typed.lock().unwrap();
             t.digits.pop();
             t.seq += 1;
             (t.digits.clone(), t.seq)
         };
-        self.number_shown(&digits, &self.number_list(), seq).await;
+        self.number_shown(&digits, &self.number_list(), seq);
+    }
+
+    /// What the number being typed is one of.
+    fn number_kind(&self) -> &'static str {
+        let w = self.guide_lang().words();
+        if self.number_radio() { w.station } else { w.channel }
     }
 
     /// Show what is typed so far, and go there unless another key comes.
-    async fn number_shown(self: &Arc<Self>, digits: &str, list: &[(u32, String)], seq: u64) {
-        let wait = self.number_wait();
-        let w = self.guide_lang().words();
-        let n = digits.parse().unwrap_or(0);
-        let card = Card {
-            kicker: Some(if self.number_radio() { w.station } else { w.channel }.into()),
-            badge: Some(if digits.is_empty() { "–".into() } else { digits.into() }),
-            title: list.iter().find(|c| c.0 == n).map_or_else(|| "…".into(), |c| c.1.clone()),
-            ..Default::default()
-        };
-        // Empty: as good as closed.
-        let ms = if digits.is_empty() { 700 } else { wait.as_millis() as u64 + 300 };
-        self.show_notice(&card, ms).await;
+    fn number_shown(self: &Arc<Self>, digits: &str, list: &[(u32, String)], seq: u64) {
         if digits.is_empty() {
-            return;
+            return self.notice_end();
         }
+        let wait = self.number_wait();
+        let n = digits.parse().unwrap_or(0);
+        let name = list.iter().find(|c| c.0 == n).map_or("…", |c| &c.1);
+        self.show_notice(&Card::number(self.number_kind(), digits, name), wait.as_millis() as u64 + 300);
         let p = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(wait).await;
             if p.keys.typed.lock().unwrap().seq == seq {
-                p.number_go().await;
+                p.number_go();
             }
         });
     }
 
-    /// Go to the number typed.
-    async fn number_go(self: &Arc<Self>) {
+    /// Go to the number typed, which stays on the TV meanwhile. In a task
+    /// of its own: a channel takes seconds to open, and the next number may
+    /// be typed by then.
+    fn number_go(self: &Arc<Self>) {
         let digits = {
             let mut t = self.keys.typed.lock().unwrap();
             t.seq += 1;
             std::mem::take(&mut t.digits)
         };
         let Ok(n) = digits.parse::<u32>() else { return };
-        let (radio, w) = (self.number_radio(), self.guide_lang().words());
+        let (radio, kind, w) = (self.number_radio(), self.number_kind(), self.guide_lang().words());
         let list = self.number_list();
-        let Some((_, name)) = list.iter().find(|c| c.0 == n) else {
+        let Some((_, name)) = list.into_iter().find(|c| c.0 == n) else {
             tracing::info!("no {} number {n}", if radio { "station" } else { "channel" });
-            let card = Card {
-                badge: Some(digits),
-                title: if radio { w.no_station } else { w.no_channel }.into(),
-                ..Default::default()
+            let none = if radio { w.no_station } else { w.no_channel };
+            self.show_notice(&Card::number(kind, &digits, none), NOTICE_MS);
+            return;
+        };
+        let shown = self.show_notice(&Card::number(kind, &digits, &name), OPENING_MS);
+        let p = self.clone();
+        tokio::spawn(async move {
+            let r = if radio {
+                p.radio_play(radio_ctl::RadioPick::Number(n), true).await
+            } else {
+                p.tv_play(tv_ctl::Pick::Number(n), true).await
             };
-            return self.show_notice(&card, NOTICE_MS).await;
-        };
-        let card = Card {
-            kicker: Some(if radio { w.station } else { w.channel }.into()),
-            badge: Some(n.to_string()),
-            title: name.clone(),
-            ..Default::default()
-        };
-        self.show_notice(&card, NOTICE_MS).await;
-        let r = if radio {
-            self.radio_play(radio_ctl::RadioPick::Number(n), true).await
-        } else {
-            self.tv_play(tv_ctl::Pick::Number(n), true).await
-        };
-        if let Err(e) = r {
-            tracing::info!("number {n}: {e}");
-            self.show_notice(&Card { kicker: None, detail: Some(w.not_now.into()), ..card }, NOTICE_MS).await;
-        }
+            let (title, ms) = match r {
+                Ok(()) => (name.as_str(), ARRIVED_MS),
+                Err(e) => {
+                    tracing::info!("number {n}: {e}");
+                    (w.not_now, NOTICE_MS)
+                }
+            };
+            // Unless there is something newer to see.
+            if p.keys.notices.load(Ordering::SeqCst) == shown {
+                p.show_notice(&Card::number(kind, &digits, title), ms);
+            }
+        });
     }
 
     // ---- messages on the TV ----
 
     /// Show a message on the TV for `ms`: over the information page, the
     /// video or the web page, or on the black screen while none is there.
-    pub(super) async fn show_notice(self: &Arc<Self>, card: &Card, ms: u64) {
-        let (heading, text, level) = card.brief();
-        if self.info_message(&heading, &text, level, ms) {
-        } else if let Some(a) = self.active_video() {
-            a.mpv.show_card(card, ms).await;
-        } else if let Some(w) = self.web_session() {
-            w.browser.show_message(&heading, &text, level, ms).await;
-        } else if self.display.draws() {
-            let run = self.keys.notices.fetch_add(1, Ordering::SeqCst) + 1;
-            let d = self.display.clone();
-            let shown = tokio::task::spawn_blocking(move || info_ctl::draw_message(&d, &heading, &text, level));
-            if !shown.await.unwrap_or(false) {
-                return;
-            }
-            let p = self.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(ms)).await;
-                let last = p.keys.notices.load(Ordering::SeqCst) == run;
-                if last && !p.info_open() && p.active_video().is_none() {
-                    let d = p.display.clone();
-                    let _ = tokio::task::spawn_blocking(move || d.clear()).await;
+    /// It moves along when that changes (0.8.48): the video ends or the
+    /// next one starts, the page closes, the display comes back; before,
+    /// it was drawn once, or not at all if nothing was there just then.
+    ///
+    /// Returns its number: the last one given is what shows.
+    pub(super) fn show_notice(self: &Arc<Self>, card: &Card, ms: u64) -> u64 {
+        let run = self.keys.notices.fetch_add(1, Ordering::SeqCst) + 1;
+        let until = Instant::now() + Duration::from_millis(ms);
+        let (p, card) = (self.clone(), card.clone());
+        *self.keys.notice.lock().unwrap() = Some((run, card.clone(), until));
+        tokio::spawn(async move {
+            let last = || p.keys.notices.load(Ordering::SeqCst) == run;
+            let (mut at, mut seen) = (None, false);
+            loop {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
                 }
-            });
+                if !at.as_ref().is_some_and(|a| p.notice_there(a)) {
+                    let _one = p.keys.drawing.lock().await;
+                    if !last() {
+                        return;
+                    }
+                    at = p.notice_put(&card, left.as_millis() as u64).await;
+                    if let (Some(a), false) = (&at, seen) {
+                        seen = true;
+                        tracing::debug!(
+                            "on {}: {} {}",
+                            a.name(),
+                            card.badge.as_deref().unwrap_or_default(),
+                            card.title
+                        );
+                    }
+                }
+                tokio::time::sleep(FOLLOW.min(left)).await;
+                if !last() {
+                    return;
+                }
+            }
+            if !seen {
+                tracing::info!(
+                    "nothing on the TV to show a message on: {} {}",
+                    card.badge.as_deref().unwrap_or_default(),
+                    card.title
+                );
+            }
+            if matches!(at, Some(Place::Black)) {
+                p.notice_wipe(run).await;
+            }
+        });
+        run
+    }
+
+    /// The message shown goes at once.
+    fn notice_end(self: &Arc<Self>) {
+        let run = self.keys.notices.fetch_add(1, Ordering::SeqCst) + 1;
+        let p = self.clone();
+        tokio::spawn(async move {
+            if let Some(a) = p.active_video() {
+                a.mpv.hide_number().await;
+            }
+            p.notice_wipe(run).await;
+        });
+    }
+
+    /// Black again, if message `run` is still the last one and nothing
+    /// else has come.
+    async fn notice_wipe(&self, run: u64) {
+        let _one = self.keys.drawing.lock().await;
+        if self.keys.notices.load(Ordering::SeqCst) != run || self.info_open() || self.active_video().is_some() {
+            return;
+        }
+        let d = self.display.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if d.shows_picture() {
+                d.clear();
+            }
+        })
+        .await;
+    }
+
+    /// The number shown now, drawn on the black screen that mpv is about to
+    /// take over; false: there is none, or no black screen.
+    pub(super) async fn number_on_black(&self) -> bool {
+        let _one = self.keys.drawing.lock().await;
+        let run = self.keys.notices.load(Ordering::SeqCst);
+        let now = self.keys.notice.lock().unwrap().clone();
+        let Some((_, card, _)) = now.filter(|(r, c, until)| *r == run && c.number && *until > Instant::now()) else {
+            return false;
+        };
+        let d = self.display.clone();
+        tokio::task::spawn_blocking(move || info_ctl::draw_message(&d, &card, false)).await.unwrap_or(false)
+    }
+
+    /// Whether the message is still where it was put.
+    fn notice_there(&self, at: &Place) -> bool {
+        match at {
+            Place::Page => self.info_open(),
+            _ if self.info_open() => false,
+            Place::Video(m) => self.active_video().is_some_and(|a| Arc::ptr_eq(&a.mpv, m)) && !m.has_exited(),
+            Place::Web => self.web_session().is_some(),
+            Place::Black => {
+                self.active_video().is_none() && self.web_session().is_none() && self.display.shows_picture()
+            }
         }
     }
 
+    /// Put the message where something is shown now; `None`: nowhere.
+    async fn notice_put(&self, card: &Card, ms: u64) -> Option<Place> {
+        let (heading, text, level) = card.brief();
+        if self.info_message(&heading, &text, level, ms) {
+            return Some(Place::Page);
+        }
+        if let Some(a) = self.active_video() {
+            return a.mpv.show_card(card, ms).await.then_some(Place::Video(a.mpv));
+        }
+        if let Some(w) = self.web_session() {
+            w.browser.show_message(&heading, &text, level, ms).await;
+            return Some(Place::Web);
+        }
+        if !self.display.draws() {
+            return None;
+        }
+        let (d, card) = (self.display.clone(), card.clone());
+        // Off since the player was idle, and the TV not known to be off:
+        // whoever pressed a key is looking at it.
+        let wake = !self.power.tv_off();
+        // Something about to play has set its own display mode, or will.
+        let readable = self.starting.lock().unwrap().is_none();
+        let shown = tokio::task::spawn_blocking(move || {
+            if wake {
+                d.wake();
+            }
+            info_ctl::draw_message(&d, &card, readable) || {
+                // Not there yet: the TV has only just come on.
+                d.refresh();
+                info_ctl::draw_message(&d, &card, readable)
+            }
+        });
+        if !shown.await.unwrap_or(false) {
+            return None;
+        }
+        // The idle time starts again.
+        if !self.something_plays() {
+            self.power.keep_awake();
+            self.power.playback_idle();
+        }
+        Some(Place::Black)
+    }
+
     /// An action did not work: say so on the TV.
-    async fn show_trouble(self: &Arc<Self>, d: &Do, e: &PlayerError) {
+    fn show_trouble(self: &Arc<Self>, d: &Do, e: &PlayerError) {
         let lang = self.guide_lang();
         let w = lang.words();
         let why = if matches!(e, PlayerError::NoSuchItem) { w.not_found } else { w.not_now };
-        self.show_notice(&Card::notice(&d.text(lang), why), NOTICE_MS).await;
+        self.show_notice(&Card::notice(&d.text(lang), why), NOTICE_MS);
     }
 }
 

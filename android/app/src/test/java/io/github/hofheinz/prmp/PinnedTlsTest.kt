@@ -2,6 +2,7 @@ package io.github.hofheinz.prmp
 
 import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.api.pinnedClient
+import io.github.hofheinz.prmp.data.Token
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Request
@@ -34,7 +35,7 @@ class PinnedTlsTest {
     @Test
     fun acceptsPinnedCertificateAndSendsToken() {
         server.enqueue(MockResponse.Builder().body("{}").build())
-        val (http, _) = pinnedClient(pin, token = "secret")
+        val (http, _) = pinnedClient(pin, token = Token("secret"))
         http.newCall(Request.Builder().url(server.url("/api/v1/status")).build()).execute().use {
             assertEquals(200, it.code)
         }
@@ -45,7 +46,7 @@ class PinnedTlsTest {
     fun rejectsOtherCertificate() {
         server.enqueue(MockResponse.Builder().body("{}").build())
         val other = PinnedTrustManager.fingerprint(HeldCertificate.Builder().build().certificate.encoded)
-        val (http, _) = pinnedClient(other, token = "secret")
+        val (http, _) = pinnedClient(other, token = Token("secret"))
         try {
             http.newCall(Request.Builder().url(server.url("/api/v1/status")).build()).execute().close()
             fail("connection to an unpinned certificate must fail")

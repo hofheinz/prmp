@@ -163,7 +163,7 @@ impl Player {
                 Ok(())
             }
             "stop" => {
-                self.stop().await;
+                self.stop("the action \"stop\"").await;
                 Ok(())
             }
             "next" => self.next().await,
@@ -360,7 +360,7 @@ impl Player {
 
     /// Show on the TV what an action changed.
     async fn said(self: &Arc<Self>, heading: &str, text: &str) -> Result<(), PlayerError> {
-        self.show_notice(&Card::notice(heading, text), keys_ctl::NOTICE_MS).await;
+        self.show_notice(&Card::notice(heading, text), keys_ctl::NOTICE_MS);
         Ok(())
     }
 
@@ -402,7 +402,7 @@ impl Player {
         } else {
             (card.icon, card.title) = (Icon::None, self.guide_lang().words().nothing_on.into());
         }
-        self.show_notice(&card, 4000).await;
+        self.show_notice(&card, 4000);
         Ok(())
     }
 
@@ -424,7 +424,7 @@ impl Player {
                 detail: Some(r.title),
                 ..Default::default()
             };
-            self.show_notice(&card, keys_ctl::NOTICE_MS).await;
+            self.show_notice(&card, keys_ctl::NOTICE_MS);
             return Ok(());
         }
         let now = crate::tv_guide::now();
@@ -436,7 +436,7 @@ impl Player {
         let r = rec.add(c.id, start, stop, title, desc).map_err(err)?;
         let until = format!("{} {}", w.recording_until, crate::screen_guide::local_hm(stop));
         let card = Card { kicker: Some(w.recording.into()), title: r.title, detail: Some(until), ..Default::default() };
-        self.show_notice(&card, keys_ctl::NOTICE_MS).await;
+        self.show_notice(&card, keys_ctl::NOTICE_MS);
         Ok(())
     }
 

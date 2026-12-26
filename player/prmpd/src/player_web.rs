@@ -597,7 +597,7 @@ impl Player {
             }
             key::PLAY | key::PLAY_FUNCTION => self.web_media(s, "play").await,
             key::PAUSE | key::PAUSE_PLAY_FUNCTION => self.web_media(s, "toggle").await,
-            key::STOP | key::STOP_FUNCTION => self.stop().await,
+            key::STOP | key::STOP_FUNCTION => self.stop("the Stop key").await,
             _ => {}
         }
     }
