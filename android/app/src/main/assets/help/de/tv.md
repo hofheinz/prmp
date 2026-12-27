@@ -58,11 +58,11 @@ Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player m
 
 Tippe auf eine Sendung, um alles über sie zu sehen. Dort kannst du sie ansehen, während sie läuft, sie [aufnehmen](recordings) oder, wenn sie vorbei ist, in der Mediathek ansehen, sofern es sie dort gibt. Tippe auf den Namen eines Senders, um alle seine Sendungen untereinander zu sehen.
 
-Die Lupe sucht im TV-Programm aller Sender, die in der Liste zu sehen sind, nach Titeln: von jetzt an, solange das TV-Programm reicht.
+Die Lupe unten neben **Jetzt** (und oben neben der Hilfe) sucht im TV-Programm aller Sender, die in der Liste zu sehen sind: von jetzt an, solange das TV-Programm reicht. Zuerst kommen Sendungen, deren Titel oder Untertitel alle Wörter enthält, danach solche, bei denen die Wörter in der Beschreibung stehen, etwa die Namen der Mitwirkenden. Groß- und Kleinschreibung und Akzente spielen keine Rolle. Unter **Sender** findet die Lupe Sender und darunter ebenfalls Sendungen.
 
 **Schmale Spalten** im Menü **⋮** zeigt mehr Sender nebeneinander, mit etwas kleinerer Schrift.
 
-Ob es Bilder und Texte gibt, hängt von der Quelle des TV-Programms ab (siehe unten). Die App lädt die Bilder aus dem Internet, von den Adressen, die im TV-Programm stehen. Willst du das TV-Programm direkt vom Startbildschirm öffnen, lege dort ein [Symbol für diese Ansicht](settings) an.
+Ob es Bilder und Texte gibt, hängt von der Quelle des TV-Programms ab (siehe unten). Die App lädt die Bilder aus dem Internet, von den Adressen, die im TV-Programm stehen. Viele davon sind groß und brauchen deshalb einen Moment. Schaltest du unter Einstellungen → TV & Video → TV-Programm **Kleine Bilder** ein, lädt der Player die Bilder für die nächsten zwei Tage vorab und verkleinert sie. Dann sind sie sofort da. Bilder für spätere Tage, und kurz nach dem Einschalten alle, brauchen beim ersten Mal einen Moment. Willst du das TV-Programm direkt vom Startbildschirm öffnen, lege dort ein [Symbol für diese Ansicht](settings) an.
 
 ## Fernsehen pausieren
 **Pause** hält die Sendung an. Der Player behält, was inzwischen gesendet wird, in seinem Speicher. **Abspielen** macht dort weiter, wo du pausiert hast, und die Sendung läuft dann entsprechend zeitversetzt. Der Fernseher zeigt das an, z. B. „3 min zeitversetzt“.

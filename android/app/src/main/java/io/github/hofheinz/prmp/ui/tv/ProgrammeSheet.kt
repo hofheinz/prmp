@@ -1,7 +1,6 @@
 package io.github.hofheinz.prmp.ui.tv
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,21 +11,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -37,9 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -47,14 +39,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.api.Recording
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.ui.components.NoMatches
-import kotlinx.coroutines.delay
 
 /**
  * A programme's details, from the illustrated TV guide or a search in it:
@@ -91,12 +80,12 @@ fun ProgrammeSheet(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (p.image != null) {
-                AsyncImage(
-                    model = p.image,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.large)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                GuidePicture(
+                    p,
+                    MaterialTheme.shapes.large,
+                    MaterialTheme.colorScheme.surfaceContainerHighest,
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9),
+                    large = true,
                 )
                 Spacer(Modifier)
             }
@@ -144,60 +133,4 @@ private fun KindName(kind: Kind) {
         style = MaterialTheme.typography.labelLarge.copy(fontFamily = Condensed, fontWeight = FontWeight.Bold),
         color = (if (dark) kind.dark else kind.light) ?: MaterialTheme.colorScheme.onSurface,
     )
-}
-
-/** What a search in the TV guide found ([query] not blank): programmes to come, on all visible channels. */
-@Composable
-fun GuideHitList(query: String, channels: List<Channel>, recordings: List<Recording>, now: Long, onProgramme: (Channel, Programme) -> Unit) {
-    val repo = LocalContext.current.app.repository
-    val found by produceState<Result<List<Programme>>?>(null, query) {
-        // Not for every letter typed.
-        delay(300)
-        value = try {
-            Result.success(repo.api?.searchGuide(query)?.programmes.orEmpty())
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            Result.failure(e)
-        }
-    }
-    val byId = channels.associateBy { it.id }
-    val today = dayStart(now)
-    val result = found
-    val list = result?.getOrNull()
-    when {
-        result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        list == null -> Text(result.exceptionOrNull()?.message.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(24.dp))
-        list.isEmpty() -> NoMatches()
-        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                items(list, key = { "${it.channel}-${it.start}" }) { p ->
-                    val c = p.channel?.let(byId::get) ?: return@items
-                    val rec = recordings.of(c.id, p, listOf(p))
-                    ListItem(
-                        leadingContent = { ChannelLogo(c) },
-                        headlineContent = { Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Column {
-                                Text("${dayLabel(dayStart(p.start), today)} · ${clock(p.start)} · ${c.name}")
-                                p.subtitle?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                if (rec != null) RecordingNote(rec)
-                            }
-                        },
-                        trailingContent = p.image?.let { url ->
-                            {
-                                AsyncImage(
-                                    model = url,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(96.dp, 54.dp).clip(MaterialTheme.shapes.small)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                )
-                            }
-                        },
-                        modifier = Modifier.clickable { onProgramme(c, p) },
-                    )
-                }
-            }
-        }
-    }
 }

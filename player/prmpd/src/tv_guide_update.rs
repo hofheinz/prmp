@@ -61,11 +61,14 @@ pub struct Source {
     /// The guide in the cable signal for FRITZ!Box channels
     /// (`dvb_guide.rs`, 0.8.30; default on).
     pub dvb: bool,
+    /// The player makes the guide's pictures small for the apps, ahead of
+    /// time (`guide_images.rs`, 0.8.52; default off).
+    pub small_images: bool,
 }
 
 impl Default for Source {
     fn default() -> Self {
-        Source { url: None, auto: false, every_hours: DEFAULT_EVERY_HOURS, ard: true, dvb: true }
+        Source { url: None, auto: false, every_hours: DEFAULT_EVERY_HOURS, ard: true, dvb: true, small_images: false }
     }
 }
 
@@ -118,6 +121,7 @@ pub struct Change {
     pub every_hours: Option<u32>,
     pub ard: Option<bool>,
     pub dvb: Option<bool>,
+    pub small_images: Option<bool>,
 }
 
 /// A field that is there, even as null, is `Some`.
@@ -155,6 +159,9 @@ impl Source {
         }
         if let Some(a) = c.ard {
             s.ard = a;
+        }
+        if let Some(i) = c.small_images {
+            s.small_images = i;
         }
         if let Some(h) = c.every_hours {
             if !(MIN_EVERY_HOURS..=MAX_EVERY_HOURS).contains(&h) {
@@ -333,6 +340,7 @@ pub fn status(ch: &Channels, downloads: bool) -> Value {
         "ard": src.ard,
         "dvb": src.dvb,
         "dvb_waiting": if src.dvb { waiting } else { 0 },
+        "small_images": src.small_images,
         "downloads": downloads,
         "running": ch.source.running(),
         "stage": ch.source.stage(),
@@ -762,7 +770,7 @@ mod tests {
 
     fn src(url: Option<&str>, auto: bool, every_hours: u32) -> Source {
         // Not the ARD guide: no network in tests.
-        Source { url: url.map(Into::into), auto, every_hours, ard: false, dvb: false }
+        Source { url: url.map(Into::into), auto, every_hours, ard: false, dvb: false, small_images: false }
     }
 
     fn failed(at: i64, url: &str, failures: u32) -> Attempt {
@@ -844,10 +852,11 @@ mod tests {
         let s = s.changed(c).unwrap();
         assert_eq!(s, src(Some("https://example.org/g.xml"), true, 24));
         let s = s.changed(serde_json::from_str(r#"{"ard": true, "dvb": false}"#).unwrap()).unwrap();
-        assert!(s.ard && !s.dvb);
-        // A file from before 0.8.29: on.
+        assert!(s.ard && !s.dvb && !s.small_images);
+        assert!(s.changed(serde_json::from_str(r#"{"small_images": true}"#).unwrap()).unwrap().small_images);
+        // A file from before 0.8.29: on; small pictures (0.8.52) are off.
         let old: Source = serde_json::from_str(r#"{"url": null, "auto": false, "every_hours": 12}"#).unwrap();
-        assert!(old.ard && old.dvb);
+        assert!(old.ard && old.dvb && !old.small_images);
         for bad in [
             r#"{"every_hours": 2}"#,
             r#"{"every_hours": 169}"#,

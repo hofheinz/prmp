@@ -29,12 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,7 +63,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -86,7 +87,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil3.compose.AsyncImage
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.GuideDay
@@ -169,7 +169,8 @@ private val PRIME_BAR = 28.dp
  * parts of the day begin at the same height in all columns. [channels]: the
  * visible ones, in list order; [groups] and [group]: to show only some;
  * [narrow]: more columns at once. A tap on a programme opens its details
- * ([onProgramme]), one on a channel's name all of its programmes.
+ * ([onProgramme]), one on a channel's name all of its programmes; the
+ * button at the bottom opens the search ([onSearch]).
  */
 @Composable
 fun GuidePage(
@@ -182,6 +183,7 @@ fun GuidePage(
     now: Long,
     onProgramme: (Channel, Programme) -> Unit,
     onChannel: (Channel) -> Unit,
+    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val vm: GuidePageViewModel = viewModel()
@@ -204,7 +206,7 @@ fun GuidePage(
             data == null && state.error != null -> Notice(state.error.orEmpty(), vm::load)
             data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             columns.isEmpty() -> Notice(stringResource(if (data.fetched == 0L) R.string.guide_missing else R.string.guide_empty), null)
-            else -> Page(columns, state.day, today, narrow, recordings, now, place, { vm.show(today) }, onProgramme, onChannel)
+            else -> Page(columns, state.day, today, narrow, recordings, now, place, { vm.show(today) }, onProgramme, onChannel, onSearch)
         }
     }
 }
@@ -308,6 +310,7 @@ private fun Page(
     onToday: () -> Unit,
     onProgramme: (Channel, Programme) -> Unit,
     onChannel: (Channel) -> Unit,
+    onSearch: () -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
     val colors = remember(background) {
@@ -382,7 +385,10 @@ private fun Page(
             shadowElevation = 4.dp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
         ) {
-            Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Here too: the top bar has gone once one scrolls down.
+                IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.action_search)) }
+                VerticalDivider(Modifier.height(24.dp), color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.3f))
                 TextButton(onClick = {
                     place.goal = Goal.NOW
                     if (day != today) onToday()
@@ -592,12 +598,12 @@ private fun Cell(cell: Placed, top: Int, colors: PageColors, now: Long, rec: Rec
             },
     ) {
         if (cell.picture > 0) {
-            AsyncImage(
-                model = p.image,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.padding(start = PageSetter.PAD_START, end = PageSetter.PAD_END).fillMaxWidth()
-                    .height(with(density) { cell.picture.toDp() }).clip(RoundedCornerShape(3.dp)).background(colors.picture),
+            GuidePicture(
+                p,
+                RoundedCornerShape(3.dp),
+                colors.picture,
+                Modifier.padding(start = PageSetter.PAD_START, end = PageSetter.PAD_END).fillMaxWidth()
+                    .height(with(density) { cell.picture.toDp() }),
             )
         }
     }

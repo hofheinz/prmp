@@ -943,7 +943,10 @@
     <string name="tv_guide_tomorrow">Morgen</string>
     <string name="tv_view_channels">Sender</string>
     <string name="guide_narrow">Schmale Spalten</string>
-    <string name="guide_search_hint">Titel einer Sendung</string>
+    <string name="guide_search_hint">Titel, Person oder Thema</string>
+    <string name="guide_search_in_text">In der Beschreibung</string>
+    <string name="tv_search_hint_guide">Sender oder Sendung</string>
+    <string name="tv_search_programmes">Sendungen</string>
     <string name="guide_all_channels">Alle Sender</string>
     <string name="guide_now">Jetzt</string>
     <string name="guide_on_now">läuft gerade</string>
@@ -1008,6 +1011,12 @@
     <string name="settings_tv_guide_dvb_ok">Kabelsignal: Details für %1$s</string>
     <string name="settings_tv_guide_dvb_failed">Kabelsignal: %1$s</string>
     <string name="settings_tv_guide_dvb_waiting">Kabelsignal: noch %1$s, sobald das Fernsehen aus ist und keine Aufnahme läuft</string>
+    <string name="settings_tv_guide_small_images">Kleine Bilder</string>
+    <string name="settings_tv_guide_small_images_text">Der Player lädt die Bilder für die nächsten zwei Tage vorab und verkleinert sie, damit sie beim Blättern im TV-Programm sofort da sind. Bei 25 Sendern lädt er dafür rund 150 MB am Tag. Die Details einer Sendung zeigen weiterhin das große Bild.</string>
+    <plurals name="settings_tv_guide_images_left">
+        <item quantity="one">Noch %1$d Bild</item>
+        <item quantity="other">Noch %1$d Bilder</item>
+    </plurals>
     <string name="tv_guide_subtitles">Mit Untertiteln</string>
     <string name="tv_guide_audio_description">Mit Audiodeskription</string>
     <string name="tv_guide_watch_mediathek">In der Mediathek ansehen</string>

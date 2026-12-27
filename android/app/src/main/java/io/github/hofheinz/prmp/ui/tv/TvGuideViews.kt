@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -198,7 +199,12 @@ private fun ProgrammeRow(
                     )
                 }
                 if (expanded && p.image != null) {
-                    Box(Modifier.padding(vertical = 6.dp)) { io.github.hofheinz.prmp.ui.online.Thumbnail(p.image, 240) }
+                    GuidePicture(
+                        p,
+                        MaterialTheme.shapes.small,
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        Modifier.padding(vertical = 6.dp).size(240.dp, 135.dp),
+                    )
                 }
                 val desc = p.desc
                 if (desc != null) {

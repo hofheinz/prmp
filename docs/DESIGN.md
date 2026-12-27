@@ -487,6 +487,7 @@ migrated. Where things are (system service; as a user, the XDG folders,
 | Radio favourites, online videos | `state_dir/radio.db`, `online.db` | `user_version` steps (`MIGRATIONS` in `radio.rs`, `online.rs`) |
 | TV guide | `tv/guide.json` in the metadata folder (before 0.6.0 `state_dir/tv-guide.json`, moved when found) | a downloaded copy, fetched again |
 | Where the guide comes from | `state_dir/tv-guide-source.json` | `FILE_VERSION` in `tv_guide_update.rs` (1) |
+| Small pictures of the TV guide | `cache_dir/guide-images/` (0.8.52) | plain files, fetched again |
 | Web bookmarks | `state_dir/web.json` | `STORE_VERSION` in `web.rs` (2) |
 | Lights setup | `state_dir/lights.json` | `SETUP_VERSION` in `prmp-lights` (6) |
 | Zigbee network | `state_dir/zigbee.json` | `STORE_VERSION` in `prmp-zigbee` (2) |
@@ -5640,7 +5641,53 @@ The page (`GuideLayout`, `GuidePrint`, `GuidePage`):
 - *Tests*: arrangement and heights, also on the days the clock changes, and
   the lines under the titles; player: kinds, search, merging. By hand: the
   whole app drawn against a real prmpd with 24 channels and a real guide,
-  phone and tablet, light and dark, German and English; every shortcut.
+  phone and tablet, light and dark, German and English; the shortcuts to all
+  screens that player offers. Placing the icon and opening it with a real
+  launcher works, too (confirmed in use).
+
+### 8.13zzzb Small pictures and a better search for the TV guide (0.8.52)
+
+- *Reported*: while leafing through the illustrated guide, the pictures come
+  with a delay. Most of those from the XMLTV guide are full HD, 620 kB on
+  average; a column shows them about 500 pixels wide. Opening the page loaded
+  10 MB, each swipe 2 to 8 MB. The ARD's pictures come 640 pixels wide
+  already (the player asks the ARD for that size).
+- *Setting*: **Small pictures** (`small_images` in `tv-guide-source.json`,
+  `prmpctl live-tv guide set --small-images on`), off by default: the player
+  loads pictures nobody may look at, around 150 MB a day for 25 channels. It
+  is a setting of the player, not of the app, because the copies serve all
+  devices.
+- *Ahead of time* (`guide_images.rs`): shrinking on request alone would not
+  be faster, as the player has to load the same large picture first. So it
+  fetches those of the visible channels for the next 48 hours, soonest
+  first, one at a time. After each it rests twice as long as that took, to
+  leave room for a stream from the internet. It starts anew when the guide
+  changes and looks again every half hour. Pictures further ahead are made
+  when an app asks for them.
+- *Copies*: JPEG, 640 pixels at most, 50 kB on average, in
+  `cache_dir/guide-images`. The file name is a hash of the picture's address.
+  A copy whose picture has left the guide goes after two days; all go when
+  the setting is switched off. Shrinking one takes about 30 ms on a PC.
+- *Only pictures of the guide*: an app asks by that hash, never by address,
+  and the player looks the address up in the guide (https only). So the
+  player cannot be made to fetch something else.
+- *App* (`GuidePicture`): the small picture, or the one at the original
+  address if the player cannot get it. A programme's details show the small
+  one until the large one is there.
+- *Tests*: one download however many devices ask at once; what is no picture
+  is not asked for again for six hours; order, hidden channels, tidying up;
+  stopping when the guide changes, the setting is switched off or there is no
+  connection.
+- *Search, reported*: the search of 0.8.51 went unnoticed. Its button was only
+  in the top bar, which makes way for the guide as one scrolls down, and in the
+  channel view the same button searched channel names alone. Now it is also in
+  the bar at the bottom, next to Now and 20:15, which always stays. In the
+  channel view the programmes found come below the channels.
+- *What it finds*: also words in the description (cast, topics), ignoring
+  accents. Such hits come after those by title and the like, marked `in_text`,
+  under a heading of their own; the app shows the passage. Otherwise a common
+  word would bury the programme of that name. `prmpctl live-tv guide search
+  WORDS` does the same.
 
 ### 8.14 Versions
 

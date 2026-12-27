@@ -61,7 +61,7 @@ These settings are stored on the player and apply to all devices.
 
 **Information pages** opens the [information pages](info-pages): weather, football, fuel prices and motorways for the TV. The pencil at the top opens their setup.
 
-**TV guide**: the address the player fetches the TV guide from, how often, and which details it adds (see [Live TV](tv)). It fetches the guide only when asked or on this schedule.
+**TV guide**: the address the player fetches the TV guide from, how often, which details it adds, and whether it makes the pictures small ahead of time (see [Live TV](tv)). It fetches the guide only when asked or on this schedule.
 
 ## Player
 **Players**

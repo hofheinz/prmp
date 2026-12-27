@@ -382,6 +382,13 @@ UDP from the box (port 554 in `[live_tv] tcp_ports`).
 `prmpctl live-tv guide dvb CHANNEL` shows what a channel's signal
 carries; `prmpctl live-tv guide set --dvb off` switches it off.
 
+The app loads the guide's pictures from the internet, most of them in full
+HD. With **Small pictures** in **Settings → TV & video → TV guide**
+(`prmpctl live-tv guide set --small-images on`) the player fetches those
+for the next two days ahead of time and gives the app small copies, which
+are there at once. For 25 channels it loads around 150 MB a day for this
+and keeps about 50 MB in its cache folder.
+
 A guide you make yourself works the same way,
 for example with the grabbers of [iptv-org/epg](https://github.com/iptv-org/epg)
 or WebGrab+Plus, on any computer that serves the file over http.

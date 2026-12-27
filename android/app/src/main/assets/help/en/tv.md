@@ -58,11 +58,11 @@ Where a channel also sends an audio description (for the blind), the player star
 
 Tap a programme for everything about it. There you can watch it while it is on, [record it](recordings) or, once it is over, watch it in the Mediathek if it is there. Tap a channel's name to see all its programmes in a list.
 
-The magnifying glass searches the TV guide of all channels shown in the list for titles, from now on for as long as the guide goes.
+The magnifying glass at the bottom next to **Now** (and at the top next to the help) searches the TV guide of all channels shown in the list, from now on for as long as the guide goes. Programmes with all the words in their title or subtitle come first, then those with the words in their description, such as the names of the cast. Case and accents make no difference. Under **Channels**, the magnifying glass finds channels and, below them, programmes as well.
 
 **Narrow columns** in the **⋮** menu shows more channels side by side, in slightly smaller type.
 
-Whether there are pictures and texts depends on the TV guide's source (see below). The app loads the pictures from the internet, from the addresses the guide names. To open the TV guide straight from the home screen, add an [icon for this screen](settings) there.
+Whether there are pictures and texts depends on the TV guide's source (see below). The app loads the pictures from the internet, from the addresses the guide names. Many of them are large, so they can take a moment to appear. If you switch on **Small pictures** in Settings → TV & video → TV guide, the player fetches the pictures for the next two days ahead of time and makes them small; they are then there at once. Pictures further ahead, and all of them right after you switch it on, take a moment the first time. To open the TV guide straight from the home screen, add an [icon for this screen](settings) there.
 
 ## Pausing live TV
 **Pause** holds the programme. The player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live. The TV says so, for example "3 min behind live".

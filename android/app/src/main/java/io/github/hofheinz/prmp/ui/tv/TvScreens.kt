@@ -76,6 +76,7 @@ import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.TvView
 import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.NoMatches
 import io.github.hofheinz.prmp.ui.components.SearchAction
 import io.github.hofheinz.prmp.ui.components.SearchField
 import io.github.hofheinz.prmp.ui.components.matchesWords
@@ -325,8 +326,8 @@ fun TvScreen(
     }
     // The guide gets the top bar's place as one scrolls down in it.
     val bar = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
-    LaunchedEffect(view, search.active) { bar.state.heightOffset = 0f }
-    val guideShown = view == TvView.GUIDE && !search.active
+    LaunchedEffect(view, search.open) { bar.state.heightOffset = 0f }
+    val guideShown = view == TvView.GUIDE && !search.open
     Column(Modifier.fillMaxSize().then(if (guideShown) Modifier.nestedScroll(bar.nestedScrollConnection) else Modifier)) {
         TopAppBar(
             title = { Text(stringResource(R.string.tv_title)) },
@@ -381,11 +382,12 @@ fun TvScreen(
                         now = now,
                         onProgramme = { c, p -> details = c to p },
                         onChannel = { guideFor = it.id },
+                        onSearch = { if (!search.open) search.toggle() },
                     )
                 }
             }
             else -> {
-                SearchField(search, stringResource(R.string.tv_search_hint))
+                SearchField(search, stringResource(if (illustrated) R.string.tv_search_hint_guide else R.string.tv_search_hint))
                 val groups = visible.mapNotNull { it.group }.distinct()
                 if (groups.size > 1) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -409,6 +411,13 @@ fun TvScreen(
                 val numberWidth = remember(digits, numberStyle, density) {
                     with(density) { measurer.measure("8".repeat(digits), numberStyle).size.width.toDp() }
                 }
+                // A search finds programmes as well, below the channels.
+                val inGuide = illustrated && search.active
+                val hits by rememberGuideSearch(
+                    if (inGuide) search.query.trim() else "",
+                    remember(visible, group) { visible.filter { group == null || it.group == group } },
+                )
+                val today = remember(now) { dayStart(now) }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                         items(shown, key = { it.id }) { c ->
@@ -443,6 +452,14 @@ fun TvScreen(
                                 colors = if (on) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
                                 modifier = Modifier.clickable { vm.play(c) },
                             )
+                        }
+                        if (inGuide) {
+                            item(key = "programmes") { HitsHeading(stringResource(R.string.tv_search_programmes)) }
+                            if ((hits as? GuideFound.Hits)?.list?.isEmpty() == true) {
+                                item(key = "no programmes") { NoMatches() }
+                            } else {
+                                guideHits(hits, recordings, today) { c, p -> details = c to p }
+                            }
                         }
                     }
                 }

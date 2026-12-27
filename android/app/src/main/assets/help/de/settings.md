@@ -61,7 +61,7 @@ Diese Einstellungen liegen auf dem Player und gelten für alle Geräte.
 
 **Infoseiten** öffnet die [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen für den Fernseher. Der Stift oben öffnet ihre Einrichtung.
 
-**TV-Programm**: die Adresse, von der der Player das TV-Programm holt, wie oft, und welche Details er ergänzt (siehe [Fernsehen](tv)). Er holt es nur auf Anfrage oder nach diesem Zeitplan.
+**TV-Programm**: die Adresse, von der der Player das TV-Programm holt, wie oft, welche Details er ergänzt und ob er die Bilder vorab verkleinert (siehe [Fernsehen](tv)). Er holt es nur auf Anfrage oder nach diesem Zeitplan.
 
 ## Player
 **Player**

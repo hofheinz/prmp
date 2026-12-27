@@ -1,13 +1,17 @@
 //! Downloads the player makes itself (since 0.6.14): the TV guide and
 //! details of films and series. Each happens only when an app asks for it
-//! (the guide also on a schedule, once an admin device switches that on),
-//! and none at all with `[downloads] enabled = false`. Plain blocking
-//! HTTPS (ureq, rustls with the Mozilla roots built in, so no system
-//! certificates are needed); callers run it with `spawn_blocking`.
+//! (the guide also on a schedule, and its pictures ahead of time, once an
+//! admin device switches that on), and none at all with `[downloads]
+//! enabled = false`. Plain blocking HTTPS (ureq, rustls with the Mozilla
+//! roots built in, so no system certificates are needed); callers run it
+//! with `spawn_blocking`.
 
 use crate::config::DownloadsConfig;
 use std::io::Read;
 use std::time::Duration;
+
+/// Longest time for a download.
+const TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What the player sends as User-Agent (Wikimedia asks for a contact).
 pub fn user_agent() -> String {
@@ -34,7 +38,6 @@ impl Net {
     pub fn new(cfg: &DownloadsConfig) -> Net {
         let agent = ureq::Agent::config_builder()
             .user_agent(user_agent())
-            .timeout_global(Some(Duration::from_secs(120)))
             .timeout_connect(Some(Duration::from_secs(15)))
             .http_status_as_error(false)
             .build()
@@ -49,9 +52,17 @@ impl Net {
     /// The body of `url`, at most `max` bytes (after any gzip transfer
     /// encoding; a `.gz` file stays compressed). 404 is [`NetError::NotFound`].
     pub fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, NetError> {
+        self.get_within(url, max, TIMEOUT)
+    }
+
+    /// As [`Net::get`], but it has to be there within `timeout`.
+    pub fn get_within(&self, url: &str, max: u64, timeout: Duration) -> Result<Vec<u8>, NetError> {
         let short = url.split('?').next().unwrap_or(url);
         let mut body = Vec::new();
-        self.open(url)?.take(max + 1).read_to_end(&mut body).map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
+        self.open_within(url, timeout)?
+            .take(max + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
         if body.len() as u64 > max {
             return Err(NetError::Failed(format!("{short}: larger than {} MB", max / 1_000_000)));
         }
@@ -61,11 +72,16 @@ impl Net {
     /// The body of `url` to read as it arrives (a large TV guide); the
     /// caller limits how much it reads. 404 is [`NetError::NotFound`].
     pub fn open(&self, url: &str) -> Result<ureq::BodyReader<'static>, NetError> {
+        self.open_within(url, TIMEOUT)
+    }
+
+    fn open_within(&self, url: &str, timeout: Duration) -> Result<ureq::BodyReader<'static>, NetError> {
         if !self.enabled {
             return Err(NetError::Disabled);
         }
         let short = url.split('?').next().unwrap_or(url);
-        let resp = self.agent.get(url).call().map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
+        let req = self.agent.get(url).config().timeout_global(Some(timeout)).build();
+        let resp = req.call().map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
         let status = resp.status().as_u16();
         if status == 404 {
             return Err(NetError::NotFound);

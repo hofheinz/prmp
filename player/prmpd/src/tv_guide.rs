@@ -320,35 +320,46 @@ impl Guide {
     }
 
     /// The programmes of `channels` that end after `from` with every word of
-    /// `query` in title or subtitle (or in the episode, the category or the
-    /// year), by time, up to `max`: first those with a word of the query in
-    /// the title.
-    pub fn search(&self, channels: &[i64], query: &str, from: i64, max: usize) -> Vec<(i64, &Programme)> {
-        let words: Vec<String> = query.to_lowercase().split_whitespace().take(10).map(str::to_string).collect();
+    /// `query`, up to `max`, ignoring case and accents: by time those with
+    /// all words in title, subtitle, episode, category or year, then by time
+    /// those that need their description for it ([`Hit::in_text`]). Of too
+    /// many, the ones with a word in the title stay before the others.
+    pub fn search(&self, channels: &[i64], query: &str, from: i64, max: usize) -> Vec<Hit<'_>> {
+        let words: Vec<String> = fold(query).split_whitespace().take(10).map(str::to_string).collect();
         if words.is_empty() {
             return Vec::new();
         }
-        let mut found: Vec<(bool, i64, usize, &Programme)> = Vec::new();
+        // With how well it fits (0: best) and the channel's place.
+        let mut found: Vec<(u8, usize, Hit)> = Vec::new();
         for (place, id) in channels.iter().enumerate() {
             for p in self.channels.get(id).into_iter().flatten().filter(|p| p.stop > from) {
-                let title = p.title.to_lowercase();
+                let title = fold(&p.title);
                 let mut rest = String::new();
                 for s in [&p.subtitle, &p.episode, &p.category].into_iter().flatten() {
                     rest.push('\n');
-                    rest.push_str(&s.to_lowercase());
+                    rest.push_str(&fold(s));
                 }
                 if let Some(y) = p.year {
                     rest.push_str(&format!("\n{y}"));
                 }
-                if words.iter().all(|w| title.contains(w) || rest.contains(w)) {
-                    found.push((!words.iter().any(|w| title.contains(w)), *id, place, p));
-                }
+                let missing: Vec<&String> =
+                    words.iter().filter(|w| !title.contains(*w) && !rest.contains(*w)).collect();
+                let rank = if missing.is_empty() {
+                    u8::from(!words.iter().any(|w| title.contains(w)))
+                } else {
+                    let Some(desc) = p.desc.as_deref().map(fold) else { continue };
+                    if !missing.into_iter().all(|w| desc.contains(w)) {
+                        continue;
+                    }
+                    2
+                };
+                found.push((rank, place, Hit { channel: *id, programme: p, in_text: rank == 2 }));
             }
         }
-        found.sort_by_key(|(rest, _, place, p)| (*rest, p.start, *place));
+        found.sort_by_key(|(rank, place, h)| (*rank, h.programme.start, *place));
         found.truncate(max);
-        found.sort_by_key(|(_, _, place, p)| (p.start, *place));
-        found.into_iter().map(|(_, id, _, p)| (id, p)).collect()
+        found.sort_by_key(|(_, place, h)| (h.in_text, h.programme.start, *place));
+        found.into_iter().map(|(_, _, h)| h).collect()
     }
 
     /// What runs at `at` and the following programmes (up to `n` in all).
@@ -358,6 +369,53 @@ impl Guide {
             .map(|l| l.iter().filter(|p| p.stop > at).take(n).cloned().collect())
             .unwrap_or_default()
     }
+}
+
+/// What [`Guide::search`] found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit<'a> {
+    pub channel: i64,
+    pub programme: &'a Programme,
+    /// Only the description has all words.
+    pub in_text: bool,
+}
+
+/// `s` for a search: lower case, and the letters of Europe's languages
+/// without their accents (as `searchFold` in the app).
+fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+            'ď' => 'd',
+            'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+            'ĥ' => 'h',
+            'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' => 'i',
+            'ĵ' => 'j',
+            'ķ' => 'k',
+            'ĺ' | 'ļ' | 'ľ' => 'l',
+            'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+            'ò'..='ö' | 'ō' | 'ŏ' | 'ő' => 'o',
+            'ŕ' | 'ŗ' | 'ř' => 'r',
+            'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => 's',
+            'ţ' | 'ť' | 'ț' => 't',
+            'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+            'ŵ' => 'w',
+            'ý' | 'ÿ' | 'ŷ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            'ß' => {
+                out.push_str("ss");
+                continue;
+            }
+            // Combining marks: accents after their letter.
+            '\u{300}'..='\u{36f}' => continue,
+            c => c,
+        };
+        out.push(plain);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -475,7 +533,7 @@ mod tests {
             ..Default::default()
         };
         let find = |q: &str, from, max| -> Vec<(i64, String)> {
-            g.search(&[2, 1], q, from, max).into_iter().map(|(c, p)| (c, p.title.clone())).collect()
+            g.search(&[2, 1], q, from, max).into_iter().map(|h| (h.channel, h.programme.title.clone())).collect()
         };
         let all = [(1, "Der alte Hafen".to_string()), (2, "Magazin".into()), (1, "Hafenrundfahrt".into())];
         assert_eq!(find("hafen", 0, 10), all, "by time, then as in the channel list; not the hidden channel");
@@ -483,6 +541,32 @@ mod tests {
         assert_eq!(find("hafen", 100, 10), all[1..]);
         assert_eq!(find("hafen", 0, 2), [all[0].clone(), all[2].clone()], "titles first");
         assert_eq!((find(" ", 0, 10).len(), g.until()), (0, 300));
+    }
+
+    #[test]
+    fn searches_descriptions_and_without_accents() {
+        let g = Guide {
+            channels: [(
+                1,
+                vec![
+                    p(0, 100, "Ein Café in Köln").with(|x| x.desc = Some("Mit Zoë Muster.".into())),
+                    p(100, 200, "Zoë und die Straße"),
+                    p(200, 300, "Nachrichten"),
+                ],
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let find = |q: &str, max| -> Vec<(i64, bool)> {
+            g.search(&[1], q, 0, max).into_iter().map(|h| (h.programme.start, h.in_text)).collect()
+        };
+        assert_eq!(find("zoe", 10), [(100, false), (0, true)], "by the description: last");
+        assert_eq!(find("zoe", 1), [(100, false)]);
+        assert_eq!(find("CAFE koln", 10), [(0, false)]);
+        assert_eq!(find("köln muster", 10), [(0, true)], "title and description together");
+        assert_eq!(find("strasse", 10), [(100, false)]);
+        assert_eq!(find("Zoe\u{308} Straße", 10), [(100, false)]);
+        assert!(find("köln wetter", 10).is_empty());
     }
 
     trait With: Sized {

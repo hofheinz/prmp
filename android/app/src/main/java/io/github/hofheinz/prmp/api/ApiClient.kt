@@ -845,6 +845,7 @@ class ApiClient(val server: ServerConfig) {
         everyHours: Int? = null,
         ard: Boolean? = null,
         dvb: Boolean? = null,
+        smallImages: Boolean? = null,
     ): GuideSource =
         send("PUT", "tv/guide/source", buildJsonObject {
             url?.let { put("url", it) }
@@ -852,7 +853,10 @@ class ApiClient(val server: ServerConfig) {
             everyHours?.let { put("every_hours", it) }
             ard?.let { put("ard", it) }
             dvb?.let { put("dvb", it) }
+            smallImages?.let { put("small_images", it) }
         })
+    /** `GET /tv/guide/images/{id}`: a programme's small picture ([Programme.smallImage]). */
+    fun guideImageUrl(id: String): String = url("tv/guide/images/$id").toString()
     /** `GET /tv/guide/mediathek` (capability `guide_mediathek`, 0.8.29): a programme's video in the ARD Mediathek, to play. */
     suspend fun guideMediathek(id: String): OnlineItem = get("tv/guide/mediathek", "id" to id)
     /** `POST /tv/guide/update`, admin: the player fetches its guide now, in the background (`tv_guide` events). */

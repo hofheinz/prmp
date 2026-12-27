@@ -83,6 +83,8 @@ pub struct AppState {
     pub net: crate::net::Net,
     /// Pictures of artists the player downloaded when asked.
     pub artist_images: Arc<crate::artist_images::ArtistImages>,
+    /// Small pictures for the TV guide.
+    pub guide_images: Arc<crate::guide_images::GuideImages>,
 }
 
 /// API error: HTTP status, a stable machine-readable code (snake_case,
@@ -407,6 +409,7 @@ pub fn tv_list_routes() -> Router<AppState> {
         .route("/tv/guide/channels", get(tv_guide_channels))
         .route("/tv/guide/day", get(tv_guide_day))
         .route("/tv/guide/search", get(tv_guide_search))
+        .route("/tv/guide/images/{id}", get(guide_image))
 }
 
 /// Marks requests over the local admin socket (prmpctl on the player),
@@ -2271,10 +2274,44 @@ struct GuideQ {
 }
 
 async fn tv_guide_get(State(app): State<AppState>, Query(q): Query<GuideQ>) -> ApiResult {
-    let guide = channels(&app)?.guide.get();
+    let ch = channels(&app)?;
+    let guide = ch.guide.get();
     let at = crate::tv_guide::now();
     let list = guide.programmes(q.channel, q.from.unwrap_or(at - 3 * 3600), q.to.unwrap_or(at + 8 * 86400));
+    let small = app.guide_images.on(&ch);
+    let list: Vec<Value> = list.iter().map(|p| programme(p, small)).collect();
     Ok(Json(json!({"channel": q.channel, "fetched": guide.fetched, "source": guide.source, "programmes": list})))
+}
+
+/// A programme for the apps: with small pictures switched on, also the id of
+/// its small one ([`guide_image`]).
+fn programme(p: &crate::tv_guide::Programme, small: bool) -> Value {
+    let mut v = json!(p);
+    if small && let Some(id) = p.image.as_deref().and_then(crate::guide_images::id) {
+        v["small_image"] = id.into();
+    }
+    v
+}
+
+/// A small picture of the guide (0.8.52), fetched now if it is not ready.
+async fn guide_image(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    use crate::guide_images::ImageError;
+    let ch = channels(&app)?;
+    if !app.guide_images.on(&ch) {
+        return Err(ApiError::not_found());
+    }
+    let img = blocking(move || {
+        app.guide_images.get(&ch.guide.get(), &id).map_err(|e| match e {
+            ImageError::NotFound => ApiError::not_found(),
+            ImageError::Failed(e) => ApiError::new(StatusCode::BAD_GATEWAY, "download_failed", e),
+        })
+    })
+    .await?;
+    Ok(image_response(&headers, img.data, img.modified, "image/jpeg"))
 }
 
 /// Longest stretch of [`tv_guide_day`].
@@ -2296,6 +2333,7 @@ async fn tv_guide_day(State(app): State<AppState>, Query(q): Query<GuideDayQ>) -
     let ch = channels(&app)?;
     let from = q.from.unwrap_or_else(crate::tv_guide::now);
     let to = q.to.unwrap_or(from + 86400).clamp(from, from.saturating_add(MAX_DAY_S));
+    let small = app.guide_images.on(&ch);
     blocking(move || {
         let guide = ch.guide.get();
         let list: Vec<Value> = visible(&ch)?
@@ -2307,6 +2345,7 @@ async fn tv_guide_day(State(app): State<AppState>, Query(q): Query<GuideDayQ>) -
                         shorten(d, DAY_DESC);
                     }
                 }
+                let l: Vec<Value> = l.iter().map(|p| programme(p, small)).collect();
                 (!l.is_empty()).then(|| json!({"channel": id, "programmes": l}))
             })
             .collect();
@@ -2335,19 +2374,23 @@ struct GuideSearchQ {
     limit: Option<usize>,
 }
 
-/// Programmes still to come (or on) by title, on all visible channels
-/// (0.8.51).
+/// Programmes still to come (or on) by their words, on all visible channels
+/// (0.8.51; descriptions since 0.8.52).
 async fn tv_guide_search(State(app): State<AppState>, Query(q): Query<GuideSearchQ>) -> ApiResult {
     let ch = channels(&app)?;
+    let small = app.guide_images.on(&ch);
     blocking(move || {
         let guide = ch.guide.get();
         let max = q.limit.unwrap_or(100).clamp(1, 500);
         let found = guide.search(&visible(&ch)?, &q.q, crate::tv_guide::now(), max);
         let list: Vec<Value> = found
             .into_iter()
-            .map(|(id, p)| {
-                let mut v = json!(p);
-                v["channel"] = json!(id);
+            .map(|h| {
+                let mut v = programme(h.programme, small);
+                v["channel"] = h.channel.into();
+                if h.in_text {
+                    v["in_text"] = true.into();
+                }
                 v
             })
             .collect();
@@ -2413,9 +2456,17 @@ async fn guide_mediathek(State(app): State<AppState>, Query(q): Query<GuideMedia
     Ok(Json(json!(item)))
 }
 
+/// Where the guide comes from and how that went, and how many pictures are
+/// still to be made ready (`images_left`).
+fn guide_status(app: &AppState, ch: &crate::tv::Channels) -> Value {
+    let mut v = crate::tv_guide_update::status(ch, app.net.enabled());
+    v["images_left"] = if app.guide_images.on(ch) { app.guide_images.left() } else { 0 }.into();
+    v
+}
+
 async fn guide_source_get(State(app): State<AppState>) -> ApiResult {
     let ch = channels(&app)?;
-    Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled())))
+    Ok(Json(guide_status(&app, &ch)))
 }
 
 async fn guide_source_put_api(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
@@ -2424,15 +2475,22 @@ async fn guide_source_put_api(State(app): State<AppState>, Extension(dev): Exten
 }
 
 /// Set the guide's address and schedule (`{"url", "auto", "every_hours",
-/// "ard"}`, each optional).
+/// "ard", "dvb", "small_images"}`, each optional).
 async fn guide_source_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let c: crate::tv_guide_update::Change = body_req(&b)?;
     let ch = channels(&app)?;
-    let src = ch.source.get().0.changed(c).map_err(ApiError::bad)?;
+    let old = ch.source.get().0;
+    let src = old.changed(c).map_err(ApiError::bad)?;
+    let small = src.small_images != old.small_images;
     let c2 = ch.clone();
     blocking(move || c2.source.set(src).map_err(internal)).await?;
+    if small {
+        app.guide_images.wake.notify_one();
+        // The programmes now name small pictures, or no longer do.
+        app.player.emit(json!({"type": "tv"}));
+    }
     app.player.emit(json!({"type": "tv_guide", "running": ch.source.running()}));
-    Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled())))
+    Ok(Json(guide_status(&app, &ch)))
 }
 
 async fn guide_update_api(State(app): State<AppState>, Extension(dev): Extension<Device>) -> ApiResult {
@@ -2482,7 +2540,7 @@ async fn guide_update(State(app): State<AppState>) -> ApiResult {
     let emit: crate::tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
     let busy = app.player.guide_busy();
     match crate::tv_guide_update::start(&ch, &app.net, &emit, &busy) {
-        Ok(_) => Ok(Json(crate::tv_guide_update::status(&ch, app.net.enabled()))),
+        Ok(_) => Ok(Json(guide_status(&app, &ch))),
         Err(e @ StartError::NoSource) => Err(ApiError::new(StatusCode::CONFLICT, "no_source", e.to_string())),
         Err(e @ StartError::Busy) => Err(ApiError::new(StatusCode::CONFLICT, "busy", e.to_string())),
         Err(e @ StartError::Net(_)) => {

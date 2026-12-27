@@ -137,6 +137,19 @@ internal fun TvGuideSettings() {
             },
             modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(dvb = !s.dvb) } },
         )
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_tv_guide_small_images)) },
+            supportingContent = {
+                Column {
+                    Text(stringResource(R.string.settings_tv_guide_small_images_text))
+                    if (s.smallImages && s.imagesLeft > 0) Text(plural(R.plurals.settings_tv_guide_images_left, s.imagesLeft))
+                }
+            },
+            trailingContent = {
+                Switch(checked = s.smallImages, enabled = admin, onCheckedChange = { v -> change { setGuideSource(smallImages = v) } })
+            },
+            modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(smallImages = !s.smallImages) } },
+        )
         val last = s.last
         ListItem(
             headlineContent = {

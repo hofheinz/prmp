@@ -946,7 +946,10 @@
     <string name="tv_guide_tomorrow">Tomorrow</string>
     <string name="tv_view_channels">Channels</string>
     <string name="guide_narrow">Narrow columns</string>
-    <string name="guide_search_hint">Title of a programme</string>
+    <string name="guide_search_hint">Title, person or topic</string>
+    <string name="guide_search_in_text">In the description</string>
+    <string name="tv_search_hint_guide">Channel or programme</string>
+    <string name="tv_search_programmes">Programmes</string>
     <string name="guide_all_channels">All channels</string>
     <string name="guide_now">Now</string>
     <string name="guide_on_now">on now</string>
@@ -1011,6 +1014,12 @@
     <string name="settings_tv_guide_dvb_ok">Cable signal: details for %1$s</string>
     <string name="settings_tv_guide_dvb_failed">Cable signal: %1$s</string>
     <string name="settings_tv_guide_dvb_waiting">Cable signal: %1$s to go, once live TV is off and no recording runs</string>
+    <string name="settings_tv_guide_small_images">Small pictures</string>
+    <string name="settings_tv_guide_small_images_text">The player fetches the pictures for the next two days ahead of time and makes them small, so that they are there at once when you leaf through the TV guide. For 25 channels it loads around 150 MB a day. The details of a programme still show the large picture.</string>
+    <plurals name="settings_tv_guide_images_left">
+        <item quantity="one">%1$d picture to go</item>
+        <item quantity="other">%1$d pictures to go</item>
+    </plurals>
     <string name="tv_guide_subtitles">With subtitles</string>
     <string name="tv_guide_audio_description">With audio description</string>
     <string name="tv_guide_watch_mediathek">Watch in the Mediathek</string>

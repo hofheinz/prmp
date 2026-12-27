@@ -34,6 +34,7 @@ mod config;
 mod devices;
 mod display;
 mod dvb_guide;
+mod guide_images;
 mod guide_kind;
 mod info;
 mod input;
@@ -556,6 +557,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         covers,
         scan: scan.clone(),
         meta: meta.clone(),
+        guide_images: Arc::new(guide_images::GuideImages::new(&cfg.state.cache_dir, net.clone())),
         net,
         artist_images,
     };
@@ -565,6 +567,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         let p = player.clone();
         let emit: tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
         let busy = player.guide_busy();
+        tokio::spawn(app.guide_images.clone().run(ch.clone(), emit.clone()));
         tokio::spawn(tv_guide_update::schedule(ch, app.net.clone(), emit, busy));
     }
     let router = api::router(app.clone());

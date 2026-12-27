@@ -647,6 +647,10 @@ enum GuideCmd {
         /// broadcasters send in the cable signal.
         #[arg(long, value_enum)]
         dvb: Option<OnOff>,
+        /// The player fetches the guide's pictures ahead of time and makes
+        /// them small, so that they show at once in the app.
+        #[arg(long, value_enum)]
+        small_images: Option<OnOff>,
     },
     /// What the cable signal of CHANNEL (a FRITZ!Box channel) carries of
     /// the broadcasters' guide: tunes its transponder for up to about a
@@ -657,6 +661,16 @@ enum GuideCmd {
     },
     /// Fetch the guide now and wait for the result.
     Update,
+    /// Programmes on now or to come with all WORDS in their title,
+    /// subtitle or description, on the channels not hidden; those found
+    /// only by their description come last.
+    Search {
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// Number of results (1–500).
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
     /// The guide's channels (as read at its last update), with the
     /// player's channels each is paired with; only those whose id or name
     /// contains WORDS, if given. Pair one by hand with
@@ -1232,6 +1246,29 @@ fn print_dvb(r: &Value) {
     }
 }
 
+/// What `live-tv guide search` found.
+fn print_guide_hits(r: &serde_json::Value, chans: &serde_json::Value) {
+    let hits = r["programmes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if hits.is_empty() {
+        println!("Nothing found.");
+    }
+    let chans = chans["channels"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut in_text = false;
+    for p in hits {
+        if p["in_text"] == true && !in_text {
+            in_text = true;
+            println!("In the description:");
+        }
+        let channel = chans.iter().find(|c| c["id"] == p["channel"]).and_then(|c| c["name"].as_str()).unwrap_or("?");
+        let subtitle = p["subtitle"].as_str().map(|s| format!(" – {s}")).unwrap_or_default();
+        println!(
+            "{}  {channel}: {}{subtitle}",
+            control::fmt_time(p["start"].as_i64().unwrap_or(0)),
+            p["title"].as_str().unwrap_or("")
+        );
+    }
+}
+
 fn print_guide(r: &Value) {
     match r["url"].as_str() {
         Some(u) => println!("Address: {u}"),
@@ -1245,6 +1282,11 @@ fn print_guide(r: &Value) {
     println!("Automatic updates: {auto}");
     println!("Details from the ARD guide: {}", if r["ard"] == false { "off" } else { "on" });
     println!("Details from the cable signal: {}", if r["dvb"] == false { "off" } else { "on" });
+    let left = match r["images_left"].as_u64() {
+        Some(n) if n > 0 => format!(", {n} still to be fetched"),
+        _ => String::new(),
+    };
+    println!("Small pictures: {}{left}", if r["small_images"] == true { "on" } else { "off" });
     if r["downloads"] != true {
         println!("Downloads are switched off ([downloads] enabled = false): the player fetches no guide.");
     }
@@ -2278,7 +2320,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::LiveTv(TvCmd::Guide { cmd }) => match cmd.unwrap_or(GuideCmd::Show) {
             GuideCmd::Show => print_guide(&request(&args.socket, "GET", "/admin/api/tv/guide/source")?),
-            GuideCmd::Set { url, auto, every, ard, dvb } => {
+            GuideCmd::Set { url, auto, every, ard, dvb, small_images } => {
                 let mut body = serde_json::json!({});
                 if let Some(u) = url {
                     body["url"] = u.into();
@@ -2295,6 +2337,9 @@ fn main() -> anyhow::Result<()> {
                 if let Some(d) = dvb {
                     body["dvb"] = matches!(d, OnOff::On).into();
                 }
+                if let Some(i) = small_images {
+                    body["small_images"] = matches!(i, OnOff::On).into();
+                }
                 let r = request_with(&args.socket, "PUT", "/admin/api/tv/guide/source", body.to_string().as_bytes())?;
                 print_guide(&r);
             }
@@ -2303,6 +2348,12 @@ fn main() -> anyhow::Result<()> {
                 println!("Reading the guide in the signal of {} (up to 75 s)…", c["name"].as_str().unwrap_or("?"));
                 let r = request(&args.socket, "GET", &format!("/admin/api/tv/guide/dvb?channel={}", c["id"]))?;
                 print_dvb(&r);
+            }
+            GuideCmd::Search { words, limit } => {
+                let q = percent_encode(&words.join(" "));
+                let r = request(&args.socket, "GET", &format!("/admin/api/tv/guide/search?q={q}&limit={limit}"))?;
+                let chans = request(&args.socket, "GET", "/admin/api/tv/channels")?;
+                print_guide_hits(&r, &chans);
             }
             GuideCmd::Channels { words } => {
                 let r = request(&args.socket, "GET", "/admin/api/tv/guide/channels")?;

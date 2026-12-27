@@ -5,6 +5,7 @@ import io.github.hofheinz.prmp.api.DiscEpisodes
 import io.github.hofheinz.prmp.api.DiscTitles
 import io.github.hofheinz.prmp.api.GuideDay
 import io.github.hofheinz.prmp.api.GuideHits
+import io.github.hofheinz.prmp.api.GuideSource
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -264,14 +265,17 @@ class ModelsTest {
         val day = ApiJson.decodeFromString(
             GuideDay.serializer(),
             """{"fetched": 5, "from": 100, "to": 200, "until": 900, "channels": [{"channel": 3, "programmes": [
-                {"start": 100, "stop": 160, "title": "Beispiel", "kind": "film", "image": "https://example.org/a.jpg"},
+                {"start": 100, "stop": 160, "title": "Beispiel", "kind": "film", "image": "https://example.org/a.jpg", "small_image": "0a1b"},
                 {"start": 160, "stop": 200, "title": "Noch eins", "kind": "something new"}]}]}""",
         )
         assertEquals(900, day.until)
         assertEquals(listOf("film", "something new"), day.channels.single().programmes.map { it.kind })
         assertNull(day.channels.single().programmes[0].channel)
+        assertEquals(listOf("0a1b", null), day.channels.single().programmes.map { it.smallImage })
         val hits = ApiJson.decodeFromString(GuideHits.serializer(), """{"fetched": 5, "programmes": [{"channel": 3, "start": 1, "stop": 2, "title": "X"}]}""")
         assertEquals(3L, hits.programmes.single().channel)
+        val source = ApiJson.decodeFromString(GuideSource.serializer(), """{"url": null, "small_images": true, "images_left": 12}""")
+        assertEquals(true to 12, source.smallImages to source.imagesLeft)
     }
 
     @Test

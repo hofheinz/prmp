@@ -6,9 +6,11 @@ import io.github.hofheinz.prmp.ui.components.matchesWords
 import io.github.hofheinz.prmp.ui.components.matching
 import io.github.hofheinz.prmp.ui.components.searchFold
 import io.github.hofheinz.prmp.ui.components.searchWords
+import io.github.hofheinz.prmp.ui.tv.passage
 import io.github.hofheinz.prmp.ui.videos.videoSearchFields
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,5 +63,14 @@ class ListSearchTest {
         s.toggle()
         assertEquals("", s.query)
         assertFalse(s.active)
+    }
+
+    @Test
+    fun thePassageOfADescription() {
+        val text = "Eine Reise durch das Land. Zu Gast ist heute die Köchin Zoë Muster aus Beispielstadt."
+        assertEquals("… Zu Gast ist heute die Köchin Zoë Muster aus Beispielstadt.", passage(text, searchWords("kochin")))
+        assertEquals(text, passage(text, searchWords("reise zoe")))
+        assertEquals("… die Köchin Zoë Muster aus Beispielstadt.", passage(text, listOf("muster"), before = 3))
+        assertNull(passage(text, listOf("wetter")))
     }
 }

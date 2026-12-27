@@ -1131,6 +1131,8 @@ data class Programme(
     val kind: String? = null,
     /** A picture of it (from the ARD guide, 0.8.29, or the guide's own address, 0.8.51). */
     val image: String? = null,
+    /** The player has (or makes) a small one: its ID, for [ApiClient.guideImageUrl] (0.8.52). */
+    @SerialName("small_image") val smallImage: String? = null,
     /** Shown with subtitles; with audio description. */
     val subtitles: Boolean = false,
     @SerialName("audio_description") val audioDescription: Boolean = false,
@@ -1138,6 +1140,8 @@ data class Programme(
     val mediathek: MediathekRef? = null,
     /** The channel it is on: only in search results ([GuideHits]). */
     val channel: Long? = null,
+    /** In search results: only the description has all words looked for. */
+    @SerialName("in_text") val inText: Boolean = false,
 ) {
     fun runsAt(t: Long): Boolean = t in start until stop
 
@@ -1180,7 +1184,7 @@ data class GuideDay(
 @Serializable
 data class GuideDayChannel(val channel: Long, val programmes: List<Programme> = emptyList())
 
-/** `GET /tv/guide/search`: programmes to come, by time; each with its channel. */
+/** `GET /tv/guide/search`: programmes to come, by time, those found by their description last; each with its channel. */
 @Serializable
 data class GuideHits(val fetched: Long = 0, val programmes: List<Programme> = emptyList())
 
@@ -1222,6 +1226,9 @@ data class GuideSource(
     val dvb: Boolean = true,
     /** So many channels are still to be read from the cable signal, once the box is free (0.8.43). */
     @SerialName("dvb_waiting") val dvbWaiting: Int = 0,
+    /** The player makes the guide's pictures small, ahead of time; so many are still to be made ready (0.8.52). */
+    @SerialName("small_images") val smallImages: Boolean = false,
+    @SerialName("images_left") val imagesLeft: Int = 0,
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,
