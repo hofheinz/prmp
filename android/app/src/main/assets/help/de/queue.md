@@ -4,7 +4,7 @@ Die Warteschlange enthält die Titel, die der Player nacheinander abspielt. Sie 
 
 Sie ist der letzte Reiter von [Musik](music). Auch die Schaltfläche **Warteschlange** oben links in [Läuft gerade](now-playing) öffnet sie.
 
-- Ziehe einen Titel am Griff, um ihn zu verschieben. Über sein Menü entfernst du ihn.
+- Ziehe einen Titel am Griff, um ihn zu verschieben. Hältst du ihn am oberen oder unteren Rand, läuft die Liste weiter. Über sein Menü entfernst du ihn.
 - Tippe auf einen Titel, um ihn sofort abzuspielen.
 - **Warteschlange leeren** beendet die Wiedergabe und entfernt alle Titel.
 - **Warteschlange als Playlist speichern** bewahrt sie für später auf (siehe [Playlists](playlists)).

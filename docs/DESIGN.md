@@ -5759,6 +5759,28 @@ limit for the small pictures of §8.13zzzb.
   stopped and failed from both guides. Not tried here: the black screen and
   the speed on a Pi.
 
+### 8.13zzzd Lists scroll while an item is dragged to their edge (0.8.54)
+
+*Observed*: in the list of channels, a channel could be moved by a few places
+at a time only. The list scrolled only while the finger moved, and as far as
+the finger did.
+
+- `ui/components/Reorderable.kt`, and with it every list that can be sorted
+  (channels, queue, playlists, videos, stations, pages, buttons): an item
+  held within 64 dp of the top or bottom edge, or beyond it, makes the list
+  scroll frame by frame, with the finger still. The speed grows from the
+  square of how far out it is, from about 1 to 20 rows a second at 48 dp
+  beyond the edge: 100 channels take about 6 seconds.
+- An item taken close to an edge scrolls the list only once it is moved on
+  towards that edge. Otherwise the last one on the screen could not be moved
+  up by one place in peace.
+- The item stays on the screen when the finger leaves the list, and beyond
+  the first or the last item it takes that place. Scrolling ends where there
+  is nothing more to swap with: if the item's own place in the list left the
+  screen, the list would drop it, and the drag with it.
+- *Tests*: `ReorderScrollTest` (Robolectric): 100 rows from one end to the
+  other and back in one drag, the speed, an item taken at the edge.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

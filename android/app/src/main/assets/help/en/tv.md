@@ -26,7 +26,7 @@ On the player, **prmpctl live-tv import FILE** does the same (with **--add** to 
 ## The channel list
 In the **⋮** menu → **Edit channels**:
 - The switch next to a channel shows or hides it. Hidden channels are left out of the list and of channel up/down, and the other channels are numbered without them.
-- Drag a channel by its handle to move it. The menu also moves it to the top.
+- Drag a channel by its handle to move it. To move it further than the screen shows, hold it at the top or bottom edge: the list then scrolls, faster the further out you hold it. The menu also moves a channel to the top.
 - **Add a channel** adds one by its stream address (rtsp://, https://, udp://…).
 - Tap a channel, or **Edit** in its menu, to change its name, address, group, logo or **TV guide ID**. **Remove** takes it out of the list.
 

@@ -26,7 +26,7 @@ Auf dem Player tut **prmpctl live-tv import DATEI** dasselbe, mit **--add** zum 
 ## Die Senderliste
 Im Menü **⋮** → **Senderliste bearbeiten**:
 - Der Schalter neben einem Sender blendet ihn ein oder aus. Ausgeblendete Sender fehlen in der Liste und beim Umschalten. Die übrigen Sender werden ohne sie nummeriert.
-- Ziehe einen Sender an seinem Griff, um ihn zu verschieben. Über das Menü schiebst du ihn auch an den Anfang.
+- Ziehe einen Sender an seinem Griff, um ihn zu verschieben. Soll er weiter weg, als der Bildschirm zeigt, halte ihn am oberen oder unteren Rand: Dann läuft die Liste weiter, je weiter außen, desto schneller. Über das Menü schiebst du einen Sender auch an den Anfang.
 - **Sender hinzufügen** fügt einen Sender über seine Stream-Adresse hinzu (rtsp://, https://, udp://…).
 - Tippe auf einen Sender oder auf **Bearbeiten** in seinem Menü, um Name, Adresse, Gruppe, Logo oder **ID im Programm** zu ändern. **Entfernen** nimmt ihn aus der Liste.
 

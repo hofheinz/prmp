@@ -4,7 +4,7 @@ The queue lists the tracks that the player plays one after another. It lives on 
 
 The queue is the last tab of [Music](music). The queue button at the top left of [Now playing](now-playing) opens it too.
 
-- Drag a track by its handle to move it. Remove it with its menu.
+- Drag a track by its handle to move it. Held at the top or bottom edge, it makes the list scroll. Remove it with its menu.
 - Tap a track to play it right away.
 - **Clear queue** stops playback and empties the queue.
 - **Save the queue as a playlist** keeps it for later (see [Playlists](playlists)).
