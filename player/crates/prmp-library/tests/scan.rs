@@ -73,6 +73,7 @@ fn scan_and_query() {
                 ("TRACKNUMBER", &n),
                 ("TRACKTOTAL", "2"),
                 ("DATE", "2001-02-03"),
+                ("ORIGINALDATE", "1978-05"),
                 ("MUSICBRAINZ_ALBUMID", rel),
                 ("MUSICBRAINZ_RELEASEGROUPID", "AAAAAAAA-0000-0000-0000-000000000000"),
                 ("MUSICBRAINZ_TRACKID", &format!("rec-{n}")),
@@ -123,6 +124,8 @@ fn scan_and_query() {
     assert_eq!(lib.resolve(Some("reltrack-2"), None, None, None).unwrap(), Some(tr[1].id));
     assert_eq!(lib.resolve(Some("gone"), Some("rec-1"), None, None).unwrap(), Some(tr[0].id));
     assert!(lib.track_tags(tr[0].id).unwrap().iter().any(|(k, v)| k == "DATE" && v == "2001-02-03"));
+    // A reissue: when it was made, and when it first came out.
+    assert_eq!((tr[0].date.as_deref(), tr[0].original_date.as_deref()), (Some("2001-02-03"), Some("1978-05")));
 
     // Lyrics: an .lrc next to the file, a tag, or nothing.
     std::fs::write(a1.join("02.lrc"), "\u{feff}[ar:Some Artist]\n[00:00.50]Second\n[00:01.00]Song\n").unwrap();
@@ -149,7 +152,7 @@ fn scan_and_query() {
     assert_eq!(first.2, "Première");
     assert_eq!(cat.artists[first.3 as usize], "Some Artist");
     assert_eq!(cat.albums[first.4 as usize].id, rel);
-    assert_eq!((first.5, first.6, first.7), (-1, 2001, 1));
+    assert_eq!((first.5, first.6, first.7), (-1, 1978, 1));
     let lonely = cat.tracks.iter().find(|t| t.1 == "path:untagged_dir/x.opus").unwrap();
     assert_eq!((cat.artists[lonely.3 as usize].as_str(), lonely.6), ("Zed", 0));
 
@@ -384,7 +387,7 @@ fn artist_pictures() {
     let path = lib.artist_image("Alpha", false).unwrap().unwrap();
     assert_eq!(covers.file(&path, Some(128)).unwrap().mime, "image/jpeg");
 
-    // An index of format 2 (0.7.0) keeps its tracks and gets the new table.
+    // An index of format 2 keeps its tracks and gets the new table.
     drop(lib);
     let db = tmp.path().join("lib.db");
     {

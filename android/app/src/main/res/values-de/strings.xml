@@ -681,13 +681,11 @@
     <string name="lights_effect_ambient_text">Die Coverfarben, heller, wenn die Musik lauter ist.</string>
     <string name="lights_effect_mood">Stimmung</string>
     <string name="lights_effect_mood_text">Langsam: Alle paar Sekunden gleiten die Lampen zu den Coverfarben, wärmer bei mehr Bass, kühler bei mehr Höhen, heller in lauten Passagen. Belastet das Zigbee-Netz kaum.</string>
-    <string name="lights_effect_pulse_text">Ein Impuls auf jedem Schlag, alle paar Takte wechseln die Farben. Höchstens 2,5 Blitze pro Sekunde. Verwende den Effekt nicht, wenn blinkendes Licht jemanden im Raum stört.</string>
+    <string name="lights_effect_pulse_text">Impulse im Takt der Musik, alle paar Takte wechseln die Farben. Höchstens 2,5 Blitze pro Sekunde. Verwende den Effekt nicht, wenn blinkendes Licht jemanden im Raum stört.</string>
     <string name="lights_intensity">Intensität: %1$d %%</string>
     <string name="lights_bulbs">Lampen</string>
     <string name="lights_none">Keine Lampen gefunden. Füge sie zuerst im Reiter Licht hinzu.</string>
     <string name="lights_identify">Blinken</string>
-    <string name="lights_group_text">Änderungen, die für alle Lampen der Gruppe gleich sind, gehen als eine einzige Nachricht hinaus. Änderungen im Takt der Musik gehen an jede Lampe einzeln.</string>
-    <string name="lights_group_none">Keine Gruppe</string>
     <string name="lights_timing">Zeitabgleich</string>
     <string name="lights_lead">%1$d ms früher senden</string>
     <string name="lights_lead_text">Lampen reagieren etwa 100–200 ms nach einem Befehl, und auch die Soundbar verzögert den Ton. Kommen die Impulse zu spät, erhöhe den Wert. Kommen sie zu früh, verringere ihn.</string>
@@ -1037,7 +1035,7 @@
     <string name="lights_diag_sync">Zeitabgleich (Synchrontest)</string>
     <string name="lights_diag_sync_text">Eine Minute lang jede Sekunde ein Klick und ein Blitz. Verschiebe den Regler, bis Blitz und Klick zusammenfallen: Blitz zu spät → mehr, zu früh → weniger. Eine Änderung gilt ab dem nächsten Blitz.</string>
     <string name="lights_diag_rate">Mitkommen (Ratentest)</string>
-    <string name="lights_diag_rate_text">1, 2, 4 und 8 Änderungen pro Sekunde, jede mit einem Klick. Die Lampe bestätigt jede Änderung, und nach jeder Stufe fragt der Player sie nach ihrer Helligkeit. Das Licht flackert dabei schnell. Starte den Test nicht, wenn blinkendes Licht jemanden im Raum stört.</string>
+    <string name="lights_diag_rate_text">1, 2, 4 und 8 Änderungen pro Sekunde, jede mit einem Klick. Der Player prüft, ob jede Änderung ankommt, und fragt die Lampe nach jeder Stufe nach ihrer Helligkeit. Das Licht flackert dabei schnell. Starte den Test nicht, wenn blinkendes Licht jemanden im Raum stört.</string>
     <string name="lights_diag_start">Starten</string>
     <plurals name="lights_diag_progress">
         <item quantity="one">%1$d von %2$d Änderung</item>
@@ -1171,7 +1169,7 @@
     <string name="lights_diag_kind_no_route">kein Weg zur Lampe</string>
     <string name="lights_diag_kind_no_confirm">der Stick hat nicht rechtzeitig bestätigt</string>
     <string name="lights_diag_kind_disconnected">Stick nicht verbunden</string>
-    <!-- Folgen über Discs hinweg, Folgen anderer Staffeln, Metadaten-Dateien (0.6.11) -->
+    <!-- Folgen über Discs hinweg, Folgen anderer Staffeln, Metadaten-Dateien -->
     <string name="video_seasonless_hint">Diese Disc hat keine Staffel. Lege Staffel und Folge eines Titels fest (⋮ → Folgennummer…). Die Titel danach zählen von dort weiter, die davor zählen zurück.</string>
     <string name="video_episode_pos">St. %1$d F. %2$d</string>
     <string name="video_basis_item">%1$s: %2$s–%3$s</string>
@@ -1433,7 +1431,7 @@
     <string name="radio_next">Nächster Favorit</string>
     <string name="action_move_to_top">An den Anfang verschieben</string>
 
-    <!-- Web pages (0.8.0) -->
+    <!-- Web pages -->
     <string name="nav_web">Web</string>
     <string name="web_title">Webseiten</string>
     <string name="web_ended">Die Webseite wurde geschlossen (der Browser wurde beendet).</string>
@@ -1518,7 +1516,7 @@
     <string name="ttx_yellow">Gelb</string>
     <string name="ttx_blue">Blau</string>
 
-    <!-- Information pages (0.8.40) -->
+    <!-- Information pages -->
     <string name="pages_title">Infoseiten</string>
     <string name="pages_page">Infoseite</string>
     <string name="pages_settings_text">Seiten für den Fernseher, auf Tastendruck gezeigt. Noch ist keine eingerichtet.</string>
@@ -1695,7 +1693,6 @@
     <string name="light_palettes_restore_title">Eingebaute Paletten wiederherstellen?</string>
     <string name="light_palettes_restore_do">Wiederherstellen</string>
     <string name="lights_identify_name">%1$s blinken lassen</string>
-    <string name="lights_group">Zigbee-Gruppe</string>
     <string name="lights_music_single">Einzeln gewählte Lampen</string>
     <string name="routine_delete_text">Sie läuft nicht mehr. Tasten und Widget-Schaltflächen, die sie starten, bewirken dann nichts mehr.</string>
     <string name="routine_save_try">Speichern und ausprobieren</string>

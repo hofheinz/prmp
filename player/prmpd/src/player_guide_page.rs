@@ -1,7 +1,7 @@
-//! The illustrated TV guide on the TV (0.8.53, see [`crate::guide_page`]):
-//! opened with a key assigned to it (`guide_page`), with the blue key from
-//! the guide that is a list, or from the app; over the channel or video
-//! playing or in place of the black screen ([`super::page_ctl`]).
+//! The illustrated TV guide on the TV (see [`crate::guide_page`]): opened
+//! with a key assigned to it (`guide_page`), with the blue key from the
+//! guide that is a list, or from the app; over the channel or video playing
+//! or in place of the black screen ([`super::page_ctl`]).
 //!
 //! While it is shown the arrow, OK and Back keys are the guide's, as are
 //! the channel keys, the colour keys, the Record key, fast forward and

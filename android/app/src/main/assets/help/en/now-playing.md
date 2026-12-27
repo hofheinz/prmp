@@ -37,8 +37,9 @@ In [Settings](settings) → App → **“Now playing” screen**, or with its bu
 - **Add row** adds an empty row. The cross next to a row removes it and moves its buttons to the row above.
 - If a row is too wide for the screen, all buttons get a little smaller.
 
-The same rows are used for films, recordings, live TV, online videos and radio, with the buttons each of them has:
+The same rows are used for films, recordings, live TV, online videos, radio and web pages, with the buttons each of them has:
 - A video has previous/next (chapter, channel or video), play/pause with the 10 s skips on both sides (not for live TV), stop, the last channel (only for live TV), TV on/off, and the volume with the picture switch.
 - The radio has its heart (favourite), previous/next favourite, play/pause, stop, TV on/off and the volume.
+- A web page has play/pause (of its video), stop (closes the page), TV on/off and the volume.
 
 What tapping or long-pressing a track does is set in [Settings](settings) → App as well. What happens when the TV switches off during playback is set under TV & video.

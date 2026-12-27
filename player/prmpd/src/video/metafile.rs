@@ -1,11 +1,11 @@
-//! Metadata files (0.6.11): `ABC.prmp.toml` next to `ABC.iso` holds what
-//! is known about a video and rarely changes (title, IMDb ID, season and
-//! disc, the episode of each title, the main title of a film disc, details
-//! and episode names looked up online), but no usage state (resume
-//! positions, watched marks). It replaces a Kodi `.nfo`: when scanning, it
-//! takes precedence over one, and what it holds seeds the player on a
-//! fresh install. prmpd writes these files into the metadata folder
-//! (`export/`, mirroring the library), never into the library itself.
+//! Metadata files: `ABC.prmp.toml` next to `ABC.iso` holds what is known
+//! about a video and rarely changes (title, IMDb ID, season and disc, the
+//! episode of each title, the main title of a film disc, details and
+//! episode names looked up online), but no usage state (resume positions,
+//! watched marks). It replaces a Kodi `.nfo`: when scanning, it takes
+//! precedence over one, and what it holds seeds the player on a fresh
+//! install. prmpd writes these files into the metadata folder (`export/`,
+//! mirroring the library), never into the library itself.
 //!
 //! TOML: readable and easy to edit by hand, one key per line (so a `diff`
 //! of two versions shows what changed), comments allowed, multi-line text
@@ -51,7 +51,7 @@ pub struct MetaFile {
     pub tvmaze: Option<i64>,
     pub season: Option<i32>,
     /// A disc with episodes of several seasons: the last of them, `season`
-    /// the first (0.7.12; a file name says it as `S5+6D2`).
+    /// the first (a file name says it as `S5+6D2`).
     pub last_season: Option<i32>,
     pub disc: Option<i32>,
     pub plot: Option<String>,
@@ -74,9 +74,9 @@ pub struct FileTitle {
     /// Only for an episode of another season than the disc's (on a disc
     /// of several seasons, or without one: for each episode).
     pub season: Option<i32>,
-    /// Episodes the title holds, if more than one (0.7.3).
+    /// Episodes the title holds, if more than one.
     pub episode_count: Option<i32>,
-    /// The name given to the title in the app (0.7.3).
+    /// The name given to the title in the app.
     pub title_name: Option<String>,
     pub name: Option<String>,
     pub airdate: Option<String>,
@@ -129,7 +129,7 @@ impl MetaFile {
         out.push_str(&format!(
             "# prmp metadata file (format {FORMAT}). It replaces a .nfo file next to the\n\
              # video, with the same name and the ending .prmp.toml. Format: prmp's\n\
-             # docs/DESIGN.md (8.13d) or the app's help, \"Series on disc\".\n"
+             # docs/METADATA.md, or the app's help, \"Series on disc\".\n"
         ));
         line(&mut out, "format", &FORMAT.to_string());
         opt_str(&mut out, "kind", &self.kind);
@@ -356,7 +356,7 @@ mod tests {
         assert!(MetaFile::parse("title = \"no format\"").is_err());
         assert!(MetaFile::parse("format = 1\ntitle = ").is_err());
 
-        // A disc of several seasons (0.7.12): the last after the first.
+        // A disc of several seasons: the last after the first.
         let f = MetaFile::parse("format = 1\nkind = \"series\"\nseason = 5\nlast_season = 6\ndisc = 2\n").unwrap();
         assert_eq!((f.to_nfo().season, f.to_nfo().last_season), (Some(5), Some(6)));
         assert!(f.render().contains("season = 5\nlast_season = 6\n"));

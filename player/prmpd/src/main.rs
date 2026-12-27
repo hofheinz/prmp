@@ -83,7 +83,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Parser)]
-#[command(version, about = "prmp music player daemon")]
+#[command(version, about = "The prmp media player daemon")]
 struct Args {
     /// Configuration file (default: $XDG_CONFIG_HOME/prmp/prmp.toml when a
     /// user starts prmpd and has one, else /etc/prmp/prmp.toml).
@@ -179,7 +179,7 @@ fn main() -> anyhow::Result<()> {
     // A connector named in the configuration counts even while the TV is
     // off (or does not answer on HDMI), else the one a TV is plugged into.
     if !args.no_display {
-        // A mistyped name (0.8.6): say which there are.
+        // A mistyped name: say which there are.
         if let Some(name) = &cfg.display.connector {
             let all = prmp_display::connectors();
             if !all.is_empty() && !all.iter().any(|(n, _)| n == name) {
@@ -214,7 +214,7 @@ fn main() -> anyhow::Result<()> {
     }
     // Lights: the Zigbee stick is looked for now, before the sandbox.
     let zigbee = cfg.lights.zigbee_path();
-    // Sandbox (§5): applied before the runtime starts its threads, so that
+    // Sandbox (DESIGN.md §5.4): applied before the runtime starts its threads, so that
     // every thread and every program started later is confined. Landlock
     // works per thread: a rule set applied later would confine only the
     // thread that applies it.
@@ -241,8 +241,8 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
         "/dev/dri".into(),
     ];
     rw.push(cfg.cec.device.clone());
-    // Remote controls of the player's own (0.8.27): their device nodes,
-    // read and taken (an ioctl, which Landlock counts as writing).
+    // Remote controls of the player's own: their device nodes, read and
+    // taken (an ioctl, which Landlock counts as writing).
     if cfg.input.enabled {
         rw.push("/dev/input".into());
     }
@@ -285,9 +285,9 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
             ro.push(dir.to_path_buf());
         }
     }
-    // yt-dlp's cookie file (0.8.17), read-only: prmpd copies it into its
-    // cache for each use. A rule for the file itself (/etc is readable
-    // anyway); one put in place of it later needs a restart.
+    // yt-dlp's cookie file, read-only: prmpd copies it into its cache for
+    // each use. A rule for the file itself (/etc is readable anyway); one
+    // put in place of it later needs a restart.
     if cfg.online_video.enabled && !cfg.online_video.cookies.trim().is_empty() {
         ro.push(PathBuf::from(cfg.online_video.cookies.trim()));
     }
@@ -316,7 +316,7 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
     if cfg.downloads.enabled {
         connect_tcp.extend(&cfg.downloads.tcp_ports);
     }
-    // Web pages (§8.13zd): the browser and its compositor get a narrower
+    // Web pages (DESIGN.md §8.13): the browser and its compositor get a narrower
     // sandbox of their own (`web::browser_paths`) inside this one, so this
     // one must allow what that one does.
     if cfg.web.enabled {
@@ -332,8 +332,8 @@ fn sandbox_paths(cfg: &config::Config, zigbee: Option<&std::path::Path>) -> sand
 }
 
 /// The parts switched on or off in the configuration since prmpd last ran,
-/// for the log (0.8.42): `prmpd` itself never writes that file, so this
-/// dates a change nobody remembers making.
+/// for the log: `prmpd` itself never writes that file, so this dates a
+/// change nobody remembers making.
 fn switched_since_last_start(db: &state::StateDb, cfg: &config::Config) -> Option<String> {
     const KEY: &str = "config_switches";
     let now = cfg.switches();
@@ -498,7 +498,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
             }
         });
     }
-    // Remote controls: the player's own (0.8.27), and the TV's through CEC.
+    // Remote controls: the player's own, and the TV's through CEC.
     if cfg.input.enabled {
         input::start(&cfg.input, player.keys.remotes.clone(), player.keys.sender());
     }
@@ -540,6 +540,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
                 if went_off.unwrap_or(false) {
                     player.tv_idle_off().await;
                 }
+                player.note_tv();
             }
         });
     }

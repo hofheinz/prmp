@@ -10,9 +10,9 @@
 //!
 //! [`BlackScreen`] holds the display; [`output`] only looks (connector,
 //! modes, HDR support from the EDID) and needs no DRM master. Only one
-//! process can be DRM master: whoever shows video or web pages (mpv, the
-//! browser's compositor) needs the [`BlackScreen`] dropped first, and a new
-//! one is made afterwards. Needs read and write access to
+//! process can be DRM master: for whoever shows video or web pages (mpv, the
+//! browser's compositor), [`BlackScreen::yield_output`] lets go of the
+//! display, and [`BlackScreen::take_back`] takes it back afterwards. Needs read and write access to
 //! `/dev/dri/card*`; all calls block briefly on the kernel.
 
 #![warn(missing_docs)]
@@ -179,10 +179,10 @@ impl Mode {
     }
 }
 
-/// Clear what a video player may have left set on the connector (0.8.6):
-/// HDR metadata and a colour space, which would keep the TV in HDR for the
-/// black screen and the web pages after an HDR film. A driver without
-/// these properties is fine; failures are only logged.
+/// Clear what a video player may have left set on the connector: HDR
+/// metadata and a colour space, which would keep the TV in HDR for the
+/// black screen and the web pages after an HDR film. A driver without these
+/// properties is fine; failures are only logged.
 fn reset_hdr(card: &Card, connector: connector::Handle) {
     let Ok(props) = card.get_properties(connector) else { return };
     for (&prop, &value) in props.iter() {
@@ -438,8 +438,8 @@ impl BlackScreen {
     /// directly and needs no telling; others keep a copy.
     fn dirty(&self) {
         if let Some(fb) = self.fb {
-            // All of it, said in so many words: the kernel refuses an
-            // empty list as the library passes it (0.8.48).
+            // All of it, said in so many words: the kernel refuses an empty
+            // list as the library passes it.
             let (w, h) = self.mode.size();
             if let Err(e) = self.card.dirty_framebuffer(fb, &[ClipRect::new(0, 0, w, h)]) {
                 tracing::trace!("display: no word to the driver: {e}");
@@ -460,12 +460,12 @@ impl BlackScreen {
     }
 
     /// Let another program (mpv) take the output, keeping this black
-    /// picture and the device open (0.8.23). Removing the picture on
-    /// screen made the kernel switch the output off, and once no program
-    /// had the device open it brought its console back (in its own mode):
-    /// the TV resynced, two or three times per change of video. Kept, mpv
-    /// starts in the mode shown, and shows this picture again when it ends
-    /// (it restores what it found).
+    /// picture and the device open. Removing the picture on screen made the
+    /// kernel switch the output off, and once no program had the device
+    /// open it brought its console back (in its own mode): the TV resynced,
+    /// two or three times per change of video. Kept, mpv starts in the mode
+    /// shown, and shows this picture again when it ends (it restores what
+    /// it found).
     pub fn yield_output(&mut self) {
         let _ = drm::Device::release_master_lock(&self.card);
     }

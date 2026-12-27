@@ -1,11 +1,11 @@
-//! The TV switched off and on again (0.7.25), as on an old TV: nothing
-//! plays while it is off, and switching it on brings back live TV (or what
-//! was on), never a paused live programme.
+//! The TV switched off and on again, as on an old TV: nothing plays while
+//! it is off, and switching it on brings back live TV (or what was on),
+//! never a paused live programme.
 //!
-//! Off: live TV and radio stop (nothing is received or cached); a film, a
+//! Off: live TV, radio and web pages stop (nothing is received); a film, a
 //! recording or music pauses (or stops, or the TV is woken again:
-//! `tv_standby`). On: [`comeback`] decides by `[cec] tv_on`, or, if
-//! nothing was on before, by `[cec] tv_on_idle` (0.8.32).
+//! `tv_standby`). On: [`comeback`] decides by `[cec] tv_on`, or, if nothing
+//! was on before, by `[cec] tv_on_idle`.
 //!
 //! "On" is a TV that reports it is on. If the same messages say which input
 //! it shows, that decides at once: ours, start; another, wait until the TV
@@ -31,9 +31,9 @@ pub enum WasOn {
     Radio,
     /// A film, a recording or music.
     Stored,
-    /// A web page (or its stream in mpv, §8.13zd).
+    /// A web page (or its stream in mpv).
     Web,
-    /// Nothing (paused music counts as nothing), 0.8.32.
+    /// Nothing (paused music counts as nothing).
     Nothing,
 }
 
@@ -90,7 +90,7 @@ pub enum Away {
     /// It went to standby. `Some`: what we saw of it, for `rewake`; `None`
     /// (it went dark after another device's standby): never woken again.
     Standby(Option<TvWatch>),
-    /// It shows another input or one of its own apps (0.7.27).
+    /// It shows another input or one of its own apps.
     Input,
 }
 
@@ -120,9 +120,9 @@ impl TvBack {
 
     /// The TV is being switched on by us, or to us: what was on, to come
     /// back once it is, and nothing from the TV's own messages meanwhile.
-    /// Nothing noted: `now` is on; nothing (0.8.39: also if the TV was on
-    /// already), so what `tv_on_idle` says is to start; or something, that
-    /// the TV (`off`) went off with unseen, or that just goes on.
+    /// Nothing noted: `now` is on; nothing (also if the TV was on already),
+    /// so what `tv_on_idle` says is to start; or something, that the TV
+    /// (`off`) went off with unseen, or that just goes on.
     fn switch_on(&mut self, off: bool, now: Option<WasOn>) -> Option<WasOn> {
         self.off_at = None;
         self.take().or(match now {
@@ -259,6 +259,9 @@ impl Player {
         let was = self.what_is_on();
         let plays = self.something_plays();
         let standby = matches!(away, Away::Standby(_));
+        if standby {
+            self.tv.lock().unwrap().on_since = None;
+        }
         if !self.tv_back.lock().unwrap().away(was, plays, standby, Instant::now()) {
             return;
         }
@@ -341,16 +344,15 @@ impl Player {
     }
 
     /// prmpd just switched the idle TV off ([`crate::power::Power`]): not
-    /// every TV says so on the bus (0.8.32).
+    /// every TV says so on the bus.
     pub async fn tv_idle_off(self: &Arc<Self>) {
         if self.what_is_on().is_none() && self.starting.lock().unwrap().is_none() {
             self.on_tv_off(Away::Standby(None)).await;
         }
     }
 
-    /// Once after prmpd's start: is the TV off? Then its coming on counts
-    /// (0.8.32). A TV that is on is left as it is: a restart of prmpd
-    /// starts nothing.
+    /// Once after prmpd's start: is the TV off? Then its coming on counts.
+    /// A TV that is on is left as it is: a restart of prmpd starts nothing.
     pub async fn tv_at_start(self: &Arc<Self>) {
         // The kernel takes a moment to claim an address.
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -396,7 +398,7 @@ impl Player {
     }
 
     /// The TV shows our input (`ours`) or another one. Starts in a task of
-    /// its own: the bus is read meanwhile (0.8.57).
+    /// its own: the bus is read meanwhile.
     pub(super) fn on_tv_input(self: &Arc<Self>, ours: bool) {
         let idle = self.tv_on_idle();
         if !self.tv_back.lock().unwrap().input(ours, idle) {
@@ -412,10 +414,10 @@ impl Player {
 
     /// Switch the TV on after `wait` (it was `off`, or shows another
     /// input), and start what its coming on starts: here at once, as the
-    /// player is shown for sure (0.8.34; before, once the TV said it was
-    /// on). Until it is on, the apps show that (`starting`); pressed again
-    /// meanwhile, nothing happens. If it does not come on, nothing starts,
-    /// and what was on comes back the next time.
+    /// player is shown for sure. Until it is on, the apps show that
+    /// (`starting`); pressed again meanwhile, nothing happens. If it does
+    /// not come on, nothing starts, and what was on comes back the next
+    /// time.
     pub(super) async fn tv_switch_on(self: &Arc<Self>, off: bool, wait: Duration) -> Result<(), PlayerError> {
         if self.starting.lock().unwrap().is_some() {
             return Ok(());
@@ -580,8 +582,8 @@ mod tests {
         assert_eq!(TvBack::default().switch_on(true, None), Some(WasOn::Nothing));
         // Off unseen with a paused film: that was on.
         assert_eq!(TvBack::default().switch_on(true, Some(WasOn::Stored)), Some(WasOn::Stored));
-        // On, on another input or a black screen, and nothing on (0.8.39):
-        // as when it comes on. Something on: that goes on.
+        // On, on another input or a black screen, and nothing on: as when
+        // it comes on. Something on: that goes on.
         assert_eq!(TvBack::default().switch_on(false, None), Some(WasOn::Nothing));
         assert_eq!(TvBack::default().switch_on(false, Some(WasOn::Radio)), None);
     }

@@ -96,7 +96,7 @@ pub async fn spawn(
 /// Why a scan of library `part` (`music` or `video`, its section in the
 /// configuration) cannot start: its folder is missing, or it is empty while
 /// the index knows files (`indexed`): then most likely the disk is not
-/// mounted there, and everything would be forgotten (0.8.57). `None`: go on.
+/// mounted there, and everything would be forgotten. `None`: go on.
 pub fn missing(part: &str, root: &Path, indexed: bool) -> Option<String> {
     let dir = root.display();
     if !root.is_dir() {

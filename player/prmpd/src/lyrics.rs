@@ -1,4 +1,4 @@
-//! Lyrics the apps fetched online (the player itself stays offline),
+//! Lyrics the apps fetched online (the player does not fetch any itself),
 //! shared by all devices and kept in the metadata folder.
 
 use crate::state::StateDb;
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_TEXT: usize = 256 * 1024;
 
 /// Lyrics an app looked up for a track: the body of
-/// `PUT /library/tracks/{id}/lyrics`, stored as it is in the metadata
+/// `PUT /music/tracks/{id}/lyrics`, stored as it is in the metadata
 /// folder (`music/<track path>.lrc`, `.txt` or `.none`, see `metadata.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Cached {

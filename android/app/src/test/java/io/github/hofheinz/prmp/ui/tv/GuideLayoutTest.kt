@@ -145,7 +145,7 @@ class GuideLayoutTest {
         assertFalse(headNames(listOf("Kanal 4K")).first().contains("4K"))
     }
 
-    /** Yesterday is not today (until 0.8.57 it was called that), also where the clocks change. */
+    /** Yesterday is not today, also where the clocks change. */
     @Test
     fun daysFromToday() {
         val day = 86400L

@@ -1,9 +1,9 @@
-//! Online videos (YouTube and the other sites yt-dlp supports, §8.13e):
-//! searching and expanding playlists with yt-dlp, and the favourites,
-//! playlists, history and resume positions that all apps share
+//! Online videos (YouTube and the other sites yt-dlp supports; DESIGN.md
+//! §8.12): searching and expanding playlists with yt-dlp, and the
+//! favourites, playlists, history and resume positions that all apps share
 //! (`state_dir/online.db`). Playback is mpv with its yt-dlp hook (see
-//! `player_online.rs`); prmpd asks yt-dlp first, for the display mode,
-//! and hands the answer to the hook ([`Online::look_up`], 0.8.14).
+//! `player_online.rs`); prmpd asks yt-dlp first, for the display mode, and
+//! hands the answer to the hook ([`Online::look_up`]).
 //!
 //! yt-dlp is started directly (never through a shell); a query or URL is
 //! one argument after `--`, so it cannot be taken for an option. Only
@@ -42,8 +42,8 @@ const MAX_OUTPUT: usize = 32 << 20;
 /// yt-dlp runs at the same time (each is a Python process).
 const PARALLEL: usize = 2;
 
-/// The address of a video file or stream itself (not a page): mpv plays
-/// it without yt-dlp, which would only find the same (0.8.25).
+/// The address of a video file or stream itself (not a page): mpv plays it
+/// without yt-dlp, which would only find the same.
 pub fn is_media(url: &str) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
     web_url(url) && [".mp4", ".m4v", ".mkv", ".webm", ".mov", ".ts", ".m3u8", ".mpd"].iter().any(|e| path.ends_with(e))
@@ -83,7 +83,7 @@ pub struct Item {
     /// Where it was left (filled in by the player; ignored when sent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_ms: Option<u64>,
-    /// When it was broadcast (Unix seconds; Mediathek programmes, 0.8.25).
+    /// When it was broadcast (Unix seconds; Mediathek programmes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aired: Option<i64>,
     /// What it is about (Mediathek programmes).
@@ -241,13 +241,13 @@ fn chosen(v: &Value) -> &[Value] {
     v["requested_formats"].as_array().map_or(std::slice::from_ref(v), Vec::as_slice)
 }
 
-/// Live streams (0.8.38): the HLS format with both picture and sound to
-/// play in place of the pair chosen, of the same height. mpv opens a pair
-/// as one file and gives up if either stream does not open ("unrecognized
-/// file format"); they also run from two playlists that move on. YouTube
-/// has the same pictures with sound. Just ended (`post_live`), its other
-/// formats still point at the broadcast and do not open: HLS, if need be
-/// with fewer lines, until the recording is there.
+/// Live streams: the HLS format with both picture and sound to play in
+/// place of the pair chosen, of the same height. mpv opens a pair as one
+/// file and gives up if either stream does not open ("unrecognized file
+/// format"); they also run from two playlists that move on. YouTube has the
+/// same pictures with sound. Just ended (`post_live`), its other formats
+/// still point at the broadcast and do not open: HLS, if need be with fewer
+/// lines, until the recording is there.
 fn one_format(v: &Value) -> Option<&Value> {
     let hls = |f: &Value| f["protocol"].as_str().is_some_and(|p| p.starts_with("m3u8"));
     let ended = v["live_status"].as_str() == Some("post_live");
@@ -422,8 +422,8 @@ fn error_line(stderr: &str) -> String {
 /// Whether yt-dlp's error is YouTube's bot check ("Sign in to confirm
 /// you're not a bot"): every video fails alike until it passes.
 pub fn is_bot_check(msg: &str) -> bool {
-    let m = msg.to_ascii_lowercase();
-    m.contains("not a bot") || m.contains("sign in to confirm")
+    // Not by "sign in to confirm", which also asks for one's age.
+    msg.to_ascii_lowercase().contains("not a bot")
 }
 
 /// The format if nothing matches `[online_video] format`; `<=?`: also one
@@ -448,7 +448,7 @@ pub fn explain(msg: &str) -> String {
 
 /// The cookie file for yt-dlp (`[online_video] cookies`): a fresh copy of
 /// the user's file for each use, since yt-dlp writes the cookies back when
-/// it ends, and two at once would spoil a shared file (0.8.17).
+/// it ends, and two at once would spoil a shared file.
 #[derive(Debug, Clone, Default)]
 pub struct Cookies {
     source: Option<PathBuf>,
@@ -506,8 +506,7 @@ impl YtDlp {
 
     /// Run yt-dlp for its answer. Signed in (with the cookie file) it asks
     /// YouTube as another kind of client, which may be given no formats it
-    /// can use for a video others can watch: then once more without
-    /// (0.8.38).
+    /// can use for a video others can watch: then once more without.
     async fn run(&self, args: Vec<String>, timeout: Duration) -> Result<Value, OnlineError> {
         match self.run_once(&args, timeout, &self.cookies).await {
             Err(OnlineError::Failed(m)) if self.cookies.source.is_some() && is_no_format(&m) => {
@@ -1042,7 +1041,7 @@ pub struct Online {
     pub cfg: OnlineVideoConfig,
     pub ytdlp: YtDlp,
     pub store: OnlineStore,
-    /// The Mediathek search, unless switched off (0.8.25).
+    /// The Mediathek search, unless switched off.
     pub mediathek: Option<std::sync::Arc<crate::mediathek::Mediathek>>,
 }
 
@@ -1099,8 +1098,8 @@ impl Online {
         Some(LookedUp { picture, info: path, live, broadcast, format })
     }
 
-    /// The yt-dlp format selection: the one configured, else (0.8.38) what
-    /// there is up to 1080 lines, rather than nothing.
+    /// The yt-dlp format selection: the one configured, else what there is
+    /// up to 1080 lines, rather than nothing.
     fn format(&self) -> String {
         format!("{}/{OTHER_FORMAT}", self.cfg.format)
     }
@@ -1108,7 +1107,7 @@ impl Online {
     /// mpv options to play a page address through its yt-dlp hook: the
     /// format chosen, one video (not the playlist an address may also
     /// name), and our yt-dlp. A video file's or stream's own address (a
-    /// Mediathek programme) mpv opens itself (0.8.25).
+    /// Mediathek programme) mpv opens itself.
     pub fn mpv_args(&self, url: &str) -> Vec<String> {
         if is_media(url) {
             return vec!["--ytdl=no".into()];
@@ -1312,10 +1311,11 @@ mod tests {
         assert!(error_line(bot).starts_with("YouTube asks to sign in"));
         assert!(is_bot_check("Sign in to confirm you're not a bot"));
         assert!(!is_bot_check("Video unavailable"));
+        assert!(!is_bot_check("Sign in to confirm your age. This video may be inappropriate for some users."));
     }
 
     /// No format with the cookie file: asked again without it, once; other
-    /// errors are not (0.8.38).
+    /// errors are not.
     #[tokio::test]
     async fn without_cookies_when_they_hide_the_formats() {
         use std::os::unix::fs::PermissionsExt;
@@ -1576,8 +1576,8 @@ mod tests {
         })
     }
 
-    /// A live stream plays from the one format with both (0.8.38), with as
-    /// many lines and no more pictures a second than the pair chosen.
+    /// A live stream plays from the one format with both, with as many
+    /// lines and no more pictures a second than the pair chosen.
     #[test]
     fn live_streams_play_one_format() {
         let id = |v: &Value| one_format(v).map(|f| f["format_id"].as_str().unwrap().to_string());

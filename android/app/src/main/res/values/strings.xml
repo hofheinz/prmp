@@ -683,13 +683,11 @@
     <string name="lights_effect_ambient_text">The cover colours, brighter when the music is louder.</string>
     <string name="lights_effect_mood">Mood</string>
     <string name="lights_effect_mood_text">Slow. Every few seconds the lights drift to the cover colours: warmer with more bass, cooler with more treble, brighter in loud passages. Gentle on any Zigbee network.</string>
-    <string name="lights_effect_pulse_text">A pulse on each beat, and colours that move on every few bars. At most 2.5 flashes a second. Avoid it if flashing light bothers anyone present.</string>
+    <string name="lights_effect_pulse_text">Pulses in time with the beat, and colours that move on every few bars. At most 2.5 flashes a second. Avoid it if flashing light bothers anyone present.</string>
     <string name="lights_intensity">Intensity: %1$d %%</string>
     <string name="lights_bulbs">Lights</string>
     <string name="lights_none">No lights found. Add them on the Lights tab first.</string>
     <string name="lights_identify">Blink</string>
-    <string name="lights_group_text">Changes that are the same for all its lights go out as one message. Changes in time with the music go to each light by itself.</string>
-    <string name="lights_group_none">No group</string>
     <string name="lights_timing">Timing</string>
     <string name="lights_lead">Send early by %1$d ms</string>
     <string name="lights_lead_text">Lights react about 100–200 ms after a command, and the soundbar also delays the sound. If the pulses come late, increase this. If they come early, decrease it.</string>
@@ -1040,7 +1038,7 @@
     <string name="lights_diag_sync">Timing (sync test)</string>
     <string name="lights_diag_sync_text">A click and a flash every second for a minute. Move the slider until flash and click come together: flash too late → more, too early → less. A change applies from the next flash.</string>
     <string name="lights_diag_rate">Keeping up (rate test)</string>
-    <string name="lights_diag_rate_text">1, 2, 4 and 8 changes per second, each with a click. The light confirms each change, and after each step the player asks it for its brightness. The light flickers quickly. Do not run this test if flashing light bothers anyone in the room.</string>
+    <string name="lights_diag_rate_text">1, 2, 4 and 8 changes per second, each with a click. The player checks that each change gets through, and after each step it asks the light for its brightness. The light flickers quickly. Do not run this test if flashing light bothers anyone in the room.</string>
     <string name="lights_diag_start">Start</string>
     <plurals name="lights_diag_progress">
         <item quantity="one">%1$d of %2$d change</item>
@@ -1178,7 +1176,7 @@
     <string name="lights_diag_kind_no_route">no route to the light</string>
     <string name="lights_diag_kind_no_confirm">the stick did not confirm in time</string>
     <string name="lights_diag_kind_disconnected">stick not connected</string>
-    <!-- Episodes across discs, episodes of other seasons, metadata files (0.6.11) -->
+    <!-- Episodes across discs, episodes of other seasons, metadata files -->
     <string name="video_seasonless_hint">This disc has no season. Set the season and episode of a title (⋮ → Episode number…). The titles after it count on from there, and those before it count back.</string>
     <string name="video_episode_pos">S%1$d E%2$d</string>
     <string name="video_basis_item">%1$s: %2$s–%3$s</string>
@@ -1441,7 +1439,7 @@
     <string name="radio_next">Next favourite</string>
     <string name="action_move_to_top">Move to the top</string>
 
-    <!-- Web pages (0.8.0) -->
+    <!-- Web pages -->
     <string name="nav_web">Web</string>
     <string name="web_title">Web pages</string>
     <string name="web_ended">The web page closed (the browser ended).</string>
@@ -1526,7 +1524,7 @@
     <string name="ttx_yellow">Yellow</string>
     <string name="ttx_blue">Blue</string>
 
-    <!-- Information pages (0.8.40) -->
+    <!-- Information pages -->
     <string name="pages_title">Information pages</string>
     <string name="pages_page">Information page</string>
     <string name="pages_settings_text">Pages for the TV, shown at the press of a button. None is set up yet.</string>
@@ -1703,7 +1701,6 @@
     <string name="light_palettes_restore_title">Restore the default palettes?</string>
     <string name="light_palettes_restore_do">Restore</string>
     <string name="lights_identify_name">Blink %1$s</string>
-    <string name="lights_group">Zigbee group</string>
     <string name="lights_music_single">Lights chosen one by one</string>
     <string name="routine_delete_text">It no longer runs. Keys and widget buttons that start it do nothing then.</string>
     <string name="routine_save_try">Save and try</string>

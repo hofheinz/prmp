@@ -1,11 +1,11 @@
 //! Details of films and series, fetched by the player when an app asks
-//! (since 0.6.14; before, the apps fetched them and uploaded the result):
-//! Wikidata by IMDb ID (property P345) for the facts, the Wikipedia
-//! summary in the asked language for the plot, the English article's lead
-//! image as the poster, and TVmaze (by IMDb ID) for a series' episodes.
-//! Nothing is fetched on its own: only `POST /videos/{id}/lookup`, a title
-//! search and the "fetch all missing" job do. What is stored is exactly
-//! what the apps used to upload, in the metadata folder.
+//! (before, the apps fetched them and uploaded the result): Wikidata by
+//! IMDb ID (property P345) for the facts, the Wikipedia summary in the
+//! asked language for the plot, the English article's lead image as the
+//! poster, and TVmaze (by IMDb ID) for a series' episodes. Nothing is
+//! fetched on its own: only `POST /videos/{id}/lookup`, a title search and
+//! the "fetch all missing" job do. What is stored is exactly what the apps
+//! used to upload, in the metadata folder.
 
 use crate::net::{Net, NetError, encode};
 use crate::video::{Video, VideoLibrary};
@@ -294,7 +294,7 @@ impl<'a> Lookup<'a> {
     }
 
     /// The page summary; `None` if there is none. No answer is an error, so
-    /// that nothing incomplete is stored for good (0.8.57).
+    /// that nothing incomplete is stored for good.
     fn summary(&self, lang: &str, title: &str) -> Result<Option<Value>, NetError> {
         let base = self.src.wikipedia.replace("{lang}", lang);
         match self.net.get_json(&format!("{base}/page/summary/{}", encode(title))) {
@@ -328,7 +328,7 @@ impl<'a> Lookup<'a> {
         };
         let eps = episodes(&list);
         // Only the seasons in the library; all if the guide has none of
-        // them (it numbers seasons otherwise, e.g. by year; 0.7.13).
+        // them (it numbers seasons otherwise, e.g. by year).
         let ours = eps.iter().any(|e| seasons.contains(&e.season));
         let eps = eps.into_iter().filter(|e| !ours || seasons.contains(&e.season)).collect();
         Ok((id, eps))
@@ -367,7 +367,7 @@ pub fn fetch(
         let wiki = l.lookup(imdb, lang);
         let show = l.episodes(imdb, &seasons);
         // One of them may not know the series. One that does not answer is
-        // an error: the details would miss its part for good (0.8.57).
+        // an error: the details would miss its part for good.
         use LookupError::NotFound;
         let (mut d, p) = match (wiki, &show) {
             (Ok(r), Ok(_) | Err(NotFound(_))) => r,

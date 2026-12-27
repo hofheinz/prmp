@@ -7,7 +7,7 @@ Viele Sender senden noch Videotext: Nachrichten, Sportergebnisse, das TV-Program
 - **Andere Sender deines Anbieters** (zum Beispiel von einem Kabel-Router, der Fernsehsender weitergibt) enthalten den Videotext in ihrer Sendung. Der Player öffnet dafür eine zweite Verbindung zum Sender und braucht dazu **ffmpeg**. Die Seiten kommen, wie sie gesendet werden: die ersten nach wenigen Sekunden, alle nach bis zu einer halben Minute. Manche Router erlauben nur eine begrenzte Zahl gleichzeitiger Verbindungen. Bleibt der Videotext leer, kann das der Grund sein. Bei einer FRITZ!Box überträgt die zweite Verbindung nur den Videotext, wenige Kilobyte pro Sekunde.
 - **Internet-Streams** enthalten keinen Videotext. Sender ohne Videotext-Webseite, etwa ZDF und 3sat, die ihre nicht mehr anbieten, haben dann keinen; die App sagt das.
 
-Einige Minuten, nachdem du zuletzt in den Videotext geschaut hast, hört der Player auf, ihn zu empfangen. Sein Protokoll sagt in Zeilen, die mit „teletext for“ beginnen, woher der Videotext eines Senders kommt und ob seine Ausstrahlung welchen enthält.
+Hast du ihn einmal geöffnet, empfängt der Player den Videotext eines Senders, solange der Sender läuft. Danach hört er damit auf, einige Minuten nachdem du zuletzt hineingeschaut hast. Sein Protokoll sagt in Zeilen, die mit „teletext for“ beginnen, woher der Videotext eines Senders kommt und ob seine Ausstrahlung welchen enthält.
 
 ## In der App
 Während ein Sender läuft, öffnen die Seiten-Schaltfläche im Reiter [Fernsehen](tv) und die Schaltfläche **Videotext** in [Läuft gerade](now-playing) den Videotext:

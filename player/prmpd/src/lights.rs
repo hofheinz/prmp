@@ -50,7 +50,7 @@ const REMOTE_RATE: i32 = 80;
 pub struct Stored {
     pub enabled: bool,
     /// Follow the music with this room's lights (then `settings.lights`
-    /// and `settings.group` come from the room).
+    /// come from the room).
     pub room: Option<u32>,
     #[serde(flatten)]
     pub settings: Settings,
@@ -69,6 +69,19 @@ pub enum LightsError {
 }
 
 type Res<T> = Result<T, LightsError>;
+
+/// A remote's button by the one name used here: Zigbee2MQTT calls the
+/// dimmer's differently from model to model.
+fn button(action: &str) -> &str {
+    match action {
+        "brightness_step_up" => "brightness_up_click",
+        "brightness_step_down" => "brightness_down_click",
+        "brightness_move_up" => "brightness_up_hold",
+        "brightness_move_down" => "brightness_down_hold",
+        "brightness_stop" => "brightness_up_release",
+        a => a,
+    }
+}
 
 fn bad<T>(m: impl Into<String>) -> Res<T> {
     Err(LightsError::Bad(m.into()))
@@ -110,7 +123,7 @@ pub struct LightsCtl {
 const DEBUG_FOR: Duration = Duration::from_secs(30 * 60);
 
 impl LightsCtl {
-    /// `None` when no MQTT broker is configured.
+    /// `None` without a Zigbee stick and without a broker.
     /// `zigbee`: the stick's device, found before the sandbox closed.
     pub fn new(
         cfg: &LightsConfig,
@@ -264,14 +277,12 @@ impl LightsCtl {
         if let Some(room) = st.room {
             match self.lights.z2m().group(room) {
                 Some(g) => {
-                    let lights: Vec<String> = g
+                    settings.lights = g
                         .members
                         .iter()
                         .filter(|m| self.lights.z2m().device(m).is_some_and(|d| d.is_light()))
                         .cloned()
                         .collect();
-                    settings.group = (lights.len() == g.members.len() && lights.len() > 1).then(|| g.name.clone());
-                    settings.lights = lights;
                 }
                 // Not known yet (or deleted): nothing to drive.
                 None => enabled = false,
@@ -317,8 +328,8 @@ impl LightsCtl {
     }
 
     /// Change the setup: a copy is changed and saved, then put in place. The
-    /// setup is held meanwhile, so that no other change is lost (0.8.57);
-    /// `f` must not ask for it.
+    /// setup is held meanwhile, so that no other change is lost; `f` must
+    /// not ask for it.
     fn change_setup<T>(&self, f: impl FnOnce(&mut Setup) -> Res<T>) -> Res<T> {
         let mut setup = self.setup.lock().unwrap();
         let mut new = setup.clone();
@@ -356,6 +367,7 @@ impl LightsCtl {
     /// the log.
     fn room_button(self: &Arc<Self>, group: u32, action: &str, groupcast: bool, by: &str) {
         let Some(g) = self.lights.z2m().group(group) else { return };
+        let action = button(action);
         // A routine under way in the room: "on" brings a wake-up light to
         // its end; any other button stops the routine.
         if self.routine_remote(group, action) {
@@ -429,11 +441,11 @@ impl LightsCtl {
         }
     }
 
-    /// After a remote's button (0.7.20): the clients (the app, its widget)
-    /// learn that the lights changed, at once (as prmp assumes them) and
-    /// again once the room's lights were asked how they are (a remote
-    /// still bound to the group switches them without prmp). Presses in
-    /// quick succession are asked about once, after the last.
+    /// After a remote's button: the clients (the app, its widget) learn
+    /// that the lights changed, at once (as prmp assumes them) and again
+    /// once the room's lights were asked how they are (a remote still bound
+    /// to the group switches them without prmp). Presses in quick
+    /// succession are asked about once, after the last.
     fn after_remote(self: &Arc<Self>, ieee: &str) {
         self.changed();
         let group = self.setup.lock().unwrap().remote_group(ieee);
@@ -463,7 +475,7 @@ impl LightsCtl {
     }
 
     /// A key of the TV remote or of the player's own remote control for a
-    /// room (0.8.47): `button` as in [`LightsCtl::room_button`].
+    /// room: `button` as in [`LightsCtl::room_button`].
     pub fn press(self: &Arc<Self>, group: u32, button: &str) -> Res<()> {
         self.group(group)?;
         if !self.lights.z2m().connected() {
@@ -546,7 +558,6 @@ impl LightsCtl {
                 "effect": s.effect,
                 "lead_ms": s.lead_ms,
                 "lights": s.lights,
-                "group": s.group,
             })),
             "status": status,
             "music": music,
@@ -839,7 +850,26 @@ impl LightsCtl {
     }
 
     /// A new group (`room`: a room). Its ID.
-    pub async fn create_group(&self, name: &str, room: bool) -> Res<u32> {
+    /// A new group with `members` (as for [`Self::update_group`]): its ID.
+    pub async fn create_group(&self, name: &str, members: &[String], room: bool) -> Res<u32> {
+        self.members(members)?; // before there is a group to fill
+        let id = self.add_group(name, room).await?;
+        if !members.is_empty() {
+            self.update_group(id, None, Some(members), None).await?;
+        }
+        Ok(id)
+    }
+
+    /// The lights with these IEEE addresses, as members of a group.
+    fn members(&self, ieee: &[String]) -> Res<Vec<Device>> {
+        let l = ieee.iter().map(|m| self.device(m)).collect::<Res<Vec<_>>>()?;
+        if l.iter().any(|d| d.kind == Kind::Remote) {
+            return bad("remotes are assigned to a room, not made members");
+        }
+        Ok(l)
+    }
+
+    async fn add_group(&self, name: &str, room: bool) -> Res<u32> {
         let _op = self.ops.lock().await;
         if !valid_name(name) {
             return bad("names need 1 to 64 characters, without / + # and not starting with 0x");
@@ -870,11 +900,7 @@ impl LightsCtl {
         let g = self.group(id)?;
         let z = self.lights.z2m();
         // All is looked at before anything is changed.
-        let want: Option<Vec<Device>> =
-            members.map(|l| l.iter().map(|m| self.device(m)).collect::<Res<_>>()).transpose()?;
-        if want.iter().flatten().any(|d| d.kind == Kind::Remote) {
-            return bad("remotes are assigned to a room, not made members");
-        }
+        let want = members.map(|l| self.members(l)).transpose()?;
         if let Some(n) = name.filter(|n| *n != g.name) {
             if !valid_name(n) {
                 return bad("names need 1 to 64 characters, without / + # and not starting with 0x");
@@ -894,17 +920,21 @@ impl LightsCtl {
                 Ok(())
             })?;
         }
+        // A light is in one room at most: also when a group becomes one.
+        if self.setup.lock().unwrap().is_room(id) {
+            let mine = want.as_ref().map_or(g.members.clone(), |w| w.iter().map(|d| d.name.clone()).collect());
+            let others: Vec<Group> = {
+                let setup = self.setup.lock().unwrap();
+                z.groups().into_iter().filter(|o| o.id != id && setup.is_room(o.id)).collect()
+            };
+            for o in &others {
+                for m in o.members.iter().filter(|m| mine.contains(m)) {
+                    self.req("group/members/remove", json!({"group": o.name, "device": m})).await?;
+                }
+            }
+        }
         if let Some(want) = want {
             for d in want.iter().filter(|d| !g.members.contains(&d.name)) {
-                if self.setup.lock().unwrap().is_room(id) {
-                    let others: Vec<Group> = {
-                        let setup = self.setup.lock().unwrap();
-                        z.groups().into_iter().filter(|o| o.id != id && setup.is_room(o.id)).collect()
-                    };
-                    for o in others.iter().filter(|o| o.members.contains(&d.name)) {
-                        self.req("group/members/remove", json!({"group": o.name, "device": d.name})).await?;
-                    }
-                }
                 self.req("group/members/add", json!({"group": gname, "device": d.name})).await?;
             }
             for m in g.members.iter().filter(|m| !want.iter().any(|d| d.name == **m)) {
@@ -1321,6 +1351,20 @@ pub fn control_payload(req: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dimmer's buttons, as prmp's own stick and as Zigbee2MQTT name them.
+    #[test]
+    fn buttons_by_one_name() {
+        for (theirs, ours) in [
+            ("brightness_step_up", "brightness_up_click"),
+            ("brightness_move_down", "brightness_down_hold"),
+            ("brightness_stop", "brightness_up_release"),
+            ("brightness_up_hold", "brightness_up_hold"),
+            ("on", "on"),
+        ] {
+            assert_eq!(button(theirs), ours);
+        }
+    }
 
     #[test]
     fn control_payloads() {

@@ -9,7 +9,7 @@ pub fn routes() -> Router<AppState> {
 
 /// The player's name for its apps: the machine's host name (read once),
 /// "prmp" if it has none. An app paired with several players tells them
-/// apart by it (0.8.9; "prmp" before).
+/// apart by it ("prmp" before).
 fn player_name() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {

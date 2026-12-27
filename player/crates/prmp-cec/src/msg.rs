@@ -244,8 +244,8 @@ pub mod vendor {
 }
 
 /// The `<Vendor Command>` a Panasonic TV wants from a device before its
-/// remote's keys go to it, beyond the play keys (0.8.20; the bytes that
-/// libcec sends, its "capabilities").
+/// remote's keys go to it, beyond the play keys (the bytes that libcec
+/// sends, its "capabilities").
 pub const PANASONIC_CAPABILITIES: [u8; 12] = [0x10, 0x02, 0xff, 0xff, 0x00, 0x05, 0x05, 0x45, 0x55, 0x5c, 0x58, 0x32];
 
 /// The vendor ID at the start of `operands` (`<Device Vendor ID>`,
@@ -257,10 +257,10 @@ fn vendor_id(operands: &[u8]) -> Option<u32> {
     }
 }
 
-/// A Panasonic TV's own word on its power (0.8.20): it sends no
-/// `<Standby>` but broadcasts `<Vendor Command With ID>` 0x008045 with
-/// 0x20 0x01 when it goes to standby and 0x20 0x00 when it comes on
-/// (0x06 0x05: on, too). `Some(true)`: on.
+/// A Panasonic TV's own word on its power: it sends no `<Standby>` but
+/// broadcasts `<Vendor Command With ID>` 0x008045 with 0x20 0x01 when it
+/// goes to standby and 0x20 0x00 when it comes on (0x06 0x05: on, too).
+/// `Some(true)`: on.
 pub fn panasonic_power(m: &Message) -> Option<bool> {
     if m.initiator != LA_TV || m.opcode != Some(op::VENDOR_COMMAND_WITH_ID) {
         return None;
@@ -359,13 +359,14 @@ pub struct BusState {
     pub last_route: Option<u16>,
     /// The TV's power state, as last reported or inferred from its messages.
     pub tv_power: Option<PowerStatus>,
-    /// We show a menu (prmpd's guide on the TV): told the TV with
-    /// `<Menu Status>`, so that it passes the remote's keys on.
+    /// We show something that wants keys (a guide, teletext, an information
+    /// page): told the TV with `<Menu Status>`, so that it passes the
+    /// remote's keys on.
     pub menu_active: bool,
     /// Who made the TV (its vendor ID, see [`vendor`]), once it said so.
     pub tv_vendor: Option<u32>,
     /// What the TV last asked of our menu (`<Menu Request>` activate or
-    /// deactivate), until it comes on or selects us again (0.8.20).
+    /// deactivate), until it comes on or selects us again.
     pub menu_by_tv: Option<bool>,
 }
 
@@ -390,11 +391,10 @@ impl BusState {
     }
 
     /// Whether we tell the TV that a menu of ours is shown (`<Menu
-    /// Status>`): while prmpd's guide or teletext is on the TV, and else
-    /// as the TV last asked. A Panasonic TV passes its remote's keys only
-    /// to a device with a menu shown, so for one it is shown by default
-    /// (0.8.20; as libcec does for every TV). Other TVs: only with the
-    /// guide, as before.
+    /// Status>`): while [`BusState::menu_active`], and else as the TV last
+    /// asked. A Panasonic TV passes its remote's keys only to a device with
+    /// a menu shown, so for one it is shown by default (as libcec does for
+    /// every TV).
     pub fn menu_shown(&self) -> bool {
         self.menu_active || self.menu_by_tv.unwrap_or(self.tv_vendor == Some(vendor::PANASONIC))
     }
@@ -456,9 +456,7 @@ impl BusState {
             }
             // The TV switched inputs: the new route is the active path. A
             // route to a device the player is plugged into (`1.0.0.0` for
-            // `1.1.0.0`) leads to the player (0.7.19; before, it counted as
-            // another source, and playback paused when the TV switched to the
-            // receiver the player is on).
+            // `1.1.0.0`) leads to the player.
             op::ROUTING_CHANGE => {
                 if m.operands.len() >= 4 {
                     let pa = u16::from_be_bytes([m.operands[2], m.operands[3]]);
@@ -467,9 +465,9 @@ impl BusState {
                 }
             }
             // A receiver or soundbar with inputs says which one it shows:
-            // the player's, then the player is shown (0.7.19). Others are
-            // left alone, as before: a soundbar may announce its input
-            // when it wakes with the TV, without the TV showing it.
+            // the player's, then the player is shown. Others are left
+            // alone, as before: a soundbar may announce its input when it
+            // wakes with the TV, without the TV showing it.
             op::ROUTING_INFORMATION => {
                 if let Some(pa) = m.phys_addr().filter(|&pa| self.leads_to_us(pa)) {
                     self.active_source = Some(pa);

@@ -1,8 +1,8 @@
-//! What the actions of [`crate::actions`] do (0.7.3; with values, and for
-//! more than what plays, 0.8.47): a key assigned to one, `prmpctl do` and
-//! `POST /keys/do` all end in [`Player::remote_do`]. Also the things an
-//! action can be given by name ([`Player::choices`]), switching the TV on
-//! and off, and the picture settings of the video playing.
+//! What the actions of [`crate::actions`] do (with values, and for more
+//! than what plays): a key assigned to one, `prmpctl do` and `POST
+//! /keys/do` all end in [`Player::remote_do`]. Also the things an action
+//! can be given by name ([`Player::choices`]), switching the TV on and off,
+//! and the picture settings of the video playing.
 
 use super::layer_ctl::Kind;
 use super::*;
@@ -567,13 +567,12 @@ impl Player {
     }
 
     /// Switch the TV on (`Some(true)`), to standby (`Some(false)`) or the
-    /// other way round (`None`) by HDMI-CEC (0.8.27, a remote control's
-    /// power key; since 0.8.33 also the app's button). On: the TV shows
-    /// the player, and what `[cec] tv_on` or `tv_on_idle` says starts, as
-    /// when it is switched on with its own remote; with nothing on, also if
-    /// the TV was on already (0.8.39). To standby: as when the
-    /// TV goes off by itself, what plays pauses or stops
-    /// (`[cec] tv_standby`), but the TV is not woken again.
+    /// other way round (`None`) by HDMI-CEC (a remote control's power key;
+    /// also the app's button). On: the TV shows the player, and what `[cec]
+    /// tv_on` or `tv_on_idle` says starts, as when it is switched on with
+    /// its own remote; with nothing on, also if the TV was on already. To
+    /// standby: as when the TV goes off by itself, what plays pauses or
+    /// stops (`[cec] tv_standby`), but the TV is not woken again.
     pub async fn tv_power(self: &Arc<Self>, on: Option<bool>) -> Result<(), PlayerError> {
         let Some(cec) = self.power.cec().cloned() else {
             return Err(PlayerError::BadRequest("no HDMI-CEC: the TV cannot be switched".into()));

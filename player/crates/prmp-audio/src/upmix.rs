@@ -163,9 +163,8 @@ impl UpmixParams {
             "direct" => {
                 UpmixParams { centre: 0.0, steer: 0.0, surround_db: OFF_DB, ambience: 0.0, lfe_db: OFF_DB, ..b }
             }
-            // Since 0.6.16 the presets differ more clearly: the rooms about
-            // 8 dB louder (the hall's reverb tail was some 21 dB below the
-            // dry sound, hardly noticed), wide wider, vocal drier.
+            // The presets have to differ clearly: a hall whose reverb tail
+            // is some 21 dB below the dry sound is hardly noticed.
             "small_room" => UpmixParams {
                 surround_db: -3.0,
                 room_db: -7.0,
@@ -920,8 +919,8 @@ mod measure {
         }
     }
 
-    /// The rooms are clearly audible (0.6.16: about 8 dB more than before,
-    /// when the hall's tail was 21 dB below the dry sound).
+    /// The rooms are clearly audible (a tail 21 dB below the dry sound is
+    /// not).
     #[test]
     fn presets_differ_clearly() {
         let natural = measure("natural", 3);

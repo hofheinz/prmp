@@ -1,9 +1,8 @@
-//! Where the player gets its TV guide (since 0.6.14): an XMLTV address
-//! that an admin device sets. The player fetches it when asked ("update
-//! now") and, only if switched on, again whenever the guide is older than
-//! the chosen interval. Without an address, with automatic updates off or
-//! with `[downloads] enabled = false` it fetches nothing by itself. (Until
-//! 0.6.13 the apps fetched the guide and sent it.)
+//! Where the player gets its TV guide: an XMLTV address that an admin
+//! device sets. The player fetches it when asked ("update now") and, only
+//! if switched on, again whenever the guide is older than the chosen
+//! interval. Without an address, with automatic updates off or with
+//! `[downloads] enabled = false` it fetches nothing by itself.
 
 use crate::clock::now;
 use crate::files::Keep;
@@ -62,16 +61,16 @@ pub struct Source {
     /// Fetch again by itself when the guide is older than `every_hours`.
     pub auto: bool,
     pub every_hours: u32,
-    /// The ARD programme guide on top (`ard_guide.rs`, 0.8.29; default on).
+    /// The ARD programme guide on top (`ard_guide.rs`; default on).
     pub ard: bool,
     /// The guide in the cable signal for FRITZ!Box channels
-    /// (`dvb_guide.rs`, 0.8.30; default on).
+    /// (`dvb_guide.rs`; default on).
     pub dvb: bool,
     /// The player makes the guide's pictures small for the apps, ahead of
-    /// time (`guide_images.rs`, 0.8.52; default off).
+    /// time (`guide_images.rs`; default off).
     pub small_images: bool,
     /// Ahead of time only for the first so many visible channels of the
-    /// list (0.8.53), 0: for all of them.
+    /// list, 0: for all of them.
     pub small_images_channels: u32,
 }
 
@@ -122,7 +121,7 @@ pub struct Attempt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dvb_error: Option<String>,
     /// Channels whose signal is still to be read: the box was needed for
-    /// live TV or a recording (0.8.43).
+    /// live TV or a recording.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dvb_left: Vec<i64>,
 }
@@ -210,7 +209,7 @@ pub fn due(src: &Source, last: Option<&Attempt>, fetched: i64, fetched_from: Opt
 
 /// The date of the stored guide and the last attempt as the schedule counts
 /// them: a guide of an older format is as good as none, and the attempt
-/// that fetched it no reason to wait (0.8.51).
+/// that fetched it no reason to wait.
 fn counted<'a>(g: &crate::tv_guide::Guide, last: Option<&'a Attempt>) -> (i64, Option<&'a Attempt>) {
     if g.fetched > 0 && g.format < crate::tv_guide::GUIDE_FORMAT {
         (0, last.filter(|a| !a.ok))
@@ -220,9 +219,9 @@ fn counted<'a>(g: &crate::tv_guide::Guide, last: Option<&'a Attempt>) -> (i64, O
 }
 
 /// After channels were added, renamed or given another guide id (at
-/// `changed`), the guide is read again for them (0.7.17): with automatic
-/// updates on, once the list has been left alone for [`RELIST_S`], and
-/// only if no attempt was made since the change.
+/// `changed`), the guide is read again for them: with automatic updates on,
+/// once the list has been left alone for [`RELIST_S`], and only if no
+/// attempt was made since the change.
 pub fn relist_due(src: &Source, last: Option<&Attempt>, fetched: i64, changed: i64, now: i64) -> bool {
     src.auto
         && src.url.is_some()
@@ -402,11 +401,11 @@ fn problem(d: &crate::dvb_guide::Details) -> Option<String> {
 /// The XMLTV guide and the ARD guide, stored (and `stored` called) before
 /// the cable signal's guide (`dvb`: what tells whether the box is needed)
 /// is read for the channels the ARD guide does not cover: that takes
-/// minutes (0.8.34; before, all was stored at the end).
+/// minutes.
 ///
 /// Without the XMLTV guide (its server does not answer) the ARD guide goes
 /// on top of the stored one, which keeps its date, so that the schedule
-/// tries again (0.8.34; before, neither was used).
+/// tries again.
 fn update_blocking(
     ch: &Channels,
     net: &Net,
@@ -512,8 +511,8 @@ fn update_blocking(
 }
 
 /// The cable signal's guide for the channels the last update had to leave
-/// out (0.8.43), on top of the stored guide; it goes on in the background.
-/// `None`: nothing to do, or an update runs.
+/// out, on top of the stored guide; it goes on in the background. `None`:
+/// nothing to do, or an update runs.
 pub fn start_rest(
     ch: &Arc<Channels>,
     emit: &Emit,
@@ -557,7 +556,7 @@ pub fn start_rest(
 }
 
 /// Programmes from the ARD guide for channels that have none yet (just
-/// added, or renamed to a name it knows): how many got some (0.8.34).
+/// added, or renamed to a name it knows): how many got some.
 fn fill_blocking(ch: &Channels, net: &Net, at: i64) -> anyhow::Result<usize> {
     let guide = ch.guide.get();
     let new: Vec<_> = ch
@@ -722,7 +721,7 @@ pub async fn schedule(ch: Arc<Channels>, net: Net, emit: Emit, busy: crate::dvb_
         let g = ch.guide.get();
         let c = ch.clone();
         let changed = tokio::task::spawn_blocking(move || c.changed()).await.unwrap_or(0);
-        // A new channel need not wait for the whole guide (0.8.34).
+        // A new channel need not wait for the whole guide.
         if src.auto && src.ard && src.url.is_some() && g.fetched > 0 && changed >= filled {
             filled = now();
             let (c, n) = (ch.clone(), net.clone());
@@ -862,7 +861,7 @@ mod tests {
         assert_eq!(s.small_images_channels, DEFAULT_SMALL_IMAGES_CHANNELS);
         let all = s.changed(serde_json::from_str(r#"{"small_images_channels": 0}"#).unwrap()).unwrap();
         assert_eq!((all.small_images_channels, all.small_images), (0, false));
-        // A file from before 0.8.29: on; small pictures (0.8.52) are off.
+        // A file from before 0.8.29: on; small pictures are off.
         let old: Source = serde_json::from_str(r#"{"url": null, "auto": false, "every_hours": 12}"#).unwrap();
         assert!(old.ard && old.dvb && !old.small_images);
         for bad in [
@@ -1012,8 +1011,8 @@ mod tests {
             types,
             ["\"tv_guide\"true", "\"tv_guide\"false", "\"tv_guide\"true", "\"tv\"null", "\"tv_guide\"false"]
         );
-        // Yesterday's programme stays through an update (0.8.36), but not
-        // once the list has changed.
+        // Yesterday's programme stays through an update, but not once the
+        // list has changed.
         let yesterday = |fetched| {
             let mut g = Guide::clone(&ch.guide.get());
             g.fetched = fetched;

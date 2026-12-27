@@ -46,8 +46,6 @@ pub struct Settings {
     pub intensity: f32,
     /// Zigbee2MQTT names of the lights, in the order they stand.
     pub lights: Vec<String>,
-    /// A Zigbee2MQTT group with these lights: one message moves them all.
-    pub group: Option<String>,
     /// Send commands this much before the sound leaves the player (ms):
     /// the bulbs' latency (Zigbee, ~100–200 ms) minus the soundbar's delay.
     /// Negative if the soundbar is slower than the lights. Taken as
@@ -57,7 +55,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { effect: Effect::Scene, intensity: 0.6, lights: vec![], group: None, lead_ms: 120 }
+        Settings { effect: Effect::Scene, intensity: 0.6, lights: vec![], lead_ms: 120 }
     }
 }
 
@@ -193,20 +191,6 @@ impl Effects {
         (50.0 + 160.0 * self.settings.intensity.clamp(0.0, 1.0)) as u8
     }
 
-    /// Targets for changes that are the same on every light (and rare:
-    /// a group goes out as a broadcast).
-    pub fn all(&self) -> Vec<String> {
-        match &self.settings.group {
-            Some(g) => vec![g.clone()],
-            None => self.settings.lights.clone(),
-        }
-    }
-
-    /// Targets for changes that follow the music: each light.
-    fn each(&self) -> Vec<String> {
-        self.settings.lights.clone()
-    }
-
     fn colours(&self, at: Instant, transition: f32) -> Vec<Command> {
         self.settings
             .lights
@@ -298,8 +282,10 @@ impl Effects {
         let x = (0.5 + (short - avg) / 12.0).clamp(0.0, 1.0);
         let level = (self.base() as f32 * (0.5 + 0.5 * x)).round() as u8;
         let len = self.palette.len();
-        self.each()
-            .into_iter()
+        self.settings
+            .lights
+            .iter()
+            .cloned()
             .enumerate()
             .map(|(i, target)| {
                 let c = mix(self.palette[(i + self.shift) % len], tint, amount).for_bulb(0.55);
@@ -331,7 +317,12 @@ impl Effects {
         }
         self.last_level = Some((at, level));
         let state = LightState { brightness: Some(level), transition: Some(1.0), ..Default::default() };
-        self.each().into_iter().map(|target| Command { at, target, state: state.clone(), droppable: true }).collect()
+        self.settings
+            .lights
+            .iter()
+            .cloned()
+            .map(|target| Command { at, target, state: state.clone(), droppable: true })
+            .collect()
     }
 
     fn pulse(&mut self, f: &Frame, grid: Option<Grid>, now: Instant) -> Vec<Command> {
@@ -385,8 +376,10 @@ impl Effects {
             LightState { brightness: Some((base as f32 * 0.7) as u8), transition: Some(fade), ..Default::default() }
         };
         let mut out: Vec<Command> = self
-            .each()
-            .into_iter()
+            .settings
+            .lights
+            .iter()
+            .cloned()
             .map(|target| Command { at, target, state: state.clone(), droppable: true })
             .collect();
         // Every 8 beats the colours move one light on.
@@ -417,7 +410,7 @@ mod tests {
     }
 
     fn settings(effect: Effect) -> Settings {
-        Settings { effect, intensity: 0.5, lights: vec!["left".into(), "right".into()], group: None, lead_ms: 150 }
+        Settings { effect, intensity: 0.5, lights: vec!["left".into(), "right".into()], lead_ms: 150 }
     }
 
     #[test]
@@ -436,7 +429,7 @@ mod tests {
     #[test]
     fn ambient_follows_loudness_slowly() {
         let now = Instant::now();
-        let mut e = Effects::new(Settings { group: Some("living".into()), ..settings(Effect::Ambient) });
+        let mut e = Effects::new(settings(Effect::Ambient));
         let mut sent = vec![];
         for i in 0..300 {
             let t = now + Duration::from_millis(10 * i);
@@ -457,7 +450,7 @@ mod tests {
     #[test]
     fn mood_changes_slowly_with_the_sound() {
         let now = Instant::now();
-        let mut e = Effects::new(Settings { group: Some("living".into()), ..settings(Effect::Mood) });
+        let mut e = Effects::new(settings(Effect::Mood));
         e.track(vec![Rgb(200, 40, 40), Rgb(40, 200, 40)], now, now);
         let mut sent = vec![];
         let f = |e: &mut Effects, ms: u64, db: f32, bass: f32| {

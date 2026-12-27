@@ -1,13 +1,13 @@
-//! Small pictures for the TV guide (0.8.52), once an admin device switches
-//! them on ([`crate::tv_guide_update::Source::small_images`]): most of the
-//! guide's pictures are full HD, far larger than a column of the
-//! illustrated guide. The player then fetches those of the coming two days
-//! ahead of time, soonest first, makes them small and keeps them in the
-//! cache folder; the others follow when an app asks for them. So do those
-//! of the channels further down the list than
-//! [`crate::tv_guide_update::Source::small_images_channels`] (0.8.53). A
-//! picture goes by an id made from its address, so an app can only ask for
-//! pictures that are in the guide.
+//! Small pictures for the TV guide, once an admin device switches them on
+//! ([`crate::tv_guide_update::Source::small_images`]): most of the guide's
+//! pictures are full HD, far larger than a column of the illustrated guide.
+//! The player then fetches those of the coming two days ahead of time,
+//! soonest first, makes them small and keeps them in the cache folder; the
+//! others follow when an app asks for them. So do those of the channels
+//! further down the list than
+//! [`crate::tv_guide_update::Source::small_images_channels`]. A picture
+//! goes by an id made from its address, so an app can only ask for pictures
+//! that are in the guide.
 
 use crate::clock::now;
 use crate::net::Net;

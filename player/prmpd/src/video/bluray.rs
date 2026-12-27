@@ -13,9 +13,9 @@ use super::dvd::{Segment, Title};
 use std::io::{Read, Seek, SeekFrom};
 
 const BLOCK: u64 = 2048;
-/// The version of this reader and the DVD reader, kept with the titles
-/// they read: titles read by an older one (or reported by mpv) are read
-/// again. 2: with the segments of each title (0.6.12).
+/// The version of this reader and the DVD reader, kept with the titles they
+/// read: titles read by an older one (or reported by mpv) are read again.
+/// 2: with the segments of each title.
 pub const READER: i64 = 2;
 /// Playlists are a few kilobytes; directories rarely more.
 const MAX_FILE: u64 = 1 << 20;

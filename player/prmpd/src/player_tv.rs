@@ -18,8 +18,8 @@ pub enum Pick {
     Step(i32),
     /// The channel watched last (or the first).
     Last,
-    /// The channel watched before the one playing (0.8.33); while none
-    /// plays, as `Last`.
+    /// The channel watched before the one playing; while none plays, as
+    /// `Last`.
     Previous,
 }
 
@@ -77,7 +77,7 @@ impl Player {
     }
 
     /// Play a TV channel. Steps up or down that come while another channel
-    /// is still being switched to are gone in one (0.8.43).
+    /// is still being switched to are gone in one.
     pub async fn tv_play(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
         if let Pick::Step(d) = pick {
             self.tv_steps.fetch_add(d, Ordering::SeqCst);
@@ -123,9 +123,9 @@ impl Player {
     pub(super) async fn tv_play_locked(self: &Arc<Self>, pick: Pick, force: bool) -> Result<(), PlayerError> {
         self.tv_tries.store(0, Ordering::SeqCst);
         let channel = self.pick(pick)?;
-        // The channel playing, chosen again: live (0.7.19). Nothing to do
-        // if it plays live already; paused, or continued behind live (Play
-        // after Pause), it starts again from live.
+        // The channel playing, chosen again: live. Nothing to do if it
+        // plays live already; paused, or continued behind live (Play after
+        // Pause), it starts again from live.
         if let Some(a) = self.active_video()
             && a.channel.as_ref().is_some_and(|c| c.id == channel.id)
             && !a.mpv.has_exited()
@@ -204,7 +204,7 @@ impl Player {
     }
 
     /// The banner of a channel just opened: at once, while the TV is still
-    /// black (0.8.48; before, after 1.5 s), then with the picture.
+    /// black, then with the picture.
     async fn tv_banner_at_start(self: Arc<Self>, a: Active, note: Option<&'static str>, begun: Instant) {
         let Some(ch) = self.videos.as_ref().and_then(|v| v.channels.clone()) else { return };
         let Some(c) = a.channel.as_ref() else { return };
@@ -220,8 +220,8 @@ impl Player {
             started = a.mpv.wait_for(wait, |s| s.started).await;
         }
         if started {
-            // How long the switch took (0.8.22): the source's share (the
-            // tuner, the stream) is most of it.
+            // How long the switch took: the source's share (the tuner, the
+            // stream) is most of it.
             tracing::info!("TV: \"{}\" on screen after {:.1} s", c.name, begun.elapsed().as_secs_f64());
             tv_banner(&ch, &a.mpv, c, lang, note, BANNER_MS).await;
         }
@@ -230,12 +230,12 @@ impl Player {
     /// Watch a channel while it plays: one that does not start (nothing
     /// reaches the player, no free tuner) or stands still (the source
     /// stopped, an output is stuck) is opened again, which is what helps
-    /// when done by hand (0.8.35). mpv itself waits for ever. One whose mpv
-    /// ends by itself: [`Player::video_watch`].
+    /// when done by hand. mpv itself waits for ever. One whose mpv ends by
+    /// itself: [`Player::video_watch`].
     async fn tv_keep_going(self: Arc<Self>, a: Active) {
         let Some(c) = a.channel.as_ref() else { return };
-        // From when mpv runs: the time a TV takes to come on does not count
-        // (0.8.57).
+        // From when mpv runs: the time a TV takes to come on does not
+        // count.
         let begun = Instant::now();
         let name = &c.name;
         let mut still = Still::default();
@@ -274,7 +274,7 @@ impl Player {
                 let recorder = self.videos.as_ref().and_then(|v| v.recorder.clone());
                 let rec = crate::dvb_guide::from_box(&c.url) && recorder.is_some_and(|r| r.at_box());
                 let rec = if rec { "; a recording is on that gets its channel from a box, too" } else { "" };
-                // Whether a remote control gets through (0.8.43).
+                // Whether a remote control gets through.
                 let keys = match seen - keys {
                     0 => String::new(),
                     1 => "; 1 key from a remote control meanwhile".into(),
@@ -364,7 +364,7 @@ impl Player {
 }
 
 /// Show the channel and its programme on the TV for a few seconds, as a
-/// card (0.7.22). `note`: a last line (why the channel started again).
+/// card. `note`: a last line (why the channel started again).
 async fn tv_banner(
     ch: &crate::tv::Channels,
     mpv: &crate::video::mpv::Mpv,

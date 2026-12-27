@@ -62,7 +62,7 @@ pub struct Videos {
     pub(crate) scanning: std::sync::atomic::AtomicBool,
     /// One title probe at a time.
     probing: tokio::sync::Mutex<()>,
-    /// The "fetch all missing details" job (0.6.14).
+    /// The "fetch all missing details" job.
     pub fill: Arc<crate::job::Job>,
     /// The picture is switched off (sound only). Each mpv run plays one
     /// file, so what follows (the next episode, video of a list, channel)
@@ -102,13 +102,13 @@ pub struct Active {
     pub again: Arc<std::sync::atomic::AtomicBool>,
     /// The TV channel, when live TV plays.
     pub channel: Option<crate::tv::Channel>,
-    /// The channel watched before it (0.8.33).
+    /// The channel watched before it.
     pub previous_channel: Option<crate::tv::Channel>,
     /// The recording, when one plays.
     pub recording: Option<i64>,
     /// The online video and the list it is part of, when one plays.
     pub online: Option<crate::player::online_ctl::OnlineNow>,
-    /// The web page whose stream mpv plays (§8.13zd).
+    /// The web page whose stream mpv plays.
     pub web: Option<crate::web::Bookmark>,
     /// A Blu-ray whose playlists are known: they are its titles (mpv's
     /// own list, from libbluray, may miss some and counts differently).
@@ -266,8 +266,8 @@ impl Videos {
     pub fn spec(&self, target: Target, start_ms: u64, volume: Option<(f64, bool)>) -> mpv::Spec {
         let dvd = matches!(target, Target::Dvd(..));
         let mut args = self.mpv.args.clone();
-        // Videos from files: `file_args` too (0.7.21), e.g. a larger cache
-        // for a disk that is heard reading.
+        // Videos from files: `file_args` too, e.g. a larger cache for a
+        // disk that is heard reading.
         if matches!(target, Target::File(..) | Target::Dvd(..) | Target::Bluray(..) | Target::BlurayPlaylist(..)) {
             args.extend(self.mpv.file_args.iter().cloned());
         }
@@ -286,17 +286,17 @@ impl Videos {
         if !matches!(target, Target::Online(..)) && !has(&args, "--ytdl") {
             args.push("--ytdl=no".into());
         }
-        // Live TV (0.7.19): mpv reads on while paused, into memory, so that
-        // Play continues where it paused, and the source keeps sending (an
-        // RTSP server, such as a FRITZ!Box, ends the session about a minute
+        // Live TV: mpv reads on while paused, into memory, so that Play
+        // continues where it paused, and the source keeps sending (an RTSP
+        // server, such as a FRITZ!Box, ends the session about a minute
         // after the last read; mpv's cache is off for RTSP by default).
         if matches!(target, Target::Stream(..)) {
             keep_live(&mut args);
             // A stream that lists a part which never sends (a DVB data
             // service, an empty subtitle stream, as FRITZ!Box channels do)
             // kept FFmpeg analysing for its full 5 s (7 s over HTTP) before
-            // mpv opened it; 1 s finds the picture and sound (0.8.22: the
-            // first picture after about 1.6 s instead of 5.7 s).
+            // mpv opened it; 1 s finds the picture and sound (the first
+            // picture after about 1.6 s instead of 5.7 s).
             if !has(&args, "--demuxer-lavf-analyzeduration") {
                 args.push("--demuxer-lavf-analyzeduration=1".into());
             }
@@ -310,7 +310,7 @@ impl Videos {
             args.push(format!("--alang={}", self.mpv.audio_languages.replace(' ', "")));
         }
         // The ordinary sound rather than an audio description, or the other
-        // way round (0.8.26), unless `mpv.args` chooses a track itself.
+        // way round, unless `mpv.args` chooses a track itself.
         let alang: Vec<String> =
             self.mpv.audio_languages.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
         let accessible_audio = (!has(&args, "--aid")).then_some((self.mpv.audio_description, alang));
@@ -413,10 +413,10 @@ impl Videos {
         };
         let first = spec(target.clone(), plan.clone());
         let mpv = match Mpv::start(&first).await {
-            // mpv quit at once: once more. Right after a mode change the
-            // TV may not have been ready after all; otherwise the display
-            // or sound device may still have been busy after the mpv before
-            // (0.7.7). A file it cannot open fails twice.
+            // mpv quit at once: once more. Right after a mode change the TV
+            // may not have been ready after all; otherwise the display or
+            // sound device may still have been busy after the mpv before. A
+            // file it cannot open fails twice.
             Err(mpv::MpvError::Exited(e)) => {
                 if switched {
                     tracing::info!("mpv failed right after the display mode change ({e}); trying again");
@@ -429,7 +429,7 @@ impl Videos {
             r => r?,
         };
         // A stream: what it shows, for the display mode (and HDR) next
-        // time; HDR is known once the first picture is decoded (0.8.6).
+        // time; HDR is known once the first picture is decoded.
         if let Some(url) = url {
             let (m, streams) = (mpv.clone(), self.streams.clone());
             tokio::spawn(async move {
@@ -451,8 +451,8 @@ impl Videos {
 
     /// Wait for the TV after a display mode change: its HDMI link and with
     /// it the audio it announces (ELD) go away for a moment, and mpv
-    /// started meanwhile may find no sound device or the wrong formats
-    /// (0.7.3). `had_sink`: the ELD was readable before the change.
+    /// started meanwhile may find no sound device or the wrong formats.
+    /// `had_sink`: the ELD was readable before the change.
     pub async fn settle(&self, had_sink: bool) {
         use std::time::{Duration, Instant};
         tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -502,8 +502,8 @@ impl Videos {
             None => match (self.source(target).await, target, &self.online) {
                 (Some(s), ..) => Some(s),
                 // An online video not played before: yt-dlp tells its
-                // picture (its rate above all) before mpv starts (0.8.14).
-                // A video file's own address: yt-dlp would know no more.
+                // picture (its rate above all) before mpv starts. A video
+                // file's own address: yt-dlp would know no more.
                 (None, Target::Online(url), Some(o)) if !crate::online::is_media(url) => {
                     looked_up = o.look_up(url).await;
                     looked_up.as_ref().map(|l| l.picture.clone())
@@ -553,7 +553,7 @@ impl Videos {
                 }
             }
         }
-        // HDR to the TV unconverted (0.7.23), where all of it allows.
+        // HDR to the TV unconverted, where all of it allows.
         if source.as_ref().is_some_and(|s| s.hdr == Some(true))
             && self.mpv.hdr_mode == crate::config::HdrMode::Passthrough
         {
@@ -621,8 +621,8 @@ impl Videos {
     }
 
     /// What the picture of `target` is, before mpv shows it: from the
-    /// disc's own description, or for a file by letting mpv open it
-    /// without decoding. Streams: not known.
+    /// disc's own description, for a file by letting mpv decode its first
+    /// picture, for live TV as it was the last time.
     async fn source(&self, target: &Target) -> Option<picture::Source> {
         let t = target.clone();
         match target {
@@ -849,21 +849,20 @@ fn keep_live(args: &mut Vec<String>) {
     }
 }
 
-/// Memory for a paused live channel (0.7.19), in MiB: a quarter of the
-/// machine's, from 64 MiB to 2 GiB; 256 MiB if unknown. A Pi with 4 GB
-/// keeps about 10 minutes of an HD channel at 13 Mbit/s, 30 or more of
-/// a 720p web stream; mpv takes it only while paused.
+/// Memory for a paused live channel, in MiB: a quarter of the machine's,
+/// from 64 MiB to 2 GiB; 256 MiB if unknown. A Pi with 4 GB keeps about 10
+/// minutes of an HD channel at 13 Mbit/s, 30 or more of a 720p web stream;
+/// mpv takes it only while paused.
 pub fn live_buffer_mib(mem_total_kib: Option<u64>) -> u64 {
     mem_total_kib.map_or(256, |k| (k / 1024 / 4).clamp(64, 2048))
 }
 
-/// The formats of `configured` (mpv `--audio-spdif`) that the device on
-/// the HDMI output decodes. Sent there undecoded, any other plays as
-/// silence (e.g. DTS on most TVs and many soundbars); mpv decodes those
-/// itself. Without an ELD (the TV just woken, or not saying): AC-3 only,
-/// which every HDMI TV and soundbar decodes (0.7.19; before, all
-/// configured). `device` neither HDMI nor S/PDIF (a USB DAC, analogue
-/// out): none, it would play the bitstream as noise.
+/// The formats of `configured` (mpv `--audio-spdif`) that the device on the
+/// HDMI output decodes. Sent there undecoded, any other plays as silence
+/// (e.g. DTS on most TVs and many soundbars); mpv decodes those itself.
+/// Without an ELD (the TV just woken, or not saying): AC-3 only, which
+/// every HDMI TV and soundbar decodes. `device` neither HDMI nor S/PDIF (a
+/// USB DAC, analogue out): none, it would play the bitstream as noise.
 pub fn passthrough_for(configured: &str, device: &str, sink: Option<&prmp_audio::hdmi::HdmiSink>) -> String {
     let all: Vec<&str> = configured.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
     let d = device.to_ascii_lowercase();
@@ -936,11 +935,11 @@ mod tests {
         assert!(v.spec(target.clone(), 0, None).args.contains(&"--vid=no".to_string()));
         let live = v.spec(Target::Stream("udp://@239.0.0.1:5000".into()), 0, None).args;
         assert!(live.contains(&"--vid=no".to_string()));
-        // Live TV reads on while paused (0.7.19); files keep mpv's default.
+        // Live TV reads on while paused; files keep mpv's default.
         assert!(live.contains(&"--cache=yes".to_string()), "{live:?}");
         assert!(live.iter().any(|a| a.starts_with("--demuxer-max-bytes=")), "{live:?}");
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--cache=")));
-        // Streams open after a short analysis (0.8.22); files as mpv does.
+        // Streams open after a short analysis; files as mpv does.
         assert!(live.contains(&"--demuxer-lavf-analyzeduration=1".to_string()), "{live:?}");
         assert!(!v.spec(target.clone(), 0, None).args.iter().any(|a| a.starts_with("--demuxer-lavf-analyzeduration")));
         // No subtitles drawn on the black window.

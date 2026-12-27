@@ -74,6 +74,8 @@ def set_state(name, cmd):
             st["state"] = {"TOGGLE": "OFF" if st.get("state") == "ON" else "ON"}.get(v, v)
         elif k == "brightness":
             st["brightness"] = v
+        elif k == "brightness_step":
+            st["brightness"] = min(max(st.get("brightness", 0) + v, 1), 254)
         elif k == "color":
             st["color_mode"] = "xy"
             st["color"] = {"x": v.get("x", 0.6), "y": v.get("y", 0.35)}

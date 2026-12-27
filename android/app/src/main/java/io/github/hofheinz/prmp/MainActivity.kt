@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Volume keys in the app go to the player as set in Settings (by
-     * default its own volume), or are left to this device. The screen's
+     * default to its output device), or are left to this device. The screen's
      * views do not take them, so they arrive here on every screen; the
      * key-up is taken too, so Android shows no volume slider of its own.
      */

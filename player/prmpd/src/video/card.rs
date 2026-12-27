@@ -1,9 +1,9 @@
-//! The messages on the TV (0.7.22): play and pause, seeks, a channel's
-//! banner, track and picture settings. Drawn by prmpd as a card in the
-//! style of the TV guide (`screen_guide`): a dark, slightly transparent
-//! panel with an accent stripe, so they stay readable on a light picture,
-//! instead of mpv's plain outlined text. ASS events for mpv's
-//! `osd-overlay` on the guide's 1920×1080 canvas.
+//! The messages on the TV: play and pause, seeks, a channel's banner, track
+//! and picture settings. Drawn by prmpd as a card in the style of the TV
+//! guide (`screen_guide`): a dark, slightly transparent panel with an
+//! accent stripe, so they stay readable on a light picture, instead of
+//! mpv's plain outlined text. ASS events for mpv's `osd-overlay` on the
+//! guide's 1920×1080 canvas.
 
 use crate::ass::{ACCENT, Align, GREY, HEIGHT, LIGHT, PANEL, WHITE, WIDTH, cut, rect, text};
 use crate::screen_guide::PANEL_Y0 as GUIDE_TOP;
@@ -23,9 +23,8 @@ pub struct Card {
     pub progress: Option<Progress>,
     pub more: Option<String>,
     pub note: Option<String>,
-    /// A number being typed (0.8.48): `badge` large in the upper right
-    /// corner, where nothing else is drawn, with the kicker above it and
-    /// the title below.
+    /// A number being typed: `badge` large in the upper right corner, where
+    /// nothing else is drawn, with the kicker above it and the title below.
     pub number: bool,
 }
 
@@ -52,12 +51,12 @@ impl Card {
         Card { kicker: Some(kicker.to_string()), title: value.to_string(), ..Default::default() }
     }
 
-    /// The volume (0.8.33): `text` the level or a word, `level` the bar.
+    /// The volume: `text` the level or a word, `level` the bar.
     pub fn volume(kicker: &str, text: &str, level: Option<u8>) -> Card {
         Card { icon: Icon::Speaker, level, ..Card::notice(kicker, text) }
     }
 
-    /// The number typed so far, and what it stands for (0.8.48).
+    /// The number typed so far, and what it stands for.
     pub fn number(kicker: &str, digits: &str, title: &str) -> Card {
         Card { badge: Some(digits.to_string()), number: true, ..Card::notice(kicker, title) }
     }
@@ -105,7 +104,7 @@ const NUMBER_Y: i32 = 64;
 const DIGITS_H: i32 = 168;
 
 /// The card as ASS events. `above_guide`: above the TV guide's list, which
-/// leaves the upper fifth of the screen free (0.8.53).
+/// leaves the upper fifth of the screen free.
 pub fn render(c: &Card, above_guide: bool) -> String {
     if c.number {
         return render_number(c);

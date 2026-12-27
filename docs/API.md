@@ -433,8 +433,9 @@ What apps show themselves; on the TV it is shown with
 [`PUT /player/overlay`](#playing-and-settings). Needs the capability
 `teletext`. `channel` (a query parameter) is a
 channel ID; without it, the channel playing (400 if none plays). Asking
-starts receiving that channel's teletext (one channel at a time; it
-stops 3 minutes after the last request). 400 when the channel has no
+starts receiving that channel's teletext, one channel at a time: until
+another's is asked for, or, once the channel plays no more, until 3
+minutes after the last request. 400 when the channel has no
 source for it: no ffmpeg on the player, downloads off for a channel
 whose stream cannot carry teletext, or an internet stream (HLS
 or DASH) of a channel without a teletext web site.
@@ -540,7 +541,9 @@ codec?, bitrate?, hls?, fav_id?, has_logo?, played?}`.
 Need `[web] enabled` (else 404 `no_web`). A bookmark is `{id, name, url,
 fullscreen, play: "browser" | "mpv", start: "confirm" | "auto"}`;
 `fullscreen` is `auto`, `off`, `video`, `key:K` or `click:SELECTOR`.
-Browser failures: 503 `web_error`.
+Browser failures: 503 `web_error`. Addresses of the player itself, in a
+bookmark, in `POST /web/play` or in `navigate`, are for administrators
+only (403).
 
 | Route | Request | Answer, notes |
 |---|---|---|
@@ -592,7 +595,7 @@ the MQTT broker), 504 `zigbee_timeout`, 502 `zigbee_error`.
 | Route | Request | Answer, notes |
 |---|---|---|
 | `GET /lights` | — | `{enabled, room, settings, status, permit_join, devices, groups, palettes, routines, clock}` |
-| `PUT /lights` | `{enabled, room, effect, intensity, lights, group, lead_ms}` (following the music) | The setup |
+| `PUT /lights` | `{enabled, room, effect, intensity, lights, lead_ms}` (following the music) | The setup |
 | `POST /lights/identify` | `{lights: [name]}` (1–32) | `{"ok": true}`: each blinks once, in order |
 | `POST /lights/control` | `{target, …state}` (Zigbee2MQTT `set` fields: `state`, `brightness`, `color`, …) | `{"ok": true}` |
 | `POST /lights/permit-join` **admin** | `{seconds}` (0 closes) | The setup |
@@ -627,7 +630,7 @@ the MQTT broker), 504 `zigbee_timeout`, 502 `zigbee_error`.
 | `POST /lights/diagnostics/reset` | — | Diagnostics |
 | `POST /lights/debug` | `{on}` | Diagnostics; while on, `lights_problem` events are sent |
 
-A routine (DESIGN §8.13zq): `{name, enabled?, rooms: [group ID], action,
+A routine: `{name, enabled?, rooms: [group ID], action,
 time?, days?, date?, only_if_off?, off_after?}`. `action` is
 `{kind: "wake_up", minutes, brightness, color_temp, start_brightness?}`
 (minutes 1–120, brightness 1–254, `color_temp` 153–500 mired,

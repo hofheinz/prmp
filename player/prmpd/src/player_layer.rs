@@ -1,7 +1,6 @@
 //! What prmp lays over the picture (or shows in place of the black screen):
 //! the TV guide as a list, the illustrated one, teletext, or an information
-//! page. One at a time, by its very type (0.8.58; before, each kept for
-//! itself whether it was open and closed the others by hand).
+//! page. One at a time, by its very type.
 //!
 //! What is open is kept in [`Layers`]. Each has one task that draws it,
 //! looks after it (it closes by itself, its picture goes away), and takes it

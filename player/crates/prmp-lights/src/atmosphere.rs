@@ -4,8 +4,8 @@
 //!
 //! Zigbee budget: every change goes to one light (unicast, acknowledged),
 //! never to a group (a group command is a network-wide broadcast). A light
-//! gets one change per period (5–20 s, ± a fifth), its fade lasting until
-//! the next one, i.e. 3–15 changes a minute.
+//! gets one change per period (2–60 s, ± a fifth), its fade lasting until
+//! the next one.
 
 use crate::effects::{Color, Command, LightState};
 use crate::palette::Rgb;
@@ -42,8 +42,8 @@ impl Speed {
     pub const SLOWEST: Duration = Duration::from_secs(60);
     /// The period at speed 1, comfortably within what bulbs and network
     /// take: a change (two acknowledged frames, level and colour) every 2 s
-    /// per light is half the rate of the music's Ambient effect (§8.13b of
-    /// the design), which runs for hours, and a small fraction of the few
+    /// per light is half the rate of the music's Ambient effect,
+    /// which runs for hours, and a small fraction of the few
     /// changes a second a Trådfri bulb takes. Two more reserves: a light
     /// whose last change has not gone out yet waits (see [`Drift::tick`]),
     /// and all atmospheres together stay within `ATMOSPHERE_RATE` (the

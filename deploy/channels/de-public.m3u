@@ -8,8 +8,8 @@
 # Das Erste also has .../hls/int/master.m3u8 for abroad.
 #
 # For prmp: add them to the channel list (they keep the channels already
-# there) in the app (Live TV -> pencil -> address of this file, "Add to
-# the list"), or on the player:
+# there) in the app (Live TV, menu, Edit channels: address of this file,
+# "Add to the list"), or on the player:
 #   doas prmpctl live-tv import --add /usr/share/doc/prmp/channels/de-public.m3u
 # They need port 443 in [live_tv] tcp_ports. Remove the regional channels
 # you do not watch (app or `prmpctl live-tv remove NAME`). Addresses change

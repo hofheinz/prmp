@@ -219,8 +219,8 @@ pub fn parse_nfo(text: &str) -> Option<Nfo> {
         .or_else(|| root.descendants().filter(|n| tag(*n, "uniqueid")).filter_map(clean).find(|s| is_imdb(s)))
         .or_else(|| imdb_in_text(text));
     let number = |name: &str| field(name).and_then(|s| s.parse::<i32>().ok()).filter(|n| (0..1000).contains(n));
-    // A disc of several seasons (0.7.12): one <season> each, the first
-    // and last count (`<season>5</season><season>6</season>`).
+    // A disc of several seasons: one <season> each, the first and last
+    // count (`<season>5</season><season>6</season>`).
     let seasons: Vec<i32> = root
         .children()
         .filter(|n| tag(*n, "season"))
@@ -361,8 +361,8 @@ fn clean_title(name: &str) -> (String, Option<i32>) {
     (title, year)
 }
 
-/// Season and disc from a name such as `Series-S2D3` or `Series s02 d03`;
-/// a disc with episodes of several seasons: `Series-S5+6D2` (0.7.12).
+/// Season and disc from a name such as `Series-S2D3` or `Series s02 d03`; a
+/// disc with episodes of several seasons: `Series-S5+6D2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct NameSeason {
     season: i32,
@@ -471,7 +471,7 @@ pub struct Video {
     /// Disc title the resume position belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_title: Option<i64>,
-    /// How long what it belongs to is, where the player saw it (0.8.60).
+    /// How long what it belongs to is, where the player saw it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_length_ms: Option<i64>,
     pub watched: bool,
@@ -481,8 +481,7 @@ pub struct Video {
     pub series: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub season: Option<i32>,
-    /// A disc with episodes of several seasons, from `season` to this one
-    /// (0.7.12).
+    /// A disc with episodes of several seasons, from `season` to this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_season: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -594,13 +593,13 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("videos", "nfo_problem", "TEXT"),
     ("video_state", "first_episode", "INTEGER"),
     ("video_state", "main_title", "INTEGER"),
-    // An episode of another season than the disc's (0.6.11).
+    // An episode of another season than the disc's.
     ("title_episode", "season", "INTEGER"),
-    // A title that holds several episodes (0.7.3): how many.
+    // A title that holds several episodes: how many.
     ("title_episode", "count", "INTEGER"),
-    // A disc with episodes of several seasons (0.7.12): the last.
+    // A disc with episodes of several seasons: the last.
     ("videos", "last_season", "INTEGER"),
-    // How much of a film is left (0.8.60).
+    // How much of a film is left.
     ("video_state", "resume_length_ms", "INTEGER"),
 ];
 
@@ -778,10 +777,10 @@ pub struct TitleInfo {
     /// app); it is left out of the disc's numbering.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub season: Option<i32>,
-    /// A title that holds several episodes: the last of them (0.7.3).
+    /// A title that holds several episodes: the last of them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_episode: Option<i32>,
-    /// The name given to the title in the app (0.7.3).
+    /// The name given to the title in the app.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -815,7 +814,7 @@ pub struct DiscEpisodes {
     /// Its first and last episode numbers (`last` < `first`: none).
     pub first: i32,
     pub last: i32,
-    /// Their seasons, on a disc without a season of its own (0.7.10).
+    /// Their seasons, on a disc without a season of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_season: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -823,8 +822,8 @@ pub struct DiscEpisodes {
     /// `set`: numbered on that disc, the count starts from there;
     /// `counted`: its titles were counted; `guessed`: assumed.
     pub from: FirstEpisode,
-    /// The disc's first and last season, where they are not this disc's
-    /// (0.7.12: a disc of several seasons counted from those before it).
+    /// The disc's first and last season, where they are not this disc's (a
+    /// disc of several seasons counted from those before it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seasons: Option<[i32; 2]>,
 }
@@ -857,25 +856,24 @@ pub struct Titles {
     /// Episode numbers were set for single titles.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub episodes_set: bool,
-    /// How long the season's episodes are: what tells episodes from
-    /// extras (0.6.12).
+    /// How long the season's episodes are: what tells episodes from extras.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode_length: Option<EpisodeLength>,
     /// The season's episodes in the episode guide and on its discs in the
-    /// library (0.6.12).
+    /// library.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub season_count: Option<SeasonCount>,
     /// The guide's episodes laid over the discs' seasons in broadcast
-    /// order, where the guide's seasons are not the discs' (0.7.13).
+    /// order, where the guide's seasons are not the discs'.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub series_order: Option<SeriesOrder>,
 }
 
 /// Where the episode guide numbers a series' seasons otherwise than its
 /// discs (TVmaze numbers some by year: Columbo's run 1968–2003), its
-/// episodes in broadcast order are laid over the discs' seasons: a
-/// season's episodes follow those of the seasons before it, as the discs
-/// number them (0.7.13).
+/// episodes in broadcast order are laid over the discs' seasons: a season's
+/// episodes follow those of the seasons before it, as the discs number
+/// them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SeriesOrder {
     /// Per season of the discs, `[season, first, last]`: the places of
@@ -1102,7 +1100,7 @@ fn count_over_discs(
     (next, if exact { FirstEpisode::Counted } else { FirstEpisode::Guessed }, basis)
 }
 
-// ---- numbering on series discs without a season (0.7.10) ----
+// ---- numbering on series discs without a season ----
 
 /// Where an episode stands: its season (none: not known) and number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1180,10 +1178,10 @@ impl EpisodeOrder {
 
 /// Where each title of a disc without a season stands: a title with its
 /// episode set starts a run that the next titles count on (over season
-/// ends, by `order`), up to the next title set; the titles before the
-/// first one set count back from it. With none set, the episodes count on
-/// from `start`. A number set without a season is of season `default`
-/// (on a disc of several seasons, its first; 0.7.12).
+/// ends, by `order`), up to the next title set; the titles before the first
+/// one set count back from it. With none set, the episodes count on from
+/// `start`. A number set without a season is of season `default` (on a disc
+/// of several seasons, its first).
 fn number_seasonless(
     titles: &[super::dvd::Title],
     roles: &[Role],
@@ -1357,8 +1355,8 @@ impl VideoLibrary {
 
     /// Walk the video folder and bring the index up to date.
     ///
-    /// A missing folder is an error, as for music (0.8.32): a disk not
-    /// mounted does not mean that every video is gone.
+    /// A missing folder is an error, as for music: a disk not mounted does
+    /// not mean that every video is gone.
     pub fn scan(&self) -> anyhow::Result<ScanStats> {
         let indexed = self.db.conn().query_row("SELECT EXISTS(SELECT 1 FROM videos)", [], |r| r.get(0))?;
         if let Some(e) = crate::watch::missing("video", &self.root, indexed) {
@@ -1382,7 +1380,7 @@ impl VideoLibrary {
         // finds its state key free again.
         let present: HashSet<&str> =
             found.iter().filter_map(|abs| abs.strip_prefix(&self.root).ok()?.to_str()).collect();
-        // What lies in a folder that could not be read is not gone (0.8.57).
+        // What lies in a folder that could not be read is not gone.
         let unread = |p: &str| unread.iter().any(|d| self.root.join(p).starts_with(d));
         known.retain(|p, _| present.contains(p.as_str()) || !unread(p));
         let gone: Vec<String> = known.keys().filter(|p| !present.contains(p.as_str())).cloned().collect();
@@ -1492,8 +1490,7 @@ impl VideoLibrary {
             if let Some((old_state, old_details)) = old_keys {
                 if old_state != skey {
                     tx.execute("UPDATE OR IGNORE video_state SET key = ?2 WHERE key = ?1", [&old_state, &skey])?;
-                    // Until 0.8.57 the numbers and names given to titles
-                    // stayed behind.
+                    // The numbers and names given to titles move along.
                     for (table, _) in TITLE_TABLES {
                         let q = format!("UPDATE OR IGNORE {table} SET key = ?2 WHERE key = ?1");
                         tx.execute(&q, [&old_state, &skey])?;
@@ -1700,13 +1697,13 @@ impl VideoLibrary {
         Ok(())
     }
 
-    /// The titles of a disc as far as known: cached, or read from the
-    /// image now (fast: a few sectors). Titles cached by an older reader
-    /// are read again (since 0.6.12 with their segments, to tell "play
-    /// all" titles by their content); titles mpv reported for a Blu-ray
-    /// (before 0.6.9) are replaced by its playlists, and what was kept per
-    /// title is moved to the playlist of the same length. Title ids stay
-    /// the same otherwise, and so does what is kept per title.
+    /// The titles of a disc as far as known: cached, or read from the image
+    /// now (fast: a few sectors). Titles cached by an older reader are read
+    /// again (with their segments, to tell "play all" titles by their
+    /// content); titles mpv reported for a Blu-ray are replaced by its
+    /// playlists, and what was kept per title is moved to the playlist of
+    /// the same length. Title ids stay the same otherwise, and so does what
+    /// is kept per title.
     pub fn disc_titles(&self, v: &Video) -> Option<(TitleSource, Vec<super::dvd::Title>)> {
         if v.kind == Kind::File {
             return None;
@@ -1916,7 +1913,7 @@ impl VideoLibrary {
     }
 
     /// As [`VideoLibrary::set_title_episode`], for a title that holds
-    /// `count` episodes from `episode` on (0.7.3).
+    /// `count` episodes from `episode` on.
     pub fn set_title_episodes(
         &self,
         v: &Video,
@@ -2093,9 +2090,9 @@ impl VideoLibrary {
         count_over_discs(disc, &season.discs, guess, start)
     }
 
-    /// Where the discs of season `s` start (0.7.12): after the last disc
-    /// of several seasons ending with it (`S4+5D2` before `S5D1`), if the
-    /// library has one and its numbers are known; else at episode 1.
+    /// Where the discs of season `s` start: after the last disc of several
+    /// seasons ending with it (`S4+5D2` before `S5D1`), if the library has
+    /// one and its numbers are known; else at episode 1.
     fn season_offset(&self, v: &Video, s: i32) -> anyhow::Result<Start<i32>> {
         let none = (1, true, Vec::new());
         let Some(m) = self
@@ -2127,8 +2124,8 @@ impl VideoLibrary {
     }
 
     /// Where the episodes after the discs of season `a` alone start (for a
-    /// disc of seasons `a` and on, 0.7.12): counted over them as on a disc
-    /// after their last one.
+    /// disc of seasons `a` and on): counted over them as on a disc after
+    /// their last one.
     fn after_season(&self, v: &Video, a: i32, length: Option<EpisodeLength>) -> anyhow::Result<Start<Pos>> {
         let pure: Vec<Video> = self
             .list(VideoSort::Title)?
@@ -2164,14 +2161,14 @@ impl VideoLibrary {
         Ok((Pos { season: Some(a), episode: next }, from != FirstEpisode::Guessed, basis))
     }
 
-    /// Episode numbers on a series disc without a season (0.7.10): runs
-    /// from each title set (see [`number_seasonless`]); with none set, the
-    /// number set for the disc, else counted over the series' earlier discs
-    /// without a season, if it has no discs with seasons (with them, such
-    /// a disc holds pilots, extras or episodes of several seasons: it is
-    /// numbered only from what is set). A disc of several seasons (0.7.12)
-    /// is numbered so too, counted on from the discs of its first season
-    /// and the earlier discs of the same seasons.
+    /// Episode numbers on a series disc without a season: runs from each
+    /// title set (see [`number_seasonless`]); with none set, the number set
+    /// for the disc, else counted over the series' earlier discs without a
+    /// season, if it has no discs with seasons (with them, such a disc
+    /// holds pilots, extras or episodes of several seasons: it is numbered
+    /// only from what is set). A disc of several seasons is numbered so
+    /// too, counted on from the discs of its first season and the earlier
+    /// discs of the same seasons.
     fn seasonless_numbers(
         &self,
         v: &Video,
@@ -2414,7 +2411,7 @@ impl VideoLibrary {
         let set_episodes = if v.series { self.set_episodes(v)? } else { HashMap::new() };
         apply_set_episodes(&raw, &mut roles, &set_episodes);
         let count = season_count(&raw, &roles, &set_episodes);
-        // Where the season starts after a disc of several seasons (0.7.12).
+        // Where the season starts after a disc of several seasons.
         let offset_cell = std::cell::OnceCell::new();
         let offset = || -> anyhow::Result<Start<i32>> {
             if let Some(o) = offset_cell.get() {
@@ -2426,7 +2423,7 @@ impl VideoLibrary {
             };
             Ok(offset_cell.get_or_init(|| o).clone())
         };
-        // Without a season, or of several (0.7.12): runs over seasons.
+        // Without a season, or of several: runs over seasons.
         let seasonless = if v.series && (v.season.is_none() || v.last_season.is_some()) {
             Some(self.seasonless_numbers(v, &raw, &roles, &set_episodes, set_first, episode_length)?)
         } else {
@@ -2537,7 +2534,7 @@ impl VideoLibrary {
         self.meta.set_video_poster(&Self::key(v), data)
     }
 
-    // ---- metadata files (0.6.11) ----
+    // ---- metadata files ----
 
     /// What the metadata file of a video holds: its fields, the details
     /// looked up online, the episode of each title (numbers only where
@@ -2898,7 +2895,7 @@ https://www.imdb.com/title/tt0082096/
         assert!(parse_nfo("<tvshow><title>x</title></tvshow>").unwrap().series);
         assert!(parse_nfo("<episodedetails><title>x</title></episodedetails>").unwrap().series);
         assert!(parse_nfo("not xml").is_none());
-        // A disc of several seasons: a <season> for each (0.7.12).
+        // A disc of several seasons: a <season> for each.
         let n = parse_nfo("<tvshow><season>6</season><season>5</season><disc>2</disc></tvshow>").unwrap();
         assert_eq!((n.season, n.last_season, n.disc), (Some(5), Some(6), Some(2)));
         assert_eq!(parse_nfo("<tvshow><season>5</season></tvshow>").unwrap().last_season, None);
@@ -3083,7 +3080,7 @@ https://www.imdb.com/title/tt0082096/
         assert_eq!(sd("Show s02 d01.iso"), Some((2, 1)));
         assert_eq!(sd("Show_S1_D12.iso"), Some((1, 12)));
         assert_eq!(sd("Disc S2D3x.iso"), None);
-        // Episodes of two seasons on one disc (0.7.12).
+        // Episodes of two seasons on one disc.
         let mixed = |n: &str| season_disc_from_name(Path::new(n));
         assert_eq!(mixed("Show-S5+6D2.iso"), Some(NameSeason { season: 5, last: Some(6), disc: 2 }));
         assert_eq!(mixed("Show s05+06 d01.iso"), Some(NameSeason { season: 5, last: Some(6), disc: 1 }));

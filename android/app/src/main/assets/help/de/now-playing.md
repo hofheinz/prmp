@@ -39,8 +39,9 @@ Unter [Einstellungen](settings) → App → **Ansicht „Läuft gerade“** oder
 - **Reihe hinzufügen** fügt eine leere Reihe an. Das Kreuz an einer Reihe entfernt sie. Ihre Schaltflächen rücken dann in die Reihe darüber.
 - Ist eine Reihe zu breit für den Bildschirm, werden alle Schaltflächen etwas kleiner.
 
-Dieselben Reihen gelten für Filme, Aufnahmen, Fernsehen, Online-Videos und Radio, jeweils mit den Schaltflächen, die es dort gibt:
+Dieselben Reihen gelten für Filme, Aufnahmen, Fernsehen, Online-Videos, Radio und Webseiten, jeweils mit den Schaltflächen, die es dort gibt:
 - bei einem Video: zurück und weiter (Kapitel, Sender oder Video), Abspielen/Pause mit den Sprüngen um 10 s auf beiden Seiten (nicht beim Fernsehen), Stopp, der letzte Sender (nur beim Fernsehen), Fernseher ein/aus und die Lautstärke mit dem Bildschalter,
-- beim Radio: das Herz (Favorit), voriger und nächster Favorit, Abspielen/Pause, Stopp, Fernseher ein/aus und die Lautstärke.
+- beim Radio: das Herz (Favorit), voriger und nächster Favorit, Abspielen/Pause, Stopp, Fernseher ein/aus und die Lautstärke,
+- bei einer Webseite: Abspielen/Pause (für ihr Video), Stopp (schließt die Seite), Fernseher ein/aus und die Lautstärke.
 
 Was Tippen oder langes Drücken auf einen Titel bewirkt, legst du ebenfalls unter [Einstellungen](settings) → App fest. Was geschieht, wenn sich der Fernseher während der Wiedergabe ausschaltet, steht unter TV & Video.

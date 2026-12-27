@@ -2,7 +2,7 @@
 //! (its key and parameters kept in a store file), devices that join and
 //! are interviewed (endpoints, clusters, maker and model), lights switched,
 //! dimmed and coloured one by one or as Zigbee groups, remotes bound to
-//! groups, and remote buttons reported as actions.
+//! the stick, and their buttons reported as actions.
 
 use crate::diag::{Diag, Problem};
 use crate::link::{Link, LinkError};
@@ -66,7 +66,7 @@ pub struct Config {
     pub channel: u8,
     /// Where the network and its devices are kept.
     pub store: PathBuf,
-    /// Log every frame (debug level).
+    /// Log every frame.
     pub log_frames: bool,
 }
 

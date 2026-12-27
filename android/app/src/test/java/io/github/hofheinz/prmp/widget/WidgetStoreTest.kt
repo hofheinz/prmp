@@ -78,7 +78,7 @@ class WidgetStoreTest {
 
     @Test
     fun routinesShowTheirState() {
-        // As the player sends them (0.8.13).
+        // As the player sends them.
         val info = ApiJson.decodeFromString(
             LightsInfo.serializer(),
             """{"groups":[{"id":3,"name":"Bedroom","members":[],"room":true,"scenes":[{"id":1,"name":"Evening"}]},

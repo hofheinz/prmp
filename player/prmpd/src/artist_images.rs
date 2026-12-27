@@ -532,7 +532,7 @@ impl<'a> Finder<'a> {
                 (Some(qid), files.into_iter().take(3).collect())
             }
         };
-        // The first that can be had (0.8.57; before, only the first).
+        // The first that can be had.
         let mut none = ArtistError::NotFound(format!("{} is not on Wikimedia Commons", files[0]));
         let mut got = None;
         for p in self.pictures(&files, WIDTH)? {

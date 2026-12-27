@@ -141,6 +141,8 @@ pub struct Track {
     pub duration_ms: Option<i64>,
     /// `DATE` as tagged (`1999`, `1999-04-01`, …).
     pub date: Option<String>,
+    /// `ORIGINALDATE` (or `ORIGINALYEAR`): when it first came out.
+    pub original_date: Option<String>,
     /// `GENRE`; several values are joined with `; `.
     pub genre: Option<String>,
     /// `MUSICBRAINZ_TRACKID` (despite the name, the recording ID).
@@ -292,7 +294,8 @@ pub(crate) fn open_conn(db_path: &Path) -> Result<Connection> {
 /// Track columns; queries must alias the tracks table as `t`.
 const TRACK_COLS: &str = "t.id, t.path, coalesce(t.title, ''), coalesce(t.artist, ''), coalesce(t.album, ''), \
      t.album_key, coalesce(t.albumartist, t.artist, ''), t.track_no, t.disc_no, t.duration_ms, t.date, t.genre, \
-     t.recording_mbid, t.release_track_mbid, t.release_mbid, t.release_group_mbid, t.artist_mbid, t.format";
+     t.recording_mbid, t.release_track_mbid, t.release_mbid, t.release_group_mbid, t.artist_mbid, t.format, \
+     t.original_date";
 
 fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -314,6 +317,7 @@ fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
         release_group_mbid: r.get(15)?,
         artist_mbid: r.get(16)?,
         format: r.get(17)?,
+        original_date: r.get(18)?,
     })
 }
 

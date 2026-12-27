@@ -42,12 +42,12 @@ pub fn wanted(video: bool, cec: Option<&Path>, zigbee: Option<&Path>) -> Vec<(Pa
     v
 }
 
-/// The sound card and CEC adapter of the HDMI port the TV is on
-/// (0.7.19). The defaults are the Pi's first port (`vc4hdmi0`,
-/// `/dev/cec0`), the picture goes to whichever port is connected: with
-/// the TV on the second (`HDMI-A-2`), the sound and CEC follow it, unless
-/// set to something else in the configuration. The adapter is the one on
-/// the same HDMI controller as the card (sysfs), else `/dev/cecN`.
+/// The sound card and CEC adapter of the HDMI port the TV is on. The
+/// defaults are the Pi's first port (`vc4hdmi0`, `/dev/cec0`), the picture
+/// goes to whichever port is connected: with the TV on the second
+/// (`HDMI-A-2`), the sound and CEC follow it, unless set to something else
+/// in the configuration. The adapter is the one on the same HDMI controller
+/// as the card (sysfs), else `/dev/cecN`.
 pub fn follow_hdmi_port(connector: &str, audio: &mut String, cec: &mut PathBuf, defaults: (&str, &Path)) {
     let Some(i) = port_index(connector).filter(|&i| i > 0) else { return };
     let card = format!("vc4hdmi{i}");
@@ -110,7 +110,7 @@ fn problem(p: &Path) -> Option<String> {
     }
 }
 
-/// The package's service that gives the group `video` its devices (0.8.37).
+/// The package's service that gives the group `video` its devices.
 const DEVICES_SERVICE: &str = "/etc/init.d/prmp-devices";
 
 /// How to get at a CEC device that belongs to root alone, as a device

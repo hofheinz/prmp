@@ -18,7 +18,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.api.LightGroup
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.api.LightsSettings
 import io.github.hofheinz.prmp.ui.components.CheckRow
@@ -105,18 +104,6 @@ fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
                     IconButton(onClick = { vm.run { identifyLights(listOf(d.name)) } }) {
                         Icon(Icons.Filled.Lightbulb, stringResource(R.string.lights_identify_name, d.name))
                     }
-                }
-            }
-            val groups = i.groups.filter { it.members.isNotEmpty() }
-            if (groups.isNotEmpty()) {
-                item {
-                    ChoiceSetting(
-                        stringResource(R.string.lights_group),
-                        options = listOf<LightGroup?>(null) + groups,
-                        selected = groups.firstOrNull { it.name == s.group },
-                        label = { it?.name ?: stringResource(R.string.lights_group_none) },
-                        text = stringResource(R.string.lights_group_text),
-                    ) { g -> vm.follow(i, settings = s.copy(group = g?.name, lights = g?.members ?: s.lights)) }
                 }
             }
         }

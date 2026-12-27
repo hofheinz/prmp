@@ -1,7 +1,7 @@
-//! What a key of a remote control can do (0.8.47): the one list of
-//! actions, with what they are called. The app and `prmpctl` show it, the
-//! configuration's `[input] keys` and the interface's `/keys` use its
-//! names; [`crate::player::remote_ctl`] carries the actions out.
+//! What a key of a remote control can do: the one list of actions, with
+//! what they are called. The app and `prmpctl` show it, the configuration's
+//! `[input] keys` and the interface's `/keys` use its names;
+//! [`crate::player::remote_ctl`] carries the actions out.
 //!
 //! An action is written as its name, some with a value behind a colon:
 //! `play_pause`, `seek_back:60`, `channel:12`, `channel:Arte`.

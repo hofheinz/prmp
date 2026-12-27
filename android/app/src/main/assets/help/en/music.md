@@ -11,7 +11,7 @@ The Music tab shows the music library: everything the player found in its music 
 ## New music
 Copy files to the player's music folder. The player notices new and changed files by itself. **Rescan** in [Settings](settings) → Player forces a full scan.
 
-Supported formats are FLAC, MP3, Ogg Vorbis, Opus and AAC/ALAC (M4A). Audiobooks (M4B, Audible AAX) play with their chapters, and albums in one file play with a CUE sheet. Covers come from cover.jpg or folder.jpg in the album folder, or from the files themselves.
+Supported formats are FLAC, MP3, Ogg Vorbis, Opus and AAC (M4A). Audiobooks (M4B, Audible AAX) play with their chapters, and albums in one file play with a CUE sheet. Covers come from cover.jpg or folder.jpg in the album folder, or from the files themselves.
 
 ## Pictures of artists
 Artists show with a round picture. It comes from **artist.jpg** (or folder.jpg) in the artist's folder, that is, the folder that holds the artist's album folders (such as Artist/Album/). An artist.jpg next to one of the albums works too. A **fanart.jpg** in the artist's folder appears as a wide picture at the top of the artist's page. Without a picture you see the cover of the artist's newest album, and the artist's page shows four covers.

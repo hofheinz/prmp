@@ -111,7 +111,7 @@ Cache: ${?demuxer-cache-duration:${demuxer-cache-duration} s}  ${?video-bitrate:
 
 /// The command showing [`INFO_TEXT`] for 1.5 s. Commands over IPC are not
 /// expanded unless asked (`expand-properties`): without it the TV showed
-/// the `${…}` themselves (0.7.4), had it shown text at all (fonts).
+/// the `${…}` themselves, had it shown text at all (fonts).
 fn statistics_command() -> Value {
     json!(["expand-properties", "show-text", INFO_TEXT, 1500])
 }
@@ -169,12 +169,12 @@ pub struct Spec {
     /// Take the display (full screen, black at once); not for sound only
     /// (internet radio, where mpv writes the sound into a pipe).
     pub window: bool,
-    /// The sound to start with (0.8.26): `Some(false)` moves away from an
-    /// audio description (or another [`accessible_version`]) that mpv chose
-    /// when the ordinary sound is there too (mpv takes the first of tracks
-    /// in the same language, whatever their flags); `Some(true)` prefers
-    /// the audio description; `None` leaves mpv's choice. With the
-    /// preferred audio languages, which rank the tracks to switch to.
+    /// The sound to start with: `Some(false)` moves away from an audio
+    /// description (or another [`accessible_version`]) that mpv chose when
+    /// the ordinary sound is there too (mpv takes the first of tracks in
+    /// the same language, whatever their flags); `Some(true)` prefers the
+    /// audio description; `None` leaves mpv's choice. With the preferred
+    /// audio languages, which rank the tracks to switch to.
     pub accessible_audio: Option<(bool, Vec<String>)>,
     /// Subtitles "only forced": mpv starts without subtitles (`--sid=no`)
     /// and prmpd picks a forced track itself once the tracks are known,
@@ -291,7 +291,7 @@ impl Decoder {
 pub const RTSP_TRANSPORT: &str = "lavf";
 
 /// mpv's own words when a file or stream cannot be opened, which say
-/// nothing of why: the lines before them do (0.8.19).
+/// nothing of why: the lines before them do.
 const SAYS_NOTHING: [&str; 4] =
     ["[lavf] avformat_open_input() failed", "Failed to recognize file format.", "Exiting...", "Failed to open"];
 
@@ -387,12 +387,12 @@ pub struct State {
     #[serde(skip)]
     pub gave_up: bool,
     /// yt-dlp's error in mpv's yt-dlp hook (an online video it could not
-    /// look up, 0.8.17): mpv then opens the page itself and fails with
+    /// look up): mpv then opens the page itself and fails with
     /// "unrecognized file format", which says nothing.
     #[serde(skip)]
     pub ytdl_error: Option<String>,
-    /// Since when mpv is paused, and how long it was paused before
-    /// (0.7.20): a live channel is this far behind live.
+    /// Since when mpv is paused, and how long it was paused before: a live
+    /// channel is this far behind live.
     #[serde(skip)]
     pub paused_since: Option<Instant>,
     #[serde(skip)]
@@ -438,7 +438,7 @@ impl State {
     /// Why mpv ended without playing: its `end-file` error, else its last
     /// error messages (the ALSA library's own chatter left out). When the
     /// error only says that opening failed ("unrecognized file format"),
-    /// the messages before it say why (0.8.19: an RTSP server's refusal).
+    /// the messages before it say why (an RTSP server's refusal).
     pub fn failure(&self) -> Option<String> {
         let said: Vec<&str> = self
             .messages
@@ -582,7 +582,7 @@ pub enum Overlay {
     Guide,
     Teletext,
     Card,
-    /// A number being typed: beside a card, not in its place (0.8.48).
+    /// A number being typed: beside a card, not in its place.
     Number,
 }
 
@@ -859,8 +859,8 @@ impl Mpv {
             // Errors on stderr (logged, kept for `State::failure`), no
             // status line, no keys from the terminal. `--no-terminal` would
             // silence the messages too. Warnings of the streams too: a
-            // video or sound stream that fails while the other plays on
-            // (an HTTP error) is only a warning (0.8.15).
+            // video or sound stream that fails while the other plays on (an
+            // HTTP error) is only a warning.
             .arg("--quiet")
             .arg("--input-terminal=no")
             .arg("--msg-level=all=error,ao=warn,spdif=warn,stream=warn,ffmpeg=warn")
@@ -870,8 +870,8 @@ impl Mpv {
             .arg("--input-default-bindings=no")
             .arg("--input-vo-keyboard=no")
             .arg("--save-position-on-quit=no")
-            // RTSP as ffmpeg chooses (0.8.19): UDP first, TCP if the server
-            // wants it. mpv's own default is TCP only (RTP inside the RTSP
+            // RTSP as ffmpeg chooses: UDP first, TCP if the server wants
+            // it. mpv's own default is TCP only (RTP inside the RTSP
             // connection), which a FRITZ!Box refuses ("461 Unsupported
             // Transport"). `[mpv] args` can still choose.
             .arg(format!("--rtsp-transport={RTSP_TRANSPORT}"));
@@ -879,14 +879,10 @@ impl Mpv {
             warn_without_fonts();
             cmd.arg("--fullscreen")
                 // Take the display at once (black), not only once the disc or
-                // stream is open: otherwise the kernel console shows meanwhile.
+                // stream is open: prmpd can write on it from the start.
                 .arg("--force-window=immediate")
-                // mpv's own on-screen display: a bar and the position on a
-                // jump; prmpd shows the same on play and pause.
-                .arg("--osd-level=1")
-                .arg("--osd-on-seek=msg-bar")
-                .arg("--osd-duration=2500")
-                .arg("--osd-bar-align-y=0.85");
+                // prmpd draws its own card on a jump.
+                .arg("--osd-on-seek=no");
         }
         if let Some(p) = &spec.picture {
             cmd.args(p.args());
@@ -922,7 +918,7 @@ impl Mpv {
                 let mut said = Said::default();
                 let mut buf = Vec::new();
                 // Lines as bytes: one that is not UTF-8 (a file name, a
-                // library's message) must not end the reading (0.8.17).
+                // library's message) must not end the reading.
                 while err.read_until(b'\n', &mut buf).await.is_ok_and(|n| n > 0) {
                     let l = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
                     buf.clear();
@@ -1286,12 +1282,12 @@ impl Mpv {
         st.paused_before + st.paused_since.map_or(Duration::ZERO, |t| t.elapsed())
     }
 
-    /// A live channel (0.7.19): what mpv holds of it ahead of the picture.
-    /// `None` once mpv stopped reading it, its memory for it full
-    /// (`--demuxer-max-bytes`) or the stream ended: the source has given
-    /// it up by then (an RTSP server ends the session a minute after the
-    /// last read, a UDP buffer overflows, HLS segments expire), so only
-    /// live can follow. Unknown (an older mpv): nothing held, as if kept.
+    /// A live channel: what mpv holds of it ahead of the picture. `None`
+    /// once mpv stopped reading it, its memory for it full
+    /// (`--demuxer-max-bytes`) or the stream ended: the source has given it
+    /// up by then (an RTSP server ends the session a minute after the last
+    /// read, a UDP buffer overflows, HLS segments expire), so only live can
+    /// follow. Unknown (an older mpv): nothing held, as if kept.
     pub async fn live_buffer(&self) -> Option<LiveBuffer> {
         let Ok(state) = self.command(json!(["get_property", "demuxer-cache-state"])).await else {
             return Some(LiveBuffer { ahead: 0.0, bytes: 0, max: None });
@@ -1302,8 +1298,8 @@ impl Mpv {
     }
 
     /// Playback stands still though it should not: what mpv says of it, for
-    /// the log (0.8.35). Whether data come, and whether the sound goes on,
-    /// tells a source that stopped from an output that is stuck.
+    /// the log. Whether data come, and whether the sound goes on, tells a
+    /// source that stopped from an output that is stuck.
     pub async fn standstill(&self) -> String {
         let get = async |p: &str| self.command(json!(["get_property", p])).await;
         let waiting = match get("paused-for-cache").await {
@@ -1358,7 +1354,7 @@ impl Mpv {
     }
 
     /// While something covers the picture, it shows the cards itself: mpv
-    /// draws them below it (0.8.40). `None`: mpv shows them again.
+    /// draws them below it. `None`: mpv shows them again.
     pub async fn cover(&self, by: Option<Cover>) {
         let covered = by.is_some();
         *self.cover.lock().unwrap() = by;
@@ -1392,8 +1388,8 @@ impl Mpv {
         let _ = self.command(json!({"name": "osd-overlay", "id": o.id(), "format": "none", "data": ""})).await;
     }
 
-    /// A card on the TV for `ms` (0.7.22), replacing the one shown; not
-    /// without a picture. False if mpv did not take it (yet).
+    /// A card on the TV for `ms`, replacing the one shown; not without a
+    /// picture. False if mpv did not take it (yet).
     pub async fn show_card(&self, card: &super::card::Card, ms: u64) -> bool {
         if !self.osd {
             return true;
@@ -1614,7 +1610,7 @@ impl Mpv {
     ///
     /// prmpd writes it itself (mpv's `show-text`, renewed every second)
     /// rather than toggling mpv's statistics script, which needs Lua and
-    /// its key bindings and stayed invisible on some builds (0.7.4).
+    /// its key bindings and stayed invisible on some builds.
     pub async fn toggle_statistics(self: &Arc<Self>) -> Result<bool, MpvError> {
         let on = {
             let mut v = self.view.lock().unwrap();
@@ -1697,13 +1693,19 @@ impl Mpv {
         let (played, same) = if now { (2000, 2) } else { (10_000, 3) };
         let limit = if now { 20 } else { 45 };
         let (mut last, mut streak, mut applied) = (None, 0, false);
-        for _ in 0..limit {
+        let mut looks = 0;
+        while looks < limit {
             tokio::time::sleep(Duration::from_secs(2)).await;
             if self.has_exited() || self.bars_run.load(Ordering::SeqCst) != run {
                 break;
             }
+            // Paused, it waits.
             let st = self.state();
-            if st.paused || st.position_now().unwrap_or(0) < from + played {
+            if st.paused {
+                continue;
+            }
+            looks += 1;
+            if st.position_now().unwrap_or(0) < from + played {
                 continue;
             }
             let meta =
@@ -2707,7 +2709,7 @@ mod tests {
     }
 
     /// Black bars are found and removed (on request, and by themselves),
-    /// and the picture settings reach mpv (0.7.3).
+    /// and the picture settings reach mpv.
     #[tokio::test]
     async fn real_mpv_black_bars_and_view() {
         if !have_tools() {
@@ -2899,7 +2901,7 @@ mod tests {
 
     #[test]
     fn why_opening_failed() {
-        // A FRITZ!Box refusing RTP over TCP (mpv's own default until 0.8.19).
+        // A FRITZ!Box refusing RTP over TCP (mpv's own default).
         let messages = [
             "[ffmpeg/demuxer] rtsp: CSeq 3 expected, 0 received.",
             "[ffmpeg/demuxer] rtsp: method SETUP failed: 461Unkown",

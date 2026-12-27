@@ -21,7 +21,8 @@
 //! [`testrun`] tests the lights against a click signal.
 //!
 //! Runtime: [`Lights::start`], [`Z2m::start`] and [`Z2m::native`] spawn
-//! tasks and must be called within a Tokio runtime. All changes go through
+//! tasks and must be called within a Tokio runtime. All changes that repeat
+//! (music, atmospheres, fades) go through
 //! one queue with a message budget for the whole network (12 a second,
 //! bursts of 6): changes that follow the music are dropped when late or
 //! over budget, others wait. Brightness is 0–254 and colours `#rrggbb`, as
@@ -505,11 +506,10 @@ impl Runtime {
 
     fn start_test(&mut self, plan: Arc<Plan>, now: Instant) {
         self.end_test("stopped", now);
-        let targets = self.effects.all();
         let lights = self.effects.settings.lights.clone();
-        tracing::info!("lights: {:?} test on {}", plan.kind, targets.join(", "));
-        if targets.is_empty() {
-            let mut t = testrun::TestRun::new(plan, targets, lights, now);
+        tracing::info!("lights: {:?} test on {}", plan.kind, lights.join(", "));
+        if lights.is_empty() {
+            let mut t = testrun::TestRun::new(plan, lights, now);
             t.state = "no_lights";
             self.test = Some(t);
             self.end_test("no_lights", now);
@@ -520,7 +520,7 @@ impl Runtime {
         if self.saved.is_none() {
             self.take_over();
         }
-        self.test = Some(testrun::TestRun::new(plan, targets, lights, now));
+        self.test = Some(testrun::TestRun::new(plan, lights, now));
         self.update_status(now);
     }
 
@@ -610,7 +610,7 @@ async fn run(
                         }
                     }
                     Input::Settings { settings, enabled } => {
-                        let changed_lights = settings.lights != rt.effects.settings.lights || settings.group != rt.effects.settings.group;
+                        let changed_lights = settings.lights != rt.effects.settings.lights;
                         rt.enabled = enabled;
                         if rt.test.is_some() {
                             // A new lead applies to the test's next changes.

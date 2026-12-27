@@ -3,12 +3,13 @@
 Start here to pick the project up. This file says how the work is done:
 building, testing, releasing, the conventions every revision follows, and
 where things stand. *What* is built and *why* is in
-[`DESIGN.md`](DESIGN.md); the network API in [`API.md`](API.md); the tone
+[`DESIGN.md`](DESIGN.md), what each version changed in
+[`HISTORY.md`](HISTORY.md); the network API in [`API.md`](API.md); the tone
 of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.60**, configuration format **31**, interface version **2**, December 2026.
+State: version **0.8.61**, configuration format **31**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -21,9 +22,9 @@ lights. Every part can be switched off.
 
 Reading order for the code: `DESIGN.md` §3 (architecture, the map of
 prmpd's modules, stored data), §6 (the app's packages and stored data),
-§8.15 (where each part lives), then the `//!` comment at the top of each
-Rust file and the KDoc of the Kotlin classes, which say what each piece
-does and often why.
+§10 (where each part lives), the section of §8 about the part, then the
+`//!` comment at the top of each Rust file and the KDoc of the Kotlin
+classes, which say what each piece does and often why.
 
 ## 2. Building and testing
 
@@ -71,16 +72,17 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 150 as of 0.8.60 without the Robolectric ones, one skipped (`LiveServerTest`, which runs
-  the API client against a real player when `PRMP_E2E_URI` holds a
-  pairing link; CI does that in the `android-e2e` job).
+- Unit tests: 150 as of 0.8.61 without the Robolectric ones, one skipped
+  (`LiveServerTest`, which runs the API client against a real player when
+  `PRMP_E2E_URI` holds a pairing link; CI does that in the `android-e2e`
+  job).
 - `NowLayoutDragTest`, `PlaybackServiceTest`, `ReorderScrollTest` and
   `AppBarTest` are the Robolectric tests.
   Robolectric downloads its Android runtime from Maven Central when it first
   runs; in a sandbox without that access, leave these tests (and the
   Robolectric dependency) out of a local run, and let CI run them.
-- Lint: `app/build/reports/lint-results-debug.xml` lists 14 issues as of
-  0.8.40 (known, accepted warnings). A change must not add any. Typical
+- Lint: `app/build/reports/lint-results-debug.xml` lists 13 issues as of
+  0.8.61 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -95,8 +97,8 @@ cd android
    `CONFIG_VERSION` in `player/prmpd/src/config.rs`, add the migration
    step (in memory when read, and in `--migrate-config`'s rewrite of the
    file's text), and update `deploy/prmp.toml.example` and
-   `DESIGN.md` §8.14. Other stores have their own versions
-   (`DESIGN.md` §3.5 and §6): raise the version and migrate when the
+   the last chapter of `HISTORY.md`. Other stores have their own versions
+   (`DESIGN.md` §3.3 and §6): raise the version and migrate when the
    format changes; never drop a user's data or settings.
 4. **API**: change it consistently (route names, fields, error codes as in
    the rest of `api/`), update `docs/API.md` in the same commit (a test compares the
@@ -110,12 +112,14 @@ cd android
    `android/app/src/main/assets/help/{en,de}/` (each screen's **?** opens
    one; `HelpTest` checks links and that both languages have every page);
    `deploy/INSTALL.md` for anything set up on the player.
-6. **Design record**: a new section `### 8.13… <title> (<version>)` in
-   `DESIGN.md`, directly before `### 8.14 Versions` (the latest is
-   §8.13zzzj for 0.8.60; the next is §8.13zzzk). Say what was observed, what
-   the cause was (or is believed to be: say so when unconfirmed), what
-   changed, and what was decided against. Update the earlier section that
-   describes the same thing, and §9 if something remains to be confirmed.
+6. **Documents**: `DESIGN.md` says how prmp works now, in the present
+   tense: correct the section the change concerns, without mentioning the
+   version. `HISTORY.md` gets a chapter `## <version> <title>` before its
+   last one: what was observed, what the cause was (or is believed to be:
+   say so when unconfirmed), what changed, and what was decided against.
+   What remains to be confirmed goes into `DESIGN.md` §11. Comments in the
+   code explain it as it is, without version numbers (except for formats
+   that are migrated).
 7. Run the checks of §2 (Rust and Android).
 8. **Commit** on `main`:
 
@@ -160,15 +164,8 @@ cd android
 
 ## 5. Where things stand
 
-- Everything in `DESIGN.md` §8 is implemented. Confirmed in use: 0.8.19
-  to 0.8.22, the volume from the app (0.8.24), the Mediathek search
-  (0.8.25), the player's own remote (0.8.27), the ARD guide (0.8.29) and
-  the guide in the cable signal (0.8.30).
-- Not yet confirmed: the idle standby and the web page's back (0.8.10,
-  §8.13zn), light routines (0.8.13, §8.13zq), one HDMI signal across
-  videos (0.8.23, §8.13zza) and the ordinary sound before the audio
-  description (0.8.26, §8.13zzd).
-- Open questions and things to confirm on the hardware: `DESIGN.md` §9.
-  Planned but not built: `DESIGN.md` §5.5 and §9.
-- Experimental parts to be judged by the owner: lights from the music
-  (§8.4) and smart shuffle (§8.2).
+- Everything in `DESIGN.md` is implemented and in use, except what §5.5
+  and the end of §11 list as not built.
+- `DESIGN.md` §11 has what is not confirmed on the hardware yet, and what
+  is to be judged by someone who sees and hears it (surround presets,
+  lights that follow the music, smart shuffle).

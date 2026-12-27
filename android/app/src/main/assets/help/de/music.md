@@ -11,7 +11,7 @@ Der Reiter Musik zeigt die Musikbibliothek: alles, was der Player in seinem Musi
 ## Neue Musik
 Kopiere Dateien in den Musikordner des Players. Der Player bemerkt neue und geänderte Dateien selbst. **Neu einlesen** unter [Einstellungen](settings) → Player erzwingt einen vollständigen Durchlauf.
 
-Unterstützt werden FLAC, MP3, Ogg Vorbis, Opus und AAC/ALAC (M4A), Hörbücher (M4B, Audible AAX) mit ihren Kapiteln sowie Alben in einer einzigen Datei mit CUE-Datei. Cover stammen aus cover.jpg oder folder.jpg im Albumordner oder aus den Musikdateien selbst.
+Unterstützt werden FLAC, MP3, Ogg Vorbis, Opus und AAC (M4A), Hörbücher (M4B, Audible AAX) mit ihren Kapiteln sowie Alben in einer einzigen Datei mit CUE-Datei. Cover stammen aus cover.jpg oder folder.jpg im Albumordner oder aus den Musikdateien selbst.
 
 ## Bilder von Interpreten
 Interpreten erscheinen mit einem runden Bild. Es stammt aus einer dieser Dateien:

@@ -43,6 +43,8 @@ data class Track(
     @SerialName("duration_ms") val durationMs: Long? = null,
     /** As tagged: "1999", "1999-04-01", ... */
     val date: String? = null,
+    /** When it first came out, as tagged ([date] can be a reissue's). */
+    @SerialName("original_date") val originalDate: String? = null,
     /** Several genres are joined with "; ". */
     val genre: String? = null,
     /** Relative to the library root. */
@@ -1440,16 +1442,14 @@ data class RoutineRunning(
 /**
  * How the lights follow the music: [effect] scene, ambient, pulse or mood;
  * [intensity] 0–1; [lights] Zigbee2MQTT names in the order they stand;
- * [group] a Zigbee2MQTT group of them; [leadMs] how much earlier than the
- * sound commands are sent (−1000…2000; negative if the soundbar is slower
- * than the lights).
+ * [leadMs] how much earlier than the sound commands are sent (−1000…2000;
+ * negative if the soundbar is slower than the lights).
  */
 @Serializable
 data class LightsSettings(
     val effect: String = "scene",
     val intensity: Float = 0.6f,
     val lights: List<String> = emptyList(),
-    val group: String? = null,
     @SerialName("lead_ms") val leadMs: Int = 120,
 )
 
@@ -1473,7 +1473,6 @@ data class DiagSettings(
     val effect: String = "scene",
     @SerialName("lead_ms") val leadMs: Int = 0,
     val lights: List<String> = emptyList(),
-    val group: String? = null,
 )
 
 /** Counts of light commands while following the music, over [seconds]. */

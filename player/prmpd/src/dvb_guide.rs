@@ -1,6 +1,6 @@
-//! The broadcasters' own guide from the cable signal (0.8.30): the DVB
-//! event information table (EIT) that comes with every DVB-C channel,
-//! for channels a FRITZ!Box Cable (or another SAT>IP server) streams.
+//! The broadcasters' own guide from the cable signal: the DVB event
+//! information table (EIT) that comes with every DVB-C channel, for
+//! channels a FRITZ!Box Cable (or another SAT>IP server) streams.
 //!
 //! The channels are grouped by transponder (their `rtsp://` address
 //! without `pids=`). For each transponder that has a channel the ARD guide
@@ -12,11 +12,10 @@
 //!
 //! Each transponder takes a tuner of the box for up to a minute and a
 //! quarter, so none is tuned while a recording runs or is due within
-//! [`RECORDING_MARGIN_S`], nor (0.8.43) while live TV shows a channel from
-//! the box: there the picture stood still while the guide was read (up to
-//! 0.8.49 the box gave the guide the channel's tuner, see [`alongside`]). A
-//! channel or a recording that starts meanwhile ends the reading at once;
-//! what is left is read once the box is free again
+//! [`RECORDING_MARGIN_S`], nor while live TV shows a channel from the box:
+//! there the picture stood still while the guide was read (see
+//! [`alongside`]). A channel or a recording that starts meanwhile ends the
+//! reading at once; what is left is read once the box is free again
 //! (`tv_guide_update::start_rest`).
 
 use crate::tv::Channel;
@@ -38,8 +37,9 @@ const QUIET: Duration = Duration::from_secs(15);
 const MIN_TUNE: Duration = Duration::from_secs(10);
 /// No tuning while a recording runs or starts within this.
 pub const RECORDING_MARGIN_S: i64 = 600;
-/// At most so many transponders per update.
-const MAX_MUXES: usize = 24;
+/// At most so many transponders per update: as many as the cable has room
+/// for (47 to 862 MHz, 8 MHz each).
+const MAX_MUXES: usize = 102;
 
 /// While a transponder is read, how often to ask whether the box is needed.
 const ASK_EVERY: Duration = Duration::from_millis(200);
@@ -94,7 +94,7 @@ pub fn from_box(url: &str) -> bool {
 /// last one that had it too, which gets nothing any more (its session stays
 /// open). That suits changing channels, so the TV keeps it. A stream without
 /// it leaves the others alone: it shares the tuner of a stream on the same
-/// frequency or takes a free one (measured, DESIGN.md §8.13zzz).
+/// frequency or takes a free one (measured: HISTORY.md, 0.8.50).
 pub fn alongside(url: &str) -> String {
     match url.split_once('?') {
         Some((base, query)) if from_box(url) => {
@@ -227,7 +227,12 @@ pub fn muxes(channels: &[Channel], skip: &HashSet<i64>) -> Vec<Mux> {
         let url = format!("{key}{sep}pids={}", prmp_dvb::collect::PIDS.map(|p| p.to_string()).join(","));
         by.entry(key).or_insert_with(|| Mux { url, channels: Vec::new() }).channels.push((c.id, c.name.clone(), pids));
     }
-    by.into_iter().filter(|(k, _)| wanted.contains(k)).map(|(_, m)| m).take(MAX_MUXES).collect()
+    let mut l: Vec<Mux> = by.into_iter().filter(|(k, _)| wanted.contains(k)).map(|(_, m)| m).collect();
+    if l.len() > MAX_MUXES {
+        tracing::warn!("DVB guide: {} frequencies in the channel list, only {MAX_MUXES} are read", l.len());
+        l.truncate(MAX_MUXES);
+    }
+    l
 }
 
 /// The service of each channel of `mux` (by its program map PID, else
@@ -421,8 +426,7 @@ fn same_title(a: &str, b: &str) -> bool {
 
 /// What the base guide knows and the event does not (the episode, the
 /// picture…), from the base programme it mostly overlaps, if that is the
-/// same one (0.8.51; before, a regional window or a programme changed at
-/// short notice got the details of what the base guide had there).
+/// same one.
 pub fn fill(base: &[Programme], list: &mut [Programme]) {
     for p in list {
         let len = p.stop - p.start;

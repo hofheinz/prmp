@@ -153,6 +153,17 @@ enum Cmd {
 }
 
 fn main() -> anyhow::Result<()> {
+    // `prmpctl status | head -3`: printing panics once the reader has seen
+    // enough. End quietly instead, as other commands do. (Not by the signal
+    // SIGPIPE: that would end it, too, when prmpd closes a connection.)
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        let text = p.payload().downcast_ref::<String>().map_or("", |s| s);
+        if text.starts_with("failed printing to stdout") && text.contains("Broken pipe") {
+            std::process::exit(0);
+        }
+        report(p);
+    }));
     let args = Args::parse();
     let p = Player { socket: args.socket };
     match args.cmd {

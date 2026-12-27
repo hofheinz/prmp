@@ -1,11 +1,11 @@
-//! The ARD programme guide (0.8.29): the broadcasters' own data for the
-//! ARD channels and their regional programmes, and for ONE, ARD alpha,
-//! tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, about a
-//! week ahead: long descriptions (with cast and crew), pictures, episode
-//! numbers, subtitles and audio description, and the programme's video in
-//! the ARD Mediathek. It comes on top of the XMLTV guide: for a channel it
-//! knows, its programmes take the XMLTV guide's place for the hours it
-//! covers; other channels keep the XMLTV guide's.
+//! The ARD programme guide: the broadcasters' own data for the ARD channels
+//! and their regional programmes, and for ONE, ARD alpha, tagesschau24,
+//! phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, about a week ahead: long
+//! descriptions (with cast and crew), pictures, episode numbers, subtitles
+//! and audio description, and the programme's video in the ARD Mediathek.
+//! It comes on top of the XMLTV guide: for a channel it knows, its
+//! programmes take the XMLTV guide's place for the hours it covers; other
+//! channels keep the XMLTV guide's.
 //!
 //! The data is the public API behind the ARD Mediathek's programme guide
 //! (`programm-api.ard.de`, one request per day for all channels needed);

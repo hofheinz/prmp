@@ -3,8 +3,9 @@
 //! - Before playing: wake the TV if needed (and remember that we did), or
 //!   refuse with "TV in use" if it is on and showing another source, unless
 //!   the client overrides.
-//! - After a configurable idle time: switch off only what we switched on, and
-//!   only while the Pi is still the active source.
+//! - After a configurable idle time: switch it off if it shows the player,
+//!   whoever switched it on. A TV that shows another source, or does not say
+//!   what it shows, stays on.
 
 use crate::config::{CecConfig, VolumeTarget};
 use prmp_cec::{BusState, Cec, LA_AUDIO_SYSTEM, LA_TV, PowerStatus};
@@ -82,19 +83,19 @@ struct PowerState {
     /// The idle switch-off has happened for this idle period.
     idle_done: bool,
     /// The TV acknowledges but has not answered `<Give Device Power
-    /// Status>` while being woken (0.7.19): waking waits a short while
-    /// instead of up to 20 s for an answer that does not come.
+    /// Status>` while being woken: waking waits a short while instead of up
+    /// to 20 s for an answer that does not come.
     tv_silent: bool,
-    /// Where volume commands went last time it worked (0.7.19): the
-    /// configured target, or the other one when that did not acknowledge.
+    /// Where volume commands went last time it worked: the configured
+    /// target, or the other one when that did not acknowledge.
     volume_to: Option<u8>,
-    /// The volume level by CEC (0.8.33): how often in a row the TV and
-    /// the soundbar did not say it, and whether one has.
+    /// The volume level by CEC: how often in a row the TV and the soundbar
+    /// did not say it, and whether one has.
     level_misses: [u8; 2],
     level_known: bool,
-    /// We have had a CEC address at some point (0.8.6). A display that
-    /// never gives one (a monitor, a DVI adapter, a TV whose HDMI port
-    /// has no CEC) is not "off" for lack of it.
+    /// We have had a CEC address at some point. A display that never gives
+    /// one (a monitor, a DVI adapter, a TV whose HDMI port has no CEC) is
+    /// not "off" for lack of it.
     seen_address: bool,
 }
 
@@ -158,11 +159,11 @@ impl Power {
     }
 
     /// The TV is known to be off: it said it went to standby (or reported
-    /// standby) and has not said otherwise since, or it dropped hotplug
-    /// (no CEC address, after there was one). A video or the radio paused
-    /// then is not on the screen, so the TV must be woken before anything
-    /// plays (0.7.17). A display that has never given an address (no CEC
-    /// at all) is never "off" (0.8.6): waking it cannot work anyway.
+    /// standby) and has not said otherwise since, or it dropped hotplug (no
+    /// CEC address, after there was one). A video or the radio paused then
+    /// is not on the screen, so the TV must be woken before anything plays.
+    /// A display that has never given an address (no CEC at all) is never
+    /// "off": waking it cannot work anyway.
     pub fn tv_off(&self) -> bool {
         let Some(cec) = &self.cec else { return false };
         if !cec.has_address() {
@@ -170,6 +171,11 @@ impl Power {
         }
         self.address_seen();
         matches!(cec.state().tv_power, Some(PowerStatus::Standby | PowerStatus::ToStandby))
+    }
+
+    /// The TV is known to be on: it said so, or prmpd woke it.
+    pub fn tv_on(&self) -> bool {
+        self.cec.as_ref().is_some_and(|c| c.has_address() && c.state().tv_power.is_some_and(|p| p.is_on()))
     }
 
     /// Whether the TV shows another device or one of its own sources, as
@@ -187,8 +193,8 @@ impl Power {
     /// the TV has to be woken. Call from a blocking context. Fails only
     /// when the TV shows another source (and not `force`): a TV that does
     /// not take part in CEC (switched off in its settings: Anynet+,
-    /// SimpLink, Bravia Sync, …) or a CEC error leaves the TV as it is,
-    /// and playback goes on (0.7.19; before, it was refused).
+    /// SimpLink, Bravia Sync, …) or a CEC error leaves the TV as it is, and
+    /// playback goes on.
     pub fn prepare_blocking(&self, force: bool) -> Result<(), PowerError> {
         let Some(cec) = &self.cec else { return Ok(()) };
         let tv = match cec.tv_power() {
@@ -202,7 +208,7 @@ impl Power {
                 // No address: usually a TV in standby that dropped hotplug.
                 // A display that has never given one and did not after
                 // being woken either has no CEC (a monitor): it is asked
-                // again, but nothing waits for it (0.8.6).
+                // again, but nothing waits for it.
                 let no_cec = {
                     let st = self.state.lock().unwrap();
                     st.tv_silent && !st.seen_address
@@ -255,7 +261,7 @@ impl Power {
                     // to have been, before the TV went to standby). Nobody
                     // answering is the usual case when the TV shows the
                     // player but was switched to it by its own remote: the
-                    // TV says nothing then (0.7.6; before, it asked).
+                    // TV says nothing then.
                     match st.other_source() {
                         Some(pa) if !force => {
                             tracing::info!("the TV shows another source ({}): asking first", prmp_cec::pa_string(pa));
@@ -343,11 +349,10 @@ impl Power {
     /// it shows prmp, whoever switched it on (another active source is
     /// left alone), then stop the picture (a TV left on sees no signal).
     ///
-    /// The standby goes out while the picture is still there (0.8.10):
-    /// some TVs seem to take `<Standby>` only from the source they show,
-    /// and one without a signal is not shown any more; before, the picture
-    /// went off first and such a TV stayed on with "no signal". The TV is asked first who it shows when that is not
-    /// known to be the player, and whether it went off afterwards; a TV
+    /// The standby goes out while the picture is still there: some TVs seem to take `<Standby>`
+    /// only from the source they show, and one without a signal is not shown any more; before, the
+    /// picture went off first and such a TV stayed on with "no signal". The TV is asked first who
+    /// it shows when that is not known to be the player, and whether it went off afterwards; a TV
     /// still on is asked once more. True: the TV was switched off now.
     pub fn idle_tick_blocking(&self) -> bool {
         let minutes = self.idle_off_minutes;
@@ -448,14 +453,14 @@ impl Power {
     /// Volume up/down/mute by CEC: to the configured target (the TV, or the
     /// soundbar); if nothing acknowledges there, to the other one (a TV
     /// with a soundbar that takes them itself, or a TV without a soundbar
-    /// while the target is the soundbar), which is then kept (0.7.19).
+    /// while the target is the soundbar), which is then kept.
     pub fn volume_blocking(&self, cmd: VolumeCmd) -> Result<(), PowerError> {
         let cec = self.cec.as_ref().ok_or(PowerError::Unavailable)?;
         let configured = match self.cfg.volume_target {
             VolumeTarget::Tv => LA_TV,
             VolumeTarget::AudioSystem => LA_AUDIO_SYSTEM,
             // A Panasonic TV acknowledges volume keys from a player and
-            // ignores them, so the soundbar never got them (0.8.24).
+            // ignores them, so the soundbar never got them.
             VolumeTarget::Auto if cec.state().tv_vendor == Some(prmp_cec::vendor::PANASONIC) => LA_AUDIO_SYSTEM,
             VolumeTarget::Auto => LA_TV,
         };
@@ -497,11 +502,11 @@ impl Power {
         }
     }
 
-    /// The volume level and mute (0.8.33), from the device that took the
-    /// last volume key, or from the soundbar when that was the TV and the
-    /// soundbar plays its sound. `None` if neither says: one that refuses
-    /// or repeatedly does not answer is not asked again until the TV was
-    /// off. Blocks up to 1 s for each device.
+    /// The volume level and mute, from the device that took the last volume
+    /// key, or from the soundbar when that was the TV and the soundbar
+    /// plays its sound. `None` if neither says: one that refuses or
+    /// repeatedly does not answer is not asked again until the TV was off.
+    /// Blocks up to 1 s for each device.
     pub fn volume_level_blocking(&self) -> Option<(u8, bool)> {
         let cec = self.cec.as_ref()?;
         let to = self.state.lock().unwrap().volume_to?;

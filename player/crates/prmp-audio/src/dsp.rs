@@ -11,7 +11,7 @@ pub enum Layout {
     #[default]
     Stereo,
     /// 5.1 upmixed from stereo, in HDMI (CEA-861) order as used by
-    /// vc4-hdmi: FL FR LFE FC RL RR (confirmed with speaker-test in M0).
+    /// vc4-hdmi: FL FR LFE FC RL RR (confirmed with speaker-test).
     Surround51,
 }
 

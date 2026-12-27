@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * An item held at the edge of a long list makes the list scroll (0.8.54):
+ * An item held at the edge of a long list makes the list scroll:
  * from one end to the other in one go, with the finger staying where it is.
  */
 @RunWith(RobolectricTestRunner::class)

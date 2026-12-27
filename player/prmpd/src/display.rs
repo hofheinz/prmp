@@ -22,7 +22,7 @@ struct Screen {
     /// The picture is switched off (idle).
     blanked: bool,
     /// Given to mpv ([`Display::release`]) and not taken back since; the
-    /// black screen is kept meanwhile (without the output, 0.8.23).
+    /// black screen is kept meanwhile (without the output).
     released: bool,
     /// The output was connected at the last [`Display::check_hotplug`].
     connected: bool,
@@ -67,9 +67,9 @@ impl Display {
         if generation.is_some_and(|g| g != self.generation.load(Ordering::SeqCst)) {
             return Ok(());
         }
-        // Kept under mpv (0.8.23): the output back, without the TV
-        // resyncing. Busy while mpv still holds it; another failure: a
-        // black screen anew, as before.
+        // Kept under mpv: the output back, without the TV resyncing. Busy
+        // while mpv still holds it; another failure: a black screen anew,
+        // as before.
         if s.released
             && let Some(b) = s.black.as_mut()
         {
@@ -167,8 +167,8 @@ impl Display {
     }
 
     /// The same with what is drawn on the black screen: it stays on the TV
-    /// until mpv is there (0.8.48), and is black again by the time mpv
-    /// ends, which shows this screen once more.
+    /// until mpv is there, and is black again by the time mpv ends, which
+    /// shows this screen once more.
     pub fn release_drawn(self: &Arc<Self>) {
         let generation = self.give_up(true);
         let d = self.clone();
@@ -219,11 +219,9 @@ impl Display {
     }
 
     /// Re-set the mode after the TV came back (HDMI hot-plug); not while
-    /// the picture is switched off.
-    /// No black screen yet (the TV was off, without hotplug, when prmpd
-    /// started, or did not come back after a video): shown now, unless
-    /// the display is mpv's (0.7.19; before, the console showed until the
-    /// next video ended).
+    /// the picture is switched off. No black screen yet (the TV was off,
+    /// without hotplug, when prmpd started, or did not come back after a
+    /// video): shown now, unless the display is mpv's.
     pub fn refresh(&self) {
         let mut s = self.screen.lock().unwrap();
         if s.blanked {
@@ -250,11 +248,11 @@ impl Display {
         }
     }
 
-    /// Called every half minute (0.8.6): show black once a TV is plugged
-    /// in or switched on, and again when it comes back after dropping
-    /// hotplug. With CEC, the bus says so sooner ([`Display::refresh`]);
-    /// this is for displays and set-ups without it. Does nothing while
-    /// mpv has the output or the picture is off.
+    /// Called every half minute: show black once a TV is plugged in or
+    /// switched on, and again when it comes back after dropping hotplug.
+    /// With CEC, the bus says so sooner ([`Display::refresh`]); this is for
+    /// displays and set-ups without it. Does nothing while mpv has the
+    /// output or the picture is off.
     pub fn check_hotplug(&self) {
         let mut s = self.screen.lock().unwrap();
         if !self.enabled || s.released || s.blanked {

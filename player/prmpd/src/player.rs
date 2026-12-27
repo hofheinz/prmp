@@ -11,7 +11,7 @@
 //! switched off are in `player_remote.rs`, `player_guide.rs` and
 //! `player_tvpower.rs`. Starting one thing ends or pauses the others.
 //!
-//! Contract with the API (`api.rs`): the public `async` methods are the
+//! Contract with the API (`api/mod.rs`): the public `async` methods are the
 //! commands; they return [`PlayerError`], which the API maps to its error
 //! codes, and the API answers most of them with [`Player::status`]. A
 //! `force` argument lets a command switch the TV over even when it shows
@@ -141,7 +141,7 @@ pub struct PState {
     pub muted: bool,
     /// With CEC (or no) volume control: the player's own level on top
     /// (0–100, default 100 = unchanged) and mute, e.g. for the phone's
-    /// volume keys (0.6.13).
+    /// volume keys.
     #[serde(default)]
     pub trim: Option<u8>,
     #[serde(default)]
@@ -152,12 +152,11 @@ pub struct PState {
     /// The display mode for videos: "auto" (unset) or a fixed `WxH@R`.
     #[serde(default)]
     pub video_mode: Option<String>,
-    /// When black bars are removed by themselves (0.7.3; unset: DVDs).
+    /// When black bars are removed by themselves (unset: DVDs).
     #[serde(default)]
     pub black_bars: Option<crate::video::view::BlackBars>,
-    /// Remote keys assigned to actions (0.7.3): the key's name, `_long`
-    /// behind it for holding it down → the action (see
-    /// [`crate::actions`]).
+    /// Remote keys assigned to actions: the key's name, `_long` behind it
+    /// for holding it down → the action (see [`crate::actions`]).
     #[serde(default)]
     pub remote_keys: std::collections::BTreeMap<String, String>,
     /// How long a channel number's digits wait for more (`[input]
@@ -167,7 +166,7 @@ pub struct PState {
     #[serde(default)]
     pub long_press_ms: Option<u32>,
     /// Whether a playlist of online videos goes on to the next video by
-    /// itself (0.8.18; unset: yes). Other lists never do.
+    /// itself (unset: yes). Other lists never do.
     #[serde(default)]
     pub online_autoplay: Option<bool>,
 }
@@ -405,7 +404,7 @@ impl Provider for QueueProvider {
     }
 }
 
-/// Why a command failed; `api.rs` maps each to an HTTP status and code
+/// Why a command failed; `api/mod.rs` maps each to an HTTP status and code
 /// (given here).
 #[derive(Debug, thiserror::Error)]
 pub enum PlayerError {
@@ -470,7 +469,7 @@ pub struct Player {
     cfg: Config,
     tv: Mutex<TvWatch>,
     tv_back: Mutex<tvpower_ctl::TvBack>,
-    /// Volume keys whose level is being asked for (0.8.33).
+    /// Volume keys whose level is being asked for.
     volume_keys: Mutex<volume_ctl::VolumeKeys>,
     /// The volume control configured (`[audio] volume`; "auto": CEC if
     /// the adapter opened, else software).
@@ -484,12 +483,12 @@ pub struct Player {
     videos: Option<Arc<crate::video::Videos>>,
     /// The lights (when `[lights] enabled` and reachable).
     pub lights: Option<Arc<crate::lights::LightsCtl>>,
-    /// The keys of remote controls (0.8.47).
+    /// The keys of remote controls.
     pub keys: keys_ctl::Keys,
     /// How often the channel was opened again by itself since it was
-    /// chosen, or since it last played for a while (0.8.35).
+    /// chosen, or since it last played for a while.
     tv_tries: std::sync::atomic::AtomicUsize,
-    /// Channels up (or down) asked for and not yet gone (0.8.43).
+    /// Channels up (or down) asked for and not yet gone.
     tv_steps: std::sync::atomic::AtomicI32,
     /// Keys that came from remote controls, for the log.
     keys_seen: std::sync::atomic::AtomicU64,
@@ -508,12 +507,12 @@ pub struct Player {
     /// Web pages (when `[web] enabled`), and the one open on the TV.
     web: Option<Arc<crate::web::Web>>,
     web_now: Mutex<Option<Arc<web_ctl::WebSession>>>,
-    /// Teletext of the channel playing (0.8.16).
+    /// Teletext of the channel playing.
     pub teletext: Arc<crate::teletext::Teletext>,
-    /// Information pages (0.8.40, when `[info_pages] enabled`).
+    /// Information pages (when `[info_pages] enabled`).
     info: Option<Arc<crate::info::Info>>,
-    /// The illustrated TV guide's small pictures (0.8.53), and those of the
-    /// page last shown, for opening it again.
+    /// The illustrated TV guide's small pictures, and those of the page
+    /// last shown, for opening it again.
     guide_images: std::sync::OnceLock<Arc<crate::guide_images::GuideImages>>,
     guide_page_pictures: Mutex<crate::guide_page::Pictures>,
     /// A recording to be stopped if the key is pressed again.
@@ -558,10 +557,11 @@ pub mod web_ctl;
 /// What we saw of the TV, to tell an automatic standby from the user's.
 #[derive(Debug, Default, Clone, Copy)]
 struct TvWatch {
+    /// Since when it is on, as far as noticed (see [`Player::note_tv`]).
     on_since: Option<Instant>,
     last_key: Option<Instant>,
     last_rewake: Option<Instant>,
-    /// When it last took our `<Standby>` (0.8.34).
+    /// When it last took our `<Standby>`.
     sent_off: Option<Instant>,
     /// Counts the TV's own standby reports (another device's `<Standby>`
     /// waits to see whether the TV's follows).
@@ -1039,7 +1039,7 @@ impl Player {
     }
 
     /// The idle time counts from now, unless something plays or is about to
-    /// (0.8.57: the queue may be cleared while a film plays).
+    /// (the queue may be cleared while a film plays).
     pub(super) fn idle_from_now(&self) {
         let opens = self.starting.lock().unwrap().is_some()
             || self.active_video().is_some_and(|a| !a.mpv.has_exited() && !a.mpv.state().started);
@@ -1054,7 +1054,7 @@ impl Player {
         self.play_or(item, item.is_none(), force).await
     }
 
-    /// Go on with the music, whatever else is on (0.8.47).
+    /// Go on with the music, whatever else is on.
     pub async fn play_music(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
         if !self.music_enabled() {
             return Err(Off(Part::Music).into());
@@ -1667,6 +1667,16 @@ impl Player {
         }
     }
 
+    /// Asked regularly: is the TV on? Not every TV says so when it comes on:
+    /// prmpd woke it, or it only answers when asked.
+    pub fn note_tv(&self) {
+        // Asked with the watch held: a standby that comes now is noted after.
+        let mut tv = self.tv.lock().unwrap();
+        if self.power.tv_on() {
+            tv.on_since.get_or_insert_with(Instant::now);
+        }
+    }
+
     /// React to CEC bus events.
     pub async fn on_bus_event(self: &Arc<Self>, ev: BusEvent) {
         match &ev {
@@ -1711,11 +1721,11 @@ impl Player {
                 };
                 self.on_tv_off(tvpower_ctl::Away::Standby(Some(tv))).await;
             }
-            // Another device's <Standby> (0.7.19): a soundbar's or another
-            // remote's "all off". If the TV does not report its own within
-            // a moment and does not say it is on, it went dark without
-            // saying so (some TVs do): pause (or stop) what plays, as for
-            // the TV's standby, but never wake it again.
+            // Another device's <Standby>: a soundbar's or another remote's
+            // "all off". If the TV does not report its own within a moment
+            // and does not say it is on, it went dark without saying so
+            // (some TVs do): pause (or stop) what plays, as for the TV's
+            // standby, but never wake it again.
             BusEvent::Standby { from } if self.tv_off_matters() => {
                 let seen = self.tv.lock().unwrap().standbys;
                 let p = self.clone();
@@ -1739,10 +1749,10 @@ impl Player {
                     p.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
                 });
             }
-            // Hotplug dropped (0.8.6): some TVs go to standby without a
-            // word on the bus, only taking the hotplug line down (and with
-            // it our address, so their <Standby> could not reach us). If it
-            // is still down after a moment, the TV is off: pause (or stop)
+            // Hotplug dropped: some TVs go to standby without a word on the
+            // bus, only taking the hotplug line down (and with it our
+            // address, so their <Standby> could not reach us). If it is
+            // still down after a moment, the TV is off: pause (or stop)
             // what plays, as for its standby, but never wake it again. A
             // short drop (a mode change, an AV receiver switching) is not.
             BusEvent::AddressChanged(None) if self.tv_off_matters() => {
@@ -1759,9 +1769,9 @@ impl Player {
                     p.on_tv_off(tvpower_ctl::Away::Standby(None)).await;
                 });
             }
-            // Another input or one of the TV's own apps (0.7.27): as if
-            // the TV went off; it comes back as `tv_on` says when the TV
-            // shows us again.
+            // Another input or one of the TV's own apps: as if the TV went
+            // off; it comes back as `tv_on` says when the TV shows us
+            // again.
             BusEvent::ActiveSource { ours: false, .. }
                 if self.cfg.cec.pause_on_source_change && self.tv_off_matters() =>
             {
@@ -1784,8 +1794,7 @@ mod tests {
         PState { items: (1..=n).map(|i| QueueItem { id: i, track_id: i as i64 * 10 }).collect(), ..Default::default() }
     }
 
-    /// The configuration counts until something else is chosen in the app
-    /// (until 0.8.57, three settings were copied from it once).
+    /// The configuration counts until something else is chosen in the app.
     #[test]
     fn sound_settings_from_the_file() {
         let mut c = Config::default();
@@ -1834,7 +1843,7 @@ mod tests {
         assert_eq!(standby_reaction(TvStandby::Rewake, key, now, min), Reaction::Pause);
         let again = TvWatch { last_rewake: ago(3), ..tv };
         assert_eq!(standby_reaction(TvStandby::Rewake, again, now, min), Reaction::Pause);
-        let unknown = TvWatch { on_since: None, ..tv };
+        let unknown = TvWatch::default();
         assert_eq!(standby_reaction(TvStandby::Rewake, unknown, now, min), Reaction::Pause);
     }
 

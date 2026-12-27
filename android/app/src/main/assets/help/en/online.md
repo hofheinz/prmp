@@ -43,4 +43,4 @@ After a pause, the stream continues where you stopped it, some way behind live. 
 While a list plays, the skip buttons in [Now playing](now-playing) go to the next or previous video. Only a **playlist** (your own, or one from YouTube or another site) goes on to its next video by itself; search results, favourites and history stop after each video. To stop that for playlists too, turn off **Autoplay** in Now playing or in Settings → TV & video.
 
 ## When videos no longer play
-Sites like YouTube change often, and the player has to keep up. If searching or playing suddenly fails, see “Online videos no longer play” under [Troubleshooting](troubleshooting). Videos that need signing in, are age-restricted or are region-locked do not play.
+Sites like YouTube change often, and the player has to keep up. If searching or playing suddenly fails, see “Online videos no longer play” under [Troubleshooting](troubleshooting). Videos that need signing in or are age-restricted play only with the cookies of a signed-in browser (**[online_video] cookies** in the player's configuration). Region-locked videos do not play.

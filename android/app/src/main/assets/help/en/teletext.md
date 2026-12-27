@@ -7,7 +7,7 @@ Many channels still send teletext: news, sport results, the TV guide and more, o
 - **Other channels from your provider** (for example a cable router that passes on TV channels) carry teletext in their broadcast. The player opens a second connection to the channel for it, which needs **ffmpeg** on the player. Pages arrive as they are broadcast, so the first ones take a few seconds and all of them up to half a minute. Some routers allow only a limited number of connections at a time; if teletext stays empty, that may be the reason. From a FRITZ!Box, the second connection carries only the teletext, a few kilobytes a second.
 - **Internet streams** carry no teletext. Channels without a teletext website, such as ZDF and 3sat, which no longer offer theirs, then have none; the app says so.
 
-The player stops receiving teletext a few minutes after you last looked at it. Its log says where each channel's teletext comes from, in lines starting with "teletext for", and whether a channel's broadcast carries any.
+Once you have opened it, the player receives a channel's teletext for as long as the channel plays, and then stops a few minutes after you last looked at it. Its log says where each channel's teletext comes from, in lines starting with "teletext for", and whether a channel's broadcast carries any.
 
 ## In the app
 While a channel plays, the page button in the [Live TV](tv) tab and the **Teletext** button in [Now playing](now-playing) open teletext:

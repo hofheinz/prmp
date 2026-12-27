@@ -189,7 +189,7 @@ struct TvPlayReq {
     channel: Option<i64>,
     number: Option<u32>,
     step: Option<i32>,
-    /// The channel watched before the one playing (0.8.33).
+    /// The channel watched before the one playing.
     previous: bool,
     force: bool,
 }
@@ -239,7 +239,7 @@ fn programme(p: &crate::tv_guide::Programme, small: bool) -> Value {
     v
 }
 
-/// A small picture of the guide (0.8.52), fetched now if it is not ready.
+/// A small picture of the guide, fetched now if it is not ready.
 async fn guide_image(
     State(app): State<AppState>,
     Path(id): Path<String>,
@@ -276,8 +276,7 @@ struct GuideDayQ {
 }
 
 /// The programmes of all visible channels side by side, for a guide like a
-/// printed one (0.8.51). Descriptions are cut short; [`guide`] has
-/// them whole.
+/// printed one. Descriptions are cut short; [`guide`] has them whole.
 async fn guide_day(State(app): State<AppState>, Query(q): Query<GuideDayQ>) -> ApiResult {
     let ch = app.player.channels()?;
     let from = q.from.unwrap_or_else(crate::clock::now);
@@ -324,8 +323,8 @@ struct GuideSearchQ {
     limit: Option<usize>,
 }
 
-/// Programmes still to come (or on) by their words, on all visible channels
-/// (0.8.51; descriptions since 0.8.52).
+/// Programmes still to come (or on) by their words, on all visible
+/// channels.
 async fn guide_search(State(app): State<AppState>, Query(q): Query<GuideSearchQ>) -> ApiResult {
     let ch = app.player.channels()?;
     let small = app.guide_images.on(&ch);
@@ -363,7 +362,7 @@ struct GuideMediathekQ {
 }
 
 /// A programme's video in the ARD Mediathek (its id from the guide) as an
-/// online video, to play like a Mediathek search result (0.8.29).
+/// online video, to play like a Mediathek search result.
 async fn guide_mediathek(State(app): State<AppState>, Query(q): Query<GuideMediathekQ>) -> ApiResult {
     app.player.online()?;
     if !crate::ard_guide::valid_id(&q.id) {
@@ -542,7 +541,8 @@ async fn teletext_step(State(app): State<AppState>, Query(q): Query<TtxStepQ>) -
 
 // ---- recordings ----
 
-/// The recordings, newest first, and the space they take.
+/// The recordings (what is planned or runs first, then the newest first),
+/// and the space they take.
 async fn recordings(State(app): State<AppState>) -> ApiResult {
     let rec = app.player.recorder()?;
     let playing = app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording);

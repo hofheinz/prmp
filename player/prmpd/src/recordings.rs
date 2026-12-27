@@ -431,7 +431,7 @@ impl Recorder {
         let id = {
             let conn = self.db.conn();
             // The same programme twice: keep the first. One that is on
-            // starts "now", so its end tells (0.8.57).
+            // starts "now", so its end tells.
             let dup: Option<i64> = conn
                 .query_row(
                     "SELECT id FROM recordings WHERE channel_id = ?1 AND (start = ?2 OR stop = ?3)
@@ -763,8 +763,7 @@ async fn copy_stream(
 
 /// How ffmpeg and ffprobe are told to give up on a stream that sends
 /// nothing for 15 s. Their RTSP input has an option of its own and refuses
-/// the general one ("Option not found"; up to 0.8.48 no channel of a
-/// FRITZ!Box could be recorded).
+/// the general one ("Option not found").
 pub fn stream_timeout(url: &str) -> [&'static str; 2] {
     let rtsp = url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("rtsp://"));
     [if rtsp { "-timeout" } else { "-rw_timeout" }, "15000000"]

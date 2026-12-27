@@ -59,7 +59,7 @@ where
 }
 
 /// Pages with the weather, football and the like, on the TV (since config
-/// version 29, 0.8.40; see [`crate::info`]).
+/// version 29; see [`crate::info`]).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct InfoPagesConfig {
@@ -75,9 +75,9 @@ impl Default for InfoPagesConfig {
 }
 
 /// Remote controls: which ones connected to the player itself it takes
-/// (since config version 26, 0.8.27; Bluetooth or USB input devices, see
+/// (since config version 26; Bluetooth or USB input devices, see
 /// [`crate::input`]), and what the keys of these and of the TV's remote do
-/// (since 30, 0.8.47, see [`crate::player::keys_ctl`]).
+/// (since 30, see [`crate::player::keys_ctl`]).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct InputConfig {
@@ -128,7 +128,7 @@ impl Default for RadioConfig {
     }
 }
 
-/// Web pages on the TV (since config version 17, §8.13zd): a browser
+/// Web pages on the TV (DESIGN.md §8.13): a browser
 /// (Chromium) full screen in a kiosk compositor (cage), controlled by
 /// prmpd; for sites with live streams of their own, such as sports.
 #[derive(Debug, Clone, Deserialize)]
@@ -344,11 +344,11 @@ pub struct OnlineVideoConfig {
     pub tcp_ports: Vec<u16>,
     /// Results of a search (default 20).
     pub search_results: u32,
-    /// A cookie file (Netscape format, exported from a browser signed in
-    /// to the site) for yt-dlp; "" (default): none (0.8.17).
+    /// A cookie file (Netscape format, exported from a browser signed in to
+    /// the site) for yt-dlp; "" (default): none.
     pub cookies: String,
     /// Search in the public broadcasters' Mediatheken through
-    /// MediathekViewWeb (default true, 0.8.25).
+    /// MediathekViewWeb (default true).
     pub mediathek: bool,
 }
 
@@ -462,9 +462,10 @@ pub struct LightsConfig {
     /// empty: none.
     pub zigbee_device: String,
     /// Channel for the network prmpd forms (11–26; 15, 20 or 25 keep clear
-    /// of most Wi-Fi). Only used when the network is first formed.
+    /// of most Wi-Fi). Used when the network is formed; changed later, it
+    /// counts as long as no device is paired.
     pub zigbee_channel: u8,
-    /// Log every frame to and from the stick (debug level).
+    /// Log every frame to and from the stick.
     pub zigbee_log_frames: bool,
     /// Instead: the MQTT broker that Zigbee2MQTT uses; empty: none.
     pub mqtt_host: String,
@@ -567,8 +568,8 @@ pub struct MpvConfig {
     /// subtitles show at all is a player setting (the app's Settings).
     pub subtitle_languages: String,
     /// Start with the audio description (for the blind) where a video has
-    /// one, instead of the ordinary sound (0.8.26; default false: away
-    /// from one that mpv would choose).
+    /// one, instead of the ordinary sound (default false: away from one
+    /// that mpv would choose).
     pub audio_description: bool,
     /// Options per kind of video (`hevc`, `software`, `hdr`), replacing
     /// prmpd's own (see `video::picture::PROFILES`); `args` apply to every
@@ -675,8 +676,8 @@ pub struct AudioConfig {
     /// Extra gain (dB) for files without loudness tags.
     pub untagged_gain_db: f32,
     /// The volume shown on the TV, over a video or web page, when it
-    /// changes (0.8.33). Also a player setting (`volume_on_tv` in the
-    /// status), which overrides this one.
+    /// changes. Also a player setting (`volume_on_tv` in the status), which
+    /// overrides this one.
     pub volume_on_tv: bool,
 }
 
@@ -709,9 +710,9 @@ impl AudibleConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeTarget {
-    /// `auto` (default, 0.8.24): the TV, except for a TV that takes
-    /// volume keys from players without acting on them (Panasonic's,
-    /// which only its own remote changes): its audio system first.
+    /// `auto` (default): the TV, except for a TV that takes volume keys
+    /// from players without acting on them (Panasonic's, which only its own
+    /// remote changes): its audio system first.
     Auto,
     /// `tv`: the TV (which passes them on to its audio system, if any).
     Tv,
@@ -720,7 +721,7 @@ pub enum VolumeTarget {
 }
 
 /// What happens when the TV goes to standby while a film, a recording or
-/// music plays (live TV and radio always stop). Also a player setting
+/// music plays (live TV, radio and web pages always stop). Also a player setting
 /// (`tv_standby` in the status), which overrides the configured one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -736,8 +737,8 @@ pub enum TvStandby {
 }
 
 /// What starts when the TV comes back on after it went off while something
-/// was on. Live TV and radio stop when the TV goes off; nothing comes back
-/// paused from live.
+/// was on. Live TV, radio and web pages stop when the TV goes off; nothing
+/// comes back paused from live.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TvOn {
@@ -754,7 +755,7 @@ pub enum TvOn {
 }
 
 /// What starts when the TV comes on (or shows the player again) and nothing
-/// was on before (0.8.32).
+/// was on before.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TvOnIdle {
@@ -778,8 +779,8 @@ pub struct CecConfig {
     /// The name the TV shows for the player (CEC allows up to 14 ASCII
     /// characters; default "prmp").
     pub osd_name: String,
-    /// Where volume keys go (the M0 test found the TV the more reliable;
-    /// `auto` keeps it, except for Panasonic TVs).
+    /// Where volume keys go (the TV is the more reliable; `auto` is the TV,
+    /// except for Panasonic TVs).
     pub volume_target: VolumeTarget,
     /// Wait this long after the TV reports "on" before starting audio, so the
     /// eARC link to the soundbar is up and the first second is not lost.
@@ -790,8 +791,8 @@ pub struct CecConfig {
     /// the TV has been on this long without a remote key seen by us; an
     /// earlier standby is taken as the user's and pauses.
     pub rewake_min_on_minutes: u64,
-    /// The TV switching to another input counts as it going off (live TV
-    /// and radio stop, a film pauses), and showing the player again as it
+    /// The TV switching to another input counts as it going off (live TV,
+    /// radio and web pages stop, a film pauses), and showing the player again as it
     /// coming back on. false: playback goes on unseen.
     pub pause_on_source_change: bool,
     /// When the TV comes back on (since config version 16).
@@ -803,7 +804,7 @@ pub struct CecConfig {
     /// long (ms) for another device to take it before starting (0: at
     /// once, even if the TV then shows another input).
     pub tv_on_wait_ms: u64,
-    /// Accept play/pause/stop/skip keys from the TV remote.
+    /// Take the keys the TV passes on from its remote control.
     pub remote_keys: bool,
 }
 
@@ -964,9 +965,8 @@ const DOWNLOADS_SECTION: &str = r#"
 # Downloads the player makes itself, each only when asked in the app: the
 # TV guide (also on a schedule, if switched on in the app), details of
 # films and series (Wikidata, Wikipedia, TVmaze) and pictures of artists
-# (MusicBrainz, Wikidata, Wikimedia Commons). Until version 0.6.13 the
-# apps fetched these and sent them to the player. false: the player makes
-# no such connections at all.
+# (MusicBrainz, Wikidata, Wikimedia Commons). false: the
+# player makes no such connections at all.
 enabled = true
 # TCP ports the player may connect to for them (the sandbox blocks all
 # others; add the port of a TV guide address that uses another one).
@@ -1012,7 +1012,7 @@ tcp_ports = [80, 443]
 /// was until version 29.
 const INPUT_SECTION_26: &str = r#"
 [input]
-# Remote controls connected to the player itself (0.8.27): a Bluetooth
+# Remote controls connected to the player itself: a Bluetooth
 # remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
 # (the user it runs as needs the group "input"); they do what the TV
 # remote's keys do, and also switch the TV on and off (power), set the
@@ -1031,7 +1031,7 @@ devices = []
 /// The `[input]` section as it is since version 30.
 pub const INPUT_SECTION: &str = r#"
 [input]
-# Remote controls connected to the player itself (0.8.27): a Bluetooth
+# Remote controls connected to the player itself: a Bluetooth
 # remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
 # (the user it runs as needs the group "input"); they do what the TV
 # remote's keys do, and also switch the TV on and off (power), set the
@@ -1040,7 +1040,7 @@ enabled = true
 # Which input devices: their names, or parts of them (the log names each
 # remote control it takes); empty: every Bluetooth input device.
 devices = []
-# What keys do, on the TV's remote and on the player's own (0.8.47): a key
+# What keys do, on the TV's remote and on the player's own: a key
 # and an action, some with a value; "_long" behind the key: held down.
 # `prmpctl keys learn` says what a key is called, `prmpctl keys actions`
 # lists what keys can do. What is assigned in the app or with prmpctl goes
@@ -1142,7 +1142,7 @@ fn v30_input_text(text: &str) -> String {
 pub const INFO_PAGES_SECTION: &str = r#"
 [info_pages]
 # Pages on the TV with the weather, football, fuel prices and motorway
-# closures (0.8.40), put together in the app and shown at the press of a
+# closures, put together in the app and shown at the press of a
 # button. What they show is fetched only while a page is on the TV or
 # looked at in the app; the providers get the places and leagues chosen
 # there, nothing else. Needs [downloads].
@@ -1238,14 +1238,14 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                 }
             }
             // 10 → 11: [mpv.profiles] is new (optional); nothing renamed.
-            // 11 → 12: profile "software-hd" split off "software" (0.7.3);
-            // only the comment that lists the profiles changes.
-            // 13 → 14: [mpv] file_args is new (optional); nothing renamed.
-            // 14 → 15: [mpv] hdr_mode is new (optional); nothing renamed.
-            // 15 → 16: [cec] tv_on and tv_on_wait_ms are new (optional).
-            // 17 → 18: [web] zoom and stream_limit are new (optional).
-            // 20 → 21: [live_tv] teletext is new (optional, on).
-            // 21 → 22: [online_video] cookies is new (optional).
+            // 11 → 12: profile "software-hd" split off "software"; only the
+            // comment that lists the profiles changes. 13 → 14: [mpv]
+            // file_args is new (optional); nothing renamed. 14 → 15: [mpv]
+            // hdr_mode is new (optional); nothing renamed. 15 → 16: [cec]
+            // tv_on and tv_on_wait_ms are new (optional). 17 → 18: [web]
+            // zoom and stream_limit are new (optional). 20 → 21: [live_tv]
+            // teletext is new (optional, on). 21 → 22: [online_video]
+            // cookies is new (optional).
             10 | 11 | 13 | 14 | 15 | 17 | 20 | 21 => {}
             // 23 → 24: [online_video] mediathek is new (optional, on).
             // 24 → 25: [mpv] audio_description is new (optional, off).
@@ -1283,7 +1283,7 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                 }
             }
             // 22 → 23: `[cec] volume_target = "tv"`, the old default,
-            // becomes "auto" (the same but for Panasonic TVs, 0.8.24).
+            // becomes "auto" (the same but for Panasonic TVs).
             22 => {
                 if let Some(c) = t.get_mut("cec").and_then(|c| c.as_table_mut())
                     && c.get("volume_target").and_then(|v| v.as_str()) == Some("tv")
@@ -1504,9 +1504,9 @@ fn v13_lights_on(t: &toml::Table) -> bool {
     set("zigbee_device") || set("mqtt_host")
 }
 
-/// The default `[online_video] format` (0.8.12): VP9 up to 1080p at
-/// 30 fps, which the Pi 5 decodes in software and which looks clearly
-/// better than YouTube's H.264; else H.264 up to 1080p (60 fps).
+/// The default `[online_video] format`: VP9 up to 1080p at 30 fps, which
+/// the Pi 5 decodes in software and which looks clearly better than
+/// YouTube's H.264; else H.264 up to 1080p (60 fps).
 pub const ONLINE_VIDEO_FORMAT: &str = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
 /// The default until version 19 (H.264 only); 19 → 20 replaces it.
 const ONLINE_VIDEO_FORMAT_19: &str = "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]";
@@ -1722,25 +1722,26 @@ pub const WEB_ZOOM_COMMENT: &str = "\
 /// 20 → 21: `[live_tv] teletext`, documented (commented out) after the
 /// section's last setting.
 pub const TELETEXT_COMMENT: &str = "\
-# Teletext for the channel playing, in the app and on the TV (0.8.16): read
+# Teletext for the channel playing, in the app and on the TV: read
 # from the channel's stream over a second connection (needs ffmpeg), or from
 # the broadcaster's web site where there is one (Das Erste, WDR, NDR, SWR, SR,
 # ORF; needs [downloads]). false: none.
 # teletext = true
 ";
 
-/// 23 → 24: `[online_video] mediathek`, documented (commented out).
+/// `[mpv] audio_description`, documented (commented out).
 pub const AUDIO_DESCRIPTION_COMMENT: &str = "\
 # Where a programme or film also has an audio description (for the blind)
 # or another version for accessibility, such as clear speech, it starts
-# with the ordinary sound; true starts with the audio description instead
-# (0.8.26). The sound can always be changed in the app while it plays.
+# with the ordinary sound; true starts with the audio description instead.
+# The sound can always be changed in the app while it plays.
 # audio_description = false
 ";
 
+/// 23 → 24: `[online_video] mediathek`, documented (commented out).
 pub const MEDIATHEK_COMMENT: &str = "\
 # Search in the public broadcasters' Mediatheken (ARD, ZDF, arte, 3sat,
-# ORF, SRF and more, 0.8.25) through MediathekViewWeb's index
+# ORF, SRF and more) through MediathekViewWeb's index
 # (mediathekviewweb.de); the programmes then play from the broadcasters.
 # mediathek = true
 ";
@@ -1780,7 +1781,7 @@ const VOLUME_TARGET_COMMENT: &str = "\
 
 /// 21 → 22: `[online_video] cookies`, documented (commented out).
 pub const COOKIES_COMMENT: &str = "\
-# A cookie file for yt-dlp (0.8.17), exported from a browser signed in to
+# A cookie file for yt-dlp, exported from a browser signed in to
 # YouTube (Netscape format, e.g. with a cookies.txt extension), for when
 # YouTube asks to \"sign in to confirm you're not a bot\". Best from an
 # account of its own: YouTube may block accounts it takes for downloaders.
@@ -1805,7 +1806,7 @@ pub const TV_ON_COMMENT: &str = "\
 
 /// 26 → 27: `[cec] tv_on_idle`, documented (commented out).
 pub const TV_ON_IDLE_COMMENT: &str = "\
-# When the TV comes on and nothing was on before (0.8.32): \"blank\" (a black
+# When the TV comes on and nothing was on before: \"blank\" (a black
 # screen), \"live_tv\" (live TV on the channel watched last, or the first one
 # of the list) or \"radio\" (the station played last, or the first favourite).
 # tv_on_idle = \"blank\"
@@ -1813,7 +1814,7 @@ pub const TV_ON_IDLE_COMMENT: &str = "\
 
 /// 27 → 28: `[audio] volume_on_tv`, documented (commented out).
 pub const VOLUME_ON_TV_COMMENT: &str = "\
-# Show the volume on the TV when it changes (0.8.33), over videos, live TV
+# Show the volume on the TV when it changes, over videos, live TV
 # and web pages; false for a TV that shows it by itself. The app can change
 # this too.
 # volume_on_tv = true
@@ -2275,8 +2276,8 @@ fn backup_path(path: &Path, from: u32, text: &str) -> PathBuf {
 
 /// The backup of the newest format beside the file `path`, if that is newer
 /// than `from`, the file's own version: the file has been further already,
-/// and an older copy has taken its place (0.8.42). A link's backups are
-/// beside the link, so they stay when the file it leads to is reset.
+/// and an older copy has taken its place. A link's backups are beside the
+/// link, so they stay when the file it leads to is reset.
 fn newer_backup(path: &Path, from: u32) -> Option<PathBuf> {
     let prefix = format!("{}.v", path.file_name()?.to_str()?);
     let version =
@@ -3111,7 +3112,7 @@ mod tests {
         assert!(
             auto.allows(3840, 2160, Some(50.0), true, None) && StreamLimit::None.allows(7680, 4320, None, false, None)
         );
-        // "auto": not larger than the TV shows (0.8.6).
+        // "auto": not larger than the TV shows.
         let hd = Some((1920, 1080));
         assert!(!auto.allows(3840, 2160, Some(50.0), true, hd) && auto.allows(1920, 1080, Some(50.0), true, hd));
         assert!(!auto.allows(1920, 1080, None, false, Some((1280, 720))));

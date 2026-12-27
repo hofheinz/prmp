@@ -1,8 +1,8 @@
 //! Live TV (IPTV): one channel list, put together from M3U playlists (a
 //! provider's, a FRITZ!Box Cable's, the broadcasters' own streams) and
-//! single channels, and edited in the apps (0.7.17: added to, reordered,
-//! renamed, removed); played by mpv like a video. Channels are numbered in
-//! list order, hidden ones skipped, as on a TV.
+//! single channels, and edited in the apps (added to, reordered, renamed,
+//! removed); played by mpv like a video. Channels are numbered in list
+//! order, hidden ones skipped, as on a TV.
 //!
 //! Stored in `state_dir/tv.db` (SQLite; the schema is created if missing
 //! and newer columns, such as `epg_id`, are added in place). The guide
@@ -236,9 +236,9 @@ fn order(tx: &Transaction) -> rusqlite::Result<Vec<(i64, String)>> {
     q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
 }
 
-/// Add a channel at `position`: its id. An id is never given twice (0.8.57;
-/// before, a new channel could get a removed one's, and with it its
-/// programmes, planned recordings and remote keys).
+/// Add a channel at `position`: its id. An id is never given twice: a new
+/// channel would get a removed one's programmes, planned recordings and
+/// remote keys.
 fn insert(tx: &Transaction, position: i64, e: &Entry) -> rusqlite::Result<i64> {
     let id: i64 = tx.query_row("SELECT CAST(value AS INTEGER) FROM kv WHERE key = 'next_id'", [], |r| r.get(0))?;
     tx.execute("UPDATE kv SET value = ?1 WHERE key = 'next_id'", [(id + 1).to_string()])?;
@@ -257,7 +257,7 @@ fn touch(tx: &Transaction) -> rusqlite::Result<()> {
 
 /// A channel reached and left again by channel up or down within this time
 /// was only passed through on the way to another: it does not count as the
-/// previous channel (0.8.33).
+/// previous channel.
 const PASSING: Duration = Duration::from_secs(10);
 
 pub struct Channels {
@@ -276,7 +276,7 @@ impl Channels {
     pub fn open(state_dir: &Path, guide_dir: &Path) -> anyhow::Result<Self> {
         let db = Db::open(&state_dir.join("tv.db"), &[SCHEMA])?;
         let conn = db.conn();
-        // A list from before the guide (0.7.0).
+        // A list from before the guide.
         if !has_column(&conn, "channels", "epg_id")? {
             conn.execute_batch("ALTER TABLE channels ADD COLUMN epg_id TEXT")?;
         }
@@ -503,8 +503,8 @@ impl Channels {
         Ok(())
     }
 
-    /// When channel names or guide ids last changed (unix seconds; 0: not
-    /// since 0.7.17).
+    /// When channel names or guide ids last changed (unix seconds; 0:
+    /// never).
     pub fn changed(&self) -> i64 {
         let conn = self.db.conn();
         conn.query_row("SELECT value FROM kv WHERE key = 'changed'", [], |r| r.get::<_, String>(0))
@@ -520,7 +520,7 @@ impl Channels {
         self.kept("last")
     }
 
-    /// The channel watched before [`last`](Self::last) (0.8.33).
+    /// The channel watched before [`last`](Self::last).
     pub fn previous(&self) -> Option<i64> {
         self.kept("previous")
     }

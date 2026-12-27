@@ -34,8 +34,8 @@ data class CatalogTrack(
 data class CatalogAlbum(val id: String, val title: String, val artist: Int)
 
 /**
- * The whole library in compact form (`GET /library/catalog`), cached by
- * [SmartShuffle] in `catalog.json` and fetched again only when its
+ * The whole library in compact form (`GET /music/catalog`), cached by
+ * [SmartShuffle] in one file per player and fetched again only when its
  * [version] changed. Immutable.
  */
 class Catalog(

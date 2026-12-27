@@ -412,11 +412,11 @@ impl Player {
     }
 
     /// Continue a paused video: the TV is asked (and woken, or taken over
-    /// with `force`) only if it is paused, not on every press of Play.
-    /// A live channel continues where it paused, from what mpv kept of it
-    /// meanwhile (0.7.19), and says on the TV how far behind live; it
-    /// starts again from live if mpv could not keep all of it (paused
-    /// longer than its memory holds) or the TV was off meanwhile.
+    /// with `force`) only if it is paused, not on every press of Play. A
+    /// live channel continues where it paused, from what mpv kept of it
+    /// meanwhile, and says on the TV how far behind live; it starts again
+    /// from live if mpv could not keep all of it (paused longer than its
+    /// memory holds) or the TV was off meanwhile.
     pub(super) async fn video_resume(self: &Arc<Self>, a: &Active, force: bool) -> Result<(), PlayerError> {
         if !a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))? {
             return Ok(());
@@ -442,8 +442,7 @@ impl Player {
                 }
             }
         }
-        // A live online video likewise (0.8.38): anew if mpv did not keep
-        // all of it.
+        // A live online video likewise: anew if mpv did not keep all of it.
         if let Some(o) = a.online.clone().filter(|o| o.item().live)
             && a.mpv.live_buffer().await.is_none()
         {
@@ -644,8 +643,8 @@ impl Player {
             "disc": v.disc,
             "playing_title": a.playing_title(&st),
             "episode": playing_episode.map(|e| e.1),
-            // The episode's season (0.7.12): of another season than the
-            // disc's, or on a disc of several seasons.
+            // The episode's season: of another season than the disc's, or
+            // on a disc of several seasons.
             "episode_season": playing_episode.and_then(|e| e.2).or(v.season),
             "last_season": v.last_season,
             "episodes_left": a.next.len(),
@@ -654,7 +653,7 @@ impl Player {
             "has_poster": v.has_poster,
             "state": if !st.started { "loading" } else if st.paused { "paused" } else if st.idle { "buffering" } else { "playing" },
             "position_ms": st.position_now(),
-            // A live stream has none; mpv's is how much it has read (0.8.38).
+            // A live stream has none; mpv's is how much it has read.
             "duration_ms": st.duration_ms.filter(|_| !a.online.as_ref().is_some_and(|o| o.item().live)),
             "tracks": st.tracks,
             "chapters": st.chapters,
@@ -663,15 +662,15 @@ impl Player {
             "disc_titles": if a.playlists.is_empty() { &st.disc_titles } else { a.playlists.as_ref() },
             "playlists": !a.playlists.is_empty(),
             "channel": a.channel,
-            // The channel "previous" goes back to (0.8.33).
+            // The channel "previous" goes back to.
             "previous_channel": a.previous_channel.as_ref().map(|c| json!({"id": c.id, "number": c.number, "name": c.name})),
             "online": Self::online_status(&a),
             "recording": a.recording,
             "picture": !self.videos.as_ref().is_some_and(|v| v.picture_off.load(Ordering::SeqCst)),
             "decoder": decoder_status(&st.decoder),
-            // The display mode and mpv profiles it is shown with (0.7.2).
+            // The display mode and mpv profiles it is shown with.
             "output": a.mpv.picture(),
-            // Deinterlacing, aspect, zoom, quality, black bars (0.7.3).
+            // Deinterlacing, aspect, zoom, quality, black bars.
             "view": a.mpv.view(),
         }))
     }

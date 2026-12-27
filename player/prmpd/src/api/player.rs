@@ -135,7 +135,7 @@ async fn volume(State(app): State<AppState>, Path(cmd): Path<String>, Query(q): 
 }
 
 /// The TV itself: `on` (showing the player), `off` (standby) or `toggle`,
-/// by HDMI-CEC (0.8.33).
+/// by HDMI-CEC.
 async fn tv_power(State(app): State<AppState>, who: Caller, Path(cmd): Path<String>) -> ApiResult {
     let on = match cmd.as_str() {
         "on" => Some(true),

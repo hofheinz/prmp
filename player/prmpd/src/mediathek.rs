@@ -1,9 +1,9 @@
 //! Search in the public broadcasters' Mediatheken (ARD and its regional
-//! channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more, 0.8.25)
-//! through the public API of MediathekViewWeb, which indexes their
-//! programmes with direct video addresses. The results are online videos
-//! (`online::Item`) that mpv plays from those addresses, without yt-dlp;
-//! favourites, playlists, history and resume work as for any other.
+//! channels, ZDF, arte, 3sat, KiKA, phoenix, ORF, SRF and more) through the
+//! public API of MediathekViewWeb, which indexes their programmes with
+//! direct video addresses. The results are online videos (`online::Item`)
+//! that mpv plays from those addresses, without yt-dlp; favourites,
+//! playlists, history and resume work as for any other.
 //!
 //! Pictures: the index has none, so the app asks the player for one per
 //! programme (`/online/picture`); it is found on the programme's page

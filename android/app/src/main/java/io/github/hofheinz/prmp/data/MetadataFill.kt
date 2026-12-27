@@ -1,6 +1,5 @@
 package io.github.hofheinz.prmp.data
 
-import androidx.compose.foundation.layout.size
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.FillJob

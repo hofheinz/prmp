@@ -1,5 +1,5 @@
-//! Routines (0.8.13): what the lights of some rooms do at a time of day or
-//! when started by hand (`prmp_lights::routine`). This part keeps them in
+//! Routines: what the lights of some rooms do at a time of day or when
+//! started by hand (`prmp_lights::routine`). This part keeps them in
 //! `lights.json`, starts them on schedule (local time; checked every
 //! [`TICK`]), runs their fades through the lights runtime, switches the
 //! rooms off after a while if asked, and stops a run as soon as its lights

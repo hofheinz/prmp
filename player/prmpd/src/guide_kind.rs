@@ -1,5 +1,5 @@
 //! What kind of programme an entry of the TV guide is: a film, a series, the
-//! news… (0.8.51), for the headings and colours of the illustrated TV guide.
+//! news…, for the headings and colours of the illustrated TV guide.
 //!
 //! The sources say little about it, each in its own words: the ARD guide
 //! with the description's first line ("Fernsehfilm Deutschland 2018"), the

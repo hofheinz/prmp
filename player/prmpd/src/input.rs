@@ -1,10 +1,9 @@
-//! Remote controls connected to the player itself (0.8.27): a Bluetooth
-//! remote, or a USB one, that Linux presents as an input device
-//! (`/dev/input/eventN`). prmpd finds them (again after each reconnect,
-//! as a Bluetooth remote sleeps and wakes), takes their keys for itself
-//! (`EVIOCGRAB`: not to the console or the web browser too) and hands
-//! them on as [`crate::keys::Event`]s, where they join the keys of the
-//! TV's remote.
+//! Remote controls connected to the player itself: a Bluetooth remote, or a
+//! USB one, that Linux presents as an input device (`/dev/input/eventN`).
+//! prmpd finds them (again after each reconnect, as a Bluetooth remote
+//! sleeps and wakes), takes their keys for itself (`EVIOCGRAB`: not to the
+//! console or the web browser too) and hands them on as
+//! [`crate::keys::Event`]s, where they join the keys of the TV's remote.
 //!
 //! Which devices: those named in `[input] devices`, else every Bluetooth
 //! input device (from sysfs: its name and bus, before it is opened).
@@ -55,9 +54,9 @@ fn links(sys: &Path) -> BTreeSet<String> {
     dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains(':')).collect()
 }
 
-/// Says in the log when Bluetooth connections come and go (0.8.43). A
-/// remote control may have lost its connection although its input device is
-/// still there, or have one but no input device: neither shows otherwise.
+/// Says in the log when Bluetooth connections come and go. A remote control
+/// may have lost its connection although its input device is still there,
+/// or have one but no input device: neither shows otherwise.
 #[derive(Debug, Default)]
 struct Links {
     had: BTreeSet<String>,

@@ -11,13 +11,30 @@ A secure network media player in Rust for the Raspberry Pi 5 that drives a TV an
 - **Lights**: Zigbee lights through a ConBee stick that prmpd drives itself (or an existing Zigbee2MQTT). Lights follow the music (experimental) or slow atmospheres; lights and remotes, rooms, groups and scenes are set up in the app, and a home-screen widget switches them.
 - **Remote controls**: the TV remote works the player over HDMI-CEC, and so does a Bluetooth or USB remote connected to it. Every key can be given a function in the app (a channel, a station, a scene, a jump of some seconds, …), another one when held down, and channel numbers of several digits show on the TV as they are typed.
 
-Security comes first: TLS and authentication are always on, each device is paired (with a role), only clients on the local network are accepted, and prmpd runs sandboxed as an unprivileged user (it can also run under your own account). Each part can be switched off in the configuration, and the app shows tabs only for the parts that are on. Data fetched online is kept in one metadata folder on the player. The app is in English and German and has help on every screen. To work on prmp, start with [docs/HANDOVER.md](docs/HANDOVER.md) (building, testing, releasing, conventions, current state). The design is described in [docs/DESIGN.md](docs/DESIGN.md), the network API in [docs/API.md](docs/API.md), and the style of the texts in [docs/STYLE.md](docs/STYLE.md).
+**Secure by default**: TLS and authentication are always on, each device is paired (with a role), only clients on the local network are accepted, and prmpd runs sandboxed as an unprivileged user (it can also run under your own account).
 
-Developed with a TV and a 5.1 soundbar on the TV's eARC port, and the app on an Android phone and tablet. Other TVs, monitors and sound systems are covered in [deploy/INSTALL.md](deploy/INSTALL.md#other-tvs-monitors-and-sound-systems); the app runs on Android 10 and later.
+**Only what you want**: each part can be switched off in the configuration, and the app shows tabs only for the parts that are on. Data fetched online is kept in one metadata folder on the player. The app is in English and German and has help on every screen.
+
+## Installing
 
 - **Player** on Alpine Linux: build it with `make apk` or download it, see [deploy/INSTALL.md](deploy/INSTALL.md).
-- **Android app**: [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk), see [android/README.md](android/README.md).
+- **Android app** (Android 10 or newer): [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk), see [android/README.md](android/README.md).
+
+prmp is developed with a TV and a 5.1 soundbar on the TV's eARC port, and the app on an Android phone and tablet. Other TVs, monitors and sound systems are covered in [deploy/INSTALL.md](deploy/INSTALL.md#other-tvs-monitors-and-sound-systems).
 
 CI builds both on every push to `main` and publishes them as a release named after the version (tag `vX.Y.Z`). Only the newest release, the [latest release](https://github.com/hofheinz/prmp/releases/latest), is kept.
+
+## Documents
+
+| | |
+|---|---|
+| [deploy/INSTALL.md](deploy/INSTALL.md) | Installing and setting up the player, and what to do when something does not work |
+| [android/README.md](android/README.md) | The app: installing, signing, building |
+| [docs/HANDOVER.md](docs/HANDOVER.md) | Working on prmp: building, testing, releasing, conventions. Start here |
+| [docs/DESIGN.md](docs/DESIGN.md) | How it works, and why |
+| [docs/HISTORY.md](docs/HISTORY.md) | What changed in each version, with the observations and measurements behind it |
+| [docs/API.md](docs/API.md) | The player's interface |
+| [docs/METADATA.md](docs/METADATA.md) | The file that tells prmp about a film or a disc |
+| [docs/STYLE.md](docs/STYLE.md) | The style of the texts, and how the app is operated |
 
 Licence: MIT (see [LICENSE](LICENSE)).

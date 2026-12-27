@@ -1,7 +1,7 @@
-//! What the two TV guides on the TV share (0.8.53), the list
-//! ([`crate::screen_guide`]) and the illustrated one
-//! ([`crate::guide_page`]): which programmes are to be recorded, what is said
-//! about a programme and how, and the buttons under its details.
+//! What the two TV guides on the TV share, the list ([`crate::screen_guide`])
+//! and the illustrated one ([`crate::guide_page`]): which programmes are to
+//! be recorded, what is said about a programme and how, and the buttons under
+//! its details.
 
 use crate::guide_kind::Kind;
 use crate::recordings::Recording;

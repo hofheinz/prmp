@@ -1,8 +1,9 @@
 //! The lighting setup prmp keeps itself (in `lights.json` in the state
 //! folder): which Zigbee2MQTT groups are rooms, the remotes that belong to
-//! a room, saved scenes, the user's atmosphere palettes, the atmosphere
-//! running in a room, and routines (with the runs under way). Group
-//! membership lives in Zigbee2MQTT alone, so the two can never disagree.
+//! a room, saved scenes, the palettes of atmospheres, the atmosphere
+//! running in a room, and routines (with the runs under way). Groups and
+//! their members are kept by the network alone, so the two can never
+//! disagree.
 
 use crate::atmosphere::{self, Atmosphere, Palette};
 use crate::routine::{self, Routine};
@@ -58,16 +59,14 @@ pub struct RoutineRun {
     pub off_ms: Option<i64>,
 }
 
-/// Format 2 (0.6.10): prmp acts on a remote's buttons itself; remotes are
-/// bound to the coordinator, no longer to their room's group.
-/// Format 3 (0.6.11): atmospheres (palettes, and the one running per room).
-/// Format 4 (0.6.12): the built-in palettes are stored (and so can be
-/// changed and deleted); rooms list palettes as shortcuts.
-/// Format 5 (0.7.8): an atmosphere's `speed` is a number from 0 to 1
-/// ([`atmosphere::Speed`]); the names before (`slow`, `medium`, `fast`)
-/// are read as the same tempo.
-/// Format 6 (0.8.13): routines (wake-up light, going to sleep, switching at
-/// a time or by hand), and the runs under way.
+/// Format 2: prmp acts on a remote's buttons itself; remotes are bound to
+/// the coordinator, no longer to their room's group. Format 3: atmospheres
+/// (palettes, and the one running per room). Format 4: the built-in
+/// palettes are stored (and so can be changed and deleted); rooms list
+/// palettes as shortcuts. Format 5: an atmosphere's `speed` is a number
+/// from 0 to 1 ([`atmosphere::Speed`]); the names before (`slow`, `medium`,
+/// `fast`) are read as the same tempo. Format 6: routines (wake-up light,
+/// going to sleep, switching at a time or by hand), and the runs under way.
 pub const SETUP_VERSION: u32 = 6;
 
 /// What prmp keeps about one Zigbee group.

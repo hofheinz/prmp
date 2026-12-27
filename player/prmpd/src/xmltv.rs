@@ -52,8 +52,7 @@ impl Matcher {
     /// All of a guide's channels at once: each guide channel id with the
     /// player's channels it shows. As [`Matcher::find`]; then a channel
     /// paired with none takes the guide channel named as the start of its
-    /// name, the longest such ("WDR HD Köln": "WDR Köln", else "WDR"),
-    /// 0.8.24.
+    /// name, the longest such ("WDR HD Köln": "WDR Köln", else "WDR").
     pub fn pair_all(&self, guide: &[GuideChannel]) -> HashMap<String, Vec<i64>> {
         let mut out: HashMap<String, Vec<i64>> =
             guide.iter().map(|g| (g.id.clone(), self.find(&g.id, &g.names))).collect();
@@ -99,7 +98,7 @@ impl Matcher {
 }
 
 /// The names of the guide channels `channel` is paired with (for the
-/// teletext of a channel whose own name says nothing, 0.8.24).
+/// teletext of a channel whose own name says nothing).
 pub fn paired_names(paired: &HashMap<String, Vec<i64>>, guide: &[GuideChannel], channel: i64) -> Vec<String> {
     guide
         .iter()
@@ -132,8 +131,8 @@ fn name_starts(name: &str) -> Vec<String> {
         .collect()
 }
 
-/// A channel name to compare: lowercase letters and digits, without a
-/// trailing "hd"/"uhd"/"4k", without an "@SD"-like variant and without a
+/// A channel name to compare: lowercase letters and digits, without words
+/// for the quality ("HD", "UHD", "4K", "SD"), an "@SD"-like variant and a
 /// ".ch"-like country (iptv-org ids: "ProSieben.ch").
 pub fn key(name: &str) -> Option<String> {
     let lower = name.to_lowercase();
@@ -708,7 +707,7 @@ pub(crate) mod tests {
         assert_eq!(key("HD").as_deref(), Some("hd"));
         assert_eq!(key("3sat").as_deref(), Some("3sat"));
         assert_eq!(key(" - "), None);
-        // Quality anywhere (0.8.24).
+        // Quality anywhere.
         assert_eq!(key("WDR HD Köln").as_deref(), Some("wdrköln"));
         assert_eq!(name_starts("WDR HD Köln"), ["wdr"]);
         assert_eq!(name_starts("NDR FS NDS HD"), ["ndrfs", "ndr"]);

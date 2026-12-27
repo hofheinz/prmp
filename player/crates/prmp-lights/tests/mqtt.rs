@@ -120,13 +120,7 @@ async fn drives_and_restores_lights() {
     let (_z2m, mut sets) = fake_z2m(port).await;
 
     let cfg = MqttConfig { host: "127.0.0.1".into(), port, client_id: "prmp-test".into(), ..MqttConfig::default() };
-    let settings = Settings {
-        effect: Effect::Pulse,
-        intensity: 0.8,
-        lights: vec!["left".into()],
-        lead_ms: 100,
-        ..Settings::default()
-    };
+    let settings = Settings { effect: Effect::Pulse, intensity: 0.8, lights: vec!["left".into()], lead_ms: 100 };
     let lights = Lights::start(prmp_lights::Z2m::start(&cfg), settings, true);
     let deadline = Instant::now() + Duration::from_secs(5);
     while !(lights.status()["connected"] == true

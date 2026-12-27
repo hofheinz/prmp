@@ -46,8 +46,7 @@ import kotlinx.coroutines.launch
  *   no seeking, shuffle or repeat; next and previous step through the
  *   favourites;
  * - a web page (`status.web`): one item named after the page; play/pause
- *   act on the page's video; next and previous are offered as for the
- *   radio and go to the player's `next`/`previous` as they are;
+ *   act on the page's video;
  * - music: the queue window, with shuffle and repeat;
  * - nothing (or not paired): idle, an empty playlist.
  *

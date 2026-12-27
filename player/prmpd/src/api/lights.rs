@@ -237,10 +237,8 @@ struct GroupReq {
 
 async fn group_add(State(app): State<AppState>, _: Admin, Body(r): Body<GroupReq>) -> ApiResult {
     let l = app.player.lights_or()?;
-    let id = l.create_group(r.name.as_deref().unwrap_or(""), r.room.unwrap_or(false)).await?;
-    if let Some(m) = &r.members {
-        l.update_group(id, None, Some(m), None).await?;
-    }
+    let members = r.members.unwrap_or_default();
+    let id = l.create_group(r.name.as_deref().unwrap_or(""), &members, r.room.unwrap_or(false)).await?;
     all_with(&l, "group", id)
 }
 

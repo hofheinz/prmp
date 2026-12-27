@@ -1,7 +1,7 @@
-//! Information pages on the TV (0.8.40, see [`crate::info`]): over the
-//! video or channel playing, drawn into its mpv as a picture, or, while
-//! none plays (music, radio, nothing), in place of the black screen. Not
-//! over a web page: the browser has the display then.
+//! Information pages on the TV (see [`crate::info`]): over the video or
+//! channel playing, drawn into its mpv as a picture, or, while none plays
+//! (music, radio, nothing), in place of the black screen. Not over a web
+//! page: the browser has the display then.
 //!
 //! While a page is shown the arrow keys choose an item, OK shows it in
 //! full (then left and right go through its views, up and down through a

@@ -1,10 +1,9 @@
-//! The keys of remote controls, whichever way they arrive: from the TV's
-//! remote by HDMI-CEC, or from a remote control connected to the player
-//! ([`crate::input`]). Every key has a name (0.8.47): prmp's own for those
-//! it knows (`up`, `red`, `app1`, listed in [`KNOWN`]), else Linux's
-//! (`KEY_PROG1`; `code_750` if it has none, `usage_c0077` if Linux does not
-//! know the key) or the TV's code (`cec_5f`, `vendor_1234`). What a key is assigned to is stored under that name,
-//! with `_long` behind it for the key held down ([`Slot`]).
+//! The keys of remote controls, whichever way they arrive: from the TV's remote by HDMI-CEC, or
+//! from a remote control connected to the player ([`crate::input`]). Every key has a name: prmp's
+//! own for those it knows (`up`, `red`, `app1`, listed in [`KNOWN`]), else Linux's (`KEY_PROG1`;
+//! `code_750` if it has none, `usage_c0077` if Linux does not know the key) or the TV's code
+//! (`cec_5f`, `vendor_1234`). What a key is assigned to is stored under that name, with `_long`
+//! behind it for the key held down ([`Slot`]).
 //!
 //! [`Holds`] tells a short press from a long one and thins out the repeats
 //! of a key that is held.

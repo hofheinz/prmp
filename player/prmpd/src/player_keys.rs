@@ -1,5 +1,5 @@
-//! The keys of remote controls (0.8.47): from the TV's remote by HDMI-CEC
-//! and from remote controls of the player's own, all through one task
+//! The keys of remote controls: from the TV's remote by HDMI-CEC and from
+//! remote controls of the player's own, all through one task
 //! ([`Player::keys_run`]), which tells short presses from long ones. What a
 //! key does, in this order:
 //!
@@ -122,8 +122,7 @@ pub struct Now {
 }
 
 /// The action of the key with this CEC code, unless it is assigned to
-/// another (0.8.58; before, these had a way of their own beside the
-/// assigned ones, and said nothing when they did not work).
+/// another.
 pub fn usual(code: u8, now: Now) -> Option<&'static str> {
     let Now { on, tv, teletext, own } = now;
     let picture = matches!(on, On::Channel | On::Video);
@@ -448,7 +447,7 @@ impl Player {
     }
 
     /// Act on a press. A key that takes long (mpv does not answer, a
-    /// channel is slow to end) does not hold up those after it (0.8.43).
+    /// channel is slow to end) does not hold up those after it.
     pub async fn key_press(self: &Arc<Self>, p: Press) {
         self.keys_seen.fetch_add(1, Ordering::Relaxed);
         // Between two channels nothing is on: OK would be Play, not the
@@ -691,9 +690,9 @@ impl Player {
 
     /// Show a message on the TV for `ms`: over the information page, the
     /// video or the web page, or on the black screen while none is there.
-    /// It moves along when that changes (0.8.48): the video ends or the
-    /// next one starts, the page closes, the display comes back; before,
-    /// it was drawn once, or not at all if nothing was there just then.
+    /// It moves along when that changes: the video ends or the next one
+    /// starts, the page closes, the display comes back; before, it was
+    /// drawn once, or not at all if nothing was there just then.
     ///
     /// Returns its number: the last one given is what shows.
     pub(super) fn show_notice(self: &Arc<Self>, card: &Card, ms: u64) -> u64 {

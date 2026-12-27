@@ -1,6 +1,6 @@
-//! Information pages (0.8.40, `[info_pages]`): what they show and where it
-//! comes from. The pages are drawn by the crate `prmp-info`; this module
-//! keeps their settings and fetches and caches the providers' answers.
+//! Information pages (`[info_pages]`): what they show and where it comes
+//! from. The pages are drawn by the crate `prmp-info`; this module keeps
+//! their settings and fetches and caches the providers' answers.
 //! [`crate::player::info_ctl`] shows them on the TV.
 //!
 //! - **Settings** ([`Settings`]) are in `state.db` under `info`, the key
@@ -378,7 +378,7 @@ impl Info {
             let (i, old) = (self.clone(), e.known.value.clone());
             tokio::task::spawn_blocking(move || {
                 // An answer that brings its reader down counts as none: the
-                // item must not stay asked for (0.8.57).
+                // item must not stay asked for.
                 let r = std::panic::catch_unwind(AssertUnwindSafe(|| ask(&i, old)))
                     .unwrap_or_else(|_| Err(Trouble::Says("the answer could not be read".into())));
                 let s = store(&i);

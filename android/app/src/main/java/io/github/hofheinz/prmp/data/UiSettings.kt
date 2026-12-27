@@ -74,9 +74,9 @@ enum class NowButton {
 }
 
 /**
- * Layout of the "Now playing" screen: the shown buttons, row by row (since
- * 0.6.15; before, one list that wrapped where the screen ended). A row may be
- * empty while it is being filled in the editor; the screen leaves it out.
+ * Layout of the "Now playing" screen: the shown buttons, row by row. A row
+ * may be empty while it is being filled in the editor; the screen leaves it
+ * out.
  */
 data class NowLayout(val rows: List<List<NowButton>>, val details: Boolean) {
     /** All shown buttons, row after row. */

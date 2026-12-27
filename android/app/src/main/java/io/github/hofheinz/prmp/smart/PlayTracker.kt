@@ -127,7 +127,7 @@ class PlayTracker {
             album = t.album,
             albumId = t.albumId,
             genre = t.genre?.trim()?.takeIf { it.isNotEmpty() },
-            year = yearOf(t.date),
+            year = yearOf(t.originalDate ?: t.date),
             durationMs = dur,
             playedMs = listened,
             outcome = outcome,

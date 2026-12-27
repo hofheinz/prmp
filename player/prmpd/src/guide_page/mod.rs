@@ -1,11 +1,10 @@
-//! The illustrated TV guide on the TV (0.8.53): full screen, set like a
-//! printed one, as in the app. A screen shows one part of the day of some
-//! channels, a column each, with pictures and texts where there is room
-//! ([`layout`]). The arrow keys leaf: left and right to other channels, up
-//! and down to another part of the day. OK chooses: a programme is
-//! highlighted, the arrow keys go from one to the next (and turn the page
-//! at its edge), and OK shows its details, with buttons to watch and to
-//! record it.
+//! The illustrated TV guide on the TV: full screen, set like a printed one,
+//! as in the app. A screen shows one part of the day of some channels, a
+//! column each, with pictures and texts where there is room ([`layout`]).
+//! The arrow keys leaf: left and right to other channels, up and down to
+//! another part of the day. OK chooses: a programme is highlighted, the
+//! arrow keys go from one to the next (and turn the page at its edge), and
+//! OK shows its details, with buttons to watch and to record it.
 //!
 //! This module holds the state and the keys (pure, tested) and draws
 //! ([`draw`]). The drawing on the TV, its pictures and the remote's keys

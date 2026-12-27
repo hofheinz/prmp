@@ -1,13 +1,13 @@
-//! The programme guide on the TV screen (0.7.18): the channels with what
-//! runs on them, one of them highlighted and chosen with the TV remote,
-//! like a set-top box's channel list. It shows one point in time (0.8.36):
-//! now at first, then what left and right make of it, which follow the
-//! highlighted channel's programmes; another view lists those of one
-//! channel. prmpd draws it into
-//! mpv's on-screen display (`osd-overlay` with ASS events on a 1920×1080
-//! canvas, which mpv scales to the screen), over the channel playing.
-//! Info (or the yellow key) opens the details of the highlighted programme
-//! in the same panel: everything the guide has about it, to scroll (0.8.32).
+//! The programme guide on the TV screen: the channels with what runs on
+//! them, one of them highlighted and chosen with the TV remote, like a
+//! set-top box's channel list. It shows one point in time: now at first,
+//! then what left and right make of it, which follow the highlighted
+//! channel's programmes; another view lists those of one channel. prmpd
+//! draws it into mpv's on-screen display (`osd-overlay` with ASS events on a
+//! 1920×1080 canvas, which mpv scales to the screen), over the channel
+//! playing. Info (or the yellow key) opens the details of the highlighted
+//! programme in the same panel: everything the guide has about it, to
+//! scroll.
 //!
 //! This module holds the list, what the keys do to it and the drawing;
 //! `player_guide.rs` connects it to the player, the remote and mpv.
@@ -36,8 +36,8 @@ pub struct Row {
     pub name: String,
 }
 
-/// The point in time the guide shows (0.8.36): one for all channels, moved
-/// along the programmes of the highlighted one.
+/// The point in time the guide shows: one for all channels, moved along the
+/// programmes of the highlighted one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
     /// What is on air, as time goes on.
@@ -78,7 +78,7 @@ pub enum Key {
     /// The next view of the guide: the highlighted channel's programmes,
     /// the illustrated guide ([`crate::guide_page`]), all channels again.
     Channel,
-    /// Record the highlighted programme, or no longer (0.8.53).
+    /// Record the highlighted programme, or no longer.
     Record,
 }
 
@@ -153,10 +153,10 @@ pub struct Screen {
     /// The details of the highlighted programme are shown instead of the
     /// list, from this line of the text on.
     pub details: Option<usize>,
-    /// The button below them that OK presses (0.8.53).
+    /// The button below them that OK presses.
     pub button: usize,
-    /// The recordings planned and running (0.8.53); `None`: the player does
-    /// not record.
+    /// The recordings planned and running; `None`: the player does not
+    /// record.
     pub planned: Option<Vec<Planned>>,
     clock: Clock,
     /// When it was last drawn or got a key.

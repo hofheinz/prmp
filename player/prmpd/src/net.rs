@@ -1,10 +1,9 @@
-//! Downloads the player makes itself (since 0.6.14): the TV guide and
-//! details of films and series. Each happens only when an app asks for it
-//! (the guide also on a schedule, and its pictures ahead of time, once an
-//! admin device switches that on), and none at all with `[downloads]
-//! enabled = false`. Plain blocking HTTPS (ureq, rustls with the Mozilla
-//! roots built in, so no system certificates are needed); callers run it
-//! with `spawn_blocking`.
+//! Downloads the player makes itself: the TV guide and details of films and
+//! series. Each happens only when an app asks for it (the guide also on a
+//! schedule, and its pictures ahead of time, once an admin device switches
+//! that on), and none at all with `[downloads] enabled = false`. Plain
+//! blocking HTTPS (ureq, rustls with the Mozilla roots built in, so no
+//! system certificates are needed); callers run it with `spawn_blocking`.
 
 use crate::config::DownloadsConfig;
 use std::io::Read;
@@ -12,8 +11,8 @@ use std::time::Duration;
 
 /// Longest time for a large download (a TV guide).
 const TIMEOUT: Duration = Duration::from_secs(120);
-/// Longest time for anything someone waits for (0.8.57; before, as long as
-/// for a TV guide): the app gives up after 40 s.
+/// Longest time for anything someone waits for: the app gives up after 40
+/// s.
 const WAIT: Duration = Duration::from_secs(30);
 
 /// What the player sends as User-Agent (Wikimedia asks for a contact).

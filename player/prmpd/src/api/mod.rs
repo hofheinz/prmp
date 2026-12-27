@@ -147,8 +147,8 @@ pub fn internal(e: impl std::fmt::Display) -> ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         // What a client is told is logged too: a failed start that showed
-        // only in the app left nothing to go by (0.7.6). Not "not found",
-        // which lookups answer all the time.
+        // only in the app left nothing to go by. Not "not found", which
+        // lookups answer all the time.
         if self.0.is_server_error() {
             tracing::warn!("request failed: {} ({})", self.2, self.1);
         } else if self.0 != StatusCode::NOT_FOUND && self.0 != StatusCode::UNAUTHORIZED {

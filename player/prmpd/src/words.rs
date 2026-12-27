@@ -21,15 +21,15 @@ impl Lang {
         }
     }
 
-    /// "3 min behind live" (0.7.19): Play continued a paused channel.
+    /// "3 min behind live": Play continued a paused channel.
     pub fn behind(self, secs: f64) -> String {
         let s = secs.max(0.0) as u64;
         let n = if s < 60 { format!("{s} s") } else { format!("{} min", s / 60) };
         format!("{n} {}", self.words().behind)
     }
 
-    /// Under the banner when Play started a channel again from live: it
-    /// was paused longer than the player keeps (0.7.19).
+    /// Under the banner when Play started a channel again from live: it was
+    /// paused longer than the player keeps.
     pub fn live_again(self) -> &'static str {
         self.words().live_again
     }
@@ -58,7 +58,7 @@ pub struct Words {
     pub weekdays: [&'static str; 7],
     pub nothing: &'static str,
     pub no_guide: &'static str,
-    // The keys (0.8.36): in the list, on one channel; the colour keys.
+    // The keys: in the list, on one channel; the colour keys.
     pub hint_channels: &'static str,
     pub hint_programmes: &'static str,
     pub hint_info: &'static str,
@@ -69,7 +69,7 @@ pub struct Words {
     pub hint_close: &'static str,
     pub hint_now: &'static str,
     pub hint_all_back: &'static str,
-    // The details of a programme (0.8.32), and their buttons (0.8.53).
+    // The details of a programme, and their buttons.
     pub hint_details: &'static str,
     pub hint_list: &'static str,
     pub with_subtitles: &'static str,
@@ -78,10 +78,10 @@ pub struct Words {
     pub no_text: &'static str,
     pub behind: &'static str,
     pub live_again: &'static str,
-    // A channel that does not start, or stood still (0.8.35).
+    // A channel that does not start, or stood still.
     pub no_signal: &'static str,
     pub after_standstill: &'static str,
-    // The cards on the TV (0.7.22, `video::card`).
+    // The cards on the TV (`video::card`).
     pub paused: &'static str,
     pub live: &'static str,
     pub chapter: &'static str,
@@ -99,7 +99,7 @@ pub struct Words {
     pub normal: &'static str,
     pub fast: &'static str,
     pub high: &'static str,
-    // The volume (0.8.33).
+    // The volume.
     pub volume: &'static str,
     pub player_volume: &'static str,
     pub muted: &'static str,
@@ -124,7 +124,7 @@ pub struct Words {
     pub surround: &'static str,
     pub surround_preset: &'static str,
     pub nothing_on: &'static str,
-    // Recording from the guides (0.8.53).
+    // Recording from the guides.
     pub watch: &'static str,
     pub to_channel: &'static str,
     pub record: &'static str,
@@ -135,7 +135,7 @@ pub struct Words {
     pub recording_now: &'static str,
     pub recording_cancelled: &'static str,
     pub record_stop_ask: &'static str,
-    // The illustrated guide (0.8.53, `guide_page`).
+    // The illustrated guide (`guide_page`).
     /// From Sunday on.
     pub long_weekdays: [&'static str; 7],
     pub channels: &'static str,

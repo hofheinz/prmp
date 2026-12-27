@@ -58,7 +58,7 @@ struct SearchQ {
     /// `video` (default) or `playlist`.
     #[serde(default)]
     kind: Kind,
-    /// `youtube` (default) or `mediathek` (0.8.25).
+    /// `youtube` (default) or `mediathek`.
     #[serde(default)]
     source: Option<String>,
 }
@@ -108,7 +108,7 @@ struct PictureQ {
     page: String,
 }
 
-/// The picture of a Mediathek programme, found on its page (0.8.25).
+/// The picture of a Mediathek programme, found on its page.
 async fn picture(State(app): State<AppState>, Query(q): Query<PictureQ>) -> Response {
     let found = app.player.online().and_then(|o| mediathek(&o));
     let m = match found {
@@ -160,9 +160,9 @@ struct PlayReq {
     playlist: Option<i64>,
     /// A list from the app (search results, …), from `index`.
     entries: Option<Vec<Item>>,
-    /// The entries are an online playlist's videos (looked up by the
-    /// app): they follow each other like a playlist's (0.8.18). Search
-    /// results, favourites and the history do not.
+    /// The entries are an online playlist's videos (looked up by the app):
+    /// they follow each other like a playlist's. Search results, favourites
+    /// and the history do not.
     is_playlist: bool,
     index: usize,
     /// The list's name.

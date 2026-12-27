@@ -1,7 +1,7 @@
-//! Web pages in the player (§8.13zd): the browser takes the display and the
+//! Web pages in the player (DESIGN.md §8.13): the browser takes the display and the
 //! sound like a video does (music pauses, a video or the radio ends), and
 //! ends when something else plays. A page opens for browsing: the user
-//! signs in and chooses (on the phone, from the page's picture), while
+//! signs in and chooses (on the TV, with the phone as a touchpad), while
 //! previews play as they like. Once the user says "watch" (or at once, for
 //! a bookmark with `start = auto`), prmpd takes over: it shows the main
 //! video full screen, or, for a bookmark that says so, hands the page's
@@ -74,10 +74,15 @@ impl WebSession {
         self.bookmark.as_ref().is_some_and(|b| b.play == PlayIn::Mpv)
     }
 
-    /// Back to browsing (only where the user takes over: an `auto` page
-    /// keeps being watched).
+    /// Whether the user says when to watch (else the page is watched all
+    /// the time).
+    fn asks(&self) -> bool {
+        self.bookmark.as_ref().is_none_or(|b| b.start == Start::Confirm)
+    }
+
+    /// Back to browsing, on a page where the user says when to watch.
     fn browse(&self) {
-        if self.bookmark.as_ref().is_none_or(|b| b.start == Start::Confirm) {
+        if self.asks() {
             self.watching.store(false, Ordering::SeqCst);
         }
     }
@@ -233,6 +238,8 @@ impl Player {
     async fn web_watch(self: Arc<Self>, s: Arc<WebSession>) {
         let handoff = s.handoff();
         let mut waiting_since: Option<Instant> = None;
+        // Whether the log has it that there is no stream.
+        let mut told = false;
         let mut last_status: Option<(PageState, bool)> = None;
         while !s.stop.load(Ordering::SeqCst) && !s.browser.has_exited() {
             tokio::time::sleep(WATCH_EVERY).await;
@@ -250,11 +257,18 @@ impl Player {
                     return;
                 }
                 let since = *waiting_since.get_or_insert_with(Instant::now);
-                if since.elapsed() > STREAM_WAIT {
-                    tracing::info!("web: no stream found on the page; choose the video in the app and watch it");
-                    s.browse();
-                    waiting_since = None;
+                if since.elapsed() > STREAM_WAIT && !told {
+                    told = true;
+                    if s.asks() {
+                        tracing::info!("web: no stream found on the page; choose the video in the app and watch it");
+                        s.browse();
+                    } else {
+                        tracing::info!("web: no stream found on the page yet; it takes over as soon as there is one");
+                    }
                 }
+            } else {
+                waiting_since = None;
+                told = false;
             }
             let Some(page) = s.browser.state().await else { continue };
             let (try_fullscreen, set_volume) = {
@@ -333,8 +347,8 @@ impl Player {
                 .unwrap_or_default()
         };
         // Within [web] stream_limit: by default, up to the TV's largest
-        // mode (0.8.6), and what the Pi decodes in software (all but HEVC)
-        // up to 1080p.
+        // mode, and what the Pi decodes in software (all but HEVC) up to
+        // 1080p.
         let limit = self.web.as_ref().map(|w| w.cfg.stream_limit).unwrap_or_default();
         let display = videos.output().await.and_then(|o| crate::video::picture::largest_mode(&o.modes));
         let chosen = crate::web::pick_variant(&variants, |s| {

@@ -1,8 +1,7 @@
-//! The metadata folder: everything fetched online for the player: film
-//! and series details and posters (downloaded by the player when an app
-//! asks, since 0.6.14), lyrics, MusicBrainz pages and the TV guide. It lives apart from the libraries
-//! (which prmp never writes to) and from prmpd's internal state, in plain
-//! files, so it can be backed up and survives a reinstall:
+//! The metadata folder: everything fetched online for the player: film and series details and
+//! posters (downloaded by the player when an app asks), lyrics, MusicBrainz pages and the TV guide.
+//! It lives apart from the libraries (which prmp never writes to) and from prmpd's internal state,
+//! in plain files, so it can be backed up and survives a reinstall:
 //!
 //! ```text
 //! video/imdb/<IMDb ID>/details.json, poster.jpg|png

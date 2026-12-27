@@ -1,9 +1,8 @@
-//! Online videos in the player (§8.13e): a video from the web plays in
-//! mpv like a film (display, audio device, power and lights are handed
-//! over the same way). A list of them (a playlist of ours, an online
-//! playlist, search results) can be stepped through with next and
-//! previous; a playlist also plays one video after the other, unless
-//! autoplay is off (0.8.18; before, any list did, search results too).
+//! Online videos in the player (DESIGN.md §8.12): a video from the web plays in
+//! mpv like a film (display, audio device, power and lights are handed over the
+//! same way). A list of them (a playlist of ours, an online playlist, search
+//! results) can be stepped through with next and previous; a playlist also
+//! plays one video after the other, unless autoplay is off.
 
 use super::*;
 use crate::net::short_url;
@@ -45,7 +44,7 @@ impl OnlineNow {
     }
 
     /// Whether the video is live, as yt-dlp said just now; what the list
-    /// says may be old (a favourite from when it was live, 0.8.38).
+    /// says may be old (a favourite from when it was live).
     fn now_live(mut self, live: Option<bool>) -> OnlineNow {
         if let Some(live) = live.filter(|l| *l != self.item().live) {
             let index = self.index;
@@ -177,7 +176,7 @@ impl Player {
         let ended = fin.started && fin.end.as_deref() == Some("eof");
         let failed = !fin.started && !fin.gave_up && fin.end.as_deref() != Some("quit");
         // YouTube's bot check fails every next video alike, and each try
-        // makes it stricter: stop at the first (0.8.17).
+        // makes it stricter: stop at the first.
         let bot_check = fin.ytdl_error.as_deref().is_some_and(crate::online::is_bot_check);
         if !(ended || (failed && !bot_check && *skips < MAX_SKIPS)) {
             return None;
@@ -235,9 +234,9 @@ mod tests {
         Item { url: format!("https://example.org/v/{n}"), title: format!("Video {n}"), ..Default::default() }
     }
 
-    /// Only playlists follow on by themselves (0.8.18): a single video and
-    /// a list of search results are not playlists; the flag stays with the
-    /// list as it is stepped through, and the status says it.
+    /// Only playlists follow on by themselves: a single video and a list of
+    /// search results are not playlists; the flag stays with the list as it
+    /// is stepped through, and the status says it.
     #[test]
     fn playlists_and_other_lists() {
         assert!(!OnlineNow::single(item(1)).is_playlist);

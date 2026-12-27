@@ -39,7 +39,7 @@ pub enum Cmd {
         at: Option<u32>,
         #[arg(long)]
         group: Option<String>,
-        /// The channel's id in the programme guide (else it is paired by name).
+        /// The channel's id in the TV guide (else it is paired by name).
         #[arg(long)]
         guide_id: Option<String>,
         /// The address of its logo (http or https).
@@ -93,7 +93,7 @@ pub enum Cmd {
         #[arg(long, default_value_t = 24)]
         hours: u32,
     },
-    /// The programme guide: where it comes from and how its last update went
+    /// The TV guide: where it comes from and how its last update went
     /// (without a command), searching it, and showing it on the TV.
     Guide {
         #[command(subcommand)]
@@ -175,7 +175,7 @@ pub enum GuideCmd {
         #[arg(long, value_name = "HOURS")]
         every: Option<u32>,
         /// Details for the ARD channels (and arte, 3sat, KiKA, phoenix,
-        /// ZDFinfo, ZDFneo) from the ARD programme guide, on top.
+        /// ZDFinfo, ZDFneo) from the ARD guide, on top.
         #[arg(long, value_enum)]
         ard: Option<OnOff>,
         /// Details for channels of a FRITZ!Box Cable from the guide the
@@ -508,7 +508,7 @@ fn print_guide(r: &Value) {
     } else if last.is_object() {
         println!("Last update: {}, failed: {}", when(&last["at"]), s(&last["error"]));
     }
-    // Also used if the address does not answer (0.8.34).
+    // Also used if the address does not answer.
     if let Some(e) = last["ard_error"].as_str() {
         println!("  The ARD guide failed: {e}");
     } else if last["ard_channels"].as_u64().unwrap_or(0) > 0 {

@@ -6,4 +6,7 @@ if [ -f /etc/prmp/prmp.toml ]; then
 		echo "  prmp: could not update /etc/prmp/prmp.toml; prmpd still reads it" >&2
 fi
 echo "  prmp upgraded; restart it with: rc-service prmpd restart"
+if [ -e /run/prmp-bluetooth.pid ]; then
+	echo "  and the remote control's service: rc-service prmp-bluetooth restart"
+fi
 exit 0

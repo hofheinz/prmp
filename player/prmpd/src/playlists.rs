@@ -174,6 +174,26 @@ pub fn artist_key(name: &str, mbid: Option<&str>) -> String {
     mbid.map(str::to_string).unwrap_or_else(|| format!("name:{name}"))
 }
 
+/// The entries of playlist `id`, in order.
+fn read_entries(conn: &rusqlite::Connection, id: i64) -> Result<Vec<Entry>, PlError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT recording_mbid, release_track_mbid, release_mbid, path, title, artist, duration_ms
+         FROM playlist_entries WHERE playlist = ?1 ORDER BY pos",
+    )?;
+    let rows = stmt.query_map([id], |r| {
+        Ok(Entry {
+            recording_mbid: r.get(0)?,
+            release_track_mbid: r.get(1)?,
+            release_mbid: r.get(2)?,
+            path: r.get(3)?,
+            title: r.get(4)?,
+            artist: r.get(5)?,
+            duration_ms: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 impl StateDb {
     pub fn playlists(&self) -> Result<Vec<Summary>, PlError> {
         let conn = self.conn();
@@ -189,23 +209,7 @@ impl StateDb {
     }
 
     pub fn playlist_entries(&self, id: i64) -> Result<Vec<Entry>, PlError> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare_cached(
-            "SELECT recording_mbid, release_track_mbid, release_mbid, path, title, artist, duration_ms
-             FROM playlist_entries WHERE playlist = ?1 ORDER BY pos",
-        )?;
-        let rows = stmt.query_map([id], |r| {
-            Ok(Entry {
-                recording_mbid: r.get(0)?,
-                release_track_mbid: r.get(1)?,
-                release_mbid: r.get(2)?,
-                path: r.get(3)?,
-                title: r.get(4)?,
-                artist: r.get(5)?,
-                duration_ms: r.get(6)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        read_entries(&self.conn(), id)
     }
 
     pub fn playlist_create(&self, name: &str, entries: &[Entry]) -> Result<Summary, PlError> {
@@ -267,11 +271,11 @@ impl StateDb {
         expect: Option<i64>,
         f: impl FnOnce(&mut Vec<Entry>) -> Result<(), PlError>,
     ) -> Result<Summary, PlError> {
-        let mut entries = self.playlist_entries(id)?;
         {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             Self::check_version(&tx, id, expect)?;
+            let mut entries = read_entries(&tx, id)?;
             f(&mut entries)?;
             if entries.len() > MAX_ENTRIES {
                 return Err(PlError::BadRequest(format!("a playlist has at most {MAX_ENTRIES} entries")));
@@ -469,6 +473,29 @@ mod tests {
             duration_ms: Some(1000 * n as i64),
             ..Default::default()
         }
+    }
+
+    /// Two devices add to one playlist at the same time: nothing is lost.
+    #[test]
+    fn edits_at_the_same_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = StateDb::open(&dir.path().join("s.db")).unwrap();
+        let id = db.playlist_create("Both", &[]).unwrap().id;
+        std::thread::scope(|s| {
+            for from in [0, 100] {
+                let db = &db;
+                s.spawn(move || {
+                    for n in 0..40 {
+                        db.playlist_edit(id, None, |e| {
+                            e.push(entry(from + n));
+                            Ok(())
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(db.playlist_entries(id).unwrap().len(), 80);
     }
 
     #[test]

@@ -51,7 +51,7 @@ scan_on_start = true
 
 [live_tv]
 # Live TV: one channel list, put together from M3U playlists and single
-# channels, and edited in the app (Live TV -> pencil) or with
+# channels, and edited in the app (Live TV, menu, Edit channels) or with
 # `prmpctl live-tv` (import [--add], add, edit, move, remove). Sources:
 # - a FRITZ!Box Cable (6591, 6660, 6690) streams the unencrypted cable
 #   channels (e.g. Vodafone's: Das Erste HD, ZDF HD, the regional
@@ -64,7 +64,7 @@ enabled = false
 # TCP ports mpv may connect to for http://, https:// or rtsp:// channels
 # (the sandbox blocks all others). For both of the above: [443, 554].
 tcp_ports = []
-# Teletext for the channel playing, in the app and on the TV (0.8.16): read
+# Teletext for the channel playing, in the app and on the TV: read
 # from the channel's stream over a second connection (needs ffmpeg), or from
 # the broadcaster's web site where there is one (Das Erste, WDR, NDR, SWR, SR,
 # ORF; needs [downloads]). false: none.
@@ -87,14 +87,14 @@ format = "bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo
 tcp_ports = [443, 80]
 # Results of a search.
 search_results = 20
-# A cookie file for yt-dlp (0.8.17), exported from a browser signed in to
+# A cookie file for yt-dlp, exported from a browser signed in to
 # YouTube (Netscape format, e.g. with a cookies.txt extension), for when
 # YouTube asks to "sign in to confirm you're not a bot". Best from an
 # account of its own: YouTube may block accounts it takes for downloaders.
 # prmpd hands yt-dlp a copy each time; the file itself is only read.
 # cookies = "/etc/prmp/youtube-cookies.txt"
 # Search in the public broadcasters' Mediatheken (ARD, ZDF, arte, 3sat,
-# ORF, SRF and more, 0.8.25) through MediathekViewWeb's index
+# ORF, SRF and more) through MediathekViewWeb's index
 # (mediathekviewweb.de); the programmes then play from the broadcasters.
 # mediathek = true
 
@@ -119,7 +119,7 @@ volume = "auto"
 replaygain = "auto"
 target_lufs = -18.0
 untagged_gain_db = 0.0
-# Show the volume on the TV when it changes (0.8.33), over videos, live TV
+# Show the volume on the TV when it changes, over videos, live TV
 # and web pages; false for a TV that shows it by itself. The app can change
 # this too.
 # volume_on_tv = true
@@ -145,8 +145,8 @@ audio_languages = ""
 subtitle_languages = ""
 # Where a programme or film also has an audio description (for the blind)
 # or another version for accessibility, such as clear speech, it starts
-# with the ordinary sound; true starts with the audio description instead
-# (0.8.26). The sound can always be changed in the app while it plays.
+# with the ordinary sound; true starts with the audio description instead.
+# The sound can always be changed in the app while it plays.
 # audio_description = false
 # Options only for videos from files: the library's films and disc images,
 # and recordings (not live TV, radio or online videos); after the args above.
@@ -190,17 +190,17 @@ volume_target = "auto"
 # Wait after the TV is on before starting audio (eARC link start-up).
 power_on_delay_ms = 3000
 # When the TV goes to standby while a film, a recording or music plays:
-# "pause", "stop" or "rewake". Live TV and radio always stop.
+# "pause", "stop" or "rewake". Live TV, radio and web pages always stop.
 tv_standby = "pause"
 # With "rewake", only a standby after this many minutes of the TV being on
 # without a remote key press counts as the automatic one (TVs sold in the EU
 # default to 4 h); earlier ones are taken as the user switching off, and pause.
 rewake_min_on_minutes = 200
 # The TV switching to another input or one of its own apps counts as the TV
-# going off (live TV and radio stop, a film pauses), and showing the Pi again
-# as it coming back on (tv_on below). false: playback goes on unseen.
+# going off (live TV, radio and web pages stop, a film pauses), and showing
+# the Pi again as it coming back on (tv_on below). false: playback goes on unseen.
 pause_on_source_change = true
-# Accept play/pause/stop/skip from the TV remote while the Pi's input is shown.
+# Take the keys the TV passes on from its remote while the Pi's input is shown.
 remote_keys = true
 # When the TV comes back on after it went off while something was on (live
 # TV and radio stop when the TV goes off): "live_tv" (live TV on the last
@@ -208,7 +208,7 @@ remote_keys = true
 # on: live TV or radio fresh, never paused; a film or music waits, paused) or
 # "blank" (a blank screen; a paused film or music stops, keeping its place).
 # tv_on = "live_tv"
-# When the TV comes on and nothing was on before (0.8.32): "blank" (a black
+# When the TV comes on and nothing was on before: "blank" (a black
 # screen), "live_tv" (live TV on the channel watched last, or the first one
 # of the list) or "radio" (the station played last, or the first favourite).
 # tv_on_idle = "blank"
@@ -236,6 +236,9 @@ mqtt_port = 1883
 mqtt_base_topic = "zigbee2mqtt"
 mqtt_username = ""
 # mqtt_password_file = "/etc/prmp/mqtt-password"
+# Every message with the stick in the log, to find out why a device does not
+# join. Leave it off otherwise: it is a lot.
+# zigbee_log_frames = true
 
 [audible]
 # Your own Audible activation bytes (8 hex digits), needed to play .aax
@@ -294,8 +297,7 @@ end_late_minutes = 5
 # TV guide (also on a schedule, if switched on in the app) and details of
 # films and series (Wikidata, Wikipedia, TVmaze), pictures of artists
 # (MusicBrainz, Wikidata, Wikimedia Commons), the internet radio directory
-# (radio-browser.info) and the logos of favourite stations. Until version
-# 0.6.13 the apps fetched these and sent them to the player. false: the
+# (radio-browser.info) and the logos of favourite stations. false: the
 # player makes no such connections at all.
 enabled = true
 # TCP ports the player may connect to for them (the sandbox blocks all
@@ -328,7 +330,7 @@ tcp_ports = [80, 443]
 # stream_limit = "auto"
 
 [input]
-# Remote controls connected to the player itself (0.8.27): a Bluetooth
+# Remote controls connected to the player itself: a Bluetooth
 # remote, paired with bluetoothctl, or a USB one. prmpd takes their keys
 # (the user it runs as needs the group "input"); they do what the TV
 # remote's keys do, and also switch the TV on and off (power), set the
@@ -337,7 +339,7 @@ enabled = true
 # Which input devices: their names, or parts of them (the log names each
 # remote control it takes); empty: every Bluetooth input device.
 devices = []
-# What keys do, on the TV's remote and on the player's own (0.8.47): a key
+# What keys do, on the TV's remote and on the player's own: a key
 # and an action, some with a value; "_long" behind the key: held down.
 # `prmpctl keys learn` says what a key is called, `prmpctl keys actions`
 # lists what keys can do. What is assigned in the app or with prmpctl goes
@@ -350,7 +352,7 @@ devices = []
 
 [info_pages]
 # Pages on the TV with the weather, football, fuel prices and motorway
-# closures (0.8.40), put together in the app and shown at the press of a
+# closures, put together in the app and shown at the press of a
 # button. What they show is fetched only while a page is on the TV or
 # looked at in the app; the providers get the places and leagues chosen
 # there, nothing else. Needs [downloads].

@@ -70,7 +70,7 @@ impl ScanControl {
 }
 
 /// The scan is over, however it ends: a file that brings a reader down does
-/// not keep the next scan from starting (0.8.57).
+/// not keep the next scan from starting.
 struct Running<'a>(&'a ScanControl);
 
 impl Drop for Running<'_> {

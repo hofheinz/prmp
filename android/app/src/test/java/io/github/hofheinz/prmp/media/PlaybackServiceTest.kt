@@ -36,8 +36,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * What the player is asked when Android winds the media session down:
- * nothing. The TV went black for everyone when the notification was swiped
- * away on a phone (up to 0.8.47).
+ * nothing. Otherwise the TV goes black for everyone when the notification is
+ * swiped away on a phone.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)

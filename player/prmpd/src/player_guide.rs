@@ -1,12 +1,11 @@
-//! The programme guide on the TV screen (see [`crate::screen_guide`]):
-//! opened with the remote's OK key while a channel plays (or its guide
-//! key, or a key assigned to it), drawn by prmpd into the mpv showing the
-//! channel. While it is open the arrow, OK and Back keys are the guide's;
-//! Info and the yellow key open the highlighted programme's details, green
-//! shows the evening, blue one channel's programmes, then the illustrated
-//! guide ([`super::guide_page_ctl`]), red or the Record key records the
-//! highlighted programme (0.8.53), and fast forward and rewind go by a day;
-//! any other key closes it and does what it always does. It closes by itself after [`IDLE`], [`PLANNING`] or [`READING`].
+//! The programme guide on the TV screen (see [`crate::screen_guide`]): opened with the remote's OK
+//! key while a channel plays (or its guide key, or a key assigned to it), drawn by prmpd into the
+//! mpv showing the channel. While it is open the arrow, OK and Back keys are the guide's; Info and
+//! the yellow key open the highlighted programme's details, green shows the evening, blue one
+//! channel's programmes, then the illustrated guide ([`super::guide_page_ctl`]), red or the Record
+//! key records the highlighted programme, and fast forward and rewind go by a day; any other key
+//! closes it and does what it always does. It closes by itself after [`IDLE`], [`PLANNING`] or
+//! [`READING`].
 
 use super::layer_ctl::Kind;
 use super::*;
@@ -17,7 +16,7 @@ use crate::words::Lang;
 /// The guide closes this long after the last key.
 pub const IDLE: Duration = Duration::from_secs(30);
 /// The same while it shows another time or one channel's programmes: more
-/// to look through (0.8.36).
+/// to look through.
 pub const PLANNING: Duration = Duration::from_secs(60);
 /// The same while a programme's details are shown: they take a while to read.
 pub const READING: Duration = Duration::from_secs(180);
@@ -94,7 +93,7 @@ impl Player {
     }
 
     /// Draw the guide until it is closed: after a key, every minute, and
-    /// when recordings change (0.8.58; before, after a key only).
+    /// when recordings change.
     async fn screen_guide_run(self: Arc<Self>, id: u64) {
         let _one = self.layers.running.lock().await;
         let mut on: Option<Arc<Mpv>> = None;
@@ -205,8 +204,7 @@ impl Player {
     }
 
     /// A remote key (by CEC code) for the guide shown, whichever it is. The
-    /// guide key closes both (0.8.57; before, it opened the list from the
-    /// illustrated one, for which it started live TV).
+    /// guide key closes both.
     pub(super) async fn guide_remote(self: &Arc<Self>, code: u8) {
         match guide_key(code, self.records()) {
             Some(GuideKey::Key(k)) => {

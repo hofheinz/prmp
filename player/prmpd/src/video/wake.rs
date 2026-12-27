@@ -1,10 +1,8 @@
-//! Waking a sleeping hard disk before mpv gets the display (0.7.28).
+//! Waking a sleeping hard disk before mpv gets the display.
 //!
-//! mpv takes the display only once it has opened the file and found the
-//! video; until then the kernel shows its console. A USB hard disk that
-//! has spun down takes 10–15 s to answer, so the console would show that
-//! long. prmpd reads a little of the file first, past the page cache,
-//! while its black screen is still up.
+//! A USB hard disk that has spun down takes 10–15 s to answer. prmpd reads
+//! a little of the file first, past the page cache, while its own black
+//! screen is up, so that mpv finds the file ready.
 
 use std::fs::File;
 use std::io;

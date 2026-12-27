@@ -1,13 +1,13 @@
-//! Web pages on the TV (§8.13zd): bookmarks, and a browser (Chromium) shown
+//! Web pages on the TV (DESIGN.md §8.13): bookmarks, and a browser (Chromium) shown
 //! full screen by a kiosk compositor (cage), which prmpd controls through
 //! the DevTools protocol over a pipe (`--remote-debugging-pipe`: no port,
 //! nothing else can connect).
 //!
-//! The browser runs inside prmpd's sandbox (see `main.rs`), with its own
+//! The browser runs in a sandbox of its own inside prmpd's (see `main.rs`), with its own
 //! profile in `state_dir/web`, so a site's login is kept. prmpd finds the
 //! page's main video (in any frame) to pause it, set its volume and show it
-//! full screen; the app shows the page and sends taps and text to it, to
-//! log in or choose a match.
+//! full screen. The page is seen on the TV only; the app is a touchpad and
+//! a keyboard for it, to sign in or choose a video.
 //!
 //! Contracts:
 //! - Files: `state_dir/web.json` (the bookmarks, [`Store`], format
@@ -257,7 +257,7 @@ pub struct BookmarkEdit {
     pub start: Option<Start>,
 }
 
-/// The format of `web.json`: 1 (0.8.0), 2 with `start` (0.8.1).
+/// The format of `web.json`: 1, 2 with `start`.
 const STORE_VERSION: u32 = 2;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -433,7 +433,7 @@ pub struct Web {
 }
 
 /// What the compositor and the browser may reach, in a Landlock sandbox
-/// of their own inside prmpd's (§5): their files (`state_dir/web`,
+/// of their own inside prmpd's (DESIGN.md §5.4): their files (`state_dir/web`,
 /// `cache_dir/web`), temporary files and shared memory, the display, the
 /// sound, the input devices, the video decoders, system files read-only,
 /// and outgoing TCP to `[web] tcp_ports` only. Not the music, the videos,
@@ -605,7 +605,7 @@ impl Web {
         // The display mode is set inside the compositor, then the browser
         // replaces the shell; arguments are passed, never interpolated.
         // With more than one display connected, the others are switched
-        // off (0.8.6): the compositor would stretch the page across all.
+        // off: the compositor would stretch the page across all.
         const SCRIPT: &str = r#"out="$1"; mode="$2"; randr="$3"; shift 3
 if [ -n "$randr" ]; then
   names=$("$randr" 2>/dev/null | while IFS= read -r l; do case "$l" in ""|" "*|"	"*) ;; *) echo "${l%% *}";; esac; done)
@@ -676,8 +676,8 @@ exec "$@""#;
         };
         match tokio::time::timeout(START_TIMEOUT, opened).await {
             Ok(Ok(())) => Ok(browser),
-            // Ended at once (0.8.23): why, from its messages; before, the
-            // log said only "the browser has ended".
+            // Ended at once: why, from its messages; before, the log said
+            // only "the browser has ended".
             Ok(Err(WebError::Closed)) => {
                 browser.close().await;
                 let log = self.dir.join("browser.log");
@@ -908,11 +908,11 @@ pub struct PageState {
     /// never): the one the user chose, over previews.
     #[serde(default)]
     pub recent: f64,
-    /// Back leads somewhere: an earlier page (not the browser's empty
-    /// start page), or a window the site opened closes (0.8.10).
+    /// Back leads somewhere: an earlier page (not the browser's empty start
+    /// page), or a window the site opened closes.
     #[serde(skip)]
     pub back: bool,
-    /// Forward leads to a later page (0.8.10).
+    /// Forward leads to a later page.
     #[serde(skip)]
     pub forward: bool,
 }
@@ -924,10 +924,8 @@ fn not_a_page(url: &str) -> bool {
     url.is_empty() || url.starts_with("about:") || url.starts_with("chrome:") || url.starts_with("chrome-error:")
 }
 
-/// The history entry `step` (-1: back, 1: forward) leads to from
-/// `current`: the nearest page in that direction, skipping the empty start
-/// page (0.8.10; before, back from the first page went to it, and
-/// nothing led on from there).
+/// The history entry `step` (-1: back, 1: forward) leads to from `current`:
+/// the nearest page in that direction, skipping the empty start page.
 pub fn history_target(entries: &[(i64, String)], current: usize, step: i32) -> Option<i64> {
     let mut i = current as i64;
     loop {
@@ -964,8 +962,8 @@ pub const PAGE_JS: &str = r#"(function prmp(cmd, arg) {
     } catch (e) {}
   };
   if (cmd === 'message') {
-    // A message as the card over a video (the volume after a change,
-    // 0.8.33): a heading, a text, and perhaps a level's bar.
+    // A message as the card over a video (the volume after a change): a
+    // heading, a text, and perhaps a level's bar.
     const p = window.__prmp;
     let c = p.message;
     if (!c || !c.isConnected) {
@@ -1828,8 +1826,8 @@ impl Browser {
         self.draw("cursor", arg).await
     }
 
-    /// A message over the page for `ms`: a heading, a text, and a level
-    /// for a bar (the volume after a change, 0.8.33).
+    /// A message over the page for `ms`: a heading, a text, and a level for
+    /// a bar (the volume after a change).
     pub async fn show_message(&self, kicker: &str, text: &str, level: Option<u8>, ms: u64) {
         let arg = json!({"kicker": kicker, "text": text, "level": level, "ms": ms});
         if let Err(e) = self.draw("message", &arg).await {
@@ -2547,8 +2545,8 @@ mod tests {
     use super::*;
 
     /// What draws over the page answers before the media commands: a name
-    /// used by both would take the other's work (0.8.33 to 0.8.56, the
-    /// player's own volume did nothing on web pages).
+    /// used by both would take the other's work (the player's own volume,
+    /// say, would do nothing on web pages).
     #[test]
     fn page_commands_have_names_of_their_own() {
         let names = |before: &str| -> Vec<&str> {

@@ -7,9 +7,9 @@
 //! * **sync**: a flash every second for a minute. Change the lead while it
 //!   runs until flash and click coincide.
 //! * **rate**: steps of 1, 2, 4 and 8 changes per second (8 changes each),
-//!   to see whether the lights follow them all. Every change is sent with a
-//!   confirmation (the device acknowledges it) and after each step the
-//!   lights are asked for their brightness, which must be the last one sent.
+//!   to see whether the lights follow them all. Every change is sent as
+//!   with music (the radio confirms it), and after each step the lights are
+//!   asked for their brightness, which must be the last one sent.
 
 use crate::Z2m;
 use serde::{Deserialize, Serialize};
@@ -164,7 +164,7 @@ struct StepResult {
     /// Changes of the plan due so far.
     due: u32,
     sent: u32,
-    /// Acknowledged by the device (a group: confirmed by the stick).
+    /// Confirmed by the radio.
     delivered: u32,
     failed: u32,
     /// Sent without confirmation (Zigbee2MQTT).
@@ -207,9 +207,8 @@ pub(crate) struct TestRun {
     checks: usize,
     started: Instant,
     pub(crate) state: &'static str,
-    /// Where changes go (the group, or each light).
-    targets: Vec<String>,
-    /// The lights to ask for their brightness.
+    /// Each gets the changes by itself, as with music, and is asked for its
+    /// brightness.
     lights: Vec<String>,
     lead_ms: i32,
     results: Arc<Mutex<Vec<StepResult>>>,
@@ -225,7 +224,7 @@ fn shift(heard: Instant, lead_ms: i32) -> Instant {
 }
 
 impl TestRun {
-    pub(crate) fn new(plan: Arc<Plan>, targets: Vec<String>, lights: Vec<String>, now: Instant) -> TestRun {
+    pub(crate) fn new(plan: Arc<Plan>, lights: Vec<String>, now: Instant) -> TestRun {
         let results = plan.steps.iter().map(|s| StepResult { rate: s.rate, ..Default::default() }).collect();
         TestRun {
             plan,
@@ -234,7 +233,6 @@ impl TestRun {
             checks: 0,
             started: now,
             state: "running",
-            targets,
             lights,
             lead_ms: 0,
             results: Arc::new(Mutex::new(results)),
@@ -298,8 +296,8 @@ impl TestRun {
                 }
             }
             let payload = json!({"state": "ON", "brightness": c.brightness, "transition": 0});
-            for target in &self.targets {
-                send_change(z2m.clone(), target.clone(), payload.clone(), c.step, self.results.clone());
+            for light in &self.lights {
+                send_change(z2m.clone(), light.clone(), payload.clone(), c.step, self.results.clone());
             }
         }
         while let Some(s) = self.plan.steps.get(self.checks) {
@@ -333,15 +331,15 @@ impl TestRun {
             "done": self.next,
             "changes": self.plan.changes.len(),
             "lead_ms": self.lead_ms,
-            "targets": self.targets,
+            "targets": self.lights,
             "steps": self.results.lock().unwrap().iter().map(StepResult::json).collect::<Vec<_>>(),
         })
     }
 }
 
-fn send_change(z2m: Arc<Z2m>, target: String, payload: Value, step: usize, results: Arc<Mutex<Vec<StepResult>>>) {
+fn send_change(z2m: Arc<Z2m>, light: String, payload: Value, step: usize, results: Arc<Mutex<Vec<StepResult>>>) {
     let Some(net) = z2m.network().cloned() else {
-        z2m.set(&target, &payload);
+        z2m.set(&light, &payload);
         let mut r = results.lock().unwrap();
         r[step].sent += 1;
         r[step].unconfirmed += 1;
@@ -349,7 +347,7 @@ fn send_change(z2m: Arc<Z2m>, target: String, payload: Value, step: usize, resul
     };
     results.lock().unwrap()[step].sent += 1;
     tokio::spawn(async move {
-        let res = net.set_checked(&target, &payload, prmp_zigbee::Delivery::Prompt).await;
+        let res = net.set_checked(&light, &payload, prmp_zigbee::Delivery::Prompt).await;
         let mut r = results.lock().unwrap();
         let s = &mut r[step];
         match res {
@@ -425,7 +423,7 @@ mod tests {
     fn schedule_follows_the_lead() {
         let now = Instant::now();
         let plan = Arc::new(Plan::new(TestKind::Sync));
-        let mut t = TestRun::new(plan, vec!["lamp".into()], vec!["lamp".into()], now);
+        let mut t = TestRun::new(plan, vec!["lamp".into()], now);
         assert_eq!(t.wake(100), Some(now + NO_SOUND), "waits for the sound");
         t.heard(0, now + Duration::from_millis(200));
         let first = now + Duration::from_millis(200) + Duration::from_secs_f64(LEAD_IN);

@@ -1,9 +1,8 @@
 //! Full-screen pages prmpd draws itself: the information pages
 //! ([`super::info_ctl`]) and the illustrated TV guide
-//! ([`super::guide_page_ctl`], 0.8.53). One at a time, over the video or
-//! channel playing, into its mpv as a picture, or, while none plays, in
-//! place of the black screen; not over a web page, which has the display to
-//! itself.
+//! ([`super::guide_page_ctl`]). One at a time, over the video or channel
+//! playing, into its mpv as a picture, or, while none plays, in place of
+//! the black screen; not over a web page, which has the display to itself.
 
 use super::*;
 use crate::video::mpv::{Mpv, MpvError, PICTURE_OVERLAY};

@@ -1,7 +1,6 @@
 //! The TV programme guide, kept for the player's channels and the coming
-//! days; every device reads it from the player. Since 0.6.14 the player
-//! fetches it itself (`tv_guide_update.rs`); until then an app downloaded
-//! the guide (XMLTV) and sent it here, which is still accepted.
+//! days; every device reads it from the player. Where it comes from:
+//! `tv_guide_update.rs`.
 
 use crate::guide_kind::Kind;
 use crate::util::clip_text;
@@ -13,7 +12,7 @@ use std::sync::{Arc, Mutex};
 const MAX_CHANNELS: usize = 3000;
 const MAX_PER_CHANNEL: usize = 3000;
 /// Programmes kept: from this long ago (yesterday evening's, until this
-/// evening is over; 0.8.36)...
+/// evening is over)...
 const KEEP_PAST_S: i64 = 30 * 3600;
 /// ...to this far ahead.
 const KEEP_AHEAD_S: i64 = 16 * 86400;
@@ -35,11 +34,11 @@ pub struct Programme {
     pub episode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<i32>,
-    /// Film, series, news…, if known (0.8.51).
+    /// Film, series, news…, if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<Kind>,
-    /// A picture of it (an https address; from the ARD guide, 0.8.29, or
-    /// the XMLTV guide, 0.8.51).
+    /// A picture of it (an https address; from the ARD guide, or the XMLTV
+    /// guide).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     /// Shown with subtitles; with audio description (ARD guide).
@@ -117,8 +116,8 @@ pub struct Guide {
     #[serde(default)]
     pub source: Option<String>,
     pub channels: HashMap<i64, Vec<Programme>>,
-    /// The channels the guide describes (0.7.17; from a fetched guide),
-    /// to pair the player's channels with by hand.
+    /// The channels the guide describes (from a fetched guide), to pair the
+    /// player's channels with by hand.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guide_channels: Vec<GuideChannel>,
 }
@@ -226,11 +225,10 @@ impl GuideStore {
         self.save(g)
     }
 
-    /// Replace the guide with an update made for the channels `known` (and
-    /// save it): what [`GuideStore::add_missing`] added meanwhile for
-    /// others of the list as it is now (`listed`) stays. With `past`, what the guide until now knows from before
-    /// the new one begins stays too, for [`KEEP_PAST_S`] before that time:
-    /// guides begin today (0.8.36).
+    /// Replace the guide with an update made for the channels `known` (and save it): what
+    /// [`GuideStore::add_missing`] added meanwhile for others of the list as it is now (`listed`)
+    /// stays. With `past`, what the guide until now knows from before the new one begins stays too,
+    /// for [`KEEP_PAST_S`] before that time: guides begin today.
     pub fn put_update(&self, mut g: Guide, known: &[i64], listed: &[i64], past: Option<i64>) -> anyhow::Result<Stats> {
         let _w = self.writing.lock().unwrap();
         let old = self.get();

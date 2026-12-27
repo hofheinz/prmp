@@ -1,6 +1,6 @@
-//! The keys of remote controls over the interface (0.8.47): what they do,
-//! what they can do, assigning them, finding out what a key is called, and
-//! doing an action from here.
+//! The keys of remote controls over the interface: what they do, what they
+//! can do, assigning them, finding out what a key is called, and doing an
+//! action from here.
 
 use super::*;
 use crate::actions::{self, Do, Value as Given};

@@ -1,7 +1,6 @@
 //! Starting something, and what ends for it: the one way that films,
 //! channels, recordings, online videos, web pages (and the stream mpv takes
-//! from one), the radio and music go (0.8.58; before, each had its own, and
-//! they had come to differ).
+//! from one), the radio and music go.
 //!
 //! 1. What is to play is found first: a wrong request changes nothing.
 //! 2. [`Player::take_over`]: the TV is on and shows the player (or the start
@@ -134,12 +133,10 @@ impl Player {
         end
     }
 
-    /// Whether a video or page is on (or paused) or the radio plays, and the
-    /// TV is not known to be off: the TV shows the player. Until 0.7.16 a video
-    /// paused because the TV was switched off with its remote still
-    /// counted, so choosing another channel (or video) in the app did not
-    /// wake the TV; until 0.8.57 one paused because the TV went to another
-    /// input did, so the next one played unseen.
+    /// Whether a video or page is on (or paused) or the radio plays, and the TV
+    /// is not known to be off: the TV shows the player. One paused because the
+    /// TV was switched off, or went to another input, does not count: what is
+    /// chosen next has to wake the TV, or it would play unseen.
     pub(super) fn on_screen(&self) -> bool {
         let on = match self.on_now() {
             OnNow::Web(_) | OnNow::Video(_) => true,
@@ -153,8 +150,8 @@ impl Player {
     /// ([`crate::power::Power::prepare_blocking`]).
     ///
     /// Someone chose what to play: what the TV coming on (woken here) would
-    /// start by itself is forgotten (0.8.32; before, the channel watched
-    /// before the TV went off could follow and replace it).
+    /// start by itself is forgotten (it could follow, and replace what was
+    /// chosen).
     pub(super) async fn prepare_tv(&self, force: bool) -> Result<(), PlayerError> {
         let was = self.tv_back.lock().unwrap().take();
         let power = self.power.clone();
@@ -229,14 +226,12 @@ impl Player {
         let _ = tokio::task::spawn_blocking(move || d.acquire_settled(DISPLAY_SETTLE)).await;
     }
 
-    /// Give the display to mpv. A display mode change is made on the
-    /// black screen first and the TV given time to follow (its HDMI link,
-    /// and with it the audio it announces, drop for a moment), so that mpv
-    /// starts in a settled mode (0.7.3).
+    /// Give the display to mpv. A display mode change is made on the black
+    /// screen first and the TV given time to follow (its HDMI link, and
+    /// with it the audio it announces, drop for a moment), so that mpv
+    /// starts in a settled mode.
     ///
-    /// A file's disk is woken first (0.7.28): mpv takes the display only
-    /// once it has read the file, and a hard disk spinning up would leave
-    /// the console on the TV meanwhile; the black screen stays instead.
+    /// A file's disk is woken first (see [`crate::video::wake`]).
     async fn hand_over(&self, videos: &Videos, target: &Target, plan: &mut Plan) {
         if let Some(path) = target.local_path().map(|p| p.to_path_buf()) {
             let _ = tokio::task::spawn_blocking(move || crate::video::wake::wake(&path)).await;

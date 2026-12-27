@@ -1,22 +1,20 @@
-//! Teletext for live TV (0.8.16): pages for the channel playing, shown
-//! in the app and drawn on the TV over the picture.
+//! Teletext for live TV: pages for the channel playing, shown in the app
+//! and drawn on the TV over the picture.
 //!
 //! Two sources, chosen per channel:
 //! - **the stream**: a second connection to the channel's stream (ffmpeg
 //!   copies only its subtitle and teletext tracks as MPEG-TS to us), decoded
 //!   by `prmp-teletext` as the pages come by (a full cycle of a magazine
 //!   takes about 20–30 s). A FRITZ!Box names the PIDs it sends in the URL
-//!   (`pids=`): ffprobe looks at the channel once for a few seconds, and
-//!   the session then asks for the PAT, the PMT and the teletext PIDs only
-//!   (a few kB/s instead of a second copy of the channel, 0.8.17). Streams
-//!   from the internet (HLS) carry no teletext and get no session.
+//!   (`pids=`): ffprobe looks at the channel once for a few seconds, and the
+//!   session then asks for the PAT, the PMT and the teletext PIDs only (a
+//!   few kB/s instead of a second copy of the channel). Streams from the
+//!   internet (HLS) carry no teletext and get no session.
 //! - **the broadcaster's web site** for the channels that have one
 //!   ([`Site`]: Das Erste, WDR, NDR, SWR BW and RP, SR, ORF 1, 2, III and
-//!   Sport +; 0.8.17
-//!   added all but Das Erste): pages fetched as asked (with
-//!   `[downloads] enabled`), kept a minute. Used whatever the channel's
-//!   source, as a page costs a few kB where the stream costs a second
-//!   copy of the channel.
+//!   Sport +): pages fetched as asked (with `[downloads] enabled`), kept a
+//!   minute. Used whatever the channel's source, as a page costs a few kB
+//!   where the stream costs a second copy of the channel.
 //!
 //! One channel at a time. A session starts when teletext is asked for and
 //! runs while it is used or while its channel plays (see [`Teletext::sweep`]).
@@ -269,7 +267,7 @@ impl Teletext {
     }
 
     /// Where `ch`'s teletext would come from; `also`: the names of the
-    /// guide channel it is paired with (0.8.24).
+    /// guide channel it is paired with.
     pub fn source_for(&self, ch: &Channel, also: &[String]) -> Result<Source, TtxError> {
         if !self.enabled {
             return Err(TtxError::Disabled);
@@ -326,7 +324,7 @@ impl Teletext {
         let found = site_for(ch, &also);
         let site = if source == Source::Web { found.as_ref().map(|f| f.0) } else { None };
         let s = Arc::new(Session::new(ch, source, site));
-        // Which source, and why (0.8.24).
+        // Which source, and why.
         match (&found, source) {
             (Some((site, by)), Source::Web) => {
                 tracing::info!("teletext for \"{}\": from the web ({}, found by {by})", ch.name, site.name())
@@ -993,8 +991,7 @@ mod tests {
         let t = Teletext::new(true, net(true), Some("/usr/bin/ffmpeg".into()), None);
         let hls = channel("ZDF", "https://zdf-hls-15.akamaized.net/hls/live/2016498/de/high/master.m3u8");
         assert!(matches!(t.source_for(&hls, &[]), Err(TtxError::NotInStream)));
-        // A channel named otherwise finds its site by its guide channel
-        // (0.8.24).
+        // A channel named otherwise finds its site by its guide channel.
         let odd = channel("Lokal 7", "https://x/");
         assert_eq!(site_for(&odd, &[]), None);
         assert_eq!(site_for(&odd, &["WDR".into(), "WDR.de".into()]).map(|f| f.0), Some(Site::Wdr));

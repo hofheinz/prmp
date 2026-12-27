@@ -1,12 +1,12 @@
-//! Teletext in the player (0.8.16, see [`crate::teletext`]): the pages of
-//! the channel playing for the app, and a page drawn on the TV into the
-//! mpv showing the channel, like the guide. While it is shown the remote's
+//! Teletext in the player (see [`crate::teletext`]): the pages of the
+//! channel playing for the app, and a page drawn on the TV into the mpv
+//! showing the channel, like the guide. While it is shown the remote's
 //! digits choose a page, up and down (and the channel keys) step through
 //! the pages, left and right through the subpages, the colour keys follow
 //! the page's links (without links, red and green step back and forward),
-//! OK switches between the page on black and over the picture, and Back
-//! (or the teletext key a second time) closes it. Other keys close it and
-//! do what they always do.
+//! OK switches between the page on black and over the picture, and Back (or
+//! the teletext key a second time) closes it. Other keys close it and do
+//! what they always do.
 
 use super::layer_ctl::Kind;
 use super::*;
@@ -138,8 +138,8 @@ impl Player {
         self.teletext.session(&ch, || self.guide_names(ch.id)).map_err(|e| PlayerError::BadRequest(e.to_string()))
     }
 
-    /// The names of the guide channel `channel` is paired with (0.8.24):
-    /// its teletext site may be found by them.
+    /// The names of the guide channel `channel` is paired with: its
+    /// teletext site may be found by them.
     fn guide_names(&self, channel: i64) -> Vec<String> {
         let Ok(chs) = self.channels() else { return Vec::new() };
         let guide = chs.guide.get();
@@ -254,10 +254,8 @@ impl Player {
         }
     }
 
-    /// The page shown reads from a session that ended, or that made way
-    /// for another channel looked at in the app: a new one, once it may
-    /// start (0.8.57; before, the page stood still until it was opened
-    /// again).
+    /// The page shown reads from a session that ended, or that made way for
+    /// another channel looked at in the app: a new one, once it may start.
     fn teletext_renew(&self, channel: i64) {
         let gone = self.layer_with(|s: &mut Shown, _| self.teletext.renew(&s.session)) == Some(true);
         if gone && let Ok(new) = self.teletext_session(Some(channel)) {

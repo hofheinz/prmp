@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The engine's item id for the radio (queue items count from 1).
 pub const RADIO_ITEM: u64 = u64::MAX;
-/// Openings of a stream in a row that may fail before giving up.
+/// How often a stream that fails is opened again before giving up.
 const MAX_ATTEMPTS: usize = 5;
 /// Pauses before opening the stream again (by attempt).
 const BACKOFF_S: [u64; MAX_ATTEMPTS] = [1, 2, 4, 8, 15];
@@ -394,9 +394,8 @@ impl Player {
             Err(e) => return (Err(format!("cannot make the pipe {}: {e}", pipe.display())), Duration::ZERO),
         };
         let done = Arc::new(AtomicBool::new(false));
-        // Sound comes from this run of mpv (0.8.57; before, the engine's
-        // first sound counted, which it reports once: a stream opened again
-        // was ended after START_TIMEOUT although it played).
+        // Sound comes from this run of mpv (the engine reports its first
+        // sound only once, which says nothing about a stream opened again).
         let sends = Arc::new(AtomicBool::new(false));
         let pump = {
             let (tx, stop, done) = (tx.clone(), s.stop.clone(), done.clone());

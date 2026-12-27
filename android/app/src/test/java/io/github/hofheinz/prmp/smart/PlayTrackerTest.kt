@@ -12,6 +12,8 @@ class PlayTrackerTest {
     private fun track(id: Long) = Track(
         id = id, title = "T$id", artist = "A", album = "Al", albumId = "al1",
         durationMs = 200_000, date = "1994-05-01", genre = " Rock ", path = "a/$id.opus",
+        // Track 2 is on a reissue.
+        originalDate = if (id == 2L) "1978" else null,
     )
 
     private fun st(item: Long?, pos: Long, state: PlayState = PlayState.PLAYING) = PlayerStatus(
@@ -36,6 +38,7 @@ class PlayTrackerTest {
         // Skipped after 10 s.
         val p2 = t.onStatus(st(3, 0), 210_000, 1_210_000)!!
         assertEquals(Outcome.SKIPPED, p2.outcome)
+        assertEquals(1978, p2.year)
         assertEquals(10_000, p2.playedMs)
         // 60 s, pause for an hour (no time counted), 60 s more: 120 s of 200 = partial.
         t.onStatus(st(3, 60_000, PlayState.PAUSED), 270_000, 1_270_000)

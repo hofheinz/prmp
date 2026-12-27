@@ -38,7 +38,7 @@ pub struct Source {
     pub codec: Option<String>,
     /// HDR (PQ or HLG); `None`: not known yet.
     pub hdr: Option<bool>,
-    /// The HDR is HLG (broadcast HDR), not PQ (HDR10, discs) (0.8.6).
+    /// The HDR is HLG (broadcast HDR), not PQ (HDR10, discs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hlg: bool,
 }
@@ -67,10 +67,9 @@ impl Source {
     }
 }
 
-/// The pictures of streams (live TV channels, online videos) as mpv
-/// found them, by URL: a stream says nothing before it plays, so the
-/// display mode follows what it was the last time (0.7.3). Kept in the
-/// cache folder.
+/// The pictures of streams (live TV channels, online videos) as mpv found
+/// them, by URL: a stream says nothing before it plays, so the display mode
+/// follows what it was the last time. Kept in the cache folder.
 pub struct StreamFormats {
     path: PathBuf,
     map: Mutex<HashMap<String, Source>>,
@@ -89,7 +88,7 @@ impl StreamFormats {
         self.map.lock().unwrap().get(url).cloned()
     }
 
-    /// Forget `url` (until 0.8.37 live online videos were remembered too).
+    /// Forget `url`.
     pub fn forget(&self, url: &str) {
         self.map.lock().unwrap().remove(url);
     }
@@ -114,7 +113,7 @@ impl StreamFormats {
 /// The highest refresh rate considered (higher modes cost the Pi too much).
 const MAX_RATE: f64 = 60.5;
 
-/// The display mode for `source` among the TV's `modes` (0.7.3).
+/// The display mode for `source` among the TV's `modes`.
 ///
 /// Only progressive modes of the TV's own shape (that of its preferred
 /// mode, usually 16:9) from 1080 lines up count: SD modes (720x576,
@@ -250,9 +249,9 @@ pub fn passthrough_args(hlg: bool) -> Vec<String> {
     args
 }
 
-/// Whether an HDR video can go to the TV unconverted: the TV announces
-/// its kind of HDR (HDR10 for PQ, HLG for HLG; 0.8.6) and mpv has prmp's
-/// patch; else why not.
+/// Whether an HDR video can go to the TV unconverted: the TV announces its
+/// kind of HDR (HDR10 for PQ, HLG for HLG) and mpv has prmp's patch; else
+/// why not.
 pub fn passthrough(tv: prmp_display::Hdr, hlg: bool, mpv_has_option: bool) -> Result<(), &'static str> {
     if hlg && !tv.hlg {
         return Err("the TV announces no HLG (EDID)");
@@ -388,15 +387,14 @@ pub struct Plan {
     pub once: bool,
     /// The video is a stream ([`Facts::stream`]).
     pub stream: bool,
-    /// yt-dlp's answer for an online video, asked before the start for
-    /// its picture: mpv's yt-dlp hook reads it in place of asking again
-    /// (0.8.14).
+    /// yt-dlp's answer for an online video, asked before the start for its
+    /// picture: mpv's yt-dlp hook reads it in place of asking again.
     pub ytdl_info: Option<std::path::PathBuf>,
     /// The yt-dlp format to play from that answer, in place of
-    /// `[online_video] format` (a live stream's, 0.8.38).
+    /// `[online_video] format` (a live stream's).
     pub ytdl_format: Option<String>,
     /// An online video that is live now, or is not: as yt-dlp said just
-    /// before the start (0.8.38). `None`: not asked.
+    /// before the start. `None`: not asked.
     pub live: Option<bool>,
 }
 

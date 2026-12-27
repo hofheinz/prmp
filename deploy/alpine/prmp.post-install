@@ -8,7 +8,9 @@ cat <<'MSG'
     2. rc-update add prmpd && rc-service prmpd start
     3. prmpctl pair            (as root, to pair the app)
   Optional: apk add mpv (videos, live TV, radio); yt-dlp too for online videos;
-    chromium cage wlr-randr seatd for web pages (see INSTALL.md).
+    ffmpeg for recordings and teletext; chromium cage wlr-randr seatd for
+    web pages. A Bluetooth remote control of the player's own needs bluez and
+    the service prmp-bluetooth. All of it: /usr/share/doc/prmp/INSTALL.md
   Log: /var/log/prmp/prmpd.log
 
 MSG

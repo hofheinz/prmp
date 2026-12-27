@@ -54,7 +54,7 @@ struct Inner {
     /// The name the TV shows for us.
     osd_name: String,
     /// The vendor ID we answer `<Give Device Vendor ID>` with (the kernel
-    /// does): none, or the TV's own where it needs that (0.8.20).
+    /// does): none, or the TV's own where it needs that.
     vendor: AtomicU32,
 }
 
@@ -289,7 +289,7 @@ impl Cec {
             panasonic
         };
         // A Panasonic TV passes the remote's keys to a device whose menu is
-        // shown (0.8.20): say so with each start, as libcec does.
+        // shown: say so with each start, as libcec does.
         if panasonic {
             let shown = self.inner.state.lock().unwrap().menu_shown();
             self.transmit(&Message::new(me, LA_TV, op::MENU_STATUS, &[u8::from(!shown)]))?;
@@ -344,8 +344,8 @@ impl Cec {
         self.press_key(dest, key::MUTE)
     }
 
-    /// Ask `dest` for its audio status: (volume 0–100, muted). The soundbar
-    /// tested did not answer this in the M0 test, so callers must expect `Timeout`.
+    /// Ask `dest` for its audio status: (volume 0–100, muted). Many
+    /// devices do not answer, so callers must expect `Timeout`.
     pub fn audio_status(&self, dest: u8) -> Result<(u8, bool)> {
         let (me, _) = self.me()?;
         let r = self.inner.transmit_raw(
@@ -411,10 +411,10 @@ fn send_capabilities(inner: &Inner) -> bool {
     true
 }
 
-/// What the receive loop does about the TV's maker (0.8.20): a Panasonic
-/// TV passes its remote's keys (beyond the play keys) only to devices that
-/// answer as Panasonic devices and send it their capabilities, as libcec
-/// does. Returns when to send them.
+/// What the receive loop does about the TV's maker: a Panasonic TV passes
+/// its remote's keys (beyond the play keys) only to devices that answer as
+/// Panasonic devices and send it their capabilities, as libcec does.
+/// Returns when to send them.
 fn on_tv_vendor(inner: &Inner, id: u32) -> Option<Instant> {
     tracing::info!("CEC: the TV's vendor ID is {id:#08x}");
     if id != vendor::PANASONIC || inner.vendor.load(Ordering::SeqCst) == vendor::PANASONIC {

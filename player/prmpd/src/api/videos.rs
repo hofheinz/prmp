@@ -199,9 +199,9 @@ async fn episodes(State(app): State<AppState>, Path(id): Path<i64>, Body(r): Bod
 struct TitleEpisodeReq {
     /// The episode number of the title; 0: not an episode; null: counted.
     episode: Option<i32>,
-    /// The season, if not the disc's (0.6.11).
+    /// The season, if not the disc's.
     season: Option<i32>,
-    /// Episodes the title holds, from `episode` on (0.7.3; default 1).
+    /// Episodes the title holds, from `episode` on (default 1).
     count: Option<i32>,
 }
 
@@ -224,8 +224,8 @@ struct TitleNameReq {
     name: Option<String>,
 }
 
-/// Name a disc title (0.7.3), e.g. a double episode that the episode
-/// guide lists as two parts.
+/// Name a disc title, e.g. a double episode that the episode guide lists as
+/// two parts.
 async fn title_name(
     State(app): State<AppState>,
     Path((id, title)): Path<(i64, i64)>,

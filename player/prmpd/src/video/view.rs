@@ -1,8 +1,8 @@
-//! How mpv shows the picture while a video plays (0.7.3): deinterlacing,
-//! aspect ratio, zoom (black bars removed, or the screen filled) and
-//! scaling quality, chosen in the app's Now playing screen or with the
-//! remote; and the automatic removal of black bars (letterbox and
-//! windowbox pictures, common on DVDs).
+//! How mpv shows the picture while a video plays: deinterlacing, aspect
+//! ratio, zoom (black bars removed, or the screen filled) and scaling
+//! quality, chosen in the app's Now playing screen or with the remote; and
+//! the automatic removal of black bars (letterbox and windowbox pictures,
+//! common on DVDs).
 //!
 //! Black bars are found with libavfilter's `cropdetect` while the video
 //! plays (decoded in software only: the filter cannot read pictures

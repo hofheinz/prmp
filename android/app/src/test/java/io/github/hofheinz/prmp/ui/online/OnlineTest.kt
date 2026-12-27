@@ -73,7 +73,7 @@ class OnlineTest {
         assertNull(p.playlist.source)
     }
 
-    /** A playlist search, and a playlist kept from an online one (0.7.16). */
+    /** A playlist search, and a playlist kept from an online one. */
     @Test
     fun decodesPlaylistSearchAndSource() {
         val s = ApiJson.decodeFromString(
