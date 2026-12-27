@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.displayModeLabel
 import io.github.hofheinz.prmp.app
 
@@ -26,7 +27,7 @@ private fun subtitlesLabel(m: String) = when (m) {
     else -> R.string.subtitles_forced
 }
 
-/** Player-side video options (capability `subtitle_default`), shared by all devices. */
+/** Player-side video options, shared by all devices. */
 @Composable
 fun VideoSettings() {
     val repo = LocalContext.current.app.repository
@@ -45,11 +46,10 @@ fun VideoSettings() {
             repo.command { setOptions(subtitles = v) }
         }
     }
-    if ("video_mode" in st.server?.capabilities.orEmpty()) VideoModeSetting(st.videoMode)
-    if ("video_view" in st.server?.capabilities.orEmpty()) BlackBarsSetting(st.blackBars)
-    val caps = st.server?.capabilities.orEmpty()
+    VideoModeSetting(st.videoMode)
+    BlackBarsSetting(st.blackBars)
     val autoplay = st.onlineAutoplay
-    if ("online_video" in caps && autoplay != null) {
+    if (st.has(Part.ONLINE_VIDEO)) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_online_autoplay)) },
             supportingContent = { Text(stringResource(R.string.settings_online_autoplay_text)) },

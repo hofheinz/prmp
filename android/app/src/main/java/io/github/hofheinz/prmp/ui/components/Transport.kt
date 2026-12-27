@@ -168,13 +168,13 @@ fun NowButtonRows(
     }
 }
 
-/** How wide [TvPowerButton] is at sizes [z]; null if the player cannot switch the TV (no HDMI-CEC, or before 0.8.33). */
+/** How wide [TvPowerButton] is at sizes [z]; null if the player cannot switch the TV (no HDMI-CEC). */
 fun tvPowerWidth(s: PlayerStatus, z: TransportSizes): Dp? =
-    if (s.power.cec && "tv_power" in s.server?.capabilities.orEmpty()) z.other else null
+    if (s.power.cec) z.other else null
 
 /**
  * Switches the TV off, as its own remote does (what plays stops or pauses,
- * by the player's setting), and on again while it is off (since 0.8.34):
+ * by the player's setting), and on again while it is off:
  * what the player is set to start then starts. See [PlayerStatus.tvPowerOn].
  */
 @Composable

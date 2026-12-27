@@ -14,9 +14,9 @@ You can also enter the address, port and code by hand (**Enter the code manually
 
 The first device paired becomes an administrator, later ones get the control role. To choose the role when pairing, run **prmpctl pair --role admin** (or **--role control**).
 
-Roles and devices are listed in [Settings](settings) → Player. An administrator can tap a device there to change its role. The last administrator cannot give up its role this way. On the player, **prmpctl role ID admin** (or **control**) changes any device's role, and **prmpctl devices** lists the IDs.
+Roles and devices are listed in [Settings](settings) → Player. An administrator can tap a device there to change its role. The last administrator cannot give up its role this way. On the player, **prmpctl devices role ID admin** (or **control**) changes any device's role, and **prmpctl devices** lists the IDs.
 
-A lost device can be removed in Settings by an administrator, or on the player with **prmpctl revoke ID**.
+A lost device can be removed in Settings by an administrator, or on the player with **prmpctl devices remove ID**.
 
 ## Several players
 A device can be paired with several players, for example one in the living room and one in the bedroom. Run **prmpctl pair** on the other player, then tap **Pair with another player** in [Settings](settings) → Player and scan its QR code.

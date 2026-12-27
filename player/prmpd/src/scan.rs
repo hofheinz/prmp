@@ -2,10 +2,10 @@
 //!
 //! One music scan at a time ([`ScanControl::start`]), run by
 //! `prmp_library` on a blocking thread. Events on the player's channel:
-//! `{"type": "library", "scanning": true}` at the start, the same with
+//! `{"type": "music_scan", "scanning": true}` at the start, the same with
 //! `files_seen` and `changed` as it goes, and at the end
-//! `{"type": "library", "scanning": false, "result": …}` (the scan's
-//! counts, or `{"error": …}`). Video scans are in `video/mod.rs`.
+//! `{"type": "music_scan", "scanning": false, "last": …}` (the scan's
+//! counts, or `{"error": …}`): as in the status. Video scans are in `video/mod.rs`.
 
 use crate::player::Player;
 use prmp_library::{Library, ScanStats};
@@ -22,7 +22,7 @@ pub struct ScanControl {
 
 impl ScanControl {
     /// `{"scanning": bool, "last": result of the last scan or null}`, the
-    /// `library` part of the status.
+    /// `music_scan` of the status.
     pub fn status(&self) -> Value {
         json!({"scanning": self.running.load(Ordering::SeqCst), "last": *self.last.lock().unwrap()})
     }
@@ -33,13 +33,13 @@ impl ScanControl {
             return false;
         }
         let me = self.clone();
-        player.emit(json!({"type": "library", "scanning": true}));
+        player.emit(json!({"type": "music_scan", "scanning": true}));
         tokio::task::spawn_blocking(move || {
             let done = Running(&me);
             let p2 = player.clone();
             let progress = move |pr: prmp_library::ScanProgress| {
                 p2.emit(
-                    json!({"type": "library", "scanning": true, "files_seen": pr.files_seen, "changed": pr.changed}),
+                    json!({"type": "music_scan", "scanning": true, "files_seen": pr.files_seen, "changed": pr.changed}),
                 );
             };
             let res = scan(&player.lib, &progress);
@@ -63,7 +63,7 @@ impl ScanControl {
             };
             *me.last.lock().unwrap() = v.clone();
             drop(done);
-            player.emit(json!({"type": "library", "scanning": false, "result": v}));
+            player.emit(json!({"type": "music_scan", "scanning": false, "last": v}));
         });
         true
     }

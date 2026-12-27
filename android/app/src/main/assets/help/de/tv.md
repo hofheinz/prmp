@@ -30,7 +30,7 @@ Im Menü **⋮** → **Senderliste bearbeiten**:
 - **Sender hinzufügen** fügt einen Sender über seine Stream-Adresse hinzu (rtsp://, https://, udp://…).
 - Tippe auf einen Sender oder auf **Bearbeiten** in seinem Menü, um Name, Adresse, Gruppe, Logo oder **ID im Programm** zu ändern. **Entfernen** nimmt ihn aus der Liste.
 
-Die Sender sind in der Reihenfolge der Liste nummeriert. Auf dem Player kann **prmpctl live-tv** dasselbe: **add**, **edit**, **move**, **hide**, **show** und **remove**.
+Die Sender sind in der Reihenfolge der Liste nummeriert. Auf dem Player kann **prmpctl live-tv** dasselbe: **add**, **edit** (auch zum Ausblenden), **move** und **remove**.
 
 ## Sender ansehen
 Tippe auf einen Sender, um ihn auf dem Fernseher zu zeigen. Die Ansicht [Läuft gerade](now-playing) zeigt dann den Sender. Ihre Schaltflächen **Nächster Sender** und **Vorheriger Sender** schalten um. Bei langen Listen helfen die Suche und die Gruppen-Schaltflächen oben.

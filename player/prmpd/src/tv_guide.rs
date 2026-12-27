@@ -10,8 +10,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Largest guide upload accepted (bytes).
-pub const MAX_GUIDE_BYTES: usize = 48 << 20;
 const MAX_CHANNELS: usize = 3000;
 const MAX_PER_CHANNEL: usize = 3000;
 /// Programmes kept: from this long ago (yesterday evening's, until this
@@ -97,13 +95,11 @@ pub fn overlay(base: Vec<Programme>, over: Vec<Programme>) -> Vec<Programme> {
     out
 }
 
-/// Programmes per channel id (as in `/tv/channels`): read from a guide, or
-/// sent by an app.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Upload {
-    #[serde(default)]
+/// Programmes as read from a guide, per channel of the player's list.
+#[derive(Debug, Default, Clone)]
+pub struct Found {
     pub source: Option<String>,
-    pub channels: HashMap<String, Vec<Programme>>,
+    pub channels: HashMap<i64, Vec<Programme>>,
 }
 
 /// What a stored guide holds of each programme: 2 since 0.8.51 (kinds, and
@@ -116,7 +112,7 @@ pub struct Guide {
     /// See [`GUIDE_FORMAT`].
     #[serde(default)]
     pub format: u32,
-    /// When it was sent (unix seconds); 0: no guide.
+    /// When it was fetched (unix seconds); 0: no guide.
     pub fetched: i64,
     #[serde(default)]
     pub source: Option<String>,
@@ -141,13 +137,12 @@ pub struct Stats {
     pub programmes: usize,
 }
 
-/// Check and trim an upload: known channels only, sane times and lengths,
+/// Check and trim what was found: known channels only, sane times and lengths,
 /// sorted, without overlaps from duplicates.
-pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
-    anyhow::ensure!(up.channels.len() <= MAX_CHANNELS, "too many channels");
+pub fn clean(found: Found, known: &[i64], at: i64) -> anyhow::Result<Guide> {
+    anyhow::ensure!(found.channels.len() <= MAX_CHANNELS, "too many channels");
     let mut channels = HashMap::new();
-    for (id, list) in up.channels {
-        let Ok(id) = id.parse::<i64>() else { continue };
+    for (id, list) in found.channels {
         if !known.contains(&id) {
             continue;
         }
@@ -182,7 +177,7 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
     Ok(Guide {
         format: GUIDE_FORMAT,
         fetched: at,
-        source: clip_text(up.source.as_deref(), 500),
+        source: clip_text(found.source.as_deref(), 500),
         channels,
         guide_channels: Vec::new(),
     })
@@ -286,13 +281,13 @@ impl GuideStore {
         let _w = self.writing.lock().unwrap();
         let mut g = Guide::clone(&self.get());
         let known: Vec<i64> = channels.keys().copied().collect();
-        let mut up = HashMap::new();
+        let mut fuller = Found::default();
         for (id, mut list) in channels {
             let base = g.channels.get(&id).cloned().unwrap_or_default();
             crate::dvb_guide::fill(&base, &mut list);
-            up.insert(id.to_string(), overlay(base, list));
+            fuller.channels.insert(id, overlay(base, list));
         }
-        g.channels.extend(clean(Upload { source: None, channels: up }, &known, at)?.channels);
+        g.channels.extend(clean(fuller, &known, at)?.channels);
         self.save(g)
     }
 
@@ -497,9 +492,7 @@ mod tests {
     #[test]
     fn clean_store_query() {
         let at = 1_000_000;
-        let up: Upload = serde_json::from_value(serde_json::json!({
-            "source": "https://example.org/guide.xml.gz",
-            "channels": {
+        let channels = serde_json::from_value(serde_json::json!({
                 "1": [
                     {"start": at + 3600, "stop": at + 7200, "title": "Next", "desc": "Later\u{0007}on"},
                     {"start": at - 600, "stop": at + 3600, "title": "  Now  ", "year": 1981, "episode": "S1 E2"},
@@ -508,11 +501,10 @@ mod tests {
                     {"start": at + 7200, "stop": at + 9000, "title": ""}
                 ],
                 "2": [{"start": at, "stop": at + 60, "title": "Unknown channel"}],
-                "x": []
-            }
         }))
         .unwrap();
-        let g = clean(up, &[1], at).unwrap();
+        let found = Found { source: Some("https://example.org/guide.xml.gz".into()), channels };
+        let g = clean(found, &[1], at).unwrap();
         assert_eq!(g.channels.len(), 1);
         let l = &g.channels[&1];
         assert_eq!(l.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Now", "Next"]);

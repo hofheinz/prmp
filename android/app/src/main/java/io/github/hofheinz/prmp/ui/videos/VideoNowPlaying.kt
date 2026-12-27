@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.VideoDecoder
 import io.github.hofheinz.prmp.api.VideoNow
@@ -166,7 +167,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         }
         v.decoder?.let { DecoderLine(it, v.output) }
         if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
-        if (channel != null && s.server?.capabilities?.contains("teletext") == true) {
+        if (channel != null && s.has(Part.TELETEXT)) {
             val nav = io.github.hofheinz.prmp.ui.LocalNavigator.current
             androidx.compose.material3.TextButton(onClick = { nav.teletext(channel.id) }) {
                 Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.padding(end = 8.dp))
@@ -202,16 +203,15 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         // to the last channel (live TV only), TV off, the volume with the
         // picture switch. Without the volume, the switch
         // gets a row of its own.
-        val vol = s.volumeControl
-        // Picture off, sound on (capability video_picture): next to mute, highlighted while off.
-        val pictureSwitch = "video_picture" in s.server?.capabilities.orEmpty()
+        val vol = s.volume
+        // Picture off, sound on: next to mute, highlighted while off.
         val pictureButton: @Composable (TransportSizes) -> Unit = { z ->
             TransportButton(
                 Icons.Filled.TvOff,
                 stringResource(if (v.picture) R.string.video_picture_off else R.string.video_picture_on),
                 z.other,
                 z.otherIcon,
-                { repo.command { videoSelect(picture = !v.picture) } },
+                { repo.command { changeVideo(picture = !v.picture) } },
                 tint = if (!v.picture) MaterialTheme.colorScheme.primary else Color.Unspecified,
             )
         }
@@ -224,10 +224,10 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     NowButton.PREVIOUS, NowButton.NEXT -> z.skip
                     NowButton.PLAY_PAUSE -> if (channel == null) z.play + (z.skip + z.gap) * 2 else z.play
                     NowButton.STOP -> z.stop
-                    NowButton.LAST_CHANNEL -> z.other.takeIf { channel != null && "tv_previous" in s.server?.capabilities.orEmpty() }
+                    NowButton.LAST_CHANNEL -> z.other.takeIf { channel != null }
                     NowButton.TV_OFF -> tvPowerWidth(s, z)
                     NowButton.INFO_PAGE -> infoPageWidth(info, z)
-                    NowButton.VOLUME -> volumeWidth(vol, z)?.let { w -> if (pictureSwitch) w + 16.dp + z.other else w }
+                    NowButton.VOLUME -> volumeWidth(vol, z)?.let { w -> w + 16.dp + z.other }
                     else -> null
                 }
             },
@@ -284,15 +284,13 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                 NowButton.INFO_PAGE -> InfoPageButton(s, info, z)
                 NowButton.VOLUME -> Row(verticalAlignment = Alignment.CenterVertically) {
                     VolumeButtons(vol, z)
-                    if (pictureSwitch) {
-                        Spacer(Modifier.width(16.dp))
-                        pictureButton(z)
-                    }
+                    Spacer(Modifier.width(16.dp))
+                    pictureButton(z)
                 }
                 else -> {}
             }
         }
-        if (pictureSwitch && !volumeShown) pictureButton(TransportSizes.Roomy)
+        if (!volumeShown) pictureButton(TransportSizes.Roomy)
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
             val audio = v.tracks.filter { it.type == "audio" }
@@ -304,7 +302,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     Icons.Filled.Audiotrack,
                     audio.firstOrNull { it.selected }?.let { label(it) } ?: stringResource(R.string.video_audio),
                     audio.map { label(it) to it.selected },
-                ) { i -> repo.command { videoSelect(audio = audio[i].id.toString()) } }
+                ) { i -> repo.command { changeVideo(audio = audio[i].id.toString()) } }
             }
             if (subs.isNotEmpty()) {
                 val off = stringResource(R.string.video_subtitles_off)
@@ -312,7 +310,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     Icons.Filled.Subtitles,
                     subs.firstOrNull { it.selected }?.let { label(it) } ?: off,
                     listOf(off to subs.none { it.selected }) + subs.map { label(it) to it.selected },
-                ) { i -> repo.command { videoSelect(sub = if (i == 0) "no" else subs[i - 1].id.toString()) } }
+                ) { i -> repo.command { changeVideo(sub = if (i == 0) "off" else subs[i - 1].id.toString()) } }
             }
             if (v.chapters.size > 1) {
                 val names = v.chapters.mapIndexed { i, c ->
@@ -322,7 +320,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     Icons.Filled.Bookmarks,
                     v.chapter?.let { c -> v.chapters.getOrNull(c)?.title ?: stringResource(R.string.video_chapter_n, c + 1) } ?: stringResource(R.string.video_chapters),
                     names.mapIndexed { i, n -> n to (i == v.chapter) },
-                ) { i -> repo.command { videoSelect(chapter = i) } }
+                ) { i -> repo.command { changeVideo(chapter = i) } }
             }
             // Blu-ray/DVD titles: the main film is chosen; extras are other titles.
             // (A series disc: episodes are chosen on the disc's page.)
@@ -332,11 +330,11 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     Icons.Filled.Movie,
                     titleLabel(v.playlists, v.discTitle ?: titles.first().id),
                     titles.map { titleLabel(v.playlists, it.id) + " · " + formatDuration(it.lengthMs) to (it.id == v.discTitle) },
-                ) { i -> repo.command { videoSelect(title = titles[i].id) } }
+                ) { i -> repo.command { changeVideo(title = titles[i].id) } }
             }
         }
-        // How the picture is shown (capability video_view, 0.7.3).
-        if ("video_view" in s.server?.capabilities.orEmpty() && v.picture) {
+        // How the picture is shown.
+        if (v.picture) {
             v.view?.let { view -> PictureControls(view) { repo.command(it) } }
         }
     }
@@ -397,9 +395,9 @@ private fun trackLabel(t: VideoTrack, accessible: String): String {
 @Composable
 private fun PictureControls(view: VideoView, send: (suspend io.github.hofheinz.prmp.api.ApiClient.() -> Unit) -> Unit) {
     val deinterlace = mapOf(
-        "no" to stringResource(R.string.video_deinterlace_no),
+        "off" to stringResource(R.string.video_deinterlace_no),
         "auto" to stringResource(R.string.video_deinterlace_auto),
-        "yes" to stringResource(R.string.video_deinterlace_yes),
+        "on" to stringResource(R.string.video_deinterlace_yes),
     )
     val zoom = mapOf(
         "normal" to stringResource(R.string.video_zoom_normal),
@@ -420,29 +418,29 @@ private fun PictureControls(view: VideoView, send: (suspend io.github.hofheinz.p
     Spacer(Modifier.height(8.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
         Picker(Icons.Filled.Crop, zoom[view.zoom] ?: view.zoom, VideoView.ZOOMS.map { (zoom[it] ?: it) to (it == view.zoom) }) { i ->
-            send { videoSelect(zoom = VideoView.ZOOMS[i]) }
+            send { changeVideo(zoom = VideoView.ZOOMS[i]) }
         }
         Picker(
             Icons.Filled.AspectRatio,
             stringResource(R.string.video_aspect, aspect(view.aspect)),
             VideoView.ASPECTS.map { aspect(it) to (it == view.aspect) },
-        ) { i -> send { videoSelect(aspect = VideoView.ASPECTS[i]) } }
+        ) { i -> send { changeVideo(aspect = VideoView.ASPECTS[i]) } }
         Picker(
             Icons.Filled.Reorder,
             stringResource(R.string.video_deinterlace, deinterlace[view.deinterlace] ?: view.deinterlace),
             VideoView.DEINTERLACE.map { (deinterlace[it] ?: it) to (it == view.deinterlace) },
-        ) { i -> send { videoSelect(deinterlace = VideoView.DEINTERLACE[i]) } }
+        ) { i -> send { changeVideo(deinterlace = VideoView.DEINTERLACE[i]) } }
         Picker(
             Icons.Filled.HighQuality,
             stringResource(R.string.video_quality, quality[view.quality] ?: view.quality),
             VideoView.QUALITIES.map { (quality[it] ?: it) to (it == view.quality) },
-        ) { i -> send { videoSelect(quality = VideoView.QUALITIES[i]) } }
+        ) { i -> send { changeVideo(quality = VideoView.QUALITIES[i]) } }
         Picker(Icons.Filled.AvTimer, delayLabel(view.audioDelayMs), delayLabels.mapIndexed { i, l -> l to (delayOptions[i] == view.audioDelayMs) }) { i ->
-            send { videoSelect(audioDelayMs = delayOptions[i]) }
+            send { changeVideo(audioDelayMs = delayOptions[i]) }
         }
         FilterChip(
-            selected = view.info,
-            onClick = { send { videoSelect(info = !view.info) } },
+            selected = view.statistics,
+            onClick = { send { changeVideo(statistics = !view.statistics) } },
             label = { Text(stringResource(R.string.video_info)) },
             leadingIcon = { Icon(Icons.Filled.Analytics, null, Modifier.size(18.dp)) },
         )

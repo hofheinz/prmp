@@ -6,6 +6,7 @@ import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.RadioStation
 import io.github.hofheinz.prmp.api.VideoDetails
@@ -156,35 +157,35 @@ class LiveServerTest {
         api.stop()
 
         // Without CEC the player uses its own (software) volume.
-        val before = api.status().volumeControl
+        val before = api.status().volume
         assertEquals("software", before.kind)
         api.volume("up")
-        assertEquals(((before.level ?: 50) + 5).coerceAtMost(100), api.status().volume?.level)
+        assertEquals(((before.level ?: 50) + 5).coerceAtMost(100), api.status().volume.level)
         api.volume("mute")
-        assertTrue(api.status().volume!!.muted)
+        assertTrue(api.status().volume.muted)
         api.volume("unmute")
         api.volume((before.level ?: 50).toString())
-        assertEquals(before.level, api.status().volume?.level)
+        assertEquals(before.level, api.status().volume.level)
         val badVolume = runCatching { api.volume("loud") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", badVolume?.code)
         // The volume keys' targets: the player's own volume (the same as the
         // software volume here); the TV's only with CEC.
         api.volume("down", "player")
-        assertEquals(((before.level ?: 50) - 5).coerceAtLeast(0), api.status().volumeControl.player?.level)
-        assertEquals(api.status().volumeControl.player?.level, api.status().volume?.level)
+        assertEquals(((before.level ?: 50) - 5).coerceAtLeast(0), api.status().volume.player?.level)
+        assertEquals(api.status().volume.player?.level, api.status().volume.level)
         api.volume((before.level ?: 50).toString(), "player")
         val noTv = runCatching { api.volume("up", "tv") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", noTv?.code)
 
         // Videos, when the test player has mpv (it plays without picture or sound).
-        if (status.server?.capabilities?.contains("video") == true) {
+        if (status.has(Part.VIDEOS)) {
             videos(api, events)
             seriesDisc(api)
         }
-        if (status.server?.capabilities?.contains("tv") == true) liveTv(api)
-        if (status.server?.capabilities?.contains("radio") == true) radio(api)
-        if (status.server?.capabilities?.contains("lights") == true) lights(api)
-        if (status.server?.capabilities?.contains("keys") == true) remoteKeys(api)
+        if (status.has(Part.TV)) liveTv(api)
+        if (status.has(Part.RADIO)) radio(api)
+        if (status.has(Part.LIGHTS)) lights(api)
+        if (status.has(Part.KEYS)) remoteKeys(api)
 
         // Playlists: create from an album, edit with versions, queue, export, import.
         val first = detail.tracks.first()
@@ -193,7 +194,7 @@ class LiveServerTest {
         assertTrue(trackInfo.tags.isNotEmpty())
         val pl = api.createPlaylist("E2E ${System.nanoTime()}", album = detail.album.id)
         assertEquals(detail.tracks.size, pl.length)
-        val pl2 = api.playlistAdd(pl.id, tracks = listOf(first.id), position = 0, version = pl.version)
+        val pl2 = api.playlistAdd(pl.id, tracks = listOf(first.id), index = 0, version = pl.version)
         assertEquals(pl.length + 1, pl2.length)
         val conflict = runCatching { api.playlistRemove(pl.id, 0, version = pl.version) }.exceptionOrNull() as? ApiException
         assertEquals("version_conflict", conflict?.code)
@@ -444,9 +445,9 @@ class LiveServerTest {
         val notImage = runCatching { api.putPoster(v.id, "GIF89a".toByteArray(), "image/gif") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", notImage?.code)
 
-        // Details downloaded by the player (0.6.14), only when asked: the
+        // Details downloaded by the player, only when asked: the
         // endpoints exist and refuse cleanly without going online.
-        assertTrue("downloads" in api.status().server!!.capabilities)
+        assertTrue(api.status().has(Part.DOWNLOADS))
         val bogus = runCatching { api.lookupVideo(v.id, "tt12", "en") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", bogus?.code)
         val noVideo = runCatching { api.lookupVideo(987654, null, "en") }.exceptionOrNull() as? ApiException
@@ -476,45 +477,37 @@ class LiveServerTest {
         val video = s.video!!
         assertEquals(2, video.tracks.count { it.type == "audio" })
         assertEquals(listOf("Opening", "Finale"), video.chapters.map { it.title })
-        val subtitleDefault = "subtitle_default" in api.status().server!!.capabilities
-        if (subtitleDefault) {
-            // Subtitles at the start: by default only forced ones, here the
-            // forced German track for the German sound.
-            assertEquals("forced", s.subtitles)
-            val forced = poll(api, "forced subtitles") { st -> st.video!!.tracks.any { it.type == "sub" && it.selected } }
-            assertTrue(forced.video!!.tracks.single { it.type == "sub" && it.selected }.forced)
-            // How the picture is decoded (mpv without a GPU: software).
-            val d = poll(api, "decoder") { it.video?.decoder != null }.video!!.decoder!!
-            assertEquals("h264" to 320, d.codec to d.width)
-            assertTrue(d.software)
-            // Statuses count up: the app keeps the newest.
-            assertTrue(api.status().seq!! < api.status().seq!!)
-        }
+        // Subtitles at the start: by default only forced ones, here the
+        // forced German track for the German sound.
+        assertEquals("forced", s.subtitles)
+        val forced = poll(api, "forced subtitles") { st -> st.video!!.tracks.any { it.type == "sub" && it.selected } }
+        assertTrue(forced.video!!.tracks.single { it.type == "sub" && it.selected }.forced)
+        // How the picture is decoded (mpv without a GPU: software).
+        val d = poll(api, "decoder") { it.video?.decoder != null }.video!!.decoder!!
+        assertEquals("h264" to 320, d.codec to d.width)
+        assertTrue(d.software)
+        // Statuses count up: the app keeps the newest.
+        assertTrue(api.status().seq < api.status().seq)
         api.seek(40_000)
         poll(api, "seek") { (it.video?.positionMs ?: 0) in 39_000..45_000 && it.video?.chapter == 1 }
-        api.videoSelect(audio = "2", sub = "no")
+        api.changeVideo(audio = "2", sub = "off")
         poll(api, "audio track 2") { st -> st.video!!.tracks.any { it.type == "audio" && it.id == 2L && it.selected } }
         // Picture off: the sound plays on; on again.
-        assertTrue("video_picture" in api.status().server!!.capabilities)
         assertTrue(s.video!!.picture)
-        api.videoSelect(picture = false)
+        api.changeVideo(picture = false)
         val off = poll(api, "picture off") { it.video?.picture == false }
         poll(api, "playing on without picture") { (it.video?.positionMs ?: 0) > (off.video!!.positionMs ?: 0) + 500 && it.video?.picture == false }
-        if (subtitleDefault) {
-            // No picture: nothing decoded; subtitles chosen meanwhile stay chosen.
-            poll(api, "no picture decoded") { it.video?.decoder == null }
-            api.videoSelect(sub = "1")
-            poll(api, "subtitles while off") { st -> st.video!!.tracks.any { it.type == "sub" && it.id == 1L && it.selected } }
-        }
+        // No picture: nothing decoded; subtitles chosen meanwhile stay chosen.
+        poll(api, "no picture decoded") { it.video?.decoder == null }
+        api.changeVideo(sub = "1")
+        poll(api, "subtitles while off") { st -> st.video!!.tracks.any { it.type == "sub" && it.id == 1L && it.selected } }
         val before = api.status().video!!.positionMs ?: 0
-        api.videoSelect(picture = true)
+        api.changeVideo(picture = true)
         val on = poll(api, "picture on") { it.video?.picture == true && it.video?.state == "playing" }
-        if (subtitleDefault) {
-            // The picture is back at once, where the sound was (no seek needed).
-            poll(api, "picture decoded again") { it.video?.decoder?.width == 320 }
-            assertTrue("$before -> ${on.video!!.positionMs}", (on.video!!.positionMs ?: 0) in (before - 500)..(before + 3_000))
-            assertTrue(on.video!!.tracks.any { it.type == "sub" && it.id == 1L && it.selected })
-        }
+        // The picture is back at once, where the sound was (no seek needed).
+        poll(api, "picture decoded again") { it.video?.decoder?.width == 320 }
+        assertTrue("$before -> ${on.video!!.positionMs}", (on.video!!.positionMs ?: 0) in (before - 500)..(before + 3_000))
+        assertTrue(on.video!!.tracks.any { it.type == "sub" && it.id == 1L && it.selected })
         // Previous: first to the start of the chapter, then to the one before.
         api.previous()
         poll(api, "chapter start") { (it.video?.positionMs ?: 0) in 29_500..33_000 }
@@ -542,7 +535,7 @@ class LiveServerTest {
         api.playVideo(v.id, resume = false)
         poll(api, "from the start") { it.video?.state == "playing" && (it.video?.positionMs ?: 99_999) < 30_000 }
         // Picture off ends with the video: the next one starts with picture.
-        api.videoSelect(picture = false)
+        api.changeVideo(picture = false)
         poll(api, "picture off again") { it.video?.picture == false }
         // Playing music ends the video.
         api.play(api.queue().items.first().id)
@@ -552,21 +545,19 @@ class LiveServerTest {
         assertTrue(poll(api, "picture back") { it.video?.state == "playing" }.video!!.picture)
         api.stop()
         poll(api, "music mode again") { it.mode == "music" }
-        if (subtitleDefault) {
-            // The setting decides the subtitles of the next video.
-            assertEquals("off", api.setOptions(subtitles = "off").subtitles)
-            api.playVideo(v.id, resume = false)
-            poll(api, "playing without subtitles") { it.video?.state == "playing" }
-            Thread.sleep(500)
-            assertTrue(api.status().video!!.tracks.none { it.type == "sub" && it.selected })
-            api.setOptions(subtitles = "on")
-            api.playVideo(v.id, resume = false)
-            // Full subtitles (not the forced track mpv itself would prefer).
-            poll(api, "playing with subtitles") { s2 -> s2.video?.state == "playing" && s2.video!!.tracks.any { it.type == "sub" && it.selected && !it.forced } }
-            assertEquals("forced", api.setOptions(subtitles = "forced").subtitles)
-            api.stop()
-            poll(api, "music mode once more") { it.mode == "music" }
-        }
+        // The setting decides the subtitles of the next video.
+        assertEquals("off", api.setOptions(subtitles = "off").subtitles)
+        api.playVideo(v.id, resume = false)
+        poll(api, "playing without subtitles") { it.video?.state == "playing" }
+        Thread.sleep(500)
+        assertTrue(api.status().video!!.tracks.none { it.type == "sub" && it.selected })
+        api.setOptions(subtitles = "on")
+        api.playVideo(v.id, resume = false)
+        // Full subtitles (not the forced track mpv itself would prefer).
+        poll(api, "playing with subtitles") { s2 -> s2.video?.state == "playing" && s2.video!!.tracks.any { it.type == "sub" && it.selected && !it.forced } }
+        assertEquals("forced", api.setOptions(subtitles = "forced").subtitles)
+        api.stop()
+        poll(api, "music mode once more") { it.mode == "music" }
 
         api.resetVideo(v.id)
         assertEquals(null, api.video(v.id).video.resumeMs)
@@ -595,19 +586,19 @@ class LiveServerTest {
         assertEquals(listOf(1, 2), list.map { it.number })
         assertEquals("https://logos.example/one.png", list[0].logo)
         assertEquals("test.one", list[0].epgId)
-        tvGuide(api, list)
+        guideSource(api)
 
         // Watch, switch with next/previous and by number; no seeking.
         api.tvPlay(number = 1)
         var s = poll(api, "channel 1") { it.video?.channel?.number == 1 && it.video?.state == "playing" }
         assertEquals("Pattern One", s.video!!.channel!!.name)
         // Picture off stays off when switching channels.
-        api.videoSelect(picture = false)
+        api.changeVideo(picture = false)
         poll(api, "picture off") { it.video?.picture == false }
         api.next()
         s = poll(api, "channel 2") { it.video?.channel?.number == 2 && it.video?.state == "playing" }
         assertTrue(!s.video!!.picture)
-        api.videoSelect(picture = true)
+        api.changeVideo(picture = true)
         poll(api, "picture on") { it.video?.picture == true }
         api.next()
         poll(api, "around to channel 1") { it.video?.channel?.number == 1 && it.video?.state == "playing" }
@@ -625,12 +616,12 @@ class LiveServerTest {
 
         // Importing again keeps known channels.
         assertEquals(2, api.importChannels(m3u, add = false).kept)
-        if (api.status().server?.capabilities?.contains("tv_edit") == true) channelList(api)
+        channelList(api)
         api.stop()
         poll(api, "music mode") { it.mode == "music" }
         // The last channel is remembered.
         assertEquals(list[1].id, api.channels().last)
-        if (api.status().server?.capabilities?.contains("recordings") == true) recordings(api, list[0])
+        if (api.status().has(Part.RECORDINGS)) recordings(api, list[0])
     }
 
     /** One channel list from several sources, edited: added to, moved, renamed, cut down again. */
@@ -699,7 +690,7 @@ class LiveServerTest {
         poll(api, "radio paused") { it.radio?.state == "paused" }
         api.play()
         poll(api, "radio again") { it.radio?.state == "playing" && it.radio?.station?.favId == a.favId }
-        api.radioStop()
+        api.stop()
         poll(api, "radio stopped") { it.mode == "music" && it.radio == null }
 
         // An address that is no favourite; stop ends it like any playback.
@@ -763,39 +754,6 @@ class LiveServerTest {
         assertEquals(404, (runCatching { api.playRecording(rec.id) }.exceptionOrNull() as ApiException).status)
     }
 
-    /** The guide: sent by an app (as until 0.6.13), then fetched by the player itself (0.6.14). */
-    private suspend fun tvGuide(api: ApiClient, list: List<io.github.hofheinz.prmp.api.Channel>) {
-        val now = System.currentTimeMillis() / 1000
-        fun programme(start: Long, stop: Long, title: String, desc: String? = null) = kotlinx.serialization.json.buildJsonObject {
-            put("start", kotlinx.serialization.json.JsonPrimitive(start))
-            put("stop", kotlinx.serialization.json.JsonPrimitive(stop))
-            put("title", kotlinx.serialization.json.JsonPrimitive(title))
-            desc?.let { put("desc", kotlinx.serialization.json.JsonPrimitive(it)) }
-        }
-        val upload = kotlinx.serialization.json.buildJsonObject {
-            put("source", kotlinx.serialization.json.JsonPrimitive("test"))
-            put("channels", kotlinx.serialization.json.buildJsonObject {
-                put(list[0].id.toString(), kotlinx.serialization.json.JsonArray(listOf(
-                    programme(now - 600, now + 1200, "Now on one", "About it"),
-                    programme(now + 1200, now + 4800, "Next on one"),
-                )))
-                put(list[1].id.toString(), kotlinx.serialization.json.JsonArray(listOf(programme(now - 60, now + 60, "Two"))))
-                put("999999", kotlinx.serialization.json.JsonArray(listOf(programme(now + 60, now + 120, "Lost"))))
-            })
-        }
-        val stats = api.putGuide(upload.toString().toByteArray())
-        assertEquals(listOf(2, 3), listOf(stats.channels, stats.programmes))
-        val l = api.channels()
-        assertEquals("test", l.guide.source)
-        assertTrue(l.guide.fetched > 0)
-        assertEquals(listOf("Now on one", "Next on one"), l.channels[0].upcoming.map { it.title })
-        assertEquals(listOf("Two"), l.channels[1].upcoming.map { it.title })
-        val g = api.guide(list[0].id)
-        assertEquals("About it", g.programmes.first().desc)
-        assertEquals(now + 1200, g.programmes.first().stop)
-        if (api.status().server?.capabilities?.contains("tv_guide_source") == true) guideSource(api)
-    }
-
     /**
      * The player fetches the guide from an address: ci/start-test-player.sh
      * serves one made when it started, with "test.one" (matched by tvg-id)
@@ -829,13 +787,11 @@ class LiveServerTest {
         assertEquals(listOf("Guide now", "Guide next"), l.channels[0].upcoming.map { it.title })
         assertEquals(listOf("Pattern two all day"), l.channels[1].upcoming.map { it.title })
         assertEquals("S1 E2", api.guide(l.channels[0].id).programmes.first().episode)
-        if (api.status().server?.capabilities?.contains("tv_edit") == true) {
-            // The guide's channels, each with the channels paired with it now.
-            val gc = api.guideChannels().channels
-            assertEquals(listOf("test.one", "p2", "nobody"), gc.map { it.id })
-            assertEquals(listOf(listOf(l.channels[0].id), listOf(l.channels[1].id), emptyList()), gc.map { it.paired })
-            assertEquals(listOf("Pattern Two HD"), gc[1].names)
-        }
+        // The guide's channels, each with the channels paired with it now.
+        val gc = api.guideChannels().channels
+        assertEquals(listOf("test.one", "p2", "nobody"), gc.map { it.id })
+        assertEquals(listOf(listOf(l.channels[0].id), listOf(l.channels[1].id), emptyList()), gc.map { it.paired })
+        assertEquals(listOf("Pattern Two HD"), gc[1].names)
 
         // A failed update keeps the guide.
         val missing = "http://127.0.0.1:17880/epg/missing.xml"

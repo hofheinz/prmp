@@ -67,7 +67,7 @@ TVmaze nummeriert die Staffeln mancher Serien nach Jahr statt mit 1, 2, 3, bei C
 Schlage die Details nach einem Update des Players noch einmal nach. Ältere Versionen haben nur die Folgen des Episodenführers aus den Staffeln der Discs behalten.
 
 ## Metadaten-Dateien
-Stimmen die Folgen, kann der Player alles, was er über ein Video weiß, in eine eigene Datei schreiben. Dazu tippst du auf [Einstellungen](settings) → Player → **Metadaten-Dateien exportieren**, oder du führst auf dem Player **prmpctl video export-metadata** aus. Eine Datei enthält:
+Stimmen die Folgen, kann der Player alles, was er über ein Video weiß, in eine eigene Datei schreiben. Dazu tippst du auf [Einstellungen](settings) → Player → **Metadaten-Dateien exportieren**, oder du führst auf dem Player **prmpctl videos export-metadata** aus. Eine Datei enthält:
 - Titel, Jahr, IMDb-ID, Serie, Staffel und Disc,
 - die Folge jedes Titels auf der Disc und welche Titel keine Folgen sind,
 - den als Haupttitel gewählten Titel einer Film-Disc,
@@ -79,7 +79,7 @@ Die Dateien landen im Metadaten-Ordner des Players unter **export**, in denselbe
 
 **cp -r /var/lib/prmp/metadata/export/. /pfad/zu/den/videos/**
 
-Der Export nennt die tatsächlichen Ordner, und **prmpctl video export-metadata --to-library** übernimmt das Kopieren. Neben einem Video tritt die Datei an die Stelle der .nfo-Datei: Der Player liest sie zuerst, sodass du die .nfo-Dateien danach löschen kannst. Bei einer Neuinstallation übernimmt der Player Folgennummern, Haupttitel und Details aus diesen Dateien. Dann muss nichts neu nachgeschlagen oder nummeriert werden. Was du später in der App festlegst, geht der Datei vor. Exportiere erneut, um die Dateien auf den neuen Stand zu bringen.
+Der Export nennt die tatsächlichen Ordner, und **prmpctl videos export-metadata --to-library** übernimmt das Kopieren. Neben einem Video tritt die Datei an die Stelle der .nfo-Datei: Der Player liest sie zuerst, sodass du die .nfo-Dateien danach löschen kannst. Bei einer Neuinstallation übernimmt der Player Folgennummern, Haupttitel und Details aus diesen Dateien. Dann muss nichts neu nachgeschlagen oder nummeriert werden. Was du später in der App festlegst, geht der Datei vor. Exportiere erneut, um die Dateien auf den neuen Stand zu bringen.
 
 Die Dateien sind Textdateien (TOML) und lassen sich von Hand bearbeiten. Sie enthalten:
 - **format = 1**, dann **kind** („film“ oder „series“), **title**, **year**, **imdb**, **season**, **last_season** (bei einer Disc mit mehreren Staffeln), **disc** und **plot**,

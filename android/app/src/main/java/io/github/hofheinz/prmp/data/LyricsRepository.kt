@@ -32,14 +32,11 @@ class LyricsRepository(
         File(context.filesDir, "lyrics").deleteRecursively()
     }
 
-    private val hasPlayerLyrics: Boolean
-        get() = player.status.value?.status?.server?.capabilities?.contains("lyrics") == true
-
     /** [refresh]: ignore an earlier "none found"; look up online again. */
     suspend fun get(t: Track, refresh: Boolean = false): LyricsResult = withContext(Dispatchers.IO) {
         val api = player.api
         // Lyrics the player has: in the files (always first), or fetched before.
-        if (api != null && hasPlayerLyrics) {
+        if (api != null) {
             val p = runCatching { api.lyrics(t.id) }.getOrNull()
             if (p != null) {
                 val local = p.found && p.source != null && !p.cached
@@ -57,12 +54,12 @@ class LyricsRepository(
         } catch (e: Exception) {
             return@withContext LyricsResult.Missing(LyricsMissing.OFFLINE_ERROR, e.message ?: e.toString())
         }
-        if (api != null && hasPlayerLyrics) runCatching { api.putLyrics(t.id, d) }
+        if (api != null) runCatching { api.putLyrics(t.id, d) }
         if (d.text != null || d.instrumental) LyricsResult.Found(d) else LyricsResult.Missing(LyricsMissing.NOT_FOUND)
     }
 
     /** Forget all fetched lyrics on the player. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        if (hasPlayerLyrics) runCatching { player.api?.clearLyrics() }
+        runCatching { player.api?.clearLyrics() }
     }
 }

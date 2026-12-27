@@ -36,7 +36,7 @@ class PinnedTlsTest {
     fun acceptsPinnedCertificateAndSendsToken() {
         server.enqueue(MockResponse.Builder().body("{}").build())
         val (http, _) = pinnedClient(pin, token = Token("secret"))
-        http.newCall(Request.Builder().url(server.url("/api/v1/status")).build()).execute().use {
+        http.newCall(Request.Builder().url(server.url("/api/v2/status")).build()).execute().use {
             assertEquals(200, it.code)
         }
         assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
@@ -48,7 +48,7 @@ class PinnedTlsTest {
         val other = PinnedTrustManager.fingerprint(HeldCertificate.Builder().build().certificate.encoded)
         val (http, _) = pinnedClient(other, token = Token("secret"))
         try {
-            http.newCall(Request.Builder().url(server.url("/api/v1/status")).build()).execute().close()
+            http.newCall(Request.Builder().url(server.url("/api/v2/status")).build()).execute().close()
             fail("connection to an unpinned certificate must fail")
         } catch (e: IOException) {
             // Expected; and the token was never sent.

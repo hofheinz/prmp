@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import io.github.hofheinz.prmp.api.Part
 
 /** A free guide for Swiss channels (XMLTV, updated nightly; github.com/mathewmeconry/TV7_EPG_Data), suggested in the settings. */
 const val DEFAULT_GUIDE_URL = "https://raw.githubusercontent.com/mathewmeconry/TV7_EPG_Data/master/tv7_epg.xml.gz"
@@ -32,17 +33,16 @@ class GuideHandover(
             repository.connection.filter { it == Connection.CONNECTED }
                 .takeWhile { settings.guideHandover != null }
                 .collect {
-                    val capabilities = withTimeoutOrNull(30_000) {
-                        repository.status.mapNotNull { it?.status?.server?.capabilities }.first()
+                    val parts = withTimeoutOrNull(30_000) {
+                        repository.status.mapNotNull { it.parts }.first()
                     }
-                    if (capabilities != null) handOver(capabilities)
+                    if (parts != null && Part.TV in parts) handOver()
                 }
         }
     }
 
-    private suspend fun handOver(capabilities: List<String>) {
+    private suspend fun handOver() {
         val url = settings.guideHandover ?: return
-        if ("tv_guide_source" !in capabilities) return
         val api = repository.api ?: return
         try {
             repository.refreshRole()

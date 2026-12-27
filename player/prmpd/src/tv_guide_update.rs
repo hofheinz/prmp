@@ -2,15 +2,14 @@
 //! that an admin device sets. The player fetches it when asked ("update
 //! now") and, only if switched on, again whenever the guide is older than
 //! the chosen interval. Without an address, with automatic updates off or
-//! with `[downloads] enabled = false` it fetches nothing by itself. Until
-//! 0.6.13 the apps fetched the guide and sent it (`PUT /tv/guide`, still
-//! accepted).
+//! with `[downloads] enabled = false` it fetches nothing by itself. (Until
+//! 0.6.13 the apps fetched the guide and sent it.)
 
 use crate::clock::now;
 use crate::files::Keep;
 use crate::net::{Net, NetError, short_url};
 use crate::tv::Channels;
-use crate::tv_guide::{Stats, Upload};
+use crate::tv_guide::{Found, Stats};
 use crate::util::web_url;
 use crate::xmltv::{self, Limited, Matcher};
 use serde::{Deserialize, Serialize};
@@ -133,7 +132,7 @@ pub struct Attempt {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Change {
-    #[serde(deserialize_with = "present")]
+    #[serde(deserialize_with = "crate::util::present")]
     pub url: Option<Option<String>>,
     pub auto: Option<bool>,
     pub every_hours: Option<u32>,
@@ -141,11 +140,6 @@ pub struct Change {
     pub dvb: Option<bool>,
     pub small_images: Option<bool>,
     pub small_images_channels: Option<u32>,
-}
-
-/// A field that is there, even as null, is `Some`.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
 }
 
 impl Source {
@@ -375,7 +369,7 @@ pub fn fetch(
     url: &str,
     channels: &[crate::tv::Channel],
     at: i64,
-) -> anyhow::Result<(Upload, usize, Vec<crate::tv_guide::GuideChannel>)> {
+) -> anyhow::Result<(Found, usize, Vec<crate::tv_guide::GuideChannel>)> {
     anyhow::ensure!(!channels.is_empty(), "no channels");
     let body = net.open(url).map_err(|e| match e {
         NetError::NotFound => anyhow::anyhow!("not found (HTTP 404)"),
@@ -386,8 +380,7 @@ pub fn fetch(
     let found = xmltv::read(xml, &Matcher::new(channels), at - PAST_S, at + AHEAD_S)?;
     anyhow::ensure!(found.guide_channels > 0 || !found.programmes.is_empty(), "not an XMLTV guide");
     anyhow::ensure!(!found.programmes.is_empty(), "no programmes for the player's channels in the guide");
-    let channels = found.programmes.into_iter().map(|(id, l)| (id.to_string(), l)).collect();
-    Ok((Upload { source: Some(url.to_string()), channels }, found.guide_channels, found.listed))
+    Ok((Found { source: Some(url.to_string()), channels: found.programmes }, found.guide_channels, found.listed))
 }
 
 /// What an update got: from the XMLTV guide (how many channels it has, or
@@ -431,8 +424,8 @@ fn update_blocking(
         Ok((up, n, listed)) => (up, Ok(n), listed),
         Err(e) if !ard => return Err(e),
         Err(e) => {
-            let channels = known.iter().filter_map(|&id| Some((id.to_string(), of_old(id)?))).collect();
-            (Upload { source: old.source.clone(), channels }, Err(e), old.guide_channels.clone())
+            let channels = known.iter().filter_map(|&id| Some((id, of_old(id)?))).collect();
+            (Found { source: old.source.clone(), channels }, Err(e), old.guide_channels.clone())
         }
     };
     let mut covered = std::collections::HashSet::new();
@@ -442,9 +435,9 @@ fn update_blocking(
                 let n = d.channels.len();
                 for (id, mut list) in d.channels {
                     covered.insert(id);
-                    let xmltv = up.channels.remove(&id.to_string()).unwrap_or_default();
+                    let xmltv = up.channels.remove(&id).unwrap_or_default();
                     crate::dvb_guide::fill(&xmltv, &mut list);
-                    up.channels.insert(id.to_string(), crate::tv_guide::overlay(xmltv, list));
+                    up.channels.insert(id, crate::tv_guide::overlay(xmltv, list));
                 }
                 tracing::debug!("ARD guide: {n} of the player's {} ARD channels, {} days", d.known, d.days);
                 Ok(n)
@@ -460,7 +453,7 @@ fn update_blocking(
     // The guide with `up`'s programmes; its date stays the stored one's
     // if the XMLTV guide failed.
     let (failed, fetched) = (xmltv.is_err(), if xmltv.is_err() && old.fetched > 0 { old.fetched } else { at });
-    let store = |up: Upload| -> anyhow::Result<Stats> {
+    let store = |up: Found| -> anyhow::Result<Stats> {
         let mut g = crate::tv_guide::clean(up, &known, at)?;
         g.guide_channels = listed.clone();
         g.fetched = fetched;
@@ -486,11 +479,11 @@ fn update_blocking(
     // After a change of the list only until then, and only for channels the
     // XMLTV guide does not know.
     let mut first = up.clone();
-    for (id, l) in muxes.iter().flat_map(|m| &m.channels).filter_map(|c| Some((c.0.to_string(), of_old(c.0)?))) {
+    for (id, l) in muxes.iter().flat_map(|m| &m.channels).filter_map(|c| Some((c.0, of_old(c.0)?))) {
         if changed {
             first.channels.entry(id).or_insert(l);
         } else {
-            up.channels.entry(id.clone()).or_insert_with(|| l.clone());
+            up.channels.entry(id).or_insert_with(|| l.clone());
             first.channels.insert(id, l);
         }
     }
@@ -505,13 +498,13 @@ fn update_blocking(
     let dvb = (d.channels.len(), problem(&d), d.left);
     tracing::debug!("DVB guide: {} channels from {} of {} transponders", dvb.0, d.tuned, d.muxes);
     for (id, mut list) in d.channels {
-        let base = up.channels.remove(&id.to_string()).unwrap_or_default();
+        let base = up.channels.remove(&id).unwrap_or_default();
         crate::dvb_guide::fill(&base, &mut list);
-        up.channels.insert(id.to_string(), crate::tv_guide::overlay(base, list));
+        up.channels.insert(id, crate::tv_guide::overlay(base, list));
     }
     // The others keep the details they had, until their turn.
     for id in dvb.2.iter().filter(|_| !changed) {
-        if let (Some(new), Some(old)) = (up.channels.get_mut(&id.to_string()), of_old(*id)) {
+        if let (Some(new), Some(old)) = (up.channels.get_mut(id), of_old(*id)) {
             crate::dvb_guide::keep(new, &old);
         }
     }
@@ -576,7 +569,7 @@ fn fill_blocking(ch: &Channels, net: &Net, at: i64) -> anyhow::Result<usize> {
         return Ok(0);
     }
     let got = crate::ard_guide::fetch(net, &new, at)?;
-    let up = Upload { source: None, channels: got.channels.into_iter().map(|(id, l)| (id.to_string(), l)).collect() };
+    let up = Found { source: None, channels: got.channels };
     let ids: Vec<i64> = new.iter().map(|c| c.id).collect();
     ch.guide.add_missing(crate::tv_guide::clean(up, &ids, at)?.channels)
 }
@@ -968,7 +961,7 @@ mod tests {
         let (up, n, listed) = fetch(&net, &url, &chans, at).unwrap();
         assert_eq!(n, 1);
         assert_eq!(listed, [crate::tv_guide::GuideChannel { id: "one.ch".into(), names: vec!["One".into()] }]);
-        assert_eq!(up.channels["7"].iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Now", "Next"]);
+        assert_eq!(up.channels[&7].iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Now", "Next"]);
         assert_eq!(up.source.as_deref(), Some(url.as_str()));
         assert!(fetch(&net, &url, &chans, at).unwrap_err().to_string().contains("not found"));
         assert_eq!(fetch(&net, &url, &chans, at).unwrap_err().to_string(), "not an XMLTV guide");

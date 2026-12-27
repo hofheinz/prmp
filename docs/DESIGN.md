@@ -95,7 +95,7 @@ can be accepted, because the player handles it:
 
 - The CEC monitor sees the TV's `<Standby>` broadcast, or a `<Report Power
   Status>` that is no longer "on", while playback is running.
-- The configurable reaction (`[cec] on_tv_standby`) is one of `pause`
+- The configurable reaction (`[cec] tv_standby`) is one of `pause`
   (default), `stop`, or `rewake`. With `rewake` the player sends `<Image View
   On>` + `<Active Source>` and resumes. The gap is about 15 s. M0 confirmed
   that this sequence wakes the TV *and* switches it to the Pi, with the soundbar
@@ -296,9 +296,10 @@ workaround. Given that, and the missing 5.1 in B, A stays the default.
 prmpd is one process (tokio, multi-threaded). In outline:
 
 - **Network side**: `netfilter.rs` drops connections from outside the
-  local subnets before TLS (`tls.rs`, rustls); `api.rs` (axum) serves
-  `/api/v1`, checks the bearer token (`auth.rs`) and the role, and keeps
-  the event WebSockets; `admin.rs` serves `prmpctl` on a Unix socket.
+  local subnets before TLS (`tls.rs`, rustls); `api/` (axum, one file per
+  part of the player) serves `/api/v2`, checks the bearer token
+  (`auth.rs`) and the role, and keeps the event WebSockets. The same
+  routes are on a Unix socket for `prmpctl`.
 - **The player** (`player.rs` and `player_*.rs`) is the hub. It owns the
   queue and transport, and decides which *mode* has the TV and the sound:
   `music` (prmpd's own engine, `prmp-audio` → ALSA), or one of the modes
@@ -347,14 +348,14 @@ also say why. A map:
 | Area | Files |
 |---|---|
 | Start-up, paths, configuration | `main.rs` (start-up order, Landlock before the runtime, background tasks), `places.rs` (system or user paths), `config.rs` (every setting, defaults, validation, the step-by-step migration of old files), `devices.rs` (start-up checks of devices), `sandbox.rs` |
-| Network, security | `api.rs` (all routes, error codes, the status JSON, events), `auth.rs`, `tls.rs`, `netfilter.rs`, `admin.rs` |
+| Network, security | `api/` (the interface: `mod.rs` for callers, errors and how requests are read, `serve.rs` for the listeners, `status.rs` for the status and events, one file per part, `admin.rs` for the admin socket), `auth.rs`, `tls.rs`, `netfilter.rs` |
 | Player | `player.rs` (queue, transport, modes, status, CEC events), `player_video.rs` (hand-over between the engine and mpv), `player_tv.rs`, `player_radio.rs`, `player_online.rs`, `player_web.rs`, `player_guide.rs` and `screen_guide.rs` (the programme guide drawn on the TV), `player_keys.rs` (remote controls' keys: short, long, typed numbers, what is assigned; 0.8.47), `player_remote.rs` (what each action does), `player_tvpower.rs` (the TV switched off and on) |
 | TV and display | `power.rs` (CEC policy), `display.rs` (the black screen and who holds the display) |
 | Music | `scan.rs`, `watch.rs`, `playlists.rs`, `lyrics.rs`, `artist_images.rs` |
 | Videos | `video/mod.rs` (overview), `video/library.rs` (scan, `.nfo`, database), `video/bluray.rs`, `video/dvd.rs`, `video/series.rs` (episodes on discs), `video/metafile.rs` (`.prmp.toml` files), `video/lookup.rs` (details online), `video/mpv.rs`, `video/picture.rs` (display mode, HDR), `video/view.rs`, `video/card.rs` (messages on the TV), `video/wake.rs` (sleeping disks) |
 | Live TV | `tv.rs` (the channel list), `tv_guide.rs`, `tv_guide_update.rs`, `xmltv.rs`, `recordings.rs` |
 | Radio, online video, web | `radio.rs`, `online.rs`, `mediathek.rs` (the Mediathek search, 0.8.25), `web.rs` |
-| Remote controls | `input.rs` (Bluetooth and USB input devices, 0.8.27), `keys.rs` (names of keys, short and long presses), `linux_keys.txt` (Linux's names), `actions.rs` (every action with its texts and values), `api_keys.rs` (0.8.47) |
+| Remote controls | `input.rs` (Bluetooth and USB input devices, 0.8.27), `keys.rs` (names of keys, short and long presses), `linux_keys.txt` (Linux's names), `actions.rs` (every action with its texts and values; 0.8.47) |
 | ARD programme guide | `ard_guide.rs` (details and Mediathek videos for the ARD channels, 0.8.29) |
 | Guide in the cable signal | `dvb_guide.rs`, `crates/prmp-dvb` (DVB EIT over SAT>IP, 0.8.30) |
 | Illustrated TV guide on the TV | `guide_page/` (page, keys, drawing), `player_guide_page.rs` (on the TV, recordings), `guide_common.rs` (what both guides on the TV share), `player_page.rs` (full pages on the TV, shared with the information pages; 0.8.53) |
@@ -503,16 +504,18 @@ The app's stored data is listed in §6.
 ## 4. Network API
 
 - **Transport**: HTTPS only (TLS 1.3, rustls, HTTP/1.1 and HTTP/2), default
-  port `7443`, under `/api/v1/...`, JSON. Every request but pairing carries
+  port `7443`, under `/api/v2/...`, JSON. Every request but pairing carries
   the device's bearer token (§5.3); some changes are for admin devices only.
-- **Live updates**: one WebSocket, `/api/v1/events`, sends the full status
+- **Live updates**: one WebSocket, `/api/v2/events`, sends the full status
   first and then events (status, queue version, library scans, lists that
   changed, errors), so every app shows the same state. A second WebSocket,
-  `/api/v1/web/pad`, carries the touchpad input for web pages.
-- **Compatibility**: the API version stays 1; a new feature adds a
-  *capability* to `GET /status` → `server.capabilities`, and apps show a
-  feature only when the player lists it (also when a part is switched off
-  in `prmp.toml`).
+  `/api/v2/web/pad`, carries the touchpad input for web pages.
+- **Versions**: the interface has a version, 2 since 0.8.59 (§8.13zzzi).
+  App and player are updated together: an app of another version is told
+  so (410 `old_app`; a player without `/api/v2` is too old for the app),
+  rather than half working. `GET /status` → `server.capabilities` lists
+  the parts of the player that are switched on, and an app shows only
+  those.
 - **Concurrency**: the queue and playlists carry a version number; playlist
   edits take `If-Match: "<version>"` (412 `version_conflict` if someone
   else changed it meanwhile). Large lists (artists, albums) are paged with
@@ -520,8 +523,8 @@ The app's stored data is listed in §6.
 - **Errors**: `{"error": "<code>", "message": "<text>"}`; apps branch on the
   code.
 - **Local administration**: `prmpctl` uses a Unix socket (mode 0600) with
-  its own routes (pairing, devices, rescans) and the app's routes under
-  `/admin/api/...`.
+  the same routes and an administrator's rights; only starting a pairing
+  is there alone.
 - There is no service discovery: an app learns the player's address,
   port and certificate fingerprint from the pairing QR code.
 
@@ -589,7 +592,7 @@ playlists, streams and web pages).
   `prmp://pair?h=<host>&p=<port>&fp=<SHA-256 of the certificate>&c=<code>`.
   - Scanned in the app, the fingerprint is known: the app connects with
     the certificate **pinned** (no trust on first use) and sends
-    `POST /api/v1/pair` with the code and a device name.
+    `POST /api/v2/pair` with the code and a device name.
   - The `prmp://pair` link may also be opened by another app (the camera,
     a web page): the app then shows the address, the fingerprint and the
     pairing it would replace, and pairs only once confirmed.
@@ -728,16 +731,16 @@ playlists, streams and web pages).
   track lists), recordings (ISRCs, works, releases) and works, with their
   tags and external links, and lets one move between them. MBIDs that the
   player's library has are linked back to the library via
-  `GET /library/mbid/{mbid}`. Requests are spaced ≥ 1.1 s apart (MusicBrainz
+  `GET /music/mbid/{mbid}`. Requests are spaced ≥ 1.1 s apart (MusicBrainz
   allows 1/s), carry a `prmp-android/<version> (project URL)` User-Agent,
   retry on 503, and recent pages are cached in memory. When the option is
   off, MusicBrainz links open musicbrainz.org in the browser. Cover Art
   Archive images are not needed (covers come from the library).
 - Localisation (M5): English and German; the language follows the system,
   or can be chosen per app (Android 13+, `locales_config.xml`).
-- Extension points: new screens are new feature modules; new server
-  capabilities are advertised in `GET /api/v1/status` → `capabilities[]`, so
-  the app can hide features an older player doesn't support.
+- Extension points: new screens are new feature modules. The parts of the
+  player that are switched on are in `GET /status` → `capabilities` (the
+  app's enum `Part`); the app hides the others.
 
 **Packages** (`android/app/src/main/java/io/github/hofheinz/prmp/`):
 
@@ -3213,7 +3216,7 @@ the channels of the multiplex being watched, and only while one is.
 
 *The TV switched off with its own remote did not come back from the
 app.* What happened: a film or channel playing when the TV goes to
-standby is paused (`on_tv_standby`), but still counted as on screen, so
+standby is paused (`tv_standby`), but still counted as on screen, so
 starting something else skipped waking the TV (the picture was "already
 there"); and prmp-cec believed the TV off until it reported its power
 status, which some TVs do not do on their own when switched on by their
@@ -3468,7 +3471,7 @@ set (module `player_tvpower.rs`):
 
 - **Off** (the TV's standby, or another device's when the TV then stays
   silent): live TV and radio stop, playing or paused; nothing is received
-  or cached. A film, a recording or music pauses (`on_tv_standby`: or
+  or cached. A film, a recording or music pauses (`tv_standby`: or
   stops, or the TV is woken again after its automatic standby; a live
   stream woken again starts afresh). prmpd remembers what was on (a
   paused film counts, paused music does not). The TV's standby comes as
@@ -4764,7 +4767,7 @@ goes there; reveal; show on the TV.
   is off. What plays stops or pauses as after the TV's own standby.
 - *Changed on the way*: off is now also sent to a TV that does not answer
   the question for its state (before, nothing was sent), and it counts as
-  a key press, so `on_tv_standby = "rewake"` cannot undo it.
+  a key press, so `tv_standby = "rewake"` cannot undo it.
 
 **The last channel**
 
@@ -6000,6 +6003,75 @@ music, film, channel, radio and online list; stopping between two videos; a
 broken one in a list; mpv killed while a channel plays; every view with every
 other.
 
+### 8.13zzzi Audit before 1.0.0, third part: one language for the interfaces (0.8.59)
+
+*Observed* (reading the interface, prmpctl, the configuration and the app
+side by side): each part had grown its own habits over the versions.
+
+- The same thing had several names: `/library`, `/covers`, `/lyrics` and
+  `/playlists` for the music library beside `/videos` and `/tv`; favourite
+  stations were `radio/stations`; `video/select`, `queue/move`,
+  `radio/stop` and `tv/teletext/show` were each a command of its own kind.
+  Underscores and hyphens were mixed in paths, `to`, `to_index` and
+  `position` in bodies, `no`/`yes` and `off`/`on` in values.
+- prmpctl had its own set of routes on the admin socket (`/admin/…`), with
+  other answers than the app's.
+- `server.capabilities` had some 50 names, most of them saying "newer than
+  0.6.9" and not "switched on". The app asked for them in more than 50
+  places, each spelled out by hand.
+- Unknown fields in a request were ignored, so a misspelt option looked
+  as if it had worked.
+- prmpctl said some things twice (`radio stop`, `video picture`), some in
+  the singular and some in the plural, and printed raw JSON as its status.
+- `[cec] on_tv_standby` was the only setting whose name in the file was
+  not the name in the app and the interface.
+
+*Decided*: before 1.0.0 is the time to change this at once, for the
+interface, prmpctl and the app together. App and player of different
+versions did work together until now; keeping that would have meant to
+carry the old names on beside the new ones. Instead each says plainly
+that the other needs an update.
+
+*Changed*:
+
+- **Interface version 2** (`/api/v2`; `docs/API.md`). `prmpd/src/api/` has
+  one file per part, and one set of routes for the network and the admin
+  socket: the socket's caller is an administrator without a token. Only
+  `GET`/`POST /pairing` is on the socket alone. Paths are plural nouns
+  with hyphens; a part's things are under its name (`/music/albums`,
+  `/music/playlists`, `/radio/favorites`); `PUT` sets, `POST` does,
+  `DELETE` removes; moving is always `…/move {to}`. What changes playback
+  answers the status. A field nobody knows is a 400 that names it; an
+  unknown address is a 404 in JSON.
+- What lies over the picture is one thing, `player/overlay` (`PUT` with
+  `kind`: `guide`, `guide_page`, `teletext`, `info_page`; `DELETE`), and
+  one field of the status with the place in it, where before were
+  `POST …/show`, `…/hide` and `shown` in three places.
+- `server.capabilities` lists 14 parts, by what is switched on: `music`,
+  `videos`, `video_output`, `tv`, `teletext`, `recordings`,
+  `online_video`, `mediathek`, `radio`, `web`, `info_pages`, `lights`,
+  `keys`, `downloads`. In the app they are the enum `Part`; the tabs, the
+  shortcuts and the settings name the part they need.
+- `PUT /tv/guide` is gone: apps before 0.6.14 sent the guide themselves.
+- **The other version**: `/api/v1` answers 410 `old_app` with a sentence
+  the old app shows; the new app says that the player needs an update when
+  it finds no `/api/v2` there, and keeps trying, so that it goes on by
+  itself once the player was updated.
+- **prmpctl** has a command per part, in the plural, that lists what there
+  is when nothing else is said (`videos`, `live-tv`, `recordings`,
+  `playlists`, `devices`, `keys`, …); the singular works as well. Settings
+  that belong to the player are in one place, `prmpctl settings`, those of
+  the playing video in `videos view`. `status` can be read, and has
+  `--json` for scripts.
+- **Configuration format 31**: `[cec] on_tv_standby` is `tv_standby`, as
+  everywhere else. The migration also renames prmpctl's commands in the
+  file's comments. An empty text ("") means "not set" for every setting
+  that can be left out; port 0 is refused.
+
+*Checked*: a test compares all routes with `docs/API.md`, and prmpctl's
+own test runs every command's definition. The app's client ran against a
+real player (`LiveServerTest`), as did prmpctl's commands.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -6043,10 +6115,8 @@ other.
   for a new `[mpv]` (`mpv` → `program`, `mpv_args` → `args`), as they also
   apply to live TV; `[tv]` became `[live_tv]`, since "TV" elsewhere means
   the television (CEC); the MQTT settings of `[lights]` got an `mqtt_`
-  prefix. prmpctl groups its commands (`playlist list|import|export`,
-  `live-tv import|list`; the old forms still work), and `rescan` scans
-  both libraries. The HTTP API paths (`/library/...`, `/tv/...`) stay, so
-  app and player of different versions keep working together.
+  prefix. prmpctl groups its commands, and `rescan` scans both libraries.
+  The interface and prmpctl followed in 0.8.59 (§8.13zzzi).
 - The migration of the file's text moves keys with the comment lines
   right above them and merges sections that became one; `--migrate-config`
   refuses to write a file that would lose a setting.
@@ -6057,7 +6127,7 @@ other.
 ### 8.15 Where each part lives
 
 Each part can be switched off in the configuration (`enabled`), and the
-app shows its tab only when the player lists its capability.
+app shows its tab only when the player lists it (`server.capabilities`).
 
 | Part | Configuration | prmpd | App (`ui/…`) | Design | Help (`assets/help/…`) | INSTALL.md |
 |---|---|---|---|---|---|---|
@@ -6070,7 +6140,7 @@ app shows its tab only when the player lists its capability.
 | Information pages | `[info_pages]`, `[downloads]` | `info.rs`, `player_info.rs`; `prmp-info` | `pages` | §8.13zzq | `info-pages` | Information pages |
 | Lights, Zigbee | `[lights]` | `lights.rs`; `prmp-lights`, `prmp-zigbee` | `lights`, `widget` | §8.4, §8.5, §8.13, §8.13c | `lights*` | Lights |
 | TV power, CEC, remote | `[cec]`, `[display]` | `power.rs`, `player_remote.rs`, `player_tvpower.rs`; `prmp-cec`, `prmp-display` | `settings` | §2.2, §2.3, §3.4, §8.13w, §8.13zb, §8.13zn | `settings`, `troubleshooting` | Switching the TV off and on, Other TVs |
-| Pairing, devices, security | `[network]`, `[security]` | `auth.rs`, `tls.rs`, `netfilter.rs`, `admin.rs`, `sandbox.rs` | `pairing`, `settings` | §5, §8.13zm | `pairing` | After installing |
+| Pairing, devices, security | `[network]`, `[security]` | `auth.rs`, `tls.rs`, `netfilter.rs`, `api/`, `sandbox.rs` | `pairing`, `settings` | §5, §8.13zm | `pairing` | After installing |
 
 ## 9. Open questions
 

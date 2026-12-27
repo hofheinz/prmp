@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.58**, configuration format **30**, December 2026.
+State: version **0.8.59**, configuration format **31**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -71,7 +71,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 144 as of 0.8.58 without the Robolectric ones, one skipped (`LiveServerTest`, which runs
+- Unit tests: 144 as of 0.8.59 without the Robolectric ones, one skipped (`LiveServerTest`, which runs
   the API client against a real player when `PRMP_E2E_URI` holds a
   pairing link; CI does that in the `android-e2e` job).
 - `NowLayoutDragTest`, `PlaybackServiceTest`, `ReorderScrollTest` and
@@ -99,9 +99,12 @@ cd android
    (`DESIGN.md` §3.5 and §6): raise the version and migrate when the
    format changes; never drop a user's data or settings.
 4. **API**: change it consistently (route names, fields, error codes as in
-   the rest of `api.rs`), update `docs/API.md` in the same commit, the app's `ApiClient` and
-   `Models`, and `prmpctl` where it has the command. New features get a
-   capability in `server.capabilities` when the app needs to know.
+   the rest of `api/`), update `docs/API.md` in the same commit (a test compares the
+   routes), the app's `ApiClient` and `Models`, and `prmpctl` where it has
+   the command. App and player are updated together, so a new feature needs
+   no capability; a new *part* that can be switched off gets one
+   (`Off::code` in `parts.rs`, `Part` in the app). A change that breaks an
+   app of the version before raises the interface's version.
 5. **Texts**: strings in `res/values/strings.xml` and
    `res/values-de/strings.xml`; help pages in
    `android/app/src/main/assets/help/{en,de}/` (each screen's **?** opens
@@ -109,7 +112,7 @@ cd android
    `deploy/INSTALL.md` for anything set up on the player.
 6. **Design record**: a new section `### 8.13… <title> (<version>)` in
    `DESIGN.md`, directly before `### 8.14 Versions` (the latest is
-   §8.13zzzh for 0.8.58; the next is §8.13zzzi). Say what was observed, what
+   §8.13zzzi for 0.8.59; the next is §8.13zzzj). Say what was observed, what
    the cause was (or is believed to be: say so when unconfirmed), what
    changed, and what was decided against. Update the earlier section that
    describes the same thing, and §9 if something remains to be confirmed.

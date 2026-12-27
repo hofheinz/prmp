@@ -90,8 +90,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.InfoItem
 import io.github.hofheinz.prmp.api.InfoSettings
-import io.github.hofheinz.prmp.api.InfoShown
 import io.github.hofheinz.prmp.api.InfoViews
+import io.github.hofheinz.prmp.api.Overlay
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.LocalNavigator
@@ -138,9 +138,15 @@ internal fun infoPageName(s: InfoSettings?, page: Int): String =
 
 // ---- the pages in the app ----
 
+/** A place in the information pages: page [page], and the [item] of it in full (null: all of them) with its [view] and [step], from 0. */
+internal data class InfoPlace(val page: Int = 0, val item: Int? = null, val view: Int = 0, val step: Int = 0)
+
+/** Where the TV is ([PlayerStatus.infoPage]). */
+private fun Overlay.place() = InfoPlace(page, item, view, step)
+
 /** The page shown in the app: [at], its picture and the item's views; [error] if it could not be loaded. */
-data class InfoUi(
-    val at: InfoShown = InfoShown(),
+internal data class InfoUi(
+    val at: InfoPlace = InfoPlace(),
     val picture: ImageBitmap? = null,
     val views: InfoViews? = null,
     val loading: Boolean = false,
@@ -152,7 +158,7 @@ data class InfoUi(
  * the TV, both show the same: a tap here moves the page there, a key of the
  * remote control the one here.
  */
-class InfoPagesViewModel(application: Application) : AndroidViewModel(application) {
+internal class InfoPagesViewModel(application: Application) : AndroidViewModel(application) {
     val repo = application.app.repository
     private val _state = MutableStateFlow(InfoUi())
     val state: StateFlow<InfoUi> = _state.asStateFlow()
@@ -185,14 +191,14 @@ class InfoPagesViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /** Go to [at]; the TV follows if a page is [onTv]. */
-    fun go(at: InfoShown, onTv: Boolean) {
+    fun go(at: InfoPlace, onTv: Boolean) {
         if (at == _state.value.at) return
         _state.update { it.copy(at = at, views = it.views.takeIf { _ -> it.at.page == at.page && it.at.item == at.item }) }
         if (!onTv) return
         viewModelScope.launch {
             moving++
             try {
-                repo.exec { infoShow(at.page, at.item, at.view.takeIf { at.item != null }, at.step) }
+                repo.exec { showInfoPage(at.page, at.item, at.view.takeIf { at.item != null }, at.step) }
             } finally {
                 moving--
             }
@@ -200,15 +206,15 @@ class InfoPagesViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /** The page on the TV was moved (by the remote control or another device). */
-    fun follow(shown: InfoShown) {
+    fun follow(shown: InfoPlace) {
         if (moving == 0) go(shown, onTv = false)
     }
 
     /** Put the page on the TV, or take it off. */
     fun toggleTv(onTv: Boolean) {
         val at = _state.value.at
-        if (onTv) repo.command { infoHide() }
-        else repo.startCommand { force -> infoShow(at.page, at.item, at.view.takeIf { at.item != null }, at.step, force) }
+        if (onTv) repo.command { closeOverlay() }
+        else repo.startCommand { force -> showInfoPage(at.page, at.item, at.view.takeIf { at.item != null }, at.step, force) }
     }
 }
 
@@ -221,7 +227,7 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
     val settings by vm.repo.info.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
     val server by vm.repo.server.collectAsStateWithLifecycle()
-    val shown = snap?.status?.info
+    val shown = snap?.status?.infoPage?.place()
     val admin = server?.role == "admin"
     val pages = settings?.pages.orEmpty()
     val at = st.at
@@ -248,7 +254,7 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
         }
     }
     // From an item in full back to its page, if there is more on it.
-    val overview = { vm.go(InfoShown(at.page), shown != null) }
+    val overview = { vm.go(InfoPlace(at.page), shown != null) }
     val inFull = at.item != null && pages.getOrNull(at.page)?.items.orEmpty().size > 1
     BackHandler(enabled = inFull) { overview() }
 
@@ -305,7 +311,7 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
                 Text(stringResource(R.string.pages_page_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(32.dp))
             } else {
                 val items = pages.getOrNull(at.page)?.items.orEmpty()
-                PagePicture(st, items) { i -> vm.go(InfoShown(at.page, i, firstView(items[i])), shown != null) }
+                PagePicture(st, items) { i -> vm.go(InfoPlace(at.page, i, firstView(items[i])), shown != null) }
             }
             val steps = views?.steps?.getOrNull(at.view) ?: 1
             if (at.item != null && steps > 1) {
@@ -341,9 +347,9 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
 internal fun firstView(i: InfoItem): Int = if (i.kind == "fuel") FUELS.indexOf(i.fuel).coerceAtLeast(0) else 0
 
 /** How page [page] with [items] opens: a single item in full, as on the TV. */
-internal fun opened(page: Int, items: List<InfoItem>): InfoShown = when (items.size) {
-    1 -> InfoShown(page, 0, firstView(items[0]))
-    else -> InfoShown(page)
+internal fun opened(page: Int, items: List<InfoItem>): InfoPlace = when (items.size) {
+    1 -> InfoPlace(page, 0, firstView(items[0]))
+    else -> InfoPlace(page)
 }
 
 /** One of several, in a row that scrolls if need be. */
@@ -448,18 +454,18 @@ fun InfoPageButton(s: PlayerStatus, info: InfoSettings?, z: TransportSizes) {
     val nav = LocalNavigator.current
     var menu by remember { mutableStateOf(false) }
     val pages = info?.pages.orEmpty().withIndex().filter { it.value.items.isNotEmpty() }
-    val on = s.info != null
-    fun show(page: Int) = repo.startCommand { force -> infoShow(page, force = force) }
+    val on = s.infoPage != null
+    fun show(page: Int) = repo.startCommand { force -> showInfoPage(page, force = force) }
     Box {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(z.other).clip(CircleShape).combinedClickable(
                 role = Role.Button,
                 onLongClickLabel = stringResource(R.string.pages_view_here),
-                onLongClick = { nav.infoPages(s.info?.page ?: 0) },
+                onLongClick = { nav.infoPages(s.infoPage?.page ?: 0) },
                 onClick = {
                     when {
-                        on -> repo.command { infoHide() }
+                        on -> repo.command { closeOverlay() }
                         pages.size == 1 -> show(pages[0].index)
                         else -> menu = true
                     }

@@ -186,11 +186,6 @@ impl Player {
         .unwrap_or_default()
     }
 
-    pub(super) fn teletext_event(&self) {
-        let shown = self.teletext_shown();
-        self.emit(json!({"type": "teletext", "shown": shown}));
-    }
-
     /// Show a page on the TV over the channel playing (with none, the
     /// channel watched last starts first); the guide closes.
     pub async fn teletext_show(
@@ -198,9 +193,10 @@ impl Player {
         page: Option<u16>,
         sub: Option<u16>,
         mode: Option<Mode>,
+        force: bool,
     ) -> Result<(), PlayerError> {
         self.channels()?;
-        let (channel, mpv) = self.layer_channel().await?;
+        let (channel, mpv) = self.layer_channel(force).await?;
         let session = self.teletext_session(Some(channel))?;
         let page = page.filter(|p| (100..=899).contains(p));
         let old = self.layer_with(|s: &mut Shown, _| {
@@ -370,7 +366,7 @@ impl Player {
         });
         self.layer_poke();
         if goto.is_some() || new_sub != sub || matches!(k, TtxKey::Mode | TtxKey::Text) {
-            self.teletext_event();
+            self.emit_status();
         }
         Ok(())
     }
@@ -396,7 +392,7 @@ impl Player {
             self.layer_close();
             return Ok(());
         }
-        self.teletext_show(None, None, None).await
+        self.teletext_show(None, None, None, true).await
     }
 }
 

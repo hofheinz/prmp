@@ -118,7 +118,8 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
                     "no_pairing" -> ctx.getString(R.string.pair_error_no_pairing)
                     "pairing_locked" -> ctx.getString(R.string.pair_error_locked)
                     "rate_limited" -> ctx.getString(R.string.pair_error_rate_limited)
-                    else -> e.message ?: e.code
+                    "old_app" -> ctx.getString(R.string.banner_old_app)
+                    else -> if (e.status == 404) ctx.getString(R.string.banner_old_player) else e.message ?: e.code
                 }
                 _state.update { it.copy(busy = false, error = msg) }
             } catch (e: IOException) {

@@ -112,7 +112,7 @@ data class Artist(
     val favoriteKey: String get() = mbid ?: "name:$name"
 }
 
-/** One artist with where its picture is from (`GET /library/artist`). */
+/** One artist with where its picture is from (`GET /music/artist`). */
 @Serializable
 data class ArtistInfo(
     val artist: Artist,
@@ -253,7 +253,7 @@ data class VolumeInfo(
     val kind: String = "cec",
     val level: Int? = null,
     val muted: Boolean = false,
-    /** The player's own volume (0.6.13): the software volume, or with CEC the level on top of the TV's. */
+    /** The player's own volume: the software volume, or with CEC the level on top of the TV's. */
     val player: PlayerVolume? = null,
 ) {
     /** Whether volume commands do anything. */
@@ -262,25 +262,71 @@ data class VolumeInfo(
     val software: Boolean get() = kind == "software"
 }
 
+/** A part of the player that is switched on, or not. The app shows only those that are. */
+enum class Part(val wire: String) {
+    MUSIC("music"),
+    /** The video library. */
+    VIDEOS("videos"),
+    /** Videos of any kind can play (live TV, online videos too): the settings of the picture apply. */
+    VIDEO_OUTPUT("video_output"),
+    TV("tv"),
+    TELETEXT("teletext"),
+    RECORDINGS("recordings"),
+    ONLINE_VIDEO("online_video"),
+    MEDIATHEK("mediathek"),
+    RADIO("radio"),
+    WEB("web"),
+    INFO_PAGES("info_pages"),
+    LIGHTS("lights"),
+    /** The keys of remote controls can be assigned. */
+    KEYS("keys"),
+    /** The player may download things. */
+    DOWNLOADS("downloads"),
+}
+
 /**
- * The player itself: [version] its version (e.g. "0.8.5"), [apiVersion]
- * the API's (bumped only for incompatible changes), [capabilities] the
- * features it has, by build and by configuration. The app shows a feature
- * only if its capability is listed. Sent only with `GET /status` and the
- * first event; [io.github.hofheinz.prmp.data.PlayerRepository] keeps it for
- * later statuses.
+ * The player itself: [version] its version (e.g. "0.8.5"), [apiVersion] the
+ * interface's (see [API_VERSION]), [capabilities] the names of the [parts]
+ * that are switched on. Sent only with `GET /status` and the first event;
+ * [io.github.hofheinz.prmp.data.PlayerRepository] keeps it for later
+ * statuses.
  */
 @Serializable
 data class ServerInfo(
     val name: String = "prmp",
     val version: String = "",
-    @SerialName("api_version") val apiVersion: Int = 1,
+    @SerialName("api_version") val apiVersion: Int = API_VERSION,
     val capabilities: List<String> = emptyList(),
-)
+) {
+    val parts: Set<Part> by lazy(LazyThreadSafetyMode.PUBLICATION) { Part.entries.filterTo(mutableSetOf()) { it.wire in capabilities } }
+}
 
 /** Whether the player is scanning the music library (only in `GET /status`). */
 @Serializable
-data class LibraryScan(val scanning: Boolean = false)
+data class MusicScan(val scanning: Boolean = false)
+
+/**
+ * What lies over the picture on the TV ([kind]), and where in it the TV is:
+ * for [TELETEXT] the [channel], [page], [sub] and [mode] (page or mix), for
+ * [INFO_PAGE] the [page] and the [item] of it filling the screen (null: all
+ * of them), with its [view] and [step], all from 0.
+ */
+@Serializable
+data class Overlay(
+    val kind: String,
+    val channel: Long = 0,
+    val page: Int = 0,
+    val sub: Int? = null,
+    val mode: String = "page",
+    val item: Int? = null,
+    val view: Int = 0,
+    val step: Int = 0,
+) {
+    companion object {
+        const val TELETEXT = "teletext"
+        const val INFO_PAGE = "info_page"
+    }
+}
 
 /**
  * `GET /status`, also the `status` event and the answer of transport
@@ -308,46 +354,54 @@ data class PlayerStatus(
     @SerialName("upmix_params") val upmixParams: Map<String, Float> = emptyMap(),
     /** What happens when the TV goes to standby: pause, stop or rewake. */
     @SerialName("tv_standby") val tvStandby: String = "pause",
-    /** What starts when the TV comes back on: live_tv, resume or blank (capability `tv_on`). */
+    /** What starts when the TV comes back on: live_tv, resume or blank. */
     @SerialName("tv_on") val tvOn: String = "live_tv",
-    /** What starts when the TV comes on and nothing was on: blank, live_tv or radio (capability `tv_on_idle`). */
+    /** What starts when the TV comes on and nothing was on: blank, live_tv or radio. */
     @SerialName("tv_on_idle") val tvOnIdle: String = "blank",
-    /** The volume is shown on the TV when it changes (capability `volume_on_tv`). */
+    /** The volume is shown on the TV when it changes. */
     @SerialName("volume_on_tv") val volumeOnTv: Boolean = true,
-    /** Subtitles at the start of a video: off, forced or on (capability `subtitle_default`). */
+    /** Subtitles at the start of a video: off, forced or on. */
     val subtitles: String = "forced",
-    /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00 (capability `video_mode`). */
+    /** The display mode for videos: "auto" or a fixed mode like 1920x1080@50.00. */
     @SerialName("video_mode") val videoMode: String = "auto",
-    /** When black bars are removed by themselves: never, always or dvd (capability `video_view`). */
+    /** When black bars are removed by themselves: never, always or dvd. */
     @SerialName("black_bars") val blackBars: String = "dvd",
-    /** Whether a playlist of online videos goes on to its next video by itself (0.8.18; null on older players). */
-    @SerialName("online_autoplay") val onlineAutoplay: Boolean? = null,
-    /** Rises with every status the player makes (absent on older players): the newest wins. */
-    val seq: Long? = null,
+    /** Whether a playlist of online videos goes on to its next video by itself. */
+    @SerialName("online_autoplay") val onlineAutoplay: Boolean = true,
+    /** Rises with every status the player makes: the newest wins. */
+    val seq: Long = 0,
     /** Changes with every change of the queue; compare with [Queue.version]. */
     @SerialName("queue_version") val queueVersion: Long = 0,
     @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),
-    /** Absent on older players: CEC volume if [PowerInfo.cec]. */
-    val volume: VolumeInfo? = null,
+    val volume: VolumeInfo = VolumeInfo(),
     /** "music", "video" while mpv plays [video], "radio" while [radio] plays, or "web" while a [web] page is open. */
     val mode: String = "music",
     val video: VideoNow? = null,
-    /** A video, channel or recording being started (absent on older players). */
+    /** A video, channel or recording being started. */
     val starting: Starting? = null,
     /** The internet radio station playing (or paused, reconnecting, failed). */
     val radio: RadioNow? = null,
-    /** The web page open on the TV (capability `web`). */
+    /** The web page open on the TV. */
     val web: WebNow? = null,
-    /** The information page on the TV (capability `info_pages`). */
-    val info: InfoShown? = null,
+    /** What lies over the picture: the TV guide, teletext or an information page. */
+    val overlay: Overlay? = null,
     /** Only in `GET /status` and the first event; see [ServerInfo]. */
     val server: ServerInfo? = null,
     /** Only in `GET /status`. */
-    val library: LibraryScan? = null,
+    @SerialName("music_scan") val musicScan: MusicScan? = null,
 ) {
-    /** [volume], or for older players what [power] implies. */
-    val volumeControl: VolumeInfo get() = volume ?: VolumeInfo(if (power.cec) "cec" else "none")
+    /** The parts of the player that are switched on; null: not known yet. */
+    val parts: Set<Part>? get() = server?.parts
+
+    /** Whether [part] is switched on, as far as is known. */
+    fun has(part: Part): Boolean = parts?.contains(part) == true
+
+    /** The teletext page on the TV, if any. */
+    val teletext: Overlay? get() = overlay?.takeIf { it.kind == Overlay.TELETEXT }
+
+    /** The information page on the TV, if any. */
+    val infoPage: Overlay? get() = overlay?.takeIf { it.kind == Overlay.INFO_PAGE }
 
     /**
      * Whether the power button switches the TV on: it is off, or the player
@@ -471,10 +525,10 @@ data class ApiErrorBody(val error: String = "", val message: String = "")
 /** Queue insertion modes of `POST /queue`. */
 enum class AddMode(val wire: String) { END("end"), NEXT("next"), REPLACE("replace") }
 
-/** Sort orders of `GET /library/albums`: by artist, title, year, or newest added first. */
+/** Sort orders of `GET /music/albums`: by artist, title, year, or newest added first. */
 enum class AlbumSort(val wire: String) { ARTIST("artist"), TITLE("title"), YEAR("year"), ADDED("added") }
 
-/** `GET /library/tracks/{id}`: the track and all its tags. */
+/** `GET /music/tracks/{id}`: the track and all its tags. */
 @Serializable
 data class TrackDetail(val track: Track, val tags: List<List<String>> = emptyList())
 
@@ -593,7 +647,7 @@ data class Video(
     /** A disc of a TV series, with season and disc number from its .nfo file or name. */
     val series: Boolean = false,
     val season: Int? = null,
-    /** A disc of several seasons ("S5+6D2"): the last of them, [season] the first (0.7.12). */
+    /** A disc of several seasons ("S5+6D2"): the last of them, [season] the first. */
     @SerialName("last_season") val lastSeason: Int? = null,
     val disc: Int? = null,
     /** The .nfo file the player read, relative to the video folder. */
@@ -602,7 +656,7 @@ data class Video(
     @SerialName("nfo_problem") val nfoProblem: String? = null,
 ) {
     /**
-     * Videos with the same key are one entry of the library (0.7.9): the
+     * Videos with the same key are one entry of the library: the
      * same IMDb ID (a series' discs, a film's discs, its copies as DVD and
      * Blu-ray); without one, a series' discs by title, a film's by title
      * and year (without a year it stands alone).
@@ -656,7 +710,7 @@ data class VideoDetails(
 
     /**
      * The guide with its episodes renumbered into the discs' seasons by
-     * [order] (0.7.13): where the guide numbers seasons otherwise (by
+     * [order]: where the guide numbers seasons otherwise (by
      * year), its episodes in broadcast order laid over the discs' seasons.
      */
     fun inSeriesOrder(order: SeriesOrder?): VideoDetails {
@@ -732,13 +786,13 @@ data class SeriesOrder(
 data class DiscTitles(
     /** The titles could be read (always for DVDs; Blu-rays once mpv opened them). */
     val known: Boolean = false,
-    /** The guide numbers seasons otherwise: its episodes laid over the discs' seasons (0.7.13). */
+    /** The guide numbers seasons otherwise: its episodes laid over the discs' seasons. */
     @SerialName("series_order") val seriesOrder: SeriesOrder? = null,
     val titles: List<TitleInfo> = emptyList(),
     @SerialName("first_episode") val firstEpisode: Int? = null,
     /** set, counted or guessed. */
     @SerialName("first_episode_from") val firstEpisodeFrom: String? = null,
-    /** The earlier discs of the season the first number was counted over (0.6.11). */
+    /** The earlier discs of the season the first number was counted over. */
     @SerialName("episode_basis") val episodeBasis: List<DiscEpisodes> = emptyList(),
     /** A film disc: the title played by default. */
     @SerialName("main_title") val mainTitle: Long? = null,
@@ -750,7 +804,7 @@ data class DiscTitles(
     val playlists: Boolean = false,
     /** Episode numbers were set for single titles. */
     @SerialName("episodes_set") val episodesSet: Boolean = false,
-    /** The season's episodes in the episode guide and on its discs in the library (0.6.12). */
+    /** The season's episodes in the episode guide and on its discs in the library. */
     @SerialName("season_count") val seasonCount: SeasonCount? = null,
 ) {
     /** Episodes by number (else in the order on the disc), episodes of other seasons last. */
@@ -774,9 +828,9 @@ data class TitleInfo(
     val episode: Int? = null,
     /** Set only for an episode of another season than the disc's. */
     val season: Int? = null,
-    /** A title that holds several episodes: the last of them (capability `title_names`). */
+    /** A title that holds several episodes: the last of them. */
     @SerialName("last_episode") val lastEpisode: Int? = null,
-    /** The name given to the title in the app (capability `title_names`). */
+    /** The name given to the title in the app. */
     val name: String? = null,
     @SerialName("resume_ms") val resumeMs: Long? = null,
     val watched: Boolean = false,
@@ -803,12 +857,12 @@ data class DiscEpisodes(
     val episodes: Int = 0,
     val first: Int = 0,
     val last: Int = 0,
-    /** Their seasons, on a disc without a season of its own (0.7.10). */
+    /** Their seasons, on a disc without a season of its own. */
     @SerialName("first_season") val firstSeason: Int? = null,
     @SerialName("last_season") val lastSeason: Int? = null,
     /** set (numbered on that disc), counted or guessed. */
     val from: String = "counted",
-    /** The disc's first and last season, where they are not this disc's (0.7.12). */
+    /** The disc's first and last season, where they are not this disc's. */
     val seasons: List<Int>? = null,
 )
 
@@ -881,7 +935,7 @@ data class VideoTrack(
     val selected: Boolean = false,
     val default: Boolean = false,
     val forced: Boolean = false,
-    /** An audio description or another version for accessibility (0.8.26). */
+    /** An audio description or another version for accessibility. */
     val accessible: Boolean = false,
 )
 
@@ -945,23 +999,23 @@ data class VideoNow(
     @SerialName("episodes_left") val episodesLeft: Int = 0,
     /** Episode number of the title being played (discs of a series). */
     val episode: Int? = null,
-    /** Its season, where it is known (0.7.12; else the disc's [season]). */
+    /** Its season, where it is known (else the disc's [season]). */
     @SerialName("episode_season") val episodeSeason: Int? = null,
     /** The TV channel, when live TV plays. */
     val channel: Channel? = null,
-    /** The channel watched before it (capability `tv_previous`; null: none yet). */
+    /** The channel watched before it (null: none yet). */
     @SerialName("previous_channel") val previousChannel: PreviousChannel? = null,
     /** The online video (YouTube, …) and its list, when one plays. */
     val online: OnlineNow? = null,
-    /** False: the picture is switched off, the sound plays on (capability `video_picture`). */
+    /** False: the picture is switched off, the sound plays on. */
     val picture: Boolean = true,
     /** The recording, when one plays. */
     val recording: Long? = null,
-    /** How the picture is decoded (absent on older players and without a picture). */
+    /** How the picture is decoded (absent without a picture). */
     val decoder: VideoDecoder? = null,
-    /** The display mode and mpv profiles the video is shown with (capability `video_mode`). */
+    /** The display mode and mpv profiles the video is shown with. */
     val output: VideoOutput? = null,
-    /** Deinterlacing, aspect, zoom, quality (capability `video_view`). */
+    /** Deinterlacing, aspect, zoom, quality. */
     val view: VideoView? = null,
 ) {
     /** Whether this is video [video] of the library (not a channel, recording or online video). */
@@ -1005,11 +1059,11 @@ data class VideoOutput(
     val profiles: List<String> = emptyList(),
 )
 
-/** `status.video.view`: how the picture is shown; each setting is changed with `POST /video/select`. */
+/** `status.video.view`: how the picture is shown; each setting is changed with `PUT /player/video`. */
 @Serializable
 data class VideoView(
-    /** no, auto or yes. */
-    val deinterlace: String = "no",
+    /** off, auto or on. */
+    val deinterlace: String = "off",
     /** auto, 16:9, 4:3, 1.85:1 or 2.35:1. */
     val aspect: String = "auto",
     /** normal, bars (black bars removed) or fill. */
@@ -1020,17 +1074,17 @@ data class VideoView(
     /** The part of the picture shown, when black bars are removed. */
     val crop: String? = null,
     /** mpv's statistics on the TV. */
-    val info: Boolean = false,
+    val statistics: Boolean = false,
 ) {
     companion object {
-        val DEINTERLACE = listOf("no", "auto", "yes")
+        val DEINTERLACE = listOf("off", "auto", "on")
         val ASPECTS = listOf("auto", "16:9", "4:3", "1.85:1", "2.35:1")
         val ZOOMS = listOf("normal", "bars", "fill")
         val QUALITIES = listOf("fast", "normal", "high")
     }
 }
 
-/** `GET /video/modes`: the TV's display modes and the setting. */
+/** `GET /player/video-modes`: the TV's display modes and the setting. */
 @Serializable
 data class VideoModes(
     /** "auto" or a mode's [DisplayMode.name]. */
@@ -1127,11 +1181,11 @@ data class Programme(
     /** As shown, e.g. "S2 E5". */
     val episode: String? = null,
     val year: Int? = null,
-    /** `film`, `series`, `documentary`, `news`, `sport`, `show`, `magazine`, `children` or `music`, if known (0.8.51). */
+    /** `film`, `series`, `documentary`, `news`, `sport`, `show`, `magazine`, `children` or `music`, if known. */
     val kind: String? = null,
     /** A picture of it (from the ARD guide, 0.8.29, or the guide's own address, 0.8.51). */
     val image: String? = null,
-    /** The player has (or makes) a small one: its ID, for [ApiClient.guideImageUrl] (0.8.52). */
+    /** The player has (or makes) a small one: its ID, for [ApiClient.guideImageUrl]. */
     @SerialName("small_image") val smallImage: String? = null,
     /** Shown with subtitles; with audio description. */
     val subtitles: Boolean = false,
@@ -1169,7 +1223,7 @@ data class ChannelGuide(
     val programmes: List<Programme> = emptyList(),
 )
 
-/** `GET /tv/guide/day` (capability `tv_guide_day`, 0.8.51): the visible channels' programmes, descriptions cut short. */
+/** `GET /tv/guide/day`: the visible channels' programmes, descriptions cut short. */
 @Serializable
 data class GuideDay(
     val fetched: Long = 0,
@@ -1188,10 +1242,6 @@ data class GuideDayChannel(val channel: Long, val programmes: List<Programme> = 
 @Serializable
 data class GuideHits(val fetched: Long = 0, val programmes: List<Programme> = emptyList())
 
-/** How many channels got how many programmes from a guide. */
-@Serializable
-data class GuideStats(val channels: Int = 0, val programmes: Int = 0)
-
 /** The last time the player fetched its guide (Unix seconds). */
 @Serializable
 data class GuideAttempt(
@@ -1204,15 +1254,15 @@ data class GuideAttempt(
     val programmes: Int = 0,
     /** ...of so many channels in the guide. */
     @SerialName("guide_channels") val guideChannels: Int = 0,
-    /** So many channels got programmes from the ARD guide, or why it failed (0.8.29). */
+    /** So many channels got programmes from the ARD guide, or why it failed. */
     @SerialName("ard_channels") val ardChannels: Int = 0,
     @SerialName("ard_error") val ardError: String? = null,
-    /** So many channels got programmes from the cable signal; what failed there (0.8.30). */
+    /** So many channels got programmes from the cable signal; what failed there. */
     @SerialName("dvb_channels") val dvbChannels: Int = 0,
     @SerialName("dvb_error") val dvbError: String? = null,
 )
 
-/** `GET /tv/guide/source` (0.6.14): where the player fetches its guide, and how that went. */
+/** `GET /tv/guide/source`: where the player fetches its guide, and how that went. */
 @Serializable
 data class GuideSource(
     /** XMLTV address; null: the player fetches no guide. */
@@ -1220,17 +1270,17 @@ data class GuideSource(
     /** Fetch again whenever the guide is older than [everyHours]. */
     val auto: Boolean = false,
     @SerialName("every_hours") val everyHours: Int = 12,
-    /** Details from the ARD programme guide on top (0.8.29). */
+    /** Details from the ARD programme guide on top. */
     val ard: Boolean = true,
-    /** Details from the guide in the cable signal, for FRITZ!Box channels (0.8.30). */
+    /** Details from the guide in the cable signal, for FRITZ!Box channels. */
     val dvb: Boolean = true,
-    /** So many channels are still to be read from the cable signal, once the box is free (0.8.43). */
+    /** So many channels are still to be read from the cable signal, once the box is free. */
     @SerialName("dvb_waiting") val dvbWaiting: Int = 0,
-    /** The player makes the guide's pictures small, ahead of time; so many are still to be made ready (0.8.52). */
+    /** The player makes the guide's pictures small, ahead of time; so many are still to be made ready. */
     @SerialName("small_images") val smallImages: Boolean = false,
     @SerialName("images_left") val imagesLeft: Int = 0,
-    /** Ahead of time only for the first so many channels of the list, 0: for all (0.8.53; null: an older player, for all). */
-    @SerialName("small_images_channels") val smallImagesChannels: Int? = null,
+    /** Ahead of time only for the first so many channels of the list, 0: for all. */
+    @SerialName("small_images_channels") val smallImagesChannels: Int = 0,
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,
@@ -1265,7 +1315,7 @@ data class ChannelList(
 data class ChannelImport(
     val channels: Int = 0,
     val kept: Int = 0,
-    /** New in the list (players before 0.7.17: not sent). */
+    /** New in the list. */
     val added: Int = 0,
     val removed: Int = 0,
     val skipped: Int = 0,
@@ -1311,17 +1361,17 @@ data class LightsInfo(
     /** After assigning a remote: why binding it failed (asleep?). */
     @SerialName("bind_error") val bindError: String? = null,
     /** After creating a group or scene: its ID. */
-    val id: Long? = null,
+    val group: Long? = null,
     val scene: Long? = null,
     /** Palettes for atmospheres, in order (those prmp comes with first, unless deleted). */
     val palettes: List<LightPalette> = emptyList(),
     /** After creating a palette: its ID. */
     val palette: String? = null,
-    /** Routines (players before 0.8.13: none). */
+    /** Routines. */
     val routines: List<LightRoutine> = emptyList(),
     /** After creating a routine: its ID. */
     val routine: Long? = null,
-    /** The player's clock (players before 0.8.13: not sent). */
+    /** The player's clock. */
     val clock: LightsClock? = null,
 ) {
     /** The groups that are rooms. */
@@ -1534,7 +1584,7 @@ data class ZigbeeDiag(
     val failed: Map<String, Long> = emptyMap(),
     val latency: Latency = Latency(),
     @SerialName("slot_waits") val slotWaits: Long = 0,
-    /** Changes merged into one still waiting to be sent (0.6.9 on). */
+    /** Changes merged into one still waiting to be sent. */
     val merged: Long = 0,
     val disconnects: Int = 0,
     val devices: List<ZigbeeDeviceDiag> = emptyList(),
@@ -1821,7 +1871,7 @@ data class RadioNow(
 
 /** The radio favourites, in their order. */
 @Serializable
-data class RadioStations(val stations: List<RadioStation> = emptyList())
+data class RadioFavorites(val favorites: List<RadioStation> = emptyList())
 
 /** Stations played lately, newest first. */
 @Serializable
@@ -1842,9 +1892,9 @@ data class WebNow(
     /** The page shown now: its title and address (without query and fragment). */
     val title: String = "",
     val page: String = "",
-    /** The page's full address (0.8.10; empty from older players). */
+    /** The page's full address. */
     val address: String = "",
-    /** Back and forward lead somewhere (0.8.10; older players: back always). */
+    /** Back and forward lead somewhere. */
     val back: Boolean = true,
     val forward: Boolean = false,
     /** A video (or audio) is on the page. */
@@ -1876,7 +1926,7 @@ data class WebBookmark(
 @Serializable
 data class WebBookmarks(val bookmarks: List<WebBookmark> = emptyList())
 
-/** `GET /tv/teletext` (0.8.16, capability `teletext`): a channel's teletext. */
+/** `GET /tv/teletext`: a channel's teletext. */
 @Serializable
 data class TeletextInfo(
     val channel: Long = 0,
@@ -1891,12 +1941,7 @@ data class TeletextInfo(
     @SerialName("initial_page") val initialPage: Int = 100,
     /** The pages received (stream) or fetched (web) so far. */
     val pages: List<Int> = emptyList(),
-    /** The page on the TV, if any. */
-    val shown: TeletextShown? = null,
 )
-
-@Serializable
-data class TeletextShown(val channel: Long = 0, val page: Int = 100, val sub: Int? = null, val mode: String = "page")
 
 /** A row: 40 characters, and per cell one hex digit each of foreground, background and flags. */
 @Serializable
@@ -1925,10 +1970,7 @@ data class TeletextPage(
 @Serializable
 data class TeletextStep(val page: Int? = null)
 
-@Serializable
-data class TeletextShowResult(val shown: TeletextShown? = null)
-
-// ---- information pages (0.8.40, capability `info_pages`) ----
+// ---- information pages ----
 
 /** A place chosen for an information page. */
 @Serializable
@@ -1941,9 +1983,8 @@ data class InfoLeague(val key: String, val name: String)
 /**
  * Something on an information page. [kind] says what, and which of the
  * others there are (the rest null): `weather` ([place], [days], [hours] of
- * the graph, [radar], [warnings]), `football` ([leagues], [table], and with
- * capability `info_teams` the favourite [teams] by name and whether they
- * [highlight] in the table), `fuel` ([place], [km], [fuel]: e5, e10 or diesel), `traffic` ([place], [km],
+ * the graph, [radar], [warnings]), `football` ([leagues], [table], the
+ * favourite [teams] by name and whether they [highlight] in the table), `fuel` ([place], [km], [fuel]: e5, e10 or diesel), `traffic` ([place], [km],
  * [works]: roadworks too, [reports]: traffic jams too).
  */
 @Serializable
@@ -1968,10 +2009,6 @@ data class InfoItem(
 @Serializable
 data class InfoPage(val name: String, val items: List<InfoItem>)
 
-/** The page on the TV (from 0), and the [item] of it filling the screen (null: all of them), with its view. */
-@Serializable
-data class InfoShown(val page: Int = 0, val item: Int? = null, val view: Int = 0, val step: Int = 0)
-
 /** `GET /info`: the information pages as they are set up. */
 @Serializable
 data class InfoSettings(
@@ -1979,7 +2016,7 @@ data class InfoSettings(
     /** Minutes after the last key until a page closes by itself; 0: it stays. */
     @SerialName("close_after") val closeAfter: Int = 10,
     /** Whether the player has a key for the fuel prices (it is never given back). */
-    @SerialName("fuel_key") val fuelKey: Boolean = false,
+    @SerialName("has_fuel_key") val hasFuelKey: Boolean = false,
     @SerialName("max_pages") val maxPages: Int = 4,
     @SerialName("max_items") val maxItems: Int = 4,
 )
@@ -2011,7 +2048,7 @@ data class InfoLeagues(val leagues: List<InfoLeague> = emptyList())
 @Serializable
 data class InfoTeams(val teams: List<String> = emptyList())
 
-/** `GET /keys`: what the keys of remote controls do and can do (capability `keys`); texts in the language asked for. */
+/** `GET /keys`: what the keys of remote controls do and can do; texts in the language asked for. */
 @Serializable
 data class RemoteKeys(
     /** The keys that are assigned to something. */

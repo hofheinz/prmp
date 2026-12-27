@@ -14,9 +14,9 @@ Oder gib Adresse, Port und Code selbst ein (**Code von Hand eingeben**). Die App
 
 Das zuerst gekoppelte Gerät wird Administrator. Alle weiteren Geräte erhalten die Rolle Steuerung. Um die Rolle beim Koppeln festzulegen, führe **prmpctl pair --role admin** (oder **--role control**) aus.
 
-Die Rolle dieses Geräts auf dem bedienten Player steht unter [Einstellungen](settings) → Player. Administratoren sehen dort unter **Gekoppelte Geräte** alle Geräte. Tippe auf ein Gerät, um seine Rolle zu ändern. Der letzte Administrator kann seine Rolle so nicht abgeben. Auf dem Player ändert **prmpctl role ID admin** (oder **control**) die Rolle jedes Geräts. **prmpctl devices** zeigt die IDs.
+Die Rolle dieses Geräts auf dem bedienten Player steht unter [Einstellungen](settings) → Player. Administratoren sehen dort unter **Gekoppelte Geräte** alle Geräte. Tippe auf ein Gerät, um seine Rolle zu ändern. Der letzte Administrator kann seine Rolle so nicht abgeben. Auf dem Player ändert **prmpctl devices role ID admin** (oder **control**) die Rolle jedes Geräts. **prmpctl devices** zeigt die IDs.
 
-Ein verlorenes Gerät kann ein Administrator in den Einstellungen unter **Gekoppelte Geräte** entfernen. Auf dem Player geht das mit **prmpctl revoke ID**.
+Ein verlorenes Gerät kann ein Administrator in den Einstellungen unter **Gekoppelte Geräte** entfernen. Auf dem Player geht das mit **prmpctl devices remove ID**.
 
 ## Mehrere Player
 Ein Gerät kann mit mehreren Playern gekoppelt sein, etwa mit einem im Wohnzimmer und einem im Schlafzimmer. Führe **prmpctl pair** auf dem weiteren Player aus. Tippe dann unter [Einstellungen](settings) → Player auf **Mit einem weiteren Player koppeln** und scanne seinen QR-Code.

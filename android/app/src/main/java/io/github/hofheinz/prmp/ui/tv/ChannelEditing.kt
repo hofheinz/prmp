@@ -88,14 +88,10 @@ import io.github.hofheinz.prmp.ui.plural
 fun TvChannelsScreen(onBack: () -> Unit) {
     val vm: TvViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    val snap by vm.repo.status.collectAsStateWithLifecycle()
-    // Players before 0.7.17 only replace the list and hide channels.
-    val canEdit = "tv_edit" in snap?.status?.server?.capabilities.orEmpty()
     var url by rememberSaveable { mutableStateOf("") }
     var add by rememberSaveable { mutableStateOf(true) }
-    val addMode = canEdit && add
     val ctx = LocalContext.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFromFile(it, addMode) } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFromFile(it, add) } }
     // The channel being edited (id 0: a new one).
     var editing by remember { mutableStateOf<Channel?>(null) }
     var removing by remember { mutableStateOf<Channel?>(null) }
@@ -146,19 +142,17 @@ fun TvChannelsScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (canEdit) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = add, onClick = { add = true }, label = { Text(stringResource(R.string.tv_import_add)) })
-                            FilterChip(selected = !add, onClick = { add = false }, label = { Text(stringResource(R.string.tv_import_replace)) })
-                        }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = add, onClick = { add = true }, label = { Text(stringResource(R.string.tv_import_add)) })
+                        FilterChip(selected = !add, onClick = { add = false }, label = { Text(stringResource(R.string.tv_import_replace)) })
                     }
-                    item { Text(stringResource(R.string.tv_import_add_text), style = MaterialTheme.typography.bodySmall) }
                 }
+                item { Text(stringResource(R.string.tv_import_add_text), style = MaterialTheme.typography.bodySmall) }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
-                            onClick = { vm.importFromUrl(url, addMode) },
+                            onClick = { vm.importFromUrl(url, add) },
                             enabled = !state.importing && (url.startsWith("https://") || url.startsWith("http://")),
                         ) { Text(stringResource(R.string.tv_import_download)) }
                         OutlinedButton(onClick = { pick.launchPicker(ctx, arrayOf("*/*")) }, enabled = !state.importing) {
@@ -198,26 +192,23 @@ fun TvChannelsScreen(onBack: () -> Unit) {
                     Text(stringResource(R.string.tv_shown), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                 }
                 item {
-                    Text(stringResource(if (canEdit) R.string.tv_list_text else R.string.tv_shown_text), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.tv_list_text), style = MaterialTheme.typography.bodySmall)
                 }
-                if (canEdit) {
-                    item {
-                        OutlinedButton(onClick = { editing = Channel(id = 0, name = "") }) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                            Text(stringResource(R.string.tv_add_channel), Modifier.padding(start = 8.dp))
-                        }
+                item {
+                    OutlinedButton(onClick = { editing = Channel(id = 0, name = "") }) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.tv_add_channel), Modifier.padding(start = 8.dp))
                     }
                 }
                 items(entries, key = { it.id }, contentType = { "channel" }) { c ->
                     ChannelRow(
                         c,
-                        canEdit = canEdit,
                         first = entries.firstOrNull()?.id == c.id,
                         onHidden = { vm.setHidden(c, it) },
                         onEdit = { editing = c },
                         onTop = { vm.moveChannel(c, 0) },
                         onRemove = { removing = c },
-                        modifier = if (canEdit) reorderableItem(reorder, c.id, longPress = false) else Modifier,
+                        modifier = reorderableItem(reorder, c.id, longPress = false),
                         handle = Modifier.dragHandle(reorder, c.id),
                     )
                 }
@@ -242,11 +233,10 @@ fun TvChannelsScreen(onBack: () -> Unit) {
     }
 }
 
-/** One channel: shown or hidden; with a player of 0.7.17 or later the handle and the menu. */
+/** One channel: shown or hidden, the menu and the handle. */
 @Composable
 private fun ChannelRow(
     c: Channel,
-    canEdit: Boolean,
     first: Boolean,
     onHidden: (Boolean) -> Unit,
     onEdit: () -> Unit,
@@ -269,25 +259,23 @@ private fun ChannelRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = !c.hidden, onCheckedChange = { onHidden(!it) })
-                if (canEdit) {
-                    Box {
-                        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            MenuItem(R.string.action_edit, Icons.Filled.Edit) { open = false; onEdit() }
-                            if (!first) MenuItem(R.string.action_move_to_top, Icons.Filled.VerticalAlignTop) { open = false; onTop() }
-                            MenuItem(R.string.action_remove, Icons.Filled.Delete) { open = false; onRemove() }
-                        }
+                Box {
+                    IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        MenuItem(R.string.action_edit, Icons.Filled.Edit) { open = false; onEdit() }
+                        if (!first) MenuItem(R.string.action_move_to_top, Icons.Filled.VerticalAlignTop) { open = false; onTop() }
+                        MenuItem(R.string.action_remove, Icons.Filled.Delete) { open = false; onRemove() }
                     }
-                    Icon(
-                        Icons.Filled.DragHandle,
-                        stringResource(R.string.action_drag),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = handle.padding(horizontal = 4.dp, vertical = 12.dp),
-                    )
                 }
+                Icon(
+                    Icons.Filled.DragHandle,
+                    stringResource(R.string.action_drag),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = handle.padding(horizontal = 4.dp, vertical = 12.dp),
+                )
             }
         },
-        modifier = if (canEdit) modifier.clickable(onClick = onEdit) else modifier,
+        modifier = modifier.clickable(onClick = onEdit),
     )
 }
 

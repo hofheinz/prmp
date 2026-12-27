@@ -304,6 +304,8 @@
     <!-- Connection -->
     <string name="banner_disconnected">Not connected to %1$s. Retrying…</string>
     <string name="banner_unauthorized">This device was removed from the player.</string>
+    <string name="banner_old_player">The player needs an update: this app is newer than it.</string>
+    <string name="banner_old_app">This app needs an update: the player is newer than it.</string>
     <string name="conn_connected">connected</string>
     <string name="conn_connecting">connecting</string>
     <string name="conn_disconnected">not connected</string>
@@ -862,7 +864,6 @@
     <string name="tv_title">Live TV</string>
     <string name="tv_manage">Edit channels</string>
     <string name="tv_all">All</string>
-    <string name="tv_search_hint">Channel name or number</string>
     <string name="tv_on_now">On the TV</string>
     <string name="tv_live">Live TV on the TV</string>
     <string name="tv_tuning">Tuning in…</string>
@@ -920,7 +921,6 @@
     <string name="tv_guide_pick_empty">The guide\'s channels are known after its next update (Settings → TV &amp; video → TV guide).</string>
     <string name="tv_guide_paired">Shown for %1$s</string>
     <string name="tv_remove_channel_q">Remove %1$s from the channel list?</string>
-    <string name="tv_shown_text">Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
     <string name="video_find">Find details</string>
     <string name="video_find_hint">This disc has no IMDb ID. Search Wikidata by title and pick the film or series. Its cast, genres and a poster are then fetched. The player makes the requests and stores the result.</string>
     <string name="video_find_other">Choose a different film</string>
@@ -1030,7 +1030,6 @@
     <string name="tv_guide_audio_description">With audio description</string>
     <string name="tv_guide_watch_mediathek">Watch in the Mediathek</string>
     <string name="settings_tv_guide_admin_only">Only administrator devices can change the TV guide.</string>
-    <string name="settings_tv_guide_old_player">From version 0.6.14, the player fetches the guide itself. Update the player.</string>
     <string name="video_nfo_none">No .nfo file next to this video.</string>
     <string name="video_nfo_read">From %1$s · IMDb %2$s</string>
     <string name="video_nfo_problem">%1$s: %2$s. Fix the file and rescan the video library.</string>

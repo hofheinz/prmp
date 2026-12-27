@@ -154,7 +154,7 @@ fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>, onCus
         Spacer(Modifier.height(16.dp))
         // The buttons as arranged for "Now playing", those a page has:
         // play/pause (of its video), stop (closes the page), the volume.
-        val vol = s.volumeControl
+        val vol = s.volume
         NowButtonRows(
             rows,
             { b, z ->

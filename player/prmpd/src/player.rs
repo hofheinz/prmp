@@ -30,7 +30,7 @@
 //! `.await` in between. Methods named `*_locked` expect `op` held by the
 //! caller; `op` is not re-entrant.
 
-use crate::config::{Config, OnTvStandby, TvOn, TvOnIdle};
+use crate::config::{Config, TvOn, TvOnIdle, TvStandby};
 use crate::keys::Phase;
 use crate::parts::{Off, Part};
 use crate::power::{Power, PowerError};
@@ -122,7 +122,7 @@ pub struct PState {
     pub upmix_custom: std::collections::BTreeMap<String, f32>,
     /// Reaction to the TV going to standby during playback.
     #[serde(default)]
-    pub tv_standby: Option<OnTvStandby>,
+    pub tv_standby: Option<TvStandby>,
     /// What starts when the TV comes back on (`[cec] tv_on` unless set).
     #[serde(default)]
     pub tv_on: Option<TvOn>,
@@ -225,7 +225,7 @@ impl PState {
             ("[audio] layout", other(&self.layout, c.audio.layout.clone())),
             ("[audio] upmix", other(&self.upmix, c.audio.upmix.clone())),
             ("[audio] volume_on_tv", other(&self.volume_on_tv, c.audio.volume_on_tv)),
-            ("[cec] on_tv_standby", other(&self.tv_standby, c.cec.on_tv_standby)),
+            ("[cec] tv_standby", other(&self.tv_standby, c.cec.tv_standby)),
             ("[cec] tv_on", other(&self.tv_on, c.cec.tv_on)),
             ("[cec] tv_on_idle", other(&self.tv_on_idle, c.cec.tv_on_idle)),
             ("[input] number_wait", other(&self.number_wait_ms, ms(c.input.number_wait))),
@@ -530,6 +530,7 @@ pub mod info_ctl;
 pub mod keys_ctl;
 #[path = "player_layer.rs"]
 pub mod layer_ctl;
+pub use layer_ctl::Show;
 #[path = "player_online.rs"]
 pub mod online_ctl;
 #[path = "player_page.rs"]
@@ -548,6 +549,7 @@ pub mod tv_ctl;
 mod tvpower_ctl;
 #[path = "player_video.rs"]
 mod video_ctl;
+pub use video_ctl::VideoChange;
 #[path = "player_volume.rs"]
 mod volume_ctl;
 #[path = "player_web.rs"]
@@ -588,11 +590,11 @@ const DISPLAY_SETTLE: Duration = Duration::from_secs(4);
 /// How long the hotplug line may stay down before the TV counts as off.
 const HOTPLUG_GONE: Duration = Duration::from_secs(8);
 
-fn standby_reaction(mode: OnTvStandby, tv: TvWatch, now: Instant, min_on: Duration) -> Reaction {
+fn standby_reaction(mode: TvStandby, tv: TvWatch, now: Instant, min_on: Duration) -> Reaction {
     match mode {
-        OnTvStandby::Pause => Reaction::Pause,
-        OnTvStandby::Stop => Reaction::Stop,
-        OnTvStandby::Rewake => {
+        TvStandby::Pause => Reaction::Pause,
+        TvStandby::Stop => Reaction::Stop,
+        TvStandby::Rewake => {
             let recent = |t: Option<Instant>, d: Duration| t.is_some_and(|t| now.saturating_duration_since(t) < d);
             // The TV's auto-standby follows hours without user input; a
             // standby soon after power-on, a key press or our last re-wake is
@@ -611,7 +613,8 @@ fn standby_reaction(mode: OnTvStandby, tv: TvWatch, now: Instant, min_on: Durati
 }
 
 /// Player options to change; `None` keeps the current value.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Options {
     pub shuffle: Option<bool>,
     pub repeat: Option<Repeat>,
@@ -620,13 +623,18 @@ pub struct Options {
     pub upmix: Option<String>,
     /// Individual upmix values (field → value); makes the upmix "custom".
     pub upmix_params: Option<std::collections::BTreeMap<String, f32>>,
-    pub tv_standby: Option<OnTvStandby>,
+    pub tv_standby: Option<TvStandby>,
     pub tv_on: Option<TvOn>,
     pub tv_on_idle: Option<TvOnIdle>,
+    /// The volume shown on the TV when it changes.
     pub volume_on_tv: Option<bool>,
+    /// Subtitles at the start of a video.
     pub subtitles: Option<crate::video::SubtitleMode>,
+    /// Display mode for videos: "auto" or one of `GET /player/video-modes`.
     pub video_mode: Option<String>,
+    /// When black bars are removed by themselves.
     pub black_bars: Option<crate::video::view::BlackBars>,
+    /// Whether a playlist of online videos goes on by itself.
     pub online_autoplay: Option<bool>,
 }
 
@@ -859,7 +867,7 @@ impl Player {
             "layout": st.layout(),
             "upmix": st.upmix(),
             "upmix_params": upmix_json(&st.upmix_params()),
-            "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.on_tv_standby),
+            "tv_standby": st.tv_standby.unwrap_or(self.cfg.cec.tv_standby),
             "tv_on": st.tv_on.unwrap_or(self.cfg.cec.tv_on),
             "tv_on_idle": st.tv_on_idle.unwrap_or(self.cfg.cec.tv_on_idle),
             "volume_on_tv": st.volume_on_tv.unwrap_or(self.cfg.audio.volume_on_tv),
@@ -879,8 +887,7 @@ impl Player {
             "starting": self.starting.lock().unwrap().clone(),
             "radio": radio,
             "web": web,
-            "info": self.info_shown(),
-            "guide_page": self.layer_with(|_: &mut guide_page_ctl::Open, _| ()).is_some(),
+            "overlay": self.overlay(),
         })
     }
 
@@ -1816,19 +1823,19 @@ mod tests {
         let min = Duration::from_secs(200 * 60);
         let ago = |m: u64| Some(now - Duration::from_secs(m * 60));
         let tv = TvWatch { on_since: ago(240), ..Default::default() };
-        assert_eq!(standby_reaction(OnTvStandby::Pause, tv, now, min), Reaction::Pause);
-        assert_eq!(standby_reaction(OnTvStandby::Stop, tv, now, min), Reaction::Stop);
-        assert_eq!(standby_reaction(OnTvStandby::Rewake, tv, now, min), Reaction::Rewake);
+        assert_eq!(standby_reaction(TvStandby::Pause, tv, now, min), Reaction::Pause);
+        assert_eq!(standby_reaction(TvStandby::Stop, tv, now, min), Reaction::Stop);
+        assert_eq!(standby_reaction(TvStandby::Rewake, tv, now, min), Reaction::Rewake);
         // Switched off soon after power-on, after a key press, or right after
         // our re-wake: the user's decision.
         let soon = TvWatch { on_since: ago(30), ..tv };
-        assert_eq!(standby_reaction(OnTvStandby::Rewake, soon, now, min), Reaction::Pause);
+        assert_eq!(standby_reaction(TvStandby::Rewake, soon, now, min), Reaction::Pause);
         let key = TvWatch { last_key: ago(5), ..tv };
-        assert_eq!(standby_reaction(OnTvStandby::Rewake, key, now, min), Reaction::Pause);
+        assert_eq!(standby_reaction(TvStandby::Rewake, key, now, min), Reaction::Pause);
         let again = TvWatch { last_rewake: ago(3), ..tv };
-        assert_eq!(standby_reaction(OnTvStandby::Rewake, again, now, min), Reaction::Pause);
+        assert_eq!(standby_reaction(TvStandby::Rewake, again, now, min), Reaction::Pause);
         let unknown = TvWatch { on_since: None, ..tv };
-        assert_eq!(standby_reaction(OnTvStandby::Rewake, unknown, now, min), Reaction::Pause);
+        assert_eq!(standby_reaction(TvStandby::Rewake, unknown, now, min), Reaction::Pause);
     }
 
     #[test]

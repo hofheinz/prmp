@@ -4,7 +4,7 @@
 //!
 //! Off: live TV and radio stop (nothing is received or cached); a film, a
 //! recording or music pauses (or stops, or the TV is woken again:
-//! `on_tv_standby`). On: [`comeback`] decides by `[cec] tv_on`, or, if
+//! `tv_standby`). On: [`comeback`] decides by `[cec] tv_on`, or, if
 //! nothing was on before, by `[cec] tv_on_idle` (0.8.32).
 //!
 //! "On" is a TV that reports it is on. If the same messages say which input
@@ -17,7 +17,7 @@ use super::start_ctl::OnNow;
 use super::tv_ctl::Pick;
 use super::web_ctl::WebPick;
 use super::{Player, PlayerError, Reaction, Status, TvWatch, standby_reaction};
-use crate::config::{OnTvStandby, TvOn, TvOnIdle};
+use crate::config::{TvOn, TvOnIdle, TvStandby};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -270,13 +270,13 @@ impl Player {
             Away::Standby(tv) => ("tv_standby", tv),
             Away::Input => ("tv_input", None),
         };
-        let mode = self.state.lock().unwrap().tv_standby.unwrap_or(self.cfg.cec.on_tv_standby);
+        let mode = self.state.lock().unwrap().tv_standby.unwrap_or(self.cfg.cec.tv_standby);
         let reaction = match tv {
             Some(tv) => {
                 let min_on = Duration::from_secs(self.cfg.cec.rewake_min_on_minutes * 60);
                 standby_reaction(mode, tv, Instant::now(), min_on)
             }
-            None if mode == OnTvStandby::Stop => Reaction::Stop,
+            None if mode == TvStandby::Stop => Reaction::Stop,
             None => Reaction::Pause,
         };
         let live = was != WasOn::Stored;

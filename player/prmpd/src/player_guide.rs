@@ -136,22 +136,27 @@ impl Player {
     }
 
     /// Open the guide over the channel playing (with none, start the
-    /// channel watched last first), at that channel or at `to`: another
-    /// one, and a time.
-    pub async fn screen_guide_show(self: &Arc<Self>, to: Option<(i64, Option<i64>)>) -> Result<(), PlayerError> {
+    /// channel watched last first), at that channel or at another, now or
+    /// at another time.
+    pub async fn screen_guide_show(
+        self: &Arc<Self>,
+        channel: Option<i64>,
+        at: Option<i64>,
+        force: bool,
+    ) -> Result<(), PlayerError> {
         self.channels()?;
         if self.layer() == Some(Kind::List) {
             return Ok(());
         }
-        let (playing, mpv) = self.layer_channel().await?;
+        let (playing, mpv) = self.layer_channel(force).await?;
         let (rows, guide) = self.guide_rows()?;
         if rows.is_empty() {
             return Err(PlayerError::BadRequest("no channels".into()));
         }
         let now = crate::clock::now();
         let mut screen = Screen::new(rows, guide, Some(playing), now);
-        if let Some((channel, at)) = to {
-            screen.go_to(channel, at, now);
+        if channel.is_some() || at.is_some() {
+            screen.go_to(channel.unwrap_or(playing), at, now);
         }
         if let Some(id) = self.layer_open(Open { screen, mpv }) {
             tokio::spawn(self.clone().screen_guide_run(id));
@@ -196,7 +201,7 @@ impl Player {
             self.layer_close();
             return Ok(());
         }
-        self.screen_guide_show(None).await
+        self.screen_guide_show(None, None, true).await
     }
 
     /// A remote key (by CEC code) for the guide shown, whichever it is. The

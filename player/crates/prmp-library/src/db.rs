@@ -352,7 +352,8 @@ fn fts_query(q: &str) -> Option<String> {
 }
 
 /// Album sort orders.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AlbumSort {
     /// By album artist (sort name), then year, then title (`artist`).
     #[default]
@@ -363,20 +364,7 @@ pub enum AlbumSort {
     Year,
     /// Most recent first, by the newest file modification time of the album's
     /// tracks (`added`).
-    RecentlyAdded,
-}
-
-impl std::str::FromStr for AlbumSort {
-    type Err = ();
-    fn from_str(s: &str) -> std::result::Result<Self, ()> {
-        Ok(match s {
-            "artist" => AlbumSort::Artist,
-            "title" => AlbumSort::Title,
-            "year" => AlbumSort::Year,
-            "added" => AlbumSort::RecentlyAdded,
-            _ => return Err(()),
-        })
-    }
+    Added,
 }
 
 impl Library {
@@ -537,7 +525,7 @@ impl Library {
             AlbumSort::Artist => "albumartist_sort COLLATE NOCASE, coalesce(original_date, date), title COLLATE NOCASE",
             AlbumSort::Title => "title COLLATE NOCASE, albumartist_sort COLLATE NOCASE",
             AlbumSort::Year => "coalesce(original_date, date) DESC, albumartist_sort COLLATE NOCASE",
-            AlbumSort::RecentlyAdded => "added DESC, id",
+            AlbumSort::Added => "added DESC, id",
         };
         let filter = "(?1 IS NULL OR albumartist = ?1) AND (?2 IS NULL OR release_group_mbid = ?2)";
         let conn = self.conn();

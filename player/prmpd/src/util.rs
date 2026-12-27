@@ -42,6 +42,15 @@ pub fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// For `deserialize_with`: a field that is there, even as null, is `Some`.
+pub fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
 /// When a file was changed (Unix seconds; 0 if unknown).
 pub fn mtime(md: &std::fs::Metadata) -> i64 {
     let t = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());

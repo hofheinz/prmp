@@ -139,6 +139,6 @@ class PlaybackServiceTest {
         assertEquals(emptyList<String>(), commands)
         s.onStartCommand(key(KeyEvent.KEYCODE_MEDIA_PAUSE), 0, 2)
         work(10_000) { commands.isNotEmpty() }
-        assertEquals(listOf("/api/v1/player/pause"), commands.toList())
+        assertEquals(listOf("/api/v2/player/pause"), commands.toList())
     }
 }

@@ -67,7 +67,7 @@ TVmaze numbers the seasons of some series by year instead of 1, 2, 3 (Columbo: 1
 After updating the player, look the details up once more. Earlier versions kept only the guide's episodes of the discs' seasons.
 
 ## Metadata files
-Once the episodes are right, the player can write down everything it knows about each video, in one file per video: [Settings](settings) → Player → **Export metadata files**, or **prmpctl video export-metadata** on the player. A file holds:
+Once the episodes are right, the player can write down everything it knows about each video, in one file per video: [Settings](settings) → Player → **Export metadata files**, or **prmpctl videos export-metadata** on the player. A file holds:
 - the title, year, IMDb ID, series, season and disc,
 - the episode of every title on the disc, and which titles are not episodes,
 - the title chosen as the main title of a film disc,
@@ -79,7 +79,7 @@ The files are written into the player's metadata folder, under **export**, in th
 
 **cp -r /var/lib/prmp/metadata/export/. /path/to/videos/**
 
-The export shows the actual folders, and **prmpctl video export-metadata --to-library** does the copying. Next to a video, the file takes the place of its .nfo file: the player reads it first, so you can delete the .nfo files afterwards. On a fresh install the player takes the episode numbers, the main title and the details from these files, so nothing has to be looked up or numbered again. What you set in the app later wins over the file. Export again to bring the files up to date.
+The export shows the actual folders, and **prmpctl videos export-metadata --to-library** does the copying. Next to a video, the file takes the place of its .nfo file: the player reads it first, so you can delete the .nfo files afterwards. On a fresh install the player takes the episode numbers, the main title and the details from these files, so nothing has to be looked up or numbered again. What you set in the app later wins over the file. Export again to bring the files up to date.
 
 The files are plain text (TOML) and can be edited by hand. They contain:
 - **format = 1**, then **kind** ("film" or "series"), **title**, **year**, **imdb**, **season**, **last_season** (on a disc of several seasons), **disc** and **plot**,

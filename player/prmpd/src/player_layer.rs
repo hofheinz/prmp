@@ -50,13 +50,13 @@ impl Kind {
         matches!(self, Kind::Illustrated | Kind::Info)
     }
 
-    /// As the log and the API name it.
+    /// As the log, the API and the keys' actions name it.
     pub fn name(self) -> &'static str {
         match self {
-            Kind::List => "list",
-            Kind::Illustrated => "illustrated",
+            Kind::List => "guide",
+            Kind::Illustrated => "guide_page",
             Kind::Teletext => "teletext",
-            Kind::Info => "info",
+            Kind::Info => "info_page",
         }
     }
 }
@@ -136,6 +136,31 @@ impl Common {
     }
 }
 
+/// What an app or `prmpctl` asks to see over the picture; `kind` is the
+/// name of the key action that opens the same.
+#[derive(Debug, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Show {
+    /// The TV guide as a list, at the channel playing or at `channel`, now
+    /// or at `at` (Unix seconds).
+    Guide { channel: Option<i64>, at: Option<i64> },
+    /// The illustrated TV guide.
+    GuidePage { channel: Option<i64>, at: Option<i64> },
+    /// Teletext: a page (left out: the one shown, else the first), one of
+    /// its subpages, on black or over the picture.
+    Teletext { page: Option<u16>, sub: Option<u16>, mode: Option<crate::teletext::draw::Mode> },
+    /// An information page (from 0), or one item of it in full: one of its
+    /// views, and how far that is scrolled or zoomed.
+    InfoPage {
+        #[serde(default)]
+        page: usize,
+        item: Option<usize>,
+        view: Option<usize>,
+        #[serde(default)]
+        step: usize,
+    },
+}
+
 /// What is open, and what its task waits for.
 #[derive(Default)]
 pub(super) struct Layers {
@@ -161,10 +186,38 @@ impl Player {
                 l => return l.map(|(l, _)| l.kind()),
             }
         };
-        if let Some((l, _)) = gone {
-            self.layer_closed(l.kind());
+        if gone.is_some() {
+            self.layer_closed();
         }
         None
+    }
+
+    /// Show what is asked for. `force`: also if the TV shows another source.
+    pub async fn overlay_show(self: &Arc<Self>, what: Show, force: bool) -> Result<(), PlayerError> {
+        match what {
+            Show::Guide { channel, at } => self.screen_guide_show(channel, at, force).await,
+            Show::GuidePage { channel, at } => self.guide_page_show(channel, at, force).await,
+            Show::Teletext { page, sub, mode } => self.teletext_show(page, sub, mode, force).await,
+            Show::InfoPage { page, item, view, step } => {
+                self.info_show(page, item.map(|i| (i, view, step)), force).await
+            }
+        }
+    }
+
+    /// What lies over the picture, for the status: null, or its `kind` and
+    /// where in it the TV is.
+    pub(super) fn overlay(&self) -> Value {
+        let Some(kind) = self.layer() else { return Value::Null };
+        let mut v = match kind {
+            Kind::List | Kind::Illustrated => json!({}),
+            Kind::Teletext => self.teletext_shown(),
+            Kind::Info => self.info_shown(),
+        };
+        // Closed in between.
+        if v.is_object() {
+            v["kind"] = json!(kind.name());
+        }
+        v
     }
 
     /// Whether a page covers the picture.
@@ -190,51 +243,42 @@ impl Player {
     pub(super) fn layer_open<T: Lays>(&self, what: T) -> Option<u64> {
         let what = what.layer();
         let kind = what.kind();
-        let (id, before) = {
+        let id = {
             let mut g = self.layers.open.lock().unwrap();
-            let before = g.as_ref().map(|(l, c)| (l.kind(), c.id));
-            let same = before.filter(|(k, _)| *k == kind);
-            let id = same.map_or_else(|| self.layers.opened.fetch_add(1, Ordering::SeqCst) + 1, |s| s.1);
+            let same = g.as_ref().filter(|(l, _)| l.kind() == kind).map(|(_, c)| c.id);
+            let id = same.unwrap_or_else(|| self.layers.opened.fetch_add(1, Ordering::SeqCst) + 1);
             *g = Some((what, Common { id, touched: Instant::now(), message: None }));
-            (same.is_none().then_some(id), before)
+            same.is_none().then_some(id)
         };
         if id.is_some() {
             tracing::info!("on the TV: {}", kind.name());
         }
         self.layers.poke.notify_one();
         self.guide_menu(true);
-        self.layer_events(kind, before.map(|b| b.0));
+        self.emit_status();
         id
     }
 
     /// Close what is open, if anything; its task takes it off the picture.
     pub fn layer_close(&self) {
         let was = self.layers.open.lock().unwrap().take();
-        if let Some((l, _)) = was {
-            self.layer_closed(l.kind());
+        if was.is_some() {
+            self.layer_closed();
         }
     }
 
     /// The same, if it is still opening `id`: for its task.
     pub(super) fn layer_end(&self, id: u64) {
         let was = self.layers.open.lock().unwrap().take_if(|(_, c)| c.id == id);
-        if let Some((l, _)) = was {
-            self.layer_closed(l.kind());
+        if was.is_some() {
+            self.layer_closed();
         }
     }
 
-    fn layer_closed(&self, kind: Kind) {
+    fn layer_closed(&self) {
         self.layers.poke.notify_one();
         self.guide_menu(false);
         self.idle_from_now();
-        self.layer_events(kind, None);
-    }
-
-    /// Tell the apps what is open now.
-    fn layer_events(&self, kind: Kind, before: Option<Kind>) {
-        if kind == Kind::Teletext || before == Some(Kind::Teletext) {
-            self.teletext_event();
-        }
         self.emit_status();
     }
 
@@ -258,9 +302,9 @@ impl Player {
 
     /// The channel playing, for what is drawn over one (the guide as a
     /// list, teletext); with none, the one watched last starts.
-    pub(super) async fn layer_channel(self: &Arc<Self>) -> Result<(i64, Arc<Mpv>), PlayerError> {
+    pub(super) async fn layer_channel(self: &Arc<Self>, force: bool) -> Result<(i64, Arc<Mpv>), PlayerError> {
         if self.guide_target().is_none() {
-            self.tv_play(tv_ctl::Pick::Last, true).await?;
+            self.tv_play(tv_ctl::Pick::Last, force).await?;
         }
         self.guide_target().ok_or_else(|| PlayerError::Video("no channel plays".into()))
     }

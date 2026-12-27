@@ -8,6 +8,7 @@ import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.Favorites
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.InfoSettings
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -44,8 +45,17 @@ import okhttp3.WebSocketListener
 /** Events of the player that may wait to be read (each at most a few kB). */
 private const val EVENTS_WAITING = 1024
 
+/** Which of the two is too old for the other ([PlayerRepository.outdated]). */
+enum class Outdated { PLAYER, APP }
+
 /** State of the event WebSocket to the player ([PlayerRepository.connection]). */
 enum class Connection { DISCONNECTED, CONNECTING, CONNECTED }
+
+/** The parts of the player that are switched on; null: nothing is known of it yet. */
+val StatusSnapshot?.parts: Set<Part>? get() = this?.status?.parts
+
+/** Whether [part] of the player is switched on, as far as is known. */
+fun StatusSnapshot?.has(part: Part): Boolean = this?.status?.has(part) == true
 
 /**
  * Status plus the time it was received ([receivedAt], `elapsedRealtime`
@@ -157,7 +167,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** The guide's address or schedule changed, or an update started or ended: event `tv_guide`. */
     val tvGuideChanged: SharedFlow<Unit> = _tvGuideChanged.asSharedFlow()
     private val _info = MutableStateFlow<InfoSettings?>(null)
-    /** The information pages as they are set up; null until loaded, or without capability `info_pages`. */
+    /** The information pages as they are set up; null until loaded, or while they are switched off. */
     val info: StateFlow<InfoSettings?> = _info.asStateFlow()
     private val _keys = MutableStateFlow<RemoteKeys?>(null)
     /** What the keys of remote controls do; null until [refreshKeys]. */
@@ -172,7 +182,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /**
      * The newest status (`GET /status`, `status` events, command answers),
      * never older than one shown before (by `seq`); null until the first after
-     * connecting or pairing. Keeps `server` (name, capabilities) from the
+     * connecting or pairing. Keeps `server` (name, parts) from the
      * first status of a connection, as later events leave it out.
      */
     val status: StateFlow<StatusSnapshot?> = _status.asStateFlow()
@@ -189,8 +199,12 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** True when the player rejected our token (device revoked); cleared by pairing again. */
     val unauthorized: StateFlow<Boolean> = _unauthorized.asStateFlow()
 
+    private val _outdated = MutableStateFlow<Outdated?>(null)
+    /** The player and the app do not speak the same version of the interface; null: they do, or it is not known. */
+    val outdated: StateFlow<Outdated?> = _outdated.asStateFlow()
+
     private val _scanning = MutableStateFlow(false)
-    /** The music library is being scanned (status and `library` events). */
+    /** The music library is being scanned (status and `music_scan` events). */
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
     private val _libraryChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -198,7 +212,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     val libraryChanged: SharedFlow<Unit> = _libraryChanged.asSharedFlow()
 
     private val _favorites = MutableStateFlow<Favorites?>(null)
-    /** The favourites (look one up by [isFavorite]); null until loaded or without capability `favorites`. */
+    /** The favourites (look one up by [isFavorite]); null until loaded, or without the music library. */
     val favorites: StateFlow<Favorites?> = _favorites.asStateFlow()
 
     private val _playlistsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
@@ -287,6 +301,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         everConnected = false
         _server.value = config
         _unauthorized.value = false
+        _outdated.value = null
         _status.value = null
         synchronized(this) { lastSeq = 0 }
         _queue.value = null
@@ -385,6 +400,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                             // Perhaps a restarted player, counting from 1 again.
                             synchronized(this@PlayerRepository) { lastSeq = 0 }
                             _connection.value = Connection.CONNECTED
+                            _outdated.value = null
                             backoff = 1_000L
                             refreshQueue()
                             refreshRole()
@@ -397,6 +413,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                     }
                 }
                 _connection.value = Connection.DISCONNECTED
+                // Tried again all the same: one of the two may be updated meanwhile.
+                when (code) {
+                    404 -> _outdated.value = Outdated.PLAYER
+                    410 -> _outdated.value = Outdated.APP
+                }
                 if (code == 401) {
                     _unauthorized.value = true
                     return@launch
@@ -428,7 +449,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         refreshInfo()
     }
 
-    /** The role may have changed since pairing (by an admin device or `prmpctl role`). */
+    /** The role may have changed since pairing (by an admin device or `prmpctl devices role`). */
     suspend fun refreshRole() {
         val a = api ?: return
         val me = runCatching { a.me() }.getOrNull() ?: return
@@ -499,7 +520,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /**
      * One event of the player, by its `type`: `status` is applied; `queue`,
-     * `favorites`, `info_pages`, `keys` and `devices` load again what changed; `library`, `playlists`,
+     * `favorites`, `info_pages`, `keys` and `devices` load again what changed; `music_scan`, `playlists`,
      * `videos`, `artist_image`, `lights`, `zigbee`, `tv`, `tv_guide`,
      * `recordings`, `online`, `radio`, `web`, `lyrics` fire their flow;
      * `error`, `notice` and `lights_problem` become messages. Unknown types
@@ -510,7 +531,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         when (obj["type"]?.jsonPrimitive?.content) {
             "status" -> event.status?.let { applyStatus(it, event.at) }
             "queue" -> queueChanged(obj["version"]?.jsonPrimitive?.longOrNull)
-            "library" -> {
+            "music_scan" -> {
                 val scanning = obj["scanning"]?.jsonPrimitive?.booleanOrNull ?: false
                 val was = _scanning.value
                 _scanning.value = scanning
@@ -585,12 +606,12 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         // event "paused" for the same press).
         synchronized(this) {
             val seq = status.seq
-            if (seq != null && seq < lastSeq) return
-            if (seq != null) lastSeq = seq
+            if (seq < lastSeq) return
+            lastSeq = seq
         }
         val first = _status.value == null
         // Only the first status of a connection (and GET /status) names the
-        // server and its capabilities; later events leave them out.
+        // server and its parts; later events leave them out.
         val prev = _status.value?.status
         val s = if (status.server == null && prev?.server != null) status.copy(server = prev.server) else status
         val snap = StatusSnapshot(s, at)
@@ -601,7 +622,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         if (name != null && cur != null && name != cur.name && name != "prmp") update(cur.copy(name = name))
         _statusUpdates.tryEmit(snap)
         if (first) scope.launch { refreshFavorites(); refreshInfo() }
-        s.library?.let { _scanning.value = it.scanning }
+        s.musicScan?.let { _scanning.value = it.scanning }
         queueChanged(s.queueVersion)
     }
 
@@ -631,10 +652,13 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         runCatching { a.queue() }.onSuccess { if (a === api) _queue.value = it }
     }
 
+    /** Whether [part] is known to be switched off on the player. */
+    private fun lacks(part: Part): Boolean = _status.value.parts?.contains(part) == false
+
     /** Load the information pages' setup again; failures keep what is known. */
     suspend fun refreshInfo() {
         val a = api ?: return
-        if (_status.value?.status?.server?.capabilities?.contains("info_pages") == false) return
+        if (lacks(Part.INFO_PAGES)) return
         runCatching { a.info() }.onSuccess { if (a === api) _info.value = it }
     }
 
@@ -647,7 +671,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Load what the keys of remote controls do; failures are ignored. */
     suspend fun refreshKeys() {
         val a = api ?: return
-        if (_status.value?.status?.server?.capabilities?.contains("keys") == false) return
+        if (lacks(Part.KEYS)) return
         runCatching { a.keys(detailsLanguage()) }.onSuccess { if (a === api) _keys.value = it }
     }
 
@@ -660,7 +684,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Load the favourites now, unless the player lacks them; failures are ignored. */
     suspend fun refreshFavorites() {
         val a = api ?: return
-        if (_status.value?.status?.server?.capabilities?.contains("favorites") == false) return
+        if (lacks(Part.MUSIC)) return
         runCatching { a.favorites() }.onSuccess { if (a === api) _favorites.value = it }
     }
 

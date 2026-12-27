@@ -1,5 +1,8 @@
 package io.github.hofheinz.prmp.ui.settings
 
+import io.github.hofheinz.prmp.api.Part
+import io.github.hofheinz.prmp.data.has
+import io.github.hofheinz.prmp.data.parts
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.openUrl
 import android.app.Application
@@ -111,12 +114,9 @@ internal enum class SettingsTab(val label: Int) {
     PLAYER(R.string.settings_tab_player),
 }
 
-/** Parts of a player (its capabilities) with settings on the tab for TV and video. */
-private val ON_TV = setOf("subtitle_default", "keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle", "info_pages", "tv")
-
-/** The tabs for a player with [capabilities]; null: not known yet. */
-internal fun settingsTabs(capabilities: Collection<String>?): List<SettingsTab> =
-    SettingsTab.entries.filter { it != SettingsTab.TV || capabilities == null || capabilities.any { c -> c in ON_TV } }
+/** Whether a player with [parts] (null: not known yet) shows anything on a TV: only then the tab for it. */
+internal fun settingsTabs(parts: Set<Part>?): List<SettingsTab> =
+    SettingsTab.entries.filter { it != SettingsTab.TV || parts == null || Part.VIDEO_OUTPUT in parts || Part.KEYS in parts || Part.INFO_PAGES in parts }
 
 /** The Settings: a tab each for this app, music and sound, TV and video, and the player itself. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,7 +127,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     val snap by vm.repo.status.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf(SettingsTab.APP) }
     val s = server ?: return
-    val tabs = settingsTabs(snap?.status?.server?.capabilities)
+    val tabs = settingsTabs(snap.parts)
     val tab = if (chosen in tabs) chosen else SettingsTab.APP
     // Each tab stays where it was scrolled to.
     val scroll = SettingsTab.entries.associateWith { rememberScrollState() }
@@ -144,7 +144,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
                 when (tab) {
                     SettingsTab.APP -> AppTab(onEditNowPlaying)
                     SettingsTab.MUSIC -> MusicTab(snap != null, onSmartShuffle, onSurround, onLights)
-                    SettingsTab.TV -> TvTab(snap?.status?.server?.capabilities, onRemoteKeys)
+                    SettingsTab.TV -> TvTab(snap.parts, onRemoteKeys)
                     SettingsTab.PLAYER -> PlayerTab(vm, s, onPairAnother)
                 }
             }
@@ -198,27 +198,22 @@ private fun MusicTab(known: Boolean, onSmartShuffle: () -> Unit, onSurround: () 
     LyricsSettings()
 }
 
-/** What is seen on the TV, and the TV itself, for a player with [capabilities] (null: not known yet). */
+/** What is seen on the TV, and the TV itself, for a player with [parts] (null: not known yet). */
 @Composable
-private fun TvTab(capabilities: Collection<String>?, onRemoteKeys: () -> Unit) {
-    if (capabilities == null) {
+private fun TvTab(parts: Set<Part>?, onRemoteKeys: () -> Unit) {
+    if (parts == null) {
         Note(stringResource(R.string.settings_not_yet))
         return
     }
     Note(stringResource(R.string.settings_tab_tv_note))
-    var first = true
-    if ("subtitle_default" in capabilities) {
+    if (Part.VIDEO_OUTPUT in parts) {
         Section(stringResource(R.string.settings_videos), line = false)
         VideoSettings()
-        first = false
     }
-    if (listOf("keys", "volume_on_tv", "tv_standby", "tv_on", "tv_on_idle").any { it in capabilities }) {
-        Section(stringResource(R.string.settings_tv), line = !first)
-        TvSettings(onRemoteKeys)
-        first = false
-    }
-    if ("info_pages" in capabilities) {
-        Section(stringResource(R.string.pages_title), line = !first)
+    Section(stringResource(R.string.settings_tv), line = Part.VIDEO_OUTPUT in parts)
+    TvSettings(onRemoteKeys)
+    if (Part.INFO_PAGES in parts) {
+        Section(stringResource(R.string.pages_title))
         InfoPagesSetting()
     }
     TvGuideSettings()
@@ -299,10 +294,9 @@ private fun PlayerTab(vm: SettingsViewModel, s: ServerConfig, onPairAnother: () 
         supportingContent = { Text(if (s.role == "admin") stringResource(R.string.role_admin) else stringResource(R.string.role_control)) },
     )
 
-    val caps = snap?.status?.server?.capabilities.orEmpty()
-    if ("library" in caps || "video" in caps) {
+    if (snap.has(Part.MUSIC) || snap.has(Part.VIDEOS)) {
         Section(stringResource(R.string.settings_library))
-        if ("library" in caps) {
+        if (snap.has(Part.MUSIC)) {
             ListItem(
                 headlineContent = {
                     Text(

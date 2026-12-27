@@ -132,7 +132,7 @@ class RemotePlayer(
     /** Where the volume keys go outside the app, or null: to this device. */
     private val keys: VolumeKeys?
         get() = settings.value.let { p ->
-            p.volumeKeys.takeIf { p.volumeKeysOutside && it.active(repo.status.value?.status?.volumeControl) }
+            p.volumeKeys.takeIf { p.volumeKeysOutside && it.active(repo.status.value?.status?.volume) }
         }
 
     // After all properties: the first collection runs at once (Main.immediate)
@@ -151,7 +151,7 @@ class RemotePlayer(
         val snap = repo.status.value
         val api = repo.api
         val keys = keys
-        val level = keys?.level(snap?.status?.volumeControl)
+        val level = keys?.level(snap?.status?.volume)
         val builder = State.Builder()
             .setAvailableCommands(if (keys != null) volumeCommands else commands)
             .setDeviceInfo(if (keys != null) remoteInfo else localInfo)
@@ -363,13 +363,13 @@ class RemotePlayer(
 
     override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = run {
         // A software volume knows its state; CEC only toggles.
-        val known = keys?.level(repo.status.value?.status?.volumeControl) != null
+        val known = keys?.level(repo.status.value?.status?.volume) != null
         volume(if (known && !muted) "unmute" else "mute")
     }
 
     /** An absolute level, only where the player knows its level (software volume, its own volume). */
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int) = run {
-        if (keys?.level(repo.status.value?.status?.volumeControl) != null) volume(deviceVolume.coerceIn(0, 100).toString())
+        if (keys?.level(repo.status.value?.status?.volume) != null) volume(deviceVolume.coerceIn(0, 100).toString())
     }
 
     /** [cmd] to the player's volume as the volume keys are set, or nothing if they stay with this device. */

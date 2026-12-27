@@ -25,7 +25,6 @@
 //! back.
 
 mod actions;
-mod admin;
 mod api;
 mod ard_guide;
 mod artist_images;
@@ -603,7 +602,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(sock, std::fs::Permissions::from_mode(0o600))?;
     }
-    let admin_router = admin::router(admin::AdminState {
+    let admin_router = api::local(api::AdminState {
         app,
         identity,
         filter: filter.clone(),

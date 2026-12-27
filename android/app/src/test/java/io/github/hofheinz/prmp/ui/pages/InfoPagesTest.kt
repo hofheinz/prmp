@@ -6,7 +6,6 @@ import io.github.hofheinz.prmp.api.InfoLeague
 import io.github.hofheinz.prmp.api.InfoPage
 import io.github.hofheinz.prmp.api.InfoPlace
 import io.github.hofheinz.prmp.api.InfoSettings
-import io.github.hofheinz.prmp.api.InfoShown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,9 +94,9 @@ class InfoPagesTest {
     @Test
     fun aSingleItemOpensInFull() {
         val fuel = newItem("fuel", town).copy(fuel = "diesel")
-        assertEquals(InfoShown(1, 0, 2), opened(1, listOf(fuel)))
-        assertEquals(InfoShown(1), opened(1, listOf(fuel, newItem("football", null))))
-        assertEquals(InfoShown(1), opened(1, emptyList()))
+        assertEquals(InfoPlace(1, 0, 2), opened(1, listOf(fuel)))
+        assertEquals(InfoPlace(1), opened(1, listOf(fuel, newItem("football", null))))
+        assertEquals(InfoPlace(1), opened(1, emptyList()))
     }
 
     @Test
@@ -105,10 +104,10 @@ class InfoPagesTest {
         val s = ApiJson.decodeFromString(
             InfoSettings.serializer(),
             """{"pages":[{"name":"","items":[{"kind":"fuel","place":{"name":"Beispielstadt","lat":50.0,"lon":10.0},"km":5.0,"fuel":"diesel"}]}],
-               "close_after":0,"fuel_key":true,"shown":null,"max_pages":4,"max_items":4}""",
+               "close_after":0,"has_fuel_key":true,"max_pages":4,"max_items":4}""",
         )
         assertEquals(0, s.closeAfter)
-        assertTrue(s.fuelKey)
+        assertTrue(s.hasFuelKey)
         assertEquals(town, s.pages[0].items[0].place)
         // A fuel item opens with its own kind of fuel.
         assertEquals(2, firstView(s.pages[0].items[0]))

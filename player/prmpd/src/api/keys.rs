@@ -1,13 +1,12 @@
 //! The keys of remote controls over the interface (0.8.47): what they do,
 //! what they can do, assigning them, finding out what a key is called, and
-//! doing an action from here. Also on the admin socket, for `prmpctl`.
+//! doing an action from here.
 
 use super::*;
 use crate::actions::{self, Do, Value as Given};
 use crate::keys::{KNOWN, Press, Slot};
 use crate::words::Lang;
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -18,19 +17,9 @@ pub fn routes() -> Router<AppState> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Asked {
     lang: Option<String>,
-}
-
-impl Asked {
-    /// The language asked for, else the one on the TV.
-    fn lang(&self, app: &AppState) -> Lang {
-        match self.lang.as_deref() {
-            Some(l) if l.starts_with("de") => Lang::De,
-            Some(_) => Lang::En,
-            None => app.player.lang(),
-        }
-    }
 }
 
 fn overview(app: &AppState, lang: Lang) -> Value {
@@ -101,7 +90,7 @@ fn overview(app: &AppState, lang: Lang) -> Value {
 }
 
 async fn list(State(app): State<AppState>, Query(q): Query<Asked>) -> ApiResult {
-    let lang = q.lang(&app);
+    let lang = lang(&app, q.lang.as_deref());
     Ok(Json(blocking(move || Ok(overview(&app, lang))).await?))
 }
 
@@ -115,10 +104,9 @@ struct AssignReq {
     long_press: Option<f64>,
 }
 
-async fn assign(State(app): State<AppState>, Query(q): Query<Asked>, b: Bytes) -> ApiResult {
-    let r: AssignReq = body_req(&b)?;
+async fn assign(State(app): State<AppState>, Query(q): Query<Asked>, Body(r): Body<AssignReq>) -> ApiResult {
     let changed = app.player.keys_assign(&r.assign, r.number_wait, r.long_press)?;
-    let lang = q.lang(&app);
+    let lang = lang(&app, q.lang.as_deref());
     let mut v = blocking(move || Ok(overview(&app, lang))).await?;
     v["changed"] = changed.into();
     Ok(Json(v))
@@ -135,9 +123,8 @@ struct LearnReq {
 }
 
 /// The next key pressed on a remote control; `key` null: none came.
-async fn learn(State(app): State<AppState>, Query(q): Query<Asked>, b: Bytes) -> ApiResult {
-    let r: LearnReq = body(&b)?;
-    let lang = q.lang(&app);
+async fn learn(State(app): State<AppState>, Query(q): Query<Asked>, Body(r): Body<LearnReq>) -> ApiResult {
+    let lang = lang(&app, q.lang.as_deref());
     let wait = Duration::from_secs(r.wait.unwrap_or(30).clamp(1, LEARN_S));
     let Some(Press { slot, from, .. }) = app.player.key_learn(wait).await else {
         return Ok(Json(json!({"key": null})));
@@ -162,10 +149,9 @@ struct PressReq {
 }
 
 /// As if a key were pressed on a remote control of the player's own.
-async fn press(State(app): State<AppState>, b: Bytes) -> ApiResult {
-    let r: PressReq = body_req(&b)?;
+async fn press(State(app): State<AppState>, who: Caller, Body(r): Body<PressReq>) -> ApiResult {
     let slot = Slot::parse(&r.key).ok_or_else(|| ApiError::bad(format!("no key \"{}\"", r.key)))?;
-    app.player.key_press(Press { slot, from: Some("the interface".into()), again: false }).await;
+    app.player.key_press(Press { slot, from: Some(who.to_string()), again: false }).await;
     ok()
 }
 
@@ -176,11 +162,10 @@ struct DoReq {
 }
 
 /// Do an action.
-async fn act(State(app): State<AppState>, b: Bytes) -> ApiResult {
-    let r: DoReq = body_req(&b)?;
+async fn act(State(app): State<AppState>, Body(r): Body<DoReq>) -> ApiResult {
     let d = Do::parse(&r.action).map_err(ApiError::bad)?;
     app.player.remote_do(&d).await?;
-    Ok(Json(app.player.status()))
+    status_now(&app)
 }
 
 #[cfg(test)]

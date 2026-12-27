@@ -193,15 +193,12 @@ fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit = {}) {
                     )
                     Text(stringResource(R.string.lights_lead_text), style = MaterialTheme.typography.bodySmall)
                 }
-                val caps = repo.status.value?.status?.server?.capabilities.orEmpty()
-                if ("lights_test" in caps) {
-                    item {
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.lights_diag_title)) },
-                            supportingContent = { Text(stringResource(R.string.lights_diag_open_text)) },
-                            trailingContent = { OutlinedButton(onClick = onDiagnostics) { Text(stringResource(R.string.lights_diag_open)) } },
-                        )
-                    }
+                item {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.lights_diag_title)) },
+                        supportingContent = { Text(stringResource(R.string.lights_diag_open_text)) },
+                        trailingContent = { OutlinedButton(onClick = onDiagnostics) { Text(stringResource(R.string.lights_diag_open)) } },
+                    )
                 }
 
                 item { LightsHint(stringResource(R.string.lights_music_add_hint)) }

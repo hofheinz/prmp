@@ -24,34 +24,35 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.hofheinz.prmp.MainActivity
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
 
 /**
  * The screens a shortcut on the home screen can open (0.8.51). [key] is
  * stored in the shortcuts people have placed: never change one. [needs]: the
- * capability the player must have for it.
+ * part of the player that must be switched on for it.
  */
-enum class AppScreen(val key: String, val icon: ImageVector, @param:StringRes val label: Int, val needs: String? = null) {
+enum class AppScreen(val key: String, val icon: ImageVector, @param:StringRes val label: Int, val needs: Part? = null) {
     NOW("now", Icons.Filled.PlayCircle, R.string.nav_now_playing),
-    TV_GUIDE("tv_guide", Icons.Filled.DateRange, R.string.tv_guide, "tv_guide_day"),
-    TV_CHANNELS("tv_channels", Icons.Filled.LiveTv, R.string.screen_tv_channels, "tv"),
-    RECORDINGS("recordings", Icons.Filled.VideoLibrary, R.string.rec_title, "recordings"),
-    MUSIC("music", Icons.Filled.LibraryMusic, R.string.nav_music, "library"),
-    PLAYLISTS("playlists", Icons.AutoMirrored.Filled.PlaylistPlay, R.string.tab_playlists, "library"),
-    FAVORITES("favorites", Icons.Filled.Favorite, R.string.tab_favorites, "library"),
-    QUEUE("queue", Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue, "library"),
-    SMART("smart", Icons.Filled.AutoAwesome, R.string.smart_title, "library"),
-    RADIO("radio", Icons.Filled.Radio, R.string.nav_radio, "radio"),
-    FILMS("films", Icons.Filled.Movie, R.string.nav_video, "video"),
-    ONLINE("online", Icons.Filled.OndemandVideo, R.string.nav_online, "online_video"),
-    WEB("web", Icons.Filled.Language, R.string.nav_web, "web"),
-    LIGHTS("lights", Icons.Filled.Lightbulb, R.string.lights_tab, "lights"),
-    ROUTINES("routines", Icons.Filled.Schedule, R.string.routines, "lights"),
-    INFO_PAGES("info_pages", Icons.Filled.Info, R.string.pages_title, "info_pages"),
+    TV_GUIDE("tv_guide", Icons.Filled.DateRange, R.string.tv_guide, Part.TV),
+    TV_CHANNELS("tv_channels", Icons.Filled.LiveTv, R.string.screen_tv_channels, Part.TV),
+    RECORDINGS("recordings", Icons.Filled.VideoLibrary, R.string.rec_title, Part.RECORDINGS),
+    MUSIC("music", Icons.Filled.LibraryMusic, R.string.nav_music, Part.MUSIC),
+    PLAYLISTS("playlists", Icons.AutoMirrored.Filled.PlaylistPlay, R.string.tab_playlists, Part.MUSIC),
+    FAVORITES("favorites", Icons.Filled.Favorite, R.string.tab_favorites, Part.MUSIC),
+    QUEUE("queue", Icons.AutoMirrored.Filled.QueueMusic, R.string.nav_queue, Part.MUSIC),
+    SMART("smart", Icons.Filled.AutoAwesome, R.string.smart_title, Part.MUSIC),
+    RADIO("radio", Icons.Filled.Radio, R.string.nav_radio, Part.RADIO),
+    FILMS("films", Icons.Filled.Movie, R.string.nav_video, Part.VIDEOS),
+    ONLINE("online", Icons.Filled.OndemandVideo, R.string.nav_online, Part.ONLINE_VIDEO),
+    WEB("web", Icons.Filled.Language, R.string.nav_web, Part.WEB),
+    LIGHTS("lights", Icons.Filled.Lightbulb, R.string.lights_tab, Part.LIGHTS),
+    ROUTINES("routines", Icons.Filled.Schedule, R.string.routines, Part.LIGHTS),
+    INFO_PAGES("info_pages", Icons.Filled.Info, R.string.pages_title, Part.INFO_PAGES),
     SETTINGS("settings", Icons.Filled.Settings, R.string.nav_settings),
     ;
 
-    /** Whether a player with [capabilities] has it (null: not known yet). */
-    fun offered(capabilities: Collection<String>?): Boolean = needs == null || capabilities == null || needs in capabilities
+    /** Whether a player with [parts] has it (null: not known yet). */
+    fun offered(parts: Set<Part>?): Boolean = needs == null || parts == null || needs in parts
 
     /** Opens the app at this screen, whether it runs already or not. */
     fun intent(context: Context): Intent =

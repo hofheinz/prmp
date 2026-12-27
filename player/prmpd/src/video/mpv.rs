@@ -112,7 +112,7 @@ Cache: ${?demuxer-cache-duration:${demuxer-cache-duration} s}  ${?video-bitrate:
 /// The command showing [`INFO_TEXT`] for 1.5 s. Commands over IPC are not
 /// expanded unless asked (`expand-properties`): without it the TV showed
 /// the `${…}` themselves (0.7.4), had it shown text at all (fonts).
-fn info_command() -> Value {
+fn statistics_command() -> Value {
     json!(["expand-properties", "show-text", INFO_TEXT, 1500])
 }
 
@@ -543,7 +543,7 @@ pub struct Mpv {
     /// Bumped by each black bar detection: an older one gives up.
     bars_run: AtomicU64,
     /// Bumped each time the information on the TV is switched on or off.
-    info_run: AtomicU64,
+    statistics_run: AtomicU64,
     /// When it was last said that mpv does not answer.
     silent: Mutex<Option<Instant>>,
     /// Bumped by each card on the TV, and by each number: only the last
@@ -986,7 +986,7 @@ impl Mpv {
             view: Mutex::new(super::view::View::from_args(&spec.args)),
             quality_base: Mutex::new(None),
             bars_run: AtomicU64::new(0),
-            info_run: AtomicU64::new(0),
+            statistics_run: AtomicU64::new(0),
             silent: Mutex::default(),
         });
         // Reader: replies and events.
@@ -1529,12 +1529,12 @@ impl Mpv {
             "deinterlace" => {
                 let mut v = pick(DEINTERLACE, &current.deinterlace, value).ok_or_else(|| bad(DEINTERLACE))?;
                 // mpv before 0.38 knows only yes and no.
-                if let Err(e) = self.set("deinterlace", json!(v)).await {
+                if let Err(e) = self.set("deinterlace", json!(deinterlace_property(v))).await {
                     if v != "auto" {
                         return Err(e);
                     }
-                    v = if value == "cycle" { "yes" } else { return Err(e) };
-                    self.set("deinterlace", json!(v)).await?;
+                    v = if value == "cycle" { "on" } else { return Err(e) };
+                    self.set("deinterlace", json!("yes")).await?;
                 }
                 self.view.lock().unwrap().deinterlace = v.into();
                 self.show_text(self.lang().words().deinterlace, value_name("deinterlace", v, self.lang())).await;
@@ -1615,23 +1615,23 @@ impl Mpv {
     /// prmpd writes it itself (mpv's `show-text`, renewed every second)
     /// rather than toggling mpv's statistics script, which needs Lua and
     /// its key bindings and stayed invisible on some builds (0.7.4).
-    pub async fn toggle_info(self: &Arc<Self>) -> Result<bool, MpvError> {
+    pub async fn toggle_statistics(self: &Arc<Self>) -> Result<bool, MpvError> {
         let on = {
             let mut v = self.view.lock().unwrap();
-            v.info = !v.info;
-            v.info
+            v.statistics = !v.statistics;
+            v.statistics
         };
-        let run = self.info_run.fetch_add(1, Ordering::SeqCst) + 1;
+        let run = self.statistics_run.fetch_add(1, Ordering::SeqCst) + 1;
         if on {
-            self.command(info_command()).await?;
+            self.command(statistics_command()).await?;
             let me = self.clone();
             tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(1)).await;
-                    if me.info_run.load(Ordering::SeqCst) != run || me.has_exited() {
+                    if me.statistics_run.load(Ordering::SeqCst) != run || me.has_exited() {
                         return;
                     }
-                    if me.command(info_command()).await.is_err() {
+                    if me.command(statistics_command()).await.is_err() {
                         return;
                     }
                 }
@@ -2743,9 +2743,9 @@ mod tests {
         assert_eq!(mpv.view().crop.as_deref(), Some("720x432+0+72"));
         assert_eq!(mpv.set_view("zoom", "cycle").await.unwrap(), "fill");
         assert_eq!(get(&mpv, "panscan").await, json!(1.0));
-        // Deinterlacing (mpv before 0.38 knows no "auto": then "yes").
+        // Deinterlacing (mpv before 0.38 knows no "auto": then "on").
         let d = mpv.set_view("deinterlace", "cycle").await.unwrap();
-        assert!(d == "auto" || d == "yes", "{d}");
+        assert!(d == "auto" || d == "on", "{d}");
         assert_eq!(mpv.set_view("aspect", "16:9").await.unwrap(), "16:9");
         assert_eq!(get(&mpv, "video-aspect-override").await.as_f64().map(|a| (a * 100.0).round()), Some(178.0));
         assert_eq!(mpv.set_view("aspect", "auto").await.unwrap(), "auto");
@@ -2764,9 +2764,9 @@ mod tests {
         let shown = mpv.command(json!(["expand-text", plain])).await.unwrap();
         let shown = shown.as_str().unwrap_or_default();
         assert!(shown.contains("Video: ") && shown.contains("Dropped: 0"), "{shown}");
-        assert_eq!(info_command()[0], "expand-properties");
-        assert!(mpv.toggle_info().await.unwrap() && mpv.view().info);
-        assert!(!mpv.toggle_info().await.unwrap() && !mpv.view().info);
+        assert_eq!(statistics_command()[0], "expand-properties");
+        assert!(mpv.toggle_statistics().await.unwrap() && mpv.view().statistics);
+        assert!(!mpv.toggle_statistics().await.unwrap() && !mpv.view().statistics);
         mpv.quit().await;
     }
 

@@ -9,7 +9,7 @@ out=$3
 pkg=io.github.hofheinz.prmp
 mkdir -p "$out"
 devices() {
-	curl -sf --noproxy '*' --unix-socket "$w/run/admin.sock" http://localhost/admin/devices |
+	curl -sf --noproxy '*' --unix-socket "$w/run/admin.sock" http://localhost/api/v2/devices |
 		python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))'
 }
 # Save the emulator's log in a file. Reading it sometimes ends with an error

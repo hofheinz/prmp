@@ -3,19 +3,20 @@
 # the values shown are the defaults.
 #
 # A few settings can also be changed in the app: replaygain, layout, upmix
-# and volume_on_tv in [audio]; on_tv_standby, tv_on and tv_on_idle in [cec];
+# and volume_on_tv in [audio]; tv_standby, tv_on and tv_on_idle in [cec];
 # number_wait, long_press and keys in [input]. What is chosen there is kept
 # by the player and goes before this file; the log names those settings when
 # prmpd starts.
 #
 # Each part of prmp has its own switch, `enabled` in its section: [music],
 # [radio], [video], [live_tv], [recordings], [online_video], [web] and
-# [lights]. The app shows a tab only for the parts that are on; a part that
-# is off needs none of its other settings (no music path, say, for a player
-# of radio and TV only).
+# [lights], and what serves them: [info_pages], [downloads], [cec] (the TV)
+# and [input] (a remote control of the player's own). The app shows only the
+# parts that are on; a part that is off needs none of its other settings (no
+# music path, say, for a player of radio and TV only).
 
 # Format of this file; prmpd updates older files (prmpd --migrate-config).
-version = 30
+version = 31
 
 [music]
 # The music library. false: no Music tab, and no path needed.
@@ -131,7 +132,7 @@ program = "auto"
 # Full screen on the HDMI output without a desktop. Options here apply to
 # every video (e.g. "--deinterlace=auto") and win over the profiles below.
 # The display mode (auto = follows the video, or a fixed one) is set in the
-# app (Settings) or with `prmpctl video mode`.
+# app (Settings) or with `prmpctl settings video_mode`.
 args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
 # Surround formats the soundbar decodes itself ("" = mpv decodes all to PCM).
 # eARC soundbars may also take "truehd" and "dts-hd". Only those the HDMI
@@ -139,7 +140,7 @@ args = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto-safe"]
 audio_passthrough = "ac3,eac3,dts"
 # Preferred audio and subtitle languages, e.g. "de,en". Whether a video
 # starts with subtitles (off, only forced, on) is set in the app (Settings)
-# or with `prmpctl video subtitles`.
+# or with `prmpctl settings subtitles`.
 audio_languages = ""
 subtitle_languages = ""
 # Where a programme or film also has an audio description (for the blind)
@@ -190,7 +191,7 @@ volume_target = "auto"
 power_on_delay_ms = 3000
 # When the TV goes to standby while a film, a recording or music plays:
 # "pause", "stop" or "rewake". Live TV and radio always stop.
-on_tv_standby = "pause"
+tv_standby = "pause"
 # With "rewake", only a standby after this many minutes of the TV being on
 # without a remote key press counts as the automatic one (TVs sold in the EU
 # default to 4 h); earlier ones are taken as the user switching off, and pause.

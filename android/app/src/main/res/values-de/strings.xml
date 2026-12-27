@@ -302,6 +302,8 @@
     <!-- Connection -->
     <string name="banner_disconnected">Keine Verbindung zu %1$s. Neuer Versuch…</string>
     <string name="banner_unauthorized">Dieses Gerät wurde vom Player entfernt.</string>
+    <string name="banner_old_player">Der Player braucht eine Aktualisierung: Diese App ist neuer als er.</string>
+    <string name="banner_old_app">Diese App braucht eine Aktualisierung: Der Player ist neuer als sie.</string>
     <string name="conn_connected">verbunden</string>
     <string name="conn_connecting">wird verbunden</string>
     <string name="conn_disconnected">nicht verbunden</string>
@@ -859,7 +861,6 @@
     <string name="tv_title">Fernsehen</string>
     <string name="tv_manage">Senderliste bearbeiten</string>
     <string name="tv_all">Alle</string>
-    <string name="tv_search_hint">Sendername oder -nummer</string>
     <string name="tv_on_now">Läuft auf dem Fernseher</string>
     <string name="tv_live">Live-Fernsehen auf dem Fernseher</string>
     <string name="tv_tuning">Sender wird eingestellt…</string>
@@ -917,7 +918,6 @@
     <string name="tv_guide_pick_empty">Die Sender des TV-Programms sind nach dessen nächster Aktualisierung bekannt (Einstellungen → TV &amp; Video → TV-Programm).</string>
     <string name="tv_guide_paired">Für %1$s</string>
     <string name="tv_remove_channel_q">%1$s aus der Senderliste entfernen?</string>
-    <string name="tv_shown_text">Ausgeblendete Sender fehlen in der Liste, beim Umschalten und in der Nummerierung.</string>
     <string name="video_find">Details suchen</string>
     <string name="video_find_hint">Diese Disc hat keine IMDb-ID. Suche den Titel in Wikidata und wähle den Film oder die Serie aus. Danach werden Besetzung, Genres und ein Plakat abgerufen. Der Player stellt die Anfragen und speichert das Ergebnis.</string>
     <string name="video_find_other">Anderen Film wählen</string>
@@ -1027,7 +1027,6 @@
     <string name="tv_guide_audio_description">Mit Audiodeskription</string>
     <string name="tv_guide_watch_mediathek">In der Mediathek ansehen</string>
     <string name="settings_tv_guide_admin_only">Nur Administrator-Geräte können das TV-Programm ändern.</string>
-    <string name="settings_tv_guide_old_player">Erst ab Version 0.6.14 holt der Player das TV-Programm selbst. Aktualisiere den Player.</string>
     <string name="video_nfo_none">Keine .nfo-Datei neben diesem Video.</string>
     <string name="video_nfo_read">Aus %1$s · IMDb %2$s</string>
     <string name="video_nfo_problem">%1$s: %2$s. Korrigiere die Datei und lies die Videobibliothek neu ein.</string>

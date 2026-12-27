@@ -78,7 +78,7 @@ data class VolumePress(val keys: VolumeKeys, val cmd: String, val serial: Long)
  */
 fun handleVolumeKey(event: KeyEvent, keys: VolumeKeys, repo: PlayerRepository, onPress: (VolumePress) -> Unit): Boolean {
     val cmd = volumeCommand(event.keyCode) ?: return false
-    if (repo.server.value == null || !keys.active(repo.status.value?.status?.volumeControl)) return false
+    if (repo.server.value == null || !keys.active(repo.status.value?.status?.volume)) return false
     if (event.action == KeyEvent.ACTION_DOWN && (cmd != "mute" || event.repeatCount == 0)) {
         repo.volume(cmd, keys.target)
         onPress(VolumePress(keys, cmd, System.nanoTime()))
@@ -100,7 +100,7 @@ fun VolumeFlash(press: VolumePress?, repo: PlayerRepository) {
         visible = false
     }
     val status by repo.status.collectAsStateWithLifecycle()
-    val vol = status?.status?.volumeControl
+    val vol = status?.status?.volume
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(visible && press != null, enter = appear(), exit = disappear()) {
             val p = press ?: return@AnimatedVisibility

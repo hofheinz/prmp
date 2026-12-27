@@ -357,7 +357,7 @@ pub fn fetch(
     let l = Lookup::new(net, src);
     let (details, poster) = if video.series {
         let key = series_key(video);
-        let all = lib.list("").map_err(|e| LookupError::Store(e.to_string()))?;
+        let all = lib.list(Default::default()).map_err(|e| LookupError::Store(e.to_string()))?;
         // Each disc's season, or seasons (`S5+6D2`).
         let seasons_of = |v: &Video| v.season.map(|s| s..=v.last_season.unwrap_or(s)).into_iter().flatten();
         let mut seasons: BTreeSet<i32> = all.iter().filter(|v| series_key(v) == key).flat_map(seasons_of).collect();
@@ -1016,7 +1016,7 @@ mod tests {
         let meta = std::sync::Arc::new(crate::metadata::MetaStore::open(&state.path().join("metadata")).unwrap());
         let lib = VideoLibrary::open(r, state.path(), meta).unwrap();
         lib.scan().unwrap();
-        let all = lib.list("").unwrap();
+        let all = lib.list(Default::default()).unwrap();
         assert_eq!(missing(all.clone()).len(), 2, "one film, one series");
 
         let mut e = entity();
@@ -1069,7 +1069,7 @@ mod tests {
         );
         let names: Vec<_> = d["episodes"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["Caretaker", "The 37's"], "the seasons in the library");
-        assert!(missing(lib.list("").unwrap()).is_empty());
+        assert!(missing(lib.list(Default::default()).unwrap()).is_empty());
         // One of the servers does not answer: nothing incomplete is stored.
         for (down, imdb, video) in [
             ("/tvmaze/lookup/shows", "tt0112178", disc),

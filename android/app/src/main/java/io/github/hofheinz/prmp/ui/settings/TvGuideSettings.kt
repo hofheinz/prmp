@@ -30,8 +30,10 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.GuideSource
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.DEFAULT_GUIDE_URL
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.tv.clock
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -50,7 +52,7 @@ private fun dateTime(unixSeconds: Long): String =
     DateFormat.getDateInstance(DateFormat.SHORT).format(Date(unixSeconds * 1000)) + " " + clock(unixSeconds)
 
 /**
- * The section "TV guide": where the player fetches its TV guide (0.6.14), when,
+ * The section "TV guide": where the player fetches its TV guide, when,
  * and how the last update went. Stored on the player; admin devices change
  * it, the others see it.
  */
@@ -59,25 +61,21 @@ internal fun TvGuideSettings() {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val server by repo.server.collectAsStateWithLifecycle()
-    val caps = snap?.status?.server?.capabilities.orEmpty()
-    if ("tv" !in caps) return
-    val supported = "tv_guide_source" in caps
+    if (!snap.has(Part.TV)) return
     val admin = server?.role == "admin"
     var src by remember { mutableStateOf<GuideSource?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    if (supported) {
-        LaunchedEffect(Unit) {
-            suspend fun load() {
-                try {
-                    repo.api?.guideSource()?.let { src = it }
-                } catch (e: IOException) {
-                    // Shown again with the next event or visit.
-                }
+    LaunchedEffect(Unit) {
+        suspend fun load() {
+            try {
+                repo.api?.guideSource()?.let { src = it }
+            } catch (e: IOException) {
+                // Shown again with the next event or visit.
             }
-            load()
-            merge(repo.tvGuideChanged, repo.tvChanged).collect { load() }
         }
+        load()
+        merge(repo.tvGuideChanged, repo.tvChanged).collect { load() }
     }
     fun change(block: suspend ApiClient.() -> GuideSource) {
         scope.launch {
@@ -91,10 +89,7 @@ internal fun TvGuideSettings() {
         }
     }
 
-    Section(
-        stringResource(R.string.settings_tv_guide),
-        stringResource(if (supported) R.string.settings_tv_guide_text else R.string.settings_tv_guide_old_player),
-    )
+    Section(stringResource(R.string.settings_tv_guide), stringResource(R.string.settings_tv_guide_text))
     val s = src ?: return
     if (!s.downloads) {
         ListItem(
@@ -154,7 +149,7 @@ internal fun TvGuideSettings() {
             modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(smallImages = !s.smallImages) } },
         )
         val of = s.smallImagesChannels
-        if (s.smallImages && of != null) {
+        if (s.smallImages) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_tv_guide_image_channels)) },
                 supportingContent = {
@@ -246,7 +241,7 @@ internal fun TvGuideSettings() {
             { dialog = null },
         ) { v -> change { setGuideSource(everyHours = v) } }
         "images" -> {
-            val of = s.smallImagesChannels ?: 0
+            val of = s.smallImagesChannels
             Choice(
                 R.string.settings_tv_guide_image_channels,
                 (IMAGE_CHANNELS + of).distinct().sortedBy { if (it == 0) Int.MAX_VALUE else it },

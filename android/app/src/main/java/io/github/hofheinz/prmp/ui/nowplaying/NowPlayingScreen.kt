@@ -260,7 +260,7 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
         Text(formatDuration(duration.takeIf { it > 0 }), style = MaterialTheme.typography.labelMedium)
     }
     Spacer(Modifier.height(8.dp))
-    val vol = s.volumeControl
+    val vol = s.volume
     val info by repo.info.collectAsStateWithLifecycle()
     NowButtonRows(
         rows,

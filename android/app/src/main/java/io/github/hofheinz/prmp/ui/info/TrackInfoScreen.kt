@@ -188,17 +188,15 @@ fun TrackInfoScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    if (repo.status.value?.status?.server?.capabilities?.contains("catalog") == true) {
-                        item(key = "smart") {
-                            SmartExplanation(t.id) { scored ->
-                                Header(R.string.smart_title)
-                                Text(
-                                    stringResource(R.string.smart_score, signed(scored.score)),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
-                                Reasons(scored, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                            }
+                    item(key = "smart") {
+                        SmartExplanation(t.id) { scored ->
+                            Header(R.string.smart_title)
+                            Text(
+                                stringResource(R.string.smart_score, signed(scored.score)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            Reasons(scored, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
                     if (mb.isNotEmpty()) {

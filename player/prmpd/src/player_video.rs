@@ -20,6 +20,62 @@ const CHAPTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(350)
 /// Back from further into a chapter than this: to its start (as mpv does).
 const CHAPTER_BACK_MS: u64 = 5_000;
 
+/// What to change of the video on the TV.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VideoChange {
+    audio: Option<TrackPick>,
+    sub: Option<TrackPick>,
+    /// From 0, as mpv counts them.
+    chapter: Option<i64>,
+    /// A title of a disc.
+    title: Option<i64>,
+    /// `false`: picture off, sound only; `true`: picture on again.
+    picture: Option<bool>,
+    /// Picture settings: a value (see [`crate::video::view`]) or "cycle".
+    deinterlace: Option<String>,
+    aspect: Option<String>,
+    zoom: Option<String>,
+    quality: Option<String>,
+    /// Sound later (positive) or earlier than the picture.
+    audio_delay_ms: Option<i64>,
+    /// mpv's statistics on the TV.
+    statistics: Option<bool>,
+}
+
+/// An audio or subtitle track: its number, none, or mpv's own choice.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(untagged, expecting = "expected a track's number, \"off\" or \"auto\"")]
+enum TrackPick {
+    Id(std::num::NonZeroU32),
+    Word(TrackWord),
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TrackWord {
+    Off,
+    Auto,
+}
+
+impl TrackPick {
+    /// As mpv's `aid` and `sid` take it.
+    fn property(self) -> Value {
+        match self {
+            TrackPick::Id(n) => json!(n),
+            TrackPick::Word(TrackWord::Off) => json!("no"),
+            TrackPick::Word(TrackWord::Auto) => json!("auto"),
+        }
+    }
+
+    fn id(self) -> Option<i64> {
+        match self {
+            TrackPick::Id(n) => Some(n.get().into()),
+            TrackPick::Word(_) => None,
+        }
+    }
+}
+
 impl Player {
     pub fn videos(&self) -> Option<&Arc<Videos>> {
         self.videos.as_ref()
@@ -470,33 +526,50 @@ impl Player {
         Ok(())
     }
 
-    /// Choose audio and subtitle tracks (`"no"` turns subtitles off, `"auto"`
-    /// restores mpv's choice), a chapter, or a disc title.
-    pub async fn video_select(
+    /// Change the video on the TV; what is `None` stays as it is.
+    pub async fn video_change(self: &Arc<Self>, c: VideoChange) -> Result<(), PlayerError> {
+        // Also with nothing to change: whether a video plays.
+        self.active_video().ok_or_else(no_video)?;
+        if c.audio.is_some() || c.sub.is_some() || c.chapter.is_some() || c.title.is_some() {
+            self.video_select(c.audio, c.sub, c.chapter, c.title).await?;
+        }
+        if let Some(on) = c.picture {
+            self.video_picture(on).await?;
+        }
+        let view = [("deinterlace", c.deinterlace), ("aspect", c.aspect), ("zoom", c.zoom), ("quality", c.quality)];
+        for (what, value) in view {
+            if let Some(v) = value {
+                self.video_view(what, &v).await?;
+            }
+        }
+        if let Some(ms) = c.audio_delay_ms {
+            self.video_audio_delay(ms).await?;
+        }
+        if let Some(on) = c.statistics {
+            self.video_statistics(on).await?;
+        }
+        Ok(())
+    }
+
+    /// Choose audio and subtitle tracks, a chapter, or a disc title.
+    async fn video_select(
         self: &Arc<Self>,
-        audio: Option<Value>,
-        sub: Option<Value>,
+        audio: Option<TrackPick>,
+        sub: Option<TrackPick>,
         chapter: Option<i64>,
         title: Option<i64>,
     ) -> Result<(), PlayerError> {
         let a = self.active_video().ok_or_else(no_video)?;
-        let track = |v: &Value| -> Result<Value, PlayerError> {
-            match v {
-                Value::Number(n) if n.as_i64().is_some_and(|n| n > 0) => Ok(v.clone()),
-                Value::String(s) if s == "no" || s == "auto" => Ok(v.clone()),
-                _ => Err(PlayerError::BadRequest("a track id, \"no\" or \"auto\"".into())),
-            }
-        };
         let err = |e: crate::video::mpv::MpvError| PlayerError::Video(e.to_string());
-        if let Some(v) = &audio {
-            a.mpv.set("aid", track(v)?).await.map_err(err)?;
+        if let Some(t) = audio {
+            a.mpv.set("aid", t.property()).await.map_err(err)?;
             // Only forced subtitles: those for the new language.
             if sub.is_none() {
-                a.mpv.choose_forced_subs(v.as_i64()).await;
+                a.mpv.choose_forced_subs(t.id()).await;
             }
         }
-        if let Some(v) = &sub {
-            a.mpv.set("sid", track(v)?).await.map_err(err)?;
+        if let Some(t) = sub {
+            a.mpv.set("sid", t.property()).await.map_err(err)?;
         }
         if let Some(c) = chapter {
             match a.mpv.set("chapter", json!(c)).await {

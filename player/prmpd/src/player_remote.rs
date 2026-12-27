@@ -238,7 +238,7 @@ impl Player {
             "guide_page" => self.guide_page_toggle().await,
             "teletext" => match value.and_then(|v| v.parse().ok()) {
                 Some(page) if self.teletext_page_shown() != Some(page) => {
-                    self.teletext_show(Some(page), None, None).await
+                    self.teletext_show(Some(page), None, None, true).await
                 }
                 _ => self.teletext_toggle().await,
             },
@@ -295,7 +295,7 @@ impl Player {
             "deinterlace" | "aspect" | "zoom" | "quality" => self.video_view(d.action.name, "cycle").await,
             "statistics" => {
                 let a = video.ok_or_else(no_video)?;
-                a.mpv.toggle_info().await.map_err(|e| PlayerError::Video(e.to_string()))?;
+                a.mpv.toggle_statistics().await.map_err(|e| PlayerError::Video(e.to_string()))?;
                 self.emit_status();
                 Ok(())
             }
@@ -573,7 +573,7 @@ impl Player {
     /// when it is switched on with its own remote; with nothing on, also if
     /// the TV was on already (0.8.39). To standby: as when the
     /// TV goes off by itself, what plays pauses or stops
-    /// (`[cec] on_tv_standby`), but the TV is not woken again.
+    /// (`[cec] tv_standby`), but the TV is not woken again.
     pub async fn tv_power(self: &Arc<Self>, on: Option<bool>) -> Result<(), PlayerError> {
         let Some(cec) = self.power.cec().cloned() else {
             return Err(PlayerError::BadRequest("no HDMI-CEC: the TV cannot be switched".into()));
@@ -641,10 +641,10 @@ impl Player {
     }
 
     /// mpv's statistics on the TV, on or off.
-    pub async fn video_info(&self, on: bool) -> Result<(), PlayerError> {
+    pub async fn video_statistics(&self, on: bool) -> Result<(), PlayerError> {
         let a = self.active_video().ok_or_else(no_video)?;
-        if a.mpv.view().info != on {
-            a.mpv.toggle_info().await.map_err(|e| PlayerError::Video(e.to_string()))?;
+        if a.mpv.view().statistics != on {
+            a.mpv.toggle_statistics().await.map_err(|e| PlayerError::Video(e.to_string()))?;
         }
         self.emit_status();
         Ok(())

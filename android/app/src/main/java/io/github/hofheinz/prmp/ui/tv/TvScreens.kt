@@ -73,9 +73,11 @@ import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.ChannelImport
 import io.github.hofheinz.prmp.api.GuideChannels
 import io.github.hofheinz.prmp.api.GuideInfo
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.TvView
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.components.LocalTopPlayer
@@ -284,18 +286,17 @@ fun TvScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val snap by vm.repo.status.collectAsStateWithLifecycle()
     val playing = snap?.status?.video?.channel?.id
-    val recording = snap?.status?.server?.capabilities?.contains("recordings") == true
-    val teletext = snap?.status?.server?.capabilities?.contains("teletext") == true
-    val illustrated = snap?.status?.server?.capabilities?.contains("tv_guide_day") == true
-    val mediathek = snap?.status?.server?.capabilities?.contains("guide_mediathek") == true
+    val recording = snap.has(Part.RECORDINGS)
+    val teletext = snap.has(Part.TELETEXT)
+    val mediathek = snap.has(Part.MEDIATHEK)
     val settings = LocalContext.current.app.settings
     val prefs by settings.state.collectAsStateWithLifecycle()
-    val view = if (illustrated) prefs.tvView else TvView.CHANNELS
+    val view = prefs.tvView
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     val search = rememberListSearch()
     // A programme of the illustrated guide whose details are open.
     var details by remember { mutableStateOf<Pair<Channel, Programme>?>(null) }
-    val recordings = rememberActiveRecordings(recording && illustrated)
+    val recordings = rememberActiveRecordings(recording)
     var guideFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val now = rememberNow()
     // Now/next come with the list: fetch it again now and then.
@@ -338,7 +339,7 @@ fun TvScreen(
             val nav = LocalNavigator.current
             val hasTeletext = teletext && playing != null
             // Where the buttons would leave no room for the title, the menu takes some of them.
-            val buttons = 3 + listOf(hasTeletext, illustrated, recording).count { it }
+            val buttons = 4 + listOf(hasTeletext, recording).count { it }
             val player = if (LocalTopPlayer.current != null) TOP_PLAYER_LEAST + 24.dp else 0.dp
             val title = 140.dp * LocalDensity.current.fontScale
             val few = maxWidth < 48.dp * buttons + player + title
@@ -353,7 +354,7 @@ fun TvScreen(
                     if (hasTeletext && !few) {
                         IconButton(onClick = { onTeletext(playing) }) { Icon(Icons.AutoMirrored.Filled.Article, stringResource(R.string.ttx_title)) }
                     }
-                    if (illustrated) GuideToggle(view == TvView.GUIDE) { on -> settings.update { it.copy(tvView = if (on) TvView.GUIDE else TvView.CHANNELS) } }
+                    GuideToggle(view == TvView.GUIDE) { on -> settings.update { it.copy(tvView = if (on) TvView.GUIDE else TvView.CHANNELS) } }
                     if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
                     TvMenu(
                         onManage = onManage.takeIf { vm.admin },
@@ -397,7 +398,7 @@ fun TvScreen(
                 }
             }
             else -> {
-                SearchField(search, stringResource(if (illustrated) R.string.tv_search_hint_guide else R.string.tv_search_hint))
+                SearchField(search, stringResource(R.string.tv_search_hint_guide))
                 val groups = visible.mapNotNull { it.group }.distinct()
                 if (groups.size > 1) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -422,7 +423,7 @@ fun TvScreen(
                     with(density) { measurer.measure("8".repeat(digits), numberStyle).size.width.toDp() }
                 }
                 // A search finds programmes as well, below the channels.
-                val inGuide = illustrated && search.active
+                val inGuide = search.active
                 val hits by rememberGuideSearch(
                     if (inGuide) search.query.trim() else "",
                     remember(visible, group) { visible.filter { group == null || it.group == group } },

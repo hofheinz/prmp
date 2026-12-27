@@ -789,9 +789,8 @@ pub fn to_titles(t: &[mpv::DiscTitle]) -> Vec<dvd::Title> {
     t.iter().map(|t| dvd::Title { id: t.id, length_ms: t.length_ms, chapters: 0, segments: Vec::new() }).collect()
 }
 
-/// Rescan the video folder and tell the clients.
-/// Scan the video library; `reread`: read every `.nfo` again (a rescan the
-/// user asked for), not only changed ones.
+/// Scan the video library and tell the apps; `reread`: read every `.nfo`
+/// again (a rescan the user asked for), not only changed ones.
 pub async fn rescan(player: &Arc<crate::player::Player>, videos: &Arc<Videos>, reread: bool) {
     use std::sync::atomic::Ordering;
     if videos.scanning.swap(true, Ordering::SeqCst) {

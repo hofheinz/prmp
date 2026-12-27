@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.settings
 
+import io.github.hofheinz.prmp.api.Part
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -10,8 +11,8 @@ class SettingsTabsTest {
         val all = SettingsTab.entries
         // Not known yet: the tab is there, and says so.
         assertEquals(all, settingsTabs(null))
-        assertEquals(all - SettingsTab.TV, settingsTabs(emptyList()))
-        assertEquals(all - SettingsTab.TV, settingsTabs(listOf("music", "upmix")))
-        for (c in listOf("tv", "keys", "info_pages", "subtitle_default")) assertEquals(c, all, settingsTabs(listOf("music", c)))
+        assertEquals(all - SettingsTab.TV, settingsTabs(emptySet()))
+        assertEquals(all - SettingsTab.TV, settingsTabs(setOf(Part.MUSIC, Part.RADIO, Part.LIGHTS)))
+        for (p in listOf(Part.VIDEO_OUTPUT, Part.KEYS, Part.INFO_PAGES)) assertEquals(p.name, all, settingsTabs(setOf(Part.MUSIC, p)))
     }
 }

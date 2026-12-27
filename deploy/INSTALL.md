@@ -118,9 +118,10 @@ restart prmpd (`doas rc-service prmpd restart`).
    that the QR code pins). The first device becomes an administrator,
    later ones get the role *control*; `prmpctl pair --role admin|control`
    chooses. `prmpctl devices` lists the paired devices,
-   `prmpctl role <id> admin|control` changes a role, and
-   `prmpctl remove <id>` removes a device (it must pair again). Installing the app is
-   described in [android/README.md](../android/README.md).
+   `prmpctl devices role ID admin|control` changes a role, and
+   `prmpctl devices remove ID` removes a device (it must pair again).
+   Installing the app is described in
+   [android/README.md](../android/README.md).
 
 The service sets `/dev/cec*` to the group `video` if the device manager
 left it to root alone. Sound (`/dev/snd/*`, group `audio`) and DRM
@@ -134,15 +135,20 @@ UUID=…  /srv/music  ext4  ro,nosuid,nodev,noexec  0 2
 
 prmpctl also controls playback: `play`, `pause`, `toggle`, `stop`,
 `next`, `previous`, `seek 1:20:00` or `seek +5m`, `volume up|down|mute`,
-`video list|play`, `live-tv play CHANNEL` and `live-tv previous`
-(`--force` takes the TV over from another source), and
-`tv-power on|off|toggle` for the TV itself. `prmpctl status` shows the player's status,
-and `prmpctl rescan` rescans the libraries. `prmpctl help COMMAND`
-explains each command.
+and `tv-power on|off|toggle` for the TV itself. Each part of the player has
+a command of its own (`videos`, `live-tv`, `recordings`, `online`, `radio`,
+`web`, `info`, `playlists`, `lights`, `keys`); by itself, it lists what
+there is. `play` in each starts something, e.g.
+`prmpctl live-tv play CHANNEL` (`--force` takes the TV over from another
+source); `prmpctl stop` ends whatever plays. `prmpctl settings` lists the
+settings the apps share and changes them, `prmpctl status` shows what
+plays, and `prmpctl rescan` rescans the libraries. `prmpctl help COMMAND`
+explains each command. For scripts, `--json` (with `status`) prints
+everything the player says about itself.
 
-To try the API with curl, get a token with `POST /api/v1/pair` and
+To try the API with curl, get a token with `POST /api/v2/pair` and
 `{"code":"…","device_name":"curl"}`, then e.g.
-`curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v1/status`.
+`curl -k -H "Authorization: Bearer $TOKEN" https://pi:7443/api/v2/status`.
 [docs/API.md](../docs/API.md) describes the API.
 
 A few settings can be changed in the app as well as in the configuration
@@ -154,10 +160,10 @@ count for that reason ("chosen in the app, so prmp.toml does not count for: …"
 
 ### Playlists
 
-`prmpctl playlist import list.m3u8 [--name NAME]` imports an M3U or M3U8
+`prmpctl playlists import list.m3u8 [--name NAME]` imports an M3U or M3U8
 file. Its paths may be relative to the library, absolute paths under it,
-or paths ending in `Artist_Album/file.opus`. `prmpctl playlist` lists the
-playlists, and `prmpctl playlist export ID [FILE]` writes one as M3U8.
+or paths ending in `Artist_Album/file.opus`. `prmpctl playlists` lists the
+playlists, and `prmpctl playlists export ID [FILE]` writes one as M3U8.
 The app can do the same.
 
 ### Pictures of artists
@@ -171,8 +177,8 @@ The player can also download a picture from Wikimedia Commons, found by
 the MusicBrainz ID. It keeps the picture with its author and licence in
 the metadata folder (`artists/`). It does this only when you ask in the
 app, never on its own, and not at all with `[downloads] enabled = false`.
-On the player: `prmpctl artist picture NAME`,
-`prmpctl artist candidates NAME` and `prmpctl artist pictures-missing`.
+On the player: `prmpctl artists picture NAME`,
+`prmpctl artists candidates NAME` and `prmpctl artists pictures-missing`.
 
 ### Audible audiobooks
 
@@ -200,8 +206,7 @@ does not play and the log shows that mpv's connection was denied
 Favourites and recent stations are kept on the player (`radio.db` in the
 state folder) and shared by all paired devices. On the player:
 `prmpctl radio search WORDS`, `prmpctl radio play NUMBER|ID|URL`,
-`prmpctl radio stop`, `prmpctl radio favourites [add|remove]` and
-`prmpctl radio recent`.
+`prmpctl radio favourites [add|remove]` and `prmpctl radio recent`.
 
 ## Films and series
 
@@ -248,7 +253,8 @@ channels of every kind. In the app (Live TV tab → ⋮ → **Edit channels**) y
 On the player: `doas prmpctl live-tv import [--add] FILE`,
 `prmpctl live-tv list`, `live-tv add NAME URL [--at N]`,
 `live-tv edit CHANNEL --name … --url … --guide-id …`,
-`live-tv move CHANNEL PLACE` and `live-tv hide|show|remove CHANNEL`.
+`live-tv edit CHANNEL --hidden on|off`, `live-tv move CHANNEL PLACE` and
+`live-tv remove CHANNEL`.
 
 Channels over http, https or rtsp need their port in
 `[live_tv] tcp_ports`. Multicast channels (`udp://@…`, `rtp://@…`) need a
@@ -456,7 +462,7 @@ programme on channel 3 (number, name or part of the name) whose title has
 these words. `--at "tomorrow 20:15"` picks the programme on at that time,
 and `--for 90m` or `--until 22:00` records a stretch of time without the
 guide. `prmpctl recordings` lists the recordings, and
-`prmpctl recordings cancel|delete|play ID` cancels, deletes or plays one.
+`prmpctl recordings cancel|remove|play ID` cancels, deletes or plays one.
 `prmpctl live-tv programmes 3` shows the guide for channel 3.
 
 ## Online videos
@@ -536,8 +542,8 @@ the player: `prmpctl online search WORDS`, `prmpctl online play URL`,
 
 Only a playlist (one of the player's or one from YouTube or another site)
 goes on to its next video by itself; search results, favourites and the
-history stop after each video. `prmpctl online autoplay off` stops that
-for playlists too (the app has the same switch in Now playing and in
+history stop after each video. `prmpctl settings online_autoplay off` stops
+that for playlists too (the app has the same switch in Now playing and in
 Settings → TV & video).
 
 ## Web pages on the TV
@@ -694,13 +700,13 @@ The music and video libraries are never written to. To keep the fetched
 data across reinstalls, point `[metadata] path` at a folder that your
 backups include. The apps then read the data from the player instead of
 fetching it again. **Settings → Player → Fetch all missing details now**
-in the app (or `doas prmpctl video lookup-missing --lang de` for films
+in the app (or `doas prmpctl videos lookup-missing --lang de` for films
 and series) fills the folder in one go.
 
 ## Switching the TV off and on
 
 Switching the TV off stops live TV and radio (nothing is received in the
-meantime). A film, a recording or music pauses (`[cec] on_tv_standby`).
+meantime). A film, a recording or music pauses (`[cec] tv_standby`).
 
 By default (`[cec] tv_on = "live_tv"`), switching the TV on again starts
 live TV on the last channel, whatever was on before; a film keeps its
@@ -784,8 +790,8 @@ Check that it works:
 ### Display mode and profiles
 
 The HDMI display mode for videos is a setting in the app
-(**Settings → TV & video → Display mode**) or `prmpctl video mode`. With
-*Auto* (the default), prmpd switches the TV to a mode with the film's
+(**Settings → TV & video → Display mode**) or
+`prmpctl settings video_mode`. With *Auto* (the default), prmpd switches the TV to a mode with the film's
 frame rate before mpv starts: a 24p Blu-ray plays in 1080p at 23.98 Hz,
 a 4K film in 2160p at 23.98 or 24 Hz, a PAL DVD or European TV channel
 at 50 Hz, and an NTSC DVD at 59.94 Hz. It uses only the TV's progressive
@@ -797,7 +803,7 @@ settle before it starts mpv.
 prmpd reads the format from the Blu-ray's playlist or the DVD's IFO. For
 a file, it lets mpv open the file briefly (without decoding). Live TV
 channels and online videos are known from their last play. A fixed mode
-(`prmpctl video mode` lists the TV's modes) is used for every video. A
+(`prmpctl settings video_mode` lists the TV's modes) is used for every video. A
 `--drm-mode` in `[mpv] args` overrides the setting.
 
 prmpd also picks option **profiles** by the kind of video. The log shows
@@ -1055,8 +1061,8 @@ doas prmpctl info list              # the pages and what is on them
 doas prmpctl info show 2            # the second page on the TV
 doas prmpctl info hide
 doas prmpctl info picture page.png  # the first page as a picture file
-doas prmpctl info settings > pages.json
-doas prmpctl info restore pages.json
+doas prmpctl info export > pages.json
+doas prmpctl info import pages.json
 ```
 
 A page whose provider does not answer says so; the log names the provider
@@ -1156,7 +1162,7 @@ collects what differs between them.
   own standby once the input has been gone for 8 seconds
   (`CEC: no hotplug for 8 s: the TV is off`).
 - A TV's own timer (standby after some hours without a key press) can
-  end a long film. With `[cec] on_tv_standby = "rewake"`, prmpd switches
+  end a long film. With `[cec] tv_standby = "rewake"`, prmpd switches
   the TV on again; set `rewake_min_on_minutes` a little below the TV's
   timer ([Switching the TV off and on](#switching-the-tv-off-and-on)).
 
@@ -1169,8 +1175,8 @@ collects what differs between them.
 - The display mode *Auto* chooses among the modes the TV announces, in
   the shape of its screen (16:9, 16:10, 21:9). It works with TVs that
   have no 1080p (720p panels) and with 60 Hz-only TVs. If a TV or
-  monitor scales a mode badly, set a fixed one (`prmpctl video mode`
-  lists them).
+  monitor scales a mode badly, set a fixed one
+  (`prmpctl settings video_mode` lists them).
 - Web pages: `[web] mode = "1920x1080@50"` suits European TVs. A TV
   without that mode gets the nearest one (the same size at another rate,
   else the largest smaller mode), and the log says which
@@ -1322,7 +1328,7 @@ collects what differs between them.
   (`moving the network from channel …`).
 - *The lights do not keep up with the music* (the *Beat* effect pulses
   only now and then): open **Music lights → Test and diagnostics** from
-  the Lights tab's menu, or run `prmpctl lights diag --watch` while music
+  the Lights tab's menu, or run `prmpctl lights diagnostics --watch` while music
   plays. "dropped (too late)" means the lead is larger than the time the
   player has: lower it, or find it with the sync test. Few "strong"
   onsets and a tempo certainty below 30 % mean the music gives the effect
@@ -1347,15 +1353,15 @@ collects what differs between them.
 - *A film's .nfo is not used*: the app shows under the film which `.nfo`
   was read, or why not (unreadable for the `prmp` user, neither XML nor
   an IMDb link, no IMDb ID). The log has the same as a warning. A rescan
-  (the refresh button in the Films tab, or `prmpctl rescan video`) reads
+  (the refresh button in the Films tab, or `prmpctl rescan videos`) reads
   all `.nfo` files again. UTF-8, UTF-16 and Latin-1 files are understood.
 - *Replacing .nfo files with prmp's own metadata files*:
-  `doas prmpctl video export-metadata` writes `NAME.prmp.toml` for every
+  `doas prmpctl videos export-metadata` writes `NAME.prmp.toml` for every
   video into the metadata folder's `export/` (with the same folders as
   the library) and prints the `cp -r` command that copies them next to
   the videos. `--to-library` copies them itself (it needs write access to
   the video folder; prmpd never writes there) and lists the `.nfo` files
-  that are no longer read. Then run `prmpctl rescan video`.
+  that are no longer read. Then run `prmpctl rescan videos`.
 - *A film plays without sound* (often DTS): surround formats in
   `[mpv] audio_passthrough` go to the TV or soundbar undecoded, and a
   device without that decoder stays silent. prmpd passes through only
@@ -1379,8 +1385,8 @@ collects what differs between them.
 - *The picture takes a few seconds to appear, or stays dark*: with the
   display mode *Auto*, the TV changes its mode for each film, which takes
   most TVs a second or two. If a mode the TV announces does not work, set
-  a fixed mode (`prmpctl video mode` lists them;
-  `prmpctl video mode auto` goes back). A `--drm-mode` in `[mpv] args`
+  a fixed mode (`prmpctl settings video_mode` lists them;
+  `prmpctl settings video_mode auto` goes back). A `--drm-mode` in `[mpv] args`
   (or `video=` in `cmdline.txt`, which only sets the mode at boot) is not
   needed for that.
 - *Playback stopped and nobody knows why*: the log names who asked

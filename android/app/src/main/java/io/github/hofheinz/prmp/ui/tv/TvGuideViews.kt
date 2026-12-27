@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.api.Recording
 import io.github.hofheinz.prmp.app
@@ -63,6 +64,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import io.github.hofheinz.prmp.data.has
 
 /** Unix seconds, renewed every [everyMs]. */
 @Composable
@@ -259,8 +261,7 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
     val now = rememberNow()
     val recordings = rememberActiveRecordings(canRecord)
     val snap by repo.status.collectAsStateWithLifecycle()
-    val caps = snap?.status?.server?.capabilities.orEmpty()
-    val mediathek = "guide_mediathek" in caps
+    val mediathek = snap.has(Part.MEDIATHEK)
     val guide by produceState<List<Programme>?>(null, channel.id) {
         value = try {
             repo.api?.guide(channel.id)?.programmes.orEmpty()
@@ -380,7 +381,7 @@ fun OnAir(channel: Channel) {
     val app = LocalContext.current.app
     val now = rememberNow()
     val snap by app.repository.status.collectAsStateWithLifecycle()
-    val canRecord = snap?.status?.server?.capabilities?.contains("recordings") == true
+    val canRecord = snap.has(Part.RECORDINGS)
     val recordings = rememberActiveRecordings(canRecord)
     val list = rememberProgrammes(channel, now)
     val current = list.firstOrNull { it.runsAt(now) }

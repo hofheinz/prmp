@@ -324,14 +324,8 @@ fun EpisodeList(
     onFirstEpisode: (Int?) -> Unit,
     numbering: Boolean,
     onNumbering: (Boolean) -> Unit,
-    onTitleEpisode: (title: Long, episode: Int?, season: Int?, count: Int) -> Unit = { _, _, _, _ -> },
-    /** The player keeps episode numbers per title. */
-    perTitle: Boolean = false,
-    /** The player takes episodes of other seasons (0.6.11). */
-    otherSeasons: Boolean = false,
-    /** The player names titles and takes titles holding several episodes (0.7.3). */
-    titleNames: Boolean = false,
-    onTitleName: (title: Long, name: String?) -> Unit = { _, _ -> },
+    onTitleEpisode: (title: Long, episode: Int?, season: Int?, count: Int) -> Unit,
+    onTitleName: (title: Long, name: String?) -> Unit,
 ) {
     var others by rememberSaveable { mutableStateOf(false) }
     val here = rememberVideoHere(v.id)
@@ -339,10 +333,10 @@ fun EpisodeList(
     var numberTitle by rememberSaveable { mutableStateOf<Long?>(null) }
     // The title being named.
     var nameTitle by rememberSaveable { mutableStateOf<Long?>(null) }
-    // A disc without a season (0.7.10), or of several (0.7.12), is
+    // A disc without a season, or of several, is
     // numbered by its titles (season and episode); the next titles count
     // on from there.
-    val seasonless = (v.season == null || v.lastSeason != null) && perTitle
+    val seasonless = v.season == null || v.lastSeason != null
     val startNumbering: (Boolean) -> Unit = { open ->
         if (open && seasonless) numberTitle = t?.episodes?.firstOrNull()?.id else onNumbering(open)
     }
@@ -373,14 +367,14 @@ fun EpisodeList(
                 EpisodeRow(
                     v, e, details, here?.title(e.id), onPlayTitle, onReset,
                     label = titleLabel(t, e.id),
-                    onNumber = if (perTitle) ({ numberTitle = e.id }) else null,
-                    onName = if (titleNames) ({ nameTitle = e.id }) else null,
+                    onNumber = { numberTitle = e.id },
+                    onName = { nameTitle = e.id },
                 )
             }
             SeasonCountNote(t)
             GuideSeasonsNote(v, t, details)
             if (t.others.isNotEmpty()) {
-                OtherTitles(t, others, onToggle = { others = !others }, onPlayTitle = onPlayTitle, onNumber = if (perTitle) ({ numberTitle = it }) else null)
+                OtherTitles(t, others, onToggle = { others = !others }, onPlayTitle = onPlayTitle, onNumber = { numberTitle = it })
             }
             if (details?.episodes?.isNotEmpty() == true) {
                 Text(stringResource(R.string.video_episodes_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -400,13 +394,11 @@ fun EpisodeList(
             isEpisode = numbered.role == "episode",
             guide = details?.episodes.orEmpty(),
             holders = holders,
-            otherSeasons = otherSeasons,
             currentCount = numbered.episodeCount,
-            counts = titleNames,
             onDismiss = { numberTitle = null },
             onSet = { n, season, count ->
                 numberTitle = null
-                onTitleEpisode(numbered.id, n, season?.takeIf { otherSeasons && it != v.season }, count)
+                onTitleEpisode(numbered.id, n, season?.takeIf { it != v.season }, count)
             },
         )
     }
@@ -442,8 +434,8 @@ private fun EpisodeRow(
     onReset: (title: Long) -> Unit,
     /** The title's own name ("Title 3"), for one without a number or name. */
     label: String,
-    onNumber: (() -> Unit)?,
-    onName: (() -> Unit)?,
+    onNumber: () -> Unit,
+    onName: () -> Unit,
 ) {
     val info = details?.episode(e.season ?: v.season, e.episode)
     // A title that holds several episodes: their names as one.
@@ -483,12 +475,8 @@ private fun EpisodeRow(
                     if (e.watched || e.resumeMs != null) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_reset)) }, onClick = { menu = false; onReset(e.id) })
                     }
-                    if (onNumber != null) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_number)) }, onClick = { menu = false; onNumber() })
-                    }
-                    if (onName != null) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.video_title_rename)) }, onClick = { menu = false; onName() })
-                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.video_episode_number)) }, onClick = { menu = false; onNumber() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.video_title_rename)) }, onClick = { menu = false; onName() })
                 }
             }
         }
@@ -519,7 +507,7 @@ private fun OtherTitles(
     open: Boolean,
     onToggle: () -> Unit,
     onPlayTitle: (title: Long, resume: Boolean) -> Unit,
-    onNumber: ((Long) -> Unit)?,
+    onNumber: (Long) -> Unit,
 ) {
     val playAll = t.others.count { it.role == "play_all" }
     val extras = t.others.size - playAll
@@ -558,9 +546,7 @@ private fun OtherTitles(
                         ).joinToString(" · "),
                     )
                 },
-                trailingContent = onNumber?.let { number ->
-                    { TextButton(onClick = { number(o.id) }) { Text(stringResource(R.string.video_make_episode)) } }
-                },
+                trailingContent = { TextButton(onClick = { onNumber(o.id) }) { Text(stringResource(R.string.video_make_episode)) } },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { onPlayTitle(o.id, true) },
             )
@@ -673,7 +659,7 @@ private fun NumberingBasis(t: DiscTitles, onNumbering: (Boolean) -> Unit) {
 /**
  * Set the episode of one title: picked from the season's episodes (from the
  * episode guide), or a number typed in; no episode (0), or counted (null).
- * With [otherSeasons] the season can be another than the disc's.
+ * The season can be another than the disc's.
  */
 @Composable
 private fun TitleEpisodeDialog(
@@ -684,11 +670,8 @@ private fun TitleEpisodeDialog(
     isEpisode: Boolean,
     guide: List<EpisodeInfo>,
     holders: Map<Pair<Int, Int>, String>,
-    otherSeasons: Boolean,
     /** Episodes the title holds now. */
-    currentCount: Int = 1,
-    /** The player takes titles holding several episodes. */
-    counts: Boolean = false,
+    currentCount: Int,
     onDismiss: () -> Unit,
     onSet: (Int?, Int?, Int) -> Unit,
 ) {
@@ -710,7 +693,7 @@ private fun TitleEpisodeDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.video_episode_number_text))
                 Spacer(Modifier.height(8.dp))
-                if (otherSeasons && seasons.size > 1) {
+                if (seasons.size > 1) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (s in seasons) {
                             FilterChip(
@@ -739,16 +722,14 @@ private fun TitleEpisodeDialog(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    if (otherSeasons) {
-                        OutlinedTextField(
-                            value = seasonText,
-                            onValueChange = { seasonText = it.filter(Char::isDigit).take(3) },
-                            label = { Text(stringResource(R.string.video_pick_season)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(96.dp),
-                        )
-                    }
+                    OutlinedTextField(
+                        value = seasonText,
+                        onValueChange = { seasonText = it.filter(Char::isDigit).take(3) },
+                        label = { Text(stringResource(R.string.video_pick_season)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.width(96.dp),
+                    )
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it.filter(Char::isDigit).take(4) },
@@ -758,13 +739,11 @@ private fun TitleEpisodeDialog(
                         modifier = Modifier.width(120.dp),
                     )
                 }
-                if (counts) {
-                    // A double-length pilot the guide lists as two episodes.
-                    Text(stringResource(R.string.video_title_episode_count), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (c in 1..4) {
-                            FilterChip(selected = c == count, onClick = { count = c }, label = { Text(c.toString()) })
-                        }
+                // A double-length pilot the guide lists as two episodes.
+                Text(stringResource(R.string.video_title_episode_count), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (c in 1..4) {
+                        FilterChip(selected = c == count, onClick = { count = c }, label = { Text(c.toString()) })
                     }
                 }
                 Row {

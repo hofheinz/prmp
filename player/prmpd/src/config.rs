@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The configuration format this prmpd reads natively.
-pub const CONFIG_VERSION: u32 = 30;
+pub const CONFIG_VERSION: u32 = 31;
 
 /// The whole file: one field per `[section]`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -46,6 +46,16 @@ pub struct Config {
     pub web: WebConfig,
     pub input: InputConfig,
     pub info_pages: InfoPagesConfig,
+}
+
+/// A setting that may be left out: `""` is the same.
+fn set<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: From<String>,
+{
+    let s = String::deserialize(d)?;
+    Ok(Some(s.trim()).filter(|s| !s.is_empty()).map(|s| T::from(s.to_string())))
 }
 
 /// Pages with the weather, football and the like, on the TV (since config
@@ -362,6 +372,7 @@ impl Default for OnlineVideoConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct MetadataConfig {
     /// Default: `metadata` in the state directory.
+    #[serde(deserialize_with = "set")]
     pub path: Option<PathBuf>,
 }
 
@@ -373,6 +384,7 @@ pub struct RecordingsConfig {
     /// `path`, and `[live_tv] enabled` to have channels).
     pub enabled: bool,
     /// Folder for recordings.
+    #[serde(deserialize_with = "set")]
     pub path: Option<PathBuf>,
     /// Most space all recordings may take (GB); 0: no limit but `keep_free_gb`.
     pub max_gb: u64,
@@ -463,6 +475,7 @@ pub struct LightsConfig {
     /// MQTT user name; empty: none.
     pub mqtt_username: String,
     /// File holding the MQTT password (keep it mode 0600).
+    #[serde(deserialize_with = "set")]
     pub mqtt_password_file: Option<PathBuf>,
 }
 
@@ -674,6 +687,7 @@ pub struct AudibleConfig {
     /// Activation bytes for playing your own Audible `.aax` files: 8 hex digits.
     pub activation_bytes: String,
     /// Or a file holding them (read once at start-up; keep it mode 0600).
+    #[serde(deserialize_with = "set")]
     pub activation_bytes_file: Option<PathBuf>,
 }
 
@@ -710,7 +724,7 @@ pub enum VolumeTarget {
 /// (`tv_standby` in the status), which overrides the configured one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum OnTvStandby {
+pub enum TvStandby {
     /// `pause`: playback pauses.
     Pause,
     /// `stop`: playback stops.
@@ -771,7 +785,7 @@ pub struct CecConfig {
     /// eARC link to the soundbar is up and the first second is not lost.
     pub power_on_delay_ms: u64,
     /// When the TV goes to standby (default `pause`).
-    pub on_tv_standby: OnTvStandby,
+    pub tv_standby: TvStandby,
     /// With `rewake`, a standby counts as automatic (and is undone) only if
     /// the TV has been on this long without a remote key seen by us; an
     /// earlier standby is taken as the user's and pauses.
@@ -800,6 +814,7 @@ pub struct DisplayConfig {
     /// Hold a black picture on the HDMI output.
     pub black_screen: bool,
     /// Connector name such as "HDMI-A-1" (default: first connected HDMI).
+    #[serde(deserialize_with = "set")]
     pub connector: Option<String>,
     /// After this many minutes without playback, stop the HDMI picture and
     /// put the TV in standby (if prmp is what it shows). 0 = never.
@@ -875,7 +890,7 @@ impl Default for CecConfig {
             osd_name: "prmp".into(),
             volume_target: VolumeTarget::Auto,
             power_on_delay_ms: 3000,
-            on_tv_standby: OnTvStandby::Pause,
+            tv_standby: TvStandby::Pause,
             rewake_min_on_minutes: 200,
             pause_on_source_change: true,
             remote_keys: true,
@@ -1361,6 +1376,15 @@ fn migrate_table_to(t: &mut toml::Table, from: u32, to: u32) {
                     }
                 }
             }
+            // 30 → 31: [cec] on_tv_standby is called tv_standby, like the
+            // rest of what follows the TV.
+            30 => {
+                if let Some(c) = t.get_mut("cec").and_then(|c| c.as_table_mut())
+                    && let Some(m) = c.remove("on_tv_standby")
+                {
+                    c.entry("tv_standby").or_insert(m);
+                }
+            }
             _ => unreachable!("no migration from version {v}"),
         }
     }
@@ -1411,6 +1435,12 @@ fn migrate_text_to(text: &str, from: u32, to: u32) -> String {
             25 => add_section(&mut out, "input", INPUT_SECTION_26),
             28 => add_section(&mut out, "info_pages", INFO_PAGES_SECTION),
             29 => out = v30_input_text(&out),
+            30 => {
+                out = out.replace("on_tv_standby", "tv_standby");
+                for (old, new) in V31_COMMENTS {
+                    out = out.replace(old, new);
+                }
+            }
             18 => {
                 // A file without the section keeps recording off (the default).
                 if has_section(&out, "recordings") {
@@ -2005,6 +2035,11 @@ const V5_COMMENTS: &[(&str, &str)] = &[
     ("played by mpv with the [video] settings", "played by mpv with the [mpv] settings"),
     ("`prmpctl tv import FILE`", "`prmpctl live-tv import FILE`"),
 ];
+/// 30 → 31: prmpctl's commands for these settings.
+const V31_COMMENTS: &[(&str, &str)] = &[
+    ("`prmpctl video mode`", "`prmpctl settings video_mode`"),
+    ("`prmpctl video subtitles`", "`prmpctl settings subtitles`"),
+];
 /// Comment heading a section the migration creates.
 fn new_section_comment(name: &str) -> Option<&'static str> {
     match name {
@@ -2419,7 +2454,7 @@ impl Config {
             "[video] enabled = true needs a path"
         );
         anyhow::ensure!(
-            !self.recordings.enabled || self.recordings.path.as_ref().is_some_and(|p| !p.as_os_str().is_empty()),
+            !self.recordings.enabled || self.recordings.path.is_some(),
             "[recordings] enabled = true needs a path"
         );
         anyhow::ensure!(
@@ -2440,7 +2475,15 @@ impl Config {
             !self.lights.mqtt_base_topic.contains(['+', '#']),
             "[lights] mqtt_base_topic must not contain MQTT wildcards"
         );
-        anyhow::ensure!(!self.radio.tcp_ports.contains(&0), "[radio] tcp_ports: 1 to 65535");
+        for (name, ports) in [
+            ("live_tv", &self.live_tv.tcp_ports),
+            ("radio", &self.radio.tcp_ports),
+            ("online_video", &self.online_video.tcp_ports),
+            ("web", &self.web.tcp_ports),
+            ("downloads", &self.downloads.tcp_ports),
+        ] {
+            anyhow::ensure!(!ports.contains(&0), "[{name}] tcp_ports: 1 to 65535");
+        }
         let d = self.radio.directory.trim();
         anyhow::ensure!(
             d == "auto"
@@ -2461,7 +2504,6 @@ impl Config {
                 !o.format.trim().is_empty() && !o.format.chars().any(char::is_whitespace),
                 "[online_video] format must be a yt-dlp format selection without spaces"
             );
-            anyhow::ensure!(!o.tcp_ports.contains(&0), "[online_video] tcp_ports: 1 to 65535");
             anyhow::ensure!((1..=50).contains(&o.search_results), "[online_video] search_results must be 1 to 50");
             anyhow::ensure!(
                 o.cookies.trim().is_empty() || Path::new(o.cookies.trim()).is_absolute(),
@@ -2797,6 +2839,46 @@ mod tests {
         let cfg = Config::parse(&new).unwrap().0;
         assert_eq!((cfg.web.zoom, cfg.web.stream_limit), (PageZoom::Auto, StreamLimit::Auto));
         assert!(include_str!("../../../deploy/prmp.toml.example").contains(WEB_ZOOM_COMMENT));
+    }
+
+    #[test]
+    fn migration_30_to_31_renames_tv_standby() {
+        for (old, new) in [
+            (
+                "version = 30\n# with `prmpctl video mode`.\n[cec]\n# mine: on_tv_standby\n  on_tv_standby = \"rewake\" # x\ntv_on = \"resume\"\n",
+                "version = 31\n# with `prmpctl settings video_mode`.\n[cec]\n# mine: tv_standby\n  tv_standby = \"rewake\" # x\ntv_on = \"resume\"\n",
+            ),
+            ("version = 30\ncec.on_tv_standby = \"rewake\"\n", "version = 31\ncec.tv_standby = \"rewake\"\n"),
+            ("version = 30\n[cec]\n#on_tv_standby = \"stop\"\n", "version = 31\n[cec]\n#tv_standby = \"stop\"\n"),
+        ] {
+            assert_eq!(migrate_text_to(old, 30, 31), new);
+            let mut table: toml::Table = toml::from_str(old).unwrap();
+            migrate_table_to(&mut table, 30, 31);
+            assert_eq!(toml::from_str::<toml::Table>(new).unwrap(), table);
+            let cfg = Config::parse(old).unwrap().0;
+            let want = if old.contains('#') && old.contains("stop") { TvStandby::Pause } else { TvStandby::Rewake };
+            assert_eq!(cfg.cec.tv_standby, want);
+        }
+    }
+
+    /// `""` is the same as leaving the line out.
+    #[test]
+    fn empty_is_not_set() {
+        let text = "[recordings]\npath = \"\"\n[metadata]\npath = \" \"\n[lights]\nmqtt_password_file = \"\"\n\
+                    [audible]\nactivation_bytes_file = \"\"\n[display]\nconnector = \"\"\n";
+        let c = Config::parse(&format!("version = {CONFIG_VERSION}\n{text}")).unwrap().0;
+        assert_eq!((c.recordings.path, c.metadata.path, c.display.connector), (None, None, None));
+        assert_eq!((c.lights.mqtt_password_file, c.audible.activation_bytes_file), (None, None));
+    }
+
+    /// A port of 0 is refused wherever ports are given.
+    #[test]
+    fn ports_from_one() {
+        for part in ["live_tv", "radio", "online_video", "web", "downloads"] {
+            let e =
+                Config::parse(&format!("version = {CONFIG_VERSION}\n[{part}]\ntcp_ports = [443, 0]\n")).unwrap_err();
+            assert!(e.to_string().contains(&format!("[{part}] tcp_ports")), "{e}");
+        }
     }
 
     #[test]

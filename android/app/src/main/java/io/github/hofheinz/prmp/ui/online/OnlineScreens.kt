@@ -4,6 +4,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Info
+import io.github.hofheinz.prmp.api.Part
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.videos.rememberHere
 import io.github.hofheinz.prmp.ui.videos.hereNote
@@ -484,7 +486,7 @@ private fun SearchTab(vm: OnlineViewModel, state: OnlineUi, onAddToPlaylist: (On
     val playlists = state.searchKind == "playlist"
     val mediathek = state.searchKind == "mediathek"
     val snap by vm.repo.status.collectAsStateWithLifecycle()
-    val hasMediathek = "mediathek" in snap?.status?.server?.capabilities.orEmpty()
+    val hasMediathek = snap.has(Part.MEDIATHEK)
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,

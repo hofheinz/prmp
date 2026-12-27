@@ -117,7 +117,7 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
     }
     if (newRoom) {
         NameDialog(stringResource(R.string.light_new_room), onDismiss = { newRoom = false }) { name ->
-            vm.run(after = { r -> r?.id?.let(onRoom) }) { createLightGroup(name, room = true) }
+            vm.run(after = { r -> r?.group?.let(onRoom) }) { createLightGroup(name, room = true) }
         }
     }
 }

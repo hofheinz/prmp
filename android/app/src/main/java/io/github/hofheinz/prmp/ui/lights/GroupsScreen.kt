@@ -88,6 +88,6 @@ fun GroupsScreen(onBack: () -> Unit, onGroup: (Long) -> Unit) {
                     Text(stringResource(R.string.light_group_is_room))
                 }
             },
-        ) { name -> vm.run(after = { r -> r?.id?.let(onGroup) }) { createLightGroup(name, room) } }
+        ) { name -> vm.run(after = { r -> r?.group?.let(onGroup) }) { createLightGroup(name, room) } }
     }
 }

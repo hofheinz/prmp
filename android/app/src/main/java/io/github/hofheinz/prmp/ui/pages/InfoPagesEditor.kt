@@ -74,8 +74,10 @@ import io.github.hofheinz.prmp.api.InfoLeague
 import io.github.hofheinz.prmp.api.InfoPage
 import io.github.hofheinz.prmp.api.InfoPlace
 import io.github.hofheinz.prmp.api.NamedText
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.MenuItem
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
@@ -160,7 +162,6 @@ fun InfoPagesEditor(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val settings by repo.info.collectAsStateWithLifecycle()
     val snap by repo.status.collectAsStateWithLifecycle()
-    val caps = snap?.status?.server?.capabilities.orEmpty()
     val remote by repo.keys.collectAsStateWithLifecycle()
     val assigned = remote?.assigned.orEmpty().associate { it.key to it.action }
     var editing by remember { mutableStateOf<Editing?>(null) }
@@ -229,7 +230,7 @@ fun InfoPagesEditor(onBack: () -> Unit) {
                         val place = (p.items + pages.flatMap { it.items }).firstNotNullOfOrNull { it.place }
                         AddItem { kind -> editing = Editing(i, null, newItem(kind, place)) }
                     }
-                    if ("keys" in caps) {
+                    if (snap.has(Part.KEYS)) {
                         val names = remote?.assigned.orEmpty().filter { infoPageOf(it.action) == i }.map { it.keyText }
                         ListItem(
                             leadingContent = { Icon(Icons.Filled.SettingsRemote, null) },
@@ -256,7 +257,7 @@ fun InfoPagesEditor(onBack: () -> Unit) {
                 )
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.pages_fuel_key)) },
-                    supportingContent = { Text(stringResource(if (s.fuelKey) R.string.pages_fuel_key_set else R.string.pages_fuel_key_missing)) },
+                    supportingContent = { Text(stringResource(if (s.hasFuelKey) R.string.pages_fuel_key_set else R.string.pages_fuel_key_missing)) },
                     modifier = Modifier.clickable { fuelKey = true },
                 )
                 Spacer(Modifier.height(24.dp))
@@ -265,7 +266,7 @@ fun InfoPagesEditor(onBack: () -> Unit) {
     }
 
     editing?.let { e ->
-        ItemDialog(e.value, new = e.item == null, needsKey = s?.fuelKey == false, onDismiss = { editing = null }) { v ->
+        ItemDialog(e.value, new = e.item == null, needsKey = s?.hasFuelKey == false, onDismiss = { editing = null }) { v ->
             editing = null
             change(e.page) { items -> if (e.item == null) items + v else items.mapIndexed { j, old -> if (j == e.item) v else old } }
         }
@@ -319,7 +320,7 @@ fun InfoPagesEditor(onBack: () -> Unit) {
         }
     }
     if (fuelKey) {
-        FuelKeyDialog(set = s?.fuelKey == true, onDismiss = { fuelKey = false }, onPage = { openUrl(ctx, FUEL_KEY_PAGE) }) { key ->
+        FuelKeyDialog(set = s?.hasFuelKey == true, onDismiss = { fuelKey = false }, onPage = { openUrl(ctx, FUEL_KEY_PAGE) }) { key ->
             fuelKey = false
             scope.launch { repo.changeInfo { setInfo(fuelKey = key) } }
         }
@@ -414,8 +415,6 @@ private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismis
     var searching by remember { mutableStateOf(new && item.kind != "football" && item.place == null) }
     var choosing by remember { mutableStateOf(false) }
     var favourites by remember { mutableStateOf(false) }
-    val snap by LocalContext.current.app.repository.status.collectAsStateWithLifecycle()
-    val withTeams = "info_teams" in snap?.status?.server?.capabilities.orEmpty()
     val complete = if (i.kind == "football") !i.leagues.isNullOrEmpty() else i.place != null
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -427,13 +426,11 @@ private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismis
                     val none = stringResource(R.string.pages_leagues_none)
                     Setting(R.string.pages_leagues, i.leagues.orEmpty().joinToString("\n") { it.name }.ifEmpty { none }) { choosing = true }
                     val teams = i.teams.orEmpty()
-                    if (withTeams) {
-                        Setting(R.string.pages_teams, teams.joinToString(", ").ifEmpty { stringResource(R.string.pages_teams_none) }) {
-                            if (!i.leagues.isNullOrEmpty()) favourites = true
-                        }
+                    Setting(R.string.pages_teams, teams.joinToString(", ").ifEmpty { stringResource(R.string.pages_teams_none) }) {
+                        if (!i.leagues.isNullOrEmpty()) favourites = true
                     }
                     Toggle(R.string.pages_show_table, null, i.table != false) { i = i.copy(table = it) }
-                    if (withTeams && teams.isNotEmpty() && i.table != false) {
+                    if (teams.isNotEmpty() && i.table != false) {
                         Toggle(R.string.pages_highlight, null, i.highlight != false) { i = i.copy(highlight = it) }
                     }
                     Note(R.string.pages_football_note)

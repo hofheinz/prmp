@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
 
 private val TV_STANDBY = listOf("pause", "stop", "rewake")
@@ -48,10 +49,9 @@ fun TvSettings(onRemoteKeys: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
-    val caps = st.server?.capabilities.orEmpty()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    if ("keys" in caps) RemoteKeysSetting(onRemoteKeys)
-    if ("volume_on_tv" in caps && st.volumeControl.adjustable) {
+    if (st.has(Part.KEYS)) RemoteKeysSetting(onRemoteKeys)
+    if (st.volume.adjustable) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_volume_on_tv)) },
             supportingContent = { Text(stringResource(R.string.settings_volume_on_tv_text)) },
@@ -59,25 +59,21 @@ fun TvSettings(onRemoteKeys: () -> Unit) {
             modifier = Modifier.clickable { repo.command { setOptions(volumeOnTv = !st.volumeOnTv) } },
         )
     }
-    if ("tv_standby" in caps) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_tv_standby)) },
-            supportingContent = { Text(stringResource(tvStandbyLabel(st.tvStandby))) },
-            modifier = Modifier.clickable { dialog = "tv" },
-        )
-    }
-    if ("tv_on" in caps) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_tv_on)) },
-            supportingContent = { Text(stringResource(tvOnLabel(st.tvOn))) },
-            modifier = Modifier.clickable { dialog = "tv_on" },
-        )
-    }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_tv_standby)) },
+        supportingContent = { Text(stringResource(tvStandbyLabel(st.tvStandby))) },
+        modifier = Modifier.clickable { dialog = "tv" },
+    )
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_tv_on)) },
+        supportingContent = { Text(stringResource(tvOnLabel(st.tvOn))) },
+        modifier = Modifier.clickable { dialog = "tv_on" },
+    )
     // Only what this player has (live TV, radio), besides what is set.
     val idleChoices = TV_ON_IDLE.filter {
-        it == st.tvOnIdle || it == "blank" || (it == "live_tv" && "tv" in caps) || (it == "radio" && "radio" in caps)
+        it == st.tvOnIdle || it == "blank" || (it == "live_tv" && st.has(Part.TV)) || (it == "radio" && st.has(Part.RADIO))
     }
-    if ("tv_on_idle" in caps && idleChoices.size > 1) {
+    if (idleChoices.size > 1) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_tv_on_idle)) },
             supportingContent = { Text(stringResource(tvOnIdleLabel(st.tvOnIdle))) },

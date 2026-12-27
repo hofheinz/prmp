@@ -23,4 +23,4 @@ Changes that follow the music are sent at once and only once, confirmed only by 
 
 What to expect: many lights (IKEA Trådfri among them) handle a few changes per second, with an occasional one missed. That suits colour and brightness that change with the music, less so a flash on every beat of a fast song. If things go well for a while and then lag and drop, the network is overloaded, often by group broadcasts (which prmp no longer uses for the music). The *Mood* effect sends only a few changes a minute. More mains-powered lights make the network more robust, because each passes on frames, but they do not make a single light faster.
 
-On the player, **prmpctl lights diag** and **prmpctl lights test sync|rate|stop** show the same.
+On the player, **prmpctl lights diagnostics** and **prmpctl lights test sync|rate|stop** show the same.

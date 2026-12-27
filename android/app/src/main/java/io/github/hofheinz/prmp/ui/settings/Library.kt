@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.plural
 import java.io.IOException
 import kotlinx.coroutines.launch
@@ -108,7 +110,7 @@ internal fun MetadataFillItem() {
 internal fun MetadataExportItem() {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
-    if ("metadata_files" !in snap?.status?.server?.capabilities.orEmpty()) return
+    if (!snap.has(Part.VIDEOS)) return
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }

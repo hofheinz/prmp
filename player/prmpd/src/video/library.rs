@@ -10,7 +10,7 @@ use crate::clock::now;
 use crate::db::{Db, has_column};
 use crate::util::mtime;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read;
@@ -434,6 +434,18 @@ fn sort_title(t: &str) -> String {
         }
     }
     lower
+}
+
+/// The order of the list of videos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoSort {
+    #[default]
+    Title,
+    /// Newest in the library first.
+    Added,
+    /// Newest film first.
+    Year,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1536,13 +1548,12 @@ impl VideoLibrary {
         })
     }
 
-    /// All videos, by title (`sort = "title"`), newest first (`"added"`) or
-    /// by year (`"year"`).
-    pub fn list(&self, sort: &str) -> anyhow::Result<Vec<Video>> {
+    /// All videos.
+    pub fn list(&self, sort: VideoSort) -> anyhow::Result<Vec<Video>> {
         let order = match sort {
-            "added" => "v.added DESC, v.sort_title, v.season, v.disc",
-            "year" => "v.year DESC, v.sort_title, v.season, v.disc",
-            _ => "v.sort_title, v.year, v.season, v.disc",
+            VideoSort::Title => "v.sort_title, v.year, v.season, v.disc",
+            VideoSort::Added => "v.added DESC, v.sort_title, v.season, v.disc",
+            VideoSort::Year => "v.year DESC, v.sort_title, v.season, v.disc",
         };
         let conn = self.db.conn();
         let mut q = conn.prepare(&format!("{} ORDER BY {order}", Self::SELECT))?;
@@ -1938,7 +1949,7 @@ impl VideoLibrary {
 
     /// Other discs of the same series and season (or seasons).
     fn siblings(&self, v: &Video) -> anyhow::Result<Vec<Video>> {
-        let all = self.list("title")?;
+        let all = self.list(VideoSort::Title)?;
         Ok(all
             .into_iter()
             .filter(|o| {
@@ -2064,7 +2075,7 @@ impl VideoLibrary {
     fn season_offset(&self, v: &Video, s: i32) -> anyhow::Result<Start<i32>> {
         let none = (1, true, Vec::new());
         let Some(m) = self
-            .list("title")?
+            .list(VideoSort::Title)?
             .into_iter()
             .filter(|o| o.series && o.last_season == Some(s) && o.season.is_some_and(|f| f < s) && same_series(o, v))
             .max_by_key(|o| (o.season, o.disc, o.kind == v.kind))
@@ -2096,7 +2107,7 @@ impl VideoLibrary {
     /// after their last one.
     fn after_season(&self, v: &Video, a: i32, length: Option<EpisodeLength>) -> anyhow::Result<Start<Pos>> {
         let pure: Vec<Video> = self
-            .list("title")?
+            .list(VideoSort::Title)?
             .into_iter()
             .filter(|o| o.series && o.season == Some(a) && o.last_season.is_none() && same_series(o, v))
             .collect();
@@ -2106,7 +2117,7 @@ impl VideoLibrary {
             // No disc of the season alone: it starts here, counted if a
             // disc ends with it or one of the season before is there
             // (else the season's first discs may be missing).
-            let before = self.list("title")?.iter().any(|o| {
+            let before = self.list(VideoSort::Title)?.iter().any(|o| {
                 o.series
                     && same_series(o, v)
                     && o.season.is_some_and(|f| f < a)
@@ -2178,7 +2189,7 @@ impl VideoLibrary {
 
     /// Whether another disc of `v`'s series has a season.
     fn series_has_seasons(&self, v: &Video) -> anyhow::Result<bool> {
-        Ok(self.list("title")?.iter().any(|o| o.series && o.season.is_some() && same_series(o, v)))
+        Ok(self.list(VideoSort::Title)?.iter().any(|o| o.series && o.season.is_some() && same_series(o, v)))
     }
 
     /// Where disc `disc` without a season (or of several) starts: counted
@@ -2233,7 +2244,7 @@ impl VideoLibrary {
     /// episodes over the discs of a season). Blocking; a few sectors each.
     pub fn read_series_titles(&self) -> anyhow::Result<usize> {
         let mut read = 0;
-        for v in self.list("title")?.iter().filter(|v| v.series && v.kind != Kind::File) {
+        for v in self.list(VideoSort::Title)?.iter().filter(|v| v.series && v.kind != Kind::File) {
             if !self.titles_cached(v) && self.disc_titles(v).is_some() {
                 read += 1;
             }
@@ -2282,8 +2293,11 @@ impl VideoLibrary {
     fn lay_out_series(&self, v: &Video, d: &Value) -> anyhow::Result<Option<SeriesOrder>> {
         let eps = guide_in_order(d);
         let guide_seasons: BTreeSet<i32> = eps.iter().filter_map(|e| e["season"].as_i64()).map(|s| s as i32).collect();
-        let discs: Vec<Video> =
-            self.list("title")?.into_iter().filter(|o| o.series && o.season.is_some() && same_series(o, v)).collect();
+        let discs: Vec<Video> = self
+            .list(VideoSort::Title)?
+            .into_iter()
+            .filter(|o| o.series && o.season.is_some() && same_series(o, v))
+            .collect();
         let seasons: BTreeSet<i32> =
             discs.iter().flat_map(|o| o.season.map(|s| s..=o.last_season.unwrap_or(s)).into_iter().flatten()).collect();
         let (Some(&g0), Some(&g1), Some(&first)) = (guide_seasons.first(), guide_seasons.last(), seasons.first())
@@ -2689,7 +2703,7 @@ impl VideoLibrary {
         let dir = self.meta.export_dir();
         let videos = match only {
             Some(id) => vec![self.get(id)?.ok_or_else(|| anyhow::anyhow!("no such video"))?],
-            None => self.list("title")?,
+            None => self.list(VideoSort::Title)?,
         };
         let mut report = ExportReport {
             folder: dir.display().to_string(),
@@ -2915,7 +2929,7 @@ https://www.imdb.com/title/tt0082096/
         std::fs::write(r.join("Alien/film.mkv"), b"x").unwrap();
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        let v = lib.list("title").unwrap().remove(0);
+        let v = lib.list(VideoSort::Title).unwrap().remove(0);
         assert_eq!(v.imdb, None);
         lib.set_resume(&v, Some((60_000, None))).unwrap();
         lib.set_title_episode(&v, 2, Some(5), None).unwrap();
@@ -2928,7 +2942,7 @@ https://www.imdb.com/title/tt0082096/
         )
         .unwrap();
         lib.scan().unwrap();
-        let v = lib.list("title").unwrap().remove(0);
+        let v = lib.list(VideoSort::Title).unwrap().remove(0);
         assert_eq!(v.imdb.as_deref(), Some("tt0078748"));
         assert_eq!(v.resume_ms, Some(60_000));
         assert_eq!(lib.title_names(&v).unwrap()[&3], "Making of");
@@ -2953,7 +2967,7 @@ https://www.imdb.com/title/tt0082096/
         }
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        let by_path = |p: &str| lib.list("title").unwrap().into_iter().find(|v| v.path == p).unwrap();
+        let by_path = |p: &str| lib.list(VideoSort::Title).unwrap().into_iter().find(|v| v.path == p).unwrap();
         let (a, b) = (by_path("Alien.mkv"), by_path("Alien (Director's Cut).mkv"));
         assert_eq!(a.imdb, b.imdb);
         assert_ne!(a.state_key, b.state_key);
@@ -2987,7 +3001,7 @@ https://www.imdb.com/title/tt0082096/
             .unwrap();
         }
         lib.scan().unwrap();
-        let all = lib.list("title").unwrap();
+        let all = lib.list(VideoSort::Title).unwrap();
         let keys: HashSet<&str> = all.iter().map(|v| v.state_key.as_str()).collect();
         assert_eq!(keys.len(), 3);
         // The first indexed keeps the position; the others start afresh.
@@ -3014,7 +3028,7 @@ https://www.imdb.com/title/tt0082096/
         std::fs::write(r.join("StarTrekVoyager-S2D3-tt0112178.nfo"), include_str!("../testdata/voyager.nfo")).unwrap();
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        let v = lib.list("title").unwrap().remove(0);
+        let v = lib.list(VideoSort::Title).unwrap().remove(0);
         assert_eq!(v.imdb.as_deref(), Some("tt0112178"));
         assert!(v.series);
         assert_eq!(v.nfo.as_deref(), Some("StarTrekVoyager-S2D3-tt0112178.nfo"));
@@ -3034,7 +3048,7 @@ https://www.imdb.com/title/tt0082096/
         std::fs::write(r.join("StarTrekVoyager-S2D3-tt0112178.nfo"), "<show><title>X</title></show>").unwrap();
         lib.reread_nfo().unwrap();
         lib.scan().unwrap();
-        let v = lib.list("title").unwrap().remove(0);
+        let v = lib.list(VideoSort::Title).unwrap().remove(0);
         assert_eq!(v.nfo_problem.as_deref(), Some("no IMDb ID in the .nfo file"));
     }
 
@@ -3080,7 +3094,7 @@ https://www.imdb.com/title/tt0082096/
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         let s = lib.scan().unwrap();
         assert_eq!((s.added, s.total), (3, 3));
-        let all = lib.list("title").unwrap();
+        let all = lib.list(VideoSort::Title).unwrap();
         let titles: Vec<_> = all.iter().map(|v| v.title.as_str()).collect();
         assert_eq!(titles, ["Das Boot", "clip", "Other Film"]);
         let boot = &all[0];
@@ -3098,7 +3112,7 @@ https://www.imdb.com/title/tt0082096/
         // The same with an empty folder where the disk would be.
         std::fs::create_dir(r).unwrap();
         assert!(lib.scan().unwrap_err().to_string().contains("is empty (mounted?)"));
-        assert_eq!(lib.list("title").unwrap().len(), 3);
+        assert_eq!(lib.list(VideoSort::Title).unwrap().len(), 3);
         std::fs::remove_dir(r).unwrap();
         std::fs::rename(&away, r).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -3143,7 +3157,7 @@ https://www.imdb.com/title/tt0082096/
         std::fs::write(r.join("Voyager-S2D3.nfo"), SHOW.replace("<disc>3</disc>", "")).unwrap();
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        let all = lib.list("title").unwrap();
+        let all = lib.list(VideoSort::Title).unwrap();
         assert_eq!(
             all.iter().map(|v| (v.series, v.season, v.disc)).collect::<Vec<_>>(),
             [(true, Some(2), Some(2)), (true, Some(2), Some(3))]
@@ -3216,7 +3230,7 @@ https://www.imdb.com/title/tt0082096/
         .unwrap();
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        let v = lib.list("title").unwrap().remove(0);
+        let v = lib.list(VideoSort::Title).unwrap().remove(0);
         assert_eq!((v.kind, v.series), (Kind::Bluray, true));
         // As 0.6.8 kept them: mpv's titles (play all, the episodes, a
         // title of unclear length twice), state by mpv's numbers.
@@ -3310,7 +3324,7 @@ https://www.imdb.com/title/tt0082096/
     }
 
     fn by_disc(lib: &VideoLibrary, disc: i32) -> Video {
-        lib.list("title").unwrap().into_iter().find(|v| v.disc == Some(disc)).unwrap()
+        lib.list(VideoSort::Title).unwrap().into_iter().find(|v| v.disc == Some(disc)).unwrap()
     }
 
     /// Disc, first and last episode, and how they were found.
@@ -3335,7 +3349,7 @@ https://www.imdb.com/title/tt0082096/
         }
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        assert!(lib.list("title").unwrap().iter().all(|v| v.title == "Some Show" && v.series));
+        assert!(lib.list(VideoSort::Title).unwrap().iter().all(|v| v.title == "Some Show" && v.series));
         assert_eq!(lib.read_series_titles().unwrap(), 4);
         assert_eq!(lib.read_series_titles().unwrap(), 0);
         assert_eq!(first(&lib, 1), (Some(1), Some(Counted), vec![]));
@@ -3413,7 +3427,7 @@ https://www.imdb.com/title/tt0082096/
         }
         let lib = VideoLibrary::open(r, state.path(), test_meta(state.path())).unwrap();
         lib.scan().unwrap();
-        assert!(lib.list("title").unwrap().iter().all(|v| v.series && v.season.is_none()));
+        assert!(lib.list(VideoSort::Title).unwrap().iter().all(|v| v.series && v.season.is_none()));
         lib.read_series_titles().unwrap();
         // (episode, season) of each episode title, in disc order.
         let numbers = |disc: i32| -> Vec<(Option<i32>, Option<i32>)> {
@@ -3475,7 +3489,11 @@ https://www.imdb.com/title/tt0082096/
         .unwrap();
         lib.scan().unwrap();
         let seasonless = |disc: i32| -> Video {
-            lib.list("title").unwrap().into_iter().find(|v| v.disc == Some(disc) && v.season.is_none()).unwrap()
+            lib.list(VideoSort::Title)
+                .unwrap()
+                .into_iter()
+                .find(|v| v.disc == Some(disc) && v.season.is_none())
+                .unwrap()
         };
         let t = lib.titles(&seasonless(1)).unwrap();
         assert!(t.titles.iter().filter(|t| t.role == Role::Episode).all(|t| t.episode.is_none()));
@@ -3507,7 +3525,11 @@ https://www.imdb.com/title/tt0082096/
         lib.scan().unwrap();
         lib.read_series_titles().unwrap();
         let disc = |season: i32, last: Option<i32>| -> Video {
-            lib.list("title").unwrap().into_iter().find(|v| v.season == Some(season) && v.last_season == last).unwrap()
+            lib.list(VideoSort::Title)
+                .unwrap()
+                .into_iter()
+                .find(|v| v.season == Some(season) && v.last_season == last)
+                .unwrap()
         };
         let mixed = disc(5, Some(6));
         assert_eq!((mixed.disc, mixed.series), (Some(1), true));
@@ -3571,8 +3593,12 @@ https://www.imdb.com/title/tt0082096/
         .unwrap();
         lib.scan().unwrap();
         lib.read_series_titles().unwrap();
-        let d2 =
-            lib.list("title").unwrap().into_iter().find(|v| v.last_season == Some(6) && v.disc == Some(2)).unwrap();
+        let d2 = lib
+            .list(VideoSort::Title)
+            .unwrap()
+            .into_iter()
+            .find(|v| v.last_season == Some(6) && v.disc == Some(2))
+            .unwrap();
         assert_eq!(numbers(&d2), [(Some(4), Some(6)), (Some(5), Some(6))]);
         assert_eq!(basis(&d2), [(1, 3, 3, Set)]);
         assert_eq!(lib.titles(&s6).unwrap().first_episode, Some(6));
@@ -3598,7 +3624,11 @@ https://www.imdb.com/title/tt0082096/
         lib.scan().unwrap();
         lib.read_series_titles().unwrap();
         let disc = |season: i32, d: i32| -> Video {
-            lib.list("title").unwrap().into_iter().find(|v| v.season == Some(season) && v.disc == Some(d)).unwrap()
+            lib.list(VideoSort::Title)
+                .unwrap()
+                .into_iter()
+                .find(|v| v.season == Some(season) && v.disc == Some(d))
+                .unwrap()
         };
         assert_eq!(lib.titles(&disc(1, 1)).unwrap().series_order, None);
         let eps: Vec<serde_json::Value> = [(1968, 1), (1971, 4), (1972, 3), (1973, 2)]
@@ -3659,7 +3689,11 @@ https://www.imdb.com/title/tt0082096/
         lib.scan().unwrap();
         lib.read_series_titles().unwrap();
         let disc = |season: i32, d: i32| -> Video {
-            lib.list("title").unwrap().into_iter().find(|v| v.season == Some(season) && v.disc == Some(d)).unwrap()
+            lib.list(VideoSort::Title)
+                .unwrap()
+                .into_iter()
+                .find(|v| v.season == Some(season) && v.disc == Some(d))
+                .unwrap()
         };
         let eps: Vec<serde_json::Value> = [(1968, 2), (1971, 4), (1972, 4), (1973, 2)]
             .iter()
@@ -3888,7 +3922,7 @@ https://www.imdb.com/title/tt0082096/
             "episodes": [{"season": 1, "number": 4, "name": "The Naked Time", "summary": "A virus."},
                          {"season": 1, "number": 5, "name": "The Enemy Within"}]});
         lib.set_details(&d2, &details).unwrap();
-        let boot = lib.list("title").unwrap().into_iter().find(|v| v.title == "Das Boot").unwrap();
+        let boot = lib.list(VideoSort::Title).unwrap().into_iter().find(|v| v.title == "Das Boot").unwrap();
         lib.set_main_title(&boot, Some(2)).unwrap();
         let want: Vec<_> = lib.titles(&d2).unwrap().titles.iter().map(|t| (t.id, t.role, t.episode)).collect();
         assert_eq!(want, [(0, Role::Extra, None), (1, Role::Episode, Some(4)), (2, Role::Episode, Some(5))]);
@@ -3954,7 +3988,7 @@ https://www.imdb.com/title/tt0082096/
         assert_eq!(d["summary"], "The crew of the Enterprise.\nIn space.");
         assert_eq!(d["episodes"][1]["name"], "The Enemy Within");
         assert_eq!(d["episodes"].as_array().unwrap().len(), 2);
-        let boot = lib.list("title").unwrap().into_iter().find(|v| v.title == "Das Boot").unwrap();
+        let boot = lib.list(VideoSort::Title).unwrap().into_iter().find(|v| v.title == "Das Boot").unwrap();
         assert_eq!(lib.titles(&boot).unwrap().main_title, Some(2));
         // What was set on the player wins over the file at the next reading.
         lib.set_title_episode(&d2, 1, Some(40), None).unwrap();

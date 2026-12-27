@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.DiscTitles
 import io.github.hofheinz.prmp.api.EpisodeInfo
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.Video
 import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.api.VideoHit
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
+import io.github.hofheinz.prmp.data.parts
 
 /** The video library, while loading or scanning, or an error. */
 data class VideosUi(val videos: List<Video> = emptyList(), val loading: Boolean = true, val scanning: Boolean = false, val error: String? = null)
@@ -125,9 +127,8 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
 
     private fun lang() = if (Locale.getDefault().language == "de") "de" else "en"
 
-    /** The player downloads details (0.6.14 on, unless switched off there). */
-    private fun downloadsOff(): Boolean =
-        repo.status.value?.status?.server?.capabilities?.let { "downloads" !in it } == true
+    /** The player may not download details. */
+    private fun downloadsOff(): Boolean = repo.status.value.parts?.let { Part.DOWNLOADS !in it } == true
 
     /** A failed lookup or search, in words. */
     private fun lookupMessage(e: Exception): String = when ((e as? io.github.hofheinz.prmp.api.ApiException)?.code) {
@@ -222,12 +223,6 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
         }
     }
 
-    /** The player keeps episode numbers per title (0.6.9 on). */
-    val titleEpisodes: Boolean get() = "title_episodes" in repo.status.value?.status?.server?.capabilities.orEmpty()
-
-    /** The player keeps episodes of other seasons and metadata files (0.6.11 on). */
-    val metadataFiles: Boolean get() = "metadata_files" in repo.status.value?.status?.server?.capabilities.orEmpty()
-
     /** Set the episode number of [title] (0: not an episode; null: counted), of [season] if not the disc's. */
     fun setTitleEpisode(title: Long, episode: Int?, season: Int? = null, count: Int = 1) {
         viewModelScope.launch {
@@ -241,9 +236,6 @@ class VideoViewModel(application: Application, handle: SavedStateHandle) : Andro
             }
         }
     }
-
-    /** The player names titles and takes titles holding several episodes (0.7.3 on). */
-    val titleNames: Boolean get() = "title_names" in repo.status.value?.status?.server?.capabilities.orEmpty()
 
     /** Name [title]; null: the name from the episode guide. */
     fun setTitleName(title: Long, name: String?) {

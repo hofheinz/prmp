@@ -74,7 +74,7 @@ pub struct Station {
     /// The favourite's id (filled in by the player; ignored when sent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fav_id: Option<i64>,
-    /// The player has the logo (`GET /radio/stations/{fav_id}/logo`).
+    /// The player has the logo (`GET /radio/favorites/{fav_id}/logo`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub has_logo: bool,
     /// When it was played last (recent list; unix seconds).
@@ -120,7 +120,7 @@ impl Station {
 
 /// What to search for; empty fields do not filter.
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[serde(deny_unknown_fields, default)]
 pub struct Search {
     /// Part of the station's name.
     pub q: String,
@@ -439,7 +439,7 @@ fn from_json(s: &str) -> Option<Station> {
     serde_json::from_str::<Station>(s).ok()
 }
 
-/// A change to a favourite (`PUT /radio/stations/{id}`).
+/// A change to a favourite (`PUT /radio/favorites/{id}`).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Change {

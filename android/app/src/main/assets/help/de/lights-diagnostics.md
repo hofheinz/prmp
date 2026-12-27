@@ -35,4 +35,4 @@ Häufige Fehler „nicht bestätigt“ oder „keine Funkantwort“ bedeuten, da
 
 Was du erwarten kannst: Viele Lampen (darunter IKEA Trådfri) schaffen einige Änderungen pro Sekunde und verpassen gelegentlich eine. Das passt zu Farbe und Helligkeit, die sich mit der Musik ändern, aber weniger zu einem Blitz auf jedem Schlag eines schnellen Stücks. Läuft es eine Weile gut, stockt dann aber und gehen Änderungen verloren, ist das Netz überlastet. Oft liegt das an Gruppen-Rundrufen, die prmp für die Musik nicht mehr verwendet. Der Effekt **Stimmung** sendet nur wenige Änderungen pro Minute. Mehr Lampen mit Netzstrom machen das Netz robuster, weil jede Lampe Rahmen weiterreicht. Eine einzelne Lampe wird dadurch aber nicht schneller.
 
-Auf dem Player zeigen **prmpctl lights diag** und **prmpctl lights test sync|rate|stop** dasselbe.
+Auf dem Player zeigen **prmpctl lights diagnostics** und **prmpctl lights test sync|rate|stop** dasselbe.

@@ -77,12 +77,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Connection
 import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.data.MbKind
+import io.github.hofheinz.prmp.data.Outdated
 import io.github.hofheinz.prmp.data.TvView
 import io.github.hofheinz.prmp.data.UiEvent
+import io.github.hofheinz.prmp.data.has
+import io.github.hofheinz.prmp.data.parts
 import io.github.hofheinz.prmp.ui.components.LocalTopPlayer
 import io.github.hofheinz.prmp.ui.components.MiniPlayer
 import io.github.hofheinz.prmp.ui.components.TopPlayer
@@ -155,25 +159,25 @@ import kotlinx.serialization.Serializable
 @Serializable object WebRoute
 @Serializable data class OnlinePlaylistRoute(val id: Long)
 
-/** The top-level parts (tabs), in the order the navigation shows them. */
-private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int) {
+/** The tabs, in the order the navigation shows them; one that [needs] a part of the player is there while that is switched on. */
+private enum class Top(val route: Any, val cls: KClass<*>, val icon: ImageVector, val label: Int, val needs: Part? = null) {
     NOW(NowRoute, NowRoute::class, Icons.Filled.PlayCircle, R.string.nav_now_playing),
-    MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music),
-    RADIO(RadioRoute, RadioRoute::class, Icons.Filled.Radio, R.string.nav_radio),
-    VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video),
-    TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv),
-    ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online),
-    WEB(WebRoute, WebRoute::class, Icons.Filled.Language, R.string.nav_web),
-    LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab),
+    MUSIC(MusicRoute, MusicRoute::class, Icons.Filled.LibraryMusic, R.string.nav_music, Part.MUSIC),
+    RADIO(RadioRoute, RadioRoute::class, Icons.Filled.Radio, R.string.nav_radio, Part.RADIO),
+    VIDEO(VideoTabRoute, VideoTabRoute::class, Icons.Filled.Movie, R.string.nav_video, Part.VIDEOS),
+    TV(LiveTvRoute, LiveTvRoute::class, Icons.Filled.LiveTv, R.string.nav_tv, Part.TV),
+    ONLINE(OnlineRoute, OnlineRoute::class, Icons.Filled.OndemandVideo, R.string.nav_online, Part.ONLINE_VIDEO),
+    WEB(WebRoute, WebRoute::class, Icons.Filled.Language, R.string.nav_web, Part.WEB),
+    LIGHTS(LightsRoute, LightsRoute::class, Icons.Filled.Lightbulb, R.string.lights_tab, Part.LIGHTS),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.nav_settings),
 }
 
 /**
  * The app once paired: the navigation (a bottom bar, or a rail in wider
- * windows) with a tab per part the player offers (by its capabilities),
+ * windows) with a tab per part of the player that is switched on,
  * the navigation host of all screens, the mini player, the snackbar for
  * [UiEvent.Message], the dialog for [UiEvent.ConfirmTakeOver], and banners
- * for a revoked pairing, missing local network access or a lost
+ * for a revoked pairing, a player and an app of different versions, missing local network access or a lost
  * connection. [onPairAgain] opens the pairing screen. [open]: the screen to
  * go to, for a shortcut on the home screen; [onOpened] once that is done.
  */
@@ -197,6 +201,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     val snap by repo.status.collectAsStateWithLifecycle()
     val connection by repo.connection.collectAsStateWithLifecycle()
     val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
+    val outdated by repo.outdated.collectAsStateWithLifecycle()
     val server by repo.server.collectAsStateWithLifecycle()
     val prefs by LocalContext.current.app.settings.state.collectAsStateWithLifecycle()
     var addTo by remember { mutableStateOf<PlaylistSource?>(null) }
@@ -258,10 +263,10 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     val notEnabled = stringResource(R.string.online_not_enabled)
     // There is nowhere to go before the navigation is set up.
     val ready = entry != null
-    LaunchedEffect(shared, ready, snap?.status?.server?.capabilities) {
+    LaunchedEffect(shared, ready, snap.parts) {
         if (shared == null || !ready) return@LaunchedEffect
-        val caps = snap?.status?.server?.capabilities ?: return@LaunchedEffect
-        if ("online_video" in caps) {
+        val parts = snap.parts ?: return@LaunchedEffect
+        if (Part.ONLINE_VIDEO in parts) {
             if (selected != Top.ONLINE) nav.goTop(OnlineRoute)
             tab = Top.ONLINE
         } else {
@@ -279,9 +284,9 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
         delay(15_000)
         onOpened()
     }
-    LaunchedEffect(open, ready, snap?.status?.server?.capabilities) {
+    LaunchedEffect(open, ready, snap.parts) {
         if (open == null || !ready) return@LaunchedEffect
-        val known = snap?.status?.server?.capabilities
+        val known = snap.parts
         if (open.needs != null && known == null) return@LaunchedEffect
         onOpened()
         if (!open.offered(known)) {
@@ -335,7 +340,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
 
     // Paired with another player (nothing known of it yet), or the music
     // library switched off: back to Now playing, as the tab is gone.
-    val noMusic = snap?.status?.server?.capabilities?.let { "library" !in it } == true
+    val noMusic = snap.parts?.let { Part.MUSIC !in it } == true
     LaunchedEffect(snap == null, noMusic) {
         if ((snap == null && selected != Top.NOW && selected != Top.SETTINGS) || (noMusic && selected == Top.MUSIC)) {
             nav.goTop(NowRoute)
@@ -355,19 +360,8 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     // Every part only when the player offers it (each can be switched off in
     // its config); nothing but Now playing and Settings until the player has
     // answered (Now playing says so, Settings can pair another).
-    val caps = snap?.status?.server?.capabilities.orEmpty()
-    val tabs = Top.entries.filter {
-        when (it) {
-            Top.MUSIC -> "library" in caps
-            Top.RADIO -> "radio" in caps
-            Top.VIDEO -> "video" in caps
-            Top.TV -> "tv" in caps
-            Top.ONLINE -> "online_video" in caps
-            Top.WEB -> "web" in caps
-            Top.LIGHTS -> "lights" in caps
-            else -> true
-        }
-    }
+    val parts = snap.parts.orEmpty()
+    val tabs = Top.entries.filter { it.needs == null || it.needs in parts }
     val layout = navigationLayout(tabs.size)
     val labels = allLabelsFit(layout, tabs.size)
     val names = tabs.associateWith { stringResource(it.label) }
@@ -396,7 +390,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     ) {
         BoxWithConstraints {
         // Tablets in landscape: the queue stays visible beside the other screens.
-        val queueBeside = prefs.sideQueue && maxWidth >= SIDE_QUEUE_FROM && "queue" in caps
+        val queueBeside = prefs.sideQueue && maxWidth >= SIDE_QUEUE_FROM && Part.MUSIC in parts
         // Wide windows show what plays in the top bar of the screens instead of
         // a bar below them: height is what they lack.
         val atTop = maxWidth - (if (queueBeside) SIDE_QUEUE else 0.dp) >= TOP_PLAYER_FROM
@@ -420,6 +414,11 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                         stringResource(R.string.banner_local_network),
                         stringResource(if (networkBlocked) R.string.action_open_app_settings else R.string.action_allow),
                     ) { if (networkBlocked) openAppSettings(ctx) else askNetwork.launch(LocalNetwork.PERMISSION) }
+                    outdated != null -> Banner(
+                        stringResource(if (outdated == Outdated.APP) R.string.banner_old_app else R.string.banner_old_player),
+                        stringResource(R.string.action_retry),
+                        repo::reconnect,
+                    )
                     connection != Connection.CONNECTED -> Banner(
                         stringResource(R.string.banner_disconnected, server?.title.orEmpty()),
                         stringResource(R.string.action_retry),

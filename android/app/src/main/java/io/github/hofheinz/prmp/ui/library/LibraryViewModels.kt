@@ -12,6 +12,7 @@ import io.github.hofheinz.prmp.api.Artist
 import io.github.hofheinz.prmp.api.ArtistCandidate
 import io.github.hofheinz.prmp.api.ArtistInfo
 import io.github.hofheinz.prmp.api.Page
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.SearchResult
 import io.github.hofheinz.prmp.api.Track
 import io.github.hofheinz.prmp.R
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import io.github.hofheinz.prmp.data.has
 
 /** A list loaded page by page as the user scrolls. */
 data class Paged<T>(val items: List<T> = emptyList(), val total: Int = -1, val loading: Boolean = false, val error: String? = null) {
@@ -144,9 +146,7 @@ class ArtistViewModel(application: Application, handle: SavedStateHandle) : Andr
         viewModelScope.launch { repo.libraryChanged.collect { loadInfo() } }
     }
 
-    private fun caps() = repo.status.value?.status?.server?.capabilities.orEmpty()
-
-    /** The artist and its picture (older players answer 404: nothing shown). */
+    /** The artist and its picture. */
     fun loadInfo() {
         viewModelScope.launch {
             try {
@@ -159,7 +159,7 @@ class ArtistViewModel(application: Application, handle: SavedStateHandle) : Andr
     }
 
     /** The player downloads (the player's switch, [downloads]). */
-    private fun downloadsOff(): Boolean = "downloads" !in caps()
+    private fun downloadsOff(): Boolean = !repo.status.value.has(Part.DOWNLOADS)
 
     private fun failed(e: Exception) {
         val code = (e as? io.github.hofheinz.prmp.api.ApiException)?.code

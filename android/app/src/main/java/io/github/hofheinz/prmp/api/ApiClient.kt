@@ -71,13 +71,19 @@ fun pinnedClient(fingerprint: String?, token: Token? = null): Pair<OkHttpClient,
     return builder.build() to tm
 }
 
-/** `https://[host]:[port]/api/v1`; an IPv6 [host] without brackets. */
+/**
+ * The version of the player's interface this app speaks. A player that does
+ * not know it is too old (or its answer is 410 `old_app`: then the app is).
+ */
+const val API_VERSION = 2
+
+/** `https://[host]:[port]/api/v2`; an IPv6 [host] without brackets. */
 fun baseUrl(host: String, port: Int): HttpUrl =
-    HttpUrl.Builder().scheme("https").host(host).port(port).addPathSegments("api/v1").build()
+    HttpUrl.Builder().scheme("https").host(host).port(port).addPathSegments("api/v$API_VERSION").build()
 
 /**
  * The HTTP API of one paired player ([server]): one function per call,
- * named after what it does, with the endpoint under `/api/v1` in its
+ * named after what it does, with the endpoint under [base] in its
  * comment. [io.github.hofheinz.prmp.data.PlayerRepository] holds the one
  * of the current pairing (a new pairing makes a new client).
  *
@@ -104,7 +110,7 @@ fun baseUrl(host: String, port: Int): HttpUrl =
 class ApiClient(val server: ServerConfig) {
     /** Pinned, with the token: for the calls here and for the player's pictures. Made (TLS, the token) when first used. */
     val http: OkHttpClient by lazy { pinnedClient(server.fingerprint, server.token).first }
-    /** `https://host:port/api/v1` of [server]. */
+    /** Where the interface of [server] is ([baseUrl]). */
     val base: HttpUrl = baseUrl(server.host, server.port)
 
     /** The address of [path] under [base], with the [query] parameters that are not null (as `toString()`). */
@@ -114,18 +120,18 @@ class ApiClient(val server: ServerConfig) {
         return b.build()
     }
 
-    /** `GET /covers/{albumId}`: the album's cover; [size] in pixels, one of 128, 256, 512 or 1024 (others: 400). */
-    fun coverUrl(albumId: String, size: Int = 256): String = url("covers/$albumId", "size" to size).toString()
+    /** `GET /music/albums/{id}/cover`: the album's cover; [size] in pixels, one of 128, 256, 512 or 1024 (others: 400). */
+    fun coverUrl(albumId: String, size: Int = 256): String = url("music/albums/$albumId/cover", "size" to size).toString()
 
     /**
      * The request for the live events (`GET /events`, a WebSocket): JSON texts
-     * with a `type` (status, queue, library, …), read by `PlayerRepository`.
+     * with a `type` (status, queue, tv, …), read by `PlayerRepository`.
      */
     fun eventsRequest(): Request = Request.Builder().url(url("events")).build()
 
     /**
      * Opens the touchpad's stream to the page on the TV (`GET /web/pad`, a
-     * WebSocket; capability `web`, since 0.8.3). Each text sent is one
+     * WebSocket). Each text sent is one
      * input, the JSON of a [webInput] body: `{"move":[dx,dy]}` (page
      * widths, at most ±2), `{"scroll":[dx,dy]}` (page pixels),
      * `{"click":true}`, `{"button":true|false}` (press, release), or a key,
@@ -222,8 +228,7 @@ class ApiClient(val server: ServerConfig) {
     /**
      * `PUT /player/options`: every argument that is not null changes that
      * option (values as [PlayerStatus] reports them); null leaves it.
-     * [upmixParams] makes the upmix "custom". Each option needs the capability
-     * named at its field in [PlayerStatus]; an unknown value is a 400.
+     * [upmixParams] makes the upmix "custom"; an unknown value is a 400.
      */
     suspend fun setOptions(
         shuffle: Boolean? = null,
@@ -258,8 +263,8 @@ class ApiClient(val server: ServerConfig) {
             volumeOnTv?.let { put("volume_on_tv", it) }
         })
 
-    /** `GET /video/modes`: the TV's display modes and the setting (capability `video_mode`). */
-    suspend fun videoModes(): VideoModes = get("video/modes")
+    /** `GET /player/video-modes`: the TV's display modes and the setting. */
+    suspend fun videoModes(): VideoModes = get("player/video-modes")
 
     /** `GET /player/upmix`: presets, adjustable fields with their ranges, the current values. */
     suspend fun upmixInfo(): UpmixInfo = get("player/upmix")
@@ -273,12 +278,14 @@ class ApiClient(val server: ServerConfig) {
      * 0…100 (software volume only). [target]: "player" (its own volume),
      * "tv" (by CEC), or null: the volume control the player is set up with.
      */
-    suspend fun volume(cmd: String, target: String? = null) {
-        call("POST", if (target == null) url("volume/$cmd") else url("volume/$cmd", "target" to target))
-    }
+    suspend fun volume(cmd: String, target: String? = null): PlayerStatus =
+        decode { call("POST", url("volume/$cmd", "target" to target)) }
 
-    /** `POST /tv-power/{on|off}`: the TV on, showing the player, or to standby, by HDMI-CEC (capability `tv_power`). */
+    /** `POST /tv-power/{on|off}`: the TV on, showing the player, or to standby, by HDMI-CEC. */
     suspend fun tvPower(on: Boolean): PlayerStatus = send("POST", if (on) "tv-power/on" else "tv-power/off")
+
+    /** `DELETE /player/overlay`: the TV guide, teletext or information page off the TV. */
+    suspend fun closeOverlay(): PlayerStatus = send("DELETE", "player/overlay")
 
     // ---- videos ----
     /** `GET /videos`: the video library; [sort] title, added or year (newest first). */
@@ -320,16 +327,16 @@ class ApiClient(val server: ServerConfig) {
             if (count > 1) put("count", count)
         })
 
-    /** `PUT /videos/{id}/titles/{title}/name`; null or blank: the name from the episode guide (capability `title_names`). */
+    /** `PUT /videos/{id}/titles/{title}/name`; null or blank: the name from the episode guide. */
     suspend fun setTitleName(id: Long, title: Long, name: String?): DiscTitles =
         send("PUT", "videos/$id/titles/$title/name", buildJsonObject { put("name", name?.let(::JsonPrimitive) ?: JsonNull) })
 
-    /** `POST /videos/export_metadata`: write the metadata files (.prmp.toml) of all videos into the player's metadata folder. */
-    suspend fun exportVideoMetadata(): MetadataExport = send("POST", "videos/export_metadata", buildJsonObject { })
+    /** `POST /videos/export-metadata`: write the metadata files (.prmp.toml) of all videos into the player's metadata folder. */
+    suspend fun exportVideoMetadata(): MetadataExport = send("POST", "videos/export-metadata", buildJsonObject { })
 
-    /** `PUT /videos/{id}/main_title`: the title a film disc plays by default; null: guessed again. */
+    /** `PUT /videos/{id}/main-title`: the title a film disc plays by default; null: guessed again. */
     suspend fun setMainTitle(id: Long, title: Long?): DiscTitles =
-        send("PUT", "videos/$id/main_title", buildJsonObject { put("title", title?.let(::JsonPrimitive) ?: JsonNull) })
+        send("PUT", "videos/$id/main-title", buildJsonObject { put("title", title?.let(::JsonPrimitive) ?: JsonNull) })
 
     /** `GET /videos/lookup/search`: films and series in Wikidata by title, texts in [lang]; the player makes the request. */
     suspend fun searchVideoDetails(query: String, lang: String): List<VideoHit> =
@@ -344,12 +351,12 @@ class ApiClient(val server: ServerConfig) {
     suspend fun lookupVideo(id: Long, imdb: String?, lang: String): VideoLookup =
         decode { call("POST", url("videos/$id/lookup"), buildJsonObject { imdb?.let { put("imdb", it) }; put("lang", lang) }, slow = true) }
 
-    /** `POST /videos/lookup_missing`: start the player's job that fetches all missing details (or join a running one). */
-    suspend fun lookupMissing(lang: String): VideoFill = send("POST", "videos/lookup_missing", buildJsonObject { put("lang", lang) })
-    /** `GET /videos/lookup_missing`: how the job is doing (also sent as `video_lookup` events). */
-    suspend fun lookupMissingState(): VideoFill = get("videos/lookup_missing")
-    /** `DELETE /videos/lookup_missing`: stop the job. */
-    suspend fun cancelLookupMissing(): VideoFill = send("DELETE", "videos/lookup_missing")
+    /** `POST /videos/lookup-missing`: start the player's job that fetches all missing details (or join a running one). */
+    suspend fun lookupMissing(lang: String): VideoFill = send("POST", "videos/lookup-missing", buildJsonObject { put("lang", lang) })
+    /** `GET /videos/lookup-missing`: how the job is doing (also sent as `video_lookup` events). */
+    suspend fun lookupMissingState(): VideoFill = get("videos/lookup-missing")
+    /** `DELETE /videos/lookup-missing`: stop the job. */
+    suspend fun cancelLookupMissing(): VideoFill = send("DELETE", "videos/lookup-missing")
 
     /** `PUT /videos/{id}/details`: store details by hand (the player sets `fetched`). */
     suspend fun putVideoDetails(id: Long, d: VideoDetails) {
@@ -433,7 +440,7 @@ class ApiClient(val server: ServerConfig) {
         call("POST", url("lights/devices/$ieee/bind"))
     }
 
-    /** `POST /lights/groups`: a group, or a room ([room]); [members] IEEE addresses. Admin; [LightsInfo.id] is the new one's. */
+    /** `POST /lights/groups`: a group, or a room ([room]); [members] IEEE addresses. Admin; [LightsInfo.group] is the new one's ID. */
     suspend fun createLightGroup(name: String, room: Boolean, members: List<String>? = null): LightsInfo =
         send("POST", "lights/groups", buildJsonObject {
             put("name", name)
@@ -560,14 +567,12 @@ class ApiClient(val server: ServerConfig) {
         send("POST", "lights/routines/$id/skip", buildJsonObject { put("skip", skip) })
 
     /**
-     * `POST /video/select`: changes to the playing video; null leaves a part
-     * as it is. [audio] and [sub]: a track id, "no" or "auto"; [chapter]
+     * `PUT /player/video`: changes to the playing video; null leaves a part
+     * as it is. [audio] and [sub]: a track id, "off" or "auto"; [chapter]
      * from 0; [title] a disc title; [picture] false switches the picture
-     * off, the sound playing on (capability `video_picture`); the rest as in
-     * [VideoView] (capability `video_view`). Answers nothing; a status event
-     * follows.
+     * off, the sound playing on; the rest as in [VideoView].
      */
-    suspend fun videoSelect(
+    suspend fun changeVideo(
         audio: String? = null,
         sub: String? = null,
         chapter: Int? = null,
@@ -578,22 +583,21 @@ class ApiClient(val server: ServerConfig) {
         zoom: String? = null,
         quality: String? = null,
         audioDelayMs: Long? = null,
-        info: Boolean? = null,
-    ) {
-        call("POST", url("video/select"), buildJsonObject {
+        statistics: Boolean? = null,
+    ): PlayerStatus =
+        send("PUT", "player/video", buildJsonObject {
             deinterlace?.let { put("deinterlace", it) }
             aspect?.let { put("aspect", it) }
             zoom?.let { put("zoom", it) }
             quality?.let { put("quality", it) }
             audioDelayMs?.let { put("audio_delay_ms", it) }
-            info?.let { put("info", it) }
+            statistics?.let { put("statistics", it) }
             audio?.let { put("audio", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
             sub?.let { put("sub", it.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(it)) }
             chapter?.let { put("chapter", it) }
             title?.let { put("title", it) }
             picture?.let { put("picture", it) }
         })
-    }
 
     // ---- queue ----
     /** `GET /queue`: the music queue with its version. */
@@ -620,89 +624,89 @@ class ApiClient(val server: ServerConfig) {
     }
     /** `DELETE /queue/{itemId}`. */
     suspend fun queueRemove(itemId: Long) { call("DELETE", url("queue/$itemId")) }
-    /** `POST /queue/move`: item [itemId] to [toIndex], an index in play order (shuffled while shuffle is on) without the item. */
-    suspend fun queueMove(itemId: Long, toIndex: Int) {
-        call("POST", url("queue/move"), buildJsonObject { put("item_id", itemId); put("to_index", toIndex) })
+    /** `POST /queue/{itemId}/move` to [to], an index in play order (shuffled while shuffle is on) without the item. */
+    suspend fun queueMove(itemId: Long, to: Int) {
+        call("POST", url("queue/$itemId/move"), buildJsonObject { put("to", to) })
     }
     /** `DELETE /queue`. */
     suspend fun queueClear() { call("DELETE", url("queue")) }
 
     // ---- library ----
-    /** `GET /library/stats`: how many tracks, albums and artists. */
-    suspend fun stats(): LibraryStats = get("library/stats")
-    /** `GET /library/artists`: album artists, a page of [limit] from [offset]. */
+    /** `GET /music/stats`: how many tracks, albums and artists. */
+    suspend fun stats(): LibraryStats = get("music/stats")
+    /** `GET /music/artists`: album artists, a page of [limit] from [offset]. */
     suspend fun artists(offset: Int, limit: Int = 200): Page<Artist> =
-        get("library/artists", "offset" to offset, "limit" to limit)
-    /** `GET /library/albums`: a page of [limit] from [offset], sorted by [sort]; [artist] only that album artist's. */
+        get("music/artists", "offset" to offset, "limit" to limit)
+    /** `GET /music/albums`: a page of [limit] from [offset], sorted by [sort]; [artist] only that album artist's. */
     suspend fun albums(offset: Int, limit: Int = 200, sort: AlbumSort = AlbumSort.ARTIST, artist: String? = null): Page<Album> =
-        get("library/albums", "offset" to offset, "limit" to limit, "sort" to sort.wire, "artist" to artist)
-    /** `GET /library/albums/{id}`: the album with its tracks. */
-    suspend fun album(id: String): AlbumDetail = get("library/albums/$id")
+        get("music/albums", "offset" to offset, "limit" to limit, "sort" to sort.wire, "artist" to artist)
+    /** `GET /music/albums/{id}`: the album with its tracks. */
+    suspend fun album(id: String): AlbumDetail = get("music/albums/$id")
 
     // ---- pictures of artists ----
-    /** `GET /library/artists/image`: the artist's picture ([fanart]: its backdrop); [version] changes with it, for the cache. */
+    /** `GET /music/artist/image`: the artist's picture ([fanart]: its backdrop); [version] changes with it, for the cache. */
     fun artistImageUrl(name: String, size: Int, version: Long, fanart: Boolean = false): String =
-        url("library/artists/image", "name" to name, "size" to size, "fanart" to if (fanart) true else null, "v" to version).toString()
-    /** `GET /library/artist`: one album artist and where its picture is from. */
-    suspend fun artist(name: String): ArtistInfo = get("library/artist", "name" to name)
+        url("music/artist/image", "name" to name, "size" to size, "fanart" to if (fanart) true else null, "v" to version).toString()
+    /** `GET /music/artist`: one album artist and where its picture is from. */
+    suspend fun artist(name: String): ArtistInfo = get("music/artist", "name" to name)
     /**
-     * `POST /library/artists/image/lookup` (slow): the player downloads a
+     * `POST /music/artist/image/lookup` (slow): the player downloads a
      * picture ([mbid], [file]: picked from [artistCandidates]). 404
      * `no_picture`, 409 `ambiguous`, 503 `downloads_off`, 502 `download_failed`.
      */
     suspend fun lookupArtistImage(name: String, mbid: String? = null, file: String? = null): ArtistLookup =
         decode {
             call(
-                "POST", url("library/artists/image/lookup"),
+                "POST", url("music/artist/image/lookup"),
                 buildJsonObject { put("name", name); mbid?.let { put("mbid", it) }; file?.let { put("file", it) } },
                 slow = true,
             )
         }
-    /** `GET /library/artists/image/candidates` (slow): pictures to choose from. */
+    /** `GET /music/artist/image/candidates` (slow): pictures to choose from. */
     suspend fun artistCandidates(name: String, mbid: String? = null): List<ArtistCandidate> =
-        decode<ArtistCandidates> { call("GET", url("library/artists/image/candidates", "name" to name, "mbid" to mbid), slow = true) }.candidates
-    /** `GET /library/artists/image/preview`: a candidate's picture. */
-    fun artistPreviewUrl(file: String): String = url("library/artists/image/preview", "file" to file).toString()
-    /** `DELETE /library/artists/image`: forget a downloaded picture (one from the folder stays). */
-    suspend fun removeArtistImage(name: String) { call("DELETE", url("library/artists/image", "name" to name)) }
-    /** `POST /library/artists/images_missing`: start the job that downloads all missing pictures (or join it). */
-    suspend fun artistImagesMissing(): ArtistFill = send("POST", "library/artists/images_missing")
-    /** `GET /library/artists/images_missing`: how the job is doing (also `artist_images` events). */
-    suspend fun artistImagesMissingState(): ArtistFill = get("library/artists/images_missing")
-    /** `DELETE /library/artists/images_missing`: stop the job. */
-    suspend fun cancelArtistImagesMissing(): ArtistFill = send("DELETE", "library/artists/images_missing")
-    /** `GET /library/search`: albums and tracks matching [q], at most [limit] of each. */
-    suspend fun search(q: String, limit: Int = 50): SearchResult = get("library/search", "q" to q, "limit" to limit)
-    /** `POST /library/rescan`: scan the music library again (`library` events report it). */
-    suspend fun rescan() { call("POST", url("library/rescan")) }
-    /** `GET /library/tracks/{id}`: the track and all its tags. */
-    suspend fun track(id: Long): TrackDetail = get("library/tracks/$id")
-    /** `GET /library/mbid/{mbid}`: what the library has for a MusicBrainz ID. */
-    suspend fun byMbid(mbid: String): MbidMatches = get("library/mbid/$mbid")
+        decode<ArtistCandidates> { call("GET", url("music/artist/image/candidates", "name" to name, "mbid" to mbid), slow = true) }.candidates
+    /** `GET /music/artist/image/preview`: a candidate's picture. */
+    fun artistPreviewUrl(file: String): String = url("music/artist/image/preview", "file" to file).toString()
+    /** `DELETE /music/artist/image`: forget a downloaded picture (one from the folder stays). */
+    suspend fun removeArtistImage(name: String) { call("DELETE", url("music/artist/image", "name" to name)) }
+    /** `POST /music/artists/images-missing`: start the job that downloads all missing pictures (or join it). */
+    suspend fun artistImagesMissing(): ArtistFill = send("POST", "music/artists/images-missing")
+    /** `GET /music/artists/images-missing`: how the job is doing (also `artist_images` events). */
+    suspend fun artistImagesMissingState(): ArtistFill = get("music/artists/images-missing")
+    /** `DELETE /music/artists/images-missing`: stop the job. */
+    suspend fun cancelArtistImagesMissing(): ArtistFill = send("DELETE", "music/artists/images-missing")
+    /** `GET /music/search`: albums and tracks matching [q], at most [limit] of each. */
+    suspend fun search(q: String, limit: Int = 50): SearchResult = get("music/search", "q" to q, "limit" to limit)
+    /** `POST /music/rescan`: scan the music library again (`music_scan` events report it). */
+    suspend fun rescan() { call("POST", url("music/rescan")) }
+    /** `GET /music/tracks/{id}`: the track and all its tags. */
+    suspend fun track(id: Long): TrackDetail = get("music/tracks/$id")
+    /** `GET /music/mbid/{mbid}`: what the library has for a MusicBrainz ID. */
+    suspend fun byMbid(mbid: String): MbidMatches = get("music/mbid/$mbid")
 
-    /** `GET /library/catalog`: the compact library catalogue (raw JSON, see `smart.Catalog`); `{"unchanged":true}` if [have] is still current. */
-    suspend fun catalog(have: String? = null): String = call("GET", url("library/catalog", "version" to have))
-    /** `GET /library/tracks/{id}/lyrics`: from the library or the shared cache. */
-    suspend fun lyrics(trackId: Long): PlayerLyrics = get("library/tracks/$trackId/lyrics")
-    /** `PUT /library/tracks/{id}/lyrics`: store a looked-up result in the shared cache (text null: none found). */
+    /** `GET /music/catalog`: the compact library catalogue (raw JSON, see `smart.Catalog`); `{"unchanged":true}` if [have] is still current. */
+    suspend fun catalog(have: String? = null): String = call("GET", url("music/catalog", "version" to have))
+    /** `GET /music/tracks/{id}/lyrics`: from the library or the shared cache. */
+    suspend fun lyrics(trackId: Long): PlayerLyrics = get("music/tracks/$trackId/lyrics")
+    /** `PUT /music/tracks/{id}/lyrics`: store a looked-up result in the shared cache (text null: none found). */
     suspend fun putLyrics(trackId: Long, l: io.github.hofheinz.prmp.data.LyricsData) {
-        send<JsonObject>("PUT", "library/tracks/$trackId/lyrics", buildJsonObject {
+        send<JsonObject>("PUT", "music/tracks/$trackId/lyrics", buildJsonObject {
             put("text", l.text?.let(::JsonPrimitive) ?: JsonNull)
             put("synced", l.synced)
             put("instrumental", l.instrumental)
             put("source", l.source)
         })
     }
-    /** `DELETE /library/tracks/{id}/lyrics`: forget the cached result. */
-    suspend fun deleteLyrics(trackId: Long) { call("DELETE", url("library/tracks/$trackId/lyrics")) }
-    /** `DELETE /lyrics`: clear the whole lyrics cache. */
-    suspend fun clearLyrics() { call("DELETE", url("lyrics")) }
+    /** `DELETE /music/tracks/{id}/lyrics`: forget the cached result. */
+    suspend fun deleteLyrics(trackId: Long) { call("DELETE", url("music/tracks/$trackId/lyrics")) }
+    /** `DELETE /music/lyrics`: clear the whole lyrics cache. */
+    suspend fun clearLyrics() { call("DELETE", url("music/lyrics")) }
 
     // ---- playlists ----
-    /** `GET /playlists`. */
-    suspend fun playlists(): List<PlaylistSummary> = get<PlaylistList>("playlists").playlists
-    /** `GET /playlists/{id}`: with its entries resolved in the library. */
-    suspend fun playlist(id: Long): PlaylistDetail = get("playlists/$id")
+    /** `GET /music/playlists`. */
+    suspend fun playlists(): List<PlaylistSummary> = get<PlaylistList>("music/playlists").playlists
+    /** `GET /music/playlists/{id}`: with its entries resolved in the library. */
+    suspend fun playlist(id: Long): PlaylistDetail = get("music/playlists/$id")
 
     /** What a playlist call takes: [tracks], an [album] or the queue. */
     private fun JsonObjectBuilder.source(tracks: List<Long>, album: String?, fromQueue: Boolean) {
@@ -711,16 +715,16 @@ class ApiClient(val server: ServerConfig) {
         if (fromQueue) put("from_queue", true)
     }
 
-    /** `POST /playlists`: a new playlist, empty or from tracks, an album or the queue. */
+    /** `POST /music/playlists`: a new playlist, empty or from tracks, an album or the queue. */
     suspend fun createPlaylist(name: String, tracks: List<Long> = emptyList(), album: String? = null, fromQueue: Boolean = false): PlaylistSummary =
-        send("POST", "playlists", buildJsonObject { put("name", name); source(tracks, album, fromQueue) })
-    /** `PUT /playlists/{id}`. */
+        send("POST", "music/playlists", buildJsonObject { put("name", name); source(tracks, album, fromQueue) })
+    /** `PUT /music/playlists/{id}`. */
     suspend fun renamePlaylist(id: Long, name: String): PlaylistSummary =
-        send("PUT", "playlists/$id", buildJsonObject { put("name", name) })
-    /** `DELETE /playlists/{id}`. */
-    suspend fun deletePlaylist(id: Long) { call("DELETE", url("playlists/$id")) }
+        send("PUT", "music/playlists/$id", buildJsonObject { put("name", name) })
+    /** `DELETE /music/playlists/{id}`. */
+    suspend fun deletePlaylist(id: Long) { call("DELETE", url("music/playlists/$id")) }
     /**
-     * `POST /playlists/{id}/entries`: insert at [position] (null: at the end).
+     * `POST /music/playlists/{id}/entries`: insert at [index] (null: at the end).
      * With [version], 412 `version_conflict` if the playlist changed since.
      */
     suspend fun playlistAdd(
@@ -728,53 +732,53 @@ class ApiClient(val server: ServerConfig) {
         tracks: List<Long> = emptyList(),
         album: String? = null,
         fromQueue: Boolean = false,
-        position: Int? = null,
+        index: Int? = null,
         version: Long? = null,
     ): PlaylistSummary =
-        send("POST", "playlists/$id/entries", buildJsonObject { source(tracks, album, fromQueue); position?.let { put("position", it) } }, version)
-    /** `PUT /playlists/{id}/entries`: the entries replaced ([version] as for [playlistAdd]). */
+        send("POST", "music/playlists/$id/entries", buildJsonObject { source(tracks, album, fromQueue); index?.let { put("index", it) } }, version)
+    /** `PUT /music/playlists/{id}/entries`: the entries replaced ([version] as for [playlistAdd]). */
     suspend fun playlistReplace(id: Long, tracks: List<Long> = emptyList(), fromQueue: Boolean = false, version: Long? = null): PlaylistSummary =
-        send("PUT", "playlists/$id/entries", buildJsonObject { source(tracks, null, fromQueue) }, version)
-    /** `DELETE /playlists/{id}/entries/{index}` ([version] as for [playlistAdd]). */
+        send("PUT", "music/playlists/$id/entries", buildJsonObject { source(tracks, null, fromQueue) }, version)
+    /** `DELETE /music/playlists/{id}/entries/{index}` ([version] as for [playlistAdd]). */
     suspend fun playlistRemove(id: Long, index: Int, version: Long? = null): PlaylistSummary =
-        decode { call("DELETE", url("playlists/$id/entries/$index"), version = version) }
-    /** `POST /playlists/{id}/move`: entry [from] to [to] ([version] as for [playlistAdd]). */
+        decode { call("DELETE", url("music/playlists/$id/entries/$index"), version = version) }
+    /** `POST /music/playlists/{id}/move`: entry [from] to [to] ([version] as for [playlistAdd]). */
     suspend fun playlistMove(id: Long, from: Int, to: Int, version: Long? = null): PlaylistSummary =
-        send("POST", "playlists/$id/move", buildJsonObject { put("from", from); put("to", to) }, version)
-    /** `POST /playlists/{id}/queue`: add to the queue as [mode] says; [play] starts it. */
+        send("POST", "music/playlists/$id/move", buildJsonObject { put("from", from); put("to", to) }, version)
+    /** `POST /music/playlists/{id}/queue`: add to the queue as [mode] says; [play] starts it. */
     suspend fun playlistQueue(id: Long, mode: AddMode, play: Boolean = false, force: Boolean = false): PlaylistQueueResult =
-        send("POST", "playlists/$id/queue", buildJsonObject { put("mode", mode.wire); put("play", play); put("force", force) })
-    /** `GET /playlists/{id}/m3u8`: the playlist as an M3U8 file (text). */
-    suspend fun exportPlaylist(id: Long): String = call("GET", url("playlists/$id/m3u8"))
-    /** `POST /playlists/import`: an M3U8 file as a new playlist named [name] (null: from the file). */
+        send("POST", "music/playlists/$id/queue", buildJsonObject { put("mode", mode.wire); put("play", play); put("force", force) })
+    /** `GET /music/playlists/{id}/m3u8`: the playlist as an M3U8 file (text). */
+    suspend fun exportPlaylist(id: Long): String = call("GET", url("music/playlists/$id/m3u8"))
+    /** `POST /music/playlists/import`: an M3U8 file as a new playlist named [name] (null: from the file). */
     suspend fun importPlaylist(text: String, name: String?): ImportResult =
-        decode { call("POST", url("playlists/import", "name" to name), raw = text.toRequestBody(M3U_TYPE)) }
+        decode { call("POST", url("music/playlists/import", "name" to name), raw = text.toRequestBody(M3U_TYPE)) }
 
     // ---- favourites ----
-    /** `GET /favorites`: tracks, albums and artists. */
-    suspend fun favorites(): Favorites = get("favorites")
-    /** `PUT /favorites/{kind}/{id}`; [id]: track ID, album ID or artist name. */
+    /** `GET /music/favorites`: tracks, albums and artists. */
+    suspend fun favorites(): Favorites = get("music/favorites")
+    /** `PUT /music/favorites/{kind}/{id}`; [id]: track ID, album ID or artist name. */
     suspend fun setFavorite(kind: FavKind, id: String) { call("PUT", favUrl(kind, id)) }
-    /** `DELETE /favorites/{kind}/{id}`; [id]: a favourite key or a library ID. */
+    /** `DELETE /music/favorites/{kind}/{id}`; [id]: a favourite key or a library ID. */
     suspend fun removeFavorite(kind: FavKind, id: String) { call("DELETE", favUrl(kind, id)) }
 
     /** Keys and names may contain slashes: one encoded path segment. */
     private fun favUrl(kind: FavKind, id: String): HttpUrl =
-        base.newBuilder().addPathSegment("favorites").addPathSegment(kind.wire).addPathSegment(id).build()
+        base.newBuilder().addPathSegments("music/favorites").addPathSegment(kind.wire).addPathSegment(id).build()
 
     // ---- metadata folder ----
-    /** `GET /metadata/musicbrainz/{kind}/{id}`: a MusicBrainz page fetched before by some device (JSON); null: not yet. */
+    /** `GET /music/musicbrainz/{kind}/{id}`: a MusicBrainz page fetched before by some device (JSON); null: not yet. */
     suspend fun mbPage(kind: String, id: String): String? = try {
-        call("GET", url("metadata/musicbrainz/$kind/$id"))
+        call("GET", url("music/musicbrainz/$kind/$id"))
     } catch (e: ApiException) {
         if (e.status == 404) null else throw e
     }
-    /** `PUT /metadata/musicbrainz/{kind}/{id}`: keep a fetched page for all devices. */
+    /** `PUT /music/musicbrainz/{kind}/{id}`: keep a fetched page for all devices. */
     suspend fun putMbPage(kind: String, id: String, json: String) {
-        call("PUT", url("metadata/musicbrainz/$kind/$id"), raw = json.toRequestBody(JSON_TYPE))
+        call("PUT", url("music/musicbrainz/$kind/$id"), raw = json.toRequestBody(JSON_TYPE))
     }
-    /** `GET /lyrics/missing`: tracks nobody has looked up lyrics for yet. */
-    suspend fun lyricsMissing(): List<Track> = get<TrackList>("lyrics/missing").tracks
+    /** `GET /music/lyrics/missing`: tracks nobody has looked up lyrics for yet. */
+    suspend fun lyricsMissing(): List<Track> = get<TrackList>("music/lyrics/missing").tracks
 
     // ---- live TV ----
     /** `GET /tv/channels`: all channels in list order, with now and next from the guide. */
@@ -826,17 +830,14 @@ class ApiClient(val server: ServerConfig) {
     /** `GET /tv/guide`: programmes of channel [id] between [from] and [to] (Unix seconds; default: 3 h ago to 8 days ahead). */
     suspend fun guide(id: Long, from: Long? = null, to: Long? = null): ChannelGuide =
         get("tv/guide", "channel" to id, "from" to from, "to" to to)
-    /** `GET /tv/guide/day` (capability `tv_guide_day`, 0.8.51): what all visible channels show between [from] and [to] (Unix seconds). */
+    /** `GET /tv/guide/day`: what all visible channels show between [from] and [to] (Unix seconds). */
     suspend fun guideDay(from: Long, to: Long): GuideDay = get("tv/guide/day", "from" to from, "to" to to)
-    /** `GET /tv/guide/search` (same capability): programmes to come with all words of [query]. */
+    /** `GET /tv/guide/search`: programmes to come with all words of [query]. */
     suspend fun searchGuide(query: String): GuideHits = get("tv/guide/search", "q" to query)
-    /** `PUT /tv/guide` (players before 0.6.14): [json] `{"source":…,"channels":{"<channel id>":[programme…]}}`. */
-    suspend fun putGuide(json: ByteArray): GuideStats =
-        decode { call("PUT", url("tv/guide"), raw = json.toRequestBody(JSON_TYPE)) }
     /** `DELETE /tv/guide`: remove the stored guide. Admin. */
     suspend fun deleteGuide() { call("DELETE", url("tv/guide")) }
 
-    /** `GET /tv/guide/source`: where the player fetches its guide (0.6.14, capability `tv_guide_source`). */
+    /** `GET /tv/guide/source`: where the player fetches its guide. */
     suspend fun guideSource(): GuideSource = get("tv/guide/source")
     /** `PUT /tv/guide/source`, admin: change what is given ([url] "" removes the address). */
     suspend fun setGuideSource(
@@ -859,7 +860,7 @@ class ApiClient(val server: ServerConfig) {
         })
     /** `GET /tv/guide/images/{id}`: a programme's small picture ([Programme.smallImage]). */
     fun guideImageUrl(id: String): String = url("tv/guide/images/$id").toString()
-    /** `GET /tv/guide/mediathek` (capability `guide_mediathek`, 0.8.29): a programme's video in the ARD Mediathek, to play. */
+    /** `GET /tv/guide/mediathek`: a programme's video in the ARD Mediathek, to play. */
     suspend fun guideMediathek(id: String): OnlineItem = get("tv/guide/mediathek", "id" to id)
     /** `POST /tv/guide/update`, admin: the player fetches its guide now, in the background (`tv_guide` events). */
     suspend fun updateGuide(): GuideSource = send("POST", "tv/guide/update")
@@ -880,7 +881,7 @@ class ApiClient(val server: ServerConfig) {
             put("force", force)
         })
 
-    // ---- teletext (0.8.16, capability `teletext`) ----
+    // ---- teletext ----
     /** `GET /tv/teletext`: the teletext of [channel] (null: the one playing), started if need be. */
     suspend fun teletext(channel: Long? = null): TeletextInfo = get("tv/teletext", "channel" to channel)
     /** `GET /tv/teletext/page/{n}`: page [number], subpage [sub] (null: the newest). */
@@ -889,17 +890,17 @@ class ApiClient(val server: ServerConfig) {
     /** `GET /tv/teletext/step`: the page after ([up]) or before [from] that there is. */
     suspend fun teletextStep(from: Int, up: Boolean, channel: Long? = null): TeletextStep =
         get("tv/teletext/step", "channel" to channel, "from" to from, "dir" to if (up) "up" else "down")
-    /** `POST /tv/teletext/show`: the page on the TV, on black ([mix] false) or over the picture. */
-    suspend fun teletextShow(page: Int?, sub: Int? = null, mix: Boolean = false): TeletextShowResult =
-        send("POST", "tv/teletext/show", buildJsonObject {
+    /** `PUT /player/overlay`: the page on the TV, on black ([mix] false) or over the picture. */
+    suspend fun showTeletext(page: Int?, sub: Int? = null, mix: Boolean = false, force: Boolean = false): PlayerStatus =
+        send("PUT", "player/overlay", buildJsonObject {
+            put("kind", Overlay.TELETEXT)
             page?.let { put("page", it) }
             sub?.let { put("sub", it) }
             put("mode", if (mix) "mix" else "page")
+            put("force", force)
         })
-    /** `POST /tv/teletext/hide`: teletext off the TV. */
-    suspend fun teletextHide(): TeletextShowResult = send("POST", "tv/teletext/hide")
 
-    // ---- the keys of remote controls (0.8.47, capability `keys`) ----
+    // ---- the keys of remote controls ----
     /** `GET /keys`: what they do and can do, in words of [lang]. */
     suspend fun keys(lang: String): RemoteKeys = get("keys", "lang" to lang)
     /**
@@ -916,7 +917,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun learnKey(lang: String, wait: Int = 30): LearntKey =
         decode { call("POST", url("keys/learn", "lang" to lang), buildJsonObject { put("wait", wait) }, slow = true) }
 
-    // ---- information pages (0.8.40, capability `info_pages`) ----
+    // ---- information pages ----
     /** `GET /info`: the pages as they are set up. */
     suspend fun info(): InfoSettings = get("info")
     /** `PUT /info` (admin): what is not null replaces what is there; [fuelKey] "" removes the key. */
@@ -926,17 +927,16 @@ class ApiClient(val server: ServerConfig) {
             closeAfter?.let { put("close_after", it) }
             fuelKey?.let { put("fuel_key", it) }
         })
-    /** `POST /info/show`: a page on the TV, or one item of it in full. */
-    suspend fun infoShow(page: Int, item: Int? = null, view: Int? = null, step: Int = 0, force: Boolean = false): PlayerStatus =
-        send("POST", "info/show", buildJsonObject {
+    /** `PUT /player/overlay`: a page on the TV, or one item of it in full. */
+    suspend fun showInfoPage(page: Int, item: Int? = null, view: Int? = null, step: Int = 0, force: Boolean = false): PlayerStatus =
+        send("PUT", "player/overlay", buildJsonObject {
+            put("kind", Overlay.INFO_PAGE)
             put("page", page)
             item?.let { put("item", it) }
             view?.let { put("view", it) }
             put("step", step)
             put("force", force)
         })
-    /** `POST /info/hide`: the information page off the TV. */
-    suspend fun infoHide(): PlayerStatus = send("POST", "info/hide")
     /** `GET /info/views`: the tiles of a page and, with [item], its views; waits a while for data not there yet. */
     suspend fun infoViews(page: Int, item: Int?, lang: String): InfoViews =
         get("info/views", "page" to page, "item" to item, "lang" to lang)
@@ -1050,7 +1050,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun clearOnlineHistory(url: String? = null) { call("DELETE", url("online/history", "url" to url)) }
 
     // ---- web pages ----
-    /** `GET /web/bookmarks` (capability `web`), in their order. */
+    /** `GET /web/bookmarks`, in their order. */
     suspend fun webBookmarks(): List<WebBookmark> = get<WebBookmarks>("web/bookmarks").bookmarks
 
     /** What the player keeps of [b] (not its id). */
@@ -1086,10 +1086,9 @@ class ApiClient(val server: ServerConfig) {
             ?.get("field")?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content
 
     /**
-     * `POST /web/input` with `zoom` (0.8.5): the page's size, the browser's
+     * `POST /web/input` with `zoom`: the page's size, the browser's
      * zoom remembered for the site; [step] "in", "out", "reset" (back to the
-     * default) or "get". Answers the zoom in percent, null from a player
-     * that does not say.
+     * default) or "get". Answers the zoom in percent.
      */
     suspend fun webZoom(step: String): Int? =
         (ApiJson.parseToJsonElement(call("POST", url("web/input"), buildJsonObject { put("zoom", step) })) as? JsonObject)
@@ -1120,21 +1119,21 @@ class ApiClient(val server: ServerConfig) {
     private fun sendable(s: RadioStation) = s.copy(favId = null, hasLogo = false, played = null)
     private fun stationJson(s: RadioStation) = ApiJson.encodeToJsonElement(RadioStation.serializer(), sendable(s)) as JsonObject
 
-    /** `GET /radio/stations`: the favourite stations, in order. */
-    suspend fun radioFavorites(): List<RadioStation> = get<RadioStations>("radio/stations").stations
-    /** `POST /radio/stations` at [index] (null: at the end); a station already there is updated. */
+    /** `GET /radio/favorites`: the favourite stations, in order. */
+    suspend fun radioFavorites(): List<RadioStation> = get<RadioFavorites>("radio/favorites").favorites
+    /** `POST /radio/favorites` at [index] (null: at the end); a station already there is updated. */
     suspend fun addRadioFavorite(s: RadioStation, index: Int? = null): RadioStation =
-        send("POST", "radio/stations", JsonObject(stationJson(s) + listOfNotNull(index?.let { "index" to JsonPrimitive(it) })))
-    /** `PUT /radio/stations/{favId}`: rename or change the address; null leaves it. */
+        send("POST", "radio/favorites", JsonObject(stationJson(s) + listOfNotNull(index?.let { "index" to JsonPrimitive(it) })))
+    /** `PUT /radio/favorites/{favId}`: rename or change the address; null leaves it. */
     suspend fun changeRadioFavorite(favId: Long, name: String? = null, url: String? = null): RadioStation =
-        send("PUT", "radio/stations/$favId", buildJsonObject { name?.let { put("name", it) }; url?.let { put("url", it) } })
-    /** `DELETE /radio/stations/{favId}`. */
-    suspend fun removeRadioFavorite(favId: Long) { call("DELETE", url("radio/stations/$favId")) }
-    /** `POST /radio/stations/{favId}/move` to [to] (its index in the list without it); answers the new order. */
+        send("PUT", "radio/favorites/$favId", buildJsonObject { name?.let { put("name", it) }; url?.let { put("url", it) } })
+    /** `DELETE /radio/favorites/{favId}`. */
+    suspend fun removeRadioFavorite(favId: Long) { call("DELETE", url("radio/favorites/$favId")) }
+    /** `POST /radio/favorites/{favId}/move` to [to] (its index in the list without it); answers the new order. */
     suspend fun moveRadioFavorite(favId: Long, to: Int): List<RadioStation> =
-        send<RadioStations>("POST", "radio/stations/$favId/move", buildJsonObject { put("to", to) }).stations
-    /** `GET /radio/stations/{favId}/logo`: a favourite's logo, kept by the player. */
-    fun radioLogoUrl(favId: Long): String = url("radio/stations/$favId/logo").toString()
+        send<RadioFavorites>("POST", "radio/favorites/$favId/move", buildJsonObject { put("to", to) }).favorites
+    /** `GET /radio/favorites/{favId}/logo`: a favourite's logo, kept by the player. */
+    fun radioLogoUrl(favId: Long): String = url("radio/favorites/$favId/logo").toString()
 
     /** `GET /radio/recent`: the last stations played (up to 20), newest first. */
     suspend fun radioRecent(): List<RadioStation> = get<RadioRecent>("radio/recent").recent
@@ -1143,7 +1142,7 @@ class ApiClient(val server: ServerConfig) {
 
     /** `POST /radio/play`: a favourite; [force] as for [play]. */
     suspend fun radioPlayFavorite(favId: Long, force: Boolean = false): PlayerStatus =
-        send("POST", "radio/play", buildJsonObject { put("station", favId); put("force", force) })
+        send("POST", "radio/play", buildJsonObject { put("favorite", favId); put("force", force) })
     /** `POST /radio/play`: a station as listed (search results, recent). */
     suspend fun radioPlay(s: RadioStation, force: Boolean = false): PlayerStatus =
         send("POST", "radio/play", buildJsonObject { put("item", stationJson(s)); put("force", force) })
@@ -1153,8 +1152,6 @@ class ApiClient(val server: ServerConfig) {
     /** `POST /radio/play`: the next (1) or previous (−1) favourite. */
     suspend fun radioStep(step: Int, force: Boolean = false): PlayerStatus =
         send("POST", "radio/play", buildJsonObject { put("step", step); put("force", force) })
-    /** `POST /radio/stop`. */
-    suspend fun radioStop(): PlayerStatus = send("POST", "radio/stop")
 
     // ---- recordings ----
     /** `GET /recordings`: planned, running and finished recordings, and the disk space. */

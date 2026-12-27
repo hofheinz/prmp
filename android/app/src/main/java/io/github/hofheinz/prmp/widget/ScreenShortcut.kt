@@ -42,6 +42,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.parts
 import io.github.hofheinz.prmp.ui.AppScreen
 import io.github.hofheinz.prmp.ui.theme.PrmpTheme
 import io.github.hofheinz.prmp.ui.theme.SystemBarsLikeTheme
@@ -57,13 +58,13 @@ class ScreenShortcut : ComponentActivity() {
         enableEdgeToEdge()
         // Backing out adds nothing.
         setResult(RESULT_CANCELED)
-        val caps = app.repository.status.value?.status?.server?.capabilities
+        val parts = app.repository.status.value.parts
         setContent {
             SystemBarsLikeTheme(this)
             PrmpTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-                        ScreenChooser(AppScreen.entries.filter { it.offered(caps) }, ::done)
+                        ScreenChooser(AppScreen.entries.filter { it.offered(parts) }, ::done)
                     }
                 }
             }

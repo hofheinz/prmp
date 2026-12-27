@@ -136,7 +136,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
         // The buttons as arranged for "Now playing" (its settings), those
         // the radio has: the station's favourite star, the neighbouring
         // favourites, play/pause, stop, the volume.
-        val vol = s.volumeControl
+        val vol = s.volume
         val info by repo.info.collectAsStateWithLifecycle()
         NowButtonRows(
             rows,
@@ -187,7 +187,7 @@ fun RadioNowPlaying(s: PlayerStatus, r: RadioNow, rows: List<List<NowButton>>, o
                     { repo.command { next() } },
                     enabled = hasNeighbours,
                 )
-                NowButton.STOP -> StopButton(z, onClick = { repo.command { radioStop() } })
+                NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } })
                 NowButton.VOLUME -> VolumeButtons(vol, z)
                 NowButton.TV_OFF -> TvPowerButton(s, z)
                 NowButton.INFO_PAGE -> InfoPageButton(s, info, z)

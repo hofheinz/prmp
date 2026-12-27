@@ -1,6 +1,8 @@
 package io.github.hofheinz.prmp.ui.smart
 
 import androidx.compose.ui.text.style.TextAlign
+import io.github.hofheinz.prmp.api.Part
+import io.github.hofheinz.prmp.data.parts
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.launchPicker
 import io.github.hofheinz.prmp.ui.theme.fold
@@ -191,7 +193,7 @@ private fun ShuffleTab() {
     val prefs by settings.state.collectAsStateWithLifecycle()
     val state by smart.state.collectAsStateWithLifecycle()
     val snap by ctx.app.repository.status.collectAsStateWithLifecycle()
-    val supported = snap?.status?.server?.capabilities?.contains("catalog") != false
+    val supported = snap.parts?.contains(Part.MUSIC) != false
     val plays by produceState(-1, state.historyVersion) { value = smart.count() }
     var adventure by remember(prefs.smartAdventure) { mutableFloatStateOf(prefs.smartAdventure) }
     var open by remember { mutableStateOf<Long?>(null) }

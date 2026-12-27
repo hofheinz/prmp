@@ -6,6 +6,7 @@ import io.github.hofheinz.prmp.api.DiscTitles
 import io.github.hofheinz.prmp.api.GuideDay
 import io.github.hofheinz.prmp.api.GuideHits
 import io.github.hofheinz.prmp.api.GuideSource
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
@@ -31,13 +32,13 @@ class ModelsTest {
          "position_ms":1500,"duration_ms":200000,"shuffle":false,"repeat":"all","replaygain":"auto","layout":"stereo",
          "queue_version":3,"queue_length":10,
          "power":{"cec":true,"tv":"on","active_source":true,"switched_on_by_us":false},
-         "server":{"name":"prmp","version":"0.1.0","api_version":1,"capabilities":["queue"]},
+         "server":{"name":"prmp","version":"0.1.0","api_version":2,"capabilities":["music","tv","something_new"]},
          "something_new":123}
     """.trimIndent()
 
     @Test
     fun decodesSeasonsOfTheNumberingBasis() {
-        // A disc without a season counts over a season's end (0.7.10).
+        // A disc without a season counts over a season's end.
         val b = ApiJson.decodeFromString(
             DiscEpisodes.serializer(),
             """{"disc":2,"video":5,"episodes":2,"first":4,"last":1,"first_season":1,"last_season":2,"from":"counted"}""",
@@ -275,7 +276,7 @@ class ModelsTest {
         val hits = ApiJson.decodeFromString(GuideHits.serializer(), """{"fetched": 5, "programmes": [{"channel": 3, "start": 1, "stop": 2, "title": "X"}]}""")
         assertEquals(3L, hits.programmes.single().channel)
         val source = ApiJson.decodeFromString(GuideSource.serializer(), """{"url": null, "small_images": true, "images_left": 12}""")
-        assertEquals(Triple(true, 12, null), Triple(source.smallImages, source.imagesLeft, source.smallImagesChannels))
+        assertEquals(Triple(true, 12, 0), Triple(source.smallImages, source.imagesLeft, source.smallImagesChannels))
     }
 
     @Test
@@ -292,7 +293,7 @@ class ModelsTest {
         assertNull(AppScreen.byKey(null))
         // Unknown yet what the player offers: all of them.
         assertTrue(AppScreen.WEB.offered(null))
-        assertFalse(AppScreen.WEB.offered(listOf("tv")))
-        assertTrue(AppScreen.SETTINGS.offered(emptyList()))
+        assertFalse(AppScreen.WEB.offered(setOf(Part.TV)))
+        assertTrue(AppScreen.SETTINGS.offered(emptySet()))
     }
 }

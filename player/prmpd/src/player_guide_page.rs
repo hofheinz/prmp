@@ -148,7 +148,7 @@ impl Player {
             // The list is drawn over a channel.
             Outcome::List(channel, at) => {
                 if self.guide_target().is_some() {
-                    self.screen_guide_show(Some((channel, at))).await?;
+                    self.screen_guide_show(Some(channel), at, true).await?;
                 }
             }
         }

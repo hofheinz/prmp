@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
 
 private val REPLAYGAIN = listOf("auto", "album", "track", "off")
@@ -31,7 +32,6 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
-    val caps = st.server?.capabilities.orEmpty()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     val surround = st.layout == "5.1"
 
@@ -43,14 +43,12 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
         },
         modifier = Modifier.clickable { repo.command { setOptions(layout = if (surround) "stereo" else "5.1") } },
     )
-    if ("upmix" in caps) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.surround_title)) },
-            supportingContent = { Text(stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix))) },
-            modifier = Modifier.clickable(onClick = onSurround),
-        )
-    }
-    if ("lights" in caps) {
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.surround_title)) },
+        supportingContent = { Text(stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix))) },
+        modifier = Modifier.clickable(onClick = onSurround),
+    )
+    if (st.has(Part.LIGHTS)) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.lights_title)) },
             supportingContent = { Text(stringResource(R.string.lights_summary)) },

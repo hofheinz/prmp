@@ -48,6 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.Part
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.MbidMatches
@@ -85,8 +87,7 @@ class MusicBrainzViewModel(application: Application, handle: SavedStateHandle) :
         viewModelScope.launch {
             // What the player's library has for this ID (no network beyond the player).
             val repo = app.repository
-            val caps = repo.status.value?.status?.server?.capabilities.orEmpty()
-            val local = if ("mbid_lookup" in caps) runCatching { repo.api?.byMbid(id) }.getOrNull() else null
+            val local = if (repo.status.value.has(Part.MUSIC)) runCatching { repo.api?.byMbid(id) }.getOrNull() else null
             _state.value = _state.value.copy(local = local)
             _state.value = try {
                 _state.value.copy(page = app.musicBrainz.page(kind, id))

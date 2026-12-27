@@ -15,7 +15,7 @@ use serde::Serialize;
 /// The picture settings of the video playing.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct View {
-    /// `no`, `auto` (interlaced pictures only) or `yes`.
+    /// `off`, `auto` (interlaced pictures only) or `on`.
     pub deinterlace: String,
     /// `auto` (the video's own) or one of [`ASPECTS`].
     pub aspect: String,
@@ -30,7 +30,7 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crop: Option<String>,
     /// mpv's statistics shown on the TV.
-    pub info: bool,
+    pub statistics: bool,
 }
 
 impl View {
@@ -40,18 +40,23 @@ impl View {
         let arg =
             |name: &str| args.iter().rev().find_map(|a| a.strip_prefix(&format!("--{name}=")).map(str::to_string));
         View {
-            deinterlace: arg("deinterlace").filter(|d| DEINTERLACE.contains(&d.as_str())).unwrap_or("no".into()),
+            deinterlace: match arg("deinterlace").as_deref() {
+                Some("yes") => "on",
+                Some("auto") => "auto",
+                _ => "off",
+            }
+            .into(),
             aspect: arg("video-aspect-override").filter(|a| ASPECTS.contains(&a.as_str())).unwrap_or("auto".into()),
             zoom: "normal".into(),
             quality: "normal".into(),
             audio_delay_ms: 0,
             crop: None,
-            info: false,
+            statistics: false,
         }
     }
 }
 
-pub const DEINTERLACE: &[&str] = &["no", "auto", "yes"];
+pub const DEINTERLACE: &[&str] = &["off", "auto", "on"];
 pub const ASPECTS: &[&str] = &["auto", "16:9", "4:3", "1.85:1", "2.35:1"];
 pub const ZOOMS: &[&str] = &["normal", "bars", "fill"];
 pub const QUALITIES: &[&str] = &["fast", "normal", "high"];
@@ -70,12 +75,21 @@ pub fn value_name<'a>(what: &str, value: &'a str, lang: crate::words::Lang) -> &
     let w = lang.words();
     match (what, value) {
         ("aspect", "auto") => "original",
-        (_, "no") => w.off,
-        (_, "yes") => w.on,
+        (_, "off") => w.off,
+        (_, "on") => w.on,
         (_, "fast") => w.fast,
         (_, "high") => w.high,
         (_, "normal") => w.normal,
         (_, v) => v,
+    }
+}
+
+/// mpv's value for switching deinterlacing.
+pub fn deinterlace_property(value: &str) -> &str {
+    match value {
+        "off" => "no",
+        "on" => "yes",
+        v => v,
     }
 }
 
@@ -175,7 +189,7 @@ mod tests {
         {
             for v in values {
                 let name = value_name(what, v, Lang::De);
-                assert!(!["yes", "no", "fast", "high"].contains(&name), "{what} {v}: {name}");
+                assert!(!["on", "off", "fast", "high"].contains(&name), "{what} {v}: {name}");
             }
         }
         assert_eq!(value_name("quality", "high", Lang::De), "hoch");
@@ -185,12 +199,12 @@ mod tests {
 
     #[test]
     fn settings_cycle() {
-        assert_eq!(pick(DEINTERLACE, "no", "cycle"), Some("auto"));
-        assert_eq!(pick(DEINTERLACE, "yes", "cycle"), Some("no"));
+        assert_eq!(pick(DEINTERLACE, "off", "cycle"), Some("auto"));
+        assert_eq!(pick(DEINTERLACE, "on", "cycle"), Some("off"));
         assert_eq!(pick(ASPECTS, "2.35:1", "cycle"), Some("auto"));
         assert_eq!(pick(ZOOMS, "normal", "fill"), Some("fill"));
         assert_eq!(pick(ZOOMS, "normal", "stretch"), None);
-        assert_eq!(aspect_property("auto"), "-1");
+        assert_eq!((aspect_property("auto"), deinterlace_property("on")), ("-1", "yes"));
         let v = View::from_args(&["--deinterlace=auto".into(), "--hwdec=auto".into()]);
         assert_eq!((v.deinterlace.as_str(), v.aspect.as_str()), ("auto", "auto"));
     }

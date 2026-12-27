@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
+import io.github.hofheinz.prmp.api.Part
 
 /** Language for looked-up texts. */
 fun detailsLanguage() = if (Locale.getDefault().language == "de") "de" else "en"
@@ -75,12 +76,12 @@ class MetadataFiller(
             _state.value = FillState(running = true)
             try {
                 val api = player.api ?: throw java.io.IOException("not paired")
-                val caps = player.status.value?.status?.server?.capabilities.orEmpty()
-                val tracks = if (settings.state.value.onlineLyrics && "lyrics" in caps) api.lyricsMissing() else emptyList()
+                val parts = player.status.value.parts.orEmpty()
+                val tracks = if (settings.state.value.onlineLyrics && Part.MUSIC in parts) api.lyricsMissing() else emptyList()
                 _state.update { it.copy(total = tracks.size) }
-                if ("video" in caps && "downloads" !in caps) {
+                if (Part.VIDEOS in parts && Part.DOWNLOADS !in parts) {
                     _state.update { it.copy(downloadsOff = true) }
-                } else if ("video" in caps) {
+                } else if (Part.VIDEOS in parts) {
                     videosRunning = true
                     var s = try {
                         api.lookupMissing(detailsLanguage())
@@ -103,7 +104,7 @@ class MetadataFiller(
                     }
                 }
                 // Pictures of artists: the player's job, after the videos'.
-                if ("artist_images" in caps && "downloads" in caps) {
+                if (Part.MUSIC in parts && Part.DOWNLOADS in parts) {
                     artistsRunning = true
                     val before = _state.value
                     var a = api.artistImagesMissing()

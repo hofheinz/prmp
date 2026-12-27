@@ -30,7 +30,7 @@ In the **⋮** menu → **Edit channels**:
 - **Add a channel** adds one by its stream address (rtsp://, https://, udp://…).
 - Tap a channel, or **Edit** in its menu, to change its name, address, group, logo or **TV guide ID**. **Remove** takes it out of the list.
 
-The channels are numbered in the order of the list. On the player, **prmpctl live-tv** offers the same: **add**, **edit**, **move**, **hide**, **show** and **remove**.
+The channels are numbered in the order of the list. On the player, **prmpctl live-tv** offers the same: **add**, **edit** (hiding a channel, too), **move** and **remove**.
 
 ## Watching
 Tap a channel to show it on the TV. The [Now playing](now-playing) screen then shows the channel, and the skip buttons switch to the next or previous channel. Search and the group buttons at the top help with long lists.

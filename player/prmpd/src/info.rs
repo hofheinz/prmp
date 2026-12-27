@@ -20,6 +20,7 @@ use crate::clock::now;
 use crate::net::Ask;
 use crate::net::{Net, NetError, encode};
 use crate::state::StateDb;
+use crate::words::Lang;
 use prmp_info::football::{self, Known, League, Match, Round};
 use prmp_info::fuel::{self, Station};
 use prmp_info::page::{Data, Fetched, Item, Page, Place, Spot, Trouble};
@@ -579,15 +580,14 @@ impl Info {
     }
 
     /// Places by name or postal code. Blocks.
-    pub fn places(&self, q: &str, lang: &str) -> Result<Vec<Found>, NetError> {
+    pub fn places(&self, q: &str, lang: Lang) -> Result<Vec<Found>, NetError> {
         let q = q.trim();
         if q.chars().count() < 2 {
             return Ok(vec![]);
         }
-        let v = self.net.get_json(&format!(
-            "https://geocoding-api.open-meteo.com/v1/search?name={}&count=20&language={lang}&format=json",
-            encode(q)
-        ))?;
+        let lang = if lang == Lang::De { "de" } else { "en" };
+        let site = "https://geocoding-api.open-meteo.com/v1/search";
+        let v = self.net.get_json(&format!("{site}?name={}&count=20&language={lang}&format=json", encode(q)))?;
         Ok(parse_places(&v))
     }
 
