@@ -25,7 +25,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.UpmixField
 import io.github.hofheinz.prmp.api.UpmixInfo
@@ -130,7 +130,7 @@ fun SurroundScreen(onBack: () -> Unit) {
     val surround = st?.layout == "5.1"
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.surround_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = { HelpAction("surround") },

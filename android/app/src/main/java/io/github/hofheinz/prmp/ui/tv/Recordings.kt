@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.tv
 
 import io.github.hofheinz.prmp.data.Animations
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import io.github.hofheinz.prmp.ui.videos.rememberHere
 import io.github.hofheinz.prmp.ui.videos.hereNote
@@ -58,7 +59,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -340,7 +340,7 @@ fun RecordingsScreen(onBack: () -> Unit) {
         )
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.rec_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {

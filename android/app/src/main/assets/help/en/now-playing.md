@@ -18,6 +18,7 @@ Shows the track that is playing, its cover and the playback buttons. For films, 
 - While something plays, a **notification** on this device shows it and can pause it. Swiping the notification away removes it here only: the player plays on. It is back when you open the app again.
 - The **queue** button at the top left opens the [queue](queue) (a tab of [Music](music)). The button at the top right arranges the buttons of this screen.
 - The menu leads to the album or artist in the [music library](music), to the [lyrics](lyrics) and to [track info](track-info).
+- The **other screens** show what plays as well, with play/pause and, for music and radio, **Next**: in a bar at the bottom or, where the screen is wide enough (a tablet, a phone in landscape), at the top beside the buttons. For live TV you also see the programme that is on, if the TV guide has it. Tap it to come back here.
 
 ## The picture
 For films, recordings, online videos and live TV, the picture controls change the picture while it is on. They apply to what plays now, and the TV shows each change.

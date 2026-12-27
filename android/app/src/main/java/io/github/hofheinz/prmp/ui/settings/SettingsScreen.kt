@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.settings
 
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.openUrl
 import android.app.Application
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -133,7 +133,7 @@ fun SettingsScreen(onPairAnother: () -> Unit, onEditNowPlaying: () -> Unit, onSm
     val scroll = SettingsTab.entries.associateWith { rememberScrollState() }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { io.github.hofheinz.prmp.ui.help.HelpAction("settings") })
+        AppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { io.github.hofheinz.prmp.ui.help.HelpAction("settings") })
         PrimaryTabRow(selectedTabIndex = tabs.indexOf(tab)) {
             for (t in tabs) {
                 Tab(selected = t == tab, onClick = { chosen = t }, text = { Text(stringResource(t.label), maxLines = 2, textAlign = TextAlign.Center) })

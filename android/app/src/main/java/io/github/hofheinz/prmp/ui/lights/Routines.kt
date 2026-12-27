@@ -44,7 +44,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -70,6 +69,7 @@ import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.LightRoutine
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.api.RoutineAction
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.tv.clock
 import java.time.DayOfWeek
@@ -264,7 +264,7 @@ fun RoutinesScreen(onBack: () -> Unit, onEdit: (id: Long, kind: String) -> Unit)
     var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.routines)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {
@@ -391,7 +391,7 @@ fun RoutineEditor(id: Long, kind: String, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(if (saved == 0L) R.string.routine_new else R.string.routine_edit)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {

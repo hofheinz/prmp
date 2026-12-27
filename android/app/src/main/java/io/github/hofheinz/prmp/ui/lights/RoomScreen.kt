@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -53,6 +52,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightGroup
 import io.github.hofheinz.prmp.api.LightScene
 import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 
 /** A room or group: the whole group, its scenes, its lights and remotes. */
@@ -68,7 +68,7 @@ fun RoomScreen(id: Long, onBack: () -> Unit, onDevice: (String) -> Unit, onPalet
     var sceneMenu by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(g?.name ?: "") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {

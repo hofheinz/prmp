@@ -20,7 +20,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.components.AppBar
 
 /** Help topics in the app's language (English if there is none). */
 object Help {
@@ -93,7 +93,7 @@ fun HelpScreen(topic: String, onBack: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(doc?.title ?: stringResource(R.string.help)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
         )

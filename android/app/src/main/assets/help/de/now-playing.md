@@ -14,6 +14,7 @@ Diese Ansicht zeigt den laufenden Titel, sein Cover und die Schaltflächen für 
 - Solange etwas läuft, zeigt eine **Benachrichtigung** auf diesem Gerät es an und kann es pausieren. Wischst du sie weg, verschwindet sie nur hier, und der Player spielt weiter. Öffnest du die App wieder, ist sie zurück.
 - Die Schaltfläche **Warteschlange** oben links öffnet die [Warteschlange](queue), einen Reiter von [Musik](music). Die Schaltfläche oben rechts öffnet die Einstellung **Ansicht „Läuft gerade“**, in der du die Schaltflächen dieser Ansicht anordnest (siehe unten).
 - Das Menü führt zum Album oder Interpreten in der [Musikbibliothek](music), zum [Liedtext](lyrics) und zur [Titelinfo](track-info).
+- Auch die **anderen Ansichten** zeigen, was läuft, mit Abspielen/Pause und bei Musik und Radio mit **Weiter**: in einer Leiste unten oder, wenn der Bildschirm breit genug ist (Tablet, Smartphone im Querformat), oben neben den Schaltflächen. Beim Fernsehen steht dort auch die laufende Sendung, wenn das TV-Programm sie kennt. Tippst du darauf, kommst du hierher zurück.
 
 ## Filme und andere Videos
 - Bei Filmen zeigt eine kleine Zeile, wie der Player das Bild dekodiert, z. B. „HEVC 3840×2160 10-bit · Software-Dekodierung · 312 Bilder ausgelassen“. Ausgelassene Bilder oder die Software-Dekodierung großer Bilder bedeuten, dass der Player für diesen Film zu langsam ist. Siehe dazu die Installationsanleitung des Players, Abschnitt „Video performance“.

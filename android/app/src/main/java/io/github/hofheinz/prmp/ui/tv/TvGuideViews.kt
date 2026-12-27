@@ -39,6 +39,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -341,6 +342,35 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
     }
 }
 
+/**
+ * The programmes of [channel] for the next hours; empty until loaded, or
+ * without a guide. Fetched again on a guide update and once they have all ended.
+ */
+@Composable
+private fun rememberProgrammes(channel: Channel, now: Long): List<Programme> = key(channel.id) {
+    val repo = LocalContext.current.app.repository
+    var refresh by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { repo.tvChanged.collect { refresh++ } }
+    val list by produceState<List<Programme>>(emptyList(), refresh) {
+        value = try {
+            repo.api?.guide(channel.id, now - 3600, now + 12 * 3600)?.programmes.orEmpty()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            emptyList()
+        }
+    }
+    val over = list.isNotEmpty() && list.none { it.stop > now }
+    LaunchedEffect(over) { if (over) refresh++ }
+    list
+}
+
+/** What is on air on [channel], by the guide; null if not known. */
+@Composable
+fun onAirTitle(channel: Channel): String? {
+    val now = rememberNow()
+    return rememberProgrammes(channel, now).firstOrNull { it.runsAt(now) }?.title?.takeIf { it.isNotBlank() }
+}
+
 /** On "Now playing" for live TV: the programme on air, its description, and what follows. */
 @Composable
 fun OnAir(channel: Channel) {
@@ -349,20 +379,9 @@ fun OnAir(channel: Channel) {
     val snap by app.repository.status.collectAsStateWithLifecycle()
     val canRecord = snap?.status?.server?.capabilities?.contains("recordings") == true
     val recordings = rememberActiveRecordings(canRecord)
-    // Fetched again on a guide update and when the programme ends.
-    var refresh by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { app.repository.tvChanged.collect { refresh++ } }
-    val list by produceState<List<Programme>>(emptyList(), channel.id, refresh) {
-        value = try {
-            app.repository.api?.guide(channel.id, now - 3600, now + 12 * 3600)?.programmes.orEmpty()
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            emptyList()
-        }
-    }
+    val list = rememberProgrammes(channel, now)
     val current = list.firstOrNull { it.runsAt(now) }
     val next = list.firstOrNull { it.start >= (current?.stop ?: now) }
-    LaunchedEffect(current?.start, list.isEmpty()) { if (list.isNotEmpty() && current == null && next == null) refresh++ }
     // Record what runs: the programme on air, or (no guide) the next hour.
     val record = @Composable {
         if (canRecord) {

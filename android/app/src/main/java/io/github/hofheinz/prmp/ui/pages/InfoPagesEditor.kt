@@ -47,7 +47,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +77,7 @@ import io.github.hofheinz.prmp.api.NamedText
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.ui.MenuItem
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.openUrl
 import io.github.hofheinz.prmp.ui.settings.Choice
@@ -190,7 +190,7 @@ fun InfoPagesEditor(onBack: () -> Unit) {
 
     val home = stringResource(R.string.pages_page_home)
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.pages_edit)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = { HelpAction("info-pages") },

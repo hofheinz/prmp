@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.MbidMatches
 import io.github.hofheinz.prmp.app
@@ -133,7 +133,7 @@ fun MusicBrainzScreen(onBack: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(emptySet<Int>()) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = {
                 Column {
                     Text(state.page?.title ?: stringResource(vm.kind.label()), maxLines = 1, overflow = TextOverflow.Ellipsis)

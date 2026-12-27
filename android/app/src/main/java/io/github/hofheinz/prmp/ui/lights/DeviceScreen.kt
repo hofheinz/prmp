@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightDevice
 import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -94,7 +94,7 @@ fun DeviceScreen(ieee: String, onBack: () -> Unit) {
     val last = lastAction(vm, ieee)
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(d?.name ?: "") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = { HelpAction(if (d?.isRemote == true) "lights-remotes" else "lights-devices") },

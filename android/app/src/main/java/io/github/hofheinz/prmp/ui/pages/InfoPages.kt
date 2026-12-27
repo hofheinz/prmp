@@ -52,7 +52,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,6 +95,7 @@ import io.github.hofheinz.prmp.api.InfoViews
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import kotlinx.coroutines.Dispatchers
@@ -253,7 +253,7 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
     BackHandler(enabled = inFull) { overview() }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(item?.let { stringResource(infoLabel(it.kind)) } ?: stringResource(R.string.pages_title)) },
             navigationIcon = {
                 IconButton(onClick = { if (inFull) overview() else onBack() }) {

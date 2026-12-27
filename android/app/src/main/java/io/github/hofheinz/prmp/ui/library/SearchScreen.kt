@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.ui.TrackRow
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.components.LocalTopPlayer
+import io.github.hofheinz.prmp.ui.components.TOP_PLAYER_LEAST
 
 /** Search the music library for albums and tracks. */
 @Composable
@@ -46,6 +49,7 @@ fun SearchScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     Column(Modifier.fillMaxSize()) {
+        val player = LocalTopPlayer.current
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) }
             OutlinedTextField(
@@ -60,6 +64,7 @@ fun SearchScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
                 },
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
+            if (player != null) Box(Modifier.padding(start = 12.dp, end = 4.dp).width(TOP_PLAYER_LEAST + 40.dp)) { player() }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         val r = result ?: return@Column

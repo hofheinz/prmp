@@ -944,7 +944,6 @@
     <string name="tv_guide_left">%1$d min left</string>
     <string name="tv_guide_today">Today</string>
     <string name="tv_guide_tomorrow">Tomorrow</string>
-    <string name="tv_view_channels">Channels</string>
     <string name="guide_narrow">Narrow columns</string>
     <string name="guide_search_hint">Title, person or topic</string>
     <string name="guide_search_in_text">In the description</string>

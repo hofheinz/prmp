@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.smart
 
 import androidx.compose.ui.text.style.TextAlign
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.launchPicker
 import io.github.hofheinz.prmp.ui.theme.fold
 import io.github.hofheinz.prmp.ui.theme.unfold
@@ -47,7 +48,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -98,7 +98,7 @@ private enum class SmartTab(val label: Int) {
 fun SmartShuffleScreen(onBack: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(SmartTab.SHUFFLE) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.smart_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = { HelpAction("smart-shuffle") },

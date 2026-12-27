@@ -7,7 +7,7 @@ Im Reiter Fernsehen zeigt der Player Fernsehsender live auf dem Fernseher. Alle 
 
 Die Sender laufen wie Filme, mit denselben Einstellungen für Bild und Ton.
 
-Oben wechselst du zwischen zwei Ansichten: **Sender** ist die Senderliste, **TV-Programm** eine bebilderte Programmseite wie in einer Programmzeitschrift (siehe unten). Beim nächsten Mal zeigt der Reiter die Ansicht, die du zuletzt benutzt hast.
+Die **Kalender**-Schaltfläche oben wechselt zwischen der Senderliste und dem TV-Programm, einer bebilderten Seite wie in einer Programmzeitschrift (siehe unten). Sie ist hervorgehoben, solange das TV-Programm zu sehen ist. Beim nächsten Mal zeigt der Reiter die Ansicht, die du zuletzt benutzt hast. Haben oben nicht alle Schaltflächen Platz, findest du Hilfe und Videotext im Menü **⋮**.
 
 ## Einrichten
 Das Fernsehen wird in der Konfiguration des Players eingeschaltet (**[live_tv] enabled = true**). Danach füllt ein Administrator-Gerät die Senderliste:
@@ -48,9 +48,10 @@ Nicht jeder Fernseher gibt die Sender- und Zifferntasten an den Player weiter. D
 Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player mit dem gewöhnlichen Ton. Die Audiodeskription kannst du in [Läuft gerade](now-playing) beim Ton wählen. Soll er immer mit der Audiodeskription beginnen, setze **[mpv] audio_description = true** in der Konfiguration des Players.
 
 ## Das bebilderte TV-Programm
-**TV-Programm** oben im Reiter Fernsehen zeigt einen ganzen Tag auf einer Seite: für jeden Sender eine Spalte mit Zeiten, Titeln, Bildern und kurzen Texten.
+Die **Kalender**-Schaltfläche oben im Reiter Fernsehen zeigt einen ganzen Tag auf einer Seite: für jeden Sender eine Spalte mit Zeiten, Titeln, Bildern und kurzen Texten.
 - Wische nach links und rechts zu den anderen Sendern, nach oben und unten durch den Tag. Der Tag beginnt um 5 Uhr und ist in Abschnitte geteilt, die bei allen Sendern auf gleicher Höhe beginnen. Der Abend ab 20:15 Uhr ist gelb hervorgehoben.
 - Die Seite öffnet sich beim Abend, spät am Abend bei dem, was gerade läuft. **Jetzt** und **20.15** unten springen dorthin.
+- Blätterst du nach unten, macht die Leiste oben der Seite Platz. Blättere ein wenig nach oben, und sie ist wieder da.
 - Oben wählst du den Tag. Hat deine Senderliste Gruppen, wählst du davor, welche Sender zu sehen sind.
 - Ein roter Strich steht neben dem, was gerade läuft, ein roter Punkt neben geplanten Aufnahmen. Was vorbei ist, ist blass.
 - Die Farbe der Titel zeigt die Art der Sendung, z. B. Rot für Filme, Blau für Serien und Grün für Sport. Der Player erkennt sie aus den Angaben des TV-Programms. Ist er sich nicht sicher, bleibt der Titel schwarz.
@@ -58,7 +59,7 @@ Sendet ein Sender auch eine Audiodeskription (für Blinde), beginnt der Player m
 
 Tippe auf eine Sendung, um alles über sie zu sehen. Dort kannst du sie ansehen, während sie läuft, sie [aufnehmen](recordings) oder, wenn sie vorbei ist, in der Mediathek ansehen, sofern es sie dort gibt. Tippe auf den Namen eines Senders, um alle seine Sendungen untereinander zu sehen.
 
-Die Lupe unten neben **Jetzt** (und oben neben der Hilfe) sucht im TV-Programm aller Sender, die in der Liste zu sehen sind: von jetzt an, solange das TV-Programm reicht. Zuerst kommen Sendungen, deren Titel oder Untertitel alle Wörter enthält, danach solche, bei denen die Wörter in der Beschreibung stehen, etwa die Namen der Mitwirkenden. Groß- und Kleinschreibung und Akzente spielen keine Rolle. Unter **Sender** findet die Lupe Sender und darunter ebenfalls Sendungen.
+Die Lupe unten neben **Jetzt** (und oben) sucht im TV-Programm aller Sender, die in der Liste zu sehen sind: von jetzt an, solange das TV-Programm reicht. Zuerst kommen Sendungen, deren Titel oder Untertitel alle Wörter enthält, danach solche, bei denen die Wörter in der Beschreibung stehen, etwa die Namen der Mitwirkenden. Groß- und Kleinschreibung und Akzente spielen keine Rolle. In der Senderliste findet die Lupe Sender und darunter ebenfalls Sendungen.
 
 **Schmale Spalten** im Menü **⋮** zeigt mehr Sender nebeneinander, mit etwas kleinerer Schrift.
 

@@ -46,7 +46,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,6 +71,7 @@ import io.github.hofheinz.prmp.api.AtmosphereSpeed
 import io.github.hofheinz.prmp.api.LightGroup
 import io.github.hofheinz.prmp.api.LightPalette
 import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import kotlin.math.roundToInt
 
@@ -260,7 +260,7 @@ fun AtmospheresScreen(onBack: () -> Unit) {
     var restoring by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.light_atmospheres)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {

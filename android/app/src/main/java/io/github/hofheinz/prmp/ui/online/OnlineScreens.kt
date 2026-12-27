@@ -4,6 +4,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Info
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.videos.rememberHere
 import io.github.hofheinz.prmp.ui.videos.hereNote
 import io.github.hofheinz.prmp.ui.videos.RowPlayButton
@@ -64,7 +65,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -418,7 +418,7 @@ fun OnlineScreen(onPlaylist: (Long) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.online_title)) },
             actions = {
                 HelpAction("online")
@@ -910,7 +910,7 @@ fun OnlinePlaylistScreen(onBack: () -> Unit) {
         },
     )
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = {
                 Column {
                     Text(detail?.playlist?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)

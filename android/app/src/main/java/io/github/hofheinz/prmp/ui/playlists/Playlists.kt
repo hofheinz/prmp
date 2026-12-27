@@ -1,5 +1,6 @@
 package io.github.hofheinz.prmp.ui.playlists
 
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.launchPicker
 import android.app.Application
 import android.net.Uri
@@ -46,7 +47,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -490,7 +490,7 @@ fun PlaylistScreen(onBack: () -> Unit) {
 
     val longDrag = prefs.queueLongPress == QueueLongPress.REORDER
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = {
                 Column {
                     Text(detail?.playlist?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)

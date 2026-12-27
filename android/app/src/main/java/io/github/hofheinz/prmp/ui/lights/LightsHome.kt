@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +47,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightDevice
 import io.github.hofheinz.prmp.api.LightGroup
 import io.github.hofheinz.prmp.api.LightsInfo
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 
 /** The Lights tab: rooms with switch, brightness, scenes and atmosphere shortcuts; lights in no room. */
@@ -61,7 +61,7 @@ fun LightsHome(onRoom: (Long) -> Unit, onDevice: (String) -> Unit, onAdd: () -> 
     var newRoom by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.lights_tab)) },
             actions = {
                 if (vm.admin) IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, stringResource(R.string.light_add_device)) }

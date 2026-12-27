@@ -7,7 +7,7 @@ The Live TV tab. The player shows live TV channels on the TV, all in one channel
 
 The channels play like films, with the same picture and sound settings.
 
-At the top you switch between two views: **Channels** is the channel list, and **TV guide** an illustrated page like in a printed TV magazine (see below). The tab opens with the view you used last.
+The **calendar** button at the top switches between the channel list and the TV guide, an illustrated page like in a printed TV magazine (see below). The button is highlighted while the TV guide is shown. The tab opens with the view you used last. If the top has no room for all the buttons, help and teletext are in the **⋮** menu.
 
 ## Setting it up
 Live TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device fills the channel list:
@@ -48,9 +48,10 @@ Not every TV passes the channel and number keys on to the player; the arrows usu
 Where a channel also sends an audio description (for the blind), the player starts with the ordinary sound; the audio description can be chosen in [Now playing](now-playing) under the sound. To always start with the audio description, set **[mpv] audio_description = true** in the player's configuration.
 
 ## The illustrated TV guide
-**TV guide** at the top of the Live TV tab shows a whole day on one page: a column for each channel, with times, titles, pictures and short texts.
+The **calendar** button at the top of the Live TV tab shows a whole day on one page: a column for each channel, with times, titles, pictures and short texts.
 - Swipe left and right for the other channels, up and down through the day. The day begins at 5 in the morning and is divided into parts, which begin at the same height for all channels. The evening from 20:15 is highlighted in yellow.
 - The page opens at the evening, or late in the evening at what is on now. **Now** and **20:15** at the bottom go there.
+- As you scroll down, the bar at the top makes room for the page. Scroll up a little, and it is back.
 - Choose the day at the top. If your channel list has groups, the button before the days chooses which channels to show.
 - A red line marks what is on now, a red dot a planned recording. What is over is pale.
 - The colour of a title shows the kind of programme, for example red for films, blue for series and green for sport. The player works it out from what the TV guide says. Where it is not sure, the title stays black.
@@ -58,7 +59,7 @@ Where a channel also sends an audio description (for the blind), the player star
 
 Tap a programme for everything about it. There you can watch it while it is on, [record it](recordings) or, once it is over, watch it in the Mediathek if it is there. Tap a channel's name to see all its programmes in a list.
 
-The magnifying glass at the bottom next to **Now** (and at the top next to the help) searches the TV guide of all channels shown in the list, from now on for as long as the guide goes. Programmes with all the words in their title or subtitle come first, then those with the words in their description, such as the names of the cast. Case and accents make no difference. Under **Channels**, the magnifying glass finds channels and, below them, programmes as well.
+The magnifying glass at the bottom next to **Now** (and at the top) searches the TV guide of all channels shown in the list, from now on for as long as the guide goes. Programmes with all the words in their title or subtitle come first, then those with the words in their description, such as the names of the cast. Case and accents make no difference. In the channel list, the magnifying glass finds channels and, below them, programmes as well.
 
 **Narrow columns** in the **⋮** menu shows more channels side by side, in slightly smaller type.
 

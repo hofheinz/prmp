@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,13 +33,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,6 +76,10 @@ import io.github.hofheinz.prmp.api.GuideInfo
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.TvView
+import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.LocalTopPlayer
+import io.github.hofheinz.prmp.ui.components.TOP_PLAYER_LEAST
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.ui.components.NoMatches
 import io.github.hofheinz.prmp.ui.components.SearchAction
@@ -329,33 +334,38 @@ fun TvScreen(
     LaunchedEffect(view, search.open) { bar.state.heightOffset = 0f }
     val guideShown = view == TvView.GUIDE && !search.open
     Column(Modifier.fillMaxSize().then(if (guideShown) Modifier.nestedScroll(bar.nestedScrollConnection) else Modifier)) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.tv_title)) },
-            scrollBehavior = bar,
-            colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
-            actions = {
-                HelpAction("tv")
-                SearchAction(search)
-                // Teletext of the channel playing.
-                if (teletext && playing != null) {
-                    IconButton(onClick = { onTeletext(playing) }) { Icon(Icons.AutoMirrored.Filled.Article, stringResource(R.string.ttx_title)) }
-                }
-                if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
-                TvMenu(
-                    onManage = onManage.takeIf { vm.admin },
-                    narrow = prefs.guideNarrow.takeIf { view == TvView.GUIDE },
-                    onNarrow = { on -> settings.update { it.copy(guideNarrow = on) } },
-                )
-            },
-        )
-        header()
-        if (illustrated) {
-            PrimaryTabRow(selectedTabIndex = view.ordinal) {
-                for ((v, label) in listOf(TvView.CHANNELS to R.string.tv_view_channels, TvView.GUIDE to R.string.tv_guide)) {
-                    Tab(selected = v == view, onClick = { settings.update { it.copy(tvView = v) } }, text = { Text(stringResource(label)) })
-                }
-            }
+        BoxWithConstraints {
+            val nav = LocalNavigator.current
+            val hasTeletext = teletext && playing != null
+            // Where the buttons would leave no room for the title, the menu takes some of them.
+            val buttons = 3 + listOf(hasTeletext, illustrated, recording).count { it }
+            val player = if (LocalTopPlayer.current != null) TOP_PLAYER_LEAST + 24.dp else 0.dp
+            val title = 140.dp * LocalDensity.current.fontScale
+            val few = maxWidth < 48.dp * buttons + player + title
+            AppBar(
+                title = { Text(stringResource(if (view == TvView.GUIDE) R.string.tv_guide else R.string.tv_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                scrollBehavior = bar,
+                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
+                actions = {
+                    if (!few) HelpAction("tv")
+                    SearchAction(search)
+                    // Teletext of the channel playing.
+                    if (hasTeletext && !few) {
+                        IconButton(onClick = { onTeletext(playing) }) { Icon(Icons.AutoMirrored.Filled.Article, stringResource(R.string.ttx_title)) }
+                    }
+                    if (illustrated) GuideToggle(view == TvView.GUIDE) { on -> settings.update { it.copy(tvView = if (on) TvView.GUIDE else TvView.CHANNELS) } }
+                    if (recording) IconButton(onClick = onRecordings) { Icon(Icons.Filled.VideoLibrary, stringResource(R.string.rec_title)) }
+                    TvMenu(
+                        onManage = onManage.takeIf { vm.admin },
+                        narrow = prefs.guideNarrow.takeIf { view == TvView.GUIDE },
+                        onNarrow = { on -> settings.update { it.copy(guideNarrow = on) } },
+                        onTeletext = if (hasTeletext && few) ({ onTeletext(playing) }) else null,
+                        onHelp = if (few) ({ nav.help("tv") }) else null,
+                    )
+                },
+            )
         }
+        header()
         val visible = state.channels.filter { !it.hidden }
         when {
             state.error != null && state.channels.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -468,10 +478,38 @@ fun TvScreen(
     }
 }
 
-/** The ⋮ menu of the live TV tab: what is not needed every day; nothing if there is nothing in it. */
+/** Shows the illustrated TV guide instead of the channel list; filled while it does. */
 @Composable
-private fun TvMenu(onManage: (() -> Unit)?, narrow: Boolean?, onNarrow: (Boolean) -> Unit) {
-    if (onManage == null && narrow == null) return
+private fun GuideToggle(shown: Boolean, onChange: (Boolean) -> Unit) {
+    IconToggleButton(
+        checked = shown,
+        onCheckedChange = onChange,
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) { Icon(Icons.Filled.DateRange, stringResource(R.string.tv_guide)) }
+}
+
+/**
+ * The ⋮ menu of the live TV tab: what is not needed every day, and
+ * [onTeletext] and [onHelp] where the bar has no room for their buttons;
+ * nothing if there is nothing in it.
+ */
+@Composable
+private fun TvMenu(
+    onManage: (() -> Unit)?,
+    narrow: Boolean?,
+    onNarrow: (Boolean) -> Unit,
+    onTeletext: (() -> Unit)?,
+    onHelp: (() -> Unit)?,
+) {
+    val entries = listOfNotNull(
+        onTeletext?.let { R.string.ttx_title to it },
+        onManage?.let { R.string.tv_manage to it },
+        onHelp?.let { R.string.help to it },
+    )
+    if (entries.isEmpty() && narrow == null) return
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
@@ -486,12 +524,12 @@ private fun TvMenu(onManage: (() -> Unit)?, narrow: Boolean?, onNarrow: (Boolean
                     },
                 )
             }
-            if (onManage != null) {
+            for ((label, act) in entries) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.tv_manage)) },
+                    text = { Text(stringResource(label)) },
                     onClick = {
                         open = false
-                        onManage()
+                        act()
                     },
                 )
             }

@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,8 +83,10 @@ import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.data.TvView
 import io.github.hofheinz.prmp.data.UiEvent
+import io.github.hofheinz.prmp.ui.components.LocalTopPlayer
 import io.github.hofheinz.prmp.ui.components.MiniPlayer
-import io.github.hofheinz.prmp.ui.components.rememberPosition
+import io.github.hofheinz.prmp.ui.components.TopPlayer
+import io.github.hofheinz.prmp.ui.components.hasCurrent
 import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.library.AlbumScreen
@@ -192,7 +195,6 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     val scope = rememberCoroutineScope()
     var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
     val snap by repo.status.collectAsStateWithLifecycle()
-    val position = rememberPosition(snap)
     val connection by repo.connection.collectAsStateWithLifecycle()
     val unauthorized by repo.unauthorized.collectAsStateWithLifecycle()
     val server by repo.server.collectAsStateWithLifecycle()
@@ -392,15 +394,21 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
         },
         layoutType = layout,
     ) {
+        BoxWithConstraints {
+        // Tablets in landscape: the queue stays visible beside the other screens.
+        val queueBeside = prefs.sideQueue && maxWidth >= SIDE_QUEUE_FROM && "queue" in caps
+        // Wide windows show what plays in the top bar of the screens instead of
+        // a bar below them: height is what they lack.
+        val atTop = maxWidth - (if (queueBeside) SIDE_QUEUE else 0.dp) >= TOP_PLAYER_FROM
+        val openNow by rememberUpdatedState {
+            if (selected == Top.NOW) nav.backToTop(Top.NOW) else nav.goTop(NowRoute)
+            tab = Top.NOW
+        }
+        val topPlayer = remember<@Composable () -> Unit> { { TopPlayer(onOpen = { openNow() }) } }
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (entry?.destination?.hasRoute(NowRoute::class) != true) {
-                    MiniPlayer(snap, position, onOpen = {
-                        if (selected == Top.NOW) nav.backToTop(Top.NOW) else nav.goTop(NowRoute)
-                        tab = Top.NOW
-                    }, onToggle = repo::togglePlay, onNext = { repo.command { next() } })
-                }
+                if (!atTop && entry?.destination?.hasRoute(NowRoute::class) != true) MiniPlayer(onOpen = { openNow() })
             },
         ) { padding ->
             // The padding is taken (a screen's own top bar adds no second
@@ -418,15 +426,10 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                         repo::reconnect,
                     )
                 }
-                BoxWithConstraints(Modifier.weight(1f)) {
-                // Tablets in landscape: the queue stays visible beside the other
-                // screens (not twice, beside the Queue tab of Music).
-                val queueTabShown = entry?.destination?.hasRoute(MusicRoute::class) == true && musicTab == QUEUE_TAB
-                val sideQueue = prefs.sideQueue && maxWidth >= 960.dp && !queueTabShown &&
-                    "queue" in snap?.status?.server?.capabilities.orEmpty()
-                Row(Modifier.fillMaxSize()) {
+                Row(Modifier.weight(1f).fillMaxWidth()) {
                 // Changing screens and going back as set in Settings → App.
                 val animations = LocalAnimations.current
+                CompositionLocalProvider(LocalTopPlayer provides topPlayer.takeIf { atTop && snap?.status?.hasCurrent == true }) {
                 NavHost(
                     nav,
                     startDestination = NowRoute,
@@ -545,13 +548,16 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                     composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
                     composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
                 }
-                if (sideQueue) {
-                    VerticalDivider()
-                    Box(Modifier.width(380.dp).fillMaxHeight()) { QueueScreen() }
                 }
+                // Not twice, beside the Queue tab of Music.
+                val queueTabShown = entry?.destination?.hasRoute(MusicRoute::class) == true && musicTab == QUEUE_TAB
+                if (queueBeside && !queueTabShown) {
+                    VerticalDivider()
+                    Box(Modifier.width(SIDE_QUEUE).fillMaxHeight()) { QueueScreen() }
                 }
                 }
             }
+        }
         }
     }
 
@@ -601,6 +607,13 @@ private fun Banner(text: String, action: String, onAction: () -> Unit) {
         }
     }
 }
+
+/** The width of the queue beside the other screens, and the least width of both. */
+private val SIDE_QUEUE = 380.dp
+private val SIDE_QUEUE_FROM = 960.dp
+
+/** From this width on, a screen's top bar has room for what plays. */
+private val TOP_PLAYER_FROM = SIDE_QUEUE_FROM - SIDE_QUEUE
 
 /** Height of a navigation rail item with its label, and the gap to the next. */
 private val RAIL_ITEM = 64.dp

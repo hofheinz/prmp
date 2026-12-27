@@ -118,6 +118,7 @@ import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.WebBookmark
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.MenuItem
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
@@ -212,7 +213,7 @@ fun WebScreen() {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.web_title)) },
             actions = {
                 HelpAction("web")

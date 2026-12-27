@@ -1,13 +1,11 @@
 package io.github.hofheinz.prmp.ui.web
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,10 +24,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -188,36 +184,4 @@ fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>, onCus
         }
     }
     if (remote) WebRemote { remote = false }
-}
-
-/** The mini player's bar while a page is open. */
-@Composable
-fun WebBar(w: WebNow, onOpen: () -> Unit, onToggle: () -> Unit) {
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(
-            Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.Language, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(w.name.ifBlank { w.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    w.title.takeIf { it.isNotBlank() && it != w.name } ?: webStateText(w),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (w.media) {
-                IconButton(onClick = onToggle) {
-                    if (w.playing) {
-                        Icon(Icons.Filled.Pause, stringResource(R.string.action_pause))
-                    } else {
-                        Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))
-                    }
-                }
-            }
-        }
-    }
 }

@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.lyrics
 
 import androidx.compose.animation.core.spring
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.theme.motion
 import android.app.Application
 import androidx.compose.animation.animateColorAsState
@@ -34,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -130,7 +130,7 @@ fun LyricsScreen(onBack: () -> Unit) {
     val t = state.track
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = {
                 Column {
                     Text(t?.title ?: stringResource(R.string.action_lyrics), maxLines = 1, overflow = TextOverflow.Ellipsis)

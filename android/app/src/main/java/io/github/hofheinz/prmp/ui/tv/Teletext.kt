@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +79,7 @@ import io.github.hofheinz.prmp.api.TeletextPage
 import io.github.hofheinz.prmp.api.TeletextRow
 import io.github.hofheinz.prmp.api.TeletextShown
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -291,7 +291,7 @@ fun TeletextScreen(channel: Long, onBack: () -> Unit) {
     }
     val page = st.data
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(listOfNotNull(stringResource(R.string.ttx_title), st.info?.name?.takeIf { it.isNotEmpty() }).joinToString(" · ")) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = {

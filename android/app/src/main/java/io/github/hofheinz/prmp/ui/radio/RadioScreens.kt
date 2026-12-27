@@ -51,7 +51,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +80,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.RadioStation
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.MenuItem
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import io.github.hofheinz.prmp.ui.components.dragHandle
 import io.github.hofheinz.prmp.ui.components.rememberReorderState
@@ -334,7 +334,7 @@ fun RadioScreen() {
     val searches = RadioTab.entries.associateWith { rememberListSearch() }
     val search = searches.getValue(tab)
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.radio_title)) },
             actions = {
                 HelpAction("radio")

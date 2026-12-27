@@ -5591,7 +5591,8 @@ thread or a broadcast.
   in the main tab bar, which has one item per input. Three designs were tried
   as mockups; built is the most magazine-like, with something of the app's
   own look around it.
-- *Where it is*: a second view of the Live TV tab (**Channels | TV guide**).
+- *Where it is*: a second view of the Live TV tab (tabs **Channels | TV
+  guide**; since 0.8.55 a button in the top bar, §8.13zzze).
   The tab opens with the view used last (`tv_view`, app settings version 9),
   so for someone who starts from the guide, one tap leads to it. Now playing
   was considered and left alone: it is about what plays.
@@ -5780,6 +5781,47 @@ the finger did.
   screen, the list would drop it, and the drag with it.
 - *Tests*: `ReorderScrollTest` (Robolectric): 100 rows from one end to the
   other and back in one drag, the speed, an item taken at the edge.
+
+### 8.13zzze More room for the illustrated TV guide (0.8.55)
+
+*Observed*: on a wide screen (1280×800 dp) the page of the illustrated TV
+guide had 576 of 800 dp of height. The rest went to the screen's title, the
+tabs **Channels | TV guide**, the days, and the bar with what plays.
+
+- *The guide's button*: a toggle in the top bar next to the recordings
+  replaces the tabs. It is filled while the guide is shown, and the title
+  says which of the two views it is. The tabs were there because the guide
+  was feared to be hard to find; the icon for the home screen (0.8.51) took
+  care of that.
+- *What plays*, on wide windows, is in the top bar of every screen, between
+  the title and the buttons (`AppBar`, `TopPlayer`). The lower end of the
+  navigation rail was considered first: with all nine tabs a rail of 80 dp has
+  room for a dozen letters, which would have to scroll, and in low windows
+  for nothing at all. In the top bar the overview costs no height, fits its
+  texts and works with a navigation bar as well: a phone in landscape, where
+  height is shortest, gains most.
+- *When*: from 580 dp for the screen itself, beside the navigation and the
+  queue (`TOP_PLAYER_FROM`). Whether the queue is shown beside the screens is
+  decided first, so that going to its own tab does not move the overview.
+  Narrower windows keep the bar at the bottom. The overview gets up to
+  420 dp, and beside a long title 240 dp or half of the room there is.
+- The guide had, and has, a top bar that leaves while one scrolls down: the
+  overview goes with it, and the page gets 752 of 800 dp. It is back after
+  scrolling up a little.
+- *All top bars* are now `ui/components/AppBar.kt`; the music search, which has a
+  field instead of a title, shows the overview beside the field. A dialog and
+  the queue beside the other screens do not show it.
+- The two forms (`MiniPlayer`, `TopPlayer`) draw the same `Overview`. For live
+  TV it has the channel's logo and the programme on air, which was "On the TV"
+  under a film icon, and for online videos their thumbnail. The position is
+  read where the progress is drawn: until now, `MainScaffold` was composed
+  anew four times a second while something played.
+- *Few buttons fit* a phone: where the title of the Live TV tab would not fit
+  beside them, help and teletext move to the ⋮ menu. (Before, a narrow phone
+  broke "Fernsehen" into two lines.)
+- *Tests*: `AppBarTest` (Robolectric). By hand: the app drawn against a real
+  prmpd with a real guide in seven window sizes, and every screen in one of
+  them.
 
 ### 8.14 Versions
 

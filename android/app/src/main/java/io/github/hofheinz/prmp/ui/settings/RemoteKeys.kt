@@ -36,7 +36,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +65,7 @@ import io.github.hofheinz.prmp.api.NamedText
 import io.github.hofheinz.prmp.api.RemoteKeys
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.detailsLanguage
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.help.HelpAction
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
@@ -146,7 +146,7 @@ fun RemoteKeysScreen(onBack: () -> Unit) {
     val open = key
     BackHandler(enabled = open != null) { key = null }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(if (open == null) stringResource(R.string.keys_title) else label) },
             navigationIcon = {
                 IconButton(onClick = { if (open == null) onBack() else key = null }) {

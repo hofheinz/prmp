@@ -26,7 +26,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +52,7 @@ import io.github.hofheinz.prmp.app
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.plural
 import androidx.compose.ui.res.pluralStringResource
 
@@ -96,7 +96,7 @@ fun LightsDiagnosticsScreen(onBack: () -> Unit) {
     fun startTest(kind: String) = repo.startCommand { force -> lightsTest(kind, force).also { diag = it } }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
+        AppBar(
             title = { Text(stringResource(R.string.lights_diag_title)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
             actions = { io.github.hofheinz.prmp.ui.help.HelpAction("lights-diagnostics") },
