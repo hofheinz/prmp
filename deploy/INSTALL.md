@@ -1058,6 +1058,12 @@ collects what differs between them.
   end a long film. With `[cec] tv_standby = "rewake"`, prmpd switches
   the TV on again; set `rewake_min_on_minutes` a little below the TV's
   timer ([Switching the TV off and on](#switching-the-tv-off-and-on)).
+- The TV comes back on after it was switched off: the log says whether prmpd
+  did it, and why. `TV went off (…): by itself, after hours without a key:
+  waking it again` is `tv_standby = "rewake"` at work. `TV on (…): …` means
+  that the TV said it is on, and confirmed it when asked. Without either, and
+  without `waking the TV` or `switching the TV on, as asked`, it was another
+  device or the TV itself.
 
 ### Picture
 

@@ -104,6 +104,7 @@ other document. A new version's record goes before the last chapter.
 - [0.8.60](#0860-audit-before-100-fourth-part-one-way-to-operate-the-app) Audit before 1.0.0, fourth part: one way to operate the app
 - [0.8.61](#0861-audit-before-100-fifth-part-the-documents-and-what-writing-them-found) Audit before 1.0.0, fifth part: the documents, and what writing them found
 - [1.0.0](#100-the-first-complete-release) The first complete release
+- [1.0.1](#101-a-tv-switched-off-stays-off) A TV switched off stays off
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5668,6 +5669,38 @@ this number. It adds no function.
 
 *Added*: a note in the installation guide on TVs that cut off the picture's
 edge. That is a setting of the TV, so prmp has no margin of its own.
+
+## 1.0.1 A TV switched off stays off
+
+*Observed* with 0.8.55: a TV switched off with its own remote during live TV
+came back on after a few seconds, and the channel with it. With a made-up TV
+in place of the kernel's CEC device, the player did this in two ways, 1.0.0
+included:
+
+- `tv_standby = "rewake"` was applied to live TV, radio and web pages, too,
+  though the help says that they always stop. After 200 minutes with no key
+  that reached the player, a TV switched off on purpose was taken for one that
+  went to standby by itself: 5 s later it was woken, and the channel started.
+- Anything that a TV only says when it is on counted as its coming on. It may
+  say such things while it shuts down (it selects the player's input again when
+  the player registers anew) or in standby (it asks which device is shown).
+  Live TV then started, which switched the TV on.
+
+*Changed*:
+
+- Waking the TV again is for a film, a recording or music that plays. Live TV,
+  radio and web pages stop, whatever the setting. A film that was paused stays
+  paused; before, it was woken for, and went on.
+- Before the TV's coming on starts anything, the TV is asked whether it is on.
+  For 8 s after it went off, nothing is done on its word; then it is asked. A
+  TV switched off and on again within that time gets its channel back after it.
+- If the TV goes off while a channel is being opened, the player waits for it
+  and then stops it; it went on playing before. A number just typed and a step
+  to the next channel that still waits are dropped, as they could wake the TV.
+- The log says what was decided, and why (INSTALL, "CEC: switching the TV on,
+  the TV remote").
+
+*Which it was*: the second way, by the log of that moment.
 
 ## The configuration file's format, version by version
 

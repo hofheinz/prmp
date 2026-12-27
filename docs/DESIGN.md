@@ -81,7 +81,9 @@ in the middle of a film. prmpd takes a standby for automatic only if the TV
 was on for at least `[cec] rewake_min_on_minutes` and no key reached the
 player in that time; anything else was the user's wish, which it never works
 against. What follows an automatic standby is a setting (pause, stop, or wake
-the TV and go on): §8.15.
+the TV and go on), for a film, a recording or music: §8.15. Live TV is never
+woken again. Someone who switches the TV off after a long evening looks the
+same to the player, and one press of the power key brings the channel back.
 
 ### 2.3 The black screen, and sound without a sound server
 
@@ -1235,17 +1237,27 @@ of the volume. The settings: INSTALL.md, "Switching the TV off and on".
   and the TV then does not say it is on, or when its hotplug is gone for 8 s,
   as some TVs leave without a word. Another input or one of the TV's own apps
   counts the same (`pause_on_source_change`). Live TV, radio and web pages
-  stop; for a film, a recording or music, `tv_standby` decides. Waking the TV
-  again (`rewake`) follows only a standby the TV itself reported, after hours
-  without a key (§2.2). It stays a guess, as a TV keeps its power key to
-  itself.
+  stop; for a film, a recording or music that plays, `tv_standby` decides.
+  Waking the TV again (`rewake`) follows only a standby the TV itself reported,
+  after hours without a key (§2.2). It stays a guess, as a TV keeps its power
+  key to itself. A channel that is just being opened is waited for and then
+  stops, too; a number typed, or a step to the next channel that still waits,
+  is dropped.
 - **The TV comes on**: `tv_on` decides if something was on before, else
   `tv_on_idle`. Live TV, radio and web pages start afresh, never paused where
   they were. If the TV says which input it shows, the player's starts at once,
   and another one waits until the TV shows the player; if it says nothing,
   `tv_on_wait_ms` counts. prmpd must have seen the TV off, so a restart with
-  the TV on starts nothing. The app's button for the TV does the same without
-  waiting; for 5 s after its standby, a TV counts as off whatever it says.
+  the TV on starts nothing.
+- **Is it really on?** Before any of this starts, the TV is asked. A start
+  switches on a TV that is off, and a TV says things that sound like coming on
+  without being on: as it shuts down, it may select the player's input once
+  more, and in standby it may ask which device is shown. In the first 8 s after
+  the TV went off its word is not acted on; the question comes after them. If
+  the answer is no, what was on waits for the next time. A TV that never
+  answers is believed, except in those 8 s.
+- **The app's button for the TV** starts the same without waiting or asking; for
+  5 s after the standby it sent, a TV counts as off whatever it says.
 - **Volume**: CEC has louder, quieter and mute, no level to set. Each key is
   released at once: with a second in between, steps were lost (HISTORY "M0 test
   results"). Keys go to the TV, which passes them on to its soundbar; if it

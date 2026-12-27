@@ -569,7 +569,7 @@ impl Player {
     }
 
     /// Another key: what was typed so far is given up, and gone from the TV.
-    fn number_forget(self: &Arc<Self>) {
+    pub(super) fn number_forget(self: &Arc<Self>) {
         let mut t = self.keys.typed.lock().unwrap();
         t.seq += 1;
         if !std::mem::take(&mut t.digits).is_empty() {
