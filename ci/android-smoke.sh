@@ -12,6 +12,16 @@ devices() {
 	curl -sf --noproxy '*' --unix-socket "$w/run/admin.sock" http://localhost/admin/devices |
 		python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))'
 }
+# Save the emulator's log in a file. Reading it sometimes ends with status 255
+# (the connection drops), with the app in good order: then try again.
+save_log() {
+	for _ in 1 2 3; do
+		adb logcat -d > "$1" && return
+		sleep 2
+	done
+	echo "The emulator's log could not be read"
+	return 1
+}
 # The emulator's network comes up some time after boot; the app tries to
 # pair once, so wait until the player is reachable from the emulator.
 for _ in $(seq 60); do
@@ -62,7 +72,7 @@ done
 if ! tap "Scan QR code"; then
 	echo "Texts on screen:"
 	grep -o 'text="[^"]\+"' "$out/ui.xml" || true
-	adb logcat -d > "$out/logcat-start.txt"
+	save_log "$out/logcat-start.txt"
 	grep -A 20 "FATAL EXCEPTION" "$out/logcat-start.txt" || true
 	exit 1
 fi
@@ -73,7 +83,7 @@ grep -q "Point the camera" "$out/ui-scanner.xml" || echo "warning: scanner hint 
 grep -o 'text="The camera could not be started[^"]*"' "$out/ui-scanner.xml" || true
 adb shell input keyevent KEYCODE_BACK
 sleep 3
-adb logcat -d > "$out/logcat-scanner.txt"
+save_log "$out/logcat-scanner.txt"
 if grep -q "FATAL EXCEPTION" "$out/logcat-scanner.txt"; then
 	echo "App crashed in the scanner:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-scanner.txt"; exit 1
 fi
@@ -99,7 +109,7 @@ done
 sleep 8
 adb exec-out screencap -p > "$out/after-pairing.png"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
-adb logcat -d > "$out/logcat.txt"
+save_log "$out/logcat.txt"
 echo "--- texts on screen:"
 python3 -c 'import re,sys; print(" | ".join(re.findall(r"text=\"([^\"]+)\"", open(sys.argv[1]).read())))' "$out/ui.xml"
 echo "--- app log:"
@@ -123,7 +133,7 @@ for label in "Music & sound" "TV & video" Player; do
 	sleep 1
 done
 adb exec-out screencap -p > "$out/settings-player.png"
-adb logcat -d > "$out/logcat-screens.txt"
+save_log "$out/logcat-screens.txt"
 if grep -q "FATAL EXCEPTION" "$out/logcat-screens.txt"; then
 	echo "App crashed on a screen:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-screens.txt"; exit 1
 fi
@@ -142,7 +152,7 @@ adb shell input keyevent KEYCODE_BACK && sleep 2
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui-queue.xml" >/dev/null
 grep -q 'text="Queue"' "$out/ui-queue.xml" || { echo "Not back on the queue screen"; exit 1; }
 grep -q "The queue is empty." "$out/ui-queue.xml" && { echo "Smart shuffle did not fill the queue"; tail -30 "$w/prmpd.log"; exit 1; }
-adb logcat -d > "$out/logcat-smart.txt"
+save_log "$out/logcat-smart.txt"
 if grep -q "FATAL EXCEPTION" "$out/logcat-smart.txt"; then
 	echo "App crashed in smart shuffle:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-smart.txt"; exit 1
 fi
@@ -172,7 +182,7 @@ if tap Settings && sleep 2 && tap "Music & sound" && sleep 1 && tap "Surround so
 	adb exec-out screencap -p > "$out/surround.png"
 	adb shell input keyevent KEYCODE_BACK
 fi
-adb logcat -d > "$out/logcat-nav.txt"
+save_log "$out/logcat-nav.txt"
 if grep -q "FATAL EXCEPTION" "$out/logcat-nav.txt"; then
 	echo "App crashed while navigating:"; grep -A30 "FATAL EXCEPTION" "$out/logcat-nav.txt"; exit 1
 fi
