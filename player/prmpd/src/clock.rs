@@ -16,15 +16,14 @@ pub enum Clock {
 
 impl Clock {
     pub fn tm(self, t: i64) -> libc::tm {
-        let tt = t as libc::time_t;
         // SAFETY: a tm of zeros is valid; both pointers are too, and the
         // functions are thread-safe.
         unsafe {
             let mut tm: libc::tm = std::mem::zeroed();
             match self {
-                Clock::Local => libc::localtime_r(&tt, &mut tm),
+                Clock::Local => libc::localtime_r(&t, &mut tm),
                 #[cfg(test)]
-                Clock::Utc => libc::gmtime_r(&tt, &mut tm),
+                Clock::Utc => libc::gmtime_r(&t, &mut tm),
             };
             tm
         }

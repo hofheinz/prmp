@@ -78,11 +78,10 @@ impl Zone for LocalZone {
     }
 
     fn date(&self, t: i64) -> Date {
-        let tt = t as libc::time_t;
-        // SAFETY: tt and tm are valid; localtime_r is thread-safe.
+        // SAFETY: t and tm are valid; localtime_r is thread-safe.
         unsafe {
             let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&tt, &mut tm).is_null() {
+            if libc::localtime_r(&t, &mut tm).is_null() {
                 return routine::Fixed(0).date(t);
             }
             Date { y: tm.tm_year + 1900, m: (tm.tm_mon + 1) as u32, d: tm.tm_mday as u32 }

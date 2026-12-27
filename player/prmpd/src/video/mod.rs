@@ -333,7 +333,7 @@ impl Videos {
                 // Full subtitles in the preferred languages, else any
                 // (default-flagged first); also in the language of the sound.
                 // (mpv would otherwise prefer a forced track in the sound's
-                // language: `--subs-fallback-forced`, 0.37 and later.)
+                // language: `--subs-fallback-forced`.)
                 SubtitleMode::On => args.extend(
                     ["--subs-fallback=yes", "--subs-fallback-forced=no", "--subs-with-matching-audio=yes"]
                         .map(String::from),

@@ -106,6 +106,7 @@ other document. A new version's record goes before the last chapter.
 - [1.0.0](#100-the-first-complete-release) The first complete release
 - [1.0.1](#101-a-tv-switched-off-stays-off) A TV switched off stays off
 - [1.0.2](#102-youtube-videos-that-take-their-time) YouTube videos that take their time
+- [1.0.3](#103-mpv-042-and-alpine-edge-only) mpv 0.42, and Alpine edge only
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5737,6 +5738,44 @@ The tests here ran with 0.37.
 
 *Not known*: whether the advertisement was the cause that evening. YouTube
 cannot be reached from where this was built.
+
+## 1.0.3 mpv 0.42, and Alpine edge only
+
+*Why*: prmp-mpv-rpi was still at mpv 0.40, as at its beginning. mpv 0.42 waits
+by itself until YouTube sends a video. It needs libplacebo 7.387, which Alpine
+edge has and 3.23 has not, and nobody needed prmp for 3.23.
+
+*Changed*:
+
+- prmp-mpv-rpi is mpv 0.42.0, with the same FFmpeg (7.1.6 with the Raspberry
+  Pi's patch). The patch for HDR passthrough is adapted: mpv now keeps a colour
+  space for each frame it draws, so the patch puts the video's own there.
+- Two of mpv's new ways are left out, as they cannot be tried without the
+  hardware: decoding in hardware with four threads (each takes the memory of one
+  more picture from what the decoder and the display share) and its new network
+  code with libcurl (it would also make FFmpeg 7.1 check certificates, which has
+  no list of authorities).
+- mpv's hook now offers each format of an online video as a track of its own.
+  prmpd switches that off (`ytdl_hook-all_formats`), or the app would list them
+  all under sound.
+- 1.0.2's script `prmp_wait.lua` is gone, and so is what served mpv before 0.38:
+  cropping black bars with a filter, and "on" in place of "auto" for
+  deinterlacing. What stays of 1.0.2 does not depend on mpv's version: the second
+  try, the messages from both outputs, the short addresses, the word about a
+  restart.
+- A stop during that wait took 3 s, in 1.0.2 too: mpv does not quit while its
+  hook waits, and prmpd gave it that time. Now it is ended after 0.2 s, as it has
+  nothing open yet.
+- prmpd logs mpv's version and warns if it is older than 0.42, as prmp-mpv-rpi
+  is updated apart from prmp.
+- Both packages are built on Alpine edge only, and prmp's build runs the tests
+  with edge's mpv and ffmpeg. Until now CI had mpv 0.37 and prmp's package was
+  built on 3.23, so neither the lost messages (1.0.2) nor ffmpeg's changed options
+  (0.8.49) showed there. The release's file is now named
+  `prmp-mpv-rpi-alpine-aarch64.apk`.
+
+*Not tried*: HDR passthrough and decoding in hardware with this mpv, which need
+the Pi and a TV.
 
 ## The configuration file's format, version by version
 

@@ -17,7 +17,7 @@ A secure network media player in Rust for the Raspberry Pi 5 that drives a TV an
 
 ## Installing
 
-- **Player** on Alpine Linux: build it with `make apk` or download it, see [deploy/INSTALL.md](deploy/INSTALL.md).
+- **Player** on Alpine Linux (edge): build it with `make apk` or download it, see [deploy/INSTALL.md](deploy/INSTALL.md).
 - **Android app** (Android 10 or newer): [download prmp-android.apk](https://github.com/hofheinz/prmp/releases/latest/download/prmp-android.apk), see [android/README.md](android/README.md).
 
 prmp is developed with a TV and a 5.1 soundbar on the TV's eARC port, and the app on an Android phone and tablet. Other TVs, monitors and sound systems are covered in [deploy/INSTALL.md](deploy/INSTALL.md#other-tvs-monitors-and-sound-systems).

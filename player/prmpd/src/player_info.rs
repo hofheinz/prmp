@@ -73,12 +73,11 @@ pub(super) fn draw_message(d: &crate::display::Display, card: &crate::video::car
 
 /// The player's local time: seconds ahead of UTC at a Unix time.
 fn local_offset(t: i64) -> i32 {
-    let tt = t as libc::time_t;
     // SAFETY: a tm of zeros is valid, both pointers are, and localtime_r is
     // thread-safe.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&tt, &mut tm);
+        libc::localtime_r(&t, &mut tm);
         tm.tm_gmtoff as i32
     }
 }

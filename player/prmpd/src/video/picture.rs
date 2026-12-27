@@ -260,7 +260,7 @@ pub fn passthrough(tv: prmp_display::Hdr, hlg: bool, mpv_has_option: bool) -> Re
         return Err("the TV announces no HDR10 (EDID)");
     }
     if !mpv_has_option {
-        return Err("this mpv lacks --drm-video-colorspace (prmp-mpv-rpi 0.40.0-r1 or later)");
+        return Err("this mpv lacks --drm-video-colorspace (prmp-mpv-rpi has it)");
     }
     Ok(())
 }

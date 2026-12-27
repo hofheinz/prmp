@@ -671,15 +671,15 @@ mod tests {
     /// stream's titles in mpv's state.
     #[tokio::test(flavor = "multi_thread")]
     async fn stream_through_mpv_into_the_engine() {
-        let mpv_program = PathBuf::from("/usr/bin/mpv");
-        let have_ffmpeg = std::process::Command::new("ffmpeg").arg("-version").output().is_ok();
-        if !mpv_program.exists() || !have_ffmpeg {
+        let (Some(mpv_program), Some(ffmpeg)) =
+            (crate::recordings::find_program("mpv"), crate::recordings::find_program("ffmpeg"))
+        else {
             eprintln!("skipped: needs mpv and ffmpeg");
             return;
-        }
+        };
         let tmp = tempfile::tempdir().unwrap();
         let mp3 = tmp.path().join("t.mp3");
-        let ok = std::process::Command::new("ffmpeg")
+        let ok = std::process::Command::new(ffmpeg)
             .args(["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-ac", "2", "-b:a", "128k"])
             .arg(&mp3)
             .status()

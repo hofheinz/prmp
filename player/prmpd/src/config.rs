@@ -585,9 +585,9 @@ pub enum HdrMode {
     #[default]
     Convert,
     /// The decoded picture goes to the TV unconverted, which is told it is
-    /// HDR: prmp's mpv for the Raspberry Pi (prmp-mpv-rpi 0.40.0-r1 or
-    /// later, `--drm-video-colorspace`) and a TV that announces HDR; else
-    /// as `convert`.
+    /// HDR: with prmp's mpv for the Raspberry Pi (prmp-mpv-rpi,
+    /// `--drm-video-colorspace`) and a TV that announces HDR; else as
+    /// `convert`.
     Passthrough,
 }
 
@@ -1700,9 +1700,8 @@ pub const FILE_ARGS_COMMENT: &str = "\
 pub const HDR_MODE_COMMENT: &str = "\
 # HDR videos (UHD Blu-ray, HLG broadcasts): \"convert\" (mpv converts them to
 # SDR) or \"passthrough\" (the Raspberry Pi's video plane shows them
-# unconverted and the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1
-# or later and a TV that announces that kind of HDR, HDR10 or HLG, else they
-# are converted).
+# unconverted and the TV is told they are HDR; needs prmp-mpv-rpi and a TV
+# that announces that kind of HDR, HDR10 or HLG, else they are converted).
 # hdr_mode = \"convert\"
 ";
 

@@ -154,9 +154,8 @@ subtitle_languages = ""
 # file_args = ["--cache=yes", "--demuxer-max-bytes=1GiB", "--demuxer-hysteresis-secs=30", "--demuxer-max-back-bytes=128MiB"]
 # HDR videos (UHD Blu-ray, HLG broadcasts): "convert" (mpv converts them to
 # SDR) or "passthrough" (the Raspberry Pi's video plane shows them
-# unconverted and the TV is told they are HDR; needs prmp-mpv-rpi 0.40.0-r1
-# or later and a TV that announces that kind of HDR, HDR10 or HLG, else they
-# are converted).
+# unconverted and the TV is told they are HDR; needs prmp-mpv-rpi and a TV
+# that announces that kind of HDR, HDR10 or HLG, else they are converted).
 # hdr_mode = "convert"
 # Options per kind of video, chosen by prmpd (shown in the log and the app):
 # "hevc" (hardware decoding on the Pi 5), "software" (other codecs),

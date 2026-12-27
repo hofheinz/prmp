@@ -153,7 +153,7 @@ fn main() -> anyhow::Result<()> {
     }
     let mut cfg = config::Config::load(&config_path)?;
     cfg.mpv.resolve_program();
-    tracing::info!("mpv: {}", cfg.mpv.program.display());
+    log_mpv(&cfg.mpv.program);
     if user {
         cfg.use_user_dirs();
     }
@@ -349,6 +349,17 @@ fn switched_since_last_start(db: &state::StateDb, cfg: &config::Config) -> Optio
     };
     let changes: Vec<String> = [true, false].into_iter().filter_map(changed).collect();
     (!changes.is_empty()).then(|| changes.join("; "))
+}
+
+/// Which mpv plays, with a word if it is older than prmpd expects (its
+/// package is updated apart from prmpd's).
+fn log_mpv(program: &std::path::Path) {
+    let version = video::mpv::version(program);
+    tracing::info!("mpv: {}{}", program.display(), version.map_or(String::new(), |(a, b)| format!(" ({a}.{b})")));
+    if version.is_some_and(|v| v < video::mpv::OLDEST) {
+        let (a, b) = video::mpv::OLDEST;
+        tracing::warn!("mpv is older than {a}.{b}, which prmpd is made for: update the package mpv or prmp-mpv-rpi");
+    }
 }
 
 /// Whether the program behind `exe` (the link `/proc/self/exe`) was replaced

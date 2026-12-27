@@ -21,10 +21,9 @@ pub struct Local {
 
 /// `t` in local time.
 pub fn local(t: i64) -> Local {
-    let tt = t as libc::time_t;
     // SAFETY: an all-zero tm is valid; localtime_r fills it and is thread-safe.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&tt, &mut tm) };
+    unsafe { libc::localtime_r(&t, &mut tm) };
     Local {
         year: tm.tm_year + 1900,
         month: (tm.tm_mon + 1) as u32,

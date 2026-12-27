@@ -1,0 +1,20 @@
+Decode in hardware with one thread, as mpv did up to 0.40 (prmp).
+
+mpv's default is 4 since 0.41 (--hwdec-threads). The Raspberry Pi's HEVC
+decoder allocates one more picture for each thread, from the memory it shares
+with the display; a 4K picture in 10 bits takes about 16 MB there. One stream
+has a single decoder to wait for, whatever the number of threads.
+
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+index 2eb9933..80fc17e 100644
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -175,7 +175,7 @@ const struct m_sub_options hwdec_conf = {
+         .hwdec_api = (char *[]){"no", NULL,},
+         .hwdec_codecs = "h264,vc1,hevc,vp8,vp9,av1,prores,prores_raw,ffv1,dpx,apv",
+         .hwdec_extra_frames = -1,
+-        .hwdec_threads = 4,
++        .hwdec_threads = 1,
+     },
+ };
+ 

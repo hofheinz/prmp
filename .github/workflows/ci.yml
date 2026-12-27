@@ -32,8 +32,10 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: eval "$CHECKOUT"
+      # Without mpv: Ubuntu's is too old for prmpd. The tests that need it run
+      # with Alpine's, while the package is built (below).
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config ffmpeg mpv mosquitto
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev opus-tools cmake pkg-config ffmpeg mosquitto
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
@@ -72,6 +74,8 @@ jobs:
       - run: cargo audit
         working-directory: player
 
+  # The player for Alpine edge, with all its tests there: with the mpv and
+  # the ffmpeg that the Pi has.
   alpine-aarch64:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -81,7 +85,7 @@ jobs:
         run: eval "$CHECKOUT"
       - name: Build the Alpine package
         run: |
-          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:3.23 sh -euc '
+          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:edge sh -euc '
             apk update
             apk add alpine-sdk git
             git config --global --add safe.directory "*"
@@ -95,17 +99,11 @@ jobs:
           path: dist/packages/local/aarch64/*.apk
           if-no-files-found: error
 
-  # mpv with the Raspberry Pi's FFmpeg, for Alpine 3.23 and for edge (its
-  # libraries change, so a 3.23 build may not install there). Rebuilt when
-  # the recipe changes, for edge also every week. Both are required: a
-  # release replaces the previous one, and with it its edge build, which
-  # the Pi on edge needs (a 3.23 build does not install there).
+  # mpv with the Raspberry Pi's FFmpeg. Rebuilt when the recipe changes, and
+  # every week, as edge's libraries change. Required: a release replaces the
+  # previous one, and with it its build.
   alpine-mpv-rpi:
     runs-on: ubuntu-24.04-arm
-    strategy:
-      fail-fast: false
-      matrix:
-        alpine: ["3.23", "edge"]
     steps:
       - name: Checkout
         env:
@@ -113,19 +111,16 @@ jobs:
         run: eval "$CHECKOUT"
       - name: Cache key
         id: key
-        run: |
-          stamp=recipe
-          [ "${{ matrix.alpine }}" = edge ] && stamp=$(date -u +%G-W%V)
-          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: cache
         with:
           path: dist/mpv-rpi
-          key: prmp-mpv-rpi-alpine${{ matrix.alpine }}-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/*') }}-${{ steps.key.outputs.stamp }}
+          key: prmp-mpv-rpi-alpine-${{ hashFiles('deploy/alpine/prmp-mpv-rpi/*') }}-${{ steps.key.outputs.week }}
       - name: Build the Alpine package
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:${{ matrix.alpine }} sh -euc '
+          docker run --rm -v "$PWD":/src -w /src -e OWNER="$(id -u):$(id -g)" alpine:edge sh -euc '
             apk update
             apk add alpine-sdk
             abuild-keygen -a -n
@@ -138,7 +133,7 @@ jobs:
             chown -R "$OWNER" dist'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: prmp-mpv-rpi-alpine${{ matrix.alpine }}-aarch64
+          name: prmp-mpv-rpi-alpine-aarch64
           path: dist/mpv-rpi/*.apk
           if-no-files-found: error
 
@@ -217,6 +212,8 @@ jobs:
         with:
           name: prmp-android
           path: bin
+      # Ubuntu's mpv is older than prmpd wants (a warning in its log), but plays
+      # the test's films and channels.
       - name: Install system packages
         run: sudo apt-get update && sudo apt-get install -y opus-tools libasound2t64 ffmpeg mpv mosquitto mosquitto-clients dvdauthor genisoimage
       - name: Start the test player
@@ -286,19 +283,17 @@ jobs:
           mkdir out
           cp artifacts/prmp-android/prmp-android.apk out/prmp-android.apk
           cp artifacts/prmp-alpine-aarch64/*.apk out/prmp-alpine-aarch64.apk
-          cp artifacts/prmp-mpv-rpi-alpine3.23-aarch64/*.apk out/prmp-mpv-rpi-alpine3.23-aarch64.apk
-          cp artifacts/prmp-mpv-rpi-alpineedge-aarch64/*.apk out/prmp-mpv-rpi-alpine-edge-aarch64.apk
+          cp artifacts/prmp-mpv-rpi-alpine-aarch64/*.apk out/prmp-mpv-rpi-alpine-aarch64.apk
           # Checksums, to check a download (sha256sum -c SHA256SUMS).
           (cd out && sha256sum -- *.apk > SHA256SUMS)
-          edge="**prmp-mpv-rpi-alpine-edge-aarch64.apk** for Alpine edge"
           signing="signed with the project's release key"
           [ "$SIGNED" = true ] || signing="signed with a throwaway key (no release key configured): uninstall the previous version before installing"
           cat > notes.md <<EOF
           prmp $version, built from \`main\` at ${GITHUB_SHA:0:12} (run ${GITHUB_RUN_NUMBER}; the app shows it as $version-${GITHUB_RUN_NUMBER}).
 
           - **prmp-android.apk** — the Android app (Android 10 or newer), $signing.
-          - **prmp-alpine-aarch64.apk** — the player for Alpine Linux on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
-          - **prmp-mpv-rpi-alpine3.23-aarch64.apk** (Alpine 3.23), $edge — optional, for the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install the one for your Alpine with \`doas apk add --allow-untrusted FILE\`.
+          - **prmp-alpine-aarch64.apk** — the player for Alpine Linux (edge) on the Raspberry Pi; install with \`doas apk add --allow-untrusted prmp-alpine-aarch64.apk\`.
+          - **prmp-mpv-rpi-alpine-aarch64.apk** (Alpine edge) — optional, for the Raspberry Pi 5: mpv with the Raspberry Pi's FFmpeg, which decodes HEVC (e.g. 4K Blu-rays) in hardware; prmpd uses it when installed (\`[mpv] program = "auto"\`). Install it with \`doas apk add --allow-untrusted prmp-mpv-rpi-alpine-aarch64.apk\`.
 
           - **SHA256SUMS** — the files' SHA-256 checksums (\`grep FILE SHA256SUMS | sha256sum -c\`).
 

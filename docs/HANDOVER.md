@@ -9,7 +9,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **1.0.2**, configuration format **31**, interface version **2**, December 2026.
+State: version **1.0.3**, configuration format **31**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -33,7 +33,8 @@ classes, which say what each piece does and often why.
 Rust stable (the workspace says `rust-version = "1.88"`, edition 2024;
 CI uses the latest stable). System packages for tests: alsa-lib headers,
 opus-tools, cmake, pkg-config, ffmpeg, mpv and mosquitto (the MQTT test
-skips itself without mosquitto). A few tests are `#[ignore]`d and run by
+skips itself without mosquitto, the tests with mpv where it is missing or
+older than 0.42). A few tests are `#[ignore]`d and run by
 hand: the real-browser test in `web.rs`, a rendering check in
 `video/card.rs`, and the upmix measurements in `prmp-audio`
 (`cargo test --release -p prmp-audio -- --ignored --nocapture`).
@@ -72,7 +73,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 150 as of 1.0.2 without the Robolectric ones, one skipped
+- Unit tests: 150 as of 1.0.3 without the Robolectric ones, one skipped
   (`LiveServerTest`, which runs the API client against a real player when
   `PRMP_E2E_URI` holds a pairing link; CI does that in the `android-e2e`
   job).
@@ -82,7 +83,7 @@ cd android
   runs; in a sandbox without that access, leave these tests (and the
   Robolectric dependency) out of a local run, and let CI run them.
 - Lint: `app/build/reports/lint-results-debug.xml` lists 13 issues as of
-  1.0.2 (known, accepted warnings). A change must not add any. Typical
+  1.0.3 (known, accepted warnings). A change must not add any. Typical
   catches: `StateFlow.value` read in composition (use
   `collectAsStateWithLifecycle()`), hard-coded strings (use
   `stringResource`/`pluralStringResource`).
@@ -127,22 +128,22 @@ cd android
    git -c user.name=hofheinz -c user.email=hofheinz@users.noreply.github.com commit
    ```
 
-   Message: `1.0.2: <what changed, short>`, a blank line, then one
+   Message: `1.0.3: <what changed, short>`, a blank line, then one
    bullet per change, saying what and why in the owner's terms.
 
 ## 4. Releasing
 
 - `git push origin main` (retry on network errors). CI (`.github/workflows/ci.yml`) runs:
   `player` (fmt, clippy, tests, a release build for the end-to-end
-  tests), `audit`, `alpine-aarch64` (the prmp package), `alpine-mpv-rpi`
-  (mpv with the Pi's FFmpeg, for Alpine 3.23 and edge), `android` (unit
+  tests; without mpv, as Ubuntu's is too old), `audit`, `alpine-aarch64`
+  (the prmp package on Alpine edge, with all tests, those with mpv
+  included), `alpine-mpv-rpi` (mpv with the Pi's FFmpeg), `android` (unit
   tests, lint, the signed release APK), `android-e2e` (the APK on an
   emulator paired with a real prmpd, and the API client against it) and
   `release`.
 - `release` publishes "prmp X.Y.Z" with tag `vX.Y.Z` as the latest
-  release, with five files: `prmp-android.apk`, `prmp-alpine-aarch64.apk`,
-  `prmp-mpv-rpi-alpine3.23-aarch64.apk`,
-  `prmp-mpv-rpi-alpine-edge-aarch64.apk` and `SHA256SUMS`. It deletes
+  release, with four files: `prmp-android.apk`, `prmp-alpine-aarch64.apk`,
+  `prmp-mpv-rpi-alpine-aarch64.apk` and `SHA256SUMS`. It deletes
   every older release (their tags stay), so only one release exists.
 - Checking a release:
 
@@ -154,7 +155,7 @@ cd android
   gh api repos/hofheinz/prmp/releases/latest --jq '.name+" "+(.assets|length|tostring)'
   ```
 
-  The second must show the new version and 5.
+  The second must show the new version and 4.
 - The repository uses **SHA-256 object IDs**: `actions/checkout` cannot
   fetch it, so every CI job checks out with the `CHECKOUT` script at the
   top of `ci.yml`. Actions are pinned by commit.

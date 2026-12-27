@@ -1,5 +1,8 @@
 # Installing prmp on Alpine Linux (Raspberry Pi 5)
 
+prmp is made for **Alpine edge**, whose packages it is built against and
+tested with; for videos, live TV and radio it needs mpv 0.42 or later.
+
 prmp is installed as an Alpine package. The package creates the system
 user `prmp` and adds it to the groups `audio`, `video`, `render`,
 `dialout`, `input` and `seat` (those that exist). It installs `prmpd` and
@@ -184,6 +187,14 @@ does `prmpctl status`.
 
 Install the app of the same version too: each asks for the other's update if
 they do not fit together.
+
+prmp-mpv-rpi, if you use it, is a package of its own: install the new one as
+well (see [video performance](#video-performance-on-the-raspberry-pi-5)). prmpd
+warns at its start if mpv is too old for it (`mpv is older than …`).
+
+The packages are built with the libraries of Alpine edge at that time. If `apk`
+says that one is missing, bring the system up to date first
+(`doas apk update`, `doas apk upgrade`).
 
 apk keeps your edited configuration and writes the new default next to it as
 `prmp.toml.apk-new`. The package also brings an older `/etc/prmp/prmp.toml` up
@@ -619,9 +630,9 @@ yt-dlp's documentation).
 
 YouTube sends some videos only after a few seconds, the time of the
 advertisement before them in a browser. The screen stays black that long, and
-the log says `the site sends this video in … s; waiting`. `HTTP error 403` in
-the log means that the site refused a video. prmpd then tries once more; if it
-fails for every video, update yt-dlp.
+the log says `Waiting … seconds for the stream to become available`.
+`HTTP error 403` in the log means that the site refused a video. prmpd then
+tries once more; if it fails for every video, update yt-dlp.
 
 `[online_video] format` chooses the stream. The Pi 5 decodes only HEVC
 in hardware, and YouTube offers none, so online videos are decoded in
@@ -1160,21 +1171,19 @@ the picture stutters whatever the settings.
 **prmp-mpv-rpi** is mpv built with the FFmpeg that Raspberry Pi OS uses,
 for aarch64. It is installed next to Alpine's mpv
 (`/usr/lib/prmp-mpv/mpv`, also as `prmp-mpv`) and replaces nothing. It
-uses Alpine's libraries, so take the build for your Alpine version. Each
-release has `prmp-mpv-rpi-alpine3.23-aarch64.apk` and
-`prmp-mpv-rpi-alpine-edge-aarch64.apk`. The edge build is made for edge
-as it stood then. If an edge upgrade later breaks it, `apk` says which
-library is missing; then take the newer release's file or build it
-yourself.
+uses Alpine's libraries, those of edge as it stood when the release was
+made. If `apk` cannot find a library, upgrade Alpine first; if a later upgrade
+of edge breaks the package, take the newer release's file or build it yourself.
 
 ```sh
-doas apk add --allow-untrusted ./prmp-mpv-rpi-alpine-edge-aarch64.apk
+doas apk add --allow-untrusted ./prmp-mpv-rpi-alpine-aarch64.apk
 doas rc-service prmpd restart
 ```
 
 To build it on the Pi, run `make apk-mpv-rpi` (about half an hour).
 prmpd uses it while `[mpv] program = "auto"` (the default). The log
-says which mpv it starts. Keep `--hwdec=auto-safe` in `[mpv] args`.
+says which mpv it starts, and warns if that is older than 0.42: this
+package is updated apart from prmp's. Keep `--hwdec=auto-safe` in `[mpv] args`.
 
 Check that it works:
 
@@ -1276,8 +1285,7 @@ reports. They have not been measured with prmp.
 ### HDR films on an HDR TV
 
 By default mpv converts HDR films (UHD Blu-ray) to SDR (the `hdr`
-profile). With prmp-mpv-rpi 0.40.0-r1 or later, the TV can show them as
-HDR instead:
+profile). With prmp-mpv-rpi, the TV can show them as HDR instead:
 
 ```toml
 [mpv]

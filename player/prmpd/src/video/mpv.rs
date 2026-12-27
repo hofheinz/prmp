@@ -405,6 +405,9 @@ pub struct State {
     pub disc_titles: Vec<DiscTitle>,
     /// Playback has started (a position was reported).
     pub started: bool,
+    /// The yt-dlp hook said that it waits until the site sends the video.
+    #[serde(skip)]
+    pub waited: bool,
     #[serde(skip)]
     pub position_at: Option<Instant>,
     /// `end-file` reason: eof, stop, quit, error, …
@@ -902,10 +905,30 @@ async fn last_words(readers: Vec<tokio::task::JoinHandle<()>>) {
     .await;
 }
 
+/// The oldest mpv prmpd is made for: the first whose yt-dlp hook waits until
+/// a site sends a video.
+pub const OLDEST: (u32, u32) = (0, 42);
+
+/// The version of the mpv at `program`, if it runs.
+pub fn version(program: &Path) -> Option<(u32, u32)> {
+    let out = std::process::Command::new(program).arg("--version").output().ok().filter(|o| o.status.success())?;
+    version_in(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// `mpv v0.42.0 Copyright …`, also without the `v` (as distributions build
+/// it) or with more after the number.
+fn version_in(said: &str) -> Option<(u32, u32)> {
+    let mut v = said.strip_prefix("mpv ")?.trim_start_matches('v').split('.');
+    let mut number = || v.next()?.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok();
+    Some((number()?, number()?))
+}
+
+/// How the message of mpv's yt-dlp hook begins, that it waits for the site.
+const HOOK_WAITS: &str = "[ytdl_hook] Waiting";
+
 /// Read what mpv says until it is gone: logged, and the last lines kept for
-/// [`State::failure`]. Errors come on stderr up to mpv 0.38 and on stdout
-/// since, where nothing else does (`--quiet`, `--msg-level`); the libraries
-/// that mpv uses write to stderr.
+/// [`State::failure`]. mpv writes to stdout, and nothing but messages
+/// (`--quiet`); the libraries it uses (ALSA, Mesa) write to stderr.
 async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>) {
     let mut from = BufReader::new(from);
     let mut said = Said::default();
@@ -919,6 +942,7 @@ async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>) {
         if let Some(e) = ytdl_error(&l) {
             st.ytdl_error = Some(e);
         }
+        st.waited |= l.starts_with(HOOK_WAITS);
         // Once it plays, a damaged stream can make the decoder complain many
         // times a second: only the first few a minute in the usual log, the
         // rest in the debug log.
@@ -940,14 +964,15 @@ impl Mpv {
         let _ = std::fs::remove_file(&spec.socket);
         let mut cmd = tokio::process::Command::new(&spec.program);
         cmd.arg("--no-config")
-            // Errors on stderr or stdout ([`read_messages`]), no
-            // status line, no keys from the terminal. `--no-terminal` would
-            // silence the messages too. Warnings of the streams too: a
-            // video or sound stream that fails while the other plays on (an
-            // HTTP error) is only a warning.
+            // Errors ([`read_messages`]), no status line, no keys from the
+            // terminal. `--no-terminal` would silence the messages too.
+            // Warnings of the streams too: a video or sound stream that
+            // fails while the other plays on (an HTTP error) is only a
+            // warning. The yt-dlp hook says that it waits until the site
+            // sends a video.
             .arg("--quiet")
             .arg("--input-terminal=no")
-            .arg("--msg-level=all=error,ao=warn,spdif=warn,stream=warn,ffmpeg=warn,prmp_wait=warn")
+            .arg("--msg-level=all=error,ao=warn,spdif=warn,stream=warn,ffmpeg=warn,ytdl_hook=info")
             .arg(format!("--input-ipc-server={}", spec.socket.display()))
             .arg("--idle=no")
             .arg("--keep-open=no")
@@ -1093,7 +1118,6 @@ impl Mpv {
             });
         }
         for (i, p) in OBSERVED.iter().enumerate() {
-            // Older mpv versions lack some properties; that is fine.
             let _ = mpv.command(json!(["observe_property", i + 1, p])).await;
         }
         if mpv.forced_subs.is_some() || mpv.accessible_audio.is_some() {
@@ -1350,7 +1374,7 @@ impl Mpv {
     /// (`--demuxer-max-bytes`) or the stream ended: the source has given it
     /// up by then (an RTSP server ends the session a minute after the last
     /// read, a UDP buffer overflows, HLS segments expire), so only live can
-    /// follow. Unknown (an older mpv): nothing held, as if kept.
+    /// follow. Unknown (nothing open yet): nothing held, as if kept.
     pub async fn live_buffer(&self) -> Option<LiveBuffer> {
         let Ok(state) = self.command(json!(["get_property", "demuxer-cache-state"])).await else {
             return Some(LiveBuffer { ahead: 0.0, bytes: 0, max: None });
@@ -1586,15 +1610,8 @@ impl Mpv {
         let current = self.view();
         let chosen = match what {
             "deinterlace" => {
-                let mut v = pick(DEINTERLACE, &current.deinterlace, value).ok_or_else(|| bad(DEINTERLACE))?;
-                // mpv before 0.38 knows only yes and no.
-                if let Err(e) = self.set("deinterlace", json!(deinterlace_property(v))).await {
-                    if v != "auto" {
-                        return Err(e);
-                    }
-                    v = if value == "cycle" { "on" } else { return Err(e) };
-                    self.set("deinterlace", json!("yes")).await?;
-                }
+                let v = pick(DEINTERLACE, &current.deinterlace, value).ok_or_else(|| bad(DEINTERLACE))?;
+                self.set("deinterlace", json!(deinterlace_property(v))).await?;
                 self.view.lock().unwrap().deinterlace = v.into();
                 self.show_text(self.lang().words().deinterlace, value_name("deinterlace", v, self.lang())).await;
                 v
@@ -1704,8 +1721,8 @@ impl Mpv {
     /// Show the whole picture again (black bars removed before).
     async fn uncrop(&self) {
         let cropped = self.view.lock().unwrap().crop.take().is_some();
-        if cropped && self.set("video-crop", json!("")).await.is_err() {
-            let _ = self.command(json!(["vf", "remove", "@prmpcrop"])).await;
+        if cropped {
+            let _ = self.set("video-crop", json!("")).await;
         }
     }
 
@@ -1779,14 +1796,9 @@ impl Mpv {
             let Some(f) = found.filter(|_| streak >= same) else { continue };
             let crop = f.crop();
             if self.view.lock().unwrap().crop.as_deref() != Some(crop.as_str()) {
-                // mpv 0.38 and later crop while showing; older ones with a filter.
-                if self.set("video-crop", json!(crop)).await.is_err() {
-                    let _ = self.command(json!(["vf", "remove", "@prmpcrop"])).await;
-                    let vf = format!("@prmpcrop:lavfi-crop=w={}:h={}:x={}:y={}", f.w, f.h, f.x, f.y);
-                    if let Err(e) = self.command(json!(["vf", "add", vf])).await {
-                        tracing::info!("black bars: cannot crop ({e})");
-                        break;
-                    }
+                if let Err(e) = self.set("video-crop", json!(crop)).await {
+                    tracing::info!("black bars: cannot crop ({e})");
+                    break;
                 }
                 tracing::info!("black bars removed: {w}x{h} shows {crop}");
                 let mut v = self.view.lock().unwrap();
@@ -1944,11 +1956,20 @@ impl Mpv {
     /// Ask mpv to quit; kill it if it does not within 3 s.
     pub async fn quit(&self) {
         let _ = tokio::time::timeout(Duration::from_secs(1), self.command(json!(["quit"]))).await;
+        // While its yt-dlp hook waits for the site, mpv does not quit, and
+        // has nothing open yet that it would have to close.
+        let waits = {
+            let st = self.state.lock().unwrap();
+            st.waited && !st.started
+        };
+        let patience = Duration::from_millis(if waits { 200 } else { 3000 });
         let mut rx = self.exited.clone();
-        if tokio::time::timeout(Duration::from_secs(3), rx.wait_for(|e| *e)).await.is_err() {
+        if tokio::time::timeout(patience, rx.wait_for(|e| *e)).await.is_err() {
             let child = self.child.lock().unwrap().take();
             if let Some(mut c) = child {
-                tracing::warn!("mpv did not quit; killing it");
+                if !waits {
+                    tracing::warn!("mpv did not quit; killing it");
+                }
                 let _ = c.kill().await;
             }
         }
@@ -2254,10 +2275,6 @@ mod tests {
         assert_eq!(st.audio_codec.as_deref(), Some("aac"));
     }
 
-    fn have(cmd: &str) -> bool {
-        std::process::Command::new(cmd).arg("--version").output().is_ok_and(|o| o.status.success())
-    }
-
     /// A 20 s clip with two audio tracks (German, English), two subtitle
     /// tracks (German; English, forced) and two chapters.
     pub(crate) fn make_clip(dir: &Path) -> PathBuf {
@@ -2337,8 +2354,21 @@ mod tests {
         out
     }
 
+    #[test]
+    fn versions() {
+        assert_eq!(version_in("mpv v0.42.0 Copyright © 2000-2026 mpv/MPlayer/mplayer2 projects"), Some((0, 42)));
+        assert_eq!(version_in("mpv 0.37.0-1ubuntu4 Copyright"), Some((0, 37)));
+        assert_eq!(version_in("mpv v0.43.0-dev-12-gabcdef0 Copyright"), Some((0, 43)));
+        assert_eq!(version_in("mpv 1.0-rc1"), Some((1, 0)));
+        assert_eq!(version_in("mpv git-abcdef"), None);
+        assert_eq!(version_in("mplayer 1.5"), None);
+    }
+
+    /// Whether the tests with a real mpv can run: with one that prmpd is
+    /// made for, and ffmpeg for their clips.
     pub(crate) fn have_tools() -> bool {
-        have("mpv") && std::process::Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success())
+        version(Path::new("mpv")).is_some_and(|v| v >= OLDEST)
+            && std::process::Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success())
     }
 
     async fn until(mpv: &Mpv, what: &str, f: impl Fn(&State) -> bool) -> State {
@@ -2808,9 +2838,7 @@ mod tests {
         assert_eq!(mpv.view().crop.as_deref(), Some("720x432+0+72"));
         assert_eq!(mpv.set_view("zoom", "cycle").await.unwrap(), "fill");
         assert_eq!(get(&mpv, "panscan").await, json!(1.0));
-        // Deinterlacing (mpv before 0.38 knows no "auto": then "on").
-        let d = mpv.set_view("deinterlace", "cycle").await.unwrap();
-        assert!(d == "auto" || d == "on", "{d}");
+        assert_eq!(mpv.set_view("deinterlace", "cycle").await.unwrap(), "auto");
         assert_eq!(mpv.set_view("aspect", "16:9").await.unwrap(), "16:9");
         assert_eq!(get(&mpv, "video-aspect-override").await.as_f64().map(|a| (a * 100.0).round()), Some(178.0));
         assert_eq!(mpv.set_view("aspect", "auto").await.unwrap(), "auto");
@@ -2950,36 +2978,29 @@ mod tests {
         mpv.quit().await;
     }
 
-    /// The script waits until the time yt-dlp gave, with mpv's hook made
-    /// up: it leaves yt-dlp's answer in the same property.
+    /// A stop counts at once while mpv waits until the site sends a video
+    /// (its hook made up: mpv itself would go on waiting).
     #[tokio::test]
-    async fn waits_until_the_site_sends() {
+    async fn stops_while_the_hook_waits() {
         if !have_tools() {
             eprintln!("mpv or ffmpeg not installed; skipped");
             return;
         }
         let dir = tempfile::tempdir().unwrap();
         let clip = make_clip(dir.path());
-        std::fs::write(dir.path().join("prmp_wait.lua"), include_str!("prmp_wait.lua")).unwrap();
-        let hook = r#"mp.add_hook("on_load", 10, function()
-            local at = os.time() + tonumber(os.getenv("PRMP_WAIT"))
-            local formats = ('{"requested_formats": [{"available_at": 5}, {"available_at": %d}]}'):format(at)
-            mp.set_property_native("user-data/mpv/ytdl/json-subprocess-result", {status = 0, stdout = formats})
+        let hook = dir.path().join("ytdl_hook.lua");
+        let script = r#"mp.add_hook("on_load", 10, function(hook)
+            mp.msg.info("Waiting 20.00 seconds for the stream to become available...")
+            hook:defer()
         end)"#;
-        std::fs::write(dir.path().join("hook.lua"), hook).unwrap();
-        let script = |n: &str| format!("--script={}", dir.path().join(n).display());
-        for (wait, least) in [("-60", 0), ("3", 1500)] {
-            let mut spec = test_spec(dir.path(), clip.clone(), &["--vo=null", "--ao=null"]);
-            spec.args.extend([script("hook.lua"), script("prmp_wait.lua")]);
-            spec.env = vec![("PRMP_WAIT".into(), wait.into())];
-            let began = Instant::now();
-            let mpv = Mpv::start(&spec).await.unwrap();
-            let st = until(&mpv, "the clip", |s| s.started).await;
-            assert!(began.elapsed() >= Duration::from_millis(least), "{wait}: {:?}", began.elapsed());
-            let said = st.messages.iter().any(|m| m.contains("[prmp_wait] the site sends this video in"));
-            assert_eq!(said, least > 0, "{wait}: {:?}", st.messages);
-            mpv.quit().await;
-        }
+        std::fs::write(&hook, script).unwrap();
+        let mut spec = test_spec(dir.path(), clip, &["--vo=null", "--ao=null", "--ytdl=no"]);
+        spec.args.push(format!("--script={}", hook.display()));
+        let mpv = Mpv::start(&spec).await.unwrap();
+        until(&mpv, "the wait", |s| s.waited).await;
+        let asked = Instant::now();
+        mpv.quit().await;
+        assert!(asked.elapsed() < Duration::from_millis(1500), "{:?}", asked.elapsed());
     }
 
     #[test]
