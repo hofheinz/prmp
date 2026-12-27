@@ -171,7 +171,7 @@ fn actions(r: &Value) -> String {
         out.push_str(&format!("{}\n", s(&g["text"])));
         for a in r["actions"].as_array().into_iter().flatten().filter(|a| a["group"] == g["name"]) {
             let off = if a["available"] == false { "  [not switched on]" } else { "" };
-            out.push_str(&format!("  {:<26} {}{off}\n", written(a), s(&a["text"])));
+            out.push_str(&format!("  {:<26} {}{off}\n", written(a), s(&a["list"])));
         }
     }
     out.push_str("\n`prmpctl keys actions ACTION` lists the names or numbers an action can be given.\n");
@@ -188,7 +188,7 @@ fn find<'a>(r: &'a Value, given: &str) -> anyhow::Result<&'a Value> {
 
 fn one_action(r: &Value, given: &str) -> anyhow::Result<String> {
     let a = find(r, given)?;
-    let mut out = format!("{}  {}\n", written(a), s(&a["text"]));
+    let mut out = format!("{}  {}\n", written(a), s(&a["list"]));
     let v = &a["value"];
     match v["kind"].as_str() {
         Some("number") => {
@@ -199,6 +199,9 @@ fn one_action(r: &Value, given: &str) -> anyhow::Result<String> {
             out.push('\n');
         }
         Some(_) => {
+            if v["needed"] == false {
+                out.push_str(&format!("  {:<26} {}\n", s(&a["name"]), s(&a["text"])));
+            }
             let list = r["choices"][s(&v["of"])].as_array().cloned().unwrap_or_default();
             if list.is_empty() {
                 out.push_str("There is nothing to choose from now.\n");
@@ -230,13 +233,15 @@ mod tests {
             "changed": ["mute_long", "blue"],
             "groups": [{"name": "playback", "text": "Playback"}, {"name": "tv", "text": "Live TV and radio"}],
             "actions": [
-                {"name": "play", "group": "playback", "text": "Play", "value": null, "available": true},
-                {"name": "seek_back", "group": "playback", "text": "Jump back", "available": true,
+                {"name": "play", "group": "playback", "text": "Play", "list": "Play", "value": null, "available": true},
+                {"name": "seek_back", "group": "playback", "text": "Jump back", "list": "Jump back", "available": true,
                  "value": {"kind": "number", "usual": 10, "min": 1, "max": 3600, "unit": "s", "needed": false}},
-                {"name": "channel", "group": "tv", "text": "Go to a channel", "available": false,
+                {"name": "channel", "group": "tv", "text": "Go to a channel", "list": "Go to a channel", "available": false,
                  "value": {"kind": "name", "of": "channel", "needed": true}},
+                {"name": "web", "group": "tv", "text": "Open the last web page", "list": "Open a web page",
+                 "available": true, "value": {"kind": "name", "of": "web", "needed": false}},
             ],
-            "choices": {"channel": [{"value": "Arte", "text": "12  Arte"}, {"value": "7", "text": "7  Probe"}]},
+            "choices": {"web": [{"value": "Probe", "text": "Probe"}], "channel": [{"value": "Arte", "text": "12  Arte"}, {"value": "7", "text": "7  Probe"}]},
         })
     }
 
@@ -258,6 +263,9 @@ mod tests {
         assert!(list.contains("Go to a channel  [not switched on]"), "{list}");
         let c = one_action(&r, "channel").unwrap();
         assert!(c.contains("channel:Arte  (12  Arte)") && c.contains("channel:7  (7  Probe)"), "{c}");
+        assert!(list.contains("web[:NAME]                 Open a web page"), "{list}");
+        let w = one_action(&r, "web").unwrap();
+        assert!(w.contains("Open the last web page") && w.contains("web:Probe"), "{w}");
         assert!(one_action(&r, "seek_back:30").unwrap().contains("from 1 to 3600 s, 10 without one"));
         assert!(find(&r, "chanel:Arte").is_err());
     }

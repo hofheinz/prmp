@@ -47,7 +47,7 @@ fn overview(app: &AppState, lang: Lang) -> Value {
                 "key_text": a.slot.text(lang),
                 "of_text": a.slot.key.text(lang),
                 "action": a.act.name(),
-                "text": a.act.text(lang),
+                "text": p.act_text(&a.act, lang),
                 "by": if a.by_app { "app" } else { "config" },
             })
         })
@@ -70,8 +70,11 @@ fn overview(app: &AppState, lang: Lang) -> Value {
                     json!({"kind": "name", "of": what.name(), "needed": needed})
                 }
             };
+            let named = |(name, text)| json!({"name": name, "text": text});
+            let each = p.each(a, lang).map(|e| e.into_iter().map(named).collect::<Vec<_>>());
             json!({
-                "name": a.name, "group": a.group, "text": a.text[i], "with": a.with[i], "value": value,
+                "name": a.name, "group": a.group, "text": a.text[i], "list": a.list[i], "with": a.with[i],
+                "value": value, "each": each,
                 "repeats": a.repeats, "available": p.can(a),
             })
         })
@@ -148,7 +151,7 @@ async fn learn(State(app): State<AppState>, Query(q): Query<Asked>, b: Bytes) ->
         "of_text": slot.key.text(lang),
         "remote": from,
         "action": now.as_ref().map(|a| a.act.name()),
-        "text": now.as_ref().map(|a| a.act.text(lang)),
+        "text": now.as_ref().map(|a| app.player.act_text(&a.act, lang)),
     })))
 }
 

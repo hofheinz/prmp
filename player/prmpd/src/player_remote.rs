@@ -75,6 +75,12 @@ impl<T: Clone> Names<T> {
     }
 }
 
+/// "Information page 2: Weather".
+fn info_text(a: &Action, number: u32, name: &str, lang: Lang) -> String {
+    let page = a.with[usize::from(lang == Lang::De)].replace("{}", &number.to_string());
+    if name.trim().is_empty() { page } else { format!("{page}: {}", name.trim()) }
+}
+
 /// The same name, whatever the case.
 fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
@@ -539,6 +545,32 @@ impl Player {
         }
     }
 
+    /// What an action is called, an information page with its name.
+    pub fn act_text(&self, d: &Do, lang: Lang) -> String {
+        let page = || {
+            let n = self.info_names().ok()?;
+            let i = n.find(d.value.as_deref().unwrap_or("1")).ok()?;
+            Some(info_text(d.action, n.numbers[i], &n.all[i].name, lang))
+        };
+        (d.action.name == "info_page").then(page).flatten().unwrap_or_else(|| d.text(lang))
+    }
+
+    /// An action the list shows once for each thing it can be given,
+    /// because there are few: the information pages. As they are written
+    /// and as they are called; `None`: the list shows the action itself.
+    pub fn each(&self, a: &'static Action, lang: Lang) -> Option<Vec<(String, String)>> {
+        if a.name != "info_page" {
+            return None;
+        }
+        let first = Do { action: a, value: None };
+        let pages = self.info_names().map(|n| n.numbers).unwrap_or_default();
+        let mut all: Vec<Do> = pages.iter().map(|i| Do { action: a, value: (*i > 1).then(|| i.to_string()) }).collect();
+        if all.is_empty() {
+            all.push(first);
+        }
+        Some(all.iter().map(|d| (d.name(), self.act_text(d, lang))).collect())
+    }
+
     /// Whether the part of the player an action belongs to is switched on.
     pub fn can(&self, a: &Action) -> bool {
         let radio = self.radio.is_some();
@@ -686,6 +718,13 @@ mod tests {
         assert_eq!(p.find("EVENING").unwrap(), 1);
         assert_eq!(p.find("2").unwrap(), 2, "a name that is a number");
         assert!(p.find("1").is_err());
+    }
+
+    #[test]
+    fn an_information_page_is_called_by_its_name_too() {
+        let a = Do::parse("info_page").unwrap().action;
+        assert_eq!(info_text(a, 2, "Wetter ", Lang::De), "Infoseite 2: Wetter");
+        assert_eq!(info_text(a, 1, " ", Lang::En), "Information page 1");
     }
 
     #[test]

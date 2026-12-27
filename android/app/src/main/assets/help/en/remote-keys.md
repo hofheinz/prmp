@@ -6,14 +6,14 @@
 - **Press a key** waits half a minute for a key on the remote and then shows what it can do. This works for every key that reaches the player, also for one that has no name in the list.
 - **Choose a key** lists the keys the player knows by name.
 - Then choose a function. **As usual** gives the key its own function back, and *Nothing* switches it off.
-- Some functions need one more choice: *Go to a channel* asks for the channel, *Jump back* for the number of seconds, *Recall a scene* for the scene.
+- Functions with an arrow have one more choice: *Go to a channel* asks for the channel, *Jump back* for the number of seconds, *Open a web page* for the page.
 
 The list at the top shows the keys that were given a function. Tap one to change it.
 
 ## What a key can do
 - **Playback and sound**: jump by any number of seconds, shuffle and repeat, the next audio track or subtitles, a fixed volume, 5.1 surround on or off.
 - **Live TV and radio**: a certain channel or station, the TV guide (as a list or illustrated), a page of [teletext](teletext), back to the last channel, start or stop a recording.
-- **Music and web**: the queue, a playlist, a bookmarked [web page](web), an [information page](info-pages).
+- **Music and web**: the queue, a playlist, the last [web page](web) or a bookmarked one, each of your [information pages](info-pages).
 - **Lights**: a room or group on and off, brighter and dimmer, a scene, an atmosphere, a routine.
 - **TV**: on, off, or the picture off while the sound plays on.
 - **Act as another key**: for example, an app key that works as *Volume up*, for a remote without that key.

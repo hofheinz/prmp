@@ -873,7 +873,7 @@ impl Player {
         let lang = self.guide_lang();
         let w = lang.words();
         let why = if matches!(e, PlayerError::NoSuchItem) { w.not_found } else { w.not_now };
-        self.show_notice(&Card::notice(&d.text(lang), why), NOTICE_MS);
+        self.show_notice(&Card::notice(&self.act_text(d, lang), why), NOTICE_MS);
     }
 }
 

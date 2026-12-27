@@ -2062,9 +2062,14 @@ data class AssignedKey(
 data class KeyAction(
     val name: String,
     val group: String = "",
+    /** What it is called without a value. */
     val text: String = name,
+    /** What the list calls it, where a value can still be chosen. */
+    val list: String = text,
     /** The value it takes, if it takes one. */
     val value: KeyValue? = null,
+    /** Shown once for each thing it can be given, instead of itself: the action with its value, and what it is called. */
+    val each: List<NamedText>? = null,
     /** Whether the part of the player it belongs to is switched on. */
     val available: Boolean = true,
 )

@@ -5823,6 +5823,29 @@ tabs **Channels | TV guide**, the days, and the bar with what plays.
   prmpd with a real guide in seven window sizes, and every screen in one of
   them.
 
+### 8.13zzzf Every information page in the list of key functions (0.8.56)
+
+Reported: of four information pages, only one could be assigned to a key.
+
+The player offered all four, but the app hid them: an action that takes a
+value was one line of the list, named after what it does without one, and only
+a tap on it led to the choice. For information pages the line read
+"Information page 1", which looks like the only one; for web pages, "Open the
+last web page", with the bookmarks behind it. Nothing said that a choice
+followed.
+
+- *Information pages* have a line each, with their names ("Information page 2:
+  Weather"); a tap assigns one at once. There are at most four, so the list
+  stays short. The player names them (`each` in `GET /keys`), so that the text
+  of a key assigned, by number or by name, is the same as that of the line. A
+  page that a key still opens but that was removed keeps a line for that key.
+- *Actions with a further choice* have an arrow at the end of their line.
+- *Two names*: `list` is what the list calls an action, `text` what it does
+  without a value. They differ for web pages ("Open a web page") and
+  information pages. `prmpctl keys actions` shows them the same way.
+- Channels, stations, playlists, bookmarks, rooms and scenes stay behind their
+  one line: there can be a hundred of them, and that choice has a search.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

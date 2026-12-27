@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.AssignedKey
 import io.github.hofheinz.prmp.api.KeyAction
 import io.github.hofheinz.prmp.api.KeyChoice
 import io.github.hofheinz.prmp.api.LearntKey
@@ -92,6 +94,22 @@ internal fun actionValue(action: String): String? = action.substringAfter(':', "
 /** The actions of [group] to choose from: what the player has, and what is [chosen] already. */
 internal fun shownActions(k: RemoteKeys, group: String, chosen: String?): List<KeyAction> =
     k.actions.filter { it.group == group && it.name != USUAL && (it.available || it.name == chosen?.let(::actionName)) }
+
+/** One line of the list of functions: [set] is assigned at a tap, or [asks] for its value first. */
+internal data class FunctionRow(val text: String, val set: String, val chosen: Boolean, val asks: KeyAction? = null, val detail: String? = null)
+
+/** The functions of [group] as the list shows them; [now]: what the key does now. */
+internal fun functionRows(k: RemoteKeys, group: String, now: AssignedKey?): List<FunctionRow> =
+    shownActions(k, group, now?.action).flatMap { a ->
+        val chosen = now?.takeIf { actionName(it.action) == a.name }
+        val each = a.each?.map { FunctionRow(it.text, it.name, it.text == chosen?.text) }
+        when {
+            each == null -> listOf(FunctionRow(a.list, a.name, chosen != null, a.takeIf { it.value != null }, chosen?.text?.takeIf { it != a.list }))
+            // What it does now is no longer among them: a page that was removed.
+            chosen != null && each.none { it.chosen } -> each.filter { it.set != chosen.action } + FunctionRow(chosen.text, chosen.action, true)
+            else -> each
+        }
+    }
 
 /** Those of [all] whose text has every word of [query]. */
 internal fun found(all: List<KeyChoice>, query: String): List<KeyChoice> {
@@ -274,12 +292,11 @@ private fun KeyFunctions(k: RemoteKeys, key: String, long: Boolean, onLong: (Boo
         }
         item { ActionRow(stringResource(R.string.keys_usual), null, now == null || now.action == USUAL, row) { onSet(USUAL) } }
         for (g in k.groups) {
-            val actions = shownActions(k, g.name, now?.action)
-            if (actions.isEmpty()) continue
+            val rows = functionRows(k, g.name, now)
+            if (rows.isEmpty()) continue
             item { Column(row) { Heading(g.text) } }
-            items(actions, key = { it.name }) { a ->
-                val chosen = now != null && actionName(now.action) == a.name
-                ActionRow(a.text, now?.text.takeIf { chosen && it != a.text }, chosen, row) { if (a.value == null) onSet(a.name) else asking = a }
+            items(rows, key = { it.set }) { r ->
+                ActionRow(r.text, r.detail, r.chosen, row, more = r.asks != null) { if (r.asks == null) onSet(r.set) else asking = r.asks }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -293,19 +310,21 @@ private fun KeyFunctions(k: RemoteKeys, key: String, long: Boolean, onLong: (Boo
     }
 }
 
+/** [more]: a tap leads to a further choice. */
 @Composable
-private fun ActionRow(text: String, detail: String?, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ActionRow(text: String, detail: String?, selected: Boolean, modifier: Modifier = Modifier, more: Boolean = false, onClick: () -> Unit) {
     Row(
         modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null)
-        Column(Modifier.padding(start = 12.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(text)
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (more) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -318,7 +337,7 @@ private fun ValueDialog(k: RemoteKeys, a: KeyAction, old: String?, onDismiss: ()
         val n = numberIn(text, v.min, v.max)
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(a.text) },
+            title = { Text(a.list) },
             text = {
                 OutlinedTextField(
                     text,
@@ -341,7 +360,7 @@ private fun ValueDialog(k: RemoteKeys, a: KeyAction, old: String?, onDismiss: ()
     // Without a value, too, if the action does something then.
     val without = if (v.needed) emptyList() else listOf(KeyChoice("", a.text))
     val all = k.choices[v.of].orEmpty()
-    ListDialog(a.text, without, all, old?.let { actionValue(it).orEmpty() }, onDismiss) { onPick(it.ifEmpty { null }) }
+    ListDialog(a.list, without, all, old?.let { actionValue(it).orEmpty() }, onDismiss) { onPick(it.ifEmpty { null }) }
 }
 
 /** One out of a list that may be long, with a search then; [first] stays at the top. */

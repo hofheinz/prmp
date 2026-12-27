@@ -73,6 +73,8 @@ pub struct Action {
     pub value: Value,
     /// What it is called, in English and German …
     pub text: [&'static str; 2],
+    /// … in the list, where a value can still be chosen …
+    pub list: [&'static str; 2],
     /// … and with a value, which stands for `{}`.
     pub with: [&'static str; 2],
     /// Holding the key repeats it.
@@ -82,7 +84,16 @@ pub struct Action {
 }
 
 const fn action(name: &'static str, group: &'static str, en: &'static str, de: &'static str) -> Action {
-    Action { name, group, value: Value::None, text: [en, de], with: ["", ""], repeats: false, beside: false }
+    Action {
+        name,
+        group,
+        value: Value::None,
+        text: [en, de],
+        list: [en, de],
+        with: ["", ""],
+        repeats: false,
+        beside: false,
+    }
 }
 
 impl Action {
@@ -99,6 +110,10 @@ impl Action {
 
     const fn name(self, what: Choice, needed: bool, en: &'static str, de: &'static str) -> Action {
         Action { value: Value::Name { what, needed }, with: [en, de], ..self }
+    }
+
+    const fn listed(self, en: &'static str, de: &'static str) -> Action {
+        Action { list: [en, de], ..self }
     }
 
     const fn repeats(self) -> Action {
@@ -187,18 +202,12 @@ pub const ACTIONS: &[Action] = &[
     ),
     action("online_playlist", "open", "Play a playlist of online videos", "Eine Playlist aus Online-Videos abspielen")
         .name(Choice::OnlinePlaylist, true, "Online playlist {}", "Online-Playlist {}"),
-    action("web", "open", "Open the last web page", "Die letzte Webseite öffnen").name(
-        Choice::Page,
-        false,
-        "Web page {}",
-        "Webseite {}",
-    ),
-    action("info_page", "open", "Information page 1", "Infoseite 1").name(
-        Choice::InfoPage,
-        false,
-        "Information page {}",
-        "Infoseite {}",
-    ),
+    action("web", "open", "Open the last web page", "Die letzte Webseite öffnen")
+        .name(Choice::Page, false, "Web page {}", "Webseite {}")
+        .listed("Open a web page", "Eine Webseite öffnen"),
+    action("info_page", "open", "Information page 1", "Infoseite 1")
+        .name(Choice::InfoPage, false, "Information page {}", "Infoseite {}")
+        .listed("Show an information page", "Eine Infoseite zeigen"),
     // ---- picture and display ----
     action("whats_on", "picture", "Show what is on", "Zeigen, was läuft"),
     action("picture", "picture", "Picture off/on", "Bild aus/an").beside(),
@@ -426,7 +435,7 @@ mod tests {
         assert_eq!(names.len(), ACTIONS.len(), "every name once");
         for a in ACTIONS {
             assert!(GROUPS.iter().any(|g| g.0 == a.group), "{}: group", a.name);
-            assert!(a.text.iter().all(|t| !t.is_empty() && !t.contains("{}")), "{}", a.name);
+            assert!(a.text.iter().chain(&a.list).all(|t| !t.is_empty() && !t.contains("{}")), "{}", a.name);
             let valued = a.value != Value::None;
             assert!(a.with.iter().all(|t| t.contains("{}") == valued), "{}: text with a value", a.name);
         }

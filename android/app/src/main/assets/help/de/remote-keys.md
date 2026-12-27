@@ -6,14 +6,14 @@
 - **Taste drücken** wartet eine halbe Minute auf eine Taste der Fernbedienung und zeigt dann, was sie bewirken kann. Das geht mit jeder Taste, die den Player erreicht, auch mit einer, die in der Liste keinen Namen hat.
 - **Taste auswählen** zeigt die Tasten, die der Player mit Namen kennt.
 - Wähle dann eine Funktion. **Wie üblich** gibt der Taste ihre eigene Funktion zurück, *Nichts* schaltet sie ab.
-- Manche Funktionen brauchen noch eine Angabe: *Zu einem Sender* fragt nach dem Sender, *Zurückspringen* nach der Zahl der Sekunden, *Eine Szene abrufen* nach der Szene.
+- Funktionen mit einem Pfeil haben noch eine Auswahl: *Zu einem Sender* fragt nach dem Sender, *Zurückspringen* nach der Zahl der Sekunden, *Eine Webseite öffnen* nach der Seite.
 
 Die Liste oben zeigt die Tasten, denen eine Funktion gegeben wurde. Tippe auf eine, um sie zu ändern.
 
 ## Was eine Taste bewirken kann
 - **Wiedergabe und Ton**: um beliebig viele Sekunden springen, Zufall und Wiederholen, die nächste Tonspur oder die nächsten Untertitel, eine feste Lautstärke, 5.1-Surround an oder aus.
 - **Fernsehen und Radio**: ein bestimmter Sender, das TV-Programm (als Liste oder bebildert), eine Seite des [Videotexts](teletext), zurück zum letzten Sender, eine Aufnahme starten oder beenden.
-- **Musik und Web**: die Warteschlange, eine Playlist, eine [Webseite](web) aus den Lesezeichen, eine [Infoseite](info-pages).
+- **Musik und Web**: die Warteschlange, eine Playlist, die letzte [Webseite](web) oder eine aus den Lesezeichen, jede deiner [Infoseiten](info-pages).
 - **Licht**: einen Raum oder eine Gruppe an- und ausschalten, heller und dunkler stellen, eine Szene, eine Atmosphäre, eine Routine.
 - **Fernseher**: ein, aus oder nur das Bild aus, während der Ton weiterläuft.
 - **Wie eine andere Taste wirken**: zum Beispiel eine App-Taste, die wie *Lauter* wirkt, für eine Fernbedienung ohne diese Taste.

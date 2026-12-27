@@ -250,12 +250,16 @@ for more) and `long_press` (seconds until a key counts as held down), each with
 its `_range` (`[least, most]`), `tv` (the TV's keys are taken) and `remotes`
 (names of the player's own remotes connected now).
 
-An action is `{name, group, text, with, value, repeats, available}`: `with` is
-its text with a value, which stands in place of `{}` (null: it takes none);
-`value` is null or `{kind: "number", needed, usual, min, max, unit}` or
-`{kind: "name", of, needed}`, `of` being the key into `choices`; `repeats`: it
-repeats while the key is held; `available`: the player has what it needs (else
-it can still be assigned).
+An action is `{name, group, text, list, with, value, each, repeats, available}`:
+`text` says what it does without a value, `list` what a list of actions calls it
+(another text where a value can still be chosen: "Open the last web page", "Open
+a web page"); `with` is its text with a value, which stands in place of `{}`
+(empty: it takes none); `value` is null or `{kind: "number", needed, usual, min,
+max, unit}` or `{kind: "name", of, needed}`, `of` being the key into `choices`;
+`repeats`: it repeats while the key is held; `each`: null, or, for the
+information pages, what a list shows in place of the action, once for each page:
+`[{name, text}]`, `name` being the action with its value; `available`: the
+player has what it needs (else it can still be assigned).
 
 ## Queue
 
