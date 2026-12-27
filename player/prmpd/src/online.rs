@@ -37,6 +37,9 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(60);
 const LOOK_UP_TIMEOUT: Duration = Duration::from_secs(30);
 /// yt-dlp's answer for the video about to play (in the yt-dlp cache).
 const LOOKED_UP: &str = "playing.json";
+/// What makes mpv wait until the site sends a video: the file in our cache
+/// folder, and what is in it. mpv names the script after it in its messages.
+const WAIT_SCRIPT: (&str, &str) = ("prmp_wait.lua", include_str!("video/prmp_wait.lua"));
 /// Largest JSON read from yt-dlp (a long playlist, a video's formats).
 const MAX_OUTPUT: usize = 32 << 20;
 /// yt-dlp runs at the same time (each is a Python process).
@@ -1049,6 +1052,7 @@ impl Online {
     pub fn open(cfg: &OnlineVideoConfig, state_dir: &Path, cache_dir: &Path) -> anyhow::Result<Self> {
         let cache = cache_dir.join("yt-dlp");
         std::fs::create_dir_all(&cache)?;
+        std::fs::write(cache.join(WAIT_SCRIPT.0), WAIT_SCRIPT.1)?;
         Ok(Online {
             cfg: cfg.clone(),
             ytdlp: YtDlp::new(&cfg.yt_dlp, cache, Cookies::new(&cfg.cookies)),
@@ -1117,6 +1121,7 @@ impl Online {
             format!("--ytdl-format={}", self.format()),
             "--ytdl-raw-options=no-playlist=".into(),
             format!("--script-opts=ytdl_hook-ytdl_path={},ytdl_hook-try_ytdl_first=yes", self.cfg.yt_dlp),
+            format!("--script={}", self.ytdlp.cache_dir.join(WAIT_SCRIPT.0).display()),
         ];
         // One mpv at a time: its own copy of the cookie file.
         if let Some(c) = self.ytdlp.cookies.copy_to(&self.ytdlp.cache_dir.join("cookies-mpv.txt")) {
@@ -1518,8 +1523,10 @@ mod tests {
                 "--ytdl-format=bestvideo[height<=1080][fps<=30][vcodec~='^vp0?9']+bestaudio/bestvideo[height<=1080][vcodec^=avc1]+bestaudio/best[height<=1080]/bestvideo[height<=?1080]+bestaudio/best[height<=?1080]",
                 "--ytdl-raw-options=no-playlist=",
                 "--script-opts=ytdl_hook-ytdl_path=yt-dlp,ytdl_hook-try_ytdl_first=yes",
+                &format!("--script={}/yt-dlp/prmp_wait.lua", dir.path().display()),
             ]
         );
+        assert!(dir.path().join("yt-dlp/prmp_wait.lua").is_file());
         assert!(dir.path().join("yt-dlp").is_dir() && dir.path().join("online.db").is_file());
     }
 

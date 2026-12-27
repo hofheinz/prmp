@@ -134,6 +134,9 @@ fn status(p: &Player) -> anyhow::Result<()> {
     let st = p.status()?;
     let server = &st["server"];
     println!("{} (prmpd {}, interface {})", s(&server["name"]), s(&server["version"]), server["api_version"]);
+    if s(&server["version"]) != env!("CARGO_PKG_VERSION") {
+        println!("           prmpctl is {}: restart prmpd after an update", env!("CARGO_PKG_VERSION"));
+    }
     println!("Plays:     {}", now_line(&st));
     println!("Volume:    {}", volume_line(&st));
     println!("TV:        {}", tv_line(&st));

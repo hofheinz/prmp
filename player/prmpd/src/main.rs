@@ -351,6 +351,24 @@ fn switched_since_last_start(db: &state::StateDb, cfg: &config::Config) -> Optio
     (!changes.is_empty()).then(|| changes.join("; "))
 }
 
+/// Whether the program behind `exe` (the link `/proc/self/exe`) was replaced
+/// or removed since it started: an update, which counts from the next start.
+fn replaced(exe: &std::path::Path) -> bool {
+    std::fs::read_link(exe).is_ok_and(|p| p.as_os_str().as_encoded_bytes().ends_with(b" (deleted)"))
+}
+
+/// Say once when prmpd was updated and goes on as the version before.
+async fn tell_of_update() {
+    let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+    loop {
+        every.tick().await;
+        if replaced("/proc/self/exe".as_ref()) {
+            tracing::warn!("prmpd was updated, but {} runs until it is restarted", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+    }
+}
+
 async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Option<PathBuf>) -> anyhow::Result<()> {
     let identity = Arc::new(tls::Identity::load_or_create(&cfg.state.dir)?);
     tracing::info!("TLS certificate fingerprint {}", identity.fingerprint_short());
@@ -582,6 +600,7 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
         tokio::spawn(app.guide_images.clone().run(ch.clone(), emit.clone()));
         tokio::spawn(tv_guide_update::schedule(ch, app.net.clone(), emit, busy));
     }
+    tokio::spawn(tell_of_update());
     let router = api::router(app.clone());
     let tls_cfg = identity.server_config()?;
     let mut listeners = Vec::new();
@@ -678,6 +697,18 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_while_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        // The kernel's link says it like this once the file is replaced.
+        for (to, gone) in [("/usr/bin/prmpd", false), ("/usr/bin/prmpd (deleted)", true)] {
+            let link = dir.path().join(if gone { "new" } else { "same" });
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            assert_eq!(replaced(&link), gone, "{to}");
+        }
+        assert!(!replaced(&dir.path().join("none")) && !replaced("/proc/self/exe".as_ref()));
+    }
 
     #[test]
     fn switched_parts_are_reported_once() {

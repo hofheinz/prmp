@@ -105,6 +105,7 @@ other document. A new version's record goes before the last chapter.
 - [0.8.61](#0861-audit-before-100-fifth-part-the-documents-and-what-writing-them-found) Audit before 1.0.0, fifth part: the documents, and what writing them found
 - [1.0.0](#100-the-first-complete-release) The first complete release
 - [1.0.1](#101-a-tv-switched-off-stays-off) A TV switched off stays off
+- [1.0.2](#102-youtube-videos-that-take-their-time) YouTube videos that take their time
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5701,6 +5702,41 @@ included:
   the TV remote").
 
 *Which it was*: the second way, by the log of that moment.
+
+## 1.0.2 YouTube videos that take their time
+
+*Observed*: the first YouTube video of an evening did not play ("no audio or
+video data played"), and the next of the list did. The log gave no reason.
+
+*Likely cause*: YouTube sends a video only once the time of the advertisement
+before it has passed, and answers 403 until then. yt-dlp gives the time
+(`available_at`) and waits for it when it downloads. mpv's yt-dlp hook does so
+since 0.42, but prmp's mpv for the Raspberry Pi is 0.40. With a made-up yt-dlp
+and a server that refuses for 5 s, mpv with the hook of 0.40 fails with the same
+words, and with that of 0.42 plays.
+
+*Why the log said nothing*: since 0.39, mpv writes its errors to stdout, no
+longer to stderr. prmpd read stderr only, so none of mpv's messages reached the
+log or the app with these versions, for films, channels and the radio alike.
+The tests here ran with 0.37.
+
+*Changed*:
+
+- `prmp_wait.lua` waits after mpv's hook, which leaves yt-dlp's answer in the
+  property `user-data/mpv/ytdl/json-subprocess-result`. This way it also works
+  when the hook asks yt-dlp itself, and does nothing when a newer hook has
+  waited. Doing it in prmpd would have held the lock that all starts share.
+- An online video refused with 403, or with a server's error (5xx), is started
+  once more before the list goes on.
+- mpv's messages are read from both outputs. "No audio or video data played"
+  now comes with the reason before it.
+- Web addresses with more than 80 characters of parameters are shortened in
+  mpv's messages.
+- After an update, the log and `prmpctl status` say that the version before
+  still runs. It had looked as if the new one gave a wrong version number.
+
+*Not known*: whether the advertisement was the cause that evening. YouTube
+cannot be reached from where this was built.
 
 ## The configuration file's format, version by version
 

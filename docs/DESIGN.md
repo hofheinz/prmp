@@ -735,7 +735,10 @@ picture (`video/picture.rs`), then hands over display and sound. The options:
   counts (`follow_on` in `player_start.rs`).
 - **Failures.** An mpv that quits at once is started once more, and a disc image
   that does not open is tried as the other format. prmpd gives up after 60 s
-  without playback. The app shows what mpv or yt-dlp said last.
+  without playback. The app shows what mpv or yt-dlp said last. mpv's errors
+  come on stderr or, since 0.39, on stdout, so prmpd reads both. It leaves the
+  parameters of long web addresses out of the log: those of an online video
+  contain the connection's public address.
 
 ### 8.6 Live TV: channels and streams
 
@@ -1066,6 +1069,12 @@ connect to all kinds of sites. Setting up: `deploy/INSTALL.md`, "Online videos".
   the frame rate, or 25 fps would play at 60 Hz. So it asks yt-dlp the way mpv's
   own hook does and leaves the answer in a file, and the hook need not ask the
   site again. If no answer comes in time, the hook asks itself (HISTORY 0.8.14).
+- **Not too early.** YouTube sends a video only once the time of the
+  advertisement before it has passed, and refuses it until then (HTTP error
+  403). yt-dlp knows from when on. mpv's hook waits for that only since 0.42, so
+  a small script of prmpd's (`video/prmp_wait.lua`) does, 40 s at most. As it is
+  mpv that waits, a stop counts at once. A video refused all the same is tried
+  once more, with new addresses from yt-dlp.
 - **Format.** YouTube has no HEVC, so the Pi decodes in software. The default is
   VP9 up to 1080p at 30 fps, else H.264 up to 1080p: YouTube's H.264 looks
   clearly worse, while VP9 at 60 fps and AV1 are too much work (HISTORY 0.8.12).

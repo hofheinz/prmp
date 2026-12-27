@@ -14,7 +14,7 @@
 //! N}`, answered by a line with the same `request_id` (5 s, else
 //! [`MpvError::Command`]); the properties in [`OBSERVED`] are followed with
 //! `observe_property` and arrive as `property-change` events, which update
-//! [`State`]. Error messages on stderr are logged and kept for
+//! [`State`]. Its error messages are logged and kept for
 //! [`State::failure`]. mpv is killed if the [`Mpv`] is dropped while it
 //! runs.
 
@@ -26,7 +26,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::{oneshot, watch};
 
@@ -292,11 +292,43 @@ pub const RTSP_TRANSPORT: &str = "lavf";
 
 /// mpv's own words when a file or stream cannot be opened, which say
 /// nothing of why: the lines before them do.
-const SAYS_NOTHING: [&str; 4] =
-    ["[lavf] avformat_open_input() failed", "Failed to recognize file format.", "Exiting...", "Failed to open"];
+const SAYS_NOTHING: [&str; 6] = [
+    "[lavf] avformat_open_input() failed",
+    "Failed to recognize file format.",
+    "Exiting...",
+    "Failed to open",
+    "EDL: Could not open source file",
+    "No video or audio streams selected.",
+];
 
-/// mpv's end-file errors that only say that opening failed.
-const OPENING_FAILED: [&str; 2] = ["unrecognized file format", "loading failed"];
+/// mpv's end-file errors that only say that opening failed. (The last one:
+/// a pair of streams that both did not open.)
+const OPENING_FAILED: [&str; 3] = ["unrecognized file format", "loading failed", "no audio or video data played"];
+
+/// The parameters of a web address in a message, when they are longer than
+/// this, are left out: an online video's fill the log with a thousand
+/// characters, the public address of the connection among them.
+const LONG_QUERY: usize = 80;
+
+/// A message of mpv with its web addresses shortened ([`LONG_QUERY`]).
+fn short_addresses(line: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(line.len()), line);
+    while let Some(at) = ["http://", "https://"].iter().filter_map(|s| rest.find(s)).min() {
+        let (before, url) = rest.split_at(at);
+        let end = url.find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"')).unwrap_or(url.len());
+        let (url, after) = url.split_at(end);
+        out += before;
+        match url.split_once('?') {
+            Some((page, query)) if query.len() > LONG_QUERY => {
+                out += page;
+                out += "?…";
+            }
+            _ => out += url,
+        }
+        rest = after;
+    }
+    out + rest
+}
 
 /// A message of mpv without its ffmpeg module (`[ffmpeg/demuxer] rtsp: …`
 /// → `rtsp: …`; ffmpeg names its own part). mpv's own modules stay.
@@ -379,7 +411,7 @@ pub struct State {
     pub end: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// mpv's last error messages (its log on stderr): the reason when it
+    /// mpv's last error messages: the reason when it
     /// quits without one, say because the video output could not start.
     #[serde(skip)]
     pub messages: Vec<String>,
@@ -446,13 +478,20 @@ impl State {
             .map(|m| m.trim())
             .filter(|m| !m.is_empty() && !m.starts_with("ALSA lib") && !SAYS_NOTHING.iter().any(|n| m.starts_with(n)))
             .collect();
-        let last = &said[said.len().saturating_sub(2)..];
-        let why = (!last.is_empty()).then(|| last.iter().map(|m| without_module(m)).collect::<Vec<_>>().join("; "));
+        let mut last: Vec<&str> = said[said.len().saturating_sub(2)..].iter().map(|m| without_module(m)).collect();
+        last.dedup();
+        let why = (!last.is_empty()).then(|| last.join("; "));
         match (&self.error, why) {
             (Some(e), Some(why)) if OPENING_FAILED.contains(&e.as_str()) => Some(format!("{e}: {why}")),
             (Some(e), _) => Some(e.clone()),
             (None, why) => why,
         }
+    }
+
+    /// The site refused to send a video at the addresses it had given out
+    /// just before, or could not: another try gets new ones.
+    pub fn refused(&self) -> bool {
+        !self.started && self.messages.iter().any(|m| m.contains("HTTP error 403") || m.contains("HTTP error 5"))
     }
 
     /// How a run that nobody here stopped came to its end, for the log.
@@ -518,6 +557,8 @@ pub struct Mpv {
     state: Arc<Mutex<State>>,
     changed: watch::Receiver<u64>,
     exited: watch::Receiver<bool>,
+    /// What reads mpv's messages ([`read_messages`]).
+    readers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     child: Mutex<Option<tokio::process::Child>>,
     /// Bumped by [`Mpv::reopen_audio_soon`]: only the last of a burst acts.
     audio_reopen: AtomicU64,
@@ -850,20 +891,63 @@ fn apply(st: &mut State, name: &str, data: &Value) -> bool {
     true
 }
 
+/// mpv is gone: a moment for what it said last. (A program it started may
+/// hold its outputs open for longer.)
+async fn last_words(readers: Vec<tokio::task::JoinHandle<()>>) {
+    let _ = tokio::time::timeout(Duration::from_millis(300), async {
+        for r in readers {
+            let _ = r.await;
+        }
+    })
+    .await;
+}
+
+/// Read what mpv says until it is gone: logged, and the last lines kept for
+/// [`State::failure`]. Errors come on stderr up to mpv 0.38 and on stdout
+/// since, where nothing else does (`--quiet`, `--msg-level`); the libraries
+/// that mpv uses write to stderr.
+async fn read_messages(from: impl AsyncRead + Unpin, state: Arc<Mutex<State>>) {
+    let mut from = BufReader::new(from);
+    let mut said = Said::default();
+    let mut buf = Vec::new();
+    // Lines as bytes: one that is not UTF-8 (a file name, a library's
+    // message) must not end the reading.
+    while from.read_until(b'\n', &mut buf).await.is_ok_and(|n| n > 0) {
+        let l = short_addresses(String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']));
+        buf.clear();
+        let mut st = state.lock().unwrap();
+        if let Some(e) = ytdl_error(&l) {
+            st.ytdl_error = Some(e);
+        }
+        // Once it plays, a damaged stream can make the decoder complain many
+        // times a second: only the first few a minute in the usual log, the
+        // rest in the debug log.
+        if !st.started || said.log(Instant::now()) {
+            tracing::info!("mpv: {l}");
+        } else {
+            tracing::debug!("mpv: {l}");
+        }
+        if st.messages.len() == MESSAGES_KEPT {
+            st.messages.remove(0);
+        }
+        st.messages.push(l);
+    }
+}
+
 impl Mpv {
     /// Start mpv and connect to it.
     pub async fn start(spec: &Spec) -> Result<Arc<Mpv>, MpvError> {
         let _ = std::fs::remove_file(&spec.socket);
         let mut cmd = tokio::process::Command::new(&spec.program);
         cmd.arg("--no-config")
-            // Errors on stderr (logged, kept for `State::failure`), no
+            // Errors on stderr or stdout ([`read_messages`]), no
             // status line, no keys from the terminal. `--no-terminal` would
             // silence the messages too. Warnings of the streams too: a
             // video or sound stream that fails while the other plays on (an
             // HTTP error) is only a warning.
             .arg("--quiet")
             .arg("--input-terminal=no")
-            .arg("--msg-level=all=error,ao=warn,spdif=warn,stream=warn,ffmpeg=warn")
+            .arg("--msg-level=all=error,ao=warn,spdif=warn,stream=warn,ffmpeg=warn,prmp_wait=warn")
             .arg(format!("--input-ipc-server={}", spec.socket.display()))
             .arg("--idle=no")
             .arg("--keep-open=no")
@@ -908,44 +992,20 @@ impl Mpv {
         }
         cmd.args(spec.target.args());
         cmd.envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.spawn().map_err(MpvError::Spawn)?;
         let state: Arc<Mutex<State>> = Arc::default();
+        let mut readers = Vec::new();
+        if let Some(out) = child.stdout.take() {
+            readers.push(tokio::spawn(read_messages(out, state.clone())));
+        }
         if let Some(err) = child.stderr.take() {
-            let state = state.clone();
-            tokio::spawn(async move {
-                let mut err = BufReader::new(err);
-                let mut said = Said::default();
-                let mut buf = Vec::new();
-                // Lines as bytes: one that is not UTF-8 (a file name, a
-                // library's message) must not end the reading.
-                while err.read_until(b'\n', &mut buf).await.is_ok_and(|n| n > 0) {
-                    let l = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
-                    buf.clear();
-                    let mut st = state.lock().unwrap();
-                    if let Some(e) = ytdl_error(&l) {
-                        st.ytdl_error = Some(e);
-                    }
-                    // Once it plays, a damaged stream can make the decoder
-                    // complain many times a second: only the first few a
-                    // minute in the usual log, the rest in the debug log.
-                    if !st.started || said.log(Instant::now()) {
-                        tracing::info!("mpv: {l}");
-                    } else {
-                        tracing::debug!("mpv: {l}");
-                    }
-                    if st.messages.len() == MESSAGES_KEPT {
-                        st.messages.remove(0);
-                    }
-                    st.messages.push(l);
-                }
-            });
+            readers.push(tokio::spawn(read_messages(err, state.clone())));
         }
         let stream = match connect(&spec.socket, &mut child).await {
             Ok(s) => s,
             Err(MpvError::Exited(status)) => {
-                // Give the stderr reader a moment for mpv's last words.
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                last_words(readers).await;
                 let st = state.lock().unwrap().clone();
                 return Err(MpvError::Exited(st.failure().unwrap_or(status)));
             }
@@ -971,6 +1031,7 @@ impl Mpv {
             changed: crx,
             exited: erx,
             child: Mutex::new(Some(child)),
+            readers: Mutex::new(readers),
             audio_reopen: AtomicU64::new(0),
             audio_reloads: AtomicU64::new(0),
             ctl: tokio::sync::Mutex::new(()),
@@ -1239,6 +1300,8 @@ impl Mpv {
         {
             let _ = c.kill().await;
         }
+        let readers = std::mem::take(&mut *self.readers.lock().unwrap());
+        last_words(readers).await;
         self.state()
     }
 
@@ -2887,6 +2950,38 @@ mod tests {
         mpv.quit().await;
     }
 
+    /// The script waits until the time yt-dlp gave, with mpv's hook made
+    /// up: it leaves yt-dlp's answer in the same property.
+    #[tokio::test]
+    async fn waits_until_the_site_sends() {
+        if !have_tools() {
+            eprintln!("mpv or ffmpeg not installed; skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let clip = make_clip(dir.path());
+        std::fs::write(dir.path().join("prmp_wait.lua"), include_str!("prmp_wait.lua")).unwrap();
+        let hook = r#"mp.add_hook("on_load", 10, function()
+            local at = os.time() + tonumber(os.getenv("PRMP_WAIT"))
+            local formats = ('{"requested_formats": [{"available_at": 5}, {"available_at": %d}]}'):format(at)
+            mp.set_property_native("user-data/mpv/ytdl/json-subprocess-result", {status = 0, stdout = formats})
+        end)"#;
+        std::fs::write(dir.path().join("hook.lua"), hook).unwrap();
+        let script = |n: &str| format!("--script={}", dir.path().join(n).display());
+        for (wait, least) in [("-60", 0), ("3", 1500)] {
+            let mut spec = test_spec(dir.path(), clip.clone(), &["--vo=null", "--ao=null"]);
+            spec.args.extend([script("hook.lua"), script("prmp_wait.lua")]);
+            spec.env = vec![("PRMP_WAIT".into(), wait.into())];
+            let began = Instant::now();
+            let mpv = Mpv::start(&spec).await.unwrap();
+            let st = until(&mpv, "the clip", |s| s.started).await;
+            assert!(began.elapsed() >= Duration::from_millis(least), "{wait}: {:?}", began.elapsed());
+            let said = st.messages.iter().any(|m| m.contains("[prmp_wait] the site sends this video in"));
+            assert_eq!(said, least > 0, "{wait}: {:?}", st.messages);
+            mpv.quit().await;
+        }
+    }
+
     #[test]
     fn yt_dlp_errors_in_the_hook() {
         let l = "[ytdl_hook] ERROR: [youtube] 27is5tVlBHI: Sign in to confirm you’re not a bot. Use --cookies";
@@ -2897,6 +2992,37 @@ mod tests {
         let st =
             State { ytdl_error: ytdl_error(l), error: Some("unrecognized file format".into()), ..Default::default() };
         assert!(st.not_played().starts_with("YouTube asks to sign in"), "{}", st.not_played());
+    }
+
+    /// YouTube refuses the streams: what mpv says then, in short, and that
+    /// it is worth another try.
+    #[test]
+    fn a_site_refuses() {
+        let query = format!("expire=1&ip=192.0.2.1&sig={}", "x".repeat(200));
+        let url = format!("https://r1.example.org/videoplayback?{query}");
+        let said = [
+            "[ffmpeg] https: HTTP error 403 Forbidden".to_string(),
+            format!("Failed to open {url}."),
+            format!("EDL: Could not open source file '{url}'."),
+            "No video or audio streams selected.".to_string(),
+        ];
+        let mut st = State {
+            error: Some("no audio or video data played".into()),
+            messages: said.iter().map(|l| short_addresses(l)).collect(),
+            ..Default::default()
+        };
+        assert_eq!(st.messages[2], "EDL: Could not open source file 'https://r1.example.org/videoplayback?…'.");
+        assert_eq!(st.not_played(), "no audio or video data played: https: HTTP error 403 Forbidden");
+        assert!(st.refused());
+        st.started = true;
+        assert!(!st.refused());
+        let gone = State { messages: vec!["[ffmpeg] https: HTTP error 404 Not Found".into()], ..Default::default() };
+        assert!(!gone.refused());
+        // Short ones stay, and so do those of a box (what it tunes to).
+        for l in ["Failed to open http://a/b?c=1.", "", &format!("rtsp://192.0.2.2/?freq=1&{query}")] {
+            assert_eq!(short_addresses(l), l);
+        }
+        assert_eq!(short_addresses(&format!("{url} and {url}")).matches("?…").count(), 2);
     }
 
     #[test]

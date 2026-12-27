@@ -168,7 +168,8 @@ impl Player {
     ) {
         // Videos of an online list that failed in a row.
         let mut skips = 0;
-        // Started again after mpv quit at once (once per call).
+        // Started again after mpv quit at once, or the site refused it (once
+        // until something plays).
         let mut retried = false;
         loop {
             // No picture or sound for a minute (no display, no sound
@@ -195,17 +196,14 @@ impl Player {
                 let (kind, id) = a.what();
                 self.starting_next(kind, id, &a.label())
             };
+            retried &= !fin.started;
             // mpv quit before it opened anything, without a reason of its
             // own: its video (or audio) output did not start, say because
             // the display was still busy after the one before. Once more.
-            if !fin.started
-                && !stopped(&a)
-                && !fin.gave_up
-                && a.channel.is_none()
-                && !retried
-                && fin.error.is_none()
-                && fin.end.as_deref().is_none_or(|e| e == "error")
-            {
+            let at_once = fin.error.is_none() && fin.end.as_deref().is_none_or(|e| e == "error");
+            // The site refused an online video: once more, with new addresses.
+            let refused = a.online.is_some() && fin.refused();
+            if !fin.started && !stopped(&a) && !fin.gave_up && a.channel.is_none() && !retried && (at_once || refused) {
                 retried = true;
                 tracing::info!(
                     "{}: {}; trying once more",

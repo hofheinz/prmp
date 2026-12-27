@@ -178,6 +178,10 @@ With a Bluetooth remote control, restart its service as well:
 doas rc-service prmp-bluetooth restart
 ```
 
+Until it is restarted, the version before goes on running. prmpd's log says so
+within a minute (`prmpd was updated, but … runs until it is restarted`), and so
+does `prmpctl status`.
+
 Install the app of the same version too: each asks for the other's update if
 they do not fit together.
 
@@ -612,6 +616,12 @@ yt-dlp's own release (a single file, e.g. `/usr/local/bin/yt-dlp`) and
 point `[online_video] yt_dlp` at it. Newer yt-dlp versions need a
 JavaScript runtime for YouTube (`doas apk add deno`, or Node.js; see
 yt-dlp's documentation).
+
+YouTube sends some videos only after a few seconds, the time of the
+advertisement before them in a browser. The screen stays black that long, and
+the log says `the site sends this video in … s; waiting`. `HTTP error 403` in
+the log means that the site refused a video. prmpd then tries once more; if it
+fails for every video, update yt-dlp.
 
 `[online_video] format` chooses the stream. The Pi 5 decodes only HEVC
 in hardware, and YouTube offers none, so online videos are decoded in
