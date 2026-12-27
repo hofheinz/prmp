@@ -12,8 +12,10 @@ The **calendar** button at the top switches between the channel list and the TV 
 ## Setting it up
 Live TV is switched on in the player's configuration (**[live_tv] enabled = true**). Then an administrator device fills the channel list:
 - Open the **⋮** menu at the top and tap **Edit channels**.
-- Choose what happens with the playlist. **Add to the list** adds the playlist's channels that are not in the list yet at its end; the others stay as they are. This way one list can hold channels from several sources. **Replace the list** makes the playlist the list; channels that were in it before keep their settings.
-- Enter the address of a channel list (an M3U playlist) and tap **Download**, or choose a playlist file with **From file…**.
+- Tap **+** and **Import channel list**. While there are no channels, the Live TV tab has a button for it, too.
+- Enter the address of a playlist (M3U) and tap **Download**, or choose a playlist file with **From file…**.
+
+If there are channels already, you also choose what happens with the playlist. **Add to the list** adds its channels that are not in the list yet at the end; the others stay as they are. This way one list can hold channels from several sources. **Replace the list** makes the playlist the list; channels that were in it before keep their settings.
 
 The player downloads the list, as it does the TV guide. If downloads are switched off on the player ([downloads] enabled = false), this device downloads it instead, from https addresses only.
 
@@ -26,9 +28,10 @@ On the player, **prmpctl live-tv import FILE** does the same (with **--add** to 
 ## The channel list
 In the **⋮** menu → **Edit channels**:
 - The switch next to a channel shows or hides it. Hidden channels are left out of the list and of channel up/down, and the other channels are numbered without them.
-- Drag a channel by its handle to move it. To move it further than the screen shows, hold it at the top or bottom edge: the list then scrolls, faster the further out you hold it. The menu also moves a channel to the top.
-- **Add a channel** adds one by its stream address (rtsp://, https://, udp://…).
-- Tap a channel, or **Edit** in its menu, to change its name, address, group, logo or **TV guide ID**. **Remove** takes it out of the list.
+- Drag a channel by its handle to move it. To move it further than the screen shows, hold it at the top or bottom edge: the list then scrolls, faster the further out you hold it. **Move to the top** and **Move to the end** in its **⋮** menu do it in one step.
+- **+** and **Add a channel** add one by its stream address (rtsp://, https://, udp://…).
+- Tap a channel, or **Edit** in its menu, to change its name, address, group, logo or **TV guide ID (optional)**. **Remove** in its menu takes it out of the list, after asking.
+- The magnifying glass finds channels by name, group, number or the device or site they come from.
 
 The channels are numbered in the order of the list. On the player, **prmpctl live-tv** offers the same: **add**, **edit** (hiding a channel, too), **move** and **remove**.
 
@@ -96,7 +99,7 @@ The TV can show the illustrated TV guide, too: six channels side by side, one pa
 What plays goes on behind the guide. After five minutes without a key, it closes by itself. The player fetches the pictures itself, so they show only if downloads are switched on there (**[downloads] enabled**).
 
 ## Setting up the TV guide
-The player fetches the TV guide itself, from an address set in [Settings](settings) → TV & video → **TV guide**. An administrator device sets it; other devices see the setting and the last result.
+The player fetches the TV guide itself, from an address set in [Settings](settings) → TV & video → **TV guide**. An administrator device sets it; other devices see the setting and the last result. While there is no TV guide yet, the illustrated view has a button that leads there: **Set up the TV guide**.
 - **Update the guide now** fetches it at once.
 - With **Update automatically** switched on, the player fetches it again whenever it is older than the chosen **Interval** (every 12 hours unless you change it). Otherwise the player downloads nothing by itself.
 - The suggested address covers Swiss channels. Any XMLTV address (.xml or .xml.gz) works. For German channels, for example, use one of epgshare01's (https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz).
@@ -104,9 +107,9 @@ The player fetches the TV guide itself, from an address set in [Settings](settin
 
 The guide's channels are paired with yours at every update. The player matches them by the channel's TV guide ID (the playlist's tvg-id), or else by name, ignoring case, spaces and "HD" ("Das Erste HD" is "Das Erste"). A channel that matches none of them by its whole name gets the guide channel its name starts with: "WDR HD Köln" gets "WDR" (or "WDR Köln", where the guide lists it). So channels you add get their programmes at the next update. With **Update automatically** on, the player reads the guide again a few minutes after you add or rename channels.
 
-If a name differs from the guide's (a FRITZ!Box calls BR Fernsehen Süd "BR Süd HD"), edit the channel and tap the search button next to **TV guide ID**. It lists the guide's channels (after the first update). The one you choose is paired with the channel from the next update on.
+If a name differs from the guide's (a FRITZ!Box calls BR Fernsehen Süd "BR Süd HD"), edit the channel and tap the search button next to **TV guide ID (optional)**. It lists the guide's channels (after the first update). The one you choose is paired with the channel from the next update on.
 
-With a guide, there is the illustrated view (see above), and the channel list shows what runs now (with a progress bar) and next. The calendar button next to a channel opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
+With a guide, there is the illustrated view (see above), and the channel list shows what runs now (with a progress bar) and next. The calendar button next to a channel, or a long press on the channel, opens its guide by day: tap a programme for its description, or **Watch** to switch to the channel. [Now playing](now-playing) shows the programme on air with its description and what follows, and the TV shows the channel and programme when you switch.
 
 ## Details from the ARD guide
 For Das Erste, the regional ARD channels (with their regional programmes, such as the Lokalzeit of WDR Köln), ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, the player also fetches the ARD's own programme guide, about a week ahead. Its programmes take the other guide's place for those channels: long descriptions with cast and crew, a picture, episode numbers, and whether a programme has subtitles or audio description. ZDF itself is not in it and keeps the other guide.

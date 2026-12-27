@@ -1,34 +1,43 @@
 package io.github.hofheinz.prmp.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import io.github.hofheinz.prmp.data.Animations
-import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -36,12 +45,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.data.Animations
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The list scrolls while an item is held within this distance (dp) of its edge … */
 private const val INSIDE = 64f
@@ -344,4 +363,108 @@ private suspend fun AwaitPointerEventScope.follow(state: ReorderState, key: Any,
     } finally {
         state.end()
     }
+}
+
+/**
+ * A list the user can put in order: [items] is what to show, the order the
+ * user gave it while dragging and until the player has confirmed it (or, if
+ * the change failed, the player's order again).
+ */
+@Stable
+class Reordering<T : Any> internal constructor(items: List<T>, val key: (T) -> Any, val list: LazyListState) {
+    var items by mutableStateOf(items)
+        internal set
+    lateinit var state: ReorderState
+        internal set
+    internal var dragging = false
+
+    /** Moves [item] to place [to], for a menu. */
+    lateinit var move: (item: T, to: Int) -> Unit
+        internal set
+}
+
+/**
+ * [Reordering] for the player's [items], shown in [list]. [onMove] sends
+ * one move, the item and its new place (from 0, counted without the item),
+ * and returns whether it worked; it goes on when the screen is left.
+ */
+@Composable
+fun <T : Any> rememberReordering(
+    items: List<T>,
+    key: (T) -> Any,
+    list: LazyListState = rememberLazyListState(),
+    onMove: suspend (item: T, to: Int) -> Boolean,
+): Reordering<T> {
+    val r = remember(list) { Reordering(items, key, list) }
+    val latest by rememberUpdatedState(items)
+    val send by rememberUpdatedState(onMove)
+    val scope = rememberCoroutineScope()
+    fun moved(item: T, to: Int) {
+        scope.launch {
+            val ok = withContext(NonCancellable) { send(item, to) }
+            if (!ok && !r.dragging) r.items = latest
+        }
+    }
+    LaunchedEffect(items) { if (!r.dragging) r.items = items }
+    r.state = rememberReorderState(
+        list,
+        onSwap = { a, b ->
+            r.dragging = true
+            val from = r.items.indexOfFirst { key(it) == a }
+            val to = r.items.indexOfFirst { key(it) == b }
+            if (from >= 0 && to >= 0) r.items = r.items.toMutableList().apply { add(to, removeAt(from)) }
+        },
+        onDrop = { k ->
+            r.dragging = false
+            val to = r.items.indexOfFirst { key(it) == k }
+            val from = latest.indexOfFirst { key(it) == k }
+            if (from >= 0 && to >= 0 && to != from) moved(r.items[to], to) else r.items = latest
+        },
+    )
+    r.move = { item, to ->
+        val from = r.items.indexOfFirst { key(it) == key(item) }
+        val at = to.coerceIn(0, r.items.lastIndex)
+        if (from >= 0 && from != at) {
+            r.items = r.items.toMutableList().apply { add(at, removeAt(from)) }
+            moved(item, at)
+        }
+    }
+    return r
+}
+
+/**
+ * The handle [item] is dragged by, last in its row. For those who do not
+ * drag (TalkBack, a switch) it moves the item up or down by one.
+ */
+@Composable
+fun <T : Any> DragHandle(r: Reordering<T>, item: T) {
+    val at = r.items.indexOfFirst { r.key(it) == r.key(item) }
+    val up = stringResource(R.string.action_move_up)
+    val down = stringResource(R.string.action_move_down)
+    DragHandle(
+        r.state,
+        r.key(item),
+        Modifier.semantics {
+            customActions = listOfNotNull(
+                CustomAccessibilityAction(up) { r.move(item, at - 1); true }.takeIf { at > 0 },
+                CustomAccessibilityAction(down) { r.move(item, at + 1); true }.takeIf { at in 0 until r.items.lastIndex },
+            )
+        },
+    )
+}
+
+/** The handle of the item with [key]. */
+@Composable
+fun DragHandle(state: ReorderState, key: Any, modifier: Modifier = Modifier) {
+    Box(modifier.dragHandle(state, key).size(width = 40.dp, height = 48.dp), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.DragHandle, stringResource(R.string.action_drag), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The menu entries that move [item] to either end of its list. */
+@Composable
+fun <T : Any> MoveItems(r: Reordering<T>, item: T) {
+    val at = r.items.indexOfFirst { r.key(it) == r.key(item) }
+    if (at > 0) MenuItem(R.string.action_move_to_top, Icons.Filled.VerticalAlignTop) { r.move(item, 0) }
+    if (at in 0 until r.items.lastIndex) MenuItem(R.string.action_move_to_end, Icons.Filled.VerticalAlignBottom) { r.move(item, r.items.lastIndex) }
 }

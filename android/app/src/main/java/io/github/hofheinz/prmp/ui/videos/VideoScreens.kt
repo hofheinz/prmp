@@ -1,8 +1,8 @@
 package io.github.hofheinz.prmp.ui.videos
 
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.openUrl
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,40 +13,42 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TimerOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,128 +56,99 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.api.DiscTitles
 import io.github.hofheinz.prmp.api.Video
 import io.github.hofheinz.prmp.api.VideoDetails
-import io.github.hofheinz.prmp.ui.components.Poster
-import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.LibraryLayout
+import io.github.hofheinz.prmp.data.Loaded
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.CONTENT_WIDTH
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
+import io.github.hofheinz.prmp.ui.components.EmptyText
 import io.github.hofheinz.prmp.ui.components.FastScrollbar
+import io.github.hofheinz.prmp.ui.components.Hint
 import io.github.hofheinz.prmp.ui.components.LayoutToggle
+import io.github.hofheinz.prmp.ui.components.LoadBox
+import io.github.hofheinz.prmp.ui.components.LoadError
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.Menu
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
 import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.PlayingMark
+import io.github.hofheinz.prmp.ui.components.Poster
+import io.github.hofheinz.prmp.ui.components.QueryField
+import io.github.hofheinz.prmp.ui.components.ScrollList
 import io.github.hofheinz.prmp.ui.components.SearchAction
 import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.components.SortMenu
 import io.github.hofheinz.prmp.ui.components.matching
 import io.github.hofheinz.prmp.ui.components.rememberListSearch
-import io.github.hofheinz.prmp.data.LibraryLayout
-import io.github.hofheinz.prmp.app
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.components.rowColors
+import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.openUrl
+import io.github.hofheinz.prmp.ui.plural
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The Films tab: [onVideo] opens a film or disc, [onSeries] an entry of several. */
 @Composable
-fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, header: @Composable () -> Unit = {}) {
+fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit) {
     val vm: VideosViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
-    var sortMenu by remember { mutableStateOf(false) }
+    val playing by vm.playing.collectAsStateWithLifecycle(null)
     val settings = LocalContext.current.app.settings
     val prefs by settings.state.collectAsStateWithLifecycle()
     val search = rememberListSearch()
+    val scanning = state.value?.scanning == true
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.videos_films)) },
-            actions = {
-                HelpAction("videos")
-                SearchAction(search)
-                LayoutToggle(prefs.videoLayout) { l -> settings.update { it.copy(videoLayout = l) } }
-                if (state.scanning) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
-                IconButton(onClick = vm::rescan, enabled = !state.scanning) { Icon(Icons.Filled.Refresh, stringResource(R.string.action_rescan)) }
-                Box {
-                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.action_sort)) }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        for ((key, label) in listOf("title" to R.string.sort_title, "added" to R.string.sort_added, "year" to R.string.sort_year)) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(label)) },
-                                leadingIcon = { if (key == sort) Icon(Icons.Filled.CheckCircle, null) },
-                                onClick = {
-                                    sortMenu = false
-                                    vm.setSort(key)
-                                },
-                            )
-                        }
-                    }
+        AppBar(stringResource(R.string.videos_films), help = "videos") {
+            SearchAction(search)
+            LayoutToggle(prefs.videoLayout) { l -> settings.update { it.copy(videoLayout = l) } }
+            SortMenu(VideoSort.entries, sort, VideoSort::label, vm::setSort)
+            MoreMenu { MenuItem(R.string.action_rescan, Icons.Filled.Refresh, enabled = !scanning, onClick = vm::rescan) }
+        }
+        if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+        LoadBox(state, vm::retry) { library ->
+            if (library.videos.isNotEmpty()) SearchField(search, stringResource(R.string.videos_search_hint))
+            val words = search.words
+            val entries = remember(library.videos, words) { groupVideos(library.videos.matching(words, ::videoSearchFields)) }
+            val open = { e: VideoEntry -> if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.key) }
+            // By year: the year; titles are ordered by a sort title not known here.
+            val label: ((Int) -> String?)? = if (sort == VideoSort.YEAR) ({ i -> entries.getOrNull(i)?.first?.year?.toString() }) else null
+            when {
+                library.videos.isEmpty() -> EmptyText(stringResource(R.string.videos_empty))
+                entries.isEmpty() -> NoMatches()
+                prefs.videoLayout == LibraryLayout.LIST -> ScrollList(label = label) {
+                    items(entries, key = { it.key }) { e -> EntryItem(e, e.discs.any { it.id == playing }, tile = false, vm) { open(e) } }
                 }
-            },
-        )
-        header()
-        if (state.videos.isNotEmpty()) SearchField(search, stringResource(R.string.videos_search_hint))
-        val words = search.words
-        val entries = remember(state.videos, words) { groupVideos(state.videos.matching(words, ::videoSearchFields)) }
-        when {
-            state.error != null && state.videos.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                Button(onClick = { vm.load() }) { Text(stringResource(R.string.action_retry)) }
-            }
-            state.loading && state.videos.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            state.videos.isEmpty() -> Text(
-                stringResource(R.string.videos_empty),
-                modifier = Modifier.padding(24.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            entries.isEmpty() -> NoMatches()
-            else -> Box(Modifier.fillMaxSize()) {
-                val open = { e: VideoEntry ->
-                    when (e) {
-                        is VideoEntry.Single -> onVideo(e.video.id)
-                        is VideoEntry.Group -> if (e.discs.size == 1) onVideo(e.first.id) else onSeries(e.first.groupKey)
+                else -> Box(Modifier.fillMaxSize()) {
+                    val grid = rememberLazyGridState()
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(132.dp),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        state = grid,
+                    ) {
+                        items(entries, key = { it.key }) { e -> EntryItem(e, e.discs.any { it.id == playing }, tile = true, vm) { open(e) } }
                     }
-                }
-                // By year: the year; titles are ordered by a sort title not known here.
-                val label: ((Int) -> String?)? = if (sort == "year") { i -> when (val e = entries.getOrNull(i)) {
-                    is VideoEntry.Single -> e.video.year?.toString()
-                    is VideoEntry.Group -> e.first.year?.toString()
-                    null -> null
-                }  } else null
-                when (prefs.videoLayout) {
-                    LibraryLayout.LIST -> {
-                        val listState = rememberLazyListState()
-                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                            items(entries, key = { it.key }) { e -> VideoRow(e) { open(e) } }
-                        }
-                        FastScrollbar(listState, Modifier.align(Alignment.TopEnd), label = label)
-                    }
-                    LibraryLayout.TILES -> {
-                        val gridState = rememberLazyGridState()
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(132.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier.fillMaxSize(),
-                            state = gridState,
-                        ) {
-                            items(entries, key = { it.key }) { e ->
-                                when (e) {
-                                    is VideoEntry.Single -> VideoCard(e.video) { open(e) }
-                                    is VideoEntry.Group -> SeriesCard(e) { open(e) }
-                                }
-                            }
-                        }
-                        FastScrollbar(gridState, Modifier.align(Alignment.TopEnd), label = label)
-                    }
+                    FastScrollbar(grid, Modifier.align(Alignment.TopEnd), label = label)
                 }
             }
         }
@@ -188,131 +161,127 @@ fun VideosScreen(onVideo: (Long) -> Unit, onSeries: (String) -> Unit = {}, heade
  */
 fun videoSearchFields(v: Video): List<String?> = listOf(v.title, v.originalTitle, v.year?.toString(), v.path.substringAfterLast('/'))
 
-/** A film or series as a list row: small poster, title, what the tile shows below it. */
+/**
+ * A film or series in the list, as a [tile] with a large poster or as a
+ * row: tap opens it, a long press (or the row's ⋮) offers to play it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VideoRow(e: VideoEntry, onClick: () -> Unit) {
-    val v = when (e) {
-        is VideoEntry.Single -> e.video
-        is VideoEntry.Group -> e.first
+private fun EntryItem(e: VideoEntry, playing: Boolean, tile: Boolean, vm: VideosViewModel, onOpen: () -> Unit) {
+    val menu = rememberMenu()
+    val single = e.discs.size == 1
+    val v = e.next
+    val entries = @Composable {
+        // Of several discs the menu plays the one that comes next, and says which.
+        val what = if (v.series) discLabel(v) else discRowLabel(v, e.kinds.size > 1)
+        VideoMenu(v, what.takeUnless { single }, { vm.play(v.id, it) }, if (single) ({ vm.reset(v.id) }) else null)
     }
-    val watched = when (e) {
-        is VideoEntry.Single -> v.watched
-        is VideoEntry.Group -> e.watched
-    }
-    val resume = when (e) {
-        is VideoEntry.Single -> v.resumeMs != null
-        is VideoEntry.Group -> e.discs.any { it.resumeMs != null }
-    }
-    ListItem(
-        headlineContent = { Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            val line = when (e) {
-                is VideoEntry.Single -> videoLine(v)
-                is VideoEntry.Group -> seriesLine(e)
-            }
-            if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingContent = {
-            Column(Modifier.width(40.dp)) {
-                Poster(v.id, v.hasPoster, 128, Modifier.fillMaxWidth(), corner = 4.dp, version = v.added + (if (v.hasDetails) 1 else 0))
-                if (resume) {
-                    LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth().padding(top = 2.dp).height(3.dp), drawStopIndicator = {})
+    val click = Modifier.combinedClickable(onLongClick = menu::show, onClick = onOpen)
+    val seen = seenShare(v.resumeMs, v.resumeLengthMs)
+    val line = listOfNotNull(
+        entryLine(e),
+        // The bar shows it, where the player knows how far.
+        if (v.resumeMs != null && seen == null) stringResource(R.string.video_started) else null,
+    ).joinToString(" · ")
+    if (tile) Box {
+        Column(click.fillMaxWidth()) {
+            Box {
+                VideoPoster(e.first, 256, Modifier.fillMaxWidth())
+                if (playing || e.watched) Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = CircleShape) {
+                    Row(Modifier.padding(2.dp)) {
+                        if (playing) PlayingMark()
+                        if (e.watched) WatchedMark()
+                    }
                 }
             }
+            SeenBar(seen)
+            Spacer(Modifier.height(6.dp))
+            Text(e.first.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Menu(menu, entries)
+    } else ListItem(
+        headlineContent = { Text(e.first.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            Column(Modifier.width(40.dp)) {
+                VideoPoster(e.first, 128, Modifier.fillMaxWidth(), corner = 4.dp)
+                SeenBar(seen, Modifier.padding(top = 2.dp))
+            }
         },
-        trailingContent = if (watched) ({
-            Icon(Icons.Filled.CheckCircle, stringResource(R.string.video_watched), tint = MaterialTheme.colorScheme.primary)
-        }) else null,
-        modifier = Modifier.clickable(onClick = onClick),
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (playing) PlayingMark()
+                if (e.watched) WatchedMark()
+                MoreMenu(menu, entries)
+            }
+        },
+        colors = rowColors(playing),
+        modifier = click,
     )
 }
 
-/** Below a film's title: year and disc kind. */
-@Composable
-private fun videoLine(v: Video): String = listOfNotNull(v.year?.toString(), kindLabel(v.kind)).joinToString(" · ")
-
 /**
- * Below a group's title: a series' seasons and discs; a film's year,
- * disc kinds and how many discs or files.
+ * The menu of a film or disc: play it, and take back that it was watched
+ * ([onReset]; null: not offered). [what] names it where several are meant.
  */
 @Composable
-private fun seriesLine(e: VideoEntry.Group): String {
-    if (!e.series) return listOfNotNull(
-        e.first.year?.toString(),
-        e.kinds.mapNotNull { kindLabel(it) }.joinToString(" / ").ifEmpty { null },
-        discCount(e.discs),
-    ).joinToString(" · ")
-    val seasons = e.seasons
-    return listOfNotNull(
-        when (seasons.size) {
-            0 -> null
-            1 -> stringResource(R.string.video_season, seasons[0])
-            else -> seasonsLabel(seasons.first(), seasons.last())
-        },
-        if (e.discs.size > 1) discCount(e.discs) else discLabel(e.first),
-    ).joinToString(" · ")
+fun VideoMenu(v: Video, what: String?, onPlay: (resume: Boolean) -> Unit, onReset: (() -> Unit)?) {
+    MenuItem(listOfNotNull(playLabel(v.resumeMs), what).joinToString(" · "), Icons.Filled.PlayArrow) { onPlay(true) }
+    if (v.resumeMs != null) {
+        MenuItem(if (v.series) R.string.video_first_episode else R.string.video_from_start, Icons.Filled.Replay) { onPlay(false) }
+    }
+    if (onReset != null) ResetItem(v.watched, v.resumeMs != null, onReset)
 }
+
+/** "Resume at 12:34" for something left at [resumeMs], else "Play". */
+@Composable
+fun playLabel(resumeMs: Long?): String =
+    if (resumeMs != null) stringResource(R.string.video_resume_at, formatDuration(resumeMs)) else stringResource(R.string.action_play)
+
+/** In a menu: take back that something was [watched], or was only [started]. */
+@Composable
+fun ResetItem(watched: Boolean, started: Boolean, onReset: () -> Unit) {
+    if (watched) MenuItem(R.string.video_reset, Icons.Filled.RemoveDone, onClick = onReset)
+    else if (started) MenuItem(R.string.video_forget_position, Icons.Filled.TimerOff, onClick = onReset)
+}
+
+/** The poster of [v] in a list; it is loaded again once details came, and with them perhaps a poster. */
+@Composable
+fun VideoPoster(v: Video, size: Int, modifier: Modifier = Modifier, corner: Dp = 6.dp) =
+    Poster(v.id, v.hasPoster, size, modifier, corner, version = v.added + (if (v.hasDetails) 1 else 0))
+
+/** Watched to the end. */
+@Composable
+fun WatchedMark() {
+    Icon(Icons.Filled.CheckCircle, stringResource(R.string.video_watched), tint = MaterialTheme.colorScheme.primary)
+}
+
+/** How much was seen of something left at [resumeMs], 0 to 1; null: nothing, or its length is not known. */
+fun seenShare(resumeMs: Long?, lengthMs: Long?): Float? =
+    if (resumeMs == null || lengthMs == null || lengthMs <= 0) null else (resumeMs.toFloat() / lengthMs).coerceIn(0f, 1f)
+
+/** The bar of something started: how much of it was seen ([seenShare]; null: no bar). */
+@Composable
+fun SeenBar(share: Float?, modifier: Modifier = Modifier) {
+    if (share != null) LinearProgressIndicator(progress = { share }, modifier = modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {})
+}
+
+/**
+ * Below an entry's title: a film's year, kinds of disc and how many discs or
+ * files; a series' seasons and discs.
+ */
+@Composable
+private fun entryLine(e: VideoEntry): String? = when {
+    !e.series -> listOfNotNull(e.first.year?.toString(), kindsLabel(e.kinds), if (e.discs.size > 1) discCount(e.discs) else null)
+    e.discs.size == 1 -> listOfNotNull(discLabel(e.first))
+    else -> listOfNotNull(e.seasons.firstOrNull()?.let { seasonsLabel(it, e.seasons.last()) }, discCount(e.discs))
+}.joinToString(" · ").ifEmpty { null }
 
 /** "3 discs", or "2 videos" where some are files. */
 @Composable
 fun discCount(discs: List<Video>): String =
-    if (discs.all { it.kind != "file" }) pluralStringResource(R.plurals.video_discs, discs.size, discs.size)
-    else pluralStringResource(R.plurals.video_count, discs.size, discs.size)
-
-@Composable
-private fun VideoCard(v: Video, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
-        Box {
-            Poster(v.id, v.hasPoster, 256, Modifier.fillMaxWidth(), version = v.added + (if (v.hasDetails) 1 else 0))
-            if (v.watched) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    stringResource(R.string.video_watched),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                )
-            }
-        }
-        if (v.resumeMs != null) {
-            LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {})
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(
-            videoLine(v),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun SeriesCard(e: VideoEntry.Group, onClick: () -> Unit) {
-    val v = e.first
-    Column(Modifier.clickable(onClick = onClick)) {
-        Box {
-            Poster(v.id, v.hasPoster, 256, Modifier.fillMaxWidth(), version = v.added + (if (v.hasDetails) 1 else 0))
-            if (e.watched) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    stringResource(R.string.video_watched),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                )
-            }
-        }
-        if (e.discs.any { it.resumeMs != null }) {
-            LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {})
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(
-            seriesLine(e),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+    plural(if (discs.all { it.kind != "file" }) R.plurals.video_discs else R.plurals.video_count, discs.size)
 
 @Composable
 fun kindLabel(kind: String): String? = when (kind) {
@@ -321,120 +290,77 @@ fun kindLabel(kind: String): String? = when (kind) {
     else -> null
 }
 
-/** One video: poster, details, play or resume, and a disc's titles; [onPlaying] once it starts. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** "Blu-ray / DVD"; null for files alone. */
+@Composable
+fun kindsLabel(kinds: List<String>): String? = kinds.mapNotNull { kindLabel(it) }.joinToString(" / ").ifEmpty { null }
+
+/** One film or disc: its poster and details, play buttons and titles; [onPlaying] opens Now playing. */
 @Composable
 fun VideoScreen(onBack: () -> Unit, onPlaying: () -> Unit) {
     val vm: VideoViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    val v = state.info?.video
-    val details = state.info?.details
-    var menu by remember { mutableStateOf(false) }
-    var numbering by remember { mutableStateOf(false) }
-    var finding by remember { mutableStateOf(false) }
-    if (finding && v != null) {
-        FindVideoDialog(
-            v, state.searching, state.hits, state.looking,
-            onSearch = vm::search,
-            onPick = { imdb -> vm.lookup(imdb); finding = false },
-            onDismiss = { vm.clearSearch(); finding = false },
-        )
-    }
+    val titles by vm.titles.collectAsStateWithLifecycle()
+    var numbering by rememberSaveable { mutableStateOf(false) }
+    var finding by rememberSaveable { mutableStateOf(false) }
+    var forgetting by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(v?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                HelpAction(if (v?.series == true) "videos-series" else "videos")
-                if (v != null) Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (details != null) {
-                            if ((v.imdb ?: details.imdb) != null) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.video_lookup_again)) }, onClick = { menu = false; vm.lookup() })
-                            }
-                            if (v.imdb == null) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.video_find_other)) }, onClick = { menu = false; finding = true })
-                            }
-                            DropdownMenuItem(text = { Text(stringResource(R.string.video_forget_details)) }, onClick = { menu = false; vm.clearDetails() })
-                        }
-                        if (v.series && state.titles?.episodes?.isNotEmpty() == true) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.video_set_first_episode)) }, onClick = { menu = false; numbering = true })
-                        }
-                        if (v.resumeMs != null || v.watched || state.titles?.titles?.any { it.watched || it.resumeMs != null } == true) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.video_reset)) }, onClick = { menu = false; vm.resetState() })
-                        }
-                    }
+        val v = state.value?.video
+        AppBar(v?.title.orEmpty(), onBack, help = if (v?.series == true) "videos-series" else "videos") {
+            val d = state.value?.details
+            val episodes = v?.series == true && titles.value?.episodes?.isNotEmpty() == true
+            val watched = v?.watched == true || titles.value?.titles?.any { it.watched } == true
+            val started = v?.resumeMs != null || titles.value?.titles?.any { it.resumeMs != null } == true
+            if (v != null && (d != null || episodes || watched || started)) MoreMenu {
+                if (episodes) MenuItem(R.string.video_set_first_episode, Icons.Filled.FormatListNumbered) { numbering = true }
+                ResetItem(watched, started) { vm.reset() }
+                if (d != null) {
+                    if ((v.imdb ?: d.imdb) != null) MenuItem(R.string.video_lookup_again, Icons.Filled.Refresh) { vm.lookup() }
+                    if (v.imdb == null) MenuItem(R.string.video_find_other, Icons.Filled.Search) { finding = true }
+                    MenuItem(R.string.video_forget_details, Icons.Filled.Delete) { forgetting = true }
                 }
-            },
-        )
-        when {
-            state.error != null && v == null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                Button(onClick = vm::load) { Text(stringResource(R.string.action_retry)) }
             }
-            v == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                val wide = maxWidth > 700.dp
-                val poster: @Composable (Modifier) -> Unit = { m -> Poster(v.id, v.hasPoster, 512, m, corner = 10.dp, version = state.posterVersion) }
-                val body: @Composable () -> Unit = {
-                    VideoBody(v, details, state.looking, onLookup = { vm.lookup() }, onFind = { finding = true }, onPlay = { resume ->
-                        vm.play(resume)
-                    }, onOpen = onPlaying, series = {
-                        if (v.series) {
-                            SeriesPlayButtons(v, state.titles, onOpen = onPlaying) { resume ->
-                                vm.play(resume)
-                            }
-                            Spacer(Modifier.height(16.dp))
-                            v.plot?.let {
-                                Text(it, style = MaterialTheme.typography.bodyMedium)
-                                Spacer(Modifier.height(16.dp))
-                            }
-                            EpisodeList(
-                                v, state.titles, state.titlesLoading, details?.inSeriesOrder(state.titles?.seriesOrder),
-                                onPlayTitle = { title, resume ->
-                                    vm.play(resume, title)
-                                },
-                                onReset = vm::resetTitle,
-                                onFirstEpisode = vm::setFirstEpisode,
-                                onTitleEpisode = vm::setTitleEpisode,
-                                onTitleName = vm::setTitleName,
-                                numbering = numbering,
-                                onNumbering = { numbering = it },
-                            )
-                            Spacer(Modifier.height(16.dp))
+        }
+        LoadBox(state, vm::retry) { info ->
+            val d = info.details
+            val poster = @Composable { width: Dp ->
+                // A new one comes with details, or with other details.
+                Poster(info.video.id, info.video.hasPoster, 512, Modifier.width(width), corner = 10.dp, version = d?.fetched ?: 0)
+            }
+            val body = @Composable {
+                VideoBody(vm, info.video, d, titles, onFind = { finding = true }, onOpen = onPlaying, numbering, onNumbering = { numbering = it })
+            }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                if (maxWidth > 700.dp) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                        Box(Modifier.padding(top = 24.dp)) { poster(280.dp) }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 24.dp).widthIn(max = CONTENT_WIDTH)) {
+                            Headline(info.video, d)
+                            Spacer(Modifier.height(12.dp))
+                            body()
                         }
-                    }, filmTitles = {
-                        if (v.kind != "file") {
-                            FilmTitles(
-                                rememberVideoHere(v.id),
-                                state.titles, state.titlesLoading,
-                                onShow = vm::showTitles,
-                                onPlayTitle = { title ->
-                                    vm.play(false, title)
-                                },
-                                onMain = vm::setMainTitle,
-                            )
-                        }
-                    })
-                }
-                if (wide) {
-                    Row(Modifier.fillMaxSize().padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                        poster(Modifier.width(280.dp))
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { body() }
                     }
                 } else {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            poster(Modifier.width(140.dp))
-                            Column(Modifier.weight(1f)) { Headline(v, details) }
+                            poster(140.dp)
+                            Column(Modifier.weight(1f)) { Headline(info.video, d) }
                         }
                         Spacer(Modifier.height(16.dp))
                         body()
                     }
                 }
             }
+            if (finding) FindVideoDialog(vm, info.video) { finding = false }
         }
+    }
+    if (forgetting) {
+        ConfirmDialog(
+            stringResource(R.string.video_forget_title),
+            stringResource(R.string.video_forget_text),
+            stringResource(R.string.action_remove),
+            onDismiss = { forgetting = false },
+            onConfirm = vm::clearDetails,
+        )
     }
 }
 
@@ -458,249 +384,143 @@ private fun Headline(v: Video, d: VideoDetails?) {
     d?.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
+/** Below the headline: play buttons, plot, titles or episodes, details. */
 @Composable
 private fun VideoBody(
+    vm: VideoViewModel,
     v: Video,
     d: VideoDetails?,
-    looking: Boolean,
-    onLookup: () -> Unit,
+    titles: Loaded<DiscTitles>,
     onFind: () -> Unit,
-    onPlay: (resume: Boolean) -> Unit,
     onOpen: () -> Unit,
-    series: @Composable () -> Unit,
-    filmTitles: @Composable () -> Unit = {},
+    numbering: Boolean,
+    onNumbering: (Boolean) -> Unit,
 ) {
-    val ctx = LocalContext.current
-    BoxWithConstraints {
-        if (maxWidth > 500.dp) Column { Headline(v, d) }
-    }
-    Spacer(Modifier.height(12.dp))
     val here = rememberVideoHere(v.id)
-    if (v.series) series() else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (here != null) {
-            PlayingButtons(here, onOpen)
-            if (here is Here.Playing) {
-                OutlinedButton(onClick = { onPlay(false) }) {
-                    Icon(Icons.Filled.Replay, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.video_from_start))
-                }
-            }
-        } else if (v.resumeMs != null) {
-            Button(onClick = { onPlay(true) }) {
-                Icon(Icons.Filled.PlayArrow, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.video_resume_at, formatDuration(v.resumeMs)))
-            }
-            OutlinedButton(onClick = { onPlay(false) }) {
-                Icon(Icons.Filled.Replay, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.video_from_start))
-            }
-        } else {
-            Button(onClick = { onPlay(false) }) {
-                Icon(Icons.Filled.PlayArrow, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.action_play))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (here != null) PlayingButtons(here, onOpen)
+        if (v.series) {
+            if (here == null) SeriesPlayButtons(v, titles.value) { vm.play(it) }
+        } else if (here != Here.Starting) {
+            if (here == null) Button(onClick = { vm.play(true) }) { IconText(Icons.Filled.PlayArrow, playLabel(v.resumeMs)) }
+            if (here != null || v.resumeMs != null) {
+                OutlinedButton(onClick = { vm.play(false) }) { IconText(Icons.Filled.Replay, stringResource(R.string.video_from_start)) }
             }
         }
     }
-    if (!v.series) {
-        filmTitles()
-        Spacer(Modifier.height(16.dp))
-        v.plot?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(16.dp))
-        }
-    }
+    if (!v.series && v.kind != "file") FilmTitles(vm, here, titles)
+    v.plot?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp)) }
+    if (v.series) EpisodeList(vm, v, here, titles, d?.inSeriesOrder(titles.value?.seriesOrder), numbering, onNumbering)
+    Spacer(Modifier.height(16.dp))
     NfoLine(v)
-    if (d != null) {
-        Facts(d)
-        d.summary?.takeIf { it != v.plot }?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row {
-            d.wikipediaUrl?.let { url ->
-                TextButton(onClick = { openUrl(ctx, url) }) { Text(stringResource(R.string.video_wikipedia)) }
-            }
-            (v.imdb ?: d.imdb)?.let { id ->
-                TextButton(onClick = { openUrl(ctx, "https://www.imdb.com/title/$id/") }) { Text("IMDb") }
-            }
-        }
-        Text(stringResource(R.string.video_details_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    } else if (v.imdb != null) {
-        // Looked up only when asked: the request goes from this device to Wikidata and Wikipedia.
-        FilledTonalButton(onClick = onLookup, enabled = !looking) {
-            if (looking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Refresh, null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (v.series) R.string.video_lookup_series else R.string.video_lookup))
-        }
-        Text(
-            stringResource(if (v.series) R.string.video_lookup_series_hint else R.string.video_lookup_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp).widthIn(max = 480.dp),
-        )
-    } else {
-        // No IMDb ID on the disc: search by title, the user picks the film.
-        FilledTonalButton(onClick = onFind, enabled = !looking) {
-            if (looking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Search, null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.video_find))
-        }
-        Text(
-            stringResource(R.string.video_find_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp).widthIn(max = 480.dp),
-        )
+    if (d != null) Facts(v, d) else LookupButton(vm, v, onFind)
+}
+
+/** No details yet: the player looks them up by the IMDb ID; without one, the user picks the film from a search. */
+@Composable
+private fun LookupButton(vm: VideoViewModel, v: Video, onFind: () -> Unit) {
+    val looking by vm.looking.collectAsStateWithLifecycle()
+    val find = v.imdb == null
+    FilledTonalButton(onClick = { if (find) onFind() else vm.lookup() }, enabled = !looking) {
+        if (looking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Search, null)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(if (find) R.string.video_find else if (v.series) R.string.video_lookup_series else R.string.video_lookup))
     }
+    Hint(
+        stringResource(if (find) R.string.video_find_hint else if (v.series) R.string.video_lookup_series_hint else R.string.video_lookup_hint),
+        inset = false,
+    )
 }
 
 /**
- * The titles of a film disc, on demand: play any of them, or make one the
- * main title (played by default) when the player picked the wrong one.
+ * The titles of a film disc, on demand (a Blu-ray is opened to read them):
+ * play any of them, or make one the main title (played by default) when the
+ * player picked the wrong one.
  */
 @Composable
-private fun FilmTitles(
-    here: Here?,
-    titles: io.github.hofheinz.prmp.api.DiscTitles?,
-    loading: Boolean,
-    onShow: () -> Unit,
-    onPlayTitle: (Long) -> Unit,
-    onMain: (Long?) -> Unit,
-) {
-    if (titles == null) {
-        Spacer(Modifier.height(4.dp))
-        TextButton(onClick = onShow, enabled = !loading) {
-            if (loading) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(stringResource(R.string.video_titles_show))
-        }
+private fun FilmTitles(vm: VideoViewModel, here: Here?, titles: Loaded<DiscTitles>) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (!open) {
+        TextButton(onClick = { open = true }) { Text(stringResource(R.string.video_titles)) }
         return
     }
-    Spacer(Modifier.height(12.dp))
-    Text(stringResource(R.string.video_titles), style = MaterialTheme.typography.titleSmall)
-    when {
-        !titles.known || titles.titles.isEmpty() -> Text(
-            stringResource(R.string.video_titles_unreadable),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    LaunchedEffect(Unit) { vm.showTitles() }
+    SectionTitle(stringResource(R.string.video_titles), inset = false)
+    LoadBox(titles, vm::retryTitles) { t ->
+        if (!t.known || t.titles.isEmpty()) {
+            Hint(stringResource(R.string.video_titles_unreadable), inset = false)
+            return@LoadBox
+        }
+        Hint(
+            stringResource(
+                when {
+                    t.mainTitleSet -> R.string.video_main_set
+                    t.mainAmbiguous -> R.string.video_main_ambiguous
+                    else -> R.string.video_main_guessed
+                },
+            ),
+            inset = false,
         )
-        else -> {
-            Text(
-                stringResource(
-                    when {
-                        titles.mainTitleSet -> R.string.video_main_set
-                        titles.mainAmbiguous -> R.string.video_main_ambiguous
-                        else -> R.string.video_main_guessed
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (titles.mainAmbiguous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 480.dp),
-            )
-            titles.titles.forEach { t ->
-                val main = t.id == titles.mainTitle
-                val th = here?.title(t.id)
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            listOfNotNull(
-                                titleLabel(titles, t.id),
-                                t.lengthMs?.let(::formatDuration),
-                                if (main) stringResource(R.string.video_main_title) else null,
-                            ).joinToString(" · "),
-                            fontWeight = if (main) androidx.compose.ui.text.font.FontWeight.Bold else null,
-                        )
-                    },
-                    supportingContent = (hereNote(th) ?: t.resumeMs?.let { stringResource(R.string.video_resume_at, formatDuration(it)) })?.let {
-                        { Text(it, color = if (th != null) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified) }
-                    },
-                    trailingContent = {
-                        Row {
-                            if (!main) {
-                                TextButton(onClick = { onMain(t.id) }) { Text(stringResource(R.string.video_make_main)) }
-                            }
-                            RowPlayButton(th) { onPlayTitle(t.id) }
-                        }
-                    },
-                    modifier = Modifier.widthIn(max = 560.dp),
-                )
-            }
-            if (titles.mainTitleSet) {
-                TextButton(onClick = { onMain(null) }) { Text(stringResource(R.string.video_main_reset)) }
+        for (title in t.titles) {
+            val main = title.id == t.mainTitle
+            TitleRow(vm, title, here?.title(title.id), titleLabel(t, title.id), if (main) stringResource(R.string.video_main_title) else null) {
+                if (!main) MenuItem(R.string.video_make_main, Icons.Filled.Star) { vm.setMainTitle(title.id) }
             }
         }
+        if (t.mainTitleSet) TextButton(onClick = { vm.setMainTitle(null) }) { Text(stringResource(R.string.video_main_reset)) }
     }
 }
 
 /** Search Wikidata by title (prefilled from the disc) and pick the film or series. */
 @Composable
-private fun FindVideoDialog(
-    v: Video,
-    searching: Boolean,
-    hits: List<io.github.hofheinz.prmp.api.VideoHit>?,
-    looking: Boolean,
-    onSearch: (String) -> Unit,
-    onPick: (imdb: String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var query by remember { mutableStateOf(listOfNotNull(v.title, v.year?.toString()).joinToString(" ")) }
-    LaunchedEffect(Unit) { if (hits == null) onSearch(query) }
+private fun FindVideoDialog(vm: VideoViewModel, v: Video, onDismiss: () -> Unit) {
+    var query by rememberSaveable { mutableStateOf(listOfNotNull(v.title, v.year?.toString()).joinToString(" ")) }
+    val hits by vm.hits.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (hits.query == null) vm.search(query) }
+    val close = {
+        vm.clearSearch()
+        onDismiss()
+    }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = close,
         title = { Text(stringResource(R.string.video_find)) },
         text = {
             Column {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.video_find_query)) },
-                    trailingIcon = {
-                        IconButton(onClick = { onSearch(query) }, enabled = !searching && query.isNotBlank()) {
-                            Icon(Icons.Filled.Search, stringResource(R.string.action_search))
-                        }
-                    },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (query.isNotBlank()) onSearch(query) }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
+                QueryField(query, { query = it }, stringResource(R.string.video_find_query), inset = false) { vm.search(query) }
+                val found = hits.result
                 when {
-                    searching -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    hits == null -> {}
-                    hits.isEmpty() -> Text(stringResource(R.string.video_find_none), style = MaterialTheme.typography.bodyMedium)
-                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                        hits.forEach { h ->
+                    hits.busy -> Loading()
+                    hits.error != null -> LoadError(hits.error.orEmpty(), vm::retrySearch)
+                    found == null -> {}
+                    found.isEmpty() -> EmptyText(stringResource(R.string.video_find_none))
+                    else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(found, key = { it.qid }) { h ->
                             ListItem(
                                 headlineContent = { Text(listOfNotNull(h.label, h.year?.let { "($it)" }).joinToString(" ")) },
                                 supportingContent = h.description?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
-                                modifier = Modifier.clickable(enabled = !looking) { onPick(h.imdb) },
+                                modifier = Modifier.clickable {
+                                    close()
+                                    vm.lookup(h.imdb)
+                                },
                             )
                         }
                     }
                 }
-                Text(
-                    stringResource(R.string.video_find_privacy),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                Hint(stringResource(R.string.video_find_privacy), inset = false)
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
+/** What was looked up: who and what, the summary, and where it comes from. */
 @Composable
-private fun Facts(d: VideoDetails) {
+private fun Facts(v: Video, d: VideoDetails) {
     @Composable
     fun fact(label: Int, values: List<String>) {
         if (values.isEmpty()) return
@@ -714,6 +534,19 @@ private fun Facts(d: VideoDetails) {
     fact(R.string.video_genres, d.genres)
     fact(R.string.video_countries, d.countries)
     fact(R.string.video_released, listOfNotNull(d.releaseDate))
+    d.summary?.takeIf { it != v.plot }?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+    }
+    val ctx = LocalContext.current
+    Row(Modifier.padding(top = 8.dp)) {
+        d.wikipediaUrl?.let { url ->
+            TextButton(onClick = { openUrl(ctx, url) }) { Text(stringResource(R.string.video_wikipedia)) }
+        }
+        (v.imdb ?: d.imdb)?.let { id ->
+            TextButton(onClick = { openUrl(ctx, "https://www.imdb.com/title/$id/") }) { Text("IMDb") }
+        }
+    }
+    Text(stringResource(R.string.video_details_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Which .nfo file the player read, the IMDb ID from it, or why it gave nothing. */

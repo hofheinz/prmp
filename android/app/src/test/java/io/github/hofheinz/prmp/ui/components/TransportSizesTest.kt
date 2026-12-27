@@ -18,12 +18,11 @@ class TransportSizesTest {
 
     @Test
     fun theMainRowFitsInOneLine() {
+        val main = listOf(NowLayout.DEFAULT.rows[0])
         // 360 dp phone, 24 dp margins: 312 dp.
-        assertEquals(TransportSizes.Roomy, TransportSizes.forWidth(312.dp))
+        assertEquals(TransportSizes.Roomy, TransportSizes.forRows(312.dp, main) { 0.dp })
         // 320 dp phone, 24 dp margins: 272 dp.
-        val small = TransportSizes.forWidth(272.dp)
-        assertEquals(TransportSizes.Compact, small)
-        assertTrue(small.row <= 272.dp)
+        assertEquals(TransportSizes.Compact, TransportSizes.forRows(272.dp, main) { 0.dp })
     }
 
     @Test

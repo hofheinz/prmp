@@ -2,16 +2,18 @@ package io.github.hofheinz.prmp.api
 
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.serializer
@@ -23,8 +25,6 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /**
  * An error answer from the player (HTTP status 400 or more, body
@@ -352,11 +352,11 @@ class ApiClient(val server: ServerConfig) {
         decode { call("POST", url("videos/$id/lookup"), buildJsonObject { imdb?.let { put("imdb", it) }; put("lang", lang) }, slow = true) }
 
     /** `POST /videos/lookup-missing`: start the player's job that fetches all missing details (or join a running one). */
-    suspend fun lookupMissing(lang: String): VideoFill = send("POST", "videos/lookup-missing", buildJsonObject { put("lang", lang) })
+    suspend fun lookupMissing(lang: String): FillJob = send("POST", "videos/lookup-missing", buildJsonObject { put("lang", lang) })
     /** `GET /videos/lookup-missing`: how the job is doing (also sent as `video_lookup` events). */
-    suspend fun lookupMissingState(): VideoFill = get("videos/lookup-missing")
+    suspend fun lookupMissingState(): FillJob = get("videos/lookup-missing")
     /** `DELETE /videos/lookup-missing`: stop the job. */
-    suspend fun cancelLookupMissing(): VideoFill = send("DELETE", "videos/lookup-missing")
+    suspend fun cancelLookupMissing(): FillJob = send("DELETE", "videos/lookup-missing")
 
     /** `PUT /videos/{id}/details`: store details by hand (the player sets `fetched`). */
     suspend fun putVideoDetails(id: Long, d: VideoDetails) {
@@ -670,12 +670,12 @@ class ApiClient(val server: ServerConfig) {
     /** `DELETE /music/artist/image`: forget a downloaded picture (one from the folder stays). */
     suspend fun removeArtistImage(name: String) { call("DELETE", url("music/artist/image", "name" to name)) }
     /** `POST /music/artists/images-missing`: start the job that downloads all missing pictures (or join it). */
-    suspend fun artistImagesMissing(): ArtistFill = send("POST", "music/artists/images-missing")
+    suspend fun artistImagesMissing(): FillJob = send("POST", "music/artists/images-missing")
     /** `GET /music/artists/images-missing`: how the job is doing (also `artist_images` events). */
-    suspend fun artistImagesMissingState(): ArtistFill = get("music/artists/images-missing")
+    suspend fun artistImagesMissingState(): FillJob = get("music/artists/images-missing")
     /** `DELETE /music/artists/images-missing`: stop the job. */
-    suspend fun cancelArtistImagesMissing(): ArtistFill = send("DELETE", "music/artists/images-missing")
-    /** `GET /music/search`: albums and tracks matching [q], at most [limit] of each. */
+    suspend fun cancelArtistImagesMissing(): FillJob = send("DELETE", "music/artists/images-missing")
+    /** `GET /music/search`: artists, albums and tracks matching [q], at most [limit] of each. */
     suspend fun search(q: String, limit: Int = 50): SearchResult = get("music/search", "q" to q, "limit" to limit)
     /** `POST /music/rescan`: scan the music library again (`music_scan` events report it). */
     suspend fun rescan() { call("POST", url("music/rescan")) }
@@ -944,7 +944,7 @@ class ApiClient(val server: ServerConfig) {
     suspend fun infoImage(page: Int, item: Int?, view: Int?, step: Int, lang: String, width: Int): ByteArray =
         withContext(Dispatchers.IO) {
             val u = url("info/image", "page" to page, "item" to item, "view" to view, "step" to step, "lang" to lang, "width" to width)
-            http.newCall(Request.Builder().url(u).build()).execute().use {
+            http.newCall(Request.Builder().url(u).build()).answer(giveUp = true) {
                 if (!it.isSuccessful) it.bodyOrThrow()
                 it.body.bytes()
             }
@@ -981,9 +981,6 @@ class ApiClient(val server: ServerConfig) {
             put("resume", resume)
             put("force", force)
         })
-    /** `POST /online/play`: an address the player looks up first (a video, or a playlist's videos). */
-    suspend fun onlinePlayUrl(url: String, force: Boolean = false): PlayerStatus =
-        send("POST", "online/play", buildJsonObject { put("url", url); put("force", force) })
     /**
      * `POST /online/play`: [entries] from [index], as a list called [name]; [isPlaylist] for an online
      * playlist's videos (they then follow each other with autoplay), not for search results and the like.
@@ -1149,9 +1146,6 @@ class ApiClient(val server: ServerConfig) {
     /** `POST /radio/play`: a stream address, shown as [name]. */
     suspend fun radioPlayUrl(url: String, name: String? = null, force: Boolean = false): PlayerStatus =
         send("POST", "radio/play", buildJsonObject { put("url", url); name?.let { put("name", it) }; put("force", force) })
-    /** `POST /radio/play`: the next (1) or previous (−1) favourite. */
-    suspend fun radioStep(step: Int, force: Boolean = false): PlayerStatus =
-        send("POST", "radio/play", buildJsonObject { put("step", step); put("force", force) })
 
     // ---- recordings ----
     /** `GET /recordings`: planned, running and finished recordings, and the disk space. */
@@ -1228,16 +1222,19 @@ class ApiClient(val server: ServerConfig) {
     }
 }
 
+/** The text this call answers ([bodyOrThrow]), as [answer]. */
+internal suspend fun Call.text(giveUp: Boolean): String = answer(giveUp) { it.bodyOrThrow() }
+
 /**
- * Runs this call on [Dispatchers.IO] and answers its text ([bodyOrThrow]).
+ * Runs this call on [Dispatchers.IO] and gives what [read] makes of it.
  * The coroutine can be cancelled any time without waiting for the network
  * (a time limit then holds); the request itself is then dropped if [giveUp],
  * else runs to its end unheard.
  */
-internal suspend fun Call.text(giveUp: Boolean): String = suspendCancellableCoroutine { cont ->
+private suspend fun <T> Call.answer(giveUp: Boolean, read: (Response) -> T): T = suspendCancellableCoroutine { cont ->
     if (giveUp) cont.invokeOnCancellation { cancel() }
     // Not `enqueue`: OkHttp runs only five of those at a time per player.
-    Dispatchers.IO.asExecutor().execute { cont.resumeWith(runCatching { execute().use { it.bodyOrThrow() } }) }
+    Dispatchers.IO.asExecutor().execute { cont.resumeWith(runCatching { execute().use(read) }) }
 }
 
 /** The answer's text if successful, else [ApiException] from the player's error body. */

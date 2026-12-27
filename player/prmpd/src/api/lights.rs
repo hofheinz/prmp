@@ -68,7 +68,7 @@ struct MusicReq {
 async fn music_put(State(app): State<AppState>, Body(r): Body<MusicReq>) -> ApiResult {
     let l = app.player.lights_or()?;
     l.update(Stored { enabled: r.enabled, room: r.room, settings: r.settings }).map_err(internal)?;
-    app.player.emit(json!({"type": "lights"}));
+    l.changed();
     all(&l)
 }
 

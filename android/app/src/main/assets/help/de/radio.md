@@ -7,22 +7,22 @@ Im Reiter Radio spielt der Player Internetradio über seinen eigenen Tonausgang 
 ## Favoriten
 Deine Sender werden auf dem Player gespeichert. So sieht jedes gekoppelte Gerät dieselbe Liste in derselben Reihenfolge.
 - Tippe auf einen Sender, um ihn zu hören.
-- Ziehe am Griff, um die Reihenfolge zu ändern. Über das Menü benennst du einen Sender um, schiebst ihn an den Anfang oder entfernst ihn.
+- Ziehe am Griff, um die Reihenfolge zu ändern. Über das Menü benennst du einen Sender um, verschiebst ihn an den Anfang oder ans Ende oder entfernst ihn. **Rückgängig** setzt einen entfernten Sender wieder an seinen Platz.
 - Die Schaltfläche **+** oben fügt einen Sender über seine Stream-Adresse hinzu (http oder https, auch Playlists wie .m3u oder .pls). Du kannst ihn auch einmal abspielen, ohne ihn zu behalten.
 - Wird ein Sender zum Favoriten, holt der Player einmal sein Logo und behält es.
-- Die Lupe oben filtert die Favoriten und die zuletzt gehörten Sender nach Name, Land, Sprache oder Genre. Solange die Liste gefiltert ist, lässt sich die Reihenfolge nicht durch Ziehen ändern.
+- Die Lupe oben filtert die Favoriten und den Verlauf nach Name, Land, Sprache oder Genre. Solange die Liste gefiltert ist, lässt sich die Reihenfolge nicht durch Ziehen ändern.
 
 ## Suche
-Gib einen Teil des Sendernamens ein und drücke die Suchtaste der Tastatur. Die Filter unter dem Suchfeld grenzen die Suche auf dein Land oder ein Genre ein. Ein Filter allein sucht auch ohne Namen. Die Ergebnisse zeigen Name, Land, Format, Bitrate und die Genres des Senders. Die meistgehörten Sender stehen oben. Tippe auf einen Sender, um ihn zu hören. Tippe auf den Stern, um ihn als Favoriten zu behalten.
+Gib einen Teil des Sendernamens ein und drücke die Suchtaste der Tastatur. Die Filter unter dem Suchfeld grenzen die Suche auf dein Land oder ein Genre ein. Ein Filter allein sucht auch ohne Namen. Die Ergebnisse zeigen Name, Land, Format, Bitrate und die Genres des Senders. Die meistgehörten Sender stehen oben. Tippe auf einen Sender, um ihn zu hören. Tippe auf das Herz, um ihn als Favoriten zu behalten.
 
-## Zuletzt
-Die letzten 20 gehörten Sender, die neuesten zuerst. Über das Menü entfernst du einen Sender. **Liste leeren** entfernt alle.
+## Verlauf
+Die letzten 20 gehörten Sender, die neuesten zuerst. Das Herz behält einen Sender als Favoriten, über das Menü entfernst du ihn aus dem Verlauf. **Verlauf löschen** entfernt alle.
 
 ## Während ein Sender läuft
 [Läuft gerade](now-playing) zeigt den Sender, sein Logo und, wenn der Sender es mitteilt, was er gerade spielt. Dazu gibt es diese Schaltflächen:
 - **Abspielen/Pause**: Pause beendet den Stream, denn Radio lässt sich nicht anhalten. Abspielen verbindet neu.
 - **Vorheriger Favorit** und **Nächster Favorit** schalten zum vorherigen oder nächsten Favoriten.
-- Der Stern behält den Sender als Favoriten oder entfernt ihn wieder.
+- Das Herz behält den Sender als Favoriten oder entfernt ihn wieder.
 - **Stopp** beendet das Radio.
 - **Fernseher aus** schaltet den Fernseher aus und beendet damit auch das Radio.
 

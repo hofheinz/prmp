@@ -1,11 +1,15 @@
 package io.github.hofheinz.prmp.smart
 
 import android.content.Context
+import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.RepeatMode
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.UiSettings
+import io.github.hofheinz.prmp.data.readText
+import io.github.hofheinz.prmp.data.writeText
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** What the overview page shows. */
 data class Overview(
@@ -67,7 +70,6 @@ class SmartShuffle(
     private val scope: CoroutineScope,
 ) {
     val history = PlayHistory(context)
-    private val tracker = PlayTracker()
     private val files = context.filesDir
 
     /** The cached catalogue of the player operated now (each its own: track ids are the player's). */
@@ -83,13 +85,11 @@ class SmartShuffle(
         scope.launch {
             // Another player operated: its own catalogue; the old one's stays cached.
             repo.server.map { it?.id }.distinctUntilChanged().drop(1).collect {
-                lock.withLock { _state.value = _state.value.copy(catalog = null) }
+                lock.withLock { _state.value = _state.value.copy(catalog = null, picks = emptyList(), error = null) }
                 lastTopUpVersion = -1L
             }
         }
         scope.launch(Dispatchers.IO) {
-            // Before 0.8.9 the one player's catalogue was "catalog.json"; it is only a cache.
-            File(files, "catalog.json").delete()
             // A player forgotten: its catalogue too.
             repo.servers.collect { list ->
                 val ids = list.map { "catalog-${it.id}.json" }.toSet()
@@ -97,7 +97,11 @@ class SmartShuffle(
             }
         }
         scope.launch {
+            var tracker = PlayTracker()
+            var player = repo.server.value?.id
             repo.statusUpdates.collect { snap ->
+                // Another player: what the last one played has no end known here.
+                repo.server.value?.id.let { if (it != player) tracker = PlayTracker().also { _ -> player = it } }
                 val play = tracker.onStatus(snap.status, snap.receivedAt, System.currentTimeMillis()) ?: return@collect
                 if (!settings.state.value.recordHistory) return@collect
                 withContext(Dispatchers.IO) { history.add(play) }
@@ -170,7 +174,7 @@ class SmartShuffle(
         if (_state.value.busy) return
         _state.value = _state.value.copy(busy = true, error = null)
         scope.launch {
-            try {
+            val error = try {
                 val c = catalog()
                 val p = profile()
                 val queue = repo.queue.value
@@ -181,18 +185,16 @@ class SmartShuffle(
                     val recent = inQueue.takeLast(SmartParams().artistGap).mapNotNull { e -> e.track?.artist?.let(artistIndex::get) }
                     Scoring.pick(c, p, favorites(), params(), n, System.currentTimeMillis(), exclude, recent)
                 }
-                if (picks.isEmpty()) {
-                    _state.value = _state.value.copy(busy = false)
-                    return@launch
-                }
-                val ids = picks.map { it.track.id }
-                if (play) repo.addAndPlay { queueAdd(ids, mode = mode) } else repo.exec { queueAdd(ids, mode = mode) }
-                _state.value = _state.value.copy(busy = false, picks = picks)
+                val added = if (picks.isEmpty()) null else repo.ask { queueAdd(picks.map { it.track.id }, mode = mode) }
+                if (added != null) _state.value = _state.value.copy(picks = picks)
+                if (added != null && play) repo.execStart { force -> play(itemId = added.firstItem, force = force) }
+                if (picks.isEmpty()) repo.text(R.string.smart_nothing) else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(busy = false, error = e.message ?: e.toString())
+                repo.why(e)
             }
+            _state.value = _state.value.copy(busy = false, error = error)
         }
     }
 

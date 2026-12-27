@@ -63,13 +63,13 @@ enum class SwipeAction { NONE, REMOVE, PLAY_NOW, PLAY_NEXT, MOVE_TO_END, FAVORIT
 enum class NowButton {
     SHUFFLE, PREVIOUS, PLAY_PAUSE, NEXT, REPEAT, STOP, FAVORITE, INFO, ADD_TO_PLAYLIST, VOLUME, LYRICS,
 
-    /** Live TV: back to the channel watched before (since 0.8.33). */
+    /** Live TV: back to the channel watched before. */
     LAST_CHANNEL,
 
-    /** Switches the TV off (since 0.8.33) and on (since 0.8.34). */
+    /** Switches the TV off and on. */
     TV_OFF,
 
-    /** Shows an information page on the TV, or takes it off (since 0.8.40). */
+    /** Shows an information page on the TV, or takes it off. */
     INFO_PAGE,
 }
 
@@ -237,14 +237,14 @@ enum class UiScale(val factor: Float?) {
 }
 
 /**
- * What the volume keys of this phone or tablet change (since 0.6.13);
+ * What the volume keys of this phone or tablet change;
  * [target] is the `target` of [io.github.hofheinz.prmp.api.ApiClient.volume].
  */
 enum class VolumeKeys(val target: String?) {
     /**
      * The output device, like the volume buttons on "Now playing": the
      * player's configured volume control (with CEC the TV or soundbar,
-     * otherwise its software volume). Since 0.6.15.
+     * otherwise its software volume).
      */
     OUTPUT(null),
 
@@ -255,7 +255,7 @@ enum class VolumeKeys(val target: String?) {
     DEVICE(null),
 }
 
-/** How a library view shows its entries (since 0.6.16). */
+/** How a library view shows its entries. */
 enum class LibraryLayout {
     /** Large covers or posters side by side (default). */
     TILES,
@@ -264,7 +264,7 @@ enum class LibraryLayout {
     LIST,
 }
 
-/** The two views of the live TV tab (since 0.8.51). */
+/** The two views of the live TV tab. */
 enum class TvView {
     /** The channel list (default). */
     CHANNELS,
@@ -273,7 +273,7 @@ enum class TvView {
     GUIDE,
 }
 
-/** Light or dark (since 0.7.1). */
+/** Light or dark. */
 enum class ThemeMode {
     /** As Android is set (default). */
     SYSTEM,
@@ -281,7 +281,7 @@ enum class ThemeMode {
     DARK,
 }
 
-/** Colours of the app (since 0.7.1). */
+/** Colours of the app. */
 enum class Palette {
     /** From the wallpaper (Android 12 and later; before, [BLUE]). Default. */
     DYNAMIC,
@@ -295,7 +295,7 @@ enum class Palette {
 }
 
 /**
- * How much moves on screen (since 0.7.1): changing screens, going back,
+ * How much moves on screen: changing screens, going back,
  * list entries moving into place. [NORMAL] follows Android's animation
  * speed (with animations removed there, nothing moves here either).
  */
@@ -351,17 +351,17 @@ data class UiPrefs(
     val albumLayout: LibraryLayout = LibraryLayout.TILES,
     /** Films & series: tiles or a list. */
     val videoLayout: LibraryLayout = LibraryLayout.TILES,
-    /** The live TV tab's view last used, shown again next time (since 0.8.51). */
+    /** The live TV tab's view last used, shown again next time. */
     val tvView: TvView = TvView.CHANNELS,
-    /** The illustrated TV guide with narrow columns: more channels at once (since 0.8.51). */
+    /** The illustrated TV guide with narrow columns: more channels at once. */
     val guideNarrow: Boolean = false,
-    /** Light, dark or as Android is set (since 0.7.1). */
+    /** Light, dark or as Android is set. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** The app's colours (since 0.7.1). */
+    /** The app's colours. */
     val palette: Palette = Palette.DYNAMIC,
     /** Dark mode with a black background (OLED screens). */
     val pureBlack: Boolean = false,
-    /** How much moves on screen (since 0.7.1). */
+    /** How much moves on screen. */
     val animations: Animations = Animations.NORMAL,
 )
 

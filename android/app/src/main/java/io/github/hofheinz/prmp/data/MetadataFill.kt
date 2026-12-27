@@ -1,15 +1,24 @@
 package io.github.hofheinz.prmp.data
 
+import androidx.compose.foundation.layout.size
+import io.github.hofheinz.prmp.api.ApiClient
+import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.FillJob
+import io.github.hofheinz.prmp.api.Part
+import java.io.IOException
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
-import io.github.hofheinz.prmp.api.Part
 
 /** Language for looked-up texts. */
 fun detailsLanguage() = if (Locale.getDefault().language == "de") "de" else "en"
@@ -38,7 +47,7 @@ data class FillState(
  * artists without one (the player's job too) and (if lyrics
  * lookups are on) lyrics of tracks nobody looked up yet (fetched here).
  * Everything goes to the player's metadata folder; this device keeps
- * nothing.
+ * nothing. It ends when another player is operated.
  */
 class MetadataFiller(
     private val player: PlayerRepository,
@@ -50,92 +59,86 @@ class MetadataFiller(
     val state: StateFlow<FillState> = _state.asStateFlow()
     private var job: Job? = null
 
-    /** The player's job is being followed (and is stopped on cancel). */
+    /** Stops the player's job that is being followed, on the player it was started on. */
     @Volatile
-    private var videosRunning = false
+    private var stop: (suspend () -> Unit)? = null
 
-    @Volatile
-    private var artistsRunning = false
+    init {
+        scope.launch {
+            player.server.map { it?.id }.distinctUntilChanged().drop(1).collect {
+                cancel()
+                _state.value = FillState()
+            }
+        }
+    }
 
     fun cancel() {
         job?.cancel()
-        if (videosRunning) {
-            videosRunning = false
-            scope.launch { runCatching { player.api?.cancelLookupMissing() } }
-        }
-        if (artistsRunning) {
-            artistsRunning = false
-            scope.launch { runCatching { player.api?.cancelArtistImagesMissing() } }
-        }
+        stop?.let { s -> scope.launch { runCatching { s() } } }
+        stop = null
         _state.update { it.copy(running = false) }
     }
 
     fun start() {
         if (job?.isActive == true) return
+        val api = player.api ?: return
         job = scope.launch {
             _state.value = FillState(running = true)
             try {
-                val api = player.api ?: throw java.io.IOException("not paired")
-                val parts = player.status.value.parts.orEmpty()
-                val tracks = if (settings.state.value.onlineLyrics && Part.MUSIC in parts) api.lyricsMissing() else emptyList()
-                _state.update { it.copy(total = tracks.size) }
-                if (Part.VIDEOS in parts && Part.DOWNLOADS !in parts) {
-                    _state.update { it.copy(downloadsOff = true) }
-                } else if (Part.VIDEOS in parts) {
-                    videosRunning = true
-                    var s = try {
-                        api.lookupMissing(detailsLanguage())
-                    } catch (e: io.github.hofheinz.prmp.api.ApiException) {
-                        if (e.code != "downloads_off") throw e
-                        _state.update { it.copy(downloadsOff = true) }
-                        io.github.hofheinz.prmp.api.VideoFill()
-                    }
-                    while (true) {
-                        _state.update { it.copy(done = s.done, total = s.total + tracks.size, videos = s.found, failed = s.failed) }
-                        if (!s.running) break
-                        delay(1000)
-                        s = api.lookupMissingState()
-                    }
-                    videosRunning = false
-                    s.error?.let { throw java.io.IOException(it) }
-                    if (s.cancelled) {
-                        _state.update { it.copy(running = false) }
-                        return@launch
-                    }
-                }
-                // Pictures of artists: the player's job, after the videos'.
-                if (Part.MUSIC in parts && Part.DOWNLOADS in parts) {
-                    artistsRunning = true
-                    val before = _state.value
-                    var a = api.artistImagesMissing()
-                    while (true) {
-                        _state.update { it.copy(done = before.done + a.done, total = before.total + a.total, artists = a.found, failed = before.failed + a.failed) }
-                        if (!a.running) break
-                        delay(1000)
-                        a = api.artistImagesMissingState()
-                    }
-                    artistsRunning = false
-                    a.error?.let { throw java.io.IOException(it) }
-                    if (a.cancelled) {
-                        _state.update { it.copy(running = false) }
-                        return@launch
-                    }
-                }
-                for (t in tracks) {
-                    when (lyrics.get(t)) {
-                        is LyricsResult.Found -> _state.update { s -> s.copy(done = s.done + 1, lyrics = s.lyrics + 1) }
-                        is LyricsResult.Missing -> _state.update { s -> s.copy(done = s.done + 1) }
-                    }
-                    // Gentle on lrclib.net.
-                    delay(250)
-                }
-                _state.update { it.copy(running = false, finished = true) }
+                if (fill(api)) _state.update { it.copy(finished = true) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                videosRunning = false
-                artistsRunning = false
-                _state.update { it.copy(running = false, error = e.message ?: e.toString()) }
+                _state.update { it.copy(error = player.why(e)) }
+            }
+            stop = null
+            _state.update { it.copy(running = false) }
+        }
+    }
+
+    /** Do it all; false: stopped on the player, e.g. by another device. */
+    private suspend fun fill(api: ApiClient): Boolean {
+        val parts = player.status.value.parts.orEmpty()
+        val tracks = if (settings.state.value.onlineLyrics && Part.MUSIC in parts) api.lyricsMissing() else emptyList()
+        _state.update { it.copy(total = tracks.size) }
+        if (Part.VIDEOS in parts) {
+            try {
+                stop = { api.cancelLookupMissing() }
+                if (!follow(api.lookupMissing(detailsLanguage()), api::lookupMissingState) { copy(videos = it) }) return false
+            } catch (e: ApiException) {
+                if (e.code != "downloads_off") throw e
+                _state.update { it.copy(downloadsOff = true) }
             }
         }
+        // Pictures of artists: the player's job, after the videos'.
+        if (Part.MUSIC in parts && Part.DOWNLOADS in parts) {
+            stop = { api.cancelArtistImagesMissing() }
+            if (!follow(api.artistImagesMissing(), api::artistImagesMissingState) { copy(artists = it) }) return false
+        }
+        stop = null
+        for (t in tracks) {
+            val r = lyrics.get(api, t)
+            val failed = r is LyricsResult.Missing && r.why == LyricsMissing.OFFLINE_ERROR
+            _state.update {
+                it.copy(done = it.done + 1, lyrics = it.lyrics + if (r is LyricsResult.Found) 1 else 0, failed = it.failed + if (failed) 1 else 0)
+            }
+            // Gentle on lrclib.net.
+            delay(250)
+        }
+        return true
+    }
+
+    /** Follow a job of the player's from its [first] state on, asking for the [next] ones; false if it was stopped. */
+    private suspend fun follow(first: FillJob, next: suspend () -> FillJob, found: FillState.(Int) -> FillState): Boolean {
+        val before = _state.value
+        var j = first
+        while (true) {
+            _state.value = before.copy(done = before.done + j.done, total = before.total + j.total, failed = before.failed + j.failed).found(j.found)
+            if (!j.running) break
+            delay(1000)
+            j = next()
+        }
+        j.error?.let { throw IOException(it) }
+        return !j.cancelled
     }
 }

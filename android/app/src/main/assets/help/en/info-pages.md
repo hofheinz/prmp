@@ -3,8 +3,11 @@
 Pages for the TV with the weather, football results, fuel prices and motorway closures. You put them together in the app; a button on the remote or in [Now playing](now-playing) shows one on the TV and takes it off again. What is playing goes on: the page lies over a film or channel, and without one (music, radio, nothing at all) it fills the screen. Over a [web page](web) it cannot be shown.
 
 ## Setting pages up
-[Settings](settings) → TV & video → **Information pages** opens the pages, and the pencil at the top their setup. Administrator devices can change them; they are stored on the player.
-- **Add a page** makes up to four pages, each with up to four parts. **Add a part** puts the weather, football, fuel prices or motorways on it. Tap a part to change it. The menu next to it moves or removes it.
+[Settings](settings) → TV & video → **Set up pages** opens the setup; so does the pencil above the pages in the app. Only administrator devices have it; the pages are stored on the player.
+- **+** at the top adds a page: there can be four, each with up to four parts. **+** beside a page's name puts the weather, football, fuel prices or motorways on it.
+- Tap a part to change it. Drag it by its handle to put the parts in order, or use its menu (⋮), which also removes it.
+- The menu (⋮) beside a page's name renames, moves or deletes the page. A key that shows it goes on doing so when the page moves.
+- The eye at the top shows the pages in the app.
 - A page with a single part shows it in full at once. With several, the first one gets the most room.
 - **Key on the remote** chooses the key that shows this page, so each page can have its own, for example the app keys of a Bluetooth remote. The same is possible in Settings → TV & video → **Remote control keys**.
 - **Close by itself** takes a page off the TV some minutes after the last key press. Choose *Never* to leave it there, for example for a match.
@@ -19,7 +22,7 @@ Pages for the TV with the weather, football results, fuel prices and motorway cl
 Starting a film, a channel or a web page closes the page too.
 
 ## In the app
-A long press on the button in Now playing, or Settings → TV & video → **Information pages**, shows the pages in the app. Tap a part to see it in full, and use two fingers to enlarge the picture. The TV button puts the page on the TV. As long as it is there, both show the same.
+A long press on the button in Now playing shows the pages in the app. On devices that cannot set them up, so does Settings → TV & video → **View in the app**. Tap a part to see it in full, and use two fingers to enlarge the picture. The TV button puts the page on the TV. As long as it is there, both show the same.
 
 ## Weather
 - The **overview** has the weather now, a graph for the next hours and the next days. The line is the temperature, coloured from cold to warm. The bars are rain, or snow in white. Darker stripes are the nights. The small blue percentages are the chance of rain.

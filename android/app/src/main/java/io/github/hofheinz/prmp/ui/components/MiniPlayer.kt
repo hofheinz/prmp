@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,7 +86,7 @@ private fun overview(s: PlayerStatus): Overview? {
     s.radio?.let { r ->
         return Overview(
             title = r.station.name,
-            line = radioStateText(r)?.takeIf { r.state != "playing" } ?: r.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.radio_live),
+            line = radioStateText(r)?.takeIf { r.state != "playing" } ?: r.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.radio_title),
             length = null,
             running = r.running,
             next = R.string.radio_next,
@@ -120,7 +118,7 @@ private fun overview(s: PlayerStatus): Overview? {
 @Composable
 private fun Progress(snap: StatusSnapshot?, length: Long?, modifier: Modifier) {
     if (length == null || length <= 0) return
-    val position = rememberPosition(snap)
+    val position by rememberPosition(snap)
     LinearProgressIndicator(
         progress = { (position.toFloat() / length).coerceIn(0f, 1f) },
         modifier = modifier,
@@ -131,15 +129,7 @@ private fun Progress(snap: StatusSnapshot?, length: Long?, modifier: Modifier) {
 /** Play or pause, and the next one where there is one. */
 @Composable
 private fun Buttons(o: Overview, repo: PlayerRepository) {
-    if (o.pausable) {
-        IconButton(onClick = repo::togglePlay) {
-            if (o.running) {
-                Icon(Icons.Filled.Pause, stringResource(R.string.action_pause))
-            } else {
-                Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play))
-            }
-        }
-    }
+    if (o.pausable) PlayPauseButton(o.running)
     if (o.next != null) {
         IconButton(onClick = { repo.command { next() } }) { Icon(Icons.Filled.SkipNext, stringResource(o.next)) }
     }

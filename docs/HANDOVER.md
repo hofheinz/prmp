@@ -8,7 +8,7 @@ of all texts in [`STYLE.md`](STYLE.md); installing and configuring the
 player in [`../deploy/INSTALL.md`](../deploy/INSTALL.md); the app in
 [`../android/README.md`](../android/README.md).
 
-State: version **0.8.59**, configuration format **31**, interface version **2**, December 2026.
+State: version **0.8.60**, configuration format **31**, interface version **2**, December 2026.
 
 ## 1. What prmp is
 
@@ -71,7 +71,7 @@ cd android
 ./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-- Unit tests: 144 as of 0.8.59 without the Robolectric ones, one skipped (`LiveServerTest`, which runs
+- Unit tests: 150 as of 0.8.60 without the Robolectric ones, one skipped (`LiveServerTest`, which runs
   the API client against a real player when `PRMP_E2E_URI` holds a
   pairing link; CI does that in the `android-e2e` job).
 - `NowLayoutDragTest`, `PlaybackServiceTest`, `ReorderScrollTest` and
@@ -112,7 +112,7 @@ cd android
    `deploy/INSTALL.md` for anything set up on the player.
 6. **Design record**: a new section `### 8.13… <title> (<version>)` in
    `DESIGN.md`, directly before `### 8.14 Versions` (the latest is
-   §8.13zzzi for 0.8.59; the next is §8.13zzzj). Say what was observed, what
+   §8.13zzzj for 0.8.60; the next is §8.13zzzk). Say what was observed, what
    the cause was (or is believed to be: say so when unconfirmed), what
    changed, and what was decided against. Update the earlier section that
    describes the same thing, and §9 if something remains to be confirmed.

@@ -1,19 +1,25 @@
 package io.github.hofheinz.prmp.data
 
 import android.os.SystemClock
+import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.FavKind
 import io.github.hofheinz.prmp.api.Favorites
-import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.InfoSettings
+import io.github.hofheinz.prmp.api.OnlineItem
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
 import io.github.hofheinz.prmp.api.QueueAddResult
+import io.github.hofheinz.prmp.api.RadioStation
+import io.github.hofheinz.prmp.api.Recording
+import io.github.hofheinz.prmp.api.RecordingList
 import io.github.hofheinz.prmp.api.RemoteKeys
+import io.github.hofheinz.prmp.ui.tv.start
+import io.github.hofheinz.prmp.ui.videos.title
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +50,26 @@ import okhttp3.WebSocketListener
 
 /** Events of the player that may wait to be read (each at most a few kB). */
 private const val EVENTS_WAITING = 1024
+
+/** The app's words for the player's error codes (docs/API.md, "Errors"); the others speak for themselves. */
+private val ERRORS = mapOf(
+    "unauthorized" to R.string.error_unauthorized,
+    "forbidden" to R.string.error_forbidden,
+    "not_found" to R.string.error_not_found,
+    "no_picture" to R.string.error_no_picture,
+    "last_admin" to R.string.error_last_admin,
+    "busy" to R.string.error_busy,
+    "empty_queue" to R.string.error_empty_queue,
+    "old_app" to R.string.error_versions,
+    "version_conflict" to R.string.error_changed,
+    "too_large" to R.string.error_too_large,
+    "rate_limited" to R.string.error_rate_limited,
+    "downloads_off" to R.string.error_downloads_off,
+    "not_in_wikidata" to R.string.video_not_found,
+    "zigbee_unreachable" to R.string.error_zigbee_unreachable,
+    "zigbee_timeout" to R.string.error_zigbee_timeout,
+    "online_timeout" to R.string.error_online_timeout,
+)
 
 /** Which of the two is too old for the other ([PlayerRepository.outdated]). */
 enum class Outdated { PLAYER, APP }
@@ -91,8 +117,8 @@ data class StatusSnapshot(val status: PlayerStatus, val receivedAt: Long = Syste
  * the main scaffold shows them (a snackbar, a dialog).
  */
 sealed interface UiEvent {
-    /** A short text, already in the user's language or the player's own. */
-    data class Message(val text: String) : UiEvent
+    /** A short text, already in the user's language or the player's own; with [undo], a button takes back what it reports. */
+    data class Message(val text: String, val undo: (suspend ApiClient.() -> Any?)? = null) : UiEvent
 
     /** The TV shows another input; ask before taking it over, then call [retry]. */
     data class ConfirmTakeOver(val retry: suspend () -> Unit) : UiEvent
@@ -151,7 +177,6 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     }
 
     private val _tvChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    private val _recordingsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val _lyricsChanged = MutableSharedFlow<Long?>(extraBufferCapacity = 8)
 
     /** Lyrics of a track changed on the player (null: possibly of any track). */
@@ -172,8 +197,6 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     private val _keys = MutableStateFlow<RemoteKeys?>(null)
     /** What the keys of remote controls do; null until [refreshKeys]. */
     val keys: StateFlow<RemoteKeys?> = _keys.asStateFlow()
-    /** A recording was planned, started, finished or removed: event `recordings`. */
-    val recordingsChanged: SharedFlow<Unit> = _recordingsChanged.asSharedFlow()
     private val _devicesChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** A device was paired, removed or given another role: event `devices` (after [refreshRole]). */
@@ -264,6 +287,19 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Messages and questions for the user; up to 8 buffered, none replayed. */
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
+    /** What several screens show, loaded when the first of them asks and again whenever it changes. */
+    private val kept = mutableListOf<Loader<*>>()
+    private fun <T : Any> keep(fetch: suspend ApiClient.() -> T): Loader<T> = Loader(this, scope, fetch).also { kept += it }
+
+    /** The favourite stations of the radio. */
+    val radioFavorites: Loader<List<RadioStation>> = keep { radioFavorites() }
+
+    /** The favourite online videos. */
+    val onlineFavorites: Loader<List<OnlineItem>> = keep { onlineFavorites() }
+
+    /** The recordings planned, running and done. */
+    val recordings: Loader<RecordingList> = keep { recordings() }
+
     private var users = 0
     private var connectJob: Job? = null
     private var stopJob: Job? = null
@@ -306,6 +342,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         synchronized(this) { lastSeq = 0 }
         _queue.value = null
         fetching = null
+        kept.forEach { it.clear() }
         _favorites.value = null
         _info.value = null
         _keys.value = null
@@ -336,11 +373,6 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         others.remove(id)
         _servers.value = store.all()
         if (_server.value?.id == id) activate(_servers.value.firstOrNull())
-    }
-
-    /** Forget the player operated now on this device only (see [forget]). */
-    fun unpair() {
-        _server.value?.let { forget(it.id) }
     }
 
     /** Remove this device from player [id] (best effort; default: the one operated), then forget it here. */
@@ -439,14 +471,16 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         _lightsChanged.tryEmit(Unit)
         _tvChanged.tryEmit(Unit)
         _tvGuideChanged.tryEmit(Unit)
-        _recordingsChanged.tryEmit(Unit)
         _onlineChanged.tryEmit(null)
         _radioChanged.tryEmit(null)
         _webChanged.tryEmit(Unit)
         _lyricsChanged.tryEmit(null)
         _devicesChanged.tryEmit(Unit)
+        _artistImageChanged.tryEmit(null)
         refreshFavorites()
         refreshInfo()
+        if (_keys.value != null) refreshKeys()
+        kept.forEach { if (it.used) it.load() }
     }
 
     /** The role may have changed since pairing (by an admin device or `prmpctl devices role`). */
@@ -547,16 +581,24 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
             "lights_problem" -> {
                 val target = obj["target"]?.jsonPrimitive?.content ?: return
                 val what = obj["what"]?.jsonPrimitive?.content.orEmpty()
-                _events.tryEmit(UiEvent.Message(ctxString(R.string.lights_diag_problem).format(target, what)))
+                message(R.string.lights_diag_problem, target, what)
             }
             "tv" -> _tvChanged.tryEmit(Unit)
             "tv_guide" -> _tvGuideChanged.tryEmit(Unit)
             "info_pages" -> scope.launch { refreshInfo() }
             // Loaded where they are shown.
             "keys" -> if (_keys.value != null) scope.launch { refreshKeys() }
-            "recordings" -> _recordingsChanged.tryEmit(Unit)
-            "online" -> _onlineChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
-            "radio" -> _radioChanged.tryEmit(obj["what"]?.jsonPrimitive?.content)
+            "recordings" -> if (recordings.used) recordings.load()
+            "online" -> {
+                val what = obj["what"]?.jsonPrimitive?.content
+                _onlineChanged.tryEmit(what)
+                if (onlineFavorites.used && (what == null || what == "favorites")) onlineFavorites.load()
+            }
+            "radio" -> {
+                val what = obj["what"]?.jsonPrimitive?.content
+                _radioChanged.tryEmit(what)
+                if (radioFavorites.used && (what == null || what == "favorites")) radioFavorites.load()
+            }
             "web" -> _webChanged.tryEmit(Unit)
             "lyrics" -> _lyricsChanged.tryEmit(obj["track"]?.jsonPrimitive?.longOrNull)
             "devices" -> scope.launch { refreshRole(); _devicesChanged.tryEmit(Unit) }
@@ -564,11 +606,11 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                 val msg = obj["message"]?.jsonPrimitive?.content ?: return
                 val channel = obj["channel"]?.jsonPrimitive?.content
                 if (obj["code"]?.jsonPrimitive?.content == "tv_no_signal" && channel != null) {
-                    _events.tryEmit(UiEvent.Message(ctxString(R.string.tv_no_signal).format(channel)))
+                    message(R.string.tv_no_signal, channel)
                 } else if (obj["code"]?.jsonPrimitive?.content == "web_ended") {
-                    _events.tryEmit(UiEvent.Message(ctxString(R.string.web_ended)))
+                    message(R.string.web_ended)
                 } else {
-                    _events.tryEmit(UiEvent.Message(msg))
+                    message(msg)
                 }
             }
             "notice" -> if (obj["code"]?.jsonPrimitive?.content == "tv_standby") {
@@ -579,14 +621,14 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
                     "rewake_failed" -> R.string.notice_tv_standby_rewake_failed
                     else -> return
                 }
-                _events.tryEmit(UiEvent.Message(ctxString(id)))
+                message(id)
             } else if (obj["code"]?.jsonPrimitive?.content == "tv_input") {
                 val id = when (obj["action"]?.jsonPrimitive?.content) {
                     "paused" -> R.string.notice_tv_input_paused
                     "stopped" -> R.string.notice_tv_input_stopped
                     else -> return
                 }
-                _events.tryEmit(UiEvent.Message(ctxString(id)))
+                message(id)
             }
         }
     }
@@ -616,7 +658,7 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         val s = if (status.server == null && prev?.server != null) status.copy(server = prev.server) else status
         val snap = StatusSnapshot(s, at)
         _status.value = snap
-        // The player's own name (its host name, since 0.8.9), kept with the pairing.
+        // The player's own name (its host name), kept with the pairing.
         val name = status.server?.name
         val cur = _server.value
         if (name != null && cur != null && name != cur.name && name != "prmp") update(cur.copy(name = name))
@@ -649,17 +691,36 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
     /** Load the queue now; failures are ignored (the next event tries again). */
     suspend fun refreshQueue() {
         val a = api ?: return
-        runCatching { a.queue() }.onSuccess { if (a === api) _queue.value = it }
+        val n = ++queueAsked
+        val q = runCatching { a.queue() }.getOrNull() ?: return
+        if (a !== api || n < queueShown) return
+        queueShown = n
+        _queue.value = q
     }
+
+    /** The number of the newest request for the queue, and of the one shown: an answer may be overtaken. */
+    private var queueAsked = 0
+    private var queueShown = 0
 
     /** Whether [part] is known to be switched off on the player. */
     private fun lacks(part: Part): Boolean = _status.value.parts?.contains(part) == false
 
-    /** Load the information pages' setup again; failures keep what is known. */
-    suspend fun refreshInfo() {
-        val a = api ?: return
-        if (lacks(Part.INFO_PAGES)) return
-        runCatching { a.info() }.onSuccess { if (a === api) _info.value = it }
+    /** Load the information pages' setup again; a failure keeps what is known, and says why. */
+    suspend fun refreshInfo(): String? = refresh(Part.INFO_PAGES, { info() }) { _info.value = it }
+
+    /** [load] what [part] of the player has, for [show]; why it failed, else null. */
+    private suspend fun <T> refresh(part: Part, load: suspend ApiClient.() -> T, show: (T) -> Unit): String? {
+        val a = api ?: return null
+        if (lacks(part)) return null
+        return try {
+            val v = a.load()
+            if (a === api) show(v)
+            null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            why(e)
+        }
     }
 
     /** Change the information pages ([exec]); [info] follows at once. */
@@ -668,12 +729,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         return exec { block().also { if (a === api) _info.value = it } }
     }
 
-    /** Load what the keys of remote controls do; failures are ignored. */
-    suspend fun refreshKeys() {
-        val a = api ?: return
-        if (lacks(Part.KEYS)) return
-        runCatching { a.keys(detailsLanguage()) }.onSuccess { if (a === api) _keys.value = it }
-    }
+    /** Load what the keys of remote controls do; a failure keeps what is known, and says why. */
+    suspend fun refreshKeys(): String? = refresh(Part.KEYS, { keys(detailsLanguage()) }) { _keys.value = it }
 
     /** Assign keys to actions, or set their waiting times ([exec]); [keys] follows at once. */
     suspend fun changeKeys(assign: Map<String, String?> = emptyMap(), numberWait: Double? = null, longPress: Double? = null): Boolean {
@@ -681,12 +738,8 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         return exec { setKeys(detailsLanguage(), assign, numberWait, longPress).also { if (a === api) _keys.value = it } }
     }
 
-    /** Load the favourites now, unless the player lacks them; failures are ignored. */
-    suspend fun refreshFavorites() {
-        val a = api ?: return
-        if (lacks(Part.MUSIC)) return
-        runCatching { a.favorites() }.onSuccess { if (a === api) _favorites.value = it }
-    }
+    /** Load the favourites now, unless the player lacks them; a failure keeps what is known, and says why. */
+    suspend fun refreshFavorites(): String? = refresh(Part.MUSIC, { favorites() }) { _favorites.value = it }
 
     /** Whether [key] (a favourite key, e.g. [io.github.hofheinz.prmp.api.Track.favoriteKey]) is a favourite of [kind]. */
     fun isFavorite(kind: FavKind, key: String): Boolean = _favorites.value?.keys?.contains("${kind.wire}:$key") == true
@@ -700,8 +753,37 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
         scope.launch {
             val ok = exec { if (on) setFavorite(kind, id) else removeFavorite(kind, key) }
             if (ok) {
-                _events.tryEmit(UiEvent.Message(ctxString(if (on) R.string.msg_favorite_added else R.string.msg_favorite_removed)))
+                if (on) message(R.string.msg_favorite_added) else removed(text(R.string.msg_favorite_removed)) { setFavorite(kind, id) }
                 refreshFavorites()
+            }
+        }
+    }
+
+    /** Add or remove a favourite station of the radio ([radioFavorites]); one removed can be brought back to its place. */
+    fun setFavorite(s: RadioStation, on: Boolean) {
+        val all = radioFavorites.state.value.value.orEmpty()
+        val at = all.indexOfFirst(s::sameAs).takeIf { it >= 0 }
+        val known = at?.let(all::get) ?: s
+        favorite(on, radioFavorites, { addRadioFavorite(known, at) }) {
+            if (on) addRadioFavorite(s) else known.favId?.let { removeRadioFavorite(it) }
+        }
+    }
+
+    /** Add or remove a favourite online video, as [setFavorite]. */
+    fun setFavorite(i: OnlineItem, on: Boolean) = favorite(on, onlineFavorites, { addOnlineFavorite(i) }) {
+        if (on) {
+            addOnlineFavorite(i)
+        } else {
+            val id = i.favId ?: onlineFavorites.state.value.value?.firstOrNull { it.url == i.url }?.favId
+            if (id != null) removeOnlineFavorite(id)
+        }
+    }
+
+    private fun favorite(on: Boolean, list: Loader<*>, undo: suspend ApiClient.() -> Any?, block: suspend ApiClient.() -> Unit) {
+        scope.launch {
+            if (exec(block)) {
+                if (on) message(R.string.msg_favorite_added) else removed(text(R.string.msg_favorite_removed), undo)
+                list.refresh()
             }
         }
     }
@@ -710,37 +792,91 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** Looks up the repository's few user-visible strings by resource id (set by the app; "" until then). */
     var strings: (Int) -> String = { "" }
-    private fun ctxString(id: Int) = strings(id)
+    /** A text of the app's, for a message. */
+    fun text(id: Int, vararg args: Any): String = if (args.isEmpty()) strings(id) else strings(id).format(*args)
 
-    /** Show [text] to the user (as [report]). */
+    /** Show [text] to the user (an [UiEvent.Message]; dropped if 8 are waiting). */
     fun message(text: String) {
         _events.tryEmit(UiEvent.Message(text))
     }
 
+    /** Say that something was removed, with a button for [undo]. */
+    fun removed(text: String, undo: suspend ApiClient.() -> Any?) {
+        _events.tryEmit(UiEvent.Message(text, undo))
+    }
+
+    /** As [message], with a text of the app's. */
+    fun message(id: Int, vararg args: Any) = message(text(id, *args))
+
+    /** Show [why] a request failed; a 401 also sets [unauthorized]. */
+    fun report(e: Exception) {
+        if (e is ApiException && e.status == 401) _unauthorized.value = true
+        message(why(e))
+    }
+
     /**
-     * Run a command; report failures as a message and return false. A
-     * returned status is applied at once.
+     * Why a request failed, in the app's words where it has them; else what
+     * the player says (English, with the details of what failed).
+     */
+    fun why(e: Exception): String {
+        val id = when (e) {
+            is ApiException -> when {
+                e.code == "no_route" -> R.string.error_versions
+                e.status == 404 && e.code.startsWith("no_") && e.code != "no_picture" -> R.string.error_part_off
+                else -> ERRORS[e.code]
+            }
+            is kotlinx.serialization.SerializationException -> R.string.error_versions
+            is java.net.SocketTimeoutException -> R.string.error_timeout
+            // The certificate is not the paired player's: the text says so.
+            is javax.net.ssl.SSLException -> null
+            is java.io.IOException -> R.string.error_unreachable
+            else -> null
+        }
+        return id?.let { text(it) }?.takeIf { it.isNotEmpty() } ?: e.message ?: e.toString()
+    }
+
+    /**
+     * Run [block]; null when it failed, which is then said ([report]) unless
+     * [handled] takes care of it, or when no player is paired. A status it
+     * answers with is applied at once.
      *
      * [block] runs in the caller's coroutine (ApiClient switches to IO
-     * itself); false at once when not paired. Cancellation is passed on,
-     * not reported. A 401 also sets [unauthorized].
+     * itself). Cancellation is passed on, not reported.
      */
-    suspend fun exec(block: suspend ApiClient.() -> Any?): Boolean {
-        val a = api ?: return false
+    private suspend fun <R> attempt(handled: (ApiException) -> Boolean = { false }, block: suspend ApiClient.() -> R): Result<R>? {
+        val a = api ?: return null
         return try {
+            val r = a.block()
             // Not after a switch to another player meanwhile.
-            (a.block() as? PlayerStatus)?.let { if (a === api) applyStatus(it) }
-            true
-        } catch (e: ApiException) {
-            report(e)
-            false
+            if (r is PlayerStatus && a === api) applyStatus(r)
+            Result.success(r)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
-            false
+            if (e !is ApiException || !handled(e)) report(e)
+            null
         }
     }
+
+    /** Run a command; whether it worked. A failure is shown as a message. */
+    suspend fun exec(block: suspend ApiClient.() -> Any?): Boolean = attempt(block = block) != null
+
+    /** As [exec], for a dialog that stays open when it fails: why it failed, for the dialog to say; null when it worked. */
+    suspend fun failure(block: suspend ApiClient.() -> Any?): String? {
+        val a = api ?: return text(R.string.error_unreachable)
+        return try {
+            a.block()
+            null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is ApiException && e.status == 401) _unauthorized.value = true
+            why(e)
+        }
+    }
+
+    /** What [block] answers; null when it failed, which is shown as a message. */
+    suspend fun <R> ask(block: suspend ApiClient.() -> R): R? = attempt(block = block)?.getOrNull()
 
     /**
      * Run a command that starts playback and may have to take the TV over
@@ -748,49 +884,26 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
      * retry with `force = true`.
      */
     suspend fun execStart(block: suspend ApiClient.(force: Boolean) -> Any?) {
-        val a = api ?: return
-        try {
-            (a.block(false) as? PlayerStatus)?.let { if (a === api) applyStatus(it) }
-        } catch (e: ApiException) {
-            if (e.code == "tv_in_use") {
-                _events.tryEmit(UiEvent.ConfirmTakeOver { exec { block(true) } })
-            } else {
-                report(e)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
-        }
-    }
-
-    /** Show a message to the user (an [UiEvent.Message]; dropped if 8 are waiting). */
-    fun report(text: String) {
-        _events.tryEmit(UiEvent.Message(text))
-    }
-
-    /** Show the player's error message; a 401 also sets [unauthorized]. */
-    fun report(e: ApiException) {
-        if (e.status == 401) _unauthorized.value = true
-        _events.tryEmit(UiEvent.Message(e.message ?: e.code))
+        attempt({ e ->
+            (e.code == "tv_in_use").also { if (it) _events.tryEmit(UiEvent.ConfirmTakeOver { exec { block(true) } }) }
+        }) { block(false) }
     }
 
     /** Record a programme on the player; say so when it is planned. */
     fun scheduleRecording(channel: Long, start: Long, stop: Long, title: String, desc: String?) {
         scope.launch {
-            if (exec { record(channel, start, stop, title, desc) }) {
-                message(ctxString(R.string.rec_planned).format(title))
-                _recordingsChanged.tryEmit(Unit)
-            }
+            if (exec { record(channel, start, stop, title, desc) }) message(R.string.rec_planned, title)
         }
     }
 
-    /** Cancel a planned recording or end a running one (what it got is kept); say so. */
-    fun cancelRecording(id: Long, title: String, running: Boolean) {
+    /** Cancel [r] if it is only planned (can be undone), or end it (what it got is kept); say so. */
+    fun cancelRecording(r: Recording) {
         scope.launch {
-            if (exec { stopRecording(id) }) {
-                message(ctxString(if (running) R.string.rec_stopped else R.string.rec_cancelled).format(title))
-                _recordingsChanged.tryEmit(Unit)
+            if (!exec { stopRecording(r.id) }) return@launch
+            if (r.state == "recording") {
+                message(R.string.rec_stopped, r.title)
+            } else {
+                removed(text(R.string.rec_cancelled, r.title)) { record(r.channelId, r.start, r.stop, r.title, r.desc) }
             }
         }
     }
@@ -815,23 +928,9 @@ class PlayerRepository(private val store: ServerStore, private val scope: Corout
 
     /** Like [addAndPlay] with a free choice of the item to play (null: none). */
     fun <R> addThenPlay(pick: (R) -> Long?): (suspend ApiClient.() -> R) -> Unit = { add ->
-        val a = api
-        if (a != null) {
-            scope.launch {
-                val r = try {
-                    a.add()
-                } catch (e: ApiException) {
-                    report(e)
-                    return@launch
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _events.tryEmit(UiEvent.Message(e.message ?: e.toString()))
-                    return@launch
-                }
-                val item = pick(r) ?: return@launch
-                execStart { force -> play(itemId = item, force = force) }
-            }
+        scope.launch {
+            val item = ask(add)?.let(pick)
+            if (item != null) execStart { force -> play(itemId = item, force = force) }
         }
     }
 

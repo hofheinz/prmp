@@ -110,11 +110,15 @@ fn scan_and_query() {
     let g = lib.gains(tr[1].id).unwrap();
     assert_eq!((g.track_gain_db, g.album_gain_db), (Some(-5.0), Some(-4.0)));
 
-    let (_, found) = lib.search("premiere", 10).unwrap();
-    assert_eq!(found.len(), 1, "diacritics-insensitive search");
-    let (albums_found, found) = lib.search("some sec", 10).unwrap();
-    assert_eq!(found[0].title, "Second Song");
-    assert_eq!(albums_found.len(), 1);
+    assert_eq!(lib.search("premiere", 10).unwrap().tracks.len(), 1, "diacritics-insensitive search");
+    let found = lib.search("some sec", 10).unwrap();
+    assert_eq!((found.tracks[0].title.as_str(), found.albums.len()), ("Second Song", 1));
+    assert_eq!(found.artists, vec![], "no artist has both words");
+    let found = lib.search("some", 10).unwrap();
+    assert_eq!(
+        found.artists.iter().map(|a| (a.name.as_str(), a.album_count)).collect::<Vec<_>>(),
+        vec![("Some Artist", 1)]
+    );
 
     assert_eq!(lib.resolve(Some("reltrack-2"), None, None, None).unwrap(), Some(tr[1].id));
     assert_eq!(lib.resolve(Some("gone"), Some("rec-1"), None, None).unwrap(), Some(tr[0].id));
@@ -126,7 +130,7 @@ fn scan_and_query() {
     assert_eq!((l.source, l.synced), ("file", true));
     assert!(l.text.starts_with("[ar:"));
     assert_eq!(lib.lyrics(tr[0].id).unwrap(), None);
-    let (_, lonely) = lib.search("lonely", 5).unwrap();
+    let lonely = lib.search("lonely", 5).unwrap().tracks;
     let l = lib.lyrics(lonely[0].id).unwrap().unwrap();
     assert_eq!((l.source, l.synced, l.text.as_str()), ("tag", false, "La la\nlo"));
 
@@ -284,7 +288,7 @@ fn other_formats_cue_sheets_and_chapters() {
     assert_eq!(lib.track_source(tracks[2].id).unwrap().seg_end, None);
     assert!(lib.gains(tracks[0].id).unwrap().album_gain_db.is_some(), "album gain from the image's tags");
 
-    let mp3 = lib.search("Mp3 Song", 10).unwrap().1;
+    let mp3 = lib.search("Mp3 Song", 10).unwrap().tracks;
     assert_eq!(mp3.len(), 1);
     assert_eq!(mp3[0].format.as_deref(), Some("mp3"));
     assert_eq!(mp3[0].release_mbid.as_deref(), Some("0a1b2c3d-0000-4000-8000-000000000002"));

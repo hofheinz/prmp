@@ -87,7 +87,8 @@ class HelpTest {
 
     @Test
     fun everyHelpButtonHasAPage() {
-        val used = Regex("""HelpAction\(\s*(?:if\s*\(.*?\)\s*)?"([^"]+)"(?:\s*else\s*"([^"]+)")?""")
+        // HelpAction("topic"), and the top bar's help = "topic" or if (…) "one" else "other".
+        val used = Regex("""(?:HelpAction\(\s*|\bhelp = )(?:if\s*\(.*?\)\s*)?"([^"]+)"(?:\s*else\s*"([^"]+)")?""")
         val topics = topics("en")
         var count = 0
         File("src/main/java").walk().filter { it.extension == "kt" }.forEach { f ->

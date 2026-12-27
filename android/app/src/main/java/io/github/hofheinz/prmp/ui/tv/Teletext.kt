@@ -19,15 +19,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -36,8 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,10 +64,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
@@ -79,9 +73,9 @@ import io.github.hofheinz.prmp.api.TeletextInfo
 import io.github.hofheinz.prmp.api.TeletextPage
 import io.github.hofheinz.prmp.api.TeletextRow
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.WhileShown
 import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -156,7 +150,7 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
     private val _state = MutableStateFlow(TeletextUi())
     val state: StateFlow<TeletextUi> = _state.asStateFlow()
     private var channel: Long? = null
-    private var started = false
+
     /** Changed by the user: the first page then is no longer chosen for them. */
     private var moved = false
 
@@ -164,49 +158,38 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { repo.status.collect { s -> _state.update { it.copy(shown = s?.status?.teletext) } } }
     }
 
-    /** Open [channel]'s teletext (null: the channel playing) at the page the TV shows, else its first. */
-    fun start(channel: Long?) {
-        if (started) return
-        started = true
-        this.channel = channel
-        viewModelScope.launch {
-            try {
-                val info = repo.api!!.teletext(channel)
-                this@TeletextViewModel.channel = info.channel
-                _state.update { it.copy(info = info, error = null) }
-                if (!moved) go(repo.status.value?.status?.teletext?.takeIf { s -> s.channel == info.channel }?.page ?: info.initialPage, user = false)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(error = e.message ?: e.toString()) }
-            }
-        }
-    }
-
-    /** Fetch the page shown again (it may have come, or changed). */
-    fun refresh() {
+    /**
+     * Fetch the page shown (again: it may have come, or changed). The first
+     * time ask about the teletext of [wanted] (null: of the channel playing)
+     * instead, and where to begin: at the page the TV shows, else its first.
+     */
+    suspend fun refresh(wanted: Long?) {
+        val api = repo.api ?: return
         val s = _state.value
-        viewModelScope.launch {
-            try {
-                if (started && channel != null) {
-                    val info = repo.api!!.teletext(channel)
-                    _state.update { it.copy(info = info) }
-                }
-                val p = repo.api!!.teletextPage(s.page, channel, s.sub)
+        try {
+            if (s.info == null) {
+                val info = api.teletext(wanted)
+                channel = info.channel
+                val first = repo.status.value?.status?.teletext?.takeIf { it.channel == info.channel }?.page ?: info.initialPage
+                _state.update { it.copy(page = if (moved) it.page else first, info = info, error = null) }
+            } else {
+                val p = api.teletextPage(s.page, channel, s.sub)
                 // Only if still the page asked for.
                 _state.update { if (it.page == p.number && it.sub == s.sub) it.copy(data = p, error = null) else it }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(error = e.message ?: e.toString()) }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(error = repo.why(e)) }
         }
     }
 
-    fun go(n: Int, user: Boolean = true) {
+    /** Show page [n], here and, if this channel's teletext is there, on the TV. */
+    fun go(n: Int) {
         if (n !in 100..899) return
-        if (user) moved = true
+        moved = true
         _state.update { it.copy(page = n, sub = null, data = it.data?.takeIf { d -> d.number == n }) }
-        refresh()
-        if (user) followOnTv()
+        followOnTv()
     }
 
     /** The page after or before the one shown that there is. */
@@ -215,9 +198,10 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         moved = true
         viewModelScope.launch {
             val next = try {
-                repo.api!!.teletextStep(from, up, channel).page
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                repo.api?.teletextStep(from, up, channel)?.page
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 null
             }
             go(next ?: if (up) (from + 1).coerceAtMost(899) else (from - 1).coerceAtLeast(100))
@@ -232,7 +216,6 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
         val at = subs.indexOf(s.sub ?: s.data?.sub ?: subs.first()).coerceAtLeast(0)
         val next = subs[(at + delta).mod(subs.size)]
         _state.update { it.copy(sub = next) }
-        refresh()
         followOnTv()
     }
 
@@ -261,42 +244,28 @@ class TeletextViewModel(application: Application) : AndroidViewModel(application
 }
 
 /** Teletext of the channel playing ([channel] 0) or of [channel]. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeletextScreen(channel: Long, onBack: () -> Unit) {
     val vm: TeletextViewModel = viewModel()
-    LaunchedEffect(channel) { vm.start(channel.takeIf { it > 0 }) }
     val st by vm.state.collectAsStateWithLifecycle()
     var reveal by rememberSaveable { mutableStateOf(false) }
-    // Fetched again every 2 s while shown: pages come as they are broadcast.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(st.page, st.sub) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                vm.refresh()
-                delay(2000)
-            }
-        }
-    }
+    // Fetched at once when another page is chosen, and again every 2 s while
+    // it is shown: pages come as they are broadcast.
+    key(st.info == null, st.page, st.sub) { WhileShown(2000) { vm.refresh(channel.takeIf { it > 0 }) } }
     val page = st.data
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(listOfNotNull(stringResource(R.string.ttx_title), st.info?.name?.takeIf { it.isNotEmpty() }).joinToString(" · ")) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                HelpAction("teletext")
-                IconButton(onClick = { reveal = !reveal }) {
-                    Icon(
-                        if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        stringResource(if (reveal) R.string.ttx_conceal else R.string.ttx_reveal),
-                    )
-                }
-                // Highlighted while this channel's teletext is on the TV; a tap takes it off.
-                FilledIconToggleButton(checked = st.onTv, onCheckedChange = { vm.toggleTv() }) {
-                    Icon(Icons.Filled.Tv, stringResource(if (st.onTv) R.string.ttx_hide_from_tv else R.string.ttx_show_on_tv))
-                }
-            },
-        )
+        AppBar(stringResource(R.string.ttx_title), onBack, help = "teletext", subtitle = st.info?.name?.takeIf { it.isNotEmpty() }) {
+            IconButton(onClick = { reveal = !reveal }) {
+                Icon(
+                    if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    stringResource(if (reveal) R.string.ttx_conceal else R.string.ttx_reveal),
+                )
+            }
+            // Highlighted while this channel's teletext is on the TV; a tap takes it off.
+            FilledIconToggleButton(checked = st.onTv, onCheckedChange = { vm.toggleTv() }) {
+                Icon(Icons.Filled.Tv, stringResource(if (st.onTv) R.string.ttx_hide_from_tv else R.string.ttx_show_on_tv))
+            }
+        }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

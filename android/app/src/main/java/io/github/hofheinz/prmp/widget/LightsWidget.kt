@@ -9,23 +9,24 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.StringRes
 import androidx.core.content.edit
-import androidx.core.net.toUri
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.lights.paletteNameRes
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import androidx.core.net.toUri
 
 /**
  * A button on the widget: switch a group (or room, by ID) or a light (by IEEE
@@ -45,7 +46,7 @@ data class WidgetButton(
     val group: Long? = null,
     val scene: Long? = null,
     val palette: String? = null,
-    /** The routine (routines, since 0.8.13; the format stays 3: older apps skip these buttons). */
+    /** The routine (routines). */
     val routine: Long? = null,
 ) {
     /** Switches on and off (rather than acting once). */
@@ -82,8 +83,8 @@ object WidgetStore {
     /**
      * Format of the stored buttons; older ones are migrated step by step
      * (none stored: 1). 2: scenes and atmospheres, buttons name their group.
-     * 3 (0.8.9): each widget names its player (several can be paired);
-     * earlier widgets belong to the one player paired then, pairing 1.
+     * 3: each widget names its player (several can be paired); earlier
+     * widgets belong to the one player paired then, pairing 1.
      */
     const val VERSION = 3
     private val json = Json { ignoreUnknownKeys = true }
@@ -109,7 +110,7 @@ object WidgetStore {
 
     /** One widget's buttons (JSON) from format [from] to [VERSION]. */
     fun migrateButtons(stored: String, from: Int): String {
-        var buttons = runCatching { json.decodeFromString(ser, stored) }.getOrNull() ?: return stored
+        var buttons = read(stored) ?: return stored
         for (v in from until VERSION) {
             buttons = when (v) {
                 // 1 -> 2: group buttons also say their group as a number.
@@ -117,14 +118,18 @@ object WidgetStore {
                 else -> buttons
             }
         }
-        return json.encodeToString(ser, buttons)
+        return write(buttons)
     }
+
+    /** [buttons] as they are stored. */
+    fun write(buttons: List<WidgetButton>): String = json.encodeToString(ser, buttons)
+
+    /** The buttons [stored]; null if unreadable. */
+    fun read(stored: String): List<WidgetButton>? = runCatching { json.decodeFromString(ser, stored) }.getOrNull()
 
     /** The buttons of [widget] in order; none if not set up or unreadable. */
     fun load(context: Context, widget: Int): List<WidgetButton> =
-        prefs(context).getString("w$widget", null)
-            ?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }
-            .orEmpty()
+        prefs(context).getString("w$widget", null)?.let(::read).orEmpty()
 
     /** The pairing id of [widget]'s player; null if not set up yet. */
     fun player(context: Context, widget: Int): Long? = prefs(context).getLong("p$widget", 0).takeIf { it > 0 }
@@ -132,7 +137,7 @@ object WidgetStore {
     /** Replace the buttons of [widget], for the player of pairing [player]. */
     fun save(context: Context, widget: Int, buttons: List<WidgetButton>, player: Long) {
         prefs(context).edit {
-            putString("w$widget", json.encodeToString(ser, buttons))
+            putString("w$widget", write(buttons))
             putLong("p$widget", player)
         }
     }
@@ -266,6 +271,11 @@ class LightsWidget : AppWidgetProvider() {
             }
         }
 
+        /** Draw the widgets [ids] with fresh states. Returns at once; goes on when the screen that asked is closed. */
+        fun refreshSoon(context: Context, ids: IntArray) {
+            scope.launch { withTimeoutOrNull(LIMIT_MS) { refresh(context, ids) } }
+        }
+
         /**
          * The screen was unlocked (the home screen with the widget is likely
          * next): fresh states, unless drawn in the last few seconds (a remote
@@ -389,7 +399,7 @@ class LightsWidget : AppWidgetProvider() {
                     val lit = if (override?.first == b) override.second else info?.lit(b) ?: Lit.UNKNOWN
                     val bv = RemoteViews(context.packageName, R.layout.widget_lights_button)
                     val text = b.text(context, info)
-                    bv.setTextViewText(R.id.widget_button, text)
+                    bv.setTextViewText(R.id.widget_button, if (lit == Lit.ON) "✓ $text" else text)
                     bv.setInt(
                         R.id.widget_button,
                         "setBackgroundResource",
@@ -400,23 +410,24 @@ class LightsWidget : AppWidgetProvider() {
                         },
                     )
                     bv.setTextColor(R.id.widget_button, if (lit == Lit.ON) 0xFF202124.toInt() else 0xFFE8EAED.toInt())
-                    bv.setContentDescription(
-                        R.id.widget_button,
-                        when {
-                            b.kind == WidgetButton.ATMOSPHERE ->
-                                context.getString(if (lit == Lit.ON) R.string.widget_lights_atmosphere_on else R.string.widget_lights_atmosphere_off, text)
-                            b.kind == WidgetButton.ROUTINE ->
-                                context.getString(if (lit == Lit.ON) R.string.widget_lights_routine_on else R.string.widget_lights_routine_off, text)
-                            !b.switches -> text
-                            else -> context.getString(if (lit == Lit.ON) R.string.widget_lights_on else R.string.widget_lights_off, text)
-                        },
-                    )
+                    bv.setContentDescription(R.id.widget_button, spokenState(b, lit)?.let { context.getString(it, text) } ?: text)
                     bv.setOnClickPendingIntent(R.id.widget_button, toggleIntent(context, widget, index))
                     rowViews.addView(R.id.widget_row, bv)
                 }
                 views.addView(R.id.widget_rows, rowViews)
             }
             AppWidgetManager.getInstance(context).updateAppWidget(widget, views)
+        }
+
+        /** What TalkBack says of [b], with its text; null: the text alone. */
+        @StringRes
+        private fun spokenState(b: WidgetButton, lit: Lit): Int? = when {
+            lit == Lit.UNKNOWN -> R.string.widget_lights_unknown
+            b.switches -> if (lit == Lit.ON) R.string.widget_lights_on else R.string.widget_lights_off
+            b.kind == WidgetButton.ATMOSPHERE || b.kind == WidgetButton.ROUTINE ->
+                if (lit == Lit.ON) R.string.widget_lights_running else R.string.widget_lights_not_running
+            lit == Lit.ON -> R.string.widget_lights_recalled
+            else -> null
         }
 
         private fun message(views: RemoteViews, text: String) {

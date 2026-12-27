@@ -10,7 +10,7 @@ Eine Routine ändert die Lampen eines oder mehrerer Räume zu einer festen Zeit,
 - **Ausschalten**: schaltet die Räume aus.
 
 ## Eine Routine anlegen
-Das Menü des Licht-Tabs führt zu **Routinen**. **Neue Routine** fragt nach der Art und füllt passende Werte ein, die du ändern kannst:
+Das Menü des Reiters Licht führt zu **Routinen**. **+** fragt nach der Art und füllt passende Werte ein, die du ändern kannst. **Speichern** oben behält die Routine. Gehst du mit Änderungen zurück, die nicht gespeichert sind, fragt die App nach.
 - **Name** und **Räume** (eine Szene gehört zu einem Raum).
 - Beim Lichtwecker: wie lange das Überblenden dauert (bis zu 2 Stunden), Helligkeit und Weiß am Ende und die Helligkeit am Anfang. Die meisten Lampen sind bei 1 sehr schwach. Bleiben deine am Anfang noch dunkel oder springen sie beim Einschalten, erhöhe die Helligkeit am Anfang etwas.
 - **Wann**: an Wochentagen (hake die Tage an), **einmal** an einem Datum oder **nur von Hand**.
@@ -18,9 +18,11 @@ Das Menü des Licht-Tabs führt zu **Routinen**. **Neue Routine** fragt nach der
 - **Danach ausschalten**: Die Räume gehen eine Weile nach dem Ende der Routine aus (5 Minuten bis 4 Stunden), außer du änderst die Lampen vorher. Praktisch für einen Lichtwecker an einem Tag, an dem du nicht da bist.
 
 ## Von Hand starten
-Jede Routine lässt sich jederzeit starten: mit **Jetzt starten** im Editor oder im Menü der Routine oder mit einer Schaltfläche im [Widget](lights) (ein Tippen startet sie, ein weiteres beendet sie; solange sie läuft, ist die Schaltfläche bernsteinfarben). Eine Routine **nur von Hand** läuft nur so. Von Hand gestartet beginnt das Überblenden jetzt und dauert so lange wie eingestellt, und die Routine läuft auch, wenn die Lampen an sind.
+Jede Routine lässt sich jederzeit starten: mit **Jetzt starten** beim Bearbeiten oder im Menü der Routine oder mit einer Schaltfläche im [Widget](lights) (ein Tippen startet sie, ein weiteres beendet sie). Eine Routine **nur von Hand** läuft nur so. Von Hand gestartet beginnt das Überblenden jetzt und dauert so lange wie eingestellt, und die Routine läuft auch, wenn die Lampen an sind.
 
 **Ausprobieren** zeigt die Routine in Kurzform: Überblenden dauert 30 Sekunden, eine Szene, Atmosphäre oder das Ausschalten 10 Sekunden. Danach sind die Lampen wieder wie vorher.
+
+In der Ansicht zum Bearbeiten werden deine Änderungen dabei zuerst gespeichert. Die Schaltflächen heißen dann **Speichern und ausprobieren** und **Speichern und jetzt starten**.
 
 ## Während eine Routine läuft
 Die Seite des Raums und die Liste der Routinen zeigen sie an, mit ihrem Fortschritt und **Beenden**. Beenden lässt die Lampen, wie sie sind (beim Ausprobieren werden sie wiederhergestellt).

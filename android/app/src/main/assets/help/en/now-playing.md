@@ -16,14 +16,14 @@ Shows the track that is playing, its cover and the playback buttons. For films, 
 - The volume buttons change the volume of the output device. With HDMI-CEC this is the TV or soundbar; otherwise it is the player's own volume, and its level is shown. The TV remote and the soundbar have their own volume as well. While a video or a web page plays, the TV shows each change too (see [Settings](settings) → TV & video → **Show the volume on the TV**).
 - The **volume keys** of this device do the same as the volume buttons here by default, and a short note at the top shows the level or the direction. In [Settings](settings) → App → **Volume keys** they can change the player's own volume instead, or stay with this device. **Also outside the app** lets them work with the screen locked while the player plays.
 - While something plays, a **notification** on this device shows it and can pause it. Swiping the notification away removes it here only: the player plays on. It is back when you open the app again.
-- The **queue** button at the top left opens the [queue](queue) (a tab of [Music](music)). The button at the top right arranges the buttons of this screen.
-- The menu leads to the album or artist in the [music library](music), to the [lyrics](lyrics) and to [track info](track-info).
+- The three buttons at the top stay in place whatever plays: the **queue** (a tab of [Music](music)), this help, and the **“Now playing” screen** setting for the buttons shown here (see below).
+- Tap the artist or the album to open it in the [music library](music). There are buttons for the [lyrics](lyrics) and for [track info](track-info) too.
 - The **other screens** show what plays as well, with play/pause and, for music and radio, **Next**: in a bar at the bottom or, where the screen is wide enough (a tablet, a phone in landscape), at the top beside the buttons. For live TV you also see the programme that is on, if the TV guide has it. Tap it to come back here.
 
 ## The picture
 For films, recordings, online videos and live TV, the picture controls change the picture while it is on. They apply to what plays now, and the TV shows each change.
 - **Zoom**: the whole picture, black bars removed, or fill the screen. To remove black bars by themselves, see [Settings](settings) → TV & video → **Black bars**.
-- **Aspect**: original, 16:9, 4:3, 1.85:1 or 2.35:1, for a picture shown squeezed or stretched.
+- **Aspect ratio**: original, 16:9, 4:3, 1.85:1 or 2.35:1, for a picture shown squeezed or stretched.
 - **Deinterlace**: off, auto or on. It helps against combing on moving edges of TV and DVD pictures.
 - **Quality**: fast, normal or high. High scales more finely and smooths banding, but it costs the player more work, so it is not for 4K.
 - **Audio**: the audio delay, for sound and picture out of step, from −300 to +300 ms.
@@ -32,15 +32,13 @@ For films, recordings, online videos and live TV, the picture controls change th
 The same functions can be put on keys of the remote, see [Remote control keys](remote-keys) ([Settings](settings) → TV & video → **Remote control keys**).
 
 ## Arranging the screen
-In [Settings](settings) → App → **“Now playing” screen**, or with the button at the top right, you choose which buttons appear, in which row and order. **Details** adds the album artist, track number, genre, position in the queue and the next track. A preview shows the rows.
-- Drag a button by its handle to reorder it, also into another row. Tap it to move it to another row or a new one.
+In [Settings](settings) → App → **“Now playing” screen**, or with its button at the top, you choose which buttons appear, in which row and order. **Reset**, after a question, brings back the original rows. **Details** adds the album artist, track number, genre, position in the queue and the next track. A preview shows the rows.
+- Drag a button by its handle to reorder it, also into another row. Its menu (⋮) moves it to another row or a new one, too.
 - **Add row** adds an empty row. The cross next to a row removes it and moves its buttons to the row above.
 - If a row is too wide for the screen, all buttons get a little smaller.
 
 The same rows are used for films, recordings, live TV, online videos and radio, with the buttons each of them has:
 - A video has previous/next (chapter, channel or video), play/pause with the 10 s skips on both sides (not for live TV), stop, the last channel (only for live TV), TV on/off, and the volume with the picture switch.
-- The radio has its star, previous/next favourite, play/pause, stop, TV on/off and the volume.
-
-The layout button at the top right is there whatever plays.
+- The radio has its heart (favourite), previous/next favourite, play/pause, stop, TV on/off and the volume.
 
 What tapping or long-pressing a track does is set in [Settings](settings) → App as well. What happens when the TV switches off during playback is set under TV & video.

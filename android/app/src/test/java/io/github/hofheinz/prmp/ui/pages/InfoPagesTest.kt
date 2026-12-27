@@ -16,11 +16,21 @@ class InfoPagesTest {
 
     @Test
     fun entriesMove() {
-        assertEquals(listOf("b", "a", "c"), listOf("a", "b", "c").moved(1, -1))
-        assertEquals(listOf("b", "a", "c"), listOf("a", "b", "c").moved(0, 1))
-        // At the ends nothing happens.
+        assertEquals(listOf("b", "a", "c"), listOf("a", "b", "c").moved(1, 0))
+        assertEquals(listOf("b", "c", "a"), listOf("a", "b", "c").moved(0, 2))
+        // Nothing happens beyond the ends.
         assertEquals(listOf("a", "b"), listOf("a", "b").moved(0, -1))
-        assertEquals(listOf("a", "b"), listOf("a", "b").moved(1, 1))
+        assertEquals(listOf("a", "b"), listOf("a", "b").moved(1, 2))
+    }
+
+    @Test
+    fun entriesKeepTheirKeysWhenTheyMove() {
+        val a = newItem("weather", town)
+        val b = newItem("fuel", town)
+        val keys = listOf(a, b, a).keyed().map { it.key }
+        assertEquals(3, keys.toSet().size)
+        assertEquals(keys[1], listOf(b, a, a).keyed()[0].key)
+        assertEquals(keys.toSet(), listOf(b, a, a).keyed().map { it.key }.toSet())
     }
 
     @Test
@@ -45,6 +55,8 @@ class InfoPagesTest {
         // The chosen ones first, none twice.
         assertEquals(listOf("rln", "bl1", "rlsw"), shownLeagues(all, chosen, "").map { it.key })
         assertEquals(listOf("rlsw"), shownLeagues(all, chosen, "  süd regional").map { it.key })
+        // Without the accents, too.
+        assertEquals(listOf("rlsw"), shownLeagues(all, chosen, "sudwest").map { it.key })
         assertEquals(emptyList<String>(), shownLeagues(all, chosen, "x").map { it.key })
     }
 
@@ -69,7 +81,7 @@ class InfoPagesTest {
     @Test
     fun favouriteTeamsAreSentAndRead() {
         val item = newItem("football", null)
-        // A player before 0.8.41 refuses the new fields: they are left out until something is chosen.
+        // Left out until something is chosen.
         assertFalse(ApiJson.encodeToString(InfoItem.serializer(), item).let { "teams" in it || "highlight" in it })
         val chosen = item.copy(teams = listOf("SG Muster"), highlight = false)
         val json = ApiJson.encodeToString(InfoItem.serializer(), chosen)

@@ -6,7 +6,7 @@ Until the player has answered once, the app shows only [Now playing](now-playing
 - Is this device on the same network as the player?
 - Is the player switched on, and is prmpd running?
 - prmp needs permission to use the local network (“Nearby devices”). Check this in the Android settings for the app.
-- If the player was set up again, pair again (see [Pairing devices and roles](pairing)).
+- If the player was set up again, pair this device again (see [Pairing devices and roles](pairing)).
 
 ## No sound
 - Is the TV switched on, and is it on the right HDMI input? The player sends the sound over HDMI.
@@ -42,6 +42,14 @@ See [Lights](lights): the message at the top says whether the player is connecte
 
 ## A radio station does not play
 Searching needs **[downloads] enabled = true** in the player's configuration, and the player must reach radio-browser.info. A station that does not play may have moved: search for it again, or look up its current stream address on its web page. Streams on unusual ports need the port in **[radio] tcp_ports**, because the player's sandbox lets it connect only to the ports listed there. The player's log names the station and the reason. See [Internet radio](radio).
+
+## Online videos no longer play
+Sites like YouTube change often. The program that reads them on the player, yt-dlp, has to keep up. If searching or playing suddenly fails, update it on the player: on Alpine with **apk upgrade yt-dlp**, or with the latest release from the yt-dlp project. The search in the Mediatheken and its programmes do not need it.
+
+Sometimes YouTube asks the player to **"sign in to confirm you're not a bot"**, usually because of many requests from one internet connection. Then no YouTube video plays, and the app says so; the player does not skip through the list. This usually passes after some hours. Whoever sets up the player can also give yt-dlp a cookie file from a browser signed in to YouTube (**cookies** in the **[online_video]** section of the player's configuration; best from an extra Google account, as YouTube may block accounts it takes for downloaders). See [Online videos](online).
+
+## A web page does not open, or its video does not play
+The page opens in a browser on the player, for which Chromium and cage must be installed. Streams with copy protection (DRM) do not play. If the video stays small or the wrong one plays full screen, choose another way under **Full screen** when you edit the page. See [Web pages](web).
 
 ## A TV channel shows no picture
 See [Live TV](tv). Multicast channels need a router that forwards them to the player's network. Channels over HTTP need their port in the player's configuration. The player's log names the channel it could not receive.

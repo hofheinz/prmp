@@ -5,311 +5,217 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.DiscTitles
-import io.github.hofheinz.prmp.api.EpisodeInfo
-import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.Video
 import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.api.VideoHit
-import io.github.hofheinz.prmp.api.VideoInfo
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.Loader
+import io.github.hofheinz.prmp.data.Lookup
+import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.data.detailsLanguage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
-import io.github.hofheinz.prmp.data.parts
 
-/** The video library, while loading or scanning, or an error. */
-data class VideosUi(val videos: List<Video> = emptyList(), val loading: Boolean = true, val scanning: Boolean = false, val error: String? = null)
+/** The orders of the films, as the player ([wire]) and the menu ([label]) name them. */
+enum class VideoSort(val wire: String, val label: Int) {
+    TITLE("title", R.string.sort_title),
+    YEAR("year", R.string.sort_year),
+    ADDED("added", R.string.sort_added),
+}
 
-/** Loads the video library in [sort] order (title, year or added); rescans it on request. */
-class VideosViewModel(application: Application) : AndroidViewModel(application) {
-    private val repo = application.app.repository
-    private val _state = MutableStateFlow(VideosUi())
-    val state: StateFlow<VideosUi> = _state.asStateFlow()
-    private val _sort = MutableStateFlow("title")
-    val sort: StateFlow<String> = _sort.asStateFlow()
-
-    init {
-        load()
-        // One after the other: looking up details changes one video after another.
-        viewModelScope.launch {
-            repo.videosChanged.conflate().collect {
-                fetch()
-                delay(500)
-            }
-        }
-    }
-
-    fun setSort(s: String) {
-        _sort.value = s
-        load()
-    }
-
-    fun load(quiet: Boolean = false) {
-        if (!quiet) _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch { fetch() }
-    }
-
-    private suspend fun fetch() {
-        try {
-            val l = repo.api!!.videos(_sort.value)
-            _state.value = VideosUi(l.videos, loading = false, scanning = l.scanning)
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
-        }
-    }
-
-    fun rescan() {
-        viewModelScope.launch {
-            if (repo.exec { rescanVideos() }) _state.update { it.copy(scanning = true) }
+/** Does [load] again whenever videos change: not all at once, as looking up all details changes one after another. */
+private fun AndroidViewModel.whenVideosChange(repo: PlayerRepository, load: suspend () -> Unit) {
+    viewModelScope.launch {
+        repo.videosChanged.conflate().collect {
+            load()
+            delay(500)
         }
     }
 }
 
-/** One video's screen: the video with its details, a disc's titles, a lookup or title search in progress. */
-data class VideoUi(
-    val info: VideoInfo? = null,
-    val error: String? = null,
-    /** A lookup is running. */
-    val looking: Boolean = false,
-    /** Bumped when a new poster was stored, so the image reloads. */
-    val posterVersion: Long = 0,
-    /** The titles of a disc of a series. */
-    val titles: DiscTitles? = null,
-    val titlesLoading: Boolean = false,
-    /** Search by title (for a disc without an IMDb ID): running, and what was found. */
-    val searching: Boolean = false,
-    val hits: List<VideoHit>? = null,
-)
+/** Play video [id] from where it was left ([resume]) or from the start; [title] picks a title of its disc. */
+private fun PlayerRepository.playFilm(id: Long, resume: Boolean, title: Long? = null) =
+    startCommand { force -> playVideo(id, resume, title, force) }
 
-/** One video (the route's [id]): plays it, looks up details, and sets the titles' roles, episodes and names. */
-class VideoViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
-    private val app = application.app
-    private val repo = app.repository
-    val id: Long = handle["id"] ?: 0L
-    private val _state = MutableStateFlow(VideoUi())
-    val state: StateFlow<VideoUi> = _state.asStateFlow()
+/** The library of films and series in the order of [sort]. */
+class VideosViewModel(application: Application) : AndroidViewModel(application) {
+    private val repo = application.app.repository
+    private val _sort = MutableStateFlow(VideoSort.TITLE)
+    val sort: StateFlow<VideoSort> = _sort.asStateFlow()
+    private val library = Loader(repo, viewModelScope) { videos(_sort.value.wire) }
+    val state = library.state
+
+    /** The video of the library that plays (null: none). */
+    val playing: Flow<Long?> = repo.status.map { s -> s?.status?.video?.let { v -> v.id.takeIf(v::isVideo) } }.distinctUntilChanged()
 
     init {
-        load()
-        viewModelScope.launch { repo.videosChanged.collect { load() } }
+        library.load()
+        whenVideosChange(repo) { library.refresh() }
     }
 
-    fun load() {
+    fun setSort(s: VideoSort) {
+        _sort.value = s
+        library.load()
+    }
+
+    fun retry() = library.retry()
+
+    /** Have the player look through its video folder again. */
+    fun rescan() {
+        viewModelScope.launch { if (repo.exec { rescanVideos() }) library.change { it.copy(scanning = true) } }
+    }
+
+    fun play(id: Long, resume: Boolean) = repo.playFilm(id, resume)
+
+    fun reset(id: Long) = repo.command { resetVideo(id) }
+}
+
+/** One video (the route's id) with its details and the titles of its disc. */
+class VideoViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
+    private val repo = application.app.repository
+    private val id: Long = handle["id"] ?: 0L
+    private val film = Loader(repo, viewModelScope) { video(id) }
+    val state = film.state
+    private val disc = Loader(repo, viewModelScope) { videoTitles(id) }
+    val titles = disc.state
+    private val search = Lookup<String, List<VideoHit>>(repo, viewModelScope) { searchVideoDetails(it, detailsLanguage()) }
+
+    /** The films found in Wikidata, for the user to pick one. */
+    val hits = search.state
+    private val _looking = MutableStateFlow(false)
+
+    /** The player is looking up the details. */
+    val looking: StateFlow<Boolean> = _looking.asStateFlow()
+
+    init {
+        film.load()
+        whenVideosChange(repo) { refresh() }
+        // The episodes of a series belong to its page; the titles of a film
+        // are read when asked for.
         viewModelScope.launch {
-            try {
-                val info = repo.api!!.video(id)
-                _state.update { it.copy(info = info, error = null) }
-                if (info.video.series || _state.value.titles != null) loadTitles()
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(error = e.message ?: e.toString()) }
-            }
+            state.first { it.value?.video?.series == true }
+            showTitles()
         }
     }
 
-    private suspend fun loadTitles() {
-        if (_state.value.titles == null) _state.update { it.copy(titlesLoading = true) }
-        try {
-            val t = repo.api!!.videoTitles(id)
-            _state.update { it.copy(titles = t, titlesLoading = false) }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            _state.update { it.copy(titlesLoading = false) }
-        }
+    private suspend fun refresh() {
+        film.refresh()
+        if (disc.used) disc.refresh()
     }
 
-    private fun lang() = if (Locale.getDefault().language == "de") "de" else "en"
+    fun retry() = film.retry()
 
-    /** The player may not download details. */
-    private fun downloadsOff(): Boolean = repo.status.value.parts?.let { Part.DOWNLOADS !in it } == true
-
-    /** A failed lookup or search, in words. */
-    private fun lookupMessage(e: Exception): String = when ((e as? io.github.hofheinz.prmp.api.ApiException)?.code) {
-        "not_in_wikidata" -> app.getString(R.string.video_not_found)
-        "downloads_off" -> app.getString(R.string.video_downloads_off)
-        else -> e.message ?: e.toString()
+    /** Read the titles of the disc, if that has not been done. */
+    fun showTitles() {
+        if (!disc.used) disc.load()
     }
 
-    /** Search Wikidata by title (the player does); the user then picks one of [VideoUi.hits]. */
-    fun search(query: String) {
-        if (_state.value.searching) return
-        if (downloadsOff()) {
-            _state.update { it.copy(hits = emptyList()) }
-            repo.report(app.getString(R.string.video_downloads_off))
-            return
-        }
-        _state.update { it.copy(searching = true, hits = null) }
-        viewModelScope.launch {
-            try {
-                val hits = repo.api!!.searchVideoDetails(query, lang())
-                _state.update { it.copy(searching = false, hits = hits) }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(searching = false, hits = emptyList()) }
-                repo.report(lookupMessage(e))
-            }
-        }
-    }
+    fun retryTitles() = disc.retry()
 
-    fun clearSearch() = _state.update { it.copy(hits = null) }
+    fun search(query: String) = search.find(query.trim().ifEmpty { null })
+
+    fun retrySearch() = search.retry()
+
+    fun clearSearch() = search.find(null)
 
     /**
-     * Have the player look the film (or series) up by its IMDb ID: [picked]
-     * (from a title search), else the disc's, else the one found before.
-     * The player stores what was found (a poster is added, not replaced,
-     * unless a different pick corrects an earlier one).
+     * Have the player look the film or series up: by the IMDb ID [picked]
+     * from a search, else by the one of the disc, or the one found before.
      */
     fun lookup(picked: String? = null) {
-        val video = _state.value.info?.video ?: return
-        if (picked == null && video.imdb == null && _state.value.info?.details?.imdb == null) return
-        if (_state.value.looking) return
-        if (downloadsOff()) {
-            repo.report(app.getString(R.string.video_downloads_off))
-            return
-        }
-        _state.update { it.copy(looking = true, hits = null) }
+        if (_looking.value) return
+        _looking.value = true
         viewModelScope.launch {
             try {
-                repo.api!!.lookupVideo(video.id, picked, lang())
-                _state.update { it.copy(looking = false, posterVersion = it.posterVersion + 1) }
-                load()
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(looking = false) }
-                repo.report(lookupMessage(e))
+                if (repo.exec { lookupVideo(id, picked, detailsLanguage()) }) refresh()
+            } finally {
+                _looking.value = false
             }
         }
     }
 
-    fun clearDetails() {
-        viewModelScope.launch { if (repo.exec { deleteVideoDetails(id) }) load() }
-    }
+    fun clearDetails() = repo.command { deleteVideoDetails(id) }
 
-    fun resetState() {
-        viewModelScope.launch { if (repo.exec { resetVideo(id) }) load() }
-    }
+    fun play(resume: Boolean, title: Long? = null) = repo.playFilm(id, resume, title)
 
-    fun play(resume: Boolean, title: Long? = null) = repo.startCommand { force -> playVideo(id, resume, title, force) }
+    /** Forget where the video, or one [title] of it, stopped and that it was watched. */
+    fun reset(title: Long? = null) = repo.command { resetVideo(id, title) }
 
-    /** Forget where one title stopped and that it was watched. */
-    fun resetTitle(title: Long) {
-        viewModelScope.launch { if (repo.exec { resetVideo(id, title) }) load() }
-    }
-
-    /** A film disc's titles, on demand (a Blu-ray is opened to read them). */
-    fun showTitles() {
-        if (_state.value.titlesLoading) return
-        viewModelScope.launch { loadTitles() }
+    /** Change something about the titles; the player answers with them as they are then. */
+    private fun change(block: suspend ApiClient.() -> DiscTitles) {
+        viewModelScope.launch { repo.ask(block)?.let(disc::show) }
     }
 
     /** Play [title] by default on this film disc; null: the player's guess again. */
-    fun setMainTitle(title: Long?) {
-        viewModelScope.launch {
-            try {
-                val t = repo.api!!.setMainTitle(id, title)
-                _state.update { it.copy(titles = t) }
-            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
-                repo.report(e)
-            } catch (e: java.io.IOException) {
-                repo.report(e.message ?: e.toString())
-            }
-        }
-    }
+    fun setMainTitle(title: Long?) = change { setMainTitle(id, title) }
 
     /** Set the episode number of [title] (0: not an episode; null: counted), of [season] if not the disc's. */
-    fun setTitleEpisode(title: Long, episode: Int?, season: Int? = null, count: Int = 1) {
-        viewModelScope.launch {
-            try {
-                val t = repo.api!!.setTitleEpisode(id, title, episode, season, count)
-                _state.update { it.copy(titles = t) }
-            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
-                repo.report(e)
-            } catch (e: java.io.IOException) {
-                repo.report(e.message ?: e.toString())
-            }
-        }
-    }
+    fun setTitleEpisode(title: Long, episode: Int?, season: Int?, count: Int) = change { setTitleEpisode(id, title, episode, season, count) }
 
     /** Name [title]; null: the name from the episode guide. */
-    fun setTitleName(title: Long, name: String?) {
-        viewModelScope.launch {
-            try {
-                val t = repo.api!!.setTitleName(id, title, name)
-                _state.update { it.copy(titles = t) }
-            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
-                repo.report(e)
-            } catch (e: java.io.IOException) {
-                repo.report(e.message ?: e.toString())
-            }
-        }
-    }
+    fun setTitleName(title: Long, name: String?) = change { setTitleName(id, title, name) }
 
     /** Number the episodes from [first]; null counts them again. */
-    fun setFirstEpisode(first: Int?) {
-        viewModelScope.launch {
-            try {
-                val t = repo.api!!.setFirstEpisode(id, first)
-                _state.update { it.copy(titles = t) }
-            } catch (e: io.github.hofheinz.prmp.api.ApiException) {
-                repo.report(e)
-            } catch (e: java.io.IOException) {
-                repo.report(e.message ?: e.toString())
-            }
-        }
-    }
+    fun setFirstEpisode(first: Int?) = change { setFirstEpisode(id, first) }
 }
 
-/** The discs of one library entry, the details of the first, and the titles of those read so far. */
-data class SeriesUi(
-    val discs: List<Video> = emptyList(),
-    val details: VideoDetails? = null,
-    val titles: Map<Long, DiscTitles> = emptyMap(),
-    val loading: Boolean = true,
-    val error: String? = null,
-)
+/** The videos of one entry, in order. No data class: each answer of the player is a new one, as the titles of the same discs may have changed. */
+class SeriesDiscs(val discs: List<Video>)
 
-/** All videos of one library entry ([Video.groupKey]): a series' discs, a film's discs or copies. */
+/** What is known of a series beyond its discs: the details, and the titles of the discs read so far. */
+data class SeriesMore(val details: VideoDetails? = null, val titles: Map<Long, DiscTitles> = emptyMap())
+
+/** The videos of one entry of the library ([Video.groupKey]): a series' discs, a film's discs or copies. */
 class SeriesViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val repo = application.app.repository
-    val key: String = handle["key"] ?: ""
-    private val _state = MutableStateFlow(SeriesUi())
-    val state: StateFlow<SeriesUi> = _state.asStateFlow()
+    private val key: String = handle["key"] ?: ""
+    private val group = Loader(repo, viewModelScope) { SeriesDiscs(sortDiscs(videos().videos.filter { it.groupKey == key })) }
+    val state = group.state
+    private val _more = MutableStateFlow(SeriesMore())
+    val more: StateFlow<SeriesMore> = _more.asStateFlow()
 
     init {
-        load()
-        viewModelScope.launch {
-            repo.videosChanged.conflate().collect {
-                fetch()
-                delay(500)
-            }
+        group.load()
+        whenVideosChange(repo) { group.refresh() }
+        viewModelScope.launch { state.collectLatest { s -> s.value?.discs?.let { loadMore(it) } } }
+    }
+
+    fun retry() = group.retry()
+
+    fun play(id: Long, resume: Boolean) = repo.playFilm(id, resume)
+
+    fun reset(id: Long) = repo.command { resetVideo(id) }
+
+    private suspend fun loadMore(discs: List<Video>) {
+        val first = discs.firstOrNull() ?: return
+        val details = quietly { video(first.id).details }
+        _more.update { it.copy(details = details) }
+        // DVDs are read quickly; a Blu-ray may have to be opened, so it is left to its own page.
+        for (d in discs.filter { it.series && it.kind == "dvd" }) {
+            val t = quietly { videoTitles(d.id) } ?: continue
+            _more.update { it.copy(titles = it.titles + (d.id to t)) }
         }
     }
 
-    fun load() {
-        viewModelScope.launch { fetch() }
-    }
-
-    private suspend fun fetch() {
-        try {
-            val api = repo.api!!
-            val discs = sortDiscs(api.videos().videos.filter { it.groupKey == key })
-            _state.update { it.copy(discs = discs, loading = false, error = null) }
-            discs.firstOrNull()?.let { d -> _state.update { it.copy(details = api.video(d.id).details) } }
-            // DVDs are read quickly; Blu-rays only if already known.
-            for (d in discs.filter { it.series && it.kind == "dvd" }) {
-                val t = runCatching { api.videoTitles(d.id) }.getOrNull() ?: continue
-                _state.update { it.copy(titles = it.titles + (d.id to t)) }
-            }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
-        }
+    /** What [block] answers; null if it fails: the discs are shown without it. */
+    private suspend fun <T> quietly(block: suspend ApiClient.() -> T): T? = try {
+        repo.api?.block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 }

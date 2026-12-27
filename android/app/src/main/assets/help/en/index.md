@@ -20,7 +20,7 @@ prmp plays music, internet radio, films, live TV, online videos and web pages on
 - [Live TV](tv): TV channels from your provider and the broadcasters' streams, and the illustrated TV guide
 - [Teletext](teletext): the channels' teletext pages, in the app and on the TV
 - [Recordings](recordings): recording TV programmes
-- [Online videos](online): YouTube and other sites, with search, favourites and playlists
+- [Online videos](online): YouTube, the Mediatheken and other sites, with search, favourites and playlists
 - [Web pages](web): sites that stream by themselves (such as football), full screen on the TV
 
 ## Information

@@ -1,65 +1,49 @@
 package io.github.hofheinz.prmp.ui.tv
 
-import io.github.hofheinz.prmp.data.Animations
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.theme.LocalAnimations
-import io.github.hofheinz.prmp.ui.videos.rememberHere
-import io.github.hofheinz.prmp.ui.videos.hereNote
-import io.github.hofheinz.prmp.ui.videos.Here
-import android.app.Application
 import android.text.format.Formatter
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,33 +51,44 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.api.Recording
-import io.github.hofheinz.prmp.api.RecordingList
+import io.github.hofheinz.prmp.api.RecordingSpace
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.Animations
 import io.github.hofheinz.prmp.data.PlayerRepository
-import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.WhileShown
+import io.github.hofheinz.prmp.ui.clock
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
+import io.github.hofheinz.prmp.ui.components.ContentColumn
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.LoadBox
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
 import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.PlayingMark
+import io.github.hofheinz.prmp.ui.components.ScrollList
 import io.github.hofheinz.prmp.ui.components.SearchAction
 import io.github.hofheinz.prmp.ui.components.SearchField
 import io.github.hofheinz.prmp.ui.components.matching
 import io.github.hofheinz.prmp.ui.components.rememberListSearch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.components.rowColors
+import io.github.hofheinz.prmp.ui.date
+import io.github.hofheinz.prmp.ui.theme.LocalAnimations
+import io.github.hofheinz.prmp.ui.videos.Here
+import io.github.hofheinz.prmp.ui.videos.hereNote
+import io.github.hofheinz.prmp.ui.videos.rememberHere
 
 /** Length of "record now" when the guide does not say when the programme ends. */
 internal const val RECORD_NOW_S = 3600L
@@ -101,12 +96,6 @@ internal const val RECORD_NOW_S = 3600L
 /** Record [p] on [c]: planned, or started at once when it runs already. */
 fun PlayerRepository.record(c: Channel, p: Programme) =
     scheduleRecording(c.id, p.start, p.stop, p.title, listOfNotNull(p.subtitle, p.desc).joinToString("\n").ifEmpty { null })
-
-/** Record what runs on [c] now (until it ends; without a guide, an hour). */
-fun PlayerRepository.recordNow(c: Channel, now: Long) {
-    val p = c.upcoming.firstOrNull { it.runsAt(now) } ?: Programme(start = now, stop = now + RECORD_NOW_S, title = c.name)
-    record(c, p)
-}
 
 /** Planned or running: what the record buttons show. */
 val Recording.active: Boolean get() = state == "scheduled" || state == "recording"
@@ -118,7 +107,7 @@ val Recording.active: Boolean get() = state == "scheduled" || state == "recordin
  * asked for, so its start may be later than the programme's. A guide may
  * hold an entry that starts earlier and ends with the next programme
  * ("News; then Film"): a recording fits both, but belongs to one only (else
- * both show it, and either cancels it; 0.7.15). Of the programmes it fits,
+ * both show it, and either cancels it). Of the programmes it fits,
  * those with its title, and of them the one that starts last.
  */
 fun List<Recording>.of(channelId: Long, p: Programme, guide: List<Programme>): Recording? =
@@ -137,27 +126,15 @@ private fun Recording.fits(p: Programme): Boolean = stop == p.stop && start >= p
 fun List<Recording>.onAir(channelId: Long, now: Long): Recording? =
     firstOrNull { it.active && it.channelId == channelId && it.start <= now && it.stop > now }
 
-/**
- * The planned and running recordings on the player, fetched again when they
- * change; empty while [enabled] is false (the player cannot record).
- */
+/** The player's planned and running recordings, up to date; none while [enabled] is false (the player cannot record). */
 @Composable
 fun rememberActiveRecordings(enabled: Boolean): List<Recording> {
-    val repo = LocalContext.current.app.repository
-    var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(enabled) { if (enabled) repo.recordingsChanged.collect { refresh++ } }
-    val list by produceState(emptyList<Recording>(), enabled, refresh) {
-        if (!enabled) {
-            value = emptyList()
-            return@produceState
-        }
-        try {
-            value = repo.api?.recordings()?.recordings.orEmpty().filter { it.active }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-        }
-    }
-    return list
+    if (!enabled) return emptyList()
+    val all = LocalContext.current.app.repository.recordings
+    // Once loaded, the repository keeps them up to date.
+    LaunchedEffect(all) { if (!all.used) all.load() }
+    val list by all.state.collectAsStateWithLifecycle()
+    return remember(list) { list.value?.recordings.orEmpty().filter { it.active } }
 }
 
 /**
@@ -167,25 +144,27 @@ fun rememberActiveRecordings(enabled: Boolean): List<Recording> {
 @Composable
 private fun rememberRecordToggle(channel: Channel, p: Programme, rec: Recording?): () -> Unit {
     val repo = LocalContext.current.app.repository
-    var confirm by remember { mutableStateOf<Recording?>(null) }
-    confirm?.let { r ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(stringResource(R.string.rec_stop)) },
-            text = { Text(stringResource(R.string.rec_stop_text, r.title)) },
-            confirmButton = {
-                TextButton(onClick = { repo.cancelRecording(r.id, r.title, running = true); confirm = null }) { Text(stringResource(R.string.rec_stop)) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
+    var ending by remember { mutableStateOf<Recording?>(null) }
+    ending?.let { r -> EndRecording(r) { ending = null } }
     return {
         when (rec?.state) {
             null -> repo.record(channel, p)
-            "recording" -> confirm = rec
-            else -> repo.cancelRecording(rec.id, rec.title, running = false)
+            "recording" -> ending = rec
+            else -> repo.cancelRecording(rec)
         }
     }
+}
+
+/** Asks before the running recording [r] is ended. */
+@Composable
+private fun EndRecording(r: Recording, onDismiss: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    ConfirmDialog(
+        stringResource(R.string.rec_stop_title),
+        stringResource(R.string.rec_stop_text, r.title),
+        stringResource(R.string.rec_stop),
+        onDismiss,
+    ) { repo.cancelRecording(r) }
 }
 
 /** What a record button says to screen readers (and on the labelled one). */
@@ -270,190 +249,182 @@ fun RecordingNote(rec: Recording) {
     )
 }
 
-/** The recordings screen: recordings and disk space. */
-data class RecordingsUi(
-    val list: RecordingList = RecordingList(),
-    val loading: Boolean = true,
-    val error: String? = null,
-)
+/** Play [r] on the TV, from where it was left ([resume]) or from the start. */
+private fun PlayerRepository.play(r: Recording, resume: Boolean = true) = startCommand { force -> playRecording(r.id, resume, force) }
 
-/** Loads the recordings, again when they change and every 10 s while one records (sizes grow). */
-class RecordingsViewModel(application: Application) : AndroidViewModel(application) {
-    val repo = application.app.repository
-    private val _state = MutableStateFlow(RecordingsUi())
-    val state: StateFlow<RecordingsUi> = _state.asStateFlow()
+/** Whether recording [id] starts or plays now. */
+@Composable
+private fun rememberRecordingHere(id: Long): Here? = rememberHere({ it.isRecording(id) }, { it.recording == id })
 
-    init {
-        load()
-        viewModelScope.launch { repo.recordingsChanged.collect { load(quiet = true) } }
-        viewModelScope.launch {
-            // Sizes grow while recording: look again now and then.
-            while (true) {
-                kotlinx.coroutines.delay(10_000)
-                if (_state.value.list.recordings.any { it.state == "recording" }) load(quiet = true)
-            }
-        }
-    }
+/** Something of it is there to be watched, also while it goes on. */
+private val Recording.playable: Boolean get() = file != null && bytes > 0 && state != "scheduled"
 
-    fun load(quiet: Boolean = false) {
-        if (!quiet) _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            try {
-                val l = repo.api!!.recordings()
-                _state.update { it.copy(list = l, loading = false, error = null) }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { it.copy(loading = false, error = e.message ?: e.toString()) }
-            }
-        }
-    }
+/** It can be begun again: it plays ([here]), or was left somewhere. */
+private fun Recording.restartable(here: Here?): Boolean = playable && (here != null || resumeMs != null)
 
-    fun play(r: Recording, resume: Boolean) = repo.startCommand { force -> playRecording(r.id, resume, force) }
-    fun stop(r: Recording) = repo.command { stopRecording(r.id) }
-    fun delete(r: Recording) {
-        _state.update { s -> s.copy(list = s.list.copy(recordings = s.list.recordings.filter { it.id != r.id })) }
-        repo.command { deleteRecording(r.id) }
-    }
-}
+/** Its size, once there is something of it. */
+@Composable
+private fun Recording.size(): String? = if (bytes > 0) Formatter.formatShortFileSize(LocalContext.current, bytes) else null
 
-/** The recordings on the player: play, stop, cancel, delete; and the space they take. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** When: the day and the times. */
+private fun Recording.period(): String = "${date(began ?: start)} ${clock(start)}–${clock(stop)}"
+
+/** The recordings on the player, and the space they take: a tap plays one, its menu has the rest. */
 @Composable
 fun RecordingsScreen(onBack: () -> Unit) {
-    val vm: RecordingsViewModel = viewModel()
-    val state by vm.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    // What plays comes from the player's status, which follows a switch at
-    // once; the list's own note (as it was when loaded) only without one.
-    val statusKnown = context.app.repository.status.collectAsStateWithLifecycle().value?.status != null
-    var deleting by remember { mutableStateOf<Recording?>(null) }
-    var open by rememberSaveable { mutableStateOf<Long?>(null) }
-    val size = { b: Long -> Formatter.formatShortFileSize(context, b) }
+    val repo = LocalContext.current.app.repository
+    val state by repo.recordings.state.collectAsStateWithLifecycle()
     val search = rememberListSearch()
-    deleting?.let { r ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.rec_delete)) },
-            text = { Text(stringResource(R.string.rec_delete_text, r.title)) },
-            confirmButton = { TextButton(onClick = { vm.delete(r); deleting = null }) { Text(stringResource(R.string.rec_delete)) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
+    // The one whose details are open.
+    var details by rememberSaveable { mutableStateOf<Long?>(null) }
+    var ending by remember { mutableStateOf<Recording?>(null) }
+    var deleting by remember { mutableStateOf<Recording?>(null) }
+    // The size of one that runs grows.
+    val growing = state.value?.recordings.orEmpty().any { it.state == "recording" }
+    if (growing) WhileShown(10_000) { repo.recordings.refresh() } else LaunchedEffect(Unit) { repo.recordings.load() }
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.rec_title)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                HelpAction("recordings")
-                SearchAction(search)
-            },
-        )
-        val list = state.list
-        SearchField(search, stringResource(R.string.rec_search_hint))
-        val words = search.words
-        val shown = remember(list.recordings, words) { list.recordings.matching(words) { listOf(it.title, it.channel) } }
-        when {
-            state.error != null && list.recordings.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                Button(onClick = { vm.load() }) { Text(stringResource(R.string.action_retry)) }
-            }
-            state.loading && list.recordings.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    item {
-                        val sp = list.space
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(
-                                stringResource(R.string.rec_space, size(sp.used), size(sp.max), size(sp.free)),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            if (sp.max > 0) {
-                                LinearProgressIndicator(
-                                    progress = { (sp.used.toFloat() / sp.max).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    drawStopIndicator = {},
-                                )
-                            }
-                        }
-                    }
-                    if (list.recordings.isEmpty()) {
-                        item {
-                            Text(
-                                stringResource(R.string.rec_empty),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(24.dp),
-                            )
-                        }
+        AppBar(stringResource(R.string.rec_title), onBack, help = "recordings") { SearchAction(search) }
+        LoadBox(state, repo.recordings::retry) { all ->
+            val shown = remember(all, search.words) { all.recordings.matching(search.words) { listOf(it.title, it.channel) } }
+            ContentColumn {
+                SearchField(search, stringResource(R.string.rec_search_hint))
+                ScrollList(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item(key = "space") { Space(all.space) }
+                    if (all.recordings.isEmpty()) {
+                        item(key = "empty") { EmptyText(stringResource(R.string.rec_empty)) }
                     } else if (shown.isEmpty()) {
-                        item { NoMatches() }
+                        item(key = "no matches") { NoMatches() }
                     }
-                    items(shown, key = { it.id }) { r ->
-                        val here = rememberHere({ it.isRecording(r.id) }, { it.recording == r.id })
-                        val playing = here != null || (!statusKnown && r.id == list.playing)
-                        val canPlay = r.file != null && r.bytes > 0 && r.state != "scheduled"
-                        ListItem(
-                            leadingContent = {
-                                Icon(
-                                    when (r.state) {
-                                        "scheduled" -> Icons.Filled.Schedule
-                                        "recording" -> Icons.Filled.FiberManualRecord
-                                        "failed" -> Icons.Filled.Warning
-                                        else -> if (playing) Icons.Filled.GraphicEq else Icons.Filled.PlayArrow
-                                    },
-                                    null,
-                                    tint = when (r.state) {
-                                        "recording", "failed" -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            },
-                            headlineContent = { Text(r.title) },
-                            supportingContent = {
-                                Column {
-                                    Text(listOfNotNull(r.channel, period(r), if (r.bytes > 0) size(r.bytes) else null).joinToString(" · "))
-                                    hereNote(here)?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                                    r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    if (open == r.id) r.desc?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                }
-                            },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (canPlay && r.resumeMs != null) {
-                                        IconButton(onClick = { vm.play(r, resume = false) }) {
-                                            Icon(Icons.Filled.Replay, stringResource(R.string.rec_from_start))
-                                        }
-                                    }
-                                    when (r.state) {
-                                        "scheduled", "recording" -> IconButton(onClick = { vm.stop(r) }) {
-                                            Icon(Icons.Filled.Stop, stringResource(if (r.state == "scheduled") R.string.rec_cancel else R.string.rec_stop))
-                                        }
-                                        else -> IconButton(onClick = { deleting = r }) { Icon(Icons.Filled.Delete, stringResource(R.string.rec_delete)) }
-                                    }
-                                }
-                            },
-                            colors = if (playing) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
-                            modifier = Modifier.clickable {
-                                // Playing starts here; Now playing stays a tap away (0.7.4).
-                                if (here is Here.Playing) {
-                                    vm.repo.togglePlay()
-                                } else if (here != null) {
-                                    // Starting: nothing to do yet.
-                                } else if (canPlay) {
-                                    vm.play(r, resume = true)
-                                } else {
-                                    open = if (open == r.id) null else r.id
-                                }
-                            },
-                        )
+                    items(shown, key = { it.id }, contentType = { "recording" }) { r ->
+                        RecordingRow(r, onDetails = { details = r.id }, onEnd = { ending = r }, onDelete = { deleting = r })
                     }
                 }
             }
         }
     }
+    state.value?.recordings?.firstOrNull { it.id == details }?.let { r ->
+        RecordingSheet(r, onEnd = { ending = r }) { details = null }
+    }
+    ending?.let { r -> EndRecording(r) { ending = null } }
+    deleting?.let { r ->
+        ConfirmDialog(
+            stringResource(R.string.rec_delete_title),
+            stringResource(R.string.rec_delete_text, r.title),
+            stringResource(R.string.action_delete),
+            onDismiss = { deleting = null },
+        ) { repo.command { deleteRecording(r.id) } }
+    }
 }
 
-/** When: the planned day and times. */
-private fun period(r: Recording): String {
-    val day = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date((r.began ?: r.start) * 1000))
-    return "$day ${clock(r.start)}–${clock(r.stop)}"
+/** How much of the space for recordings is taken. */
+@Composable
+private fun Space(s: RecordingSpace) {
+    val context = LocalContext.current
+    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(stringResource(R.string.rec_space, size(s.used), size(s.max), size(s.free)), style = MaterialTheme.typography.bodyMedium)
+        if (s.max > 0) {
+            LinearProgressIndicator(
+                progress = { (s.used.toFloat() / s.max).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+/** One recording: a tap plays it, or shows its details while there is nothing to watch; ⋮ or a long press offers the rest. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecordingRow(r: Recording, onDetails: () -> Unit, onEnd: () -> Unit, onDelete: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val here = rememberRecordingHere(r.id)
+    val menu = rememberMenu()
+    ListItem(
+        leadingContent = {
+            Icon(
+                when (r.state) {
+                    "scheduled" -> Icons.Filled.Schedule
+                    "recording" -> Icons.Filled.FiberManualRecord
+                    "failed" -> Icons.Filled.Warning
+                    else -> Icons.Filled.PlayArrow
+                },
+                null,
+                tint = if (r.state == "recording" || r.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        headlineContent = { Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Column {
+                Text(listOfNotNull(r.channel, r.period(), r.size()).joinToString(" · "))
+                hereNote(here)?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                if (r.active) RecordingNote(r)
+                r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (here != null) PlayingMark()
+                MoreMenu(menu) {
+                    if (r.playable && here == null) MenuItem(R.string.action_play, Icons.Filled.PlayArrow) { repo.play(r) }
+                    if (r.restartable(here)) MenuItem(R.string.video_from_start, Icons.Filled.Replay) { repo.play(r, resume = false) }
+                    MenuItem(R.string.action_info, Icons.Filled.Info, onClick = onDetails)
+                    when (r.state) {
+                        "scheduled" -> MenuItem(R.string.rec_cancel, Icons.Filled.EventBusy) { repo.cancelRecording(r) }
+                        "recording" -> MenuItem(R.string.rec_stop, Icons.Filled.Stop, onClick = onEnd)
+                        else -> MenuItem(R.string.action_delete, Icons.Filled.Delete, onClick = onDelete)
+                    }
+                }
+            }
+        },
+        colors = rowColors(here != null),
+        modifier = Modifier.combinedClickable(onLongClick = menu::show) {
+            when {
+                here is Here.Playing -> repo.togglePlay()
+                // Starting: nothing to do yet.
+                here != null -> {}
+                r.playable -> repo.play(r)
+                else -> onDetails()
+            }
+        },
+    )
+}
+
+/** The details of recording [r]: when it was, what the TV guide says about it, and what can be done with it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecordingSheet(r: Recording, onEnd: () -> Unit, onDismiss: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val here = rememberRecordingHere(r.id)
+    DetailsSheet(r.title, onDismiss) {
+        Text(listOf(r.period(), r.channel).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            listOfNotNull(stringResource(R.string.guide_minutes, ((r.stop - r.start) / 60).toInt()), r.size()).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (r.active) RecordingNote(r)
+        r.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (r.playable && here == null) {
+                Button(onClick = {
+                    onDismiss()
+                    repo.play(r)
+                }) { Text(stringResource(R.string.action_play)) }
+            }
+            if (r.restartable(here)) {
+                OutlinedButton(onClick = {
+                    onDismiss()
+                    repo.play(r, resume = false)
+                }) { Text(stringResource(R.string.video_from_start)) }
+            }
+            if (r.active) {
+                OutlinedButton(onClick = {
+                    onDismiss()
+                    if (r.state == "recording") onEnd() else repo.cancelRecording(r)
+                }) { Text(stringResource(if (r.state == "recording") R.string.rec_stop else R.string.rec_cancel)) }
+            }
+        }
+        r.desc?.let { Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp)) }
+    }
 }

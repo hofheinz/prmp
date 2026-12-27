@@ -105,7 +105,7 @@ class PrmpApp : Application(), SingletonImageLoader.Factory {
     /** Lyrics from the player, else lrclib.net if enabled in the settings. */
     val lyrics: LyricsRepository by lazy {
         val ua = "prmp-android/${BuildConfig.VERSION_NAME} ( https://github.com/hofheinz/prmp )"
-        LyricsRepository(this, repository, LrcLib(ua)) { settings.state.value.onlineLyrics }
+        LyricsRepository(LrcLib(ua)) { settings.state.value.onlineLyrics }
     }
 
     /** MusicBrainz lookups, with the pages cached on the player for every device. */

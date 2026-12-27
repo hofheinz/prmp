@@ -23,8 +23,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.Palette
@@ -70,7 +70,7 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
 /** Whether this device offers colours from the wallpaper. */
 val dynamicColorAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-/** The seed colour of a fixed palette (the blue one is that of earlier versions). */
+/** The seed colour of a fixed palette (without colours from the wallpaper, blue). */
 internal fun Palette.seed(): Int = when (this) {
     Palette.DYNAMIC, Palette.BLUE -> 0xFF00629B.toInt()
     Palette.GREEN -> 0xFF2E7D32.toInt()
@@ -126,7 +126,7 @@ internal fun fixedScheme(palette: Palette, dark: Boolean): ColorScheme {
         surfaceContainerLow = c(s.surfaceContainerLow),
         surfaceContainerLowest = c(s.surfaceContainerLowest),
     )
-    // Blue keeps the main colours of earlier versions exactly.
+    // The blue of the app's icon: its main colours are chosen by hand.
     if (palette != Palette.BLUE && palette != Palette.DYNAMIC) return scheme
     return if (dark) {
         scheme.copy(primary = Color(0xFF7FC8FF), secondary = Color(0xFFB7C8DA))

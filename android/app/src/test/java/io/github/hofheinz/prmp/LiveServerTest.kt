@@ -1,18 +1,28 @@
 package io.github.hofheinz.prmp
 
 import io.github.hofheinz.prmp.api.AddMode
+import io.github.hofheinz.prmp.api.AlbumDetail
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.Artist
+import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.EpisodeInfo
 import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.GuideSource
+import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.RadioStation
+import io.github.hofheinz.prmp.api.Track
 import io.github.hofheinz.prmp.api.VideoDetails
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
+import java.net.URI
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -22,9 +32,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.net.URI
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /**
  * End-to-end against a running prmpd. Skipped unless PRMP_E2E_URI holds a
@@ -63,12 +70,57 @@ class LiveServerTest {
         assertEquals("Alpha", api.byMbid("22222222-2222-4222-8222-222222222222").artist)
         assertEquals(listOf("One"), api.byMbid("33333333-3333-4333-8333-333333333333").tracks.map { it.title })
 
-        // Lyrics: from the .lrc next to "One"; for "Two" from the shared cache.
+        assertTrue(detail.tracks.isNotEmpty())
         val one = api.byMbid("33333333-3333-4333-8333-333333333333").tracks.single()
+        lyrics(api, one, detail.tracks.first { it.title == "Two" })
+        upmix(api)
+        catalogue(api, one, stats.tracks)
+        search(api, detail)
+
+        // Events: the hello message is a status.
+        val events = LinkedBlockingQueue<String>()
+        val ws = api.http.newWebSocket(api.eventsRequest(), object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) { events.add(text) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { events.add("FAIL $t") }
+        })
+        assertTrue(events.poll(5, TimeUnit.SECONDS)!!.contains("\"type\":\"status\""))
+
+        queue(api, detail)
+        volume(api)
+
+        // Videos, when the test player has mpv (it plays without picture or sound).
+        if (status.has(Part.VIDEOS)) {
+            videos(api, events)
+            seriesDisc(api)
+        }
+        if (status.has(Part.TV)) liveTv(api)
+        if (status.has(Part.RADIO)) radio(api)
+        if (status.has(Part.LIGHTS)) lights(api)
+        if (status.has(Part.KEYS)) remoteKeys(api)
+
+        playlists(api, detail)
+        favorites(api, detail)
+
+        assertTrue(api.devices().any { it.id == res.device.id })
+        assertEquals(res.device.role, api.me().role)
+        // Roles: a control device may not change them; the last admin may not give its role up.
+        val roleChange = runCatching { api.setRole(res.device.id, if (res.device.role == "admin") "control" else "admin") }
+        if (res.device.role == "control") {
+            assertEquals(403, (roleChange.exceptionOrNull() as ApiException).status)
+        } else if (api.devices().count { it.role == "admin" } == 1) {
+            assertEquals("last_admin", (roleChange.exceptionOrNull() as ApiException).code)
+        }
+        ws.close(1000, null)
+        api.revoke(res.device.id)
+        val after = runCatching { api.status() }.exceptionOrNull() as? ApiException
+        assertEquals(401, after?.status)
+    }
+
+    /** From the .lrc next to [one]; for [two] from the shared cache. */
+    private suspend fun lyrics(api: ApiClient, one: Track, two: Track) {
         val fromFile = api.lyrics(one.id)
         assertEquals(listOf(true, false, true, "file"), listOf(fromFile.found, fromFile.cached, fromFile.synced, fromFile.source))
         assertTrue(fromFile.text!!.contains("[00:00.50]First line"))
-        val two = detail.tracks.first { it.title == "Two" }
         assertEquals(false, api.lyrics(two.id).cached)
         api.putLyrics(two.id, io.github.hofheinz.prmp.data.LyricsData("plain words", synced = false, instrumental = false, source = "lrclib"))
         val cached = api.lyrics(two.id)
@@ -78,9 +130,10 @@ class LiveServerTest {
         api.deleteLyrics(two.id)
         assertEquals(false, api.lyrics(two.id).cached)
         api.clearLyrics()
-        assertTrue(detail.tracks.isNotEmpty())
+    }
 
-        // Upmix: presets and fields, custom values, speaker test.
+    /** Presets and fields, custom values, the speaker test. */
+    private suspend fun upmix(api: ApiClient) {
         val upmix = api.upmixInfo()
         assertTrue(upmix.presets.map { it.name }.containsAll(listOf("natural", "direct", "hall", "cathedral")))
         assertEquals(upmix.fields.map { it.name }.toSet(), upmix.params.keys)
@@ -99,11 +152,13 @@ class LiveServerTest {
         assertTrue("no centre in stereo", runCatching { api.speakerTest("c") }.isFailure)
         api.speakerTest("all")
         api.stop()
+    }
 
-        // Catalogue for smart shuffle: all tracks, cached by version.
+    /** For smart shuffle: all [tracks], cached by version. */
+    private suspend fun catalogue(api: ApiClient, one: Track, tracks: Int) {
         val catText = api.catalog()
         val cat = io.github.hofheinz.prmp.smart.Catalog.parse(catText)!!
-        assertEquals(stats.tracks, cat.tracks.size)
+        assertEquals(tracks, cat.tracks.size)
         val catOne = cat.byId.getValue(one.id)
         assertEquals(listOf("33333333-3333-4333-8333-333333333333", "One", "Alpha", 2001), listOf(catOne.key, catOne.title, cat.artistOf(catOne), catOne.year))
         assertEquals(null, io.github.hofheinz.prmp.smart.Catalog.parse(api.catalog(cat.version)))
@@ -112,19 +167,18 @@ class LiveServerTest {
             io.github.hofheinz.prmp.smart.SmartParams(), 2, System.currentTimeMillis(),
         )
         assertEquals(2, picks.size)
+    }
 
+    /** Albums, tracks and artists. */
+    private suspend fun search(api: ApiClient, detail: AlbumDetail) {
         val search = api.search(detail.album.title.take(4))
         assertTrue(search.albums.isNotEmpty() || search.tracks.isNotEmpty())
+        val artist = detail.album.albumartist
+        assertEquals(listOf(artist), api.search(artist).artists.map { it.name }.filter { it == artist })
+    }
 
-        // Events: the hello message is a status.
-        val events = LinkedBlockingQueue<String>()
-        val ws = api.http.newWebSocket(api.eventsRequest(), object : WebSocketListener() {
-            override fun onMessage(webSocket: WebSocket, text: String) { events.add(text) }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { events.add("FAIL $t") }
-        })
-        assertTrue(events.poll(5, TimeUnit.SECONDS)!!.contains("\"type\":\"status\""))
-
-        // Replace the queue with the album and play its second track (consecutive item IDs).
+    /** The queue replaced with the album and its second track played (consecutive item IDs); the options changed while it plays. */
+    private suspend fun queue(api: ApiClient, detail: AlbumDetail) {
         val added = api.queueAdd(album = detail.album.id, mode = AddMode.REPLACE)
         val queue = api.queue()
         assertEquals(detail.tracks.size, queue.items.size)
@@ -155,8 +209,10 @@ class LiveServerTest {
         api.queueRemove(queue.items.last().id)
         assertEquals(queue.items.size - 1, api.queue().items.size)
         api.stop()
+    }
 
-        // Without CEC the player uses its own (software) volume.
+    /** Without CEC the player uses its own (software) volume. */
+    private suspend fun volume(api: ApiClient) {
         val before = api.status().volume
         assertEquals("software", before.kind)
         api.volume("up")
@@ -176,18 +232,10 @@ class LiveServerTest {
         api.volume((before.level ?: 50).toString(), "player")
         val noTv = runCatching { api.volume("up", "tv") }.exceptionOrNull() as? ApiException
         assertEquals("bad_request", noTv?.code)
+    }
 
-        // Videos, when the test player has mpv (it plays without picture or sound).
-        if (status.has(Part.VIDEOS)) {
-            videos(api, events)
-            seriesDisc(api)
-        }
-        if (status.has(Part.TV)) liveTv(api)
-        if (status.has(Part.RADIO)) radio(api)
-        if (status.has(Part.LIGHTS)) lights(api)
-        if (status.has(Part.KEYS)) remoteKeys(api)
-
-        // Playlists: create from an album, edit with versions, queue, export, import.
+    /** Created from an album, edited with versions, queued, exported, imported. */
+    private suspend fun playlists(api: ApiClient, detail: AlbumDetail) {
         val first = detail.tracks.first()
         val trackInfo = api.track(first.id)
         assertEquals(first.id, trackInfo.track.id)
@@ -216,8 +264,11 @@ class LiveServerTest {
         assertEquals("Renamed", api.playlist(pl.id).playlist.name)
         api.playlistReplace(pl.id, fromQueue = true)
         api.deletePlaylist(pl.id)
+    }
 
-        // Favourites, keyed as the app computes them.
+    /** Keyed as the app computes them. */
+    private suspend fun favorites(api: ApiClient, detail: AlbumDetail) {
+        val first = detail.tracks.first()
         api.setFavorite(FavKind.TRACK, first.id.toString())
         api.setFavorite(FavKind.ALBUM, detail.album.id)
         api.setFavorite(FavKind.ARTIST, detail.album.albumartist)
@@ -225,29 +276,15 @@ class LiveServerTest {
         assertTrue("track:${first.favoriteKey}" in favs.keys)
         assertTrue("album:${detail.album.favoriteKey}" in favs.keys)
         assertEquals(first.id, favs.tracks.first { it.key == first.favoriteKey }.track?.id)
-        assertEquals(1, favs.artists.size)
+        assertEquals(listOf(detail.album.albumartist), favs.artists.map { it.artist?.name })
         api.removeFavorite(FavKind.TRACK, first.favoriteKey)
         api.removeFavorite(FavKind.ALBUM, detail.album.id)
         api.removeFavorite(FavKind.ARTIST, favs.artists.first().key)
         val none = api.favorites()
         assertTrue(none.tracks.isEmpty() && none.albums.isEmpty() && none.artists.isEmpty())
-
-        assertTrue(api.devices().any { it.id == res.device.id })
-        assertEquals(res.device.role, api.me().role)
-        // Roles: a control device may not change them; the last admin may not give its role up.
-        val roleChange = runCatching { api.setRole(res.device.id, if (res.device.role == "admin") "control" else "admin") }
-        if (res.device.role == "control") {
-            assertEquals(403, (roleChange.exceptionOrNull() as ApiException).status)
-        } else if (api.devices().count { it.role == "admin" } == 1) {
-            assertEquals("last_admin", (roleChange.exceptionOrNull() as ApiException).code)
-        }
-        ws.close(1000, null)
-        api.revoke(res.device.id)
-        val after = runCatching { api.status() }.exceptionOrNull() as? ApiException
-        assertEquals(401, after?.status)
     }
 
-    private suspend fun poll(api: ApiClient, what: String, ok: (io.github.hofheinz.prmp.api.PlayerStatus) -> Boolean): io.github.hofheinz.prmp.api.PlayerStatus {
+    private suspend fun poll(api: ApiClient, what: String, ok: (PlayerStatus) -> Boolean): PlayerStatus {
         repeat(100) {
             val s = api.status()
             if (ok(s)) return s
@@ -256,7 +293,7 @@ class LiveServerTest {
         throw AssertionError("timed out waiting for $what: ${api.status()}")
     }
 
-    private suspend fun awaitLights(api: ApiClient, what: String, ok: (io.github.hofheinz.prmp.api.LightsInfo) -> Boolean): io.github.hofheinz.prmp.api.LightsInfo {
+    private suspend fun awaitLights(api: ApiClient, what: String, ok: (LightsInfo) -> Boolean): LightsInfo {
         var info = api.lights()
         for (i in 0 until 100) {
             if (ok(info)) return info
@@ -715,7 +752,7 @@ class LiveServerTest {
     }
 
     /** Record a channel for a few seconds, play the recording, delete it. */
-    private suspend fun recordings(api: ApiClient, c: io.github.hofheinz.prmp.api.Channel) {
+    private suspend fun recordings(api: ApiClient, c: Channel) {
         val now = System.currentTimeMillis() / 1000
         val bad = runCatching { api.record(c.id, now - 100, now - 50, "Over", null) }.exceptionOrNull() as ApiException
         assertEquals("bad_request", bad.code)
@@ -770,7 +807,7 @@ class LiveServerTest {
         assertEquals(null, set.next)
         if (!set.downloads) return
 
-        suspend fun update(from: String): io.github.hofheinz.prmp.api.GuideSource {
+        suspend fun update(from: String): GuideSource {
             assertTrue(api.updateGuide().running)
             repeat(150) {
                 val s = api.guideSource()
@@ -856,7 +893,7 @@ class LiveServerTest {
     }
 
     /** Pictures of artists: Beta's artist.png next to its album; none of Alpha (ci/make-test-library.sh). */
-    private suspend fun artistPictures(api: ApiClient, artists: List<io.github.hofheinz.prmp.api.Artist>) {
+    private suspend fun artistPictures(api: ApiClient, artists: List<Artist>) {
         val beta = artists.single { it.name == "Beta" }
         assertTrue(beta.hasImage && beta.imageVersion > 0)
         assertEquals(false, artists.single { it.name == "Alpha" }.hasImage)

@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
  * There is no `COMMAND_STOP`: nothing in Android's controls is a stop
  * button, but Media3 sends a stop when the notification is swiped away, and
  * some headsets do when they are switched off. Meant for players that play
- * on this device, it would turn the TV black for everyone (0.8.48).
+ * on this device, it would turn the TV black for everyone.
  *
  * Commands go to the player through [PlayerRepository.exec]; play may ask
  * to take the TV over ([PlayerRepository.execStart]). Seeking to another

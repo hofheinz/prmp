@@ -43,5 +43,13 @@ Siehe [Licht](lights). Die Meldung oben im Reiter Licht zeigt, ob der Player mit
 ## Ein Radiosender spielt nicht
 Die Suche braucht **[downloads] enabled = true** in der Konfiguration des Players, und der Player muss radio-browser.info erreichen. Ein Sender, der nicht spielt, ist vielleicht umgezogen. Suche ihn neu, oder sieh auf seiner Webseite nach seiner aktuellen Stream-Adresse. Streams auf ungewöhnlichen Ports brauchen den Port in **[radio] tcp_ports**, denn die Sandbox des Players lässt ihn nur zu den dort genannten Ports verbinden. Das Protokoll des Players nennt den Sender und den Grund. Siehe [Internetradio](radio).
 
+## Online-Videos laufen nicht mehr
+Seiten wie YouTube ändern sich oft. Das Programm, das sie auf dem Player liest, yt-dlp, muss mithalten. Funktioniert das Suchen oder Abspielen plötzlich nicht mehr, aktualisiere es auf dem Player: unter Alpine mit **apk upgrade yt-dlp** oder mit der neuesten Version vom yt-dlp-Projekt. Die Suche in den Mediatheken und ihre Sendungen brauchen es nicht.
+
+Manchmal verlangt YouTube vom Player, sich anzumelden, um zu bestätigen, dass er **kein Bot** ist („Sign in to confirm you're not a bot“), meist wegen vieler Anfragen von einem Internetanschluss. Dann läuft kein YouTube-Video, und die App sagt das; der Player springt nicht durch die Liste. Das legt sich meist nach einigen Stunden. Wer den Player einrichtet, kann yt-dlp auch eine Cookie-Datei aus einem bei YouTube angemeldeten Browser geben (**cookies** im Abschnitt **[online_video]** der Konfiguration des Players; am besten von einem eigenen Google-Konto, da YouTube Konten sperren kann, die es für Downloader hält). Siehe [Online-Videos](online).
+
+## Eine Webseite öffnet sich nicht, oder ihr Video läuft nicht
+Die Seite öffnet sich in einem Browser auf dem Player. Dafür müssen Chromium und cage installiert sein. Streams mit Kopierschutz (DRM) laufen nicht. Bleibt das Video klein oder erscheint das falsche im Vollbild, bearbeite die Seite und wähle unter **Vollbild** eine andere Art. Siehe [Webseiten](web).
+
 ## Ein Fernsehsender zeigt kein Bild
 Siehe [Fernsehen](tv). Multicast-Sender brauchen einen Router, der sie ins Netz des Players weiterleitet. Sender über HTTP brauchen ihren Port in der Konfiguration des Players. Das Protokoll des Players nennt den Sender, den er nicht empfangen konnte.

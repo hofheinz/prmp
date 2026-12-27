@@ -2,7 +2,7 @@
 
 Eine Gruppe schaltet mehrere Lampen mit einem einzigen Zigbee-Befehl, sodass sie sich genau gleichzeitig ändern. [Räume](lights-rooms) sind ebenfalls Gruppen. Andere Gruppen können über Räume hinweg reichen, etwa „Alle Lampen“ oder „Deckenlampen“.
 
-- **Neue Gruppe** legt eine Gruppe an. Wähle dann ihre Lampen. Eine Lampe kann in mehreren Gruppen sein, aber nur in einem Raum.
+- **+** legt eine Gruppe an. Wähle dann in ihrem Menü ihre Lampen. Eine Lampe kann in mehreren Gruppen sein, aber nur in einem Raum.
 - Öffne eine Gruppe, um sie zu schalten, zu dimmen und Szenen zu speichern, genau wie bei einem Raum.
 - **In einen Raum umwandeln** und **In eine einfache Gruppe umwandeln** im Menü ändern, was die Gruppe ist.
 - Beim Löschen einer Gruppe werden ihre Szenen gelöscht. Die Lampen bleiben gekoppelt.

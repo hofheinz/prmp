@@ -32,8 +32,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,6 +91,20 @@ import io.github.hofheinz.prmp.api.GuideDay
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.api.Recording
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.clock
+import io.github.hofheinz.prmp.ui.clock24
+import io.github.hofheinz.prmp.ui.components.ChoiceChip
+import io.github.hofheinz.prmp.ui.components.ChoiceItem
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.LoadError
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.Menu
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.dayLabel
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,8 +114,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** A day of the illustrated TV guide: [data] once loaded, else [error] or on its way. */
 data class GuidePageUi(
@@ -140,19 +150,20 @@ class GuidePageViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** The day shown, again; what is there stays until the new one arrives. */
     fun load() {
+        val api = repo.api ?: return
         val day = _state.value.day
         loading?.cancel()
         _state.update { it.copy(error = null) }
         loading = viewModelScope.launch {
             try {
-                val from = DayPart.EARLY.start(day)
-                val d = repo.api!!.guideDay(from, DayPart.NIGHT.end(day))
+                val d = api.guideDay(DayPart.EARLY.start(day), DayPart.NIGHT.end(day))
                 days[day] = d
                 val last = if (d.until > 0) tvDay(d.until - 1) else day
                 _state.update { if (it.day == day) it.copy(data = d, last = last) else it }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.update { if (it.day == day) it.copy(error = e.message ?: e.toString()) else it }
+                _state.update { if (it.day == day) it.copy(error = repo.why(e)) else it }
             }
         }
     }
@@ -168,7 +179,8 @@ private val PRIME_BAR = 28.dp
  * side by side, with pictures and descriptions where there is room. The
  * parts of the day begin at the same height in all columns. [channels]: the
  * visible ones, in list order; [groups] and [group]: to show only some;
- * [narrow]: more columns at once. A tap on a programme opens its details
+ * [narrow]: more columns at once; [admin]: this device can set the guide
+ * up while there is none. A tap on a programme opens its details
  * ([onProgramme]), one on a channel's name all of its programmes; the
  * button at the bottom opens the search ([onSearch]).
  */
@@ -179,12 +191,12 @@ fun GuidePage(
     group: String?,
     onGroup: (String?) -> Unit,
     narrow: Boolean,
+    admin: Boolean,
     recordings: List<Recording>,
     now: Long,
     onProgramme: (Channel, Programme) -> Unit,
     onChannel: (Channel) -> Unit,
     onSearch: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val vm: GuidePageViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -192,7 +204,7 @@ fun GuidePage(
     // Opened yesterday and looked at again: today.
     LaunchedEffect(today) { if (state.day < today) vm.show(today) }
     val place = rememberPlace()
-    Column(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         DayChips(today, state.day, state.last, groups, group, onGroup) { day ->
             if (place.goal == null) place.goal = Goal.SAME
             vm.show(day)
@@ -203,9 +215,12 @@ fun GuidePage(
             data?.channels.orEmpty().mapNotNull { c -> byId[c.channel]?.takeIf { group == null || it.group == group }?.let { it to c.programmes } }
         }
         when {
-            data == null && state.error != null -> Notice(state.error.orEmpty(), vm::load)
-            data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            columns.isEmpty() -> Notice(stringResource(if (data.fetched == 0L) R.string.guide_missing else R.string.guide_empty), null)
+            data == null -> when (val why = state.error) {
+                null -> Loading()
+                else -> LoadError(why, vm::load)
+            }
+            data.fetched == 0L -> NoGuide(admin)
+            columns.isEmpty() -> EmptyText(stringResource(R.string.guide_empty))
             else -> Page(columns, state.day, today, narrow, recordings, now, place, { vm.show(today) }, onProgramme, onChannel, onSearch)
         }
     }
@@ -232,11 +247,12 @@ private fun rememberPlace(): Place {
     return remember(scroll, across) { Place(scroll, across, goal, part) }
 }
 
+/** The player has no TV guide yet: who sets it up, and where. */
 @Composable
-private fun Notice(text: String, onRetry: (() -> Unit)?) {
-    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (onRetry != null) Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+private fun NoGuide(admin: Boolean) {
+    val nav = LocalNavigator.current
+    EmptyText(stringResource(if (admin) R.string.guide_missing_admin else R.string.guide_missing)) {
+        if (admin) Button(onClick = nav::tvSettings) { Text(stringResource(R.string.guide_set_up)) }
     }
 }
 
@@ -258,30 +274,22 @@ private fun DayChips(
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (first > 0) {
             item {
-                var open by remember { mutableStateOf(false) }
+                val menu = rememberMenu()
                 Box {
                     FilterChip(
                         selected = group != null,
-                        onClick = { open = true },
+                        onClick = menu::show,
                         label = { Text(group ?: stringResource(R.string.guide_all_channels), maxLines = 1) },
                         trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
                     )
-                    DropdownMenu(open, onDismissRequest = { open = false }) {
-                        (listOf(null) + groups).forEach { g ->
-                            DropdownMenuItem(
-                                text = { Text(g ?: stringResource(R.string.guide_all_channels), fontWeight = if (g == group) FontWeight.Bold else null) },
-                                onClick = {
-                                    open = false
-                                    onGroup(g)
-                                },
-                            )
-                        }
+                    Menu(menu) {
+                        for (g in listOf(null) + groups) ChoiceItem(g ?: stringResource(R.string.guide_all_channels), g == group) { onGroup(g) }
                     }
                 }
             }
         }
         items(days, key = { it.toEpochDay() }) { d ->
-            FilterChip(selected = d == day, onClick = { onDay(d) }, label = { Text(dayLabel(d.midnight(), today.midnight())) })
+            ChoiceChip(dayLabel(d.midnight(), today.midnight()), d == day) { onDay(d) }
         }
     }
 }

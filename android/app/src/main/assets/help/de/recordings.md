@@ -16,20 +16,21 @@ Aufnahmen werden im Abschnitt **[recordings]** der Konfiguration des Players ein
 Die Schaltfläche zeigt, was geplant ist:
 - Ein roter Ring bedeutet: nicht aufgenommen.
 - Ein gefüllter roter Punkt bedeutet: Die Aufnahme ist geplant. Während der Aufnahme pulsiert der Punkt. Im TV-Programm steht unter der Sendung außerdem **Aufnahme geplant** oder **Wird gerade aufgenommen**.
-- Tippe auf eine geplante Aufnahme, um sie abzusagen. Tippe auf eine laufende Aufnahme, um sie zu beenden. Vorher fragt die App nach. Das bisher Aufgenommene bleibt erhalten.
+- Tippe auf eine geplante Aufnahme, um sie abzusagen. **Rückgängig** holt sie zurück. Tippe auf eine laufende Aufnahme, um sie zu beenden. Vorher fragt die App nach. Das bisher Aufgenommene bleibt erhalten.
 
 Auch auf dem Fernseher kannst du mit der Fernbedienung Aufnahmen planen. In beiden TV-Programmen dort (siehe [Fernsehen](tv)) nimmt die **rote** Taste die gewählte Sendung auf, und die Details einer Sendung haben eine Schaltfläche dafür. Dieselbe Taste oder Schaltfläche sagt eine geplante Aufnahme wieder ab. Um eine laufende zu beenden, drücke zweimal. Kann eine Aufnahme nicht beginnen, zeigt der Fernseher den Grund. Abspielen kannst du Aufnahmen in der App.
 
 ## Aufnahmen verwalten
-Die Schaltfläche **Aufnahmen** oben im Reiter Fernsehen zeigt die geplanten, laufenden und fertigen Aufnahmen und den Platz, den sie belegen:
-- Tippe auf eine Aufnahme, um sie auf dem Fernseher abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Der Pfeil spielt sie von Anfang an ab. Eine laufende Aufnahme kannst du ansehen, so weit sie schon aufgenommen ist.
-- Die Stopp-Schaltfläche beendet eine laufende Aufnahme (das Aufgenommene bleibt erhalten) oder sagt eine geplante ab.
-- Der Papierkorb löscht eine Aufnahme mit ihrer Datei.
-- Die Lupe oben filtert die Liste nach Titel oder Sender.
+Die Schaltfläche **Aufnahmen** oben im Reiter Fernsehen zeigt die Aufnahmen und den Platz, den sie belegen: zuerst die laufenden und geplanten in ihrer zeitlichen Reihenfolge, dann die fertigen, die neuesten zuerst.
+- Tippe auf eine Aufnahme, um sie auf dem Fernseher abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Eine laufende Aufnahme kannst du ansehen, so weit sie schon aufgenommen ist.
+- Das Menü **⋮** daneben oder langes Drücken auf die Aufnahme bietet alles Weitere: **Von vorn** spielt sie von Anfang an ab, und **Info** zeigt, was das TV-Programm über die Sendung sagt.
+- **Aufnahme absagen** sagt eine geplante ab. **Rückgängig** holt sie zurück. **Aufnahme beenden** beendet nach einer Rückfrage eine laufende. Das bisher Aufgenommene bleibt erhalten.
+- **Löschen** löscht nach einer Rückfrage eine Aufnahme mit ihrer Datei.
+- Die Lupe oben findet Aufnahmen nach Titel oder Sender.
 
 Neben jeder Datei legt der Player eine kleine Notiz mit Sender, Titel und Zeiten ab (DATEI.json). So findet er die Aufnahmen auch nach einer Neuinstallation wieder.
 
 ## Wenn eine Aufnahme scheitert
 Bricht der Stream eines Senders ab, öffnet der Player ihn wieder, solange die Sendung läuft. Die Aufnahme zeigt dann an, dass sie Lücken hat. Eine Aufnahme, bei der nichts Brauchbares ankam, steht mit dem Grund als fehlgeschlagen in der Liste. Auf dem Datenträger bleibt dann nichts zurück.
 
-Internet-Sender (HLS) kopiert ffmpeg, wenn es auf dem Player installiert ist, mit allen Tonspuren. Sonst kopiert sie mpv, mit der Tonspur, die es abspielen würde. Bis Version 0.6.12 wurden Internet-Sender als winzige, nicht abspielbare Datei gespeichert. Solche Dateien räumt der Player nach dem Update von selbst auf.
+Internet-Sender (HLS) kopiert ffmpeg, wenn es auf dem Player installiert ist, mit allen Tonspuren. Sonst kopiert sie mpv, mit der Tonspur, die es abspielen würde.

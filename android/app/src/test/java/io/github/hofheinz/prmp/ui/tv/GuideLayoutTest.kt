@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.tv
 
 import io.github.hofheinz.prmp.api.Programme
+import io.github.hofheinz.prmp.ui.daysBetween
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

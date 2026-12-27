@@ -344,9 +344,15 @@ impl Recorder {
     const COLS: &'static str =
         "id, channel_id, channel, title, descr, start, stop, state, file, bytes, began, ended, error, resume_ms";
 
+    /// First what runs or is planned, in the order it comes, then what is
+    /// recorded, the latest first.
     pub fn list(&self) -> anyhow::Result<Vec<Recording>> {
         let conn = self.db.conn();
-        let mut q = conn.prepare(&format!("SELECT {} FROM recordings ORDER BY start DESC, id DESC", Self::COLS))?;
+        let mut q = conn.prepare(&format!(
+            "SELECT {} FROM recordings ORDER BY state IN ('scheduled', 'recording') DESC,
+             CASE WHEN state IN ('scheduled', 'recording') THEN start ELSE -start END, id",
+            Self::COLS
+        ))?;
         let mut list = q.query_map([], Self::row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         self.count(&mut list);
         Ok(list)

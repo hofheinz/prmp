@@ -10,9 +10,9 @@ Neben dem Abbild liegt eine .nfo-Datei mit **show** statt **movie** sowie mit St
 Fehlen Staffel und Disc in der .nfo-Datei, genügt auch ein Dateiname wie **Serie-S2D3.iso**. Die Serie heißt dann nach dem, was vor S2D3 steht, oder nach dem Ordner. Statt einer .nfo-Datei kann auch eine Metadaten-Datei von prmp neben dem Abbild liegen (siehe Metadaten-Dateien unten). Alle Discs einer Serie erscheinen unter [Filme und Serien](videos) als ein Eintrag. Öffne ihn, um Staffeln und Discs zu sehen.
 
 ## Folgen
-- Die Seite einer Disc listet ihre Folgen auf. Tippe auf eine Folge, um sie abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Ihr Menü spielt sie von Anfang an ab oder markiert sie als nicht gesehen.
-- **Abspielen** oder **Weiter: Folge …** startet die erste noch nicht gesehene Folge. Die weiteren Folgen der Disc laufen danach nacheinander.
-- **Weitere Titel** enthält den Titel mit allen Folgen am Stück und die Extras. Ist einer davon doch eine Folge, wähle daneben **Folge…**.
+- Die Seite einer Disc listet ihre Folgen auf. Tippe auf eine Folge, um sie abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Ihr Menü (⋮ oder ein langer Druck) spielt sie von vorn ab oder markiert sie als nicht gesehen.
+- **Abspielen** oder **Fortsetzen: Folge …** startet die erste noch nicht gesehene Folge. Die weiteren Folgen der Disc laufen danach nacheinander.
+- **Weitere Titel** enthält den Titel mit allen Folgen am Stück und die Extras. Ist einer davon doch eine Folge, wähle in seinem Menü **Folgennummer…**.
 
 So unterscheidet der Player Folgen von Extras:
 - Ein Titel, der abspielt, was mehrere andere Titel abspielen, ist der Titel mit allen Folgen am Stück. Das liest der Player aus dem Aufbau der Disc.
@@ -24,17 +24,17 @@ Enthalten die Discs einer Staffel mehr Folgen, als der Episodenführer kennt, we
 ## Nummerierung
 Die Folgen werden über die Discs einer Staffel gezählt: Disc 3 beginnt nach den Folgen von Disc 1 und 2, so wie der Player sie auf diesen Discs findet. Unter **Folgen** steht, was er gezählt hat, etwa „Disc 1: 1–4, Disc 2: 5–8“.
 - Hast du eine frühere Disc selbst nummeriert, zählt der Player ab deren letzter Folge weiter.
-- Fehlt eine frühere Disc in der Bibliothek oder lässt sie sich nicht lesen, nimmt der Player an, dass sie so viele Folgen enthält wie die anderen Discs im Durchschnitt. Die Nummern gelten dann als geschätzt und tragen ein Fragezeichen. Tippe auf den Hinweis, um sie zu korrigieren.
+- Fehlt eine frühere Disc in der Bibliothek oder lässt sie sich nicht lesen, nimmt der Player an, dass sie so viele Folgen enthält wie die anderen Discs im Durchschnitt. Die Nummern gelten dann als geschätzt und tragen ein Fragezeichen. **Folgen nummerieren…** beim Hinweis korrigiert sie.
 - Von dir festgelegte Nummern gehen immer vor.
 
 Stimmen die Nummern nicht, etwa weil eine Disc eine Doppelfolge als zwei Titel enthält, wähle **Folgen nummerieren…** und gib die Nummer der ersten Folge auf der Disc ein. Die späteren Discs der Staffel zählen von dieser Folge aus weiter.
 
-Auch einen einzelnen Titel kannst du nummerieren: Wähle in seinem Menü **Folgennummer…**. Wähle dann seine Folge aus der Liste der Folgen der Staffel oder tippe die Nummer ein. Sobald die Folgen nachgeschlagen sind, zeigt die Liste ihre Titel aus dem Episodenführer. Sie zeigt auch, welcher Titel der Disc eine Folge gerade hat. Mit einem aktuellen Player kannst du auch eine andere Staffel wählen, etwa für ein Special auf der Disc. Eine solche Folge erscheint mit ihrer Staffel und zählt nicht für die Nummerierung dieser Staffel.
+Auch einen einzelnen Titel kannst du nummerieren: Wähle in seinem Menü **Folgennummer…**. Wähle dann seine Folge aus der Liste der Folgen der Staffel oder tippe die Nummer ein. Sobald die Folgen nachgeschlagen sind, zeigt die Liste ihre Titel aus dem Episodenführer. Sie zeigt auch, welcher Titel der Disc eine Folge gerade hat. Du kannst auch eine andere Staffel wählen, etwa für ein Special auf der Disc. Eine solche Folge erscheint mit ihrer Staffel und zählt nicht für die Nummerierung dieser Staffel.
 - Die anderen Folgen auf der Disc werden von der gewählten Folge aus nummeriert: Die Titel davor zählen bis zu ihr hin, die Titel danach von ihr aus weiter.
 - **Keine Folge** verschiebt einen Titel, der keine Folge ist, zu den weiteren Titeln.
 - **Automatisch zählen** vergisst die Einstellung.
 - Ein Titel kann zwei Folgen enthalten, etwa ein Pilotfilm doppelter Länge, den der Episodenführer als Teil 1 und Teil 2 aufführt. Wähle dann die erste davon und stelle **Folgen in diesem Titel** auf 2. Der Titel erscheint dann als Folgen 1–2 mit dem gemeinsamen Namen („Pilot“), und der nächste Titel ist Folge 3.
-- **Umbenennen…** im Menü eines Titels gibt ihm einen eigenen Namen statt des Namens aus dem Episodenführer. Das hilft in allen Fällen, die sonst nicht passen. Ein leerer Name bringt den Namen aus dem Episodenführer zurück.
+- **Umbenennen** im Menü eines Titels gibt ihm einen eigenen Namen statt des Namens aus dem Episodenführer. Das hilft in allen Fällen, die sonst nicht passen. Ein leerer Name bringt den Namen aus dem Episodenführer zurück.
 
 Der Player speichert die Nummern je Disc. Nummerierst du die ganze Disc neu, ersetzt das diese Nummern.
 
@@ -63,8 +63,6 @@ TVmaze nummeriert die Staffeln mancher Serien nach Jahr statt mit 1, 2, 3, bei C
 - Auf Discs mit mehreren Staffeln wie S6+7D1 zählen die Folgen in der ersten Staffel weiter, also St. 6 F. 14, F. 15 und so weiter. Das gilt, bis du festlegst, wo die nächste Staffel beginnt (Menü eines Titels → **Folgennummer…**). Die Namen stimmen in jedem Fall.
 - Das funktioniert bis zur ersten Staffel, von der keine Disc in der Bibliothek ist.
 - Fehlen dem Episodenführer nur einzelne Staffeln der Discs, nennt die Seite die Staffel, die ihm fehlt.
-
-Schlage die Details nach einem Update des Players noch einmal nach. Ältere Versionen haben nur die Folgen des Episodenführers aus den Staffeln der Discs behalten.
 
 ## Metadaten-Dateien
 Stimmen die Folgen, kann der Player alles, was er über ein Video weiß, in eine eigene Datei schreiben. Dazu tippst du auf [Einstellungen](settings) → Player → **Metadaten-Dateien exportieren**, oder du führst auf dem Player **prmpctl videos export-metadata** aus. Eine Datei enthält:

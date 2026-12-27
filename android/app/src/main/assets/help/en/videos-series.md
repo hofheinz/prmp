@@ -10,9 +10,9 @@ An .nfo file next to the disc image, with **show** instead of **movie**, and the
 Without season and disc in the .nfo file, a name such as **Series-S2D3.iso** works too. The series is then named after what comes before S2D3, or after the folder. Instead of an .nfo file, a metadata file of prmp's own can sit next to the image (see Metadata files below). All discs of a series appear as one entry in [Films and series](videos); open it to see the seasons and discs.
 
 ## Episodes
-- The disc's page lists its episodes. Tap one to play it; it continues where you stopped it. Its menu plays it from the start or marks it as not watched.
-- **Play** (or **Continue**) starts the first episode not yet watched. The following episodes of the disc play one after the other.
-- **Other titles** holds the title with all episodes in one, and the extras. If one of them is an episode after all, choose **Episode…** next to it.
+- The disc's page lists its episodes. Tap one to play it; it continues where you stopped it. Its menu (⋮ or a long press) plays it from the start or marks it as not watched.
+- **Play** (or **Resume: episode …**) starts the first episode not yet watched. The following episodes of the disc play one after the other.
+- **Other titles** holds the title with all episodes in one, and the extras. If one of them is an episode after all, choose **Episode number…** in its menu.
 
 How the player tells episodes from extras:
 - A title that plays what several other titles play is the one with all episodes in one. The player reads this from the disc's structure.
@@ -24,17 +24,17 @@ If the discs of a season hold more episodes than the episode guide lists, the di
 ## Numbering
 Episode numbers are counted over the discs of a season: disc 3 starts after the episodes of discs 1 and 2, as the player finds them on those discs. Below **Episodes** the page says what it counted, for example "Disc 1: 1–4, Disc 2: 5–8".
 - If you numbered an earlier disc yourself, the count goes on from that disc's last episode.
-- If an earlier disc is not in the library (or cannot be read), the player assumes that it holds as many episodes as the other discs on average. The numbers are then marked as estimated, with a question mark. Tap the note to correct them.
+- If an earlier disc is not in the library (or cannot be read), the player assumes that it holds as many episodes as the other discs on average. The numbers are then marked as estimated, with a question mark. **Number the episodes…** next to the note corrects them.
 - Numbers you set always win.
 
 If the numbers are wrong (for example because a disc holds a double episode as two titles), choose **Number the episodes…** and enter the number of the first episode on the disc. The later discs of the season count on from it.
 
-A single title can be numbered too: its menu → **Episode number…**. Pick its episode from the list of the season's episodes, or type the number. Once the episodes were looked up, the list shows their titles from the episode guide, and it says which title of the disc holds an episode now. With a recent player you can also choose another season, for example for a special on the disc. Such an episode is shown with its season and does not count for this season's numbering.
+A single title can be numbered too: its menu → **Episode number…**. Pick its episode from the list of the season's episodes, or type the number. Once the episodes were looked up, the list shows their titles from the episode guide, and it says which title of the disc holds an episode now. You can also choose another season, for example for a special on the disc. Such an episode is shown with its season and does not count for this season's numbering.
 - The other episodes on the disc are numbered from the chosen one: the ones before it up to it, the ones after it on from it.
 - **No episode** moves a title that is not an episode to the other titles.
 - **Count automatically** forgets the setting.
 - If one title holds two episodes (a double-length pilot that the episode guide lists as Part 1 and Part 2), choose the first of them and set **Episodes in this title** to 2. The title is then shown as episodes 1–2 with the common name ("Pilot"), and the next title is episode 3.
-- **Rename…** in a title's menu gives it a name of your own instead of the guide's, for any case that does not fit. An empty name brings back the guide's name.
+- **Rename** in a title's menu gives it a name of your own instead of the guide's, for any case that does not fit. An empty name brings back the guide's name.
 
 The player keeps the numbers per disc. Numbering the whole disc anew replaces them.
 
@@ -63,8 +63,6 @@ TVmaze numbers the seasons of some series by year instead of 1, 2, 3 (Columbo: 1
 - On discs of several seasons (S6+7D1, …) the episodes count on in the first season (S6 E14, E15, …) until you set where the next season begins (a title's menu → **Episode number…**). The names are right either way.
 - This works up to the first season of which no disc is in the library.
 - If only some of the discs' seasons are missing from the guide, the page says which season the guide lacks.
-
-After updating the player, look the details up once more. Earlier versions kept only the guide's episodes of the discs' seasons.
 
 ## Metadata files
 Once the episodes are right, the player can write down everything it knows about each video, in one file per video: [Settings](settings) → Player → **Export metadata files**, or **prmpctl videos export-metadata** on the player. A file holds:

@@ -118,8 +118,13 @@ async fn search(State(app): State<AppState>, Query(q): Query<SearchQ>) -> ApiRes
         return Err(ApiError::bad("query too long"));
     }
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let (albums, tracks) = from(&app, move |lib| Ok(lib.search(&q.q, limit)?)).await?;
-    Ok(Json(json!({"albums": albums, "tracks": tracks})))
+    let images = app.artist_images.clone();
+    from(&app, move |lib| {
+        let mut found = lib.search(&q.q, limit)?;
+        found.artists.iter_mut().for_each(|a| with_download(&images, a));
+        Ok(Json(json!(found)))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -184,7 +189,7 @@ async fn cover(
 
 /// A downloaded picture is shown instead of one from the folders (it was
 /// asked for).
-fn with_download(images: &crate::artist_images::ArtistImages, a: &mut prmp_library::Artist) {
+pub(super) fn with_download(images: &crate::artist_images::ArtistImages, a: &mut prmp_library::Artist) {
     let mbid = crate::artist_images::single_mbid(a.mbid.as_deref());
     if let Some((_, version)) = images.image(&a.name, mbid.as_deref()) {
         a.has_image = true;

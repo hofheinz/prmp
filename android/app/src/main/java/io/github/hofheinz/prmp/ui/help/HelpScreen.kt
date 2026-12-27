@@ -2,19 +2,15 @@ package io.github.hofheinz.prmp.ui.help
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -22,11 +18,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -39,8 +36,10 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.data.readText
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ContentColumn
 
 /** Help topics in the app's language (English if there is none). */
 object Help {
@@ -61,21 +60,22 @@ object Help {
     }
 }
 
-/** The help button for a screen's top bar. */
+/** The help button for a screen's top bar: [onOpen] shows [topic]. */
 @Composable
-fun HelpAction(topic: String) {
-    val nav = LocalNavigator.current
-    IconButton(onClick = { nav.help(topic) }) {
+fun HelpAction(topic: String, onOpen: (String) -> Unit = LocalNavigator.current::help) {
+    IconButton(onClick = { onOpen(topic) }) {
         Icon(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help))
     }
 }
 
-/** The help on [topic] (`assets/help/LANG/TOPIC.md` in the app's language, else English, else the index); links open other topics or the browser. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The help on [topic] (`assets/help/LANG/TOPIC.md` in the app's language,
+ * else English, else the index); links open other topics ([onTopic]) or the
+ * browser.
+ */
 @Composable
-fun HelpScreen(topic: String, onBack: () -> Unit) {
+fun HelpScreen(topic: String, onBack: () -> Unit, onTopic: (String) -> Unit = LocalNavigator.current::help) {
     val ctx = LocalContext.current
-    val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
     val doc = remember(topic) { Help.load(ctx, topic) ?: Help.load(ctx, Help.INDEX) }
     val linkColor = MaterialTheme.colorScheme.primary
@@ -88,18 +88,15 @@ fun HelpScreen(topic: String, onBack: () -> Unit) {
                 LinkAnnotation.Clickable(
                     s.target,
                     TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                ) { if (s.target.startsWith("https://")) uri.openUri(s.target) else nav.help(s.target) },
+                ) { if (s.target.startsWith("https://")) uri.openUri(s.target) else onTopic(s.target) },
             ) { append(s.text) }
         }
     }
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(doc?.title ?: stringResource(R.string.help)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        AppBar(doc?.title ?: stringResource(R.string.help), onBack)
+        ContentColumn {
             LazyColumn(
-                Modifier.widthIn(max = 760.dp).fillMaxSize(),
+                Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -109,7 +106,7 @@ fun HelpScreen(topic: String, onBack: () -> Unit) {
                             b.text,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
                         )
                         is HelpText.Block.Para -> Text(text(b.spans), style = MaterialTheme.typography.bodyLarge)
                         is HelpText.Block.Bullet -> Row {
@@ -120,7 +117,7 @@ fun HelpScreen(topic: String, onBack: () -> Unit) {
                 }
                 if (topic != Help.INDEX) {
                     item {
-                        TextButton(onClick = { nav.help(Help.INDEX) }) {
+                        TextButton(onClick = { onTopic(Help.INDEX) }) {
                             Icon(Icons.AutoMirrored.Filled.HelpOutline, null, Modifier.padding(end = 8.dp))
                             Text(stringResource(R.string.help_all_topics))
                         }

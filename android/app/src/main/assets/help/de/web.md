@@ -8,24 +8,25 @@ Im Reiter Web öffnet der Player Webseiten auf dem Fernseher, in seinem eigenen 
 - Tippe in der Liste auf eine Seite. Sie öffnet sich auf dem Fernseher, und auf diesem Gerät öffnet sich das **Touchpad**.
 - Melde dich an und suche das Video. Mit diesem Gerät bewegst du den Zeiger auf dem Fernseher, klickst, blätterst und gibst Text ein (siehe unten). Videos, die die Seite von selbst abspielt, etwa Vorschauen, bleiben unberührt.
 - Starte das gewünschte Video oder klicke es an. Tippe dann auf **Auf dem Fernseher ansehen**. Du kannst auch **▶** auf der TV-Fernbedienung drücken.
-- Der Player übernimmt. Er zeigt das gewählte Video im Vollbild. Ist **Stream an mpv übergeben** eingeschaltet, spielt er stattdessen den Stream des Videos mit mpv ab.
+- Der Player übernimmt. Er zeigt das gewählte Video im Vollbild. Ist für die Seite **Außerhalb des Browsers abspielen** gewählt, spielt er das Video stattdessen wie einen Fernsehsender ab.
 
-Auch die Mediatheken der Sender (ARD, ZDF und andere) lassen sich als Seiten öffnen. Schneller durchsuchst du sie unter [Online-Videos](online) → **Mediatheken**, wo ihre Sendungen gleich mit mpv laufen.
+Auch die Mediatheken der Sender (ARD, ZDF und andere) lassen sich als Seiten öffnen. Schneller durchsuchst du sie unter [Online-Videos](online) → **Mediatheken**, wo ihre Sendungen sofort laufen.
 
 Als gewählt gilt das Video, das du zuletzt gestartet oder angeklickt hast. Gibt es keines, ist es das größte Video der Seite. Verlässt du das Vollbild, bist du wieder bei der Auswahl und kannst ein anderes Video wählen.
 
 ## Seiten
 Deine Seiten sind auf dem Player gespeichert. Daher sieht jedes gekoppelte Gerät dieselbe Liste.
 - Tippe auf eine Seite, um sie auf dem Fernseher zu öffnen.
-- Ziehe am Griff, um die Reihenfolge zu ändern. Das Menü einer Seite enthält **Bearbeiten**, **An den Anfang verschieben** und **Löschen**.
+- Ziehe am Griff, um die Reihenfolge zu ändern. Das Menü einer Seite enthält **Bearbeiten**, **An den Anfang verschieben**, **Ans Ende verschieben** und **Löschen**.
 - **+** fügt eine Seite hinzu. Die Link-Schaltfläche (**Adresse öffnen**) öffnet eine Adresse einmalig, ohne sie zu speichern.
+- Die Lupe oben filtert die Liste nach Name und Adresse. Solange sie gefiltert ist, lässt sich die Reihenfolge nicht ändern.
 
 Für jede Seite legst du fest:
 - **Vollbild** legt fest, was beim Start der Wiedergabe geschieht. *Automatisch* betätigt die Vollbild-Schaltfläche der Seite, die der Player an ihrer Bezeichnung erkennt. Findet er keine, zeigt er das Video oder den Rahmen, in dem es läuft, im Vollbild an. *Video* zeigt immer das Video selbst im Vollbild, ohne die Bedienelemente der Seite. *Taste* drückt eine Taste, denn manche Seiten wechseln mit **f** ins Vollbild. *Schaltfläche* klickt auf das Element mit dem angegebenen CSS-Selektor. Das ist für Seiten gedacht, auf denen die automatische Erkennung nichts findet. *Aus* lässt die Seite unverändert.
-- **Stream an mpv übergeben**: Der Browser ermittelt nur den Stream (HLS oder DASH) des gewählten Videos und übergibt ihn an mpv. mpv spielt ihn wie einen Fernsehsender ab. Das läuft flüssiger und nutzt die Videoeinstellungen für Filme, also Anzeigemodus, HDR und Raumklang. Verwende das nur, wenn der Anbieter es erlaubt. Die Seite wird geschlossen, sobald mpv übernimmt.
+- **Außerhalb des Browsers abspielen**: Der Browser ermittelt nur den Stream (HLS oder DASH) des gewählten Videos, und der Player spielt ihn wie einen Fernsehsender ab. Das läuft flüssiger und nutzt die Videoeinstellungen für Filme, also Anzeigemodus, HDR und Raumklang. Verwende das nur, wenn der Anbieter es erlaubt. Die Seite wird geschlossen, sobald der Stream läuft.
 - **Automatisch starten**: Der Player übernimmt, sobald irgendein Video läuft, ohne **Auf dem Fernseher ansehen**. Das eignet sich für Seiten, die nur das gewünschte Video zeigen und keine Vorschauen.
 
-Übergibt der Player den Stream an mpv, wählt er von den Qualitätsstufen des Streams die beste, die er flüssig abspielen kann. Bei HEVC, das der Pi in Hardware dekodiert, ist das jede Größe. Bei anderen Formaten wie H.264 ist es höchstens 1080p. Die Konfiguration des Players kann eine andere Grenze setzen (**[web] stream_limit**). Steht der **Anzeigemodus** auf *Auto* ([Einstellungen](settings) → TV & Video), schaltet der Fernseher auf Auflösung und Bildrate dieser Stufe. Ein 1080p-Stream mit 60 Bildern pro Sekunde läuft dann zum Beispiel in 1080p mit 60 Hz, und der Fernseher skaliert ihn hoch statt des Players.
+Spielt der Player ein Video außerhalb des Browsers ab, wählt er von den Qualitätsstufen des Streams die beste, die er flüssig abspielen kann. Bei HEVC, das der Pi in Hardware dekodiert, ist das jede Größe. Bei anderen Formaten wie H.264 ist es höchstens 1080p. Die Konfiguration des Players kann eine andere Grenze setzen (**[web] stream_limit**). Steht der **Anzeigemodus** auf *Auto* ([Einstellungen](settings) → TV & Video), schaltet der Fernseher auf Auflösung und Bildrate dieser Stufe. Ein 1080p-Stream mit 60 Bildern pro Sekunde läuft dann zum Beispiel in 1080p mit 60 Hz, und der Fernseher skaliert ihn hoch statt des Players.
 
 ## Das Touchpad
 Die Seite erscheint nur auf dem Fernseher, mit einem Mauszeiger. **Touchpad** macht dieses Gerät zum Touchpad dafür. Du findest es in „Läuft gerade“ und als Maus-Schaltfläche oben im Reiter Web.

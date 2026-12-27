@@ -1,6 +1,7 @@
 package io.github.hofheinz.prmp.ui.pages
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,58 +13,44 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,28 +60,54 @@ import io.github.hofheinz.prmp.api.InfoItem
 import io.github.hofheinz.prmp.api.InfoLeague
 import io.github.hofheinz.prmp.api.InfoPage
 import io.github.hofheinz.prmp.api.InfoPlace
+import io.github.hofheinz.prmp.api.InfoSettings
 import io.github.hofheinz.prmp.api.NamedText
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.data.PlayerRepository
+import io.github.hofheinz.prmp.data.Loader
+import io.github.hofheinz.prmp.data.Lookup
+import io.github.hofheinz.prmp.data.detailsLanguage
 import io.github.hofheinz.prmp.data.has
-import io.github.hofheinz.prmp.ui.MenuItem
 import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.CheckRow
+import io.github.hofheinz.prmp.ui.components.ChoiceChips
+import io.github.hofheinz.prmp.ui.components.ChoiceSetting
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
+import io.github.hofheinz.prmp.ui.components.ContentColumn
+import io.github.hofheinz.prmp.ui.components.DragHandle
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.KeptBox
+import io.github.hofheinz.prmp.ui.components.LiveSlider
+import io.github.hofheinz.prmp.ui.components.LoadError
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.Menu
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
+import io.github.hofheinz.prmp.ui.components.MoveItems
+import io.github.hofheinz.prmp.ui.components.NameDialog
+import io.github.hofheinz.prmp.ui.components.QueryField
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.components.SettingRow
+import io.github.hofheinz.prmp.ui.components.label
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.components.rememberReordering
+import io.github.hofheinz.prmp.ui.components.reorderableItem
+import io.github.hofheinz.prmp.ui.components.searchWords
 import io.github.hofheinz.prmp.ui.openUrl
-import io.github.hofheinz.prmp.ui.settings.Choice
+import io.github.hofheinz.prmp.ui.plural
 import io.github.hofheinz.prmp.ui.settings.KeyDialog
 import io.github.hofheinz.prmp.ui.settings.LearnKeyDialog
 import io.github.hofheinz.prmp.ui.settings.USUAL
 import io.github.hofheinz.prmp.ui.settings.actionName
 import io.github.hofheinz.prmp.ui.settings.actionValue
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.io.IOException
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** Minutes after which a page closes by itself; 0: it stays. */
 private val CLOSE_AFTER = listOf(1, 2, 5, 10, 20, 30, 60, 0)
+
 /** How many leagues an item can have. */
 private const val MAX_LEAGUES = 8
 
@@ -104,11 +117,21 @@ private const val FUEL_KEY_PAGE = "https://creativecommons.tankerkoenig.de/"
 
 // ---- changes (pure, tested) ----
 
-/** [this] with entry [i] moved by [by]. */
-internal fun <T> List<T>.moved(i: Int, by: Int): List<T> {
-    val to = i + by
-    if (i !in indices || to !in indices) return this
-    return toMutableList().apply { add(to, removeAt(i)) }
+/** [this] with entry [from] taken to place [to]. */
+internal fun <T> List<T>.moved(from: Int, to: Int): List<T> {
+    if (from !in indices || to !in indices) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
+}
+
+/** [this] with [f] done to entry [i]. */
+private fun <T> List<T>.with(i: Int, f: (T) -> T): List<T> = mapIndexed { j, it -> if (j == i) f(it) else it }
+
+/** An entry of a list without names of their own: [key] tells it from the others wherever it stands. */
+internal data class Keyed<T>(val key: String, val value: T)
+
+internal fun <T : Any> List<T>.keyed(): List<Keyed<T>> {
+    val seen = mutableMapOf<T, Int>()
+    return map { Keyed("${seen.merge(it, 1, Int::plus)} $it", it) }
 }
 
 /**
@@ -150,87 +173,143 @@ private const val LEARN = "?"
 /** Keys that do too much else to be offered for a page. */
 private val KEPT_KEYS = setOf("up", "down", "left", "right", "select", "back")
 
-/** What is being edited: item [item] of page [page], or a new one (not in the page yet). */
+/** What is being edited: item [item] of page [page], or (null) a new one. */
 private data class Editing(val page: Int, val item: Int?, val value: InfoItem)
 
-/** Set the information pages up: their items, the keys that open them, the fuel prices' key. Saved at once. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Set the information pages up: their items, the keys that open them, the
+ * fuel prices' key. Saved at once. [onView] shows the pages themselves.
+ */
 @Composable
-fun InfoPagesEditor(onBack: () -> Unit) {
+fun InfoPagesEditor(onBack: () -> Unit, onView: () -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val scope = rememberCoroutineScope()
+    val settings by repo.info.collectAsStateWithLifecycle()
+    val pages = settings?.pages.orEmpty()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repo.refreshKeys() }
+
+    // Changes the pages; [order]: where they come from, if they moved (their old numbers).
+    suspend fun change(order: List<Int>? = null, f: (List<InfoPage>) -> List<InfoPage>): Boolean {
+        val old = repo.info.value?.pages ?: return false
+        if (!repo.changeInfo { setInfo(pages = f(old)) }) return false
+        val assigned = repo.keys.value?.assigned.orEmpty().associate { it.key to it.action }
+        val keys = order?.let { keysAfter(assigned, it) }.orEmpty()
+        if (keys.isNotEmpty()) repo.changeKeys(keys)
+        return true
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        AppBar(stringResource(R.string.pages_edit), onBack, help = "info-pages") {
+            if (pages.any { it.items.isNotEmpty() }) {
+                IconButton(onClick = onView) { Icon(Icons.Filled.Visibility, stringResource(R.string.pages_view_here)) }
+            }
+            if (pages.size < (settings?.maxPages ?: 0)) {
+                IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, stringResource(R.string.pages_add_page)) }
+            }
+        }
+        KeptBox(settings, repo::refreshInfo) { s -> Pages(s, ::change) { adding = true } }
+    }
+    if (adding) {
+        NameDialog(
+            stringResource(R.string.pages_add_page),
+            if (pages.isEmpty()) stringResource(R.string.pages_page_home) else "",
+            stringResource(R.string.pages_page_name),
+            max = 40,
+            // Without a name it goes by its number.
+            valid = { true },
+            onDismiss = { adding = false },
+        ) { name -> scope.launch { change { it + InfoPage(name, emptyList()) } } }
+    }
+}
+
+/** The pages of [s] with their items, and what holds for all of them. */
+@Composable
+private fun Pages(s: InfoSettings, change: suspend (order: List<Int>?, (List<InfoPage>) -> List<InfoPage>) -> Boolean, onAdd: () -> Unit) {
     val ctx = LocalContext.current
     val repo = ctx.app.repository
     val scope = rememberCoroutineScope()
-    val settings by repo.info.collectAsStateWithLifecycle()
     val snap by repo.status.collectAsStateWithLifecycle()
     val remote by repo.keys.collectAsStateWithLifecycle()
-    val assigned = remote?.assigned.orEmpty().associate { it.key to it.action }
     var editing by remember { mutableStateOf<Editing?>(null) }
-    var naming by remember { mutableStateOf<Int?>(null) }
-    var deleting by remember { mutableStateOf<Int?>(null) }
-    var keyFor by remember { mutableStateOf<Int?>(null) }
-    var learnFor by remember { mutableStateOf<Int?>(null) }
-    var closing by remember { mutableStateOf(false) }
-    var fuelKey by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        repo.refreshInfo()
-        repo.refreshKeys()
-    }
-    val s = settings
-    val pages = s?.pages.orEmpty()
+    var renaming by rememberSaveable { mutableStateOf<Int?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<Int?>(null) }
+    var keyFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    var fuelKey by rememberSaveable { mutableStateOf(false) }
+    val pages = s.pages
 
-    fun save(new: List<InfoPage>, order: List<Int>? = null) {
-        scope.launch {
-            if (repo.changeInfo { setInfo(pages = new) } && order != null) {
-                val keys = keysAfter(assigned, order)
-                if (keys.isNotEmpty()) repo.changeKeys(keys)
+    suspend fun items(page: Int, f: (List<InfoItem>) -> List<InfoItem>) = change(null) { all -> all.with(page) { it.copy(items = f(it.items)) } }
+    fun add(page: Int, kind: String) {
+        // The place most likely meant: one there is already.
+        val place = (pages[page].items + pages.flatMap { it.items }).firstNotNullOfOrNull { it.place }
+        editing = Editing(page, null, newItem(kind, place))
+    }
+    fun edit(page: Int, e: Keyed<InfoItem>) {
+        val i = pages[page].items.keyed().indexOf(e)
+        if (i >= 0) editing = Editing(page, i, e.value)
+    }
+    fun remove(page: Int, e: Keyed<InfoItem>) = scope.launch {
+        val i = pages[page].items.keyed().indexOf(e)
+        if (i < 0 || !items(page) { it.filterIndexed { j, _ -> j != i } }) return@launch
+        repo.removed(repo.text(R.string.msg_removed, repo.text(infoLabel(e.value.kind)))) {
+            setInfo(pages = repo.info.value?.pages.orEmpty().with(page) { it.copy(items = it.items.toMutableList().apply { add(i.coerceAtMost(size), e.value) }) })
+        }
+    }
+
+    val list = rememberLazyListState()
+    val order = rememberReordering(pages.keyed(), { it.key }, list) { p, to ->
+        val from = pages.keyed().indexOf(p)
+        change(pages.indices.toList().moved(from, to)) { it.moved(from, to) }
+    }
+    val parts = pages.mapIndexed { i, p ->
+        key(i) {
+            rememberReordering(p.items.keyed(), { "$i ${it.key}" }, list) { item, to ->
+                items(i) { all -> all.moved(all.keyed().indexOf(item), to) }
             }
         }
     }
-    fun change(page: Int, f: (List<InfoItem>) -> List<InfoItem>) =
-        save(pages.mapIndexed { i, p -> if (i == page) p.copy(items = f(p.items)) else p })
-
-    val home = stringResource(R.string.pages_page_home)
-    Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.pages_edit)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("info-pages") },
-        )
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                Text(
-                    stringResource(R.string.pages_edit_text),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                if (s == null) {
-                    CircularProgressIndicator(Modifier.padding(32.dp).align(Alignment.CenterHorizontally))
-                    return@Column
+    ContentColumn {
+        LazyColumn(Modifier.fillMaxSize(), state = list) {
+            item { Hint(stringResource(R.string.pages_edit_text)) }
+            if (pages.isEmpty()) {
+                item {
+                    EmptyText(stringResource(R.string.pages_none_text)) {
+                        Button(onClick = onAdd) { Text(stringResource(R.string.pages_add_page)) }
+                    }
                 }
-                pages.forEachIndexed { i, p ->
-                    PageHeader(
-                        infoPageName(s, i),
-                        onRename = { naming = i },
-                        onUp = { save(pages.moved(i, -1), pages.indices.toList().moved(i, -1)) }.takeIf { i > 0 },
-                        onDown = { save(pages.moved(i, 1), pages.indices.toList().moved(i, 1)) }.takeIf { i < pages.lastIndex },
-                        onDelete = { deleting = i },
+            }
+            pages.forEachIndexed { i, p ->
+                val kinds: @Composable () -> Unit = { for (k in INFO_KINDS) MenuItem(infoLabel(k), infoIcon(k)) { add(i, k) } }
+                item {
+                    PageHeader(infoPageName(s, i), kinds.takeIf { p.items.size < s.maxItems }) {
+                        MenuItem(R.string.action_rename, Icons.Filled.Edit) { renaming = i }
+                        order.items.getOrNull(i)?.let { MoveItems(order, it) }
+                        MenuItem(R.string.action_delete, Icons.Filled.Delete) { deleting = i }
+                    }
+                }
+                if (p.items.isEmpty()) item { EmptyPage(kinds) }
+                val r = parts[i]
+                items(r.items, key = r.key, contentType = { "part$i" }) { e ->
+                    val menu = rememberMenu()
+                    ListItem(
+                        leadingContent = { Icon(infoIcon(e.value.kind), null) },
+                        headlineContent = { Text(stringResource(infoLabel(e.value.kind))) },
+                        supportingContent = { Text(infoSummary(e.value)) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                MoreMenu(menu) {
+                                    MenuItem(R.string.action_edit, Icons.Filled.Edit) { edit(i, e) }
+                                    MoveItems(r, e)
+                                    MenuItem(R.string.action_remove, Icons.Filled.Delete) { remove(i, e) }
+                                }
+                                DragHandle(r, e)
+                            }
+                        },
+                        modifier = reorderableItem(r.state, r.key(e), longPress = false).combinedClickable(onLongClick = menu::show) { edit(i, e) },
                     )
-                    p.items.forEachIndexed { j, item ->
-                        ItemRow(
-                            item,
-                            onOpen = { editing = Editing(i, j, item) },
-                            onUp = { change(i) { it.moved(j, -1) } }.takeIf { j > 0 },
-                            onDown = { change(i) { it.moved(j, 1) } }.takeIf { j < p.items.lastIndex },
-                            onRemove = { change(i) { it - item } },
-                        )
-                    }
-                    if (p.items.size < s.maxItems) {
-                        // The place most likely meant: one there is already.
-                        val place = (p.items + pages.flatMap { it.items }).firstNotNullOfOrNull { it.place }
-                        AddItem { kind -> editing = Editing(i, null, newItem(kind, place)) }
-                    }
-                    if (snap.has(Part.KEYS)) {
+                }
+                if (snap.has(Part.KEYS)) {
+                    item {
                         val names = remote?.assigned.orEmpty().filter { infoPageOf(it.action) == i }.map { it.keyText }
                         ListItem(
                             leadingContent = { Icon(Icons.Filled.SettingsRemote, null) },
@@ -240,169 +319,105 @@ fun InfoPagesEditor(onBack: () -> Unit) {
                         )
                     }
                 }
-                if (pages.size < s.maxPages) {
-                    OutlinedButton(
-                        onClick = { if (pages.isEmpty()) save(listOf(InfoPage(home, emptyList()))) else naming = pages.size },
-                        modifier = Modifier.padding(16.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.pages_add_page), Modifier.padding(start = 8.dp))
-                    }
-                }
-                HorizontalDivider(Modifier.padding(top = 8.dp))
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.pages_close_after)) },
-                    supportingContent = { Text(closeAfterText(s.closeAfter)) },
-                    modifier = Modifier.clickable { closing = true },
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.pages_fuel_key)) },
-                    supportingContent = { Text(stringResource(if (s.hasFuelKey) R.string.pages_fuel_key_set else R.string.pages_fuel_key_missing)) },
-                    modifier = Modifier.clickable { fuelKey = true },
-                )
+            }
+            item {
+                SectionTitle(stringResource(R.string.pages_all), line = true)
+                ChoiceSetting(
+                    stringResource(R.string.pages_close_after),
+                    (CLOSE_AFTER + s.closeAfter).distinct(),
+                    s.closeAfter,
+                    { if (it == 0) stringResource(R.string.pages_close_never) else plural(R.plurals.pages_close_minutes, it) },
+                ) { v -> scope.launch { repo.changeInfo { setInfo(closeAfter = v) } } }
+                SettingRow(
+                    stringResource(R.string.pages_fuel_key),
+                    stringResource(if (s.hasFuelKey) R.string.pages_fuel_key_set else R.string.pages_fuel_key_missing),
+                ) { fuelKey = true }
                 Spacer(Modifier.height(24.dp))
             }
         }
     }
 
     editing?.let { e ->
-        ItemDialog(e.value, new = e.item == null, needsKey = s?.hasFuelKey == false, onDismiss = { editing = null }) { v ->
+        ItemDialog(e.value, new = e.item == null, needsKey = !s.hasFuelKey, onDismiss = { editing = null }) { v ->
             editing = null
-            change(e.page) { items -> if (e.item == null) items + v else items.mapIndexed { j, old -> if (j == e.item) v else old } }
+            scope.launch { items(e.page) { all -> if (e.item == null) all + v else all.with(e.item) { v } } }
         }
     }
-    naming?.let { i ->
-        PageNameDialog(pages.getOrNull(i)?.name.orEmpty(), new = i == pages.size, onDismiss = { naming = null }) { name ->
-            naming = null
-            save(if (i < pages.size) pages.mapIndexed { j, p -> if (j == i) p.copy(name = name) else p } else pages + InfoPage(name, emptyList()))
-        }
+    renaming?.takeIf { it in pages.indices }?.let { i ->
+        NameDialog(
+            stringResource(R.string.action_rename),
+            pages[i].name,
+            stringResource(R.string.pages_page_name),
+            max = 40,
+            valid = { true },
+            onDismiss = { renaming = null },
+        ) { name -> scope.launch { change(null) { all -> all.with(i) { it.copy(name = name) } } } }
     }
-    deleting?.let { i ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.pages_delete_page, infoPageName(s, i))) },
-            text = { Text(stringResource(R.string.pages_delete_page_text)) },
-            confirmButton = {
-                TextButton(onClick = { deleting = null; save(pages.filterIndexed { j, _ -> j != i }, pages.indices.filter { it != i }) }) {
-                    Text(stringResource(R.string.action_remove))
-                }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+    deleting?.takeIf { it in pages.indices }?.let { i ->
+        ConfirmDialog(
+            stringResource(R.string.pages_delete_page, infoPageName(s, i)),
+            stringResource(R.string.pages_delete_page_text),
+            stringResource(R.string.action_delete),
+            onDismiss = { deleting = null },
+        ) { scope.launch { change(pages.indices - i) { all -> all.filterIndexed { j, _ -> j != i } } } }
     }
+    keyFor?.let { i -> PageKey(i, { keyFor = null }) { new -> scope.launch { repo.changeKeys(new) } } }
+    if (fuelKey) FuelKeyDialog(set = s.hasFuelKey, onDismiss = { fuelKey = false }) { key -> scope.launch { repo.changeInfo { setInfo(fuelKey = key) } } }
+}
+
+/** Choose the key that shows page [page], or press it; [onAssign] gets the keys to change and their actions. */
+@Composable
+private fun PageKey(page: Int, onDone: () -> Unit, onAssign: (Map<String, String>) -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val remote by repo.keys.collectAsStateWithLifecycle()
+    var learning by rememberSaveable { mutableStateOf(false) }
+    val now = remote?.assigned.orEmpty().filter { infoPageOf(it.action) == page }.map { it.key }
     // One key for each page; what opened it before does its usual again.
-    fun assign(page: Int, key: String?) {
-        val before = assigned.filterValues { infoPageOf(it) == page }.keys.filter { it != key }
-        val new = before.associateWith { USUAL } + if (key == null) emptyMap() else mapOf(key to infoAction(page))
-        scope.launch { repo.changeKeys(new) }
+    fun assign(key: String?) {
+        val new = (now - setOfNotNull(key)).associateWith { USUAL } + if (key == null) emptyMap() else mapOf(key to infoAction(page))
+        onDone()
+        onAssign(new)
     }
-    keyFor?.let { i ->
-        val now = assigned.filterValues { infoPageOf(it) == i }.keys.firstOrNull()
+    if (learning) {
+        LearnKeyDialog(onDone) { assign(it.key) }
+    } else {
         KeyDialog(
             listOf(NamedText(LEARN, stringResource(R.string.keys_press))) + remote?.keys.orEmpty().filter { it.name !in KEPT_KEYS },
             stringResource(R.string.pages_key_none),
-            onDismiss = { keyFor = null },
-            selected = now.orEmpty(),
-        ) { k ->
-            keyFor = null
-            if (k.name == LEARN) learnFor = i else assign(i, k.name.ifEmpty { null })
-        }
-    }
-    learnFor?.let { i ->
-        LearnKeyDialog({ learnFor = null }) { l ->
-            learnFor = null
-            assign(i, l.key)
-        }
-    }
-    if (closing && s != null) {
-        Choice(R.string.pages_close_after, (CLOSE_AFTER + s.closeAfter).distinct(), s.closeAfter, { closeAfterText(it) }, { closing = false }) { v ->
-            scope.launch { repo.changeInfo { setInfo(closeAfter = v) } }
-        }
-    }
-    if (fuelKey) {
-        FuelKeyDialog(set = s?.hasFuelKey == true, onDismiss = { fuelKey = false }, onPage = { openUrl(ctx, FUEL_KEY_PAGE) }) { key ->
-            fuelKey = false
-            scope.launch { repo.changeInfo { setInfo(fuelKey = key) } }
-        }
+            onDismiss = onDone,
+            selected = now.firstOrNull().orEmpty(),
+        ) { k -> if (k.name == LEARN) learning = true else assign(k.name.ifEmpty { null }) }
     }
 }
 
+/** A page's [name] with the button to [add] an item, if there is room, and its [menu]. */
 @Composable
-private fun closeAfterText(minutes: Int): String =
-    if (minutes == 0) stringResource(R.string.pages_close_never) else pluralStringResource(R.plurals.pages_close_minutes, minutes, minutes)
-
-/** A page's name with its menu. */
-@Composable
-private fun PageHeader(name: String, onRename: () -> Unit, onUp: (() -> Unit)?, onDown: (() -> Unit)?, onDelete: () -> Unit) {
-    HorizontalDivider(Modifier.padding(top = 16.dp))
-    Row(Modifier.padding(start = 16.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        MoreMenu(onUp, onDown) { done ->
-            MenuItem(R.string.action_rename, Icons.Filled.Edit) { done(); onRename() }
-            MenuItem(R.string.action_remove, Icons.Filled.Delete) { done(); onDelete() }
+private fun PageHeader(name: String, add: (@Composable () -> Unit)?, menu: @Composable () -> Unit) {
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle(name, Modifier.weight(1f))
+        if (add != null) {
+            val kinds = rememberMenu()
+            Box {
+                IconButton(onClick = kinds::show) { Icon(Icons.Filled.Add, stringResource(R.string.pages_add_item)) }
+                Menu(kinds, add)
+            }
         }
+        MoreMenu(content = menu)
+        Spacer(Modifier.width(4.dp))
     }
 }
 
+/** A page without anything on it yet; [kinds]: the menu of what there is. */
 @Composable
-private fun ItemRow(item: InfoItem, onOpen: () -> Unit, onUp: (() -> Unit)?, onDown: (() -> Unit)?, onRemove: () -> Unit) {
-    ListItem(
-        leadingContent = { Icon(infoIcon(item.kind), null) },
-        headlineContent = { Text(stringResource(infoLabel(item.kind))) },
-        supportingContent = { Text(infoSummary(item)) },
-        trailingContent = {
-            MoreMenu(onUp, onDown) { done -> MenuItem(R.string.action_remove, Icons.Filled.Delete) { done(); onRemove() } }
-        },
-        modifier = Modifier.clickable(onClick = onOpen),
-    )
-}
-
-/** The menu of a page or an item: move it up or down, and [more]. */
-@Composable
-private fun MoreMenu(onUp: (() -> Unit)?, onDown: (() -> Unit)?, more: @Composable (done: () -> Unit) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            onUp?.let { MenuItem(R.string.pages_move_up, Icons.Filled.ArrowUpward) { open = false; it() } }
-            onDown?.let { MenuItem(R.string.pages_move_down, Icons.Filled.ArrowDownward) { open = false; it() } }
-            more { open = false }
+private fun EmptyPage(kinds: @Composable () -> Unit) {
+    val menu = rememberMenu()
+    EmptyText(stringResource(R.string.pages_page_empty)) {
+        Box {
+            OutlinedButton(onClick = menu::show) { Text(stringResource(R.string.pages_add_item)) }
+            Menu(menu, kinds)
         }
     }
-}
-
-@Composable
-private fun AddItem(onAdd: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 8.dp)) {
-        TextButton(onClick = { open = true }) {
-            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-            Text(stringResource(R.string.pages_add_item), Modifier.padding(start = 8.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (k in INFO_KINDS) MenuItem(infoLabel(k), infoIcon(k)) { open = false; onAdd(k) }
-        }
-    }
-}
-
-@Composable
-private fun PageNameDialog(name: String, new: Boolean, onDismiss: () -> Unit, onOk: (String) -> Unit) {
-    var text by remember { mutableStateOf(name) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (new) R.string.pages_add_page else R.string.action_rename)) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(40) },
-                label = { Text(stringResource(R.string.pages_page_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = { TextButton(onClick = { onOk(text.trim()) }) { Text(stringResource(R.string.action_ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
 }
 
 // ---- an item ----
@@ -426,49 +441,43 @@ private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismis
                     val none = stringResource(R.string.pages_leagues_none)
                     Setting(R.string.pages_leagues, i.leagues.orEmpty().joinToString("\n") { it.name }.ifEmpty { none }) { choosing = true }
                     val teams = i.teams.orEmpty()
-                    Setting(R.string.pages_teams, teams.joinToString(", ").ifEmpty { stringResource(R.string.pages_teams_none) }) {
-                        if (!i.leagues.isNullOrEmpty()) favourites = true
+                    Setting(R.string.pages_teams, teams.joinToString(", ").ifEmpty { stringResource(R.string.pages_teams_none) }, !i.leagues.isNullOrEmpty()) {
+                        favourites = true
                     }
-                    Toggle(R.string.pages_show_table, null, i.table != false) { i = i.copy(table = it) }
+                    CheckRow(stringResource(R.string.pages_show_table), i.table != false) { i = i.copy(table = it) }
                     if (teams.isNotEmpty() && i.table != false) {
-                        Toggle(R.string.pages_highlight, null, i.highlight != false) { i = i.copy(highlight = it) }
+                        CheckRow(stringResource(R.string.pages_highlight), i.highlight != false) { i = i.copy(highlight = it) }
                     }
-                    Note(R.string.pages_football_note)
+                    Hint(stringResource(R.string.pages_football_note), inset = false)
                 } else {
                     Setting(R.string.pages_place, i.place?.name ?: stringResource(R.string.pages_place_none)) { searching = true }
                 }
                 when (i.kind) {
                     "weather" -> {
-                        val days = i.days ?: 7
-                        Amount(pluralStringResource(R.plurals.pages_days_forecast, days, days), days, 2, 14) { i = i.copy(days = it) }
-                        val hours = i.hours ?: 48
-                        Amount(pluralStringResource(R.plurals.pages_hours, hours, hours), hours / 12, 1, 6) { i = i.copy(hours = it * 12) }
-                        Toggle(R.string.pages_show_radar, R.string.pages_show_radar_text, i.radar != false) { i = i.copy(radar = it) }
-                        Toggle(R.string.pages_show_warnings, R.string.pages_show_warnings_text, i.warnings != false) { i = i.copy(warnings = it) }
+                        Amount(i.days ?: 7, 2..14, { plural(R.plurals.pages_days_forecast, it) }) { i = i.copy(days = it) }
+                        Amount((i.hours ?: 48) / 12, 1..6, { plural(R.plurals.pages_hours, it * 12) }) { i = i.copy(hours = it * 12) }
+                        CheckRow(stringResource(R.string.pages_show_radar), i.radar != false, detail = stringResource(R.string.pages_show_radar_text)) { i = i.copy(radar = it) }
+                        CheckRow(stringResource(R.string.pages_show_warnings), i.warnings != false, detail = stringResource(R.string.pages_show_warnings_text)) {
+                            i = i.copy(warnings = it)
+                        }
                     }
                     "fuel" -> {
-                        val km = (i.km ?: 5.0).roundToInt()
-                        Amount(stringResource(R.string.pages_around, km), km, 1, 25) { i = i.copy(km = it.toDouble()) }
+                        Amount((i.km ?: 5.0).roundToInt(), 1..25, { stringResource(R.string.pages_around, it) }) { i = i.copy(km = it.toDouble()) }
                         Text(stringResource(R.string.pages_fuel_kind), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (f in FUELS) {
-                                FilterChip(selected = f == (i.fuel ?: "e5"), onClick = { i = i.copy(fuel = f) }, label = { Text(stringResource(fuelLabel(f))) })
-                            }
-                        }
-                        Note(if (needsKey) R.string.pages_fuel_needs_key else R.string.pages_fuel_note)
+                        ChoiceChips(FUELS, i.fuel ?: "e5", { stringResource(fuelLabel(it)) }, inset = false) { i = i.copy(fuel = it) }
+                        Hint(stringResource(if (needsKey) R.string.pages_fuel_needs_key else R.string.pages_fuel_note), inset = false)
                     }
                     "traffic" -> {
-                        val km = (i.km ?: 30.0).roundToInt()
-                        Amount(stringResource(R.string.pages_around, km), km / 5, 1, 20) { i = i.copy(km = it * 5.0) }
-                        Toggle(R.string.pages_show_works, null, i.works != false) { i = i.copy(works = it) }
-                        Toggle(R.string.pages_show_reports, null, i.reports != false) { i = i.copy(reports = it) }
-                        Note(R.string.pages_traffic_note)
+                        Amount((i.km ?: 30.0).roundToInt() / 5, 1..20, { stringResource(R.string.pages_around, it * 5) }) { i = i.copy(km = it * 5.0) }
+                        CheckRow(stringResource(R.string.pages_show_works), i.works != false) { i = i.copy(works = it) }
+                        CheckRow(stringResource(R.string.pages_show_reports), i.reports != false) { i = i.copy(reports = it) }
+                        Hint(stringResource(R.string.pages_traffic_note), inset = false)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = complete, onClick = { onSave(i) }) { Text(stringResource(if (new) R.string.pages_add else R.string.action_ok)) }
+            TextButton(enabled = complete, onClick = { onSave(i) }) { Text(stringResource(if (new) R.string.action_add else R.string.action_ok)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
@@ -493,109 +502,58 @@ private fun ItemDialog(item: InfoItem, new: Boolean, needsKey: Boolean, onDismis
 }
 
 @Composable
-private fun Setting(title: Int, value: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Setting(title: Int, value: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 48.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.Filled.Edit, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (enabled) Icon(Icons.Filled.Edit, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** A number in [range], [label] saying what it means. */
 @Composable
-private fun Toggle(title: Int, text: Int?, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
-            text?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        Switch(checked = on, onCheckedChange = null)
-    }
-}
-
-/** A number from [from] to [to], [label] saying what it means now. */
-@Composable
-private fun Amount(label: String, value: Int, from: Int, to: Int, onChange: (Int) -> Unit) {
-    Column(Modifier.padding(top = 8.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        Slider(
-            value = value.coerceIn(from, to).toFloat(),
-            onValueChange = { onChange(it.roundToInt()) },
-            valueRange = from.toFloat()..to.toFloat(),
-            steps = (to - from - 1).coerceAtLeast(0),
-        )
-    }
-}
-
-@Composable
-private fun Note(text: Int) {
-    Text(
-        stringResource(text),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-}
-
-/** An error's text, or null; what the search found so far otherwise. */
-private suspend fun <T> tryTo(repo: PlayerRepository, block: suspend PlayerRepository.() -> T): Result<T> = try {
-    Result.success(repo.block())
-} catch (e: IOException) {
-    Result.failure(e)
+private fun Amount(value: Int, range: IntRange, label: @Composable (Int) -> String, onChange: (Int) -> Unit) {
+    LiveSlider(
+        value.toFloat(),
+        { onChange(it.roundToInt()) },
+        Modifier.padding(top = 8.dp),
+        range = range.first.toFloat()..range.last.toFloat(),
+        steps = range.last - range.first - 1,
+        name = label(value),
+    ) { Text(label(it.roundToInt()), style = MaterialTheme.typography.bodyLarge) }
 }
 
 /** Search a place by its name or postal code. */
 @Composable
 private fun PlaceDialog(onDismiss: () -> Unit, onPick: (InfoFound) -> Unit) {
     val repo = LocalContext.current.app.repository
-    var query by remember { mutableStateOf("") }
-    var now by remember { mutableIntStateOf(0) }
-    var found by remember { mutableStateOf<List<InfoFound>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(query, now) {
-        val q = query.trim()
-        if (q.length < 2) {
-            found = null
-            return@LaunchedEffect
-        }
-        // While typing, once it pauses; at once by the keyboard's search key.
-        if (now == 0) delay(500)
-        busy = true
-        tryTo(repo) { api?.infoPlaces(q, infoLanguage())?.places.orEmpty() }
-            .onSuccess { found = it; error = null }
-            .onFailure { error = it.message ?: it.toString() }
-        busy = false
-    }
+    val scope = rememberCoroutineScope()
+    val places = remember { Lookup<String, List<InfoFound>>(repo, scope) { q -> infoPlaces(q, detailsLanguage()).places } }
+    val found by places.state.collectAsStateWithLifecycle()
+    var text by rememberSaveable { mutableStateOf("") }
+    fun find(wait: Long) = places.find(text.trim().takeIf { it.length >= 2 }, wait)
+    LaunchedEffect(Unit) { find(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pages_place)) },
         text = {
             Column {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it; now = 0 },
-                    label = { Text(stringResource(R.string.pages_place_search)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    trailingIcon = { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { now++ }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
-                if (found?.isEmpty() == true && !busy) Text(stringResource(R.string.pages_place_unknown), modifier = Modifier.padding(top = 12.dp))
+                // While typing, once it pauses; at once by the keyboard's search key.
+                QueryField(text, { text = it; find(500) }, stringResource(R.string.pages_place_search), inset = false) { find(0) }
+                if (found.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                found.error?.let { LoadError(it, places::retry) }
+                if (found.result?.isEmpty() == true && !found.busy) EmptyText(stringResource(R.string.pages_place_unknown))
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(found.orEmpty()) { p ->
-                        ListItem(
-                            headlineContent = { Text(p.name) },
-                            supportingContent = { Text(p.region) },
-                            modifier = Modifier.clickable { onPick(p) },
-                        )
+                    items(found.result.orEmpty()) { p ->
+                        Column(Modifier.fillMaxWidth().clickable { onPick(p) }.heightIn(min = 48.dp).padding(vertical = 8.dp)) {
+                            Text(p.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(p.region, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -604,62 +562,36 @@ private fun PlaceDialog(onDismiss: () -> Unit, onPick: (InfoFound) -> Unit) {
     )
 }
 
-/** Choose the leagues of a football item: the chosen ones first, then all, filtered by name. */
+/** Choose the leagues of a football item: the chosen ones first, then all. */
 @Composable
 private fun LeaguesDialog(chosen: List<InfoLeague>, onDismiss: () -> Unit, onOk: (List<InfoLeague>) -> Unit) {
     val repo = LocalContext.current.app.repository
+    val scope = rememberCoroutineScope()
+    val leagues = remember { Loader(repo, scope) { infoLeagues().leagues } }
+    val all by leagues.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { leagues.load() }
     var picked by remember { mutableStateOf(chosen) }
-    var filter by remember { mutableStateOf("") }
-    var all by remember { mutableStateOf<List<InfoLeague>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        tryTo(repo) { api?.infoLeagues()?.leagues.orEmpty() }.onSuccess { all = it }.onFailure { error = it.message ?: it.toString() }
+    val full = picked.size >= MAX_LEAGUES
+    PickDialog(
+        R.string.pages_leagues,
+        { shownLeagues(all.value.orEmpty(), chosen, it) },
+        key = { it.key },
+        loading = all.value == null,
+        error = all.error,
+        onRetry = leagues::retry,
+        note = R.string.pages_leagues_most.takeIf { full },
+        ok = picked.isNotEmpty(),
+        onDismiss = onDismiss,
+        onOk = { onOk(picked) },
+    ) { l ->
+        val on = picked.any { it.key == l.key }
+        CheckRow(l.name, on, enabled = on || !full) { v -> picked = if (v) picked + l else picked.filter { it.key != l.key } }
     }
-    val shown = shownLeagues(all.orEmpty(), chosen, filter)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pages_leagues)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = filter,
-                    onValueChange = { filter = it },
-                    label = { Text(stringResource(R.string.pages_leagues_filter)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
-                if (all == null && error == null) CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp), strokeWidth = 2.dp)
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(shown, key = { it.key }) { l ->
-                        val on = picked.any { it.key == l.key }
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .toggleable(on, enabled = on || picked.size < MAX_LEAGUES, role = Role.Checkbox) { v ->
-                                    picked = if (v) picked + l else picked.filter { it.key != l.key }
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = on, onCheckedChange = null, enabled = on || picked.size < MAX_LEAGUES)
-                            Text(l.name, Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-                if (picked.size >= MAX_LEAGUES) Note(R.string.pages_leagues_most)
-            }
-        },
-        confirmButton = { TextButton(enabled = picked.isNotEmpty(), onClick = { onOk(picked) }) { Text(stringResource(R.string.action_ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
 }
 
 /** The leagues to choose from: those [chosen] when the list opened, then [all] others, both by every word of [filter]. */
-internal fun shownLeagues(all: List<InfoLeague>, chosen: List<InfoLeague>, filter: String): List<InfoLeague> {
-    val words = filter.lowercase().split(' ').filter { it.isNotEmpty() }
-    return (chosen + all).distinctBy { it.key }.filter { l -> words.all { it in l.name.lowercase() || it in l.key.lowercase() } }
-}
+internal fun shownLeagues(all: List<InfoLeague>, chosen: List<InfoLeague>, filter: String): List<InfoLeague> =
+    (chosen + all).distinctBy { it.key }.matching(searchWords(filter)) { listOf(it.name, it.key) }
 
 /**
  * Choose favourite teams from those of the chosen [leagues], below a
@@ -668,67 +600,67 @@ internal fun shownLeagues(all: List<InfoLeague>, chosen: List<InfoLeague>, filte
 @Composable
 private fun TeamsDialog(leagues: List<InfoLeague>, chosen: List<String>, onDismiss: () -> Unit, onOk: (List<String>) -> Unit) {
     val repo = LocalContext.current.app.repository
+    val scope = rememberCoroutineScope()
+    // Each league's teams as they arrive.
+    val loaders = remember { leagues.associate { l -> l.key to Loader(repo, scope) { infoTeams(l.key).teams } } }
+    val found = loaders.mapValues { it.value.state.collectAsStateWithLifecycle().value }
+    LaunchedEffect(Unit) { loaders.values.forEach { it.load() } }
     var picked by remember { mutableStateOf(chosen) }
-    var filter by remember { mutableStateOf("") }
-    // Each league's teams as they arrive, or why there are none.
-    var found by remember { mutableStateOf(mapOf<String, Result<List<String>>>()) }
-    LaunchedEffect(Unit) {
-        for (l in leagues) {
-            launch {
-                val r = tryTo(repo) { api?.infoTeams(l.key)?.teams.orEmpty() }
-                found = found + (l.key to r)
-            }
-        }
-    }
+    val full = picked.size >= MAX_TEAMS
     val title = stringResource(R.string.pages_teams_chosen)
-    val rows = teamRows(leagues, found.mapValues { it.value.getOrDefault(emptyList()) }, chosen, filter, title)
+    PickDialog(
+        R.string.pages_teams,
+        { teamRows(leagues, found.mapValues { t -> t.value.value.orEmpty() }, chosen, it, title) },
+        key = { "${it.league} ${it.team}" },
+        loading = found.values.any { it.value == null && it.error == null },
+        error = found.values.firstNotNullOfOrNull { it.error },
+        onRetry = { for ((league, l) in loaders) if (found[league]?.error != null) l.retry() },
+        note = R.string.pages_teams_most.takeIf { full },
+        onDismiss = onDismiss,
+        onOk = { onOk(picked) },
+    ) { r ->
+        val t = r.team ?: return@PickDialog SectionTitle(r.league, inset = false)
+        val on = t in picked
+        CheckRow(t, on, enabled = on || !full) { v -> picked = if (v) picked + t else picked - t }
+    }
+}
+
+/**
+ * Ticks some of a long list: [rows] gives those that match what is typed,
+ * [row] draws one, [note] says why no more can be ticked. The rest of the
+ * list may still be [loading], or have failed ([error]).
+ */
+@Composable
+private fun <T : Any> PickDialog(
+    title: Int,
+    rows: (query: String) -> List<T>,
+    key: (T) -> String,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    note: Int?,
+    ok: Boolean = true,
+    onDismiss: () -> Unit,
+    onOk: () -> Unit,
+    row: @Composable (T) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = rows(query)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pages_teams)) },
+        title = { Text(stringResource(title)) },
         text = {
             Column {
-                OutlinedTextField(
-                    value = filter,
-                    onValueChange = { filter = it },
-                    label = { Text(stringResource(R.string.pages_leagues_filter)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                found.values.firstNotNullOfOrNull { it.exceptionOrNull() }?.let {
-                    Text(it.message ?: it.toString(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-                }
+                QueryField(query, { query = it }, stringResource(R.string.pages_leagues_filter), inset = false) {}
+                if (shown.isEmpty() && !loading && error == null) EmptyText(stringResource(R.string.search_no_matches))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(rows, key = { "${it.league} ${it.team}" }) { r ->
-                        val t = r.team
-                        if (t == null) {
-                            Text(
-                                r.league,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
-                            )
-                            return@items
-                        }
-                        val on = t in picked
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .toggleable(on, enabled = on || picked.size < MAX_TEAMS, role = Role.Checkbox) { v ->
-                                    picked = if (v) picked + t else picked - t
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = on, onCheckedChange = null, enabled = on || picked.size < MAX_TEAMS)
-                            Text(t, Modifier.padding(start = 12.dp))
-                        }
-                    }
+                    items(shown, key = { key(it) }) { row(it) }
+                    if (error != null) item { LoadError(error, onRetry) } else if (loading) item { Loading() }
                 }
-                if (found.size < leagues.size) CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp), strokeWidth = 2.dp)
-                if (picked.size >= MAX_TEAMS) Note(R.string.pages_teams_most)
+                note?.let { Hint(stringResource(it), inset = false) }
             }
         },
-        confirmButton = { TextButton(onClick = { onOk(picked) }) { Text(stringResource(R.string.action_ok)) } },
+        confirmButton = { TextButton(enabled = ok, onClick = onOk) { Text(stringResource(R.string.action_ok)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
@@ -748,25 +680,40 @@ internal fun teamRows(
     filter: String,
     title: String,
 ): List<TeamRow> {
-    val words = filter.lowercase().split(' ').filter { it.isNotEmpty() }
+    val words = searchWords(filter)
     fun part(name: String, of: List<String>): List<TeamRow> {
-        val shown = of.distinct().filter { t -> words.all { it in t.lowercase() } }
+        val shown = of.distinct().matching(words) { listOf(it) }
         return if (shown.isEmpty()) emptyList() else listOf(TeamRow(name, null)) + shown.map { TeamRow(name, it) }
     }
     return part(title, chosen) + leagues.distinctBy { it.name }.flatMap { part(it.name, teams[it.key].orEmpty()) }
 }
 
-/** The key for the fuel prices; it is sent to the player and never shown again. */
+/** The key for the fuel prices; it is sent to the player and never shown again. [onSave] with an empty one deletes it. */
 @Composable
-private fun FuelKeyDialog(set: Boolean, onDismiss: () -> Unit, onPage: () -> Unit, onSave: (String) -> Unit) {
+private fun FuelKeyDialog(set: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val ctx = LocalContext.current
     var key by remember { mutableStateOf("") }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    fun done(new: String) {
+        onDismiss()
+        onSave(new)
+    }
+    if (deleting) {
+        ConfirmDialog(
+            stringResource(R.string.pages_fuel_key_delete_title),
+            stringResource(R.string.pages_fuel_key_delete_text),
+            stringResource(R.string.action_delete),
+            onDismiss = { deleting = false },
+        ) { done("") }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pages_fuel_key)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.pages_fuel_key_text))
-                TextButton(onClick = onPage) { Text(stringResource(R.string.pages_fuel_key_get)) }
+                TextButton(onClick = { openUrl(ctx, FUEL_KEY_PAGE) }) { Text(stringResource(R.string.pages_fuel_key_get)) }
                 OutlinedTextField(
                     value = key,
                     onValueChange = { key = it.trim().take(64) },
@@ -777,10 +724,10 @@ private fun FuelKeyDialog(set: Boolean, onDismiss: () -> Unit, onPage: () -> Uni
                 )
             }
         },
-        confirmButton = { TextButton(enabled = key.isNotEmpty(), onClick = { onSave(key) }) { Text(stringResource(R.string.action_ok)) } },
+        confirmButton = { TextButton(enabled = key.isNotEmpty(), onClick = { done(key) }) { Text(stringResource(R.string.action_ok)) } },
         dismissButton = {
             Row {
-                if (set) TextButton(onClick = { onSave("") }) { Text(stringResource(R.string.action_remove)) }
+                if (set) TextButton(onClick = { deleting = true }) { Text(stringResource(R.string.action_delete)) }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },

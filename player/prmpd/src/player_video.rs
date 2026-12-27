@@ -4,6 +4,7 @@
 
 use super::remote_ctl::no_video;
 use super::*;
+use crate::video::library::StoppedAt;
 use crate::video::mpv::mpv_volume;
 use crate::video::{Active, Videos};
 use std::sync::atomic::Ordering;
@@ -315,7 +316,8 @@ impl Player {
             } else if watched {
                 lib.set_resume(v, None)
             } else if pos >= MIN_RESUME_MS {
-                lib.set_resume(v, Some((pos as i64, title)))
+                let length_ms = fin.duration_ms.filter(|d| *d > 0).map(|d| d as i64);
+                lib.set_resume(v, Some(StoppedAt { ms: pos as i64, title, length_ms }))
             } else {
                 Ok(())
             }
@@ -745,6 +747,7 @@ mod tests {
             added: 0,
             resume_ms: resume.map(|r| r.0),
             resume_title: resume.map(|r| r.1),
+            resume_length_ms: None,
             watched: false,
             has_poster: false,
             has_details: false,

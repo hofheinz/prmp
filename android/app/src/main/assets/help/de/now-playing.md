@@ -12,8 +12,8 @@ Diese Ansicht zeigt den laufenden Titel, sein Cover und die Schaltflächen für 
 - Die Schaltflächen für die Lautstärke ändern die Lautstärke des Ausgabegeräts. Mit HDMI-CEC ist das der Fernseher oder die Soundbar. Ohne HDMI-CEC ändern sie die Lautstärke des Players, und ihr Wert wird angezeigt. Fernseher und Soundbar haben zusätzlich eine eigene Lautstärke. Während ein Video oder eine Webseite läuft, zeigt auch der Fernseher jede Änderung an (siehe [Einstellungen](settings) → TV & Video → **Lautstärke auf dem Fernseher anzeigen**).
 - Die **Lautstärketasten** dieses Geräts wirken in der Grundeinstellung wie die Lautstärke-Schaltflächen hier: Sie ändern die Lautstärke des Ausgabegeräts (mit HDMI-CEC Fernseher oder Soundbar). Ein kurzer Hinweis oben zeigt den Wert oder die Richtung. Unter [Einstellungen](settings) → App → **Lautstärketasten** kannst du sie stattdessen die eigene Lautstärke des Players ändern lassen oder bei diesem Gerät lassen. Mit **Auch außerhalb der App** wirken sie auch bei gesperrtem Bildschirm, solange der Player spielt.
 - Solange etwas läuft, zeigt eine **Benachrichtigung** auf diesem Gerät es an und kann es pausieren. Wischst du sie weg, verschwindet sie nur hier, und der Player spielt weiter. Öffnest du die App wieder, ist sie zurück.
-- Die Schaltfläche **Warteschlange** oben links öffnet die [Warteschlange](queue), einen Reiter von [Musik](music). Die Schaltfläche oben rechts öffnet die Einstellung **Ansicht „Läuft gerade“**, in der du die Schaltflächen dieser Ansicht anordnest (siehe unten).
-- Das Menü führt zum Album oder Interpreten in der [Musikbibliothek](music), zum [Liedtext](lyrics) und zur [Titelinfo](track-info).
+- Die drei Schaltflächen oben bleiben an ihrem Platz, egal was läuft: die [Warteschlange](queue) (ein Reiter von [Musik](music)), diese Hilfe und die Einstellung **Ansicht „Läuft gerade“** für die Schaltflächen dieser Ansicht (siehe unten).
+- Tippe auf den Interpreten oder das Album, um es in der [Musikbibliothek](music) zu öffnen. Auch für den [Liedtext](lyrics) und die [Titelinfo](track-info) gibt es Schaltflächen.
 - Auch die **anderen Ansichten** zeigen, was läuft, mit Abspielen/Pause und bei Musik und Radio mit **Weiter**: in einer Leiste unten oder, wenn der Bildschirm breit genug ist (Tablet, Smartphone im Querformat), oben neben den Schaltflächen. Beim Fernsehen steht dort auch die laufende Sendung, wenn das TV-Programm sie kennt. Tippst du darauf, kommst du hierher zurück.
 
 ## Filme und andere Videos
@@ -25,7 +25,7 @@ Diese Ansicht zeigt den laufenden Titel, sein Cover und die Schaltflächen für 
 ## Bild
 Bei Filmen, Aufnahmen, Online-Videos und beim Fernsehen gibt es Schaltflächen für das Bild, solange es eingeschaltet ist. Jede Schaltfläche zeigt ihren aktuellen Wert:
 - Zoom: *Ganzes Bild*, *Schwarze Balken entfernt* oder *Bildschirm füllen*. Unter [Einstellungen](settings) → TV & Video kannst du festlegen, dass der Player schwarze Balken von selbst entfernt.
-- **Format**: *original*, 16:9, 4:3, 1,85:1 oder 2,35:1. Das hilft bei einem gestauchten oder gestreckten Bild.
+- **Seitenverhältnis**: *original*, 16:9, 4:3, 1,85:1 oder 2,35:1. Das hilft bei einem gestauchten oder gestreckten Bild.
 - **Deinterlacing**: *aus*, *auto* oder *an*. Es hilft gegen Kammeffekte an bewegten Kanten bei Fernseh- und DVD-Bildern.
 - **Qualität**: *schnell*, *normal* oder *hoch*. Die Stufe *hoch* skaliert feiner und glättet Farbstufen, kostet den Player aber mehr Arbeit. Für 4K ist sie daher nicht geeignet.
 - **Ton**: die Tonverzögerung von −300 bis +300 ms, wenn Ton und Bild nicht zusammenpassen.
@@ -34,15 +34,13 @@ Bei Filmen, Aufnahmen, Online-Videos und beim Fernsehen gibt es Schaltflächen f
 Diese Einstellungen gelten für das, was gerade läuft. Der Fernseher zeigt jede Änderung an. Dieselben Funktionen lassen sich auf Tasten der Fernbedienung legen, siehe [Tasten der Fernbedienung](remote-keys) ([Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung**).
 
 ## Die Ansicht einrichten
-Unter [Einstellungen](settings) → App → **Ansicht „Läuft gerade“** legst du fest, welche Schaltflächen in welcher Reihe und Reihenfolge erscheinen. Mit **Details** blendest du zusätzliche Angaben ein: Albuminterpret, Titelnummer, Genre, Position in der Warteschlange und nächster Titel. Eine **Vorschau** zeigt die Reihen.
-- Ziehe eine Schaltfläche am Griff, um sie zu verschieben, auch in eine andere Reihe. Oder tippe sie an, um sie in eine andere oder eine neue Reihe zu verschieben.
+Unter [Einstellungen](settings) → App → **Ansicht „Läuft gerade“** oder mit ihrer Schaltfläche oben legst du fest, welche Schaltflächen in welcher Reihe und Reihenfolge erscheinen. **Zurücksetzen** stellt nach einer Rückfrage die ursprünglichen Reihen wieder her. Mit **Details** blendest du zusätzliche Angaben ein: Albuminterpret, Titelnummer, Genre, Position in der Warteschlange und nächster Titel. Eine **Vorschau** zeigt die Reihen.
+- Ziehe eine Schaltfläche am Griff, um sie zu verschieben, auch in eine andere Reihe. Auch ihr Menü (⋮) verschiebt sie in eine andere oder eine neue Reihe.
 - **Reihe hinzufügen** fügt eine leere Reihe an. Das Kreuz an einer Reihe entfernt sie. Ihre Schaltflächen rücken dann in die Reihe darüber.
 - Ist eine Reihe zu breit für den Bildschirm, werden alle Schaltflächen etwas kleiner.
 
 Dieselben Reihen gelten für Filme, Aufnahmen, Fernsehen, Online-Videos und Radio, jeweils mit den Schaltflächen, die es dort gibt:
 - bei einem Video: zurück und weiter (Kapitel, Sender oder Video), Abspielen/Pause mit den Sprüngen um 10 s auf beiden Seiten (nicht beim Fernsehen), Stopp, der letzte Sender (nur beim Fernsehen), Fernseher ein/aus und die Lautstärke mit dem Bildschalter,
-- beim Radio: der Stern, voriger und nächster Favorit, Abspielen/Pause, Stopp, Fernseher ein/aus und die Lautstärke.
-
-Die Schaltfläche zum Anpassen (oben rechts) ist immer da, egal was läuft.
+- beim Radio: das Herz (Favorit), voriger und nächster Favorit, Abspielen/Pause, Stopp, Fernseher ein/aus und die Lautstärke.
 
 Was Tippen oder langes Drücken auf einen Titel bewirkt, legst du ebenfalls unter [Einstellungen](settings) → App fest. Was geschieht, wenn sich der Fernseher während der Wiedergabe ausschaltet, steht unter TV & Video.

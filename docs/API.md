@@ -309,7 +309,7 @@ Needs `[music] enabled` (else 404 `no_music`).
 | `GET /music/albums` | `offset`, `limit`, `artist`, `release_group`, `sort` (`artist`, `title`, `year`, `added`) | Page of albums |
 | `GET /music/albums/{id}` | — | `{album, tracks}` |
 | `GET /music/tracks/{id}` | — | `{track, tags: [[name, value]]}` |
-| `GET /music/search` | `q` (at most 200 bytes), `limit` (default 50, 1–200) | `{albums, tracks}` |
+| `GET /music/search` | `q` (at most 200 bytes), `limit` (default 50, 1–200) | `{artists, albums, tracks}` with every word of `q`, at most `limit` of each: the album artists of that name (as in `GET /music/artists`), the matching tracks, and the albums these are on |
 | `GET /music/mbid/{mbid}` | A MusicBrainz ID | `{albums, tracks, artist}` that carry it (release, release group, recording, artist) |
 | `GET /music/catalog` | `version` (optional) | The compact catalogue for smart shuffle: `{version, artists, genres, albums, tracks}`, or `{version, unchanged: true}` if `version` is current |
 | `GET /music/albums/{id}/cover` | `size` | Image; 404 |
@@ -354,7 +354,7 @@ created, modified, version, length, duration_ms}`.
 | `POST /music/playlists/{id}/move` | `{from, to}`; `If-Match` | Summary |
 | `POST /music/playlists/{id}/queue` | `{mode, play, force}`, as `POST /queue` | `{version, first_item, item_ids, missing}`: `item_ids[i]` is the queue item of entry `i` (null: missing) |
 | `GET /music/playlists/{id}/m3u8` | — | The playlist as an M3U8 file (attachment) |
-| `GET /music/favorites` | — | `{tracks, albums, artists}`, each favourite `{kind, key, title, subtitle, added}` with `track`, `album` or `album_count` |
+| `GET /music/favorites` | — | `{tracks, albums, artists}`, each favourite `{kind, key, title, subtitle, added}` with `track`, `album` or `artist` (as in the lists of the library; null: no longer in it) |
 | `PUT /music/favorites/{kind}/{id}` | `kind`: `track`, `album`, `artist` (plural accepted); `id`: a track ID, album ID or artist name | `{key}`. Event `favorites` |
 | `DELETE /music/favorites/{kind}/{id}` | `id`: a key as listed, or a library ID | `{"ok": true}`; 404. Event `favorites` |
 
@@ -368,7 +368,7 @@ playing is changed with [`PUT /player/video`](#playing-and-settings).
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /videos` | `sort`: `title` (default), `added`, `year` | `{videos, scanning}` |
+| `GET /videos` | `sort`: `title` (default), `added`, `year` | `{videos, scanning}`; a video that was started has `resume_ms` (where it was left), on a disc with `resume_title` (the title), and `resume_length_ms` (how long the title or file is, where the player saw it) |
 | `POST /videos/rescan` | — | `{"ok": true}`; 409 `busy`. Event `videos` at the end |
 | `GET /videos/{id}` | — | `{video, details}` |
 | `POST /videos/{id}/play` | `{resume (default true), title?, force}` | Status |
@@ -452,7 +452,7 @@ Need `[recordings] enabled` with a path (else 404 `no_recordings`). Changes send
 
 | Route | Request | Answer, notes |
 |---|---|---|
-| `GET /recordings` | — | `{recordings, space: {used, free, max, keep_free}, playing}`; a recording is `{id, channel_id, channel, title, desc?, start, stop, state, file?, bytes, began?, ended?, error?, resume_ms?}`, `state` one of `scheduled`, `recording`, `done`, `failed` |
+| `GET /recordings` | — | `{recordings, space: {used, free, max, keep_free}, playing}`; a recording is `{id, channel_id, channel, title, desc?, start, stop, state, file?, bytes, began?, ended?, error?, resume_ms?}`, `state` one of `scheduled`, `recording`, `done`, `failed`; first the running and planned ones by `start`, then the others, the latest first |
 | `POST /recordings` | `{channel, start, stop, title?, desc?}` (a start in the past: now) | The recording |
 | `POST /recordings/{id}/stop` | — | End a running recording (kept) or cancel a planned one. `{"ok": true}` |
 | `DELETE /recordings/{id}` | — | Delete it and its file; 409 `recording` while it runs. `{"ok": true}` |

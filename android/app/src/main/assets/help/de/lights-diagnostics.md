@@ -1,6 +1,6 @@
 # Licht: Test und Diagnose
 
-Du öffnest diese Ansicht über [Licht zur Musik](lights-music): Tippe bei **Test und Diagnose** auf **Öffnen**. Die Tests nutzen die Lampen, die für die Musik gewählt sind. Solange ein Test läuft, pausiert die Wiedergabe.
+Du öffnest diese Ansicht über [Licht zur Musik](lights-music) → **Test und Diagnose**. Die Tests nutzen die Lampen, die für die Musik gewählt sind. Solange ein Test läuft, pausiert die Wiedergabe.
 
 ## Zeitabgleich (Synchrontest)
 Eine Minute lang klicken die Lautsprecher einmal pro Sekunde, und die Lampen blitzen mit jedem Klick. Verschiebe währenddessen den Regler **… ms früher senden**, bis Blitz und Klick zusammenfallen. Kommt der Blitz nach dem Klick, erhöhe den Wert. Kommt er davor, verringere ihn. Der neue Wert gilt ab dem nächsten Blitz und bleibt für die Musik erhalten.

@@ -7,20 +7,20 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiException
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.LocalNetwork
 import io.github.hofheinz.prmp.data.PairingInfo
 import io.github.hofheinz.prmp.data.ServerConfig
 import io.github.hofheinz.prmp.data.Token
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.IOException
-import kotlin.coroutines.cancellation.CancellationException
 
 /** The pairing screen's fields, progress and error message (null: none). */
 data class PairingUiState(
@@ -39,9 +39,10 @@ private const val TAG = "prmp"
 /**
  * Pairs the app with a player: by QR code or link (fingerprint known) at
  * once, or by manual entry, where the certificate's fingerprint is fetched
- * first and shown for the user to compare with the TV. On success the new
+ * first and shown for the user to compare with what the player shows. On success the new
  * [ServerConfig] goes to [io.github.hofheinz.prmp.data.PlayerRepository.setServer],
- * which replaces any earlier pairing.
+ * which operates that player from then on (an earlier pairing with the same
+ * player is replaced, other players stay paired).
  */
 class PairingViewModel(application: Application) : AndroidViewModel(application) {
     private val ctx get() = getApplication<Application>()
@@ -147,7 +148,4 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
         }
         return base + "\n" + ctx.getString(R.string.pair_error_detail, LocalNetwork.describe(e))
     }
-
-    /** Show why scanning the QR code failed. */
-    fun scanFailed(message: String) = _state.update { it.copy(busy = false, error = message) }
 }

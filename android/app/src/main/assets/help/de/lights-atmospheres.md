@@ -10,8 +10,8 @@ Mit einer Atmosphäre wandern die Lampen eines Raums langsam durch die Farben ei
 - Eine Lampe, die du einzeln ausschaltest, bleibt aus. Die anderen Lampen machen weiter.
 - Das [Widget auf dem Startbildschirm](lights) kann für jede Atmosphäre und jeden Raum eine Schaltfläche haben, die sie startet oder beendet.
 
-## Abkürzungen in der Übersicht
-Atmosphären, die du oft nutzt, können neben den Szenen auf der Karte des Raums im Reiter Licht stehen. Öffne dazu den Raum, tippe unter **Atmosphäre** auf **In der Übersicht** und hake die Paletten an. Auf der Karte startet ein Tippen eine dieser Atmosphären. Die laufende Atmosphäre ist umrandet, und ein Tippen darauf beendet sie. Eine laufende Atmosphäre erscheint dort auch, wenn sie nicht angehakt ist, damit du sie beenden kannst. Die Auswahl wird auf dem Player gespeichert und gilt für alle gekoppelten Geräte.
+## Atmosphären im Reiter Licht
+Atmosphären, die du oft nutzt, können neben den Szenen auf der Karte des Raums im Reiter Licht stehen. Öffne dazu den Raum, tippe unter **Atmosphäre** auf **Im Reiter Licht** und wähle die Paletten. Auf der Karte startet ein Tippen eine dieser Atmosphären. Die laufende Atmosphäre hat einen Haken, und ein Tippen darauf beendet sie. Eine laufende Atmosphäre erscheint dort auch, wenn sie nicht zu den gewählten gehört, damit du sie beenden kannst. Die Auswahl wird auf dem Player gespeichert und gilt für alle gekoppelten Geräte.
 
 Eine Atmosphäre läuft weiter, wenn die App geschlossen ist, und auch nach einem Neustart des Players.
 
@@ -20,9 +20,9 @@ Folgen die Lampen des Raums der Musik (siehe [Licht zur Musik](lights-music)), �
 
 ## Paletten
 Das Menü des Reiters Licht führt zu **Atmosphären**, der Liste der Paletten.
-- **Neue Palette**: Gib der Palette einen Namen und wähle 2 bis 8 Farben. Tippe eine Farbe an, um sie mit der Farbauswahl zu ändern. × entfernt eine Farbe. Wähle außerdem Tempo, Helligkeit und Atmen. Diese Werte gelten, wenn du eine Atmosphäre mit der Palette startest.
-- Tippe eine Palette an oder wähle **Palette bearbeiten** in ihrem Menü, um Name, Farben und Vorgaben zu ändern. Das geht auch mit den Paletten, die prmp mitbringt. **Kopieren** macht aus jeder Palette eine neue.
-- **Löschen** im Menü einer Palette entfernt sie. Atmosphären, die mit ihr laufen, werden beendet, und sie verschwindet aus den Abkürzungen der Übersicht. Eine Schaltfläche des Widgets für diese Palette bleibt grau.
+- **+** legt eine neue Palette an: Gib ihr einen Namen und wähle 2 bis 8 Farben. Tippe eine Farbe an, um sie zu ändern oder zu entfernen. Wähle außerdem Tempo, Helligkeit und Atmen. Diese Werte gelten, wenn du eine Atmosphäre mit der Palette startest.
+- Tippe eine Palette an oder wähle **Bearbeiten** in ihrem Menü, um Name, Farben und Vorgaben zu ändern. Das geht auch mit den Paletten, die prmp mitbringt. **Kopieren** macht aus jeder Palette eine neue.
+- **Löschen** im Menü einer Palette entfernt sie. Atmosphären, die mit ihr laufen, werden beendet, und sie verschwindet aus dem Reiter Licht. Eine Schaltfläche des Widgets für diese Palette bleibt grau.
 - Die Paletten, die prmp mitbringt, bekommst du jederzeit zurück. **Zurücksetzen** im Menü einer geänderten Palette stellt ihren ursprünglichen Zustand wieder her. **Eingebaute Paletten wiederherstellen** im Menü der Ansicht holt gelöschte Paletten zurück und setzt geänderte zurück. Deine eigenen Paletten bleiben, wie sie sind.
 
 Paletten werden auf dem Player gespeichert, sodass alle gekoppelten Geräte sie sehen.

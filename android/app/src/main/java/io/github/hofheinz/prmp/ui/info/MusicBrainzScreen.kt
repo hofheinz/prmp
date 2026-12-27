@@ -2,32 +2,20 @@ package io.github.hofheinz.prmp.ui.info
 
 import android.app.Application
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -48,55 +35,61 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.api.Part
-import io.github.hofheinz.prmp.data.has
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
 import io.github.hofheinz.prmp.api.MbidMatches
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.Loaded
+import io.github.hofheinz.prmp.data.Loader
 import io.github.hofheinz.prmp.data.MbException
 import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.data.MbPage
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.LocalNavigator
-import io.github.hofheinz.prmp.ui.components.Cover
-import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.TrackRow
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ContentColumn
+import io.github.hofheinz.prmp.ui.components.LoadError
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.ScrollList
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.library.AlbumRow
+import io.github.hofheinz.prmp.ui.line
 import io.github.hofheinz.prmp.ui.openUrl
+import io.github.hofheinz.prmp.ui.playNow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The MusicBrainz screen: the page, what the library has for it, or an error. */
-data class MbUi(val page: MbPage? = null, val local: MbidMatches? = null, val error: String? = null)
-
 /** Loads the MusicBrainz page of the route's [kind] and [id], and what the library has for it. */
 class MusicBrainzViewModel(application: Application, handle: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application.app
     val kind: MbKind = MbKind.of(handle["kind"] ?: "") ?: MbKind.RELEASE
     val id: String = handle["id"] ?: ""
-    private val _state = MutableStateFlow(MbUi())
-    val state: StateFlow<MbUi> = _state.asStateFlow()
+    private val _page = MutableStateFlow(Loaded<MbPage>())
+    val page: StateFlow<Loaded<MbPage>> = _page.asStateFlow()
+
+    /** What the player's library has for this ID (no network beyond the player). */
+    private val matches = Loader(app.repository, viewModelScope) { byMbid(id) }
+    val local: StateFlow<Loaded<MbidMatches>> = matches.state
 
     init {
+        if (app.repository.status.value.has(Part.MUSIC)) matches.load()
         load()
     }
 
     fun load() {
-        _state.value = MbUi()
+        _page.value = Loaded()
         viewModelScope.launch {
-            // What the player's library has for this ID (no network beyond the player).
-            val repo = app.repository
-            val local = if (repo.status.value.has(Part.MUSIC)) runCatching { repo.api?.byMbid(id) }.getOrNull() else null
-            _state.value = _state.value.copy(local = local)
-            _state.value = try {
-                _state.value.copy(page = app.musicBrainz.page(kind, id))
+            _page.value = try {
+                Loaded(app.musicBrainz.page(kind, id))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: MbException) {
-                _state.value.copy(error = app.getString(e.text))
-            } catch (e: Exception) {
-                _state.value.copy(error = app.getString(R.string.mb_error, e.message ?: e.toString()))
+                Loaded(error = app.getString(e.text))
+            } catch (_: Exception) {
+                Loaded(error = app.getString(R.string.mb_error))
             }
         }
     }
@@ -124,159 +117,31 @@ private fun linkLabel(type: String): Int? = when (type) {
 private const val SHORT_LIST = 30
 
 /** A small MusicBrainz browser: one entity, its facts and links to related entities. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MusicBrainzScreen(onBack: () -> Unit) {
     val vm: MusicBrainzViewModel = viewModel()
-    val state by vm.state.collectAsStateWithLifecycle()
+    val state by vm.page.collectAsStateWithLifecycle()
+    val local by vm.local.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    val nav = LocalNavigator.current
     var expanded by rememberSaveable { mutableStateOf(emptySet<Int>()) }
+    val kind = stringResource(vm.kind.label())
+    val page = state.value
 
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = {
-                Column {
-                    Text(state.page?.title ?: stringResource(vm.kind.label()), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        stringResource(R.string.mb_kind_on_musicbrainz, stringResource(vm.kind.label())),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                HelpAction("musicbrainz")
-                IconButton(onClick = { openUrl(ctx, vm.kind.webUrl(vm.id)) }) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.mb_open_website))
-                }
-            },
-        )
-        val page = state.page
-        val local = state.local
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
-                if (page != null) {
-                    item {
-                        Column(Modifier.padding(16.dp)) {
-                            SelectionContainer { Text(page.title, style = MaterialTheme.typography.headlineSmall) }
-                            if (page.subtitle.isNotEmpty()) {
-                                Text(page.subtitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                            }
-                            if (page.disambiguation.isNotEmpty()) {
-                                Text(
-                                    page.disambiguation,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontStyle = FontStyle.Italic,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-                // Links back into the player's library.
-                if (local != null && (local.albums.isNotEmpty() || local.tracks.isNotEmpty() || local.artist != null)) {
-                    item { Header(stringResource(R.string.mb_in_library)) }
-                    local.artist?.let { name ->
-                        item {
-                            ListItem(
-                                leadingContent = { Icon(Icons.Filled.Person, null) },
-                                headlineContent = { Text(name) },
-                                supportingContent = { Text(stringResource(R.string.mb_open_artist_in_library)) },
-                                modifier = Modifier.clickable { nav.artist(name) },
-                            )
-                        }
-                    }
-                    items(local.albums, key = { "la:" + it.id }) { a ->
-                        ListItem(
-                            leadingContent = { Cover(a.id, 128, Modifier.size(44.dp)) },
-                            headlineContent = { Text(a.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text(listOfNotNull(a.albumartist, a.year).joinToString(" · "), maxLines = 1) },
-                            modifier = Modifier.clickable { nav.album(a.id) },
-                        )
-                    }
-                    items(local.tracks, key = { "lt:" + it.id }) { t ->
-                        ListItem(
-                            leadingContent = { Icon(Icons.Filled.LibraryMusic, null) },
-                            headlineContent = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = {
-                                Text(listOf(t.artist, t.album, formatDuration(t.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "), maxLines = 1)
-                            },
-                            modifier = Modifier.clickable { nav.trackInfo(t.id) },
-                        )
-                    }
-                }
+        AppBar(page?.title ?: kind, onBack, help = "musicbrainz", subtitle = stringResource(R.string.mb_kind_on_musicbrainz, kind)) {
+            IconButton(onClick = { openUrl(ctx, vm.kind.webUrl(vm.id)) }) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.mb_open_website))
+            }
+        }
+        ContentColumn {
+            ScrollList {
+                if (page != null) item { Heading(page) }
+                local.value?.let { inLibrary(it) }
+                val error = state.error
                 when {
-                    state.error != null -> item {
-                        Column(Modifier.padding(24.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                            Button(onClick = vm::load, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.action_retry)) }
-                        }
-                    }
-                    page == null -> item {
-                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    }
-                    else -> {
-                        items(page.facts) { f ->
-                            ListItem(
-                                overlineContent = { Text(stringResource(f.label)) },
-                                headlineContent = { SelectionContainer { Text(f.value) } },
-                            )
-                        }
-                        if (page.tags.isNotEmpty()) {
-                            item {
-                                FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    for (t in page.tags) SuggestionChip(onClick = {}, label = { Text(t) })
-                                }
-                            }
-                        }
-                        page.sections.forEachIndexed { si, sec ->
-                            item(key = "h$si") {
-                                Header(if (sec.arg != null) stringResource(sec.title, sec.arg) else stringResource(sec.title))
-                            }
-                            val all = si in expanded || sec.entries.size <= SHORT_LIST + 5
-                            val shown = if (all) sec.entries else sec.entries.take(SHORT_LIST)
-                            items(shown.size, key = { "e$si:$it" }) { i ->
-                                val e = shown[i]
-                                ListItem(
-                                    headlineContent = { Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                    supportingContent = if (e.subtitle.isNotEmpty()) {
-                                        { Text(e.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                    } else {
-                                        null
-                                    },
-                                    modifier = Modifier.clickable(enabled = e.id.isNotEmpty()) { nav.musicBrainz(e.kind, e.id) },
-                                )
-                            }
-                            if (!all) {
-                                item(key = "m$si") {
-                                    TextButton(onClick = { expanded = expanded + si }, modifier = Modifier.padding(start = 8.dp)) {
-                                        Text(stringResource(R.string.mb_show_all, sec.entries.size))
-                                    }
-                                }
-                            }
-                        }
-                        if (page.links.isNotEmpty()) {
-                            item { Header(stringResource(R.string.mb_links)) }
-                            items(page.links) { l ->
-                                val host = l.url.substringAfter("://").substringBefore('/').removePrefix("www.")
-                                ListItem(
-                                    headlineContent = { Text(linkLabel(l.type)?.let { stringResource(it) } ?: l.type.replaceFirstChar { it.uppercase() }) },
-                                    supportingContent = { Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                                    modifier = Modifier.clickable { openUrl(ctx, l.url) },
-                                )
-                            }
-                        }
-                        item {
-                            Text(
-                                stringResource(R.string.mb_attribution),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    }
+                    page != null -> page(page, expanded) { expanded = expanded + it }
+                    error != null -> item { LoadError(error, vm::load) }
+                    else -> item { Loading() }
                 }
             }
         }
@@ -284,11 +149,88 @@ fun MusicBrainzScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun Header(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
-    )
+private fun Heading(page: MbPage) {
+    Column(Modifier.padding(16.dp)) {
+        SelectionContainer { Text(page.title, style = MaterialTheme.typography.headlineSmall) }
+        if (page.subtitle.isNotEmpty()) {
+            Text(page.subtitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (page.disambiguation.isNotEmpty()) {
+            Text(
+                page.disambiguation,
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The way back into the player's library. */
+private fun LazyListScope.inLibrary(local: MbidMatches) {
+    val artist = local.artist
+    if (local.albums.isEmpty() && local.tracks.isEmpty() && artist == null) return
+    item { SectionTitle(stringResource(R.string.mb_in_library)) }
+    if (artist != null) {
+        item {
+            val nav = LocalNavigator.current
+            ListItem(
+                leadingContent = { Icon(Icons.Filled.Person, null) },
+                headlineContent = { Text(artist) },
+                supportingContent = { Text(stringResource(R.string.mb_open_artist_in_library)) },
+                modifier = Modifier.clickable { nav.artist(artist) },
+            )
+        }
+    }
+    items(local.albums, key = { "la:" + it.id }) { AlbumRow(it) }
+    items(local.tracks, key = { "lt:" + it.id }) { t ->
+        val repo = LocalContext.current.app.repository
+        TrackRow(t, onPlayFromHere = { repo.playNow(listOf(t.id)) }, supporting = t.line)
+    }
+}
+
+/** What MusicBrainz says: facts, tags, lists of related entities ([expanded]: those shown in full) and links. */
+private fun LazyListScope.page(page: MbPage, expanded: Set<Int>, onExpand: (Int) -> Unit) {
+    items(page.facts) { Fact(stringResource(it.label), it.value) }
+    if (page.tags.isNotEmpty()) item { Fact(stringResource(R.string.mb_tags), page.tags.joinToString(" · ")) }
+    page.sections.forEachIndexed { si, sec ->
+        item(key = "h$si") { SectionTitle(if (sec.arg != null) stringResource(sec.title, sec.arg) else stringResource(sec.title)) }
+        val all = si in expanded || sec.entries.size <= SHORT_LIST + 5
+        val shown = if (all) sec.entries else sec.entries.take(SHORT_LIST)
+        items(shown.size, key = { "e$si:$it" }) { i ->
+            val nav = LocalNavigator.current
+            val e = shown[i]
+            ListItem(
+                headlineContent = { Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                supportingContent = if (e.subtitle.isEmpty()) null else ({ Text(e.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }),
+                modifier = Modifier.clickable(enabled = e.id.isNotEmpty()) { nav.musicBrainz(e.kind, e.id) },
+            )
+        }
+        if (!all) {
+            item(key = "m$si") {
+                TextButton(onClick = { onExpand(si) }, modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.mb_show_all, sec.entries.size)) }
+            }
+        }
+    }
+    if (page.links.isNotEmpty()) {
+        item { SectionTitle(stringResource(R.string.mb_links)) }
+        items(page.links) { l ->
+            val ctx = LocalContext.current
+            val host = l.url.substringAfter("://").substringBefore('/').removePrefix("www.")
+            ListItem(
+                headlineContent = { Text(linkLabel(l.type)?.let { stringResource(it) } ?: l.type.replaceFirstChar { it.uppercase() }) },
+                supportingContent = { Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
+                modifier = Modifier.clickable { openUrl(ctx, l.url) },
+            )
+        }
+    }
+    item {
+        Text(
+            stringResource(R.string.mb_attribution),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
 }

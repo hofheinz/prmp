@@ -9,4 +9,4 @@ Du öffnest sie in der [Warteschlange](queue) oder unter [Einstellungen](setting
 - **Zuletzt ausgewählt** zeigt, warum jeder Titel gewählt wurde.
 
 ## Der Hörverlauf
-Der Verlauf wird **nur auf diesem Gerät** gespeichert. Er wird nie an den Player oder anderswohin gesendet. Im Reiter **Verlauf** kannst du ihn ausschalten, exportieren (JSON oder CSV) oder löschen. Ohne Verlauf ist die Auswahl zufällig, mit Vorrang für Favoriten.
+Der Verlauf wird **nur auf diesem Gerät** gespeichert. Er wird nie an den Player oder anderswohin gesendet. Im Reiter **Verlauf** kannst du ihn ausschalten (**Aufzeichnen, was ich höre**), exportieren (JSON oder CSV) oder leeren (**Verlauf löschen**). Ohne Verlauf ist die Auswahl zufällig, mit Vorrang für Favoriten.

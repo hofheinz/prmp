@@ -42,7 +42,6 @@
     <string name="action_sort">Sortieren</string>
     <string name="action_back">Zurück</string>
     <string name="action_more">Weitere Optionen</string>
-    <string name="action_clear">Leeren</string>
     <string name="action_cancel">Abbrechen</string>
     <string name="action_retry">Erneut versuchen</string>
     <string name="action_rescan">Neu einlesen</string>
@@ -79,7 +78,7 @@
     <string name="pair_device_name">Name dieses Geräts</string>
     <string name="pair_scan">QR-Code scannen</string>
     <string name="pair_manual">Code von Hand eingeben</string>
-    <string name="pair_manual_intro">Gib die Adresse, den Port und den Code ein, die prmpctl anzeigt.</string>
+    <string name="pair_manual_intro">Gib die Adresse, den Port und den Code ein, die der Befehl anzeigt.</string>
     <string name="pair_host">Adresse</string>
     <string name="pair_port">Port</string>
     <string name="pair_code">Kopplungscode</string>
@@ -87,24 +86,24 @@
     <string name="pair_busy">Verbindung wird hergestellt…</string>
     <string name="pair_scan_not_prmp">Das ist kein prmp-Kopplungscode.</string>
     <string name="pair_error_fields">Gib die Adresse und den 10-stelligen Code ein.</string>
-    <string name="pair_error_unreachable">%1$s:%2$d ist nicht erreichbar. Ist dieses Gerät im selben Netzwerk wie der Player, und läuft prmpd?</string>
-    <string name="pair_error_certificate">Das Zertifikat des Players passt nicht zum QR-Code. Führe prmpctl pair erneut aus.</string>
+    <string name="pair_error_unreachable">%1$s:%2$d ist nicht erreichbar. Ist dieses Gerät im selben Netzwerk wie der Player, und ist der Player eingeschaltet?</string>
+    <string name="pair_error_certificate">Das Zertifikat des Players passt nicht zum QR-Code. Führe den Befehl auf dem Player erneut aus.</string>
     <string name="pair_error_wrong_code">Falscher Kopplungscode.</string>
-    <string name="pair_error_no_pairing">Der Player wartet gerade nicht auf ein Gerät. Führe auf dem Player prmpctl pair aus.</string>
-    <string name="pair_error_locked">Zu viele falsche Codes. Führe prmpctl pair erneut aus.</string>
+    <string name="pair_error_no_pairing">Der Player wartet gerade nicht auf ein Gerät. Führe den Befehl oben auf dem Player aus.</string>
+    <string name="pair_error_locked">Zu viele falsche Codes. Führe den Befehl auf dem Player erneut aus.</string>
     <string name="pair_error_rate_limited">Zu viele Fehlversuche von diesem Gerät. Warte einige Minuten.</string>
     <string name="pair_error_unexpected">Kopplung fehlgeschlagen: %1$s</string>
     <string name="pair_link_title">Mit diesem Player koppeln?</string>
-    <string name="pair_link_text">Mit dem Player unter %1$s koppeln? Fahre nur fort, wenn dieser Link vom QR-Code stammt, den prmpctl pair auf deinem Player anzeigt.</string>
+    <string name="pair_link_text">Mit dem Player unter %1$s koppeln? Fahre nur fort, wenn dieser Link vom QR-Code stammt, den doas prmpctl pair auf deinem Player anzeigt.</string>
     <string name="pair_link_fingerprint">Fingerabdruck: %1$s</string>
     <string name="pair_link_replaces">Das ersetzt die frühere Kopplung mit %1$s.</string>
     <string name="pair_link_adds">Der Player kommt zu deinen gekoppelten Playern hinzu, und die App bedient ihn von da an.</string>
     <string name="pair_fp_title">Fingerabdruck prüfen</string>
-    <string name="pair_fp_text">Kopple nur, wenn der folgende Fingerabdruck mit dem übereinstimmt, den prmpctl auf dem Player anzeigt:</string>
+    <string name="pair_fp_text">Kopple nur, wenn der folgende Fingerabdruck mit dem übereinstimmt, den der Befehl auf dem Player anzeigt:</string>
     <string name="pair_fp_match">Stimmt überein</string>
     <string name="pair_fp_no_match">Stimmt nicht überein</string>
 
-    <string name="scan_hint">Richte die Kamera auf den QR-Code, den prmpctl pair anzeigt.</string>
+    <string name="scan_hint">Richte die Kamera auf den QR-Code, den der Befehl anzeigt.</string>
     <string name="scan_permission">prmp braucht die Kamera, um den QR-Code zum Koppeln zu scannen.</string>
     <string name="scan_permission_denied">Der Kamerazugriff wurde verweigert. Erlaube ihn oder gib den Code von Hand ein.</string>
     <string name="scan_allow_camera">Kamera erlauben</string>
@@ -130,19 +129,10 @@
     <string name="sort_title">Nach Titel</string>
     <string name="sort_year">Nach Jahr</string>
     <string name="sort_added">Zuletzt hinzugefügt</string>
-    <string name="library_empty">Die Musikbibliothek ist leer.</string>
+    <string name="library_empty">Die Musikbibliothek ist leer. Sobald Musik im Musikordner des Players liegt, tippe unter Einstellungen → Player auf „Neu einlesen“.</string>
     <string name="disc_n">CD %1$d</string>
     <string name="search_hint">Interpreten, Alben, Titel</string>
-    <string name="search_nothing">Nichts gefunden.</string>
     <string name="search_tracks">Titel</string>
-    <plurals name="album_count">
-        <item quantity="one">%1$d Album</item>
-        <item quantity="other">%1$d Alben</item>
-    </plurals>
-    <plurals name="track_count">
-        <item quantity="one">%1$d Titel</item>
-        <item quantity="other">%1$d Titel</item>
-    </plurals>
 
     <!-- Pictures of artists -->
     <string name="artist_picture_lookup">Bild suchen</string>
@@ -181,8 +171,7 @@
         <item quantity="other">%1$d Folgen</item>
     </plurals>
     <string name="queue_count_shuffled">%1$s, zufällige Reihenfolge</string>
-    <string name="queue_empty">Die Warteschlange ist leer.</string>
-    <string name="queue_current">Aktueller Titel</string>
+    <string name="queue_empty">Die Warteschlange ist leer. Wähle Musik unter Alben, Interpreten oder Playlists aus oder lass sie von der intelligenten Zufallswiedergabe füllen.</string>
     <string name="queue_missing_track">Fehlender Titel</string>
     <string name="queue_clear_title">Warteschlange leeren?</string>
     <string name="queue_clear_text">Das beendet die Wiedergabe und entfernt alle Titel aus der Warteschlange.</string>
@@ -196,9 +185,7 @@
 
     <!-- Playlists and favourites -->
     <string name="playlist_new">Neue Playlist</string>
-    <string name="playlist_name">Name</string>
-    <string name="playlist_import">M3U importieren</string>
-    <string name="playlist_import_too_big">Die Datei ist zu groß für eine Playlist.</string>
+    <string name="playlist_import">M3U importieren…</string>
     <string name="playlist_imported">„%1$s“ importiert: %2$s, %3$s.</string>
     <plurals name="playlist_imported_entries">
         <item quantity="one">%1$d Eintrag</item>
@@ -209,16 +196,14 @@
         <item quantity="other">%1$d nicht in der Musikbibliothek</item>
     </plurals>
     <string name="playlist_exported">Playlist exportiert.</string>
-    <string name="playlists_empty">Noch keine Playlists. Lege eine an, importiere eine M3U-Datei oder speichere die Warteschlange.</string>
+    <string name="playlists_empty">Noch keine Playlists. Tippe auf +, um eine anzulegen oder eine M3U-Datei zu importieren, oder speichere die Warteschlange als Playlist.</string>
     <string name="playlist_empty">Diese Playlist ist leer. Füge Titel aus der Musikbibliothek mit „Zur Playlist hinzufügen…“ hinzu.</string>
-    <string name="playlist_missing">Nicht in der Musikbibliothek %1$s</string>
     <string name="playlist_delete_title">Playlist löschen?</string>
     <string name="playlist_delete_text">„%1$s“ wird auf dem Player gelöscht, für alle Geräte.</string>
     <string name="favorites_empty">Noch keine Favoriten. Tippe bei Titeln und Alben auf das Herz oder wähle in ihrem Menü „Zu den Favoriten hinzufügen“.</string>
     <string name="favorites_tracks">Titel</string>
     <string name="favorites_albums">Alben</string>
     <string name="favorites_artists">Interpreten</string>
-    <string name="favorites_missing">Nicht in der Musikbibliothek %1$s</string>
 
     <!-- Track info -->
     <string name="info_title">Titelinfo</string>
@@ -273,7 +258,7 @@
     <string name="mb_link_shop">Kaufen</string>
     <string name="mb_show_all">Alle %1$d zeigen</string>
     <string name="mb_not_found">MusicBrainz kennt diese ID nicht. Vielleicht wurde sie zusammengeführt.</string>
-    <string name="mb_error">musicbrainz.org ist nicht erreichbar: %1$s</string>
+    <string name="mb_error">musicbrainz.org ist nicht erreichbar.</string>
     <string name="mb_attribution">Daten von MusicBrainz.org, verfügbar unter CC0.</string>
 
     <string name="action_lyrics">Liedtext</string>
@@ -288,9 +273,9 @@
     <string name="lyrics_source_other">Liedtext von einem anderen Gerät</string>
     <string name="settings_online_lyrics">Liedtexte von LRCLIB</string>
     <string name="settings_online_lyrics_text">Liedtexte, die nicht in der Musikbibliothek sind, beim Öffnen auf lrclib.net suchen. Dieses Gerät sendet dazu Interpret, Titel, Album und Länge. Die Ergebnisse bleiben im Metadaten-Ordner des Players, daher wird jeder Titel nur einmal gesucht.</string>
-    <string name="settings_clear_lyrics">Geholte Liedtexte vergessen</string>
-    <string name="settings_clear_lyrics_text">Online gesuchte Liedtexte aus dem Metadaten-Ordner des Players entfernen</string>
-    <string name="msg_lyrics_cleared">Geholte Liedtexte entfernt</string>
+    <string name="settings_clear_lyrics">Geholte Liedtexte löschen</string>
+    <string name="settings_clear_lyrics_text">Die online gesuchten im Metadaten-Ordner des Players</string>
+    <string name="msg_lyrics_cleared">Geholte Liedtexte gelöscht</string>
 
     <!-- Now playing details -->
     <string name="now_album_artist">Albuminterpret: %1$s</string>
@@ -408,7 +393,7 @@
     <string name="swipe_none">Nichts</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Titelnummer, Genre, Position in der Warteschlange, nächster Titel</string>
-    <string name="now_buttons_hint">Die Schaltflächen stehen Reihe für Reihe, wie in der Vorschau. Um die Reihenfolge zu ändern, ziehe eine Schaltfläche an ihrem Griff, auch in eine andere Reihe. Du kannst sie auch antippen, um sie in eine Reihe zu verschieben. Entferne das Häkchen, um eine Schaltfläche auszublenden. Setze bei einer Schaltfläche unter „Nicht angezeigt“ ein Häkchen, um sie an die letzte Reihe anzufügen. Videos, Fernsehen und Radio verwenden dieselben Reihen mit den Schaltflächen, die sie haben. Bei Videos stehen die 10-s-Sprünge neben Abspielen/Pause und der Bildschalter neben der Lautstärke.</string>
+    <string name="now_buttons_hint">Die Schaltflächen stehen Reihe für Reihe, wie in der Vorschau. Um die Reihenfolge zu ändern, ziehe eine Schaltfläche an ihrem Griff, auch in eine andere Reihe. Auch ihr Menü (⋮) verschiebt sie in eine Reihe. Entferne das Häkchen, um eine Schaltfläche auszublenden. Setze bei einer Schaltfläche unter „Nicht angezeigt“ ein Häkchen, um sie an die letzte Reihe anzufügen. Videos, Fernsehen und Radio verwenden dieselben Reihen mit den Schaltflächen, die sie haben. Bei Videos stehen die 10-s-Sprünge neben Abspielen/Pause und der Bildschalter neben der Lautstärke.</string>
     <string name="now_button_play_pause">Abspielen/Pause</string>
     <string name="now_button_volume">Lautstärke (Fernseher/Soundbar)</string>
     <string name="now_button_last_channel">Letzter Sender (Fernsehen)</string>
@@ -417,13 +402,12 @@
     <string name="settings_license">MIT-Lizenz</string>
     <string name="settings_source">Quellcode</string>
     <string name="unpair_title">Dieses Gerät entkoppeln?</string>
-    <string name="unpair_text">%1$s vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit prmpctl pair.</string>
-    <string name="devices_role_hint">Tippe auf ein Gerät, um seine Rolle zu ändern.</string>
+    <string name="unpair_text">%1$s vergisst dieses Gerät. Um es wieder zu verwenden, kopple es erneut mit doas prmpctl pair.</string>
     <string name="device_role_title">Rolle von „%1$s“</string>
     <string name="role_admin_text">Kann zusätzlich die gekoppelten Geräte verwalten sowie die Lampen und die Infoseiten einrichten.</string>
-    <string name="role_control_text">Wiedergabe, Warteschlange, Musik, Radio, Filme, Fernsehen und Licht.</string>
-    <string name="revoke_title">Gerät entfernen?</string>
-    <string name="revoke_text">„%1$s“ kann den Player dann nicht mehr steuern.</string>
+    <string name="role_control_text">Wiedergabe, Warteschlange, Musik, Radio, Filme, Fernsehen, Aufnahmen, Online-Videos, Webseiten und Licht.</string>
+    <string name="revoke_title">„%1$s“ entfernen?</string>
+    <string name="revoke_text">Das Gerät kann den Player dann nicht mehr steuern.</string>
 
     <!-- Crash report -->
     <string name="crash_title">prmp ist beim letzten Mal abgestürzt</string>
@@ -431,16 +415,14 @@
     <string name="hang_title">prmp hat nicht reagiert</string>
     <string name="hang_text">Die App hat mehrere Sekunden lang nicht reagiert. Dieser Bericht zeigt, was sie dabei getan hat. Er bleibt auf diesem Gerät, außer du teilst ihn. Wenn du ihn an die Entwickler schickst, können sie das Problem leichter beheben.</string>
     <string name="crash_share">Bericht teilen</string>
-    <string name="crash_close">Schließen</string>
     <!-- Smart shuffle -->
     <string name="smart_title">Intelligente Zufallswiedergabe</string>
     <string name="smart_tab_shuffle">Mischen</string>
     <string name="smart_tab_preferences">Vorlieben</string>
-    <string name="smart_tab_history">Verlauf</string>
     <string name="smart_intro">Füllt die Warteschlange mit Titeln aus deiner Musikbibliothek. Die Auswahl ist zufällig, aber gewichtet nach dem, was du auf diesem Gerät gehört hast. Titel, Alben, Interpreten, Genres und Jahrzehnte, die du zu Ende hörst, werden bevorzugt. Was du überspringst, wird gemieden.</string>
     <string name="smart_no_history">Noch kein Hörverlauf. Die Auswahl ist zufällig, Favoriten werden bevorzugt. Sie wird besser, je mehr du hörst.</string>
     <string name="smart_recording_off">Der Hörverlauf ist ausgeschaltet (Reiter „Verlauf“). Neue Wiedergaben fließen daher nicht in die Auswahl ein.</string>
-    <string name="smart_count">Titel</string>
+    <string name="smart_count">Anzahl der Titel</string>
     <string name="smart_adventure">Abenteuerlust</string>
     <string name="smart_familiar">Vertraut</string>
     <string name="smart_adventurous">Abenteuerlich</string>
@@ -451,7 +433,6 @@
     <string name="smart_last_picks">Zuletzt ausgewählt</string>
     <string name="smart_score">Wertung %1$s</string>
     <string name="smart_no_reasons">Nichts Besonderes: zufällig gewählt.</string>
-    <string name="smart_needs_player">Diese Version des Players ist zu alt für die intelligente Zufallswiedergabe. Aktualisiere den Player.</string>
     <string name="smart_counts">%1$s, %2$s, %3$s</string>
     <plurals name="smart_finished">
         <item quantity="one">%1$d ganz</item>
@@ -505,11 +486,6 @@
     <string name="smart_export_json">Exportieren (JSON)</string>
     <string name="smart_export_csv">Exportieren (CSV)</string>
     <string name="smart_exported">Verlauf exportiert</string>
-    <string name="smart_delete">Verlauf löschen</string>
-    <plurals name="smart_delete_confirm">
-        <item quantity="one">Die aufgezeichnete Wiedergabe löschen? Die intelligente Zufallswiedergabe beginnt dann wieder bei null.</item>
-        <item quantity="other">Alle %1$d aufgezeichneten Wiedergaben löschen? Die intelligente Zufallswiedergabe beginnt dann wieder bei null.</item>
-    </plurals>
     <string name="smart_recent_plays">Letzte Wiedergaben</string>
     <string name="outcome_finished">ganz</string>
     <string name="outcome_partial">teilweise</string>
@@ -545,7 +521,6 @@
     <string name="surround_presets">Voreinstellungen</string>
     <string name="surround_tuning">Feineinstellung</string>
     <string name="surround_tuning_text">Änderungen sind sofort zu hören und werden als „Eigene“ gespeichert.</string>
-    <string name="surround_stereo_hint">Schalte unter Einstellungen → Musik &amp; Klang „5.1-Surround“ ein, um den Upmix zu verwenden.</string>
     <string name="surround_soundbar_hint">Tipp: Stelle die Soundbar auf den Klangmodus „Standard“. Ihr eigener „Surround“-Modus verteilt Stereo ebenfalls auf alle Lautsprecher und verdeckt so den Unterschied. Vergleiche mit „Direkt“.</string>
     <string name="surround_reset">Zurück zu %1$s</string>
     <string name="section_centre">Mitte</string>
@@ -582,7 +557,7 @@
     <string name="speaker_lfe">Subwoofer</string>
     <string name="nav_video">Filme</string>
     <string name="nav_tv">Fernsehen</string>
-    <string name="videos_empty">Keine Videos gefunden. Der Player sucht Disc-Abbilder und Videodateien in dem Ordner, der unter [video] path eingestellt ist.</string>
+    <string name="videos_empty">Noch keine Filme. Der Player zeigt die Disc-Abbilder und Videodateien aus seinem Videoordner. Der Ordner steht in der Konfiguration des Players.</string>
     <string name="video_on_tv">Auf dem Fernseher</string>
     <string name="video_watched">Gesehen</string>
     <string name="video_kind_bluray">Blu-ray</string>
@@ -593,13 +568,9 @@
     <string name="video_lookup_again">Details erneut nachschlagen</string>
     <string name="video_forget_details">Nachgeschlagene Details entfernen</string>
     <string name="video_reset">Als nicht gesehen markieren</string>
-    <string name="video_not_found">Dieser Film ist nicht in Wikidata.</string>
-    <string name="video_downloads_off">Downloads sind auf dem Player ausgeschaltet ([downloads] enabled = false). Deshalb kann er keine Details holen.</string>
+    <string name="video_not_found">Wikidata kennt diesen Film oder diese Serie nicht.</string>
     <string name="video_minutes">%1$d Min.</string>
     <string name="playing_starting">Wird gestartet…</string>
-    <string name="playing_pause_at">Pause · %1$s</string>
-    <string name="playing_continue_at">Weiter · %1$s</string>
-    <string name="playing_continue">Weiter</string>
     <string name="playing_note">Läuft gerade · %1$s</string>
     <string name="playing_paused_note">Pausiert · %1$s</string>
     <string name="starting_preparing">Wird vorbereitet…</string>
@@ -657,9 +628,9 @@
     <string name="keys_long_text">Wenn langes Drücken etwas bewirkt, wirkt kurzes Drücken erst beim Loslassen. Nicht jeder Fernseher teilt dem Player mit, wie lange eine Taste gedrückt wird.</string>
     <string name="keys_times">Wartezeiten</string>
     <string name="keys_number_wait">Sendernummern</string>
-    <string name="keys_number_wait_text">Eine weitere Ziffer kann innerhalb von %1$s folgen</string>
+    <string name="keys_number_wait_text">So lange wartet der Player auf eine weitere Ziffer</string>
     <string name="keys_long_press">Langer Tastendruck</string>
-    <string name="keys_long_press_text">Eine Taste, die %1$s gedrückt wird</string>
+    <string name="keys_long_press_text">So lange muss eine Taste gedrückt bleiben</string>
     <string name="keys_seconds">%1$s s</string>
     <string name="keys_nothing_there">Es gibt noch nichts auszuwählen.</string>
     <string name="keys_number_range">%1$d bis %2$d %3$s</string>
@@ -670,7 +641,7 @@
     <string name="video_deinterlace_no">aus</string>
     <string name="video_deinterlace_auto">auto</string>
     <string name="video_deinterlace_yes">an</string>
-    <string name="video_aspect">Format: %1$s</string>
+    <string name="video_aspect">Seitenverhältnis: %1$s</string>
     <string name="video_aspect_auto">original</string>
     <string name="video_zoom_normal">Ganzes Bild</string>
     <string name="video_zoom_bars">Schwarze Balken entfernt</string>
@@ -681,11 +652,8 @@
     <string name="video_quality_high">hoch</string>
     <string name="video_audio_delay">Ton %1$s ms</string>
     <string name="video_info">Statistik auf dem Fernseher</string>
-    <string name="video_title_rename">Umbenennen…</string>
     <string name="video_title_rename_title">Name von %1$s</string>
-    <string name="video_title_rename_text">Zum Beispiel für eine Doppelfolge, die der Episodenführer als zwei Teile aufführt. Der Name wird in der Metadaten-Datei gespeichert.</string>
-    <string name="video_title_name">Name</string>
-    <string name="video_title_name_guide">Name aus dem Episodenführer</string>
+    <string name="video_title_rename_text">Zum Beispiel für eine Doppelfolge, die der Episodenführer als zwei Teile aufführt. Ein leeres Feld bringt den Namen aus dem Episodenführer zurück.</string>
     <string name="video_title_episode_count">Folgen in diesem Titel</string>
     <string name="video_output_mode">Fernseher %1$s</string>
     <string name="video_output_profiles">Profil %1$s</string>
@@ -718,7 +686,7 @@
     <string name="lights_bulbs">Lampen</string>
     <string name="lights_none">Keine Lampen gefunden. Füge sie zuerst im Reiter Licht hinzu.</string>
     <string name="lights_identify">Blinken</string>
-    <string name="lights_group_text">Mit einer Zigbee-Gruppe steuert eine einzige Nachricht alle Lampen der Gruppe gleichzeitig. Beim Effekt „Takt“ wirkt das gleichmäßiger.</string>
+    <string name="lights_group_text">Änderungen, die für alle Lampen der Gruppe gleich sind, gehen als eine einzige Nachricht hinaus. Änderungen im Takt der Musik gehen an jede Lampe einzeln.</string>
     <string name="lights_group_none">Keine Gruppe</string>
     <string name="lights_timing">Zeitabgleich</string>
     <string name="lights_lead">%1$d ms früher senden</string>
@@ -741,7 +709,6 @@
     <string name="light_add_search">Suchen</string>
     <string name="light_add_search_again">Erneut suchen</string>
     <string name="light_add_searching">Suche läuft… noch %1$s</string>
-    <string name="light_add_stop">Beenden</string>
     <string name="light_add_waiting">Warten auf das Gerät… Der Beitritt kann bis zu einer Minute dauern. Wenn nichts passiert, setze das Gerät erneut zurück.</string>
     <string name="light_add_interviewing">Beigetreten, wird erkannt…</string>
     <string name="light_add_failed">Der Beitritt ist fehlgeschlagen. Setze das Gerät zurück, bring es näher an den Player und suche erneut.</string>
@@ -758,7 +725,7 @@
     <string name="light_hue">Farbton</string>
     <string name="light_saturation">Sättigung</string>
     <string name="light_delete_group">%1$s löschen?</string>
-    <string name="light_delete_group_text">Die Gruppe und ihre Szenen werden gelöscht. Die Lampen selbst bleiben gekoppelt.</string>
+    <string name="light_delete_group_text">Auch die Szenen werden gelöscht. Die Lampen selbst bleiben gekoppelt.</string>
     <string name="light_device">Gerät</string>
     <string name="light_device_gone">Dieses Gerät ist nicht mehr im Netz.</string>
     <plurals name="light_group_count">
@@ -767,7 +734,6 @@
     </plurals>
     <string name="light_group_empty">Noch keine Lampen.</string>
     <string name="light_group_gone">Diese Gruppe gibt es nicht mehr.</string>
-    <string name="light_group_is_room">Ein Raum (jede Lampe ist in nur einem Raum)</string>
     <string name="light_groups">Gruppen</string>
     <string name="light_groups_text">Gruppen schalten mehrere Lampen mit einem Befehl, sodass sie sich gemeinsam ändern. Räume sind ebenfalls Gruppen. Andere Gruppen können mehrere Räume umfassen, etwa „Alle Lampen“ oder „Leselampen“.</string>
     <string name="light_in_room">In %1$s</string>
@@ -781,13 +747,10 @@
     <string name="light_make_group">In eine einfache Gruppe umwandeln</string>
     <string name="light_make_room">In einen Raum umwandeln</string>
     <string name="light_members">Lampen wählen</string>
-    <string name="light_members_room_hint">Eine hier gewählte Lampe verlässt jeden anderen Raum.</string>
-    <string name="light_name">Name</string>
     <string name="light_new_group">Neue Gruppe</string>
     <string name="light_new_room">Neuer Raum</string>
-    <string name="light_no_devices">Noch keine Geräte. Tippe auf „Gerät hinzufügen“, um Lampen und Fernbedienungen zu koppeln.</string>
+    <string name="light_no_devices">Noch keine Geräte. Füge Lampen und Fernbedienungen hinzu, um sie hier zu steuern.</string>
     <string name="light_no_room">Keinem Raum zugeordnet</string>
-    <string name="light_no_room_short">Keiner</string>
     <string name="light_no_rooms">Lege Räume an, um ihre Lampen gemeinsam zu schalten und Szenen zu speichern.</string>
     <string name="light_remote_last">Letzte Taste: %1$s</string>
     <string name="light_remote_press">Drücke eine Taste der Fernbedienung: Sie erscheint hier.</string>
@@ -796,7 +759,6 @@
     <string name="light_remotes">Fernbedienungen</string>
     <string name="light_remotes_none">Keine Fernbedienung steuert diesen Raum.</string>
     <string name="light_remotes_unassigned">Fernbedienungen ohne Raum</string>
-    <string name="light_remove">Entfernen</string>
     <string name="light_remove_force">Trotzdem entfernen</string>
     <string name="light_remove_force_text">Das Gerät hat nicht geantwortet. Trotzdem aus der Liste entfernen? Falls es noch funktioniert, setze es zurück, bevor du es erneut koppelst.</string>
     <string name="light_remove_text">Das Gerät verlässt das Zigbee-Netz sowie seine Räume und Szenen. Um es wieder zu verwenden, setze es zurück und füge es erneut hinzu.</string>
@@ -809,10 +771,7 @@
     <string name="light_scenes">Szenen</string>
     <string name="light_scenes_none">Stelle die Lampen nach Wunsch ein und speichere den Zustand als Szene. Dann kannst du ihn mit einem Tippen wieder abrufen.</string>
     <string name="light_unsupported">Dieses Modell ist nicht vollständig bekannt. Es funktioniert möglicherweise nur teilweise.</string>
-    <string name="lights_music_add_hint">Lampen fügst du im Reiter Licht hinzu. Dort legst du auch Räume an.</string>
-    <string name="lights_music_choose">Lampen wählen</string>
     <string name="lights_music_room_lights">Lampen: %1$s</string>
-    <string name="lights_music_room_text">Lass die Lampen eines Raums der Musik folgen oder wähle Lampen einzeln.</string>
     <plurals name="video_count">
         <item quantity="one">%1$d Video</item>
         <item quantity="other">%1$d Videos</item>
@@ -830,26 +789,21 @@
     <string name="video_episode_n">Folge %1$d</string>
     <string name="video_episodes_range">Folgen %1$d–%2$d</string>
     <string name="video_season_episode">Staffel %1$d, Folge %2$d</string>
-    <string name="video_continue_episode">Weiter: Folge %1$d</string>
-    <string name="video_continue_episode_at">Weiter: Folge %1$d bei %2$s</string>
+    <string name="video_continue_episode">Fortsetzen: Folge %1$d</string>
+    <string name="video_continue_episode_at">Fortsetzen: Folge %1$d bei %2$s</string>
     <string name="video_first_episode">Ab der ersten Folge</string>
     <string name="video_play_all">Alle Folgen am Stück</string>
     <string name="video_extra">Extra</string>
     <string name="video_playlist_n">Playlist %1$05d</string>
-    <string name="video_make_episode">Folge…</string>
     <string name="video_episode_number">Folgennummer…</string>
     <string name="video_episode_number_title">Folgennummer von %1$s</string>
     <string name="video_episode_number_text">Die anderen Folgen auf der Disc werden von dieser aus nummeriert. „Keine Folge“ verschiebt den Titel zu den übrigen Titeln.</string>
     <string name="video_no_episode">Keine Folge</string>
-    <string name="video_numbering_guessed">Die Nummerierung geht davon aus, dass die früheren Discs dieser Staffel gleich viele Folgen enthalten. Tippe, um sie zu korrigieren.</string>
     <string name="video_set_first_episode">Folgen nummerieren…</string>
     <string name="video_first_episode_title">Erste Folge auf dieser Disc</string>
     <string name="video_first_episode_text">Welche Folge der Staffel %1$d kommt auf dieser Disc zuerst?</string>
     <string name="video_count_again">Automatisch zählen</string>
     <string name="video_titles_unknown">Die Titel dieser Disc sind noch nicht bekannt. Sie werden beim Abspielen gelesen.</string>
-    <string name="video_titles_loading">Disc wird gelesen…</string>
-    <string name="video_episode_reset">Als nicht gesehen markieren</string>
-    <string name="video_episode_from_start">Von Anfang an abspielen</string>
     <string name="video_episodes_source">Folgen: TVmaze (CC BY-SA)</string>
     <string name="video_lookup_series">Details und Folgen nachschlagen</string>
     <string name="video_lookup_series_hint">Holt anhand der IMDb-ID Besetzung und ein Plakat von Wikidata und Wikipedia sowie Titel und Inhalt der Folgen von TVmaze (auf Englisch). Der Player stellt die Anfragen und speichert die Ergebnisse für alle Discs der Serie.</string>
@@ -859,9 +813,8 @@
     </plurals>
     <string name="videos_films">Filme &amp; Serien</string>
     <string name="tv_title">Fernsehen</string>
-    <string name="tv_manage">Senderliste bearbeiten</string>
+    <string name="tv_manage">Sender bearbeiten</string>
     <string name="tv_all">Alle</string>
-    <string name="tv_on_now">Läuft auf dem Fernseher</string>
     <string name="tv_live">Live-Fernsehen auf dem Fernseher</string>
     <string name="tv_tuning">Sender wird eingestellt…</string>
     <string name="tv_channel_up">Nächster Sender</string>
@@ -873,10 +826,10 @@
     <string name="tv_empty_admin">Noch keine Sender. Importiere die Senderliste deines Anbieters (eine M3U-Playlist).</string>
     <string name="tv_import">Senderliste importieren</string>
     <string name="tv_import_text">Sender kommen als M3U-Playlists: die deines TV-Anbieters, die einer FRITZ!Box Cable (http://192.168.178.1/dvb/m3u/tvhd.m3u) oder eine mit den eigenen Streams der Sender. Der Player lädt die Playlist von ihrer Adresse herunter. Du kannst auch eine Datei wählen, die auf diesem Gerät gespeichert ist.</string>
-    <string name="tv_import_http_off">Downloads sind auf dem Player ausgeschaltet ([downloads] enabled = false), und dieses Gerät lädt nur von https-Adressen. Speichere die Playlist als Datei und wähle dann Aus Datei…</string>
+    <string name="tv_import_http_off">Downloads sind auf dem Player ausgeschaltet ([downloads] enabled = false), und dieses Gerät lädt nur von https-Adressen. Speichere die Playlist als Datei und wähle dann „Aus Datei…“.</string>
     <string name="tv_import_add">Zur Liste hinzufügen</string>
     <string name="tv_import_replace">Liste ersetzen</string>
-    <string name="tv_import_add_text">„Zur Liste hinzufügen“ behält die Liste und hängt die neuen Sender der Playlist hinten an. „Liste ersetzen“ macht die Playlist zur neuen Liste. Sender, die in beiden stehen, behalten ihre Einstellungen.</string>
+    <string name="tv_import_add_text">Behält die Liste und hängt die neuen Sender der Playlist hinten an.</string>
     <string name="tv_added">%1$s in der Playlist: %2$s, %3$s, %4$s.</string>
     <plurals name="tv_added_n">
         <item quantity="one">%1$d hinzugefügt</item>
@@ -902,7 +855,6 @@
         <item quantity="one">%1$d entfernt</item>
         <item quantity="other">%1$d entfernt</item>
     </plurals>
-    <string name="tv_shown">Senderliste</string>
     <string name="tv_list_text">Ziehe einen Sender an seinem Griff, um ihn zu verschieben. Der Schalter blendet ihn ein oder aus. Ausgeblendete Sender fehlen in der Liste, beim Umschalten und in der Nummerierung.</string>
     <string name="tv_add_channel">Sender hinzufügen</string>
     <string name="tv_edit_channel">Sender bearbeiten</string>
@@ -924,17 +876,16 @@
     <string name="video_find_query">Titel (und Jahr)</string>
     <string name="video_find_none">Nichts gefunden. Versuche den Originaltitel oder lass das Jahr weg.</string>
     <string name="video_find_privacy">Der Player schickt die Suche an Wikidata.</string>
-    <string name="video_titles_show">Titel der Disc</string>
-    <string name="video_titles">Titel auf der Disc</string>
+    <string name="video_titles">Titel der Disc</string>
     <string name="video_titles_unreadable">Der Player konnte die Titel dieser Disc nicht lesen.</string>
     <string name="video_main_set">Du hast den Haupttitel gewählt. „Abspielen“ startet ihn.</string>
     <string name="video_main_guessed">Der Haupttitel ist anhand der Länge geschätzt. Startet „Abspielen“ den falschen Titel, lege den richtigen als Haupttitel fest.</string>
     <string name="video_main_ambiguous">Mehrere Titel sind etwa so lang wie der Film (oft Täuschtitel als Kopierschutz). Startet „Abspielen“ den falschen Titel, probiere die anderen aus und lege den richtigen als Haupttitel fest.</string>
     <string name="video_main_title">Haupttitel</string>
-    <string name="video_make_main">Haupttitel</string>
+    <string name="video_make_main">Als Haupttitel festlegen</string>
     <string name="video_main_reset">Wieder den Player wählen lassen</string>
     <string name="tv_guide">TV-Programm</string>
-    <string name="tv_guide_none">Keine Programminformationen für diesen Sender. Das TV-Programm wird unter Einstellungen → TV &amp; Video eingerichtet.</string>
+    <string name="tv_guide_none">Das TV-Programm hat keine Sendungen für diesen Sender. Ein Administrator-Gerät kann den passenden Sender des TV-Programms wählen: ⋮ → Sender bearbeiten → der Sender → ID im TV-Programm.</string>
     <string name="tv_guide_watch">Ansehen</string>
     <string name="tv_guide_next">%1$s %2$s</string>
     <string name="tv_guide_until">bis %1$s</string>
@@ -949,7 +900,7 @@
     <string name="guide_all_channels">Alle Sender</string>
     <string name="guide_now">Jetzt</string>
     <string name="guide_on_now">läuft gerade</string>
-    <string name="guide_missing">Noch kein TV-Programm. Es wird unter Einstellungen → TV &amp; Video eingerichtet.</string>
+    <string name="guide_missing">Noch kein TV-Programm. Ein Administrator-Gerät richtet es unter Einstellungen → TV &amp; Video → TV-Programm ein.</string>
     <string name="guide_empty">Das TV-Programm hat keine Sendungen für diesen Tag.</string>
     <string name="guide_channel_all">alle Sendungen</string>
     <string name="guide_all_on">Alles auf %1$s</string>
@@ -981,9 +932,9 @@
     <string name="settings_tv_guide_url_default">Das vorgeschlagene TV-Programm umfasst Schweizer Sender (TV7-EPG-Daten, jede Nacht aktualisiert). Jede XMLTV-Adresse (.xml oder .xml.gz) funktioniert. Sender werden über ihre tvg-id oder ihren Namen zugeordnet. Ohne Adresse holt der Player kein TV-Programm.</string>
     <string name="settings_tv_guide_update">TV-Programm jetzt aktualisieren</string>
     <string name="settings_tv_guide_updating">TV-Programm wird aktualisiert…</string>
-    <string name="settings_tv_guide_signal">Das Programm ist da. Der Player liest noch Details aus dem Kabelsignal. Das kann mehrere Minuten dauern.</string>
+    <string name="settings_tv_guide_signal">Das TV-Programm ist da. Der Player liest noch Details aus dem Kabelsignal. Das kann mehrere Minuten dauern.</string>
     <string name="settings_tv_guide_failed">Fehlgeschlagen %1$s: %2$s</string>
-    <string name="settings_tv_guide_clear">TV-Programm vom Player entfernen</string>
+    <string name="settings_tv_guide_clear">TV-Programm löschen</string>
     <string name="settings_tv_guide_url_none">Keine: Der Player holt kein TV-Programm</string>
     <string name="settings_tv_guide_suggested">Vorschlag</string>
     <string name="settings_tv_guide_auto">Automatisch aktualisieren</string>
@@ -1001,12 +952,12 @@
     <string name="settings_tv_guide_fetched">TV-Programm vom %1$s</string>
     <string name="settings_tv_guide_next">Nächste Aktualisierung gegen %1$s</string>
     <string name="settings_tv_guide_downloads_off">Downloads sind auf dem Player ausgeschaltet ([downloads] enabled = false). Deshalb holt er kein TV-Programm.</string>
-    <string name="settings_tv_guide_ard">Details aus dem ARD-Programm</string>
-    <string name="settings_tv_guide_ard_text">Für Das Erste, die Dritten Programme der ARD, ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo und ZDFneo holt der Player auch das Programm der ARD: ausführliche Beschreibungen mit Besetzung und Stab, Bilder, Untertitel und Audiodeskription. Sendungen, die schon liefen, kannst du in der ARD Mediathek ansehen.</string>
-    <string name="settings_tv_guide_ard_ok">ARD-Programm: Details für %1$s</string>
-    <string name="settings_tv_guide_ard_failed">Das ARD-Programm ließ sich nicht holen (das andere Programm bleibt): %1$s</string>
+    <string name="settings_tv_guide_ard">Details aus dem TV-Programm der ARD</string>
+    <string name="settings_tv_guide_ard_text">Für Das Erste, die Dritten Programme der ARD, ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo und ZDFneo holt der Player auch das TV-Programm der ARD: ausführliche Beschreibungen mit Besetzung und Stab, Bilder, Untertitel und Audiodeskription. Sendungen, die schon liefen, kannst du in der ARD Mediathek ansehen.</string>
+    <string name="settings_tv_guide_ard_ok">TV-Programm der ARD: Details für %1$s</string>
+    <string name="settings_tv_guide_ard_failed">Das TV-Programm der ARD ließ sich nicht holen (das andere TV-Programm bleibt): %1$s</string>
     <string name="settings_tv_guide_dvb">Details aus dem Kabelsignal</string>
-    <string name="settings_tv_guide_dvb_text">Für Sender von einer FRITZ!Box Cable liest der Player auch das Programm, das die Sender mit ihrem Signal schicken (etwa das ZDF). Dafür stellt er jede Frequenz bis zu eineinviertel Minuten ein. Solange du einen Sender von der Box siehst oder eine Aufnahme läuft, wartet er damit.</string>
+    <string name="settings_tv_guide_dvb_text">Für Sender von einer FRITZ!Box Cable liest der Player auch das TV-Programm, das die Sender mit ihrem Signal schicken (etwa das ZDF). Dafür stellt er jede Frequenz bis zu eineinviertel Minuten ein. Solange du einen Sender von der Box siehst oder eine Aufnahme läuft, wartet er damit.</string>
     <string name="settings_tv_guide_dvb_ok">Kabelsignal: Details für %1$s</string>
     <string name="settings_tv_guide_dvb_failed">Kabelsignal: %1$s</string>
     <string name="settings_tv_guide_dvb_waiting">Kabelsignal: noch %1$s, sobald das Fernsehen aus ist und keine Aufnahme läuft</string>
@@ -1050,9 +1001,7 @@
     <string name="rec_record_rest">Den Rest aufnehmen</string>
     <string name="rec_space">%1$s von %2$s belegt · %3$s frei auf dem Datenträger</string>
     <string name="rec_empty">Noch keine Aufnahmen. Öffne das TV-Programm eines Senders und tippe neben einer Sendung auf die rote Aufnahme-Schaltfläche.</string>
-    <string name="rec_delete">Löschen</string>
-    <string name="rec_delete_text">Die Aufnahme „%1$s“ und ihre Datei auf dem Player löschen?</string>
-    <string name="rec_from_start">Von Anfang an</string>
+    <string name="rec_delete_text">„%1$s“ und die Datei auf dem Player sind dann weg.</string>
     <string name="rec_cancel">Aufnahme absagen</string>
     <string name="rec_stop">Aufnahme beenden</string>
     <string name="screen_shortcut_name">prmp-Ansicht</string>
@@ -1063,30 +1012,20 @@
     <string name="widget_lights_name">prmp-Licht</string>
     <string name="widget_lights_description">Lampen, Räume und Gruppen schalten, Szenen abrufen und Atmosphären starten, mit einem Tippen</string>
     <string name="widget_lights_title">Licht-Widget</string>
-    <string name="widget_lights_text">Wähle, was das Widget bietet: Lampen, Räume und Gruppen zum Schalten, Szenen zum Abrufen und Atmosphären zum Starten. Jedes Element bekommt eine eigene Schaltfläche.</string>
+    <string name="widget_lights_text">Wähle, was das Widget bietet: Lampen, Räume und Gruppen zum Schalten, Szenen zum Abrufen, Atmosphären und Routinen zum Starten. Jedes Element bekommt eine eigene Schaltfläche.</string>
     <string name="widget_lights_empty">Tippe, um Lampen zu wählen</string>
     <string name="widget_lights_unpaired">Kopple dieses Gerät zuerst in der prmp-App mit dem Player.</string>
     <string name="widget_lights_player">Player: %1$s</string>
-    <string name="widget_lights_unreachable">Der Player ist nicht erreichbar: %1$s</string>
     <string name="widget_lights_none">Noch keine Lampen am Player.</string>
-    <string name="widget_lights_room">Raum</string>
     <string name="widget_lights_group">Gruppe</string>
-    <string name="widget_lights_light">Lampe</string>
     <string name="widget_lights_order">Schaltflächen</string>
-    <string name="widget_lights_choose">Auswählen</string>
-    <string name="widget_lights_up">Nach oben</string>
-    <string name="widget_lights_down">Nach unten</string>
-    <string name="widget_lights_remove">Entfernen</string>
-    <string name="widget_lights_done">Fertig</string>
     <string name="widget_lights_on">%1$s, an</string>
     <string name="widget_lights_off">%1$s, aus</string>
     <string name="widget_preview_1">Wohnzimmer</string>
     <string name="widget_preview_2">Leselampe</string>
     <!-- Licht: Tests und Diagnose -->
     <string name="lights_diag_title">Test und Diagnose</string>
-    <string name="lights_diag_open">Öffnen</string>
     <string name="lights_diag_open_text">Den Zeitabgleich mit Klicks einstellen, prüfen, ob die Lampen mitkommen, und Zigbee-Probleme anzeigen.</string>
-    <string name="lights_diag_unavailable">Der Player antwortet nicht.</string>
     <string name="lights_diag_intro">Die Tests spielen Klicks über die Lautsprecher ab und schalten dazu die für die Musik gewählten Lampen. Die Wiedergabe pausiert so lange.</string>
     <string name="lights_diag_debug">Zigbee-Probleme melden</string>
     <string name="lights_diag_debug_text">Zeigt jede fehlgeschlagene oder langsame Zustellung sofort als Meldung (höchstens 30 Minuten lang).</string>
@@ -1100,14 +1039,13 @@
     <string name="lights_diag_rate">Mitkommen (Ratentest)</string>
     <string name="lights_diag_rate_text">1, 2, 4 und 8 Änderungen pro Sekunde, jede mit einem Klick. Die Lampe bestätigt jede Änderung, und nach jeder Stufe fragt der Player sie nach ihrer Helligkeit. Das Licht flackert dabei schnell. Starte den Test nicht, wenn blinkendes Licht jemanden im Raum stört.</string>
     <string name="lights_diag_start">Starten</string>
-    <string name="lights_diag_stop">Stoppen</string>
     <plurals name="lights_diag_progress">
         <item quantity="one">%1$d von %2$d Änderung</item>
         <item quantity="other">%1$d von %2$d Änderungen</item>
     </plurals>
     <string name="lights_diag_state_running">Läuft…</string>
     <string name="lights_diag_state_done">Fertig.</string>
-    <string name="lights_diag_state_stopped">Gestoppt.</string>
+    <string name="lights_diag_state_stopped">Vorzeitig beendet.</string>
     <string name="lights_diag_state_interrupted">Unterbrochen (Musik, ein Video oder andere Lampen).</string>
     <string name="lights_diag_state_no_sound">Am Ausgang des Players kam kein Ton an.</string>
     <string name="lights_diag_state_no_lights">Wähle zuerst die Lampen für die Musik.</string>
@@ -1241,7 +1179,7 @@
     <string name="video_basis_item_set">%1$s: bis %2$s (festgelegt)</string>
     <string name="video_basis_item_guessed">%1$s: %2$s–%3$s?</string>
     <string name="video_basis_counted">Weitergezählt nach den früheren Discs: %1$s.</string>
-    <string name="video_basis_guessed">Geschätzt: Eine frühere Disc fehlt in der Bibliothek oder ließ sich nicht lesen (%1$s). Tippe, um die Nummern zu korrigieren.</string>
+    <string name="video_basis_guessed">Geschätzt: Eine frühere Disc fehlt in der Bibliothek oder ließ sich nicht lesen (%1$s).</string>
     <string name="video_pick_episode">Wähle die Folge:</string>
     <string name="video_pick_season">Staffel</string>
     <string name="video_pick_number">Folge</string>
@@ -1269,35 +1207,26 @@
     <string name="settings_online_autoplay">Online-Playlists automatisch weiter</string>
     <string name="settings_online_autoplay_text">Eine Playlist mit Online-Videos geht von selbst zum nächsten Video weiter. Suchergebnisse, Favoriten und der Verlauf halten nach jedem Video an.</string>
     <string name="online_title">Online-Videos</string>
-    <string name="online_tab_search">Suche</string>
-    <string name="online_tab_favorites">Favoriten</string>
-    <string name="online_tab_playlists">Playlists</string>
-    <string name="online_tab_history">Verlauf</string>
     <string name="online_search_hint">YouTube durchsuchen</string>
     <string name="online_search_playlists_hint">YouTube-Playlists durchsuchen</string>
     <string name="online_search_videos">Videos</string>
-    <string name="online_search_playlists">Playlists</string>
     <string name="online_search_intro">Suche nach Videos oder spiele eine Adresse ab (Link-Schaltfläche oben). Sie laufen auf dem Fernseher, wie deine eigenen Filme.</string>
     <string name="online_search_playlists_intro">Suche nach Playlists, die Kanäle auf YouTube veröffentlichen. Tippe eine an, um sie abzuspielen. Mit „Als Playlist speichern“ in ihrem Menü behältst du sie.</string>
     <string name="online_search_mediathek">Mediatheken</string>
     <string name="online_search_mediathek_hint">In den Mediatheken suchen, z. B. tatort !ard</string>
     <string name="online_search_mediathek_intro">Durchsuche die Sendungen von ARD, ZDF, arte, 3sat, den dritten Programmen, ORF, SRF und weiteren, die neuesten zuerst. Wörter werden in Titeln und Themen gesucht. !zdf beschränkt die Suche auf einen Sender, #tatort auf ein Thema, >60 auf Sendungen über 60 Minuten (&lt;30: unter 30).</string>
     <string name="online_about">Über diese Sendung</string>
-    <string name="online_search_none">Nichts gefunden.</string>
     <string name="online_search_list">Suche: %1$s</string>
-    <string name="online_error_hint">Wenn das öfter passiert, braucht yt-dlp auf dem Player vielleicht ein Update.</string>
-    <string name="online_favorites_empty">Noch keine Favoriten. Füge Videos über das Menü daneben hinzu.</string>
-    <string name="online_playlists_empty">Noch keine Playlists.</string>
-    <string name="online_playlist_empty">Diese Playlist ist leer. Füge Videos aus der Suche, den Favoriten oder dem Verlauf hinzu.</string>
-    <string name="online_history_empty">Noch nichts abgespielt.</string>
-    <string name="online_history_clear">Verlauf löschen</string>
-    <string name="online_history_remove">Aus dem Verlauf entfernen</string>
+    <string name="online_error_hint">Videoseiten ändern sich ab und zu. Wenn das öfter passiert, sieh in der Hilfe unter „Fehlerbehebung“ nach.</string>
+    <string name="online_favorites_empty">Noch keine Favoriten. „Zu den Favoriten hinzufügen“ im Menü (⋮) eines Videos oder einer Playlist behält sie hier.</string>
+    <string name="online_playlists_empty">Noch keine Playlists. Lege mit + eine an, oder behalte eine von YouTube mit „Als Playlist speichern“ in ihrem Menü.</string>
+    <string name="online_playlist_empty">Diese Playlist ist leer. Füge Videos aus der Suche, den Favoriten oder dem Verlauf mit „Zur Playlist hinzufügen…“ in ihrem Menü hinzu.</string>
+    <string name="online_history_empty">Noch nichts abgespielt. Hier stehen die Videos, die du abspielst.</string>
     <string name="online_live">Live</string>
     <string name="online_playlist">Playlist</string>
     <string name="online_resume_short">bei %1$s aufgehört</string>
     <string name="online_play_address">Adresse abspielen</string>
-    <string name="online_address">Adresse (https://…)</string>
-    <string name="online_look_up">Nachsehen</string>
+    <string name="online_look_up">Nachschlagen</string>
     <string name="online_play_all">Alle abspielen</string>
     <string name="online_save_playlist">Als Playlist speichern</string>
     <string name="online_saving_playlist">„%1$s“ wird gespeichert…</string>
@@ -1312,10 +1241,6 @@
     <string name="online_n_of_m">%1$d von %2$d</string>
     <string name="online_next">Nächstes Video</string>
     <string name="online_previous">Vorheriges Video</string>
-    <plurals name="online_video_count">
-        <item quantity="one">%d Video</item>
-        <item quantity="other">%d Videos</item>
-    </plurals>
     <string name="palette_jungle">Dschungel</string>
     <string name="palette_desert">Wüste</string>
     <string name="palette_ocean">Ozean</string>
@@ -1357,16 +1282,12 @@
     <string name="widget_lights_next_scene">Nächste Szene</string>
     <string name="widget_lights_next_hint">Wechselt durch die Szenen, wie die Pfeiltasten einer Fernbedienung</string>
     <string name="widget_lights_next_label">%1$s: nächste Szene</string>
-    <string name="widget_lights_atmosphere_on">%1$s, läuft</string>
-    <string name="widget_lights_atmosphere_off">%1$s, aus</string>
     <string name="widget_lights_routines">Routinen: starten oder beenden</string>
-    <string name="widget_lights_routine_on">%1$s, läuft</string>
-    <string name="widget_lights_routine_off">%1$s, läuft nicht</string>
     <string name="light_room_routine">Routine: %1$s</string>
     <string name="routines">Routinen</string>
     <string name="routines_none">Noch keine Routinen. Eine Routine ändert die Lampen zu einer festen Zeit, zum Beispiel morgens als Lichtwecker, oder wenn du sie startest.</string>
     <string name="routine_new">Neue Routine</string>
-    <string name="routine_edit">Routine bearbeiten</string>
+    <string name="routine_edit">Routine</string>
     <string name="routine_delete">Routine %1$s löschen?</string>
     <string name="routine_gone">Diese Routine gibt es nicht mehr.</string>
     <string name="routine_kind_wake_up">Lichtwecker</string>
@@ -1383,7 +1304,6 @@
     <string name="routine_what_atmosphere">Atmosphäre %1$s</string>
     <string name="routine_what">Was</string>
     <string name="routine_rooms">Räume</string>
-    <string name="routine_room">Raum</string>
     <string name="routine_when">Wann</string>
     <string name="routine_when_days">An Wochentagen</string>
     <string name="routine_when_once">Einmal</string>
@@ -1406,9 +1326,8 @@
     <string name="routine_off_after_hint">Die Räume gehen eine Weile nach der Routine aus, außer du änderst die Lampen vorher.</string>
     <string name="routine_enabled">Routine an</string>
     <string name="routine_try">Ausprobieren</string>
-    <string name="routine_try_hint">„Ausprobieren“ zeigt die Routine in Kurzform (Überblenden in 30 Sekunden) und stellt die Lampen danach wieder her. „Jetzt starten“ lässt sie ganz laufen.</string>
+    <string name="routine_try_hint">Beim Ausprobieren läuft die Routine in Kurzform (Überblenden in 30 Sekunden), und die Lampen kehren danach in ihren vorherigen Zustand zurück. Jetzt gestartet, läuft sie ganz.</string>
     <string name="routine_start">Jetzt starten</string>
-    <string name="routine_stop">Beenden</string>
     <string name="routine_skip">Nächstes Mal auslassen</string>
     <string name="routine_unskip">Nächstes Mal doch ausführen</string>
     <string name="routine_running">%1$s läuft</string>
@@ -1443,7 +1362,7 @@
     <string name="rec_is_recording">Nimmt gerade auf – beenden</string>
     <string name="rec_label_planned">Aufnahme geplant</string>
     <string name="rec_label_recording">Wird gerade aufgenommen</string>
-    <string name="rec_stop_text">Die Aufnahme von „%1$s“ jetzt beenden? Was bisher aufgenommen ist, bleibt erhalten.</string>
+    <string name="rec_stop_text">Was von „%1$s“ bisher aufgenommen ist, bleibt erhalten.</string>
     <string name="rec_record_now">Jetzt aufnehmen</string>
     <string name="light_palette_builtin_changed">Eingebaut, geändert</string>
     <string name="light_palette_restore">Zurücksetzen</string>
@@ -1452,7 +1371,6 @@
     <string name="light_palette_delete_builtin_text">Atmosphären, die mit ihr laufen, werden beendet. Die Palette gehört zu prmp. „Eingebaute Paletten wiederherstellen“ im Menü der Atmosphären holt sie zurück.</string>
     <string name="light_shortcuts">Im Reiter Licht</string>
     <string name="light_shortcuts_title">Atmosphären im Reiter Licht</string>
-    <string name="light_shortcuts_hint">Wähle die Atmosphären, die dieser Raum im Reiter Licht neben seinen Szenen anbietet. Ein Tippen startet eine Atmosphäre. Ein Tippen auf die laufende beendet sie.</string>
     <string name="video_other_titles_n">Weitere Titel (%1$d)</string>
     <plurals name="video_extras_n">
         <item quantity="one">%d Extra</item>
@@ -1482,21 +1400,15 @@
     <string name="settings_volume_keys_outside_text">Die Lautstärketasten wirken auch bei gesperrtem Bildschirm oder mit einer anderen App im Vordergrund, solange der Player spielt</string>
     <string name="volume_keys_player_level">Player-Lautstärke %1$d</string>
     <string name="volume_keys_level">Lautstärke %1$d</string>
-    <string name="volume_keys_up">Lauter</string>
-    <string name="volume_keys_down">Leiser</string>
-    <string name="volume_keys_mute">Stumm</string>
     <string name="volume_keys_tv_up">Fernseher: lauter</string>
     <string name="volume_keys_tv_down">Fernseher: leiser</string>
     <string name="volume_keys_tv_mute">Fernseher: stumm</string>
     <!-- Internetradio -->
     <string name="nav_radio">Radio</string>
     <string name="radio_title">Internetradio</string>
-    <string name="radio_tab_favorites">Favoriten</string>
-    <string name="radio_tab_search">Suche</string>
-    <string name="radio_tab_recent">Zuletzt</string>
     <string name="radio_search_hint">Name des Senders</string>
-    <string name="radio_search_intro">Durchsuche das Verzeichnis radio-browser.info mit Zehntausenden Sendern aus aller Welt. Die Filter grenzen die Suche auf dein Land oder ein Genre ein. Tippe auf einen Sender, um ihn zu hören, und auf seinen Stern, um ihn als Favoriten zu behalten.</string>
-    <string name="radio_search_none">Keine Sender gefunden.</string>
+    <string name="radio_search_intro">Durchsuche das Verzeichnis radio-browser.info mit Zehntausenden Sendern aus aller Welt. Die Filter grenzen die Suche auf dein Land oder ein Genre ein. Tippe auf einen Sender, um ihn zu hören, und auf sein Herz, um ihn als Favoriten zu behalten.</string>
+    <string name="radio_search_none">Keine Sender gefunden. Versuche es mit einem Teil des Namens oder einem anderen Filter.</string>
     <string name="radio_only_country">Nur %1$s</string>
     <string name="radio_genre_pop">Pop</string>
     <string name="radio_genre_rock">Rock</string>
@@ -1506,16 +1418,12 @@
     <string name="radio_genre_electronic">Elektronisch</string>
     <string name="radio_genre_oldies">Oldies</string>
     <string name="radio_genre_talk">Wortprogramm</string>
-    <string name="radio_favorites_empty">Noch keine Lieblingssender. Suche einen Sender und tippe auf seinen Stern, oder füge einen mit seiner Stream-Adresse hinzu (+ oben).</string>
-    <string name="radio_recent_empty">Noch keine Sender gehört.</string>
-    <string name="radio_recent_clear">Liste leeren</string>
-    <string name="radio_recent_remove">Aus der Liste entfernen</string>
+    <string name="radio_favorites_empty">Noch keine Lieblingssender. Suche einen Sender und tippe auf sein Herz, oder füge einen mit seiner Stream-Adresse hinzu (+ oben).</string>
+    <string name="radio_recent_empty">Noch keine Sender gehört. Hier stehen die letzten 20.</string>
     <string name="radio_add_station">Sender per Adresse</string>
-    <string name="radio_station_name">Name</string>
     <string name="radio_stream_address">Stream-Adresse (http oder https)</string>
     <string name="radio_stream_address_hint">Die Adresse des Streams selbst oder einer Playlist (.m3u, .pls), wie Sender sie auf ihren Webseiten angeben.</string>
     <string name="radio_kbps">%1$d kbit/s</string>
-    <string name="radio_live">Internetradio</string>
     <string name="radio_state_loading">Sender wird eingestellt…</string>
     <string name="radio_state_buffering">Wird gepuffert…</string>
     <string name="radio_state_reconnecting">Verbindung unterbrochen. Neuer Versuch…</string>
@@ -1533,13 +1441,10 @@
     <string name="web_pad_hint">Ein Finger bewegt den Zeiger auf dem Fernseher. Tippen klickt, mit zwei Fingern blätterst du. Langes Drücken hält die Maustaste gedrückt, etwa zum Ziehen.</string>
     <string name="web_open_address">Adresse öffnen</string>
     <string name="web_add">Seite hinzufügen</string>
-    <string name="web_edit">Seite ändern</string>
     <string name="web_empty">Noch keine Seiten. Füge mit + eine hinzu, zum Beispiel die Seite deiner Fußball-Streams.</string>
     <string name="web_open">Öffnen</string>
-    <string name="web_delete_title">„%1$s“ entfernen?</string>
-    <string name="web_play_mpv_short">Stream in mpv</string>
-    <string name="web_name">Name</string>
-    <string name="web_address">Adresse (https://…)</string>
+    <string name="web_delete_title">Webseite löschen?</string>
+    <string name="web_play_mpv_short">außerhalb des Browsers</string>
     <string name="web_fullscreen_mode">Vollbild</string>
     <string name="web_fs_auto">Automatisch</string>
     <string name="web_fs_video">Video</string>
@@ -1553,8 +1458,8 @@
     <string name="web_fs_key_hint">Beim Start der Wiedergabe drückt der Player diese Taste. Manche Seiten wechseln mit einer Taste wie f ins Vollbild.</string>
     <string name="web_fs_click_hint">Beim Start der Wiedergabe klickt der Player auf das Element mit diesem CSS-Selektor (für Seiten, auf denen die automatische Erkennung keine Schaltfläche findet).</string>
     <string name="web_fs_off_hint">Die Seite bleibt unverändert.</string>
-    <string name="web_play_mpv">Stream an mpv übergeben</string>
-    <string name="web_play_mpv_hint">Der Browser ermittelt nur den Stream des gewählten Videos, und mpv gibt ihn wieder. Das läuft flüssiger und nutzt die Einstellungen unter Einstellungen → TV &amp; Video. Verwende das nur, wenn der Anbieter es erlaubt. DRM-geschützte Streams lassen sich so nicht wiedergeben.</string>
+    <string name="web_play_mpv">Außerhalb des Browsers abspielen</string>
+    <string name="web_play_mpv_hint">Der Browser ermittelt nur den Stream des gewählten Videos, und der Player gibt ihn wie einen Fernsehsender wieder. Das läuft flüssiger und nutzt die Einstellungen unter Einstellungen → TV &amp; Video. Verwende das nur, wenn der Anbieter es erlaubt. DRM-geschützte Streams lassen sich so nicht wiedergeben.</string>
     <string name="web_type_hint">Text für die Seite (zuerst ein Feld anklicken)</string>
     <string name="web_type_send">Text senden</string>
     <string name="web_back">Zurück</string>
@@ -1588,18 +1493,18 @@
     <string name="web_type_password_hint">Passwort</string>
     <string name="web_state_choosing">Auswahl des Videos</string>
     <string name="web_choose_hint">Melde dich mit dem Touchpad an, wähle das Video aus und tippe dann auf „Auf dem Fernseher ansehen“. Bis dahin bleiben Videos auf der Seite (etwa Vorschauen) unberührt.</string>
-    <string name="web_choose_hint_mpv">Melde dich mit dem Touchpad an, starte das Video und tippe dann auf „Auf dem Fernseher ansehen“. Der Player übergibt den Stream dann an mpv.</string>
+    <string name="web_choose_hint_mpv">Melde dich mit dem Touchpad an, starte das Video und tippe dann auf „Auf dem Fernseher ansehen“. Der Player spielt es dann außerhalb des Browsers ab.</string>
     <string name="ttx_title">Videotext</string>
     <string name="ttx_reveal">Verdeckten Text zeigen</string>
     <string name="ttx_conceal">Text wieder verdecken</string>
     <string name="ttx_show_on_tv">Auf dem Fernseher zeigen</string>
     <string name="ttx_hide_from_tv">Videotext vom Fernseher nehmen</string>
-    <string name="ttx_loading">Wird geladen …</string>
+    <string name="ttx_loading">Wird geladen…</string>
     <string name="ttx_starting">Videotext wird empfangen. Die Seiten kommen, wie sie gesendet werden; das kann bis zu einer halben Minute dauern.</string>
     <string name="ttx_none">Dieser Sender sendet keinen Videotext.</string>
     <string name="ttx_ended">Videotext beendet: %1$s</string>
     <string name="ttx_missing">Seite %1$d gibt es nicht, die nächste ist %2$d.</string>
-    <string name="ttx_looking">Warte auf Seite %1$d …</string>
+    <string name="ttx_looking">Warte auf Seite %1$d…</string>
     <string name="ttx_from_web">Von der Videotext-Webseite des Senders.</string>
     <string name="ttx_from_stream">Aus der Sendung des Senders.</string>
     <string name="ttx_previous_page">Vorherige Seite</string>
@@ -1616,7 +1521,6 @@
     <!-- Information pages (0.8.40) -->
     <string name="pages_title">Infoseiten</string>
     <string name="pages_page">Infoseite</string>
-    <string name="pages_settings">Wetter, Fußball, Spritpreise, Autobahnen</string>
     <string name="pages_settings_text">Seiten für den Fernseher, auf Tastendruck gezeigt. Noch ist keine eingerichtet.</string>
     <string name="pages_page_number">Seite %1$d</string>
     <string name="pages_page_home">Zuhause</string>
@@ -1631,16 +1535,14 @@
     <string name="pages_show_on_tv">Auf dem Fernseher zeigen</string>
     <string name="pages_hide_from_tv">Seite vom Fernseher nehmen</string>
     <string name="pages_view_here">In der App ansehen</string>
-    <string name="pages_none">Noch keine Infoseite</string>
     <string name="pages_none_text">Stelle eine Seite aus Wetter, Fußballergebnissen, Spritpreisen und Autobahnsperrungen zusammen. Eine Taste der Fernbedienung oder eine Schaltfläche in „Läuft gerade“ zeigt sie auf dem Fernseher.</string>
     <string name="pages_none_admin">Nur Administrator-Geräte können eine einrichten.</string>
-    <string name="pages_set_up">Seite einrichten</string>
     <string name="pages_hint">Tippe auf einen Teil, um ihn ganz zu sehen. Mit zwei Fingern vergrößerst du das Bild.</string>
     <string name="pages_hint_zoom">Mit zwei Fingern vergrößerst du das Bild.</string>
     <string name="pages_hint_tv">Der Fernseher zeigt, was du hier siehst.</string>
     <string name="pages_step">%1$d/%2$d</string>
-    <string name="pages_step_back">Vorheriger Abschnitt</string>
-    <string name="pages_step_forward">Nächster Abschnitt</string>
+    <string name="pages_step_back">Vorheriger Teil</string>
+    <string name="pages_step_forward">Nächster Teil</string>
     <string name="pages_km">%1$d km</string>
     <string name="pages_radar">Regenradar</string>
     <string name="pages_warnings">Warnungen</string>
@@ -1655,11 +1557,8 @@
     <string name="pages_key_none">Keine</string>
     <string name="pages_add_page">Seite hinzufügen</string>
     <string name="pages_add_item">Teil hinzufügen</string>
-    <string name="pages_add">Hinzufügen</string>
-    <string name="pages_move_up">Nach oben</string>
-    <string name="pages_move_down">Nach unten</string>
-    <string name="pages_delete_page">„%1$s“ entfernen?</string>
-    <string name="pages_delete_page_text">Die Seite und ihre Teile werden vom Player entfernt.</string>
+    <string name="pages_delete_page">„%1$s“ löschen?</string>
+    <string name="pages_delete_page_text">Die Seite und ihre Teile werden vom Player gelöscht, für alle Geräte.</string>
     <string name="pages_close_after">Von selbst schließen</string>
     <string name="pages_close_never">Nie</string>
     <string name="pages_fuel_key">Schlüssel für Spritpreise</string>
@@ -1692,7 +1591,7 @@
     <string name="pages_around">Im Umkreis von %1$d km</string>
     <string name="pages_fuel_kind">Sorte</string>
     <string name="pages_fuel_note">Die gewählte Sorte steht vorn; gezeigt werden alle drei.</string>
-    <string name="pages_fuel_needs_key">Dafür brauchst du einen kostenlosen Schlüssel von Tankerkönig. Trage ihn am Ende der Liste unter „Schlüssel für Spritpreise“ ein.</string>
+    <string name="pages_fuel_needs_key">Dafür brauchst du einen kostenlosen Schlüssel von Tankerkönig. Trage ihn unter den Seiten bei „Schlüssel für Spritpreise“ ein.</string>
     <string name="pages_show_works">Baustellen</string>
     <string name="pages_show_reports">Staus und andere Meldungen</string>
     <string name="pages_traffic_note">Sperrungen werden immer gezeigt. Die Meldungen sind die der Autobahn GmbH, für Autobahnen in Deutschland.</string>
@@ -1712,4 +1611,108 @@
         <item quantity="one">%d Minute nach dem letzten Tastendruck</item>
         <item quantity="other">%d Minuten nach dem letzten Tastendruck</item>
     </plurals>
+    <string name="error_unauthorized">Der Player kennt dieses Gerät nicht mehr.</string>
+    <string name="error_forbidden">Das können nur Administrator-Geräte.</string>
+    <string name="error_not_found">Das gibt es auf dem Player nicht mehr.</string>
+    <string name="error_no_picture">Es wurde kein Bild gefunden.</string>
+    <string name="error_last_admin">Ein Gerät muss Administrator bleiben.</string>
+    <string name="error_busy">Der Player ist damit schon beschäftigt oder braucht das Fernsehen für eine Aufnahme. Versuche es später noch einmal.</string>
+    <string name="error_empty_queue">In der Warteschlange ist nichts zum Abspielen.</string>
+    <string name="error_versions">App und Player passen nicht zusammen. Aktualisiere den älteren der beiden.</string>
+    <string name="error_changed">Das wurde gerade anderswo geändert. Es wurde neu geladen.</string>
+    <string name="error_too_large">Das ist zu groß für den Player.</string>
+    <string name="error_rate_limited">Zu viele Fehlversuche. Warte eine Minute und versuche es noch einmal.</string>
+    <string name="error_downloads_off">Downloads sind auf dem Player ausgeschaltet.</string>
+    <string name="error_zigbee_unreachable">Das Zigbee-Netz ist nicht erreichbar.</string>
+    <string name="error_zigbee_timeout">Das Licht oder das Zigbee-Netz hat nicht rechtzeitig geantwortet.</string>
+    <string name="error_online_timeout">Die Website hat nicht rechtzeitig geantwortet.</string>
+    <string name="error_part_off">Dieser Teil des Players ist ausgeschaltet.</string>
+    <string name="error_unreachable">Der Player ist nicht erreichbar.</string>
+    <string name="error_timeout">Der Player hat nicht rechtzeitig geantwortet.</string>
+    <string name="action_move_up">Nach oben</string>
+    <string name="action_move_down">Nach unten</string>
+    <string name="name_label">Name</string>
+    <string name="address_label">Adresse (https://…)</string>
+    <string name="action_undo">Rückgängig</string>
+    <string name="history_clear">Verlauf löschen</string>
+    <string name="history_clear_title">Verlauf löschen?</string>
+    <string name="radio_recent_clear_text">Die Liste der gehörten Sender wird leer.</string>
+    <string name="video_audio_mono">Mono</string>
+    <string name="video_audio_channels">%1$d Kanäle</string>
+    <string name="video_sub_forced">erzwungen</string>
+    <string name="action_repeat_all">Warteschlange wiederholen</string>
+    <string name="action_repeat_one">Diesen Titel wiederholen</string>
+    <string name="msg_removed">„%1$s“ entfernt</string>
+    <string name="row_playing">Läuft gerade</string>
+    <string name="file_unreadable">Die Datei konnte nicht gelesen werden.</string>
+    <string name="file_unwritable">Die Datei konnte nicht geschrieben werden.</string>
+    <string name="file_too_large">Die Datei ist zu groß für eine Playlist.</string>
+    <string name="not_in_library">Nicht in der Musikbibliothek %1$s</string>
+    <string name="playlist_replace_text">Alle Titel von „%1$s“ werden durch die der Warteschlange ersetzt.</string>
+    <string name="action_replace">Ersetzen</string>
+    <string name="action_add">Hinzufügen</string>
+    <string name="tab_search">Suche</string>
+    <string name="tab_history">Verlauf</string>
+    <string name="history_remove">Aus dem Verlauf entfernen</string>
+    <string name="online_history_clear_text">Die Liste der abgespielten Videos wird leer. Videos, die du mittendrin beendet hast, laufen trotzdem dort weiter, wo du aufgehört hast.</string>
+    <string name="web_filter_hint">Name oder Adresse</string>
+    <string name="web_delete_text">„%1$s“ wird auf dem Player gelöscht, für alle Geräte.</string>
+    <string name="artist_picture_license">Lizenz</string>
+    <string name="video_started">angefangen</string>
+    <string name="video_watched_of">%1$d von %2$d gesehen</string>
+    <string name="video_forget_position">Position vergessen</string>
+    <string name="video_forget_title">Nachgeschlagene Details entfernen?</string>
+    <string name="video_forget_text">Was nachgeschlagen wurde (Besetzung, Zusammenfassung, Plakat, Namen der Folgen), verschwindet auf allen Geräten. Es lässt sich erneut nachschlagen.</string>
+    <string name="mb_tags">Schlagwörter</string>
+    <string name="online_search_none">Nichts gefunden. Versuche es mit anderen oder weniger Wörtern.</string>
+    <string name="rec_stop_title">Aufnahme beenden?</string>
+    <string name="rec_delete_title">Aufnahme löschen?</string>
+    <string name="tv_import_failed">Die Playlist konnte nicht heruntergeladen werden: %1$s</string>
+    <string name="tv_import_no_channels">Darin sind keine Fernsehsender. Nötig ist eine Playlist mit Sendern (M3U).</string>
+    <string name="tv_import_replace_text">Macht die Playlist zur neuen Liste. Sender, die nicht darin stehen, werden entfernt. Sender, die in beiden stehen, behalten ihre Einstellungen.</string>
+    <string name="tv_remove_channel_text">Um ihn zurückzuholen, musst du ihn neu hinzufügen oder importieren.</string>
+    <string name="tv_channel_show">%1$s zeigen</string>
+    <string name="tv_channel_search_hint">Name, Gruppe oder Nummer</string>
+    <string name="guide_missing_admin">Noch kein TV-Programm. Der Player holt es von einer Adresse, die du in den Einstellungen wählst.</string>
+    <string name="guide_set_up">TV-Programm einrichten</string>
+    <string name="smart_decade">Die %1$s</string>
+    <string name="smart_clear_text">Alle aufgezeichneten Wiedergaben werden von diesem Gerät gelöscht, und mit ihnen die Vorlieben. Das lässt sich nicht rückgängig machen.</string>
+    <string name="smart_nothing">Es gibt nichts mehr hinzuzufügen: Alle passenden Titel sind schon in der Warteschlange.</string>
+    <string name="action_end">Beenden</string>
+    <string name="unsaved_title">Änderungen speichern?</string>
+    <string name="unsaved_text">Du hast Änderungen, die noch nicht gespeichert sind.</string>
+    <string name="unsaved_discard">Verwerfen</string>
+    <string name="lights_zigbee_help">Was hilft</string>
+    <string name="light_colour_of">Farbe von %1$s</string>
+    <string name="light_brightness_of">Helligkeit von %1$s</string>
+    <string name="colour_red">Rot</string>
+    <string name="colour_yellow">Gelb</string>
+    <string name="colour_turquoise">Türkis</string>
+    <string name="colour_pink">Pink</string>
+    <string name="light_moves_here">In %1$s. Zieht hierher um, wenn du sie wählst.</string>
+    <string name="light_scene_delete">Szene %1$s löschen?</string>
+    <string name="light_scene_delete_text">Routinen, Tasten und Widget-Schaltflächen, die sie abrufen, bewirken dann nichts mehr.</string>
+    <string name="light_palettes_restore_title">Eingebaute Paletten wiederherstellen?</string>
+    <string name="light_palettes_restore_do">Wiederherstellen</string>
+    <string name="lights_identify_name">%1$s blinken lassen</string>
+    <string name="lights_group">Zigbee-Gruppe</string>
+    <string name="lights_music_single">Einzeln gewählte Lampen</string>
+    <string name="routine_delete_text">Sie läuft nicht mehr. Tasten und Widget-Schaltflächen, die sie starten, bewirken dann nichts mehr.</string>
+    <string name="routine_save_try">Speichern und ausprobieren</string>
+    <string name="routine_save_start">Speichern und jetzt starten</string>
+    <string name="widget_lights_unknown">%1$s, Zustand unbekannt</string>
+    <string name="widget_lights_running">%1$s, läuft</string>
+    <string name="widget_lights_not_running">%1$s, läuft nicht</string>
+    <string name="widget_lights_recalled">%1$s, zuletzt abgerufen</string>
+    <string name="now_reset_title">Layout zurücksetzen?</string>
+    <string name="now_reset_text">Die Reihen und Schaltflächen sind dann wieder so wie bei der neuen App.</string>
+    <string name="device_role">Rolle</string>
+    <string name="settings_channels_text">Sender hinzufügen, ordnen, umbenennen oder ausblenden oder eine Senderliste einlesen</string>
+    <string name="settings_clear_lyrics_title">Geholte Liedtexte löschen?</string>
+    <string name="settings_clear_lyrics_ask">Der Player löscht alle Liedtexte, die online gesucht wurden. Liedtexte in den Musikdateien bleiben.</string>
+    <string name="settings_tv_guide_clear_title">TV-Programm löschen?</string>
+    <string name="settings_tv_guide_clear_text">Der Player löscht alle Sendungen und ihre Bilder. Mit der nächsten Aktualisierung kommen sie wieder.</string>
+    <string name="pages_all">Alle Seiten</string>
+    <string name="pages_fuel_key_delete_title">Schlüssel löschen?</string>
+    <string name="pages_fuel_key_delete_text">Spritpreise werden erst wieder gezeigt, wenn ein Schlüssel eingetragen ist.</string>
 </resources>

@@ -94,6 +94,6 @@ private fun Report(title: String, about: String, text: String, close: () -> Unit
                 close()
             }) { Text(stringResource(R.string.crash_share)) }
         },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.crash_close)) } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.action_close)) } },
     )
 }

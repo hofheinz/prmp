@@ -1,37 +1,25 @@
 package io.github.hofheinz.prmp.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,13 +29,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.UpmixField
-import io.github.hofheinz.prmp.api.UpmixInfo
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.Loader
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ChoiceChip
+import io.github.hofheinz.prmp.ui.components.ContentColumn
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.LiveSlider
+import io.github.hofheinz.prmp.ui.components.LoadBox
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.components.SwitchSetting
 import java.util.Locale
-import kotlin.math.abs
+
+/** Whether stereo is upmixed to 5.1. */
+internal val PlayerStatus.surround: Boolean get() = layout == "5.1"
 
 internal fun presetLabel(p: String) = when (p) {
     "direct" -> R.string.upmix_direct
@@ -117,126 +115,97 @@ private fun formatValue(f: UpmixField, v: Float): String {
     }
 }
 
-/** Surround: upmix preset, live fine-tuning, speaker test. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Surround on or off, the upmix's preset, live fine-tuning, and the speaker test. */
 @Composable
 fun SurroundScreen(onBack: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status
-    val caps = st?.server?.capabilities.orEmpty()
-    var info by remember { mutableStateOf<UpmixInfo?>(null) }
-    LaunchedEffect(Unit) { info = runCatching { repo.api?.upmixInfo() }.getOrNull() }
-    val surround = st?.layout == "5.1"
-
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.surround_title)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("surround") },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!surround) item { Hint(stringResource(R.string.surround_stereo_hint)) }
-                item { Hint(stringResource(R.string.surround_soundbar_hint)) }
-
-                item { Header(R.string.surround_presets) }
-                val i = info
-                if (i == null) {
-                    item { CircularProgressIndicator() }
-                } else {
-                    val names = i.presets.map { it.name } + if (i.custom != null || st?.upmix == "custom") listOf("custom") else emptyList()
-                    item {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            names.forEach { n ->
-                                FilterChip(
-                                    selected = st?.upmix == n,
-                                    enabled = surround,
-                                    onClick = { repo.command { setOptions(upmix = n) } },
-                                    label = { Text(stringResource(presetLabel(n))) },
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        Text(
-                            stringResource(presetText(st?.upmix ?: "natural")),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    if ("upmix_custom" in caps && surround) {
-                        item { Header(R.string.surround_tuning) }
-                        item { Text(stringResource(R.string.surround_tuning_text), style = MaterialTheme.typography.bodySmall) }
-                        val params = st?.upmixParams.orEmpty().ifEmpty { i.params }
-                        val byName = i.fields.associateBy { it.name }
-                        val known = SECTIONS.flatMap { it.second }.toSet()
-                        val sections = SECTIONS + listOf(R.string.section_other to i.fields.map { it.name }.filter { it !in known })
-                        for ((title, fields) in sections) {
-                            val present = fields.mapNotNull { byName[it] }
-                            if (present.isEmpty()) continue
-                            item(key = "s$title") {
-                                Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                            items(present, key = { it.name }) { f ->
-                                FieldSlider(f, params[f.name] ?: f.min) { v -> repo.command { setOptions(upmixParams = mapOf(f.name to v)) } }
-                            }
-                        }
-                        val base = i.presets.firstOrNull { it.name != "direct" }?.name ?: "natural"
-                        item {
-                            TextButton(onClick = { repo.command { setOptions(upmix = base) } }) {
-                                Text(stringResource(R.string.surround_reset, stringResource(presetLabel(base))))
-                            }
-                        }
-                    }
-                }
-
-                if ("speaker_test" in caps) {
-                    item { Header(R.string.speaker_test) }
-                    item { Text(stringResource(R.string.speaker_test_text), style = MaterialTheme.typography.bodySmall) }
-                    item { SpeakerGrid(surround) { ch -> repo.startCommand { force -> speakerTest(ch, force) } } }
-                }
+        AppBar(stringResource(R.string.surround_title), onBack, help = "surround")
+        ContentColumn(Modifier.verticalScroll(rememberScrollState())) {
+            if (st == null) {
+                Loading()
+                return@ContentColumn
             }
+            SwitchSetting(R.string.settings_surround, st.surround, if (st.surround) R.string.settings_surround_on else R.string.settings_surround_off) { on ->
+                repo.command { setOptions(layout = if (on) "5.1" else "stereo") }
+            }
+            if (st.surround) Upmix(st)
+            if ("speaker_test" in st.server?.capabilities.orEmpty()) {
+                SectionTitle(stringResource(R.string.speaker_test), line = true)
+                Hint(stringResource(R.string.speaker_test_text))
+                SpeakerGrid(st.surround) { ch -> repo.startCommand { force -> speakerTest(ch, force) } }
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
+/** The presets, and the values they set. */
 @Composable
-private fun Header(text: Int) {
-    Text(stringResource(text), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+private fun Upmix(st: PlayerStatus) {
+    val repo = LocalContext.current.app.repository
+    val scope = rememberCoroutineScope()
+    val info = remember { Loader(repo, scope) { upmixInfo() } }
+    val state by info.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { info.load() }
+
+    Hint(stringResource(R.string.surround_soundbar_hint))
+    SectionTitle(stringResource(R.string.surround_presets), line = true)
+    LoadBox(state, info::retry) { i ->
+        val names = i.presets.map { it.name } + if (i.custom != null || st.upmix == "custom") listOf("custom") else emptyList()
+        // All in view: they are compared by ear, one after the other.
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (n in names) {
+                ChoiceChip(stringResource(presetLabel(n)), st.upmix == n) { repo.command { setOptions(upmix = n) } }
+            }
+        }
+        Hint(stringResource(presetText(st.upmix)))
+
+        if ("upmix_custom" !in st.server?.capabilities.orEmpty()) return@LoadBox
+        SectionTitle(stringResource(R.string.surround_tuning), line = true)
+        Hint(stringResource(R.string.surround_tuning_text))
+        val params = st.upmixParams.orEmpty().ifEmpty { i.params }
+        val byName = i.fields.associateBy { it.name }
+        val known = SECTIONS.flatMap { it.second }.toSet()
+        for ((title, names) in SECTIONS + (R.string.section_other to i.fields.map { it.name }.filter { it !in known })) {
+            val fields = names.mapNotNull { byName[it] }
+            if (fields.isEmpty()) continue
+            SectionTitle(stringResource(title))
+            for (f in fields) {
+                FieldSlider(f, params[f.name] ?: f.min) { v -> repo.command { setOptions(upmixParams = mapOf(f.name to v)) } }
+            }
+        }
+        val base = i.presets.firstOrNull { it.name != "direct" }?.name ?: "natural"
+        TextButton(onClick = { repo.command { setOptions(upmix = base) } }, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(stringResource(R.string.surround_reset, stringResource(presetLabel(base))))
+        }
+    }
 }
 
-@Composable
-private fun Hint(text: String) {
-    Card(Modifier.fillMaxWidth()) { Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp)) }
-}
-
-/** A slider that applies its value live (at most every 150 ms) and on release. */
+/** One of the upmix's values; it is heard while the finger moves. */
 @Composable
 private fun FieldSlider(f: UpmixField, value: Float, onChange: (Float) -> Unit) {
-    var v by remember(value) { mutableFloatStateOf(value) }
-    var lastSent by remember { mutableLongStateOf(0L) }
-    val steps = if (f.step > 0f) (((f.max - f.min) / f.step).toInt() - 1).coerceIn(0, 200) else 0
-    Column {
+    val steps = if (f.step > 0f) ((f.max - f.min) / f.step).toInt() - 1 else 0
+    val name = fieldLabel(f.name)?.let { stringResource(it) } ?: f.name
+    LiveSlider(
+        value,
+        onChange,
+        Modifier.padding(horizontal = 16.dp),
+        range = f.min..f.max,
+        steps = if (steps in 1..100) steps else 0,
+        live = true,
+        name = name,
+    ) { v ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(fieldLabel(f.name)?.let { stringResource(it) } ?: f.name, modifier = Modifier.weight(1f))
+            Text(name, Modifier.weight(1f))
             Text(formatValue(f, v), style = MaterialTheme.typography.labelLarge)
         }
-        Slider(
-            value = v,
-            valueRange = f.min..f.max,
-            steps = if (steps in 1..100) steps else 0,
-            onValueChange = {
-                v = it
-                val now = System.currentTimeMillis()
-                if (now - lastSent > 150) {
-                    lastSent = now
-                    onChange(it)
-                }
-            },
-            onValueChangeFinished = { if (abs(v - value) > 1e-4f) onChange(v) },
-        )
     }
 }
 
@@ -246,7 +215,7 @@ private fun SpeakerGrid(surround: Boolean, onTest: (String) -> Unit) {
     @Composable
     fun Btn(ch: String, label: Int, modifier: Modifier = Modifier) =
         OutlinedButton(onClick = { onTest(ch) }, modifier = modifier) { Text(stringResource(label), maxLines = 1) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Btn("fl", R.string.speaker_fl, Modifier.weight(1f))
             if (surround) Btn("c", R.string.speaker_c, Modifier.weight(1f))

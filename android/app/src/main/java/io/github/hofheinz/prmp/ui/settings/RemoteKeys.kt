@@ -1,40 +1,26 @@
 package io.github.hofheinz.prmp.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,14 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +50,18 @@ import io.github.hofheinz.prmp.api.RemoteKeys
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.detailsLanguage
 import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.ChoiceChips
+import io.github.hofheinz.prmp.ui.components.ChoiceRow
+import io.github.hofheinz.prmp.ui.components.ChoiceSetting
+import io.github.hofheinz.prmp.ui.components.ContentColumn
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.KeptBox
+import io.github.hofheinz.prmp.ui.components.QueryField
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.components.SettingRow
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.searchWords
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
 
@@ -112,10 +105,7 @@ internal fun functionRows(k: RemoteKeys, group: String, now: AssignedKey?): List
     }
 
 /** Those of [all] whose text has every word of [query]. */
-internal fun found(all: List<KeyChoice>, query: String): List<KeyChoice> {
-    val words = query.trim().split(' ').filter { it.isNotEmpty() }
-    return all.filter { c -> words.all { c.text.contains(it, ignoreCase = true) } }
-}
+internal fun found(all: List<KeyChoice>, query: String): List<KeyChoice> = all.matching(searchWords(query)) { listOf(it.text) }
 
 /** The number typed for an action's value, or null if it cannot be one ([min] to [max]). */
 internal fun numberIn(text: String, min: Long, max: Long): Long? = text.trim().toLongOrNull()?.takeIf { it in min..max }
@@ -126,109 +116,75 @@ internal fun RemoteKeysSetting(onOpen: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val keys by repo.keys.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { repo.refreshKeys() }
-    val k = keys
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.keys_title)) },
-        supportingContent = {
-            if (k != null) {
-                val all = k.assigned.joinToString(", ") { "${it.keyText}: ${it.text}" }
-                Text(all.ifEmpty { stringResource(R.string.keys_none) }, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        modifier = Modifier.clickable(onClick = onOpen),
+    val assigned = keys?.assigned?.joinToString(", ") { "${it.keyText}: ${it.text}" }
+    SettingRow(
+        stringResource(R.string.keys_title),
+        more = { if (assigned != null) Text(assigned.ifEmpty { stringResource(R.string.keys_none) }, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+        onClick = onOpen,
     )
 }
 
 /** What the keys of remote controls do: the list, one key's functions, and how long the player waits. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteKeysScreen(onBack: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val scope = rememberCoroutineScope()
     val keys by repo.keys.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { repo.refreshKeys() }
     // The key being set, what it is called, and whether for holding it down.
     var key by rememberSaveable { mutableStateOf<String?>(null) }
     var label by rememberSaveable { mutableStateOf("") }
     var long by rememberSaveable { mutableStateOf(false) }
-    var learning by rememberSaveable { mutableStateOf(false) }
-    var choosing by rememberSaveable { mutableStateOf(false) }
     val list = rememberScrollState()
-    fun open(k: String, text: String, held: Boolean) {
-        key = k
-        label = text
-        long = held
-    }
-
-    val k = keys
     val open = key
     BackHandler(enabled = open != null) { key = null }
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(if (open == null) stringResource(R.string.keys_title) else label) },
-            navigationIcon = {
-                IconButton(onClick = { if (open == null) onBack() else key = null }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+        AppBar(if (open == null) stringResource(R.string.keys_title) else label, { if (open == null) onBack() else key = null }, help = "remote-keys")
+        KeptBox(keys, repo::refreshKeys) { k ->
+            if (open == null) {
+                AssignedKeys(k, list) { name, text, held ->
+                    key = name
+                    label = text
+                    long = held
                 }
-            },
-            actions = { HelpAction("remote-keys") },
-        )
-        if (k == null) {
-            CircularProgressIndicator(Modifier.padding(32.dp).align(Alignment.CenterHorizontally))
-            return@Column
-        }
-        if (open != null) {
-            KeyFunctions(k, open, long, { long = it }) { action ->
-                scope.launch { repo.changeKeys(mapOf((if (long) open + LONG else open) to action)) }
-            }
-            return@Column
-        }
-        Column(Modifier.fillMaxSize().verticalScroll(list), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
-                Text(
-                    stringResource(R.string.keys_text),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { learning = true }) { Text(stringResource(R.string.keys_press)) }
-                    OutlinedButton(onClick = { choosing = true }) { Text(stringResource(R.string.keys_choose)) }
+            } else {
+                KeyFunctions(k, open, long, { long = it }) { action ->
+                    scope.launch { repo.changeKeys(mapOf((if (long) open + LONG else open) to action)) }
                 }
-                if (k.assigned.isEmpty()) {
-                    Text(stringResource(R.string.keys_none), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                }
-                for (a in k.assigned) {
-                    val config = stringResource(R.string.keys_by_config)
-                    ListItem(
-                        headlineContent = { Text(a.keyText) },
-                        supportingContent = { Text(if (a.by == "config") "${a.text} ($config)" else a.text) },
-                        modifier = Modifier.clickable { open(a.of, a.ofText, a.long) },
-                    )
-                }
-                WaitingTimes(k) { number, press -> scope.launch { repo.changeKeys(numberWait = number, longPress = press) } }
-                if (k.remotes.isNotEmpty()) {
-                    Text(
-                        stringResource(R.string.keys_remotes, k.remotes.joinToString(", ")),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+/** The keys with a function of their own, and the ways to another one: [onOpen] with its name, what it is called, and whether for holding it down. */
+@Composable
+private fun AssignedKeys(k: RemoteKeys, scroll: ScrollState, onOpen: (String, String, Boolean) -> Unit) {
+    val repo = LocalContext.current.app.repository
+    val scope = rememberCoroutineScope()
+    var learning by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    ContentColumn(Modifier.verticalScroll(scroll)) {
+        Hint(stringResource(R.string.keys_text))
+        FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { learning = true }) { Text(stringResource(R.string.keys_press)) }
+            OutlinedButton(onClick = { choosing = true }) { Text(stringResource(R.string.keys_choose)) }
+        }
+        if (k.assigned.isEmpty()) EmptyText(stringResource(R.string.keys_none))
+        val config = stringResource(R.string.keys_by_config)
+        for (a in k.assigned) SettingRow(a.keyText, if (a.by == "config") "${a.text} ($config)" else a.text) { onOpen(a.of, a.ofText, a.long) }
+        WaitingTimes(k) { number, press -> scope.launch { repo.changeKeys(numberWait = number, longPress = press) } }
+        if (k.remotes.isNotEmpty()) Hint(stringResource(R.string.keys_remotes, k.remotes.joinToString(", ")), Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(24.dp))
     }
     if (learning) {
         LearnKeyDialog({ learning = false }) { l ->
             learning = false
-            open(l.of, l.ofText, l.long)
+            onOpen(l.of, l.ofText, l.long)
         }
     }
-    if (choosing && k != null) {
+    if (choosing) {
         KeyDialog(k.keys, null, { choosing = false }) { n ->
             choosing = false
-            open(n.name, n.text, false)
+            onOpen(n.name, n.text, false)
         }
     }
 }
@@ -236,36 +192,24 @@ fun RemoteKeysScreen(onBack: () -> Unit) {
 /** How long digits wait for more, and how long a long press is. */
 @Composable
 private fun WaitingTimes(k: RemoteKeys, onSet: (numberWait: Double?, longPress: Double?) -> Unit) {
-    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     val seconds: @Composable (Double) -> String = { s ->
-        stringResource(R.string.keys_seconds, NumberFormat.getInstance(LocalConfiguration.current.locales[0]).format(s))
+        stringResource(R.string.keys_seconds, NumberFormat.getInstance(LocalLocale.current.platformLocale).format(s))
     }
-    Heading(stringResource(R.string.keys_times))
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.keys_number_wait)) },
-        supportingContent = { Text(stringResource(R.string.keys_number_wait_text, seconds(k.numberWait))) },
-        modifier = Modifier.clickable { dialog = "number" },
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.keys_long_press)) },
-        supportingContent = { Text(stringResource(R.string.keys_long_press_text, seconds(k.longPress))) },
-        modifier = Modifier.clickable { dialog = "long" },
-    )
-    val close = { dialog = null }
-    when (dialog) {
-        "number" -> Choice(R.string.keys_number_wait, (NUMBER_WAITS + k.numberWait).distinct().sorted(), k.numberWait, seconds, close) { onSet(it, null) }
-        "long" -> Choice(R.string.keys_long_press, (LONG_PRESSES + k.longPress).distinct().sorted(), k.longPress, seconds, close) { onSet(null, it) }
-    }
-}
-
-@Composable
-private fun Heading(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
-    )
+    SectionTitle(stringResource(R.string.keys_times), line = true)
+    ChoiceSetting(
+        stringResource(R.string.keys_number_wait),
+        (NUMBER_WAITS + k.numberWait).distinct().sorted(),
+        k.numberWait,
+        seconds,
+        stringResource(R.string.keys_number_wait_text),
+    ) { onSet(it, null) }
+    ChoiceSetting(
+        stringResource(R.string.keys_long_press),
+        (LONG_PRESSES + k.longPress).distinct().sorted(),
+        k.longPress,
+        seconds,
+        stringResource(R.string.keys_long_press_text),
+    ) { onSet(null, it) }
 }
 
 /** What [key] does, pressed or held down ([long]): every action there is, by group; [onSet] with the one chosen. */
@@ -273,33 +217,25 @@ private fun Heading(text: String) {
 private fun KeyFunctions(k: RemoteKeys, key: String, long: Boolean, onLong: (Boolean) -> Unit, onSet: (String) -> Unit) {
     val now = k.of(if (long) key + LONG else key)
     var asking by remember(key, long) { mutableStateOf<KeyAction?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val row = Modifier.widthIn(max = 840.dp).fillMaxWidth()
-        item {
-            Column(row.padding(horizontal = 16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !long, onClick = { onLong(false) }, label = { Text(stringResource(R.string.keys_short)) })
-                    FilterChip(selected = long, onClick = { onLong(true) }, label = { Text(stringResource(R.string.keys_long)) })
-                }
-                if (long) {
-                    Text(
-                        stringResource(R.string.keys_long_text),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    ContentColumn {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                ChoiceChips(listOf(false, true), long, { stringResource(if (it) R.string.keys_long else R.string.keys_short) }, onPick = onLong)
+                if (long) Hint(stringResource(R.string.keys_long_text))
+            }
+            val row = Modifier.padding(horizontal = 16.dp)
+            item { ChoiceRow(stringResource(R.string.keys_usual), now == null || now.action == USUAL, row) { onSet(USUAL) } }
+            for (g in k.groups) {
+                val rows = functionRows(k, g.name, now)
+                if (rows.isEmpty()) continue
+                item { SectionTitle(g.text) }
+                items(rows, key = { it.set }) { r ->
+                    // "…": something is asked for first.
+                    ChoiceRow(if (r.asks == null) r.text else r.text + "…", r.chosen, row, r.detail) { if (r.asks == null) onSet(r.set) else asking = r.asks }
                 }
             }
+            item { Spacer(Modifier.height(24.dp)) }
         }
-        item { ActionRow(stringResource(R.string.keys_usual), null, now == null || now.action == USUAL, row) { onSet(USUAL) } }
-        for (g in k.groups) {
-            val rows = functionRows(k, g.name, now)
-            if (rows.isEmpty()) continue
-            item { Column(row) { Heading(g.text) } }
-            items(rows, key = { it.set }) { r ->
-                ActionRow(r.text, r.detail, r.chosen, row, more = r.asks != null) { if (r.asks == null) onSet(r.set) else asking = r.asks }
-            }
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
     asking?.let { a ->
         val old = now?.action?.takeIf { actionName(it) == a.name }
@@ -307,24 +243,6 @@ private fun KeyFunctions(k: RemoteKeys, key: String, long: Boolean, onLong: (Boo
             asking = null
             onSet(if (v == null) a.name else "${a.name}:$v")
         }
-    }
-}
-
-/** [more]: a tap leads to a further choice. */
-@Composable
-private fun ActionRow(text: String, detail: String?, selected: Boolean, modifier: Modifier = Modifier, more: Boolean = false, onClick: () -> Unit) {
-    Row(
-        modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(text)
-            if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (more) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -373,22 +291,14 @@ private fun ListDialog(title: String, first: List<KeyChoice>, all: List<KeyChoic
         title = { Text(title) },
         text = {
             Column {
-                if (all.size > SEARCH_FROM) {
-                    OutlinedTextField(
-                        query,
-                        { query = it },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.action_search)) },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    )
-                }
-                if (shown.isEmpty()) Text(stringResource(if (all.isEmpty()) R.string.keys_nothing_there else R.string.search_no_matches))
+                if (all.size > SEARCH_FROM) QueryField(query, { query = it }, stringResource(R.string.action_search), inset = false) {}
+                if (shown.isEmpty()) EmptyText(stringResource(if (all.isEmpty()) R.string.keys_nothing_there else R.string.search_no_matches))
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(shown) { c -> ActionRow(c.text, null, c.value.equals(selected, ignoreCase = true)) { onPick(c.value) } }
+                    items(shown) { c -> ChoiceRow(c.text, c.value.equals(selected, ignoreCase = true)) { onPick(c.value) } }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 

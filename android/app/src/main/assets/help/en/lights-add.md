@@ -1,10 +1,10 @@
 # Adding bulbs and remotes
 
-New devices can join the Zigbee network only while the player is searching. **Add device** on the [Lights](lights) tab guides you through three steps:
+New devices can join the Zigbee network only while the player is searching. **+** → **Device** on the [Lights](lights) tab guides you through three steps:
 
 - **What do you want to add?** A bulb, a remote or dimmer, or something else (a plug or sensor).
-- **Prepare it and search**: tap **Search**. For three minutes new devices may join. Then put the device into pairing mode.
-- **Name it and choose a room**: as soon as the device has joined, give it a name and put it into a [room](lights-rooms).
+- **Prepare it and search**: tap **Search**. For three minutes new devices may join, or until you leave the screen. Then put the device into pairing mode.
+- **Name it and choose a room**: as soon as the device has joined, give it a name and put it into a [room](lights-rooms). The name is saved when you leave the screen.
 
 ## Pairing mode
 - **IKEA bulbs**: switch the bulb off and on six times in a row (on for about a second each time). It blinks and joins.

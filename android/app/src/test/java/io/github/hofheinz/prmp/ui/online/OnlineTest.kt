@@ -6,6 +6,7 @@ import io.github.hofheinz.prmp.api.OnlinePlaylistDetail
 import io.github.hofheinz.prmp.api.OnlineResolved
 import io.github.hofheinz.prmp.api.OnlineSearch
 import io.github.hofheinz.prmp.api.PlayerStatus
+import io.github.hofheinz.prmp.ui.components.isWebAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

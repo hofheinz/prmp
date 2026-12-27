@@ -1,7 +1,5 @@
 package io.github.hofheinz.prmp.ui.components
 
-import io.github.hofheinz.prmp.ui.theme.appear
-import io.github.hofheinz.prmp.ui.theme.disappear
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +36,8 @@ import io.github.hofheinz.prmp.api.PlayerVolume
 import io.github.hofheinz.prmp.api.VolumeInfo
 import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.VolumeKeys
+import io.github.hofheinz.prmp.ui.theme.appear
+import io.github.hofheinz.prmp.ui.theme.disappear
 import kotlinx.coroutines.delay
 
 /** The volume command for a key ("up", "down", "mute"), or null for other keys. */
@@ -142,9 +142,9 @@ fun VolumeFlash(press: VolumePress?, repo: PlayerRepository) {
                         Text(
                             stringResource(
                                 when (p.cmd) {
-                                    "up" -> if (tv) R.string.volume_keys_tv_up else R.string.volume_keys_up
-                                    "down" -> if (tv) R.string.volume_keys_tv_down else R.string.volume_keys_down
-                                    else -> if (tv) R.string.volume_keys_tv_mute else R.string.volume_keys_mute
+                                    "up" -> if (tv) R.string.volume_keys_tv_up else R.string.action_volume_up
+                                    "down" -> if (tv) R.string.volume_keys_tv_down else R.string.action_volume_down
+                                    else -> if (tv) R.string.volume_keys_tv_mute else R.string.action_mute
                                 },
                             ),
                         )

@@ -10,7 +10,7 @@ Viele Sender senden noch Videotext: Nachrichten, Sportergebnisse, das TV-Program
 Einige Minuten, nachdem du zuletzt in den Videotext geschaut hast, hört der Player auf, ihn zu empfangen. Sein Protokoll sagt in Zeilen, die mit „teletext for“ beginnen, woher der Videotext eines Senders kommt und ob seine Ausstrahlung welchen enthält.
 
 ## In der App
-Während ein Sender läuft, öffnen die Seiten-Schaltfläche im Tab [Fernsehen](tv) und die Schaltfläche **Videotext** in [Läuft gerade](now-playing) den Videotext:
+Während ein Sender läuft, öffnen die Seiten-Schaltfläche im Reiter [Fernsehen](tv) und die Schaltfläche **Videotext** in [Läuft gerade](now-playing) den Videotext:
 - Tippe eine Seitennummer ein oder nimm die Pfeile daneben für die vorherige und nächste Seite. Tippst du auf eine Seitennummer auf der Seite, springst du dorthin.
 - Seiten mit mehreren Unterseiten (z. B. 1/3) haben dafür ebenfalls Pfeile.
 - Die vier farbigen Schaltflächen führen dorthin, wohin die farbigen Verweise der Seite zeigen.

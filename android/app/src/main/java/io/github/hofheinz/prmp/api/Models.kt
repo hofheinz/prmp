@@ -6,15 +6,15 @@ import kotlinx.serialization.json.Json
 
 /**
  * JSON settings shared by the API client and the event stream. Fields the
- * app does not know are ignored (newer players add some); absent fields,
- * nulls for non-null fields and unknown enum values take the default
- * declared here. So every field that an older player may lack has a
- * default, and its absence must mean "not supported" or "unknown".
+ * app does not know are ignored; absent fields, nulls for non-null fields
+ * and unknown enum values take the default declared here. So every field
+ * the player may leave out has a default, and its absence must mean "none",
+ * "not supported" or "unknown".
  *
  * The classes below mirror the player's JSON (snake_case names mapped with
- * [SerialName]). Times are Unix seconds and durations or positions
- * milliseconds (`…Ms`) unless a field says otherwise; "(0.x.y)" names the
- * player version that added a field.
+ * [SerialName]), without the fields the app has no use for. Times are Unix
+ * seconds and durations or positions milliseconds (`…Ms`) unless a field
+ * says otherwise.
  */
 val ApiJson = Json {
     ignoreUnknownKeys = true
@@ -49,7 +49,6 @@ data class Track(
     val path: String = "",
     /** MUSICBRAINZ_TRACKID, which despite its name is the recording's ID. */
     @SerialName("recording_mbid") val recordingMbid: String? = null,
-    @SerialName("release_track_mbid") val releaseTrackMbid: String? = null,
     @SerialName("release_mbid") val releaseMbid: String? = null,
     @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
     @SerialName("artist_mbid") val artistMbid: String? = null,
@@ -67,7 +66,6 @@ data class Album(
     val id: String,
     val title: String = "",
     val albumartist: String = "",
-    @SerialName("albumartist_mbid") val albumartistMbid: String? = null,
     @SerialName("release_mbid") val releaseMbid: String? = null,
     @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
     /** The earliest DATE of its tracks. */
@@ -162,20 +160,6 @@ data class ArtistCandidate(
 @Serializable
 data class ArtistCandidates(val candidates: List<ArtistCandidate> = emptyList())
 
-/** The player's job that downloads pictures of all artists without one. */
-@Serializable
-data class ArtistFill(
-    val running: Boolean = false,
-    val done: Int = 0,
-    val total: Int = 0,
-    val found: Int = 0,
-    @SerialName("not_found") val notFound: Int = 0,
-    val failed: Int = 0,
-    val finished: Boolean = false,
-    val cancelled: Boolean = false,
-    val error: String? = null,
-)
-
 /** One page of a longer list: [items] from [offset] of [total]. */
 @Serializable
 data class Page<T>(val items: List<T>, val total: Int, val offset: Int)
@@ -184,9 +168,9 @@ data class Page<T>(val items: List<T>, val total: Int, val offset: Int)
 @Serializable
 data class AlbumDetail(val album: Album, val tracks: List<Track>)
 
-/** Albums and tracks matching a library search. */
+/** Artists, albums and tracks matching a library search. */
 @Serializable
-data class SearchResult(val albums: List<Album> = emptyList(), val tracks: List<Track> = emptyList())
+data class SearchResult(val artists: List<Artist> = emptyList(), val albums: List<Album> = emptyList(), val tracks: List<Track> = emptyList())
 
 /** How many tracks, albums and album artists the library holds. */
 @Serializable
@@ -230,7 +214,6 @@ data class CurrentItem(
 data class PowerInfo(
     val cec: Boolean = false,
     val tv: String? = null,
-    @SerialName("active_source") val activeSource: Boolean = false,
 ) {
     /** The TV says it is off. */
     val tvOff: Boolean get() = tv == "standby" || tv == "to_standby"
@@ -372,7 +355,6 @@ data class PlayerStatus(
     val seq: Long = 0,
     /** Changes with every change of the queue; compare with [Queue.version]. */
     @SerialName("queue_version") val queueVersion: Long = 0,
-    @SerialName("queue_length") val queueLength: Int = 0,
     val power: PowerInfo = PowerInfo(),
     val volume: VolumeInfo = VolumeInfo(),
     /** "music", "video" while mpv plays [video], "radio" while [radio] plays, or "web" while a [web] page is open. */
@@ -546,7 +528,6 @@ data class PlaylistSummary(
     val id: Long,
     val name: String,
     val created: Long = 0,
-    val modified: Long = 0,
     val version: Long = 0,
     val length: Int = 0,
     @SerialName("duration_ms") val durationMs: Long = 0,
@@ -594,8 +575,8 @@ enum class FavKind(val wire: String) { TRACK("track"), ALBUM("album"), ARTIST("a
 /**
  * One favourite: [key] as [Track.favoriteKey], [Album.favoriteKey] or
  * [Artist.favoriteKey]; [title] and [subtitle] as stored when it was
- * added (so it shows even if no longer in the library); [track] or [album]
- * the library's, null if not found; [albumCount] for artists.
+ * added (so it shows even if no longer in the library); [track], [album]
+ * or [artist] the library's, null if not found.
  */
 @Serializable
 data class Favorite(
@@ -605,7 +586,7 @@ data class Favorite(
     val added: Long = 0,
     val track: Track? = null,
     val album: Album? = null,
-    @SerialName("album_count") val albumCount: Int = 0,
+    val artist: Artist? = null,
 )
 
 /** All favourites by kind (`GET /favorites`), newest first. */
@@ -616,8 +597,9 @@ data class Favorites(
     val artists: List<Favorite> = emptyList(),
 ) {
     /** Every favourite as "track:key", "album:key" or "artist:key", for quick lookups. */
-    val keys: Set<String> get() =
+    val keys: Set<String> by lazy {
         tracks.map { "track:${it.key}" }.toSet() + albums.map { "album:${it.key}" } + artists.map { "artist:${it.key}" }
+    }
 }
 
 // ---- videos ----
@@ -641,6 +623,8 @@ data class Video(
     @SerialName("resume_ms") val resumeMs: Long? = null,
     /** The disc title [resumeMs] belongs to. */
     @SerialName("resume_title") val resumeTitle: Long? = null,
+    /** How long that title (or the file) is, where the player saw it. */
+    @SerialName("resume_length_ms") val resumeLengthMs: Long? = null,
     val watched: Boolean = false,
     @SerialName("has_poster") val hasPoster: Boolean = false,
     @SerialName("has_details") val hasDetails: Boolean = false,
@@ -700,8 +684,6 @@ data class VideoDetails(
     @SerialName("wikipedia_url") val wikipediaUrl: String? = null,
     /** Episodes of a series (from TVmaze), for the seasons in the library. */
     val episodes: List<EpisodeInfo> = emptyList(),
-    /** The series' id at TVmaze. */
-    val tvmaze: Long? = null,
     /** Set by the player: when it was stored (Unix seconds). */
     val fetched: Long? = null,
 ) {
@@ -762,7 +744,6 @@ data class EpisodeInfo(
     val name: String? = null,
     val summary: String? = null,
     val airdate: String? = null,
-    @SerialName("runtime_min") val runtimeMin: Int? = null,
 )
 
 /**
@@ -878,11 +859,15 @@ data class VideoHits(val hits: List<VideoHit> = emptyList())
 @Serializable
 data class VideoLookup(val details: VideoDetails? = null, val poster: Boolean = false)
 
-/** The player's "fetch all missing details" job (`/videos/lookup_missing`). */
+/**
+ * A job of the player's that fetches what its library lacks: details of
+ * videos (`/videos/lookup-missing`) or pictures of artists
+ * (`/music/artists/images-missing`).
+ */
 @Serializable
-data class VideoFill(
+data class FillJob(
     val running: Boolean = false,
-    /** Films and series handled so far, of [total]. */
+    /** Films and series, or artists, handled so far, of [total]. */
     val done: Int = 0,
     val total: Int = 0,
     val found: Int = 0,
@@ -893,7 +878,7 @@ data class VideoFill(
     val error: String? = null,
 )
 
-/** What `POST /videos/export_metadata` did. */
+/** What `POST /videos/export-metadata` did. */
 @Serializable
 data class MetadataExport(
     /** The export folder on the player. */
@@ -1023,6 +1008,9 @@ data class VideoNow(
 
     /** Playing, or meant to play but standing still for a moment (seeking, waiting for data). */
     val running: Boolean get() = state == "playing" || state == "buffering"
+
+    /** It stands still for its data: it is being opened, or did not keep up. */
+    val waiting: Boolean get() = state == "loading" || state == "buffering"
 }
 
 /** How mpv decodes the picture (`status.video.decoder`): [hwdec] "no" is software decoding. */
@@ -1033,7 +1021,6 @@ data class VideoDecoder(
     val width: Int? = null,
     val height: Int? = null,
     val pixfmt: String? = null,
-    val fps: Double? = null,
     /** Frames dropped by the output (too late) and by the decoder. */
     val dropped: Long = 0,
     @SerialName("decoder_dropped") val decoderDropped: Long = 0,
@@ -1071,8 +1058,6 @@ data class VideoView(
     /** fast, normal or high. */
     val quality: String = "normal",
     @SerialName("audio_delay_ms") val audioDelayMs: Long = 0,
-    /** The part of the picture shown, when black bars are removed. */
-    val crop: String? = null,
     /** mpv's statistics on the TV. */
     val statistics: Boolean = false,
 ) {
@@ -1089,8 +1074,6 @@ data class VideoView(
 data class VideoModes(
     /** "auto" or a mode's [DisplayMode.name]. */
     val setting: String = "auto",
-    /** The HDMI connector (e.g. "HDMI-A-1"); null if no TV is connected. */
-    val connector: String? = null,
     val modes: List<DisplayMode> = emptyList(),
 )
 
@@ -1157,7 +1140,6 @@ data class RecordingSpace(
     val used: Long = 0,
     val free: Long = 0,
     val max: Long = 0,
-    @SerialName("keep_free") val keepFree: Long = 0,
 )
 
 /** `GET /recordings`: all recordings and the disk space. */
@@ -1183,7 +1165,7 @@ data class Programme(
     val year: Int? = null,
     /** `film`, `series`, `documentary`, `news`, `sport`, `show`, `magazine`, `children` or `music`, if known. */
     val kind: String? = null,
-    /** A picture of it (from the ARD guide, 0.8.29, or the guide's own address, 0.8.51). */
+    /** A picture of it (from the ARD guide, or the guide's own address). */
     val image: String? = null,
     /** The player has (or makes) a small one: its ID, for [ApiClient.guideImageUrl]. */
     @SerialName("small_image") val smallImage: String? = null,
@@ -1284,7 +1266,7 @@ data class GuideSource(
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,
-    /** Of the update running: `download`, then `signal` (the cable signal, for minutes; the rest is there by then; 0.8.34). */
+    /** Of the update running: `download`, then `signal` (the cable signal, for minutes; the rest is there by then). */
     val stage: String? = null,
     /** When the stored guide was fetched (0: none), and from where. */
     val fetched: Long = 0,
@@ -1660,7 +1642,6 @@ data class LightState(
     val state: String? = null,
     val brightness: Int? = null,
     @SerialName("color_temp") val colorTemp: Int? = null,
-    @SerialName("color_mode") val colorMode: String? = null,
     /** Display colour, `#rrggbb`. */
     val rgb: String? = null,
     val battery: Int? = null,
@@ -1849,7 +1830,10 @@ data class RadioStation(
     @SerialName("has_logo") val hasLogo: Boolean = false,
     /** When it was played (recent list; Unix seconds). */
     val played: Long? = null,
-)
+) {
+    /** Whether [other] is the same station: by its address, or by its id in the directory. */
+    fun sameAs(other: RadioStation): Boolean = url == other.url || (uuid != null && uuid == other.uuid)
+}
 
 /** `status.radio`. */
 @Serializable
@@ -1857,8 +1841,6 @@ data class RadioNow(
     val station: RadioStation,
     /** What plays now, as the station says (ICY title). */
     val title: String? = null,
-    /** The station's own name for the stream. */
-    @SerialName("stream_name") val streamName: String? = null,
     val codec: String? = null,
     val bitrate: Int? = null,
     /** loading, playing, buffering, reconnecting, paused or error. */
@@ -1933,8 +1915,6 @@ data class TeletextInfo(
     val name: String = "",
     /** `stream` (read from the channel's stream) or `web` (the broadcaster's web site, [site]). */
     val source: String = "stream",
-    /** The web service's name ("WDR Text"), for `web`. */
-    val site: String? = null,
     /** `starting`, `receiving`, `no_teletext` or `ended` (then [message] says why). */
     val state: String = "starting",
     val message: String? = null,

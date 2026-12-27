@@ -1,10 +1,11 @@
 package io.github.hofheinz.prmp.data
 
-import android.content.Context
+import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.Track
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Why there are no lyrics to show. */
 enum class LyricsMissing { NOT_FOUND, ONLINE_OFF, OFFLINE_ERROR }
@@ -21,45 +22,33 @@ sealed interface LyricsResult {
  * enabled, lrclib.net. Online results, "none found" included, go to the
  * player, so each track is looked up at most once; this device keeps none.
  */
-class LyricsRepository(
-    context: Context,
-    private val player: PlayerRepository,
-    private val lrclib: LrcLib,
-    private val onlineEnabled: () -> Boolean,
-) {
-    init {
-        // Before 0.6.0 each device kept its own copy.
-        File(context.filesDir, "lyrics").deleteRecursively()
-    }
-
-    /** [refresh]: ignore an earlier "none found"; look up online again. */
-    suspend fun get(t: Track, refresh: Boolean = false): LyricsResult = withContext(Dispatchers.IO) {
-        val api = player.api
+class LyricsRepository(private val lrclib: LrcLib, private val onlineEnabled: () -> Boolean) {
+    /**
+     * The lyrics of [t], a track of the player behind [api]. [refresh]:
+     * ignore an earlier "none found"; look up online again. A player that
+     * does not answer is a failure, not a track without lyrics.
+     */
+    suspend fun get(api: ApiClient, t: Track, refresh: Boolean = false): LyricsResult {
         // Lyrics the player has: in the files (always first), or fetched before.
-        if (api != null) {
-            val p = runCatching { api.lyrics(t.id) }.getOrNull()
-            if (p != null) {
-                val local = p.found && p.source != null && !p.cached
-                if (local || (!refresh && p.cached)) {
-                    val d = LyricsData(p.text, p.synced, p.instrumental, p.source ?: LrcLib.SOURCE)
-                    return@withContext if (p.found || p.instrumental) LyricsResult.Found(d) else LyricsResult.Missing(LyricsMissing.NOT_FOUND)
-                }
-            }
+        val p = api.lyrics(t.id)
+        val local = p.found && p.source != null && !p.cached
+        if (local || (!refresh && p.cached)) {
+            val d = LyricsData(p.text, p.synced, p.instrumental, p.source ?: LrcLib.SOURCE)
+            return if (p.found || p.instrumental) LyricsResult.Found(d) else LyricsResult.Missing(LyricsMissing.NOT_FOUND)
         }
-        if (!onlineEnabled()) return@withContext LyricsResult.Missing(LyricsMissing.ONLINE_OFF)
+        if (!onlineEnabled()) return LyricsResult.Missing(LyricsMissing.ONLINE_OFF)
         val d = try {
-            lrclib.lookup(t.artist, t.title, t.album, t.durationMs)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+            withContext(Dispatchers.IO) { lrclib.lookup(t.artist, t.title, t.album, t.durationMs) }
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@withContext LyricsResult.Missing(LyricsMissing.OFFLINE_ERROR, e.message ?: e.toString())
+            return LyricsResult.Missing(LyricsMissing.OFFLINE_ERROR, e.message ?: e.toString())
         }
-        if (api != null) runCatching { api.putLyrics(t.id, d) }
-        if (d.text != null || d.instrumental) LyricsResult.Found(d) else LyricsResult.Missing(LyricsMissing.NOT_FOUND)
-    }
-
-    /** Forget all fetched lyrics on the player. */
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        runCatching { player.api?.clearLyrics() }
+        try {
+            api.putLyrics(t.id, d)
+        } catch (e: IOException) {
+            // They can be shown all the same; the player asks for them again some time.
+        }
+        return if (d.text != null || d.instrumental) LyricsResult.Found(d) else LyricsResult.Missing(LyricsMissing.NOT_FOUND)
     }
 }

@@ -2,11 +2,11 @@
 
 Der Reiter Musik zeigt die Musikbibliothek: alles, was der Player in seinem Musikordner gefunden hat. Alle gekoppelten Geräte sehen dieselbe Bibliothek.
 
-- **Alben**, **Interpreten**, [Playlists](playlists), **Favoriten** und [Warteschlange](queue) sind Reiter. Passen nicht alle Reiter auf den Bildschirm, wische sie zur Seite. **Sortieren** ändert die Reihenfolge der Alben.
+- **Alben**, **Interpreten**, [Playlists](playlists), **Favoriten** und [Warteschlange](queue) sind Reiter. Passen nicht alle Reiter auf den Bildschirm, wische sie zur Seite. Im Reiter Alben ändert **Sortieren** ihre Reihenfolge.
 - Alben erscheinen als Kacheln mit großen Covern oder als Liste mit einem Album je Zeile. In der Liste passen mehr Alben auf den Bildschirm. Die Schaltfläche **Als Liste zeigen** bzw. **Als Kacheln zeigen** oben schaltet um, und die Wahl bleibt erhalten. Dieselbe Wahl findest du unter [Einstellungen](settings) → App. Sie gilt für die Reiter Alben und Interpreten und für die Alben eines Interpreten.
-- **Suchen** (die Lupe) durchsucht Interpreten, Alben und Titel. In den Reitern Playlists und Favoriten filtert die Lupe stattdessen die gezeigte Liste: Playlists nach Name, Favoriten nach Titel, Interpret und Album.
-- **Favoriten** werden auf dem Player gespeichert und gelten für alle Geräte.
-- Tippe auf einen Titel, um ihn abzuspielen. Was dabei genau geschieht, legst du unter [Einstellungen](settings) → App fest. Drücke lange auf einen Titel oder ein Album für weitere Möglichkeiten: **Als Nächstes abspielen**, **Zur Warteschlange hinzufügen**, **Zur Playlist hinzufügen…** und **Info**.
+- **Suchen** (die Lupe) findet Interpreten, Alben und Titel. In den Reitern Playlists und Favoriten filtert die Lupe stattdessen die gezeigte Liste: Playlists nach Name, Favoriten nach Titel, Interpret und Album.
+- **Favoriten** sind Titel, Alben und Interpreten. Sie werden auf dem Player gespeichert und gelten für alle Geräte. Entfernst du einen, holt **Rückgängig** in der Meldung ihn zurück.
+- Tippe auf einen Titel, um ihn abzuspielen. Was dabei genau geschieht, legst du unter [Einstellungen](settings) → App fest. ⋮ oder ein langer Druck auf einen Titel, ein Album oder einen Interpreten zeigt weitere Möglichkeiten, zum Beispiel **Als Nächstes abspielen**, **Zur Warteschlange hinzufügen**, **Zur Playlist hinzufügen…** und **Zu den Favoriten hinzufügen**.
 
 ## Neue Musik
 Kopiere Dateien in den Musikordner des Players. Der Player bemerkt neue und geänderte Dateien selbst. **Neu einlesen** unter [Einstellungen](settings) → Player erzwingt einen vollständigen Durchlauf.
@@ -20,7 +20,7 @@ Interpreten erscheinen mit einem runden Bild. Es stammt aus einer dieser Dateien
 
 Eine **fanart.jpg** im Ordner des Interpreten erscheint als breites Bild oben auf seiner Seite. Ohne Bild siehst du das Cover seines neuesten Albums. Die Seite des Interpreten zeigt dann vier Cover.
 
-Der Player kann ein Bild auch herunterladen, aber nur, wenn du ihn darum bittest: Tippe auf der Seite des Interpreten auf ⋮ → **Bild suchen**. Das Bild stammt von Wikimedia Commons (freie Lizenzen). Der Player findet es über die MusicBrainz-ID des Interpreten. Diese stammt aus den Tags, oder es gibt nur einen Interpreten dieses Namens. Urheber und Lizenz stehen unter dem Bild, mit einem Link auf seine Seite.
+Der Player kann ein Bild auch herunterladen, aber nur, wenn du ihn darum bittest: Tippe auf der Seite des Interpreten auf ⋮ → **Bild suchen**. Das Bild stammt von Wikimedia Commons (freie Lizenzen). Der Player findet es über die MusicBrainz-ID des Interpreten. Diese stammt aus den Tags, oder es gibt nur einen Interpreten dieses Namens. Urheber und Lizenz stehen unter dem Bild, mit Links auf seine Seite und die Lizenz.
 
 Heißen mehrere Interpreten gleich oder passt das Bild nicht, zeigt **Bild auswählen…** die gefundenen Bilder. **Heruntergeladenes Bild entfernen** bringt das Bild aus dem Ordner zurück (oder die Cover). Einstellungen → Player → **Alle fehlenden Details jetzt holen** holt auch Bilder für alle Interpreten, die noch keins haben.
 

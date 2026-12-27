@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -30,18 +33,21 @@ import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.currentWindowSize
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
@@ -49,7 +55,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,10 +63,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -85,8 +93,8 @@ import io.github.hofheinz.prmp.data.MbKind
 import io.github.hofheinz.prmp.data.Outdated
 import io.github.hofheinz.prmp.data.TvView
 import io.github.hofheinz.prmp.data.UiEvent
-import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.data.parts
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
 import io.github.hofheinz.prmp.ui.components.LocalTopPlayer
 import io.github.hofheinz.prmp.ui.components.MiniPlayer
 import io.github.hofheinz.prmp.ui.components.TopPlayer
@@ -95,10 +103,8 @@ import io.github.hofheinz.prmp.ui.info.MusicBrainzScreen
 import io.github.hofheinz.prmp.ui.info.TrackInfoScreen
 import io.github.hofheinz.prmp.ui.library.AlbumScreen
 import io.github.hofheinz.prmp.ui.library.ArtistScreen
-import io.github.hofheinz.prmp.ui.library.FAVORITES_TAB
 import io.github.hofheinz.prmp.ui.library.LibraryScreen
-import io.github.hofheinz.prmp.ui.library.PLAYLISTS_TAB
-import io.github.hofheinz.prmp.ui.library.QUEUE_TAB
+import io.github.hofheinz.prmp.ui.library.MusicTab
 import io.github.hofheinz.prmp.ui.library.SearchScreen
 import io.github.hofheinz.prmp.ui.lyrics.LyricsScreen
 import io.github.hofheinz.prmp.ui.nowplaying.NowPlayingScreen
@@ -106,7 +112,9 @@ import io.github.hofheinz.prmp.ui.playlists.AddToPlaylistDialog
 import io.github.hofheinz.prmp.ui.playlists.PlaylistScreen
 import io.github.hofheinz.prmp.ui.queue.QueueScreen
 import io.github.hofheinz.prmp.ui.settings.NowLayoutScreen
+import io.github.hofheinz.prmp.ui.settings.SettingsLinks
 import io.github.hofheinz.prmp.ui.settings.SettingsScreen
+import io.github.hofheinz.prmp.ui.settings.SettingsTab
 import io.github.hofheinz.prmp.ui.settings.SurroundScreen
 import io.github.hofheinz.prmp.ui.smart.SmartShuffleScreen
 import io.github.hofheinz.prmp.ui.theme.LocalAnimations
@@ -193,8 +201,9 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
         Top.entries.firstOrNull { t -> entry?.destination?.hasRoute(t.cls) == true }?.let { tab = it }
     }
     val selected = tab
-    // The tab of Music (the queue is its last one), kept while other screens are shown.
-    var musicTab by rememberSaveable { mutableIntStateOf(0) }
+    // The tab of Music, kept while other screens are shown.
+    var musicTab by rememberSaveable { mutableStateOf(MusicTab.ALBUMS) }
+    var settingsTab by rememberSaveable { mutableStateOf(SettingsTab.APP) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var takeOver by remember { mutableStateOf<UiEvent.ConfirmTakeOver?>(null) }
@@ -221,7 +230,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             // to Music brings back its album, artist or playlist screen,
             // which is closed again here (it stays open for a tap on Music).
             override fun queue() {
-                musicTab = QUEUE_TAB
+                musicTab = MusicTab.QUEUE
                 if (tab != Top.MUSIC) nav.goTop(MusicRoute)
                 nav.backToTop(Top.MUSIC)
                 tab = Top.MUSIC
@@ -229,6 +238,21 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             override fun help(topic: String) = nav.navigate(HelpRoute(topic))
             override fun teletext(channel: Long) = nav.navigate(TeletextRoute(channel))
             override fun infoPages(page: Int) = nav.navigate(InfoPagesRoute(page))
+            override fun tvSettings() {
+                settingsTab = SettingsTab.TV
+                if (tab != Top.SETTINGS) nav.goTop(SettingsRoute)
+                nav.backToTop(Top.SETTINGS)
+                tab = Top.SETTINGS
+            }
+        }
+    }
+
+    // Back from a screen: not twice while it is still fading out.
+    val back: () -> Unit = remember(nav) {
+        {
+            if (nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED && nav.previousBackStackEntry != null) {
+                nav.popBackStack()
+            }
         }
     }
 
@@ -299,8 +323,8 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
             nav.backToTop(t)
             tab = t
         }
-        fun music(i: Int) {
-            musicTab = i
+        fun music(t: MusicTab) {
+            musicTab = t
             top(Top.MUSIC)
         }
         when (open) {
@@ -313,10 +337,10 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                 top(Top.TV)
                 nav.navigate(RecordingsRoute)
             }
-            AppScreen.MUSIC -> music(0)
-            AppScreen.PLAYLISTS -> music(PLAYLISTS_TAB)
-            AppScreen.FAVORITES -> music(FAVORITES_TAB)
-            AppScreen.QUEUE -> music(QUEUE_TAB)
+            AppScreen.MUSIC -> music(MusicTab.ALBUMS)
+            AppScreen.PLAYLISTS -> music(MusicTab.PLAYLISTS)
+            AppScreen.FAVORITES -> music(MusicTab.FAVORITES)
+            AppScreen.QUEUE -> music(MusicTab.QUEUE)
             AppScreen.SMART -> {
                 top(Top.MUSIC)
                 nav.navigate(SmartRoute)
@@ -348,10 +372,18 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
         }
     }
 
+    val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(Unit) {
         repo.events.collect { ev ->
             when (ev) {
-                is UiEvent.Message -> scope.launch { snackbar.showSnackbar(ev.text) }
+                is UiEvent.Message -> scope.launch {
+                    val undo = ev.undo
+                    if (undo == null) {
+                        snackbar.showSnackbar(ev.text)
+                    } else if (snackbar.showSnackbar(ev.text, undoLabel, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                        repo.command(undo)
+                    }
+                }
                 is UiEvent.ConfirmTakeOver -> takeOver = ev
             }
         }
@@ -363,8 +395,14 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     val parts = snap.parts.orEmpty()
     val tabs = Top.entries.filter { it.needs == null || it.needs in parts }
     val layout = navigationLayout(tabs.size)
-    val labels = allLabelsFit(layout, tabs.size)
     val names = tabs.associateWith { stringResource(it.label) }
+    val labels = allLabelsFit(layout, names.values)
+    // Without labels, the mark of the chosen tab is drawn here: the bar's own
+    // is wider than a tab where there are many.
+    val mark = with(LocalDensity.current) { currentWindowSize().width.toDp() } / names.size.coerceAtLeast(1) - BAR_GAP
+    val colors = NavigationSuiteDefaults.itemColors(
+        navigationBarItemColors = if (labels) NavigationBarItemDefaults.colors() else NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
+    )
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
     NavigationSuiteScaffold(
@@ -378,11 +416,12 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                         if (t == selected) nav.backToTop(t) else nav.goTop(t.route)
                         tab = t
                     },
-                    // Without its label (a narrow bar shows only the selected
-                    // tab's), the icon names the tab for TalkBack.
-                    icon = { Icon(t.icon, if (labels || t == selected) null else name) },
-                    label = { Text(name, maxLines = 1) },
-                    alwaysShowLabel = labels,
+                    // Without its label, the icon names the tab for TalkBack.
+                    icon = {
+                        if (labels) Icon(t.icon, null) else BarIcon(t.icon, name, t == selected, minOf(mark, BAR_MARK))
+                    },
+                    colors = colors,
+                    label = if (labels) ({ Text(name, maxLines = 1) }) else null,
                 )
             }
         },
@@ -440,14 +479,7 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                         NowPlayingScreen(onOpenAlbum = { nav.navigate(AlbumRoute(it)) }, onCustomize = { nav.navigate(NowLayoutRoute) }, onQueue = navigator::queue)
                     }
                     composable<MusicRoute> {
-                        LibraryScreen(
-                            onAlbum = { nav.navigate(AlbumRoute(it)) },
-                            onArtist = { nav.navigate(ArtistRoute(it)) },
-                            onSearch = { nav.navigate(SearchRoute) },
-                            onPlaylist = { nav.navigate(PlaylistRoute(it)) },
-                            tab = musicTab,
-                            onTab = { musicTab = it },
-                        )
+                        LibraryScreen(musicTab, onTab = { musicTab = it }, onSearch = { nav.navigate(SearchRoute) })
                     }
                     composable<RadioRoute> { io.github.hofheinz.prmp.ui.radio.RadioScreen() }
                     composable<WebRoute> { io.github.hofheinz.prmp.ui.web.WebScreen() }
@@ -466,46 +498,69 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                     }
                     composable<TeletextRoute> {
                         val r = it.toRoute<TeletextRoute>()
-                        io.github.hofheinz.prmp.ui.tv.TeletextScreen(r.channel, onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.tv.TeletextScreen(r.channel, onBack = back)
                     }
                     composable<InfoPagesRoute> {
                         io.github.hofheinz.prmp.ui.pages.InfoPagesScreen(
                             it.toRoute<InfoPagesRoute>().page,
-                            onBack = nav::popBackStack,
+                            onBack = back,
                             onEdit = { nav.navigate(InfoPagesEditorRoute) },
                         )
                     }
-                    composable<InfoPagesEditorRoute> { io.github.hofheinz.prmp.ui.pages.InfoPagesEditor(onBack = nav::popBackStack) }
+                    composable<InfoPagesEditorRoute> {
+                        io.github.hofheinz.prmp.ui.pages.InfoPagesEditor(
+                            onBack = back,
+                            onView = {
+                                // Back to the pages if they led here.
+                                if (nav.previousBackStackEntry?.destination?.hasRoute(InfoPagesRoute::class) == true) back() else navigator.infoPages(0)
+                            },
+                        )
+                    }
                     composable<OnlineRoute> {
                         io.github.hofheinz.prmp.ui.online.OnlineScreen(onPlaylist = { nav.navigate(OnlinePlaylistRoute(it)) })
                     }
                     composable<OnlinePlaylistRoute> {
-                        io.github.hofheinz.prmp.ui.online.OnlinePlaylistScreen(onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.online.OnlinePlaylistScreen(onBack = back)
                     }
                     composable<RecordingsRoute> {
-                        io.github.hofheinz.prmp.ui.tv.RecordingsScreen(onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.tv.RecordingsScreen(onBack = back)
                     }
                     composable<TvChannelsRoute> {
-                        io.github.hofheinz.prmp.ui.tv.TvChannelsScreen(onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.tv.TvChannelsScreen(onBack = back)
                     }
                     composable<SeriesRoute> {
-                        io.github.hofheinz.prmp.ui.videos.SeriesScreen(onBack = nav::popBackStack, onDisc = { nav.navigate(VideoRoute(it)) })
+                        io.github.hofheinz.prmp.ui.videos.SeriesScreen(onBack = back, onDisc = { nav.navigate(VideoRoute(it)) })
                     }
                     composable<VideoRoute> {
-                        io.github.hofheinz.prmp.ui.videos.VideoScreen(onBack = nav::popBackStack, onPlaying = {
+                        io.github.hofheinz.prmp.ui.videos.VideoScreen(onBack = back, onPlaying = {
                             nav.goTop(NowRoute)
                             tab = Top.NOW
                         })
                     }
-                    composable<SettingsRoute> { SettingsScreen(onPairAnother = onPairAgain, onEditNowPlaying = { nav.navigate(NowLayoutRoute) }, onSmartShuffle = { nav.navigate(SmartRoute) }, onSurround = { nav.navigate(SurroundRoute) }, onLights = { nav.navigate(MusicLightsRoute) }, onRemoteKeys = { nav.navigate(RemoteKeysRoute) }) }
-                    composable<RemoteKeysRoute> { io.github.hofheinz.prmp.ui.settings.RemoteKeysScreen(onBack = nav::popBackStack) }
-                    composable<PlaylistRoute> { PlaylistScreen(onBack = nav::popBackStack) }
-                    composable<TrackInfoRoute> { TrackInfoScreen(onBack = nav::popBackStack) }
-                    composable<NowLayoutRoute> { NowLayoutScreen(onBack = nav::popBackStack) }
-                    composable<MusicBrainzRoute> { MusicBrainzScreen(onBack = nav::popBackStack) }
-                    composable<LyricsRoute> { LyricsScreen(onBack = nav::popBackStack) }
-                    composable<SmartRoute> { SmartShuffleScreen(onBack = nav::popBackStack) }
-                    composable<SurroundRoute> { SurroundScreen(onBack = nav::popBackStack) }
+                    composable<SettingsRoute> {
+                        SettingsScreen(
+                            settingsTab,
+                            onTab = { settingsTab = it },
+                            SettingsLinks(
+                                pairAnother = onPairAgain,
+                                nowPlayingLayout = { nav.navigate(NowLayoutRoute) },
+                                smartShuffle = navigator::smartShuffle,
+                                surround = { nav.navigate(SurroundRoute) },
+                                musicLights = { nav.navigate(MusicLightsRoute) },
+                                remoteKeys = { nav.navigate(RemoteKeysRoute) },
+                                infoPagesSetup = { nav.navigate(InfoPagesEditorRoute) },
+                                channels = { nav.navigate(TvChannelsRoute) },
+                            ),
+                        )
+                    }
+                    composable<RemoteKeysRoute> { io.github.hofheinz.prmp.ui.settings.RemoteKeysScreen(onBack = back) }
+                    composable<PlaylistRoute> { PlaylistScreen(onBack = back) }
+                    composable<TrackInfoRoute> { TrackInfoScreen(onBack = back) }
+                    composable<NowLayoutRoute> { NowLayoutScreen(onBack = back) }
+                    composable<MusicBrainzRoute> { MusicBrainzScreen(onBack = back) }
+                    composable<LyricsRoute> { LyricsScreen(onBack = back) }
+                    composable<SmartRoute> { SmartShuffleScreen(onBack = back) }
+                    composable<SurroundRoute> { SurroundScreen(onBack = back) }
                     composable<LightsRoute> {
                         io.github.hofheinz.prmp.ui.lights.LightsHome(
                             onRoom = { nav.navigate(LightRoomRoute(it)) },
@@ -518,38 +573,38 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
                         )
                     }
                     composable<LightRoutinesRoute> {
-                        io.github.hofheinz.prmp.ui.lights.RoutinesScreen(onBack = nav::popBackStack, onEdit = { id, kind -> nav.navigate(LightRoutineRoute(id, kind)) })
+                        io.github.hofheinz.prmp.ui.lights.RoutinesScreen(onBack = back, onEdit = { id, kind -> nav.navigate(LightRoutineRoute(id, kind)) })
                     }
                     composable<LightRoutineRoute> {
                         val r = it.toRoute<LightRoutineRoute>()
-                        io.github.hofheinz.prmp.ui.lights.RoutineEditor(r.id, r.kind, onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.lights.RoutineEditor(r.id, r.kind, onBack = back)
                     }
                     composable<MusicLightsRoute> {
-                        io.github.hofheinz.prmp.ui.lights.MusicLightsScreen(onBack = nav::popBackStack, onDiagnostics = { nav.navigate(LightsDiagnosticsRoute) })
+                        io.github.hofheinz.prmp.ui.lights.MusicLightsScreen(onBack = back, onDiagnostics = { nav.navigate(LightsDiagnosticsRoute) })
                     }
-                    composable<LightAtmospheresRoute> { io.github.hofheinz.prmp.ui.lights.AtmospheresScreen(onBack = nav::popBackStack) }
-                    composable<LightsDiagnosticsRoute> { io.github.hofheinz.prmp.ui.lights.LightsDiagnosticsScreen(onBack = nav::popBackStack) }
-                    composable<LightAddRoute> { io.github.hofheinz.prmp.ui.lights.AddDeviceScreen(onBack = nav::popBackStack) }
+                    composable<LightAtmospheresRoute> { io.github.hofheinz.prmp.ui.lights.AtmospheresScreen(onBack = back) }
+                    composable<LightsDiagnosticsRoute> { io.github.hofheinz.prmp.ui.lights.LightsDiagnosticsScreen(onBack = back) }
+                    composable<LightAddRoute> { io.github.hofheinz.prmp.ui.lights.AddDeviceScreen(onBack = back) }
                     composable<LightGroupsRoute> {
-                        io.github.hofheinz.prmp.ui.lights.GroupsScreen(onBack = nav::popBackStack, onGroup = { nav.navigate(LightRoomRoute(it)) })
+                        io.github.hofheinz.prmp.ui.lights.GroupsScreen(onBack = back, onGroup = { nav.navigate(LightRoomRoute(it)) })
                     }
                     composable<LightRoomRoute> {
                         val r = it.toRoute<LightRoomRoute>()
-                        io.github.hofheinz.prmp.ui.lights.RoomScreen(r.id, onBack = nav::popBackStack, onDevice = { d -> nav.navigate(LightDeviceRoute(d)) }, onPalettes = { nav.navigate(LightAtmospheresRoute) })
+                        io.github.hofheinz.prmp.ui.lights.RoomScreen(r.id, onBack = back, onDevice = { d -> nav.navigate(LightDeviceRoute(d)) }, onPalettes = { nav.navigate(LightAtmospheresRoute) })
                     }
                     composable<LightDeviceRoute> {
-                        io.github.hofheinz.prmp.ui.lights.DeviceScreen(it.toRoute<LightDeviceRoute>().ieee, onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.lights.DeviceScreen(it.toRoute<LightDeviceRoute>().ieee, onBack = back)
                     }
                     composable<HelpRoute> {
-                        io.github.hofheinz.prmp.ui.help.HelpScreen(it.toRoute<HelpRoute>().topic, onBack = nav::popBackStack)
+                        io.github.hofheinz.prmp.ui.help.HelpScreen(it.toRoute<HelpRoute>().topic, onBack = back)
                     }
-                    composable<SearchRoute> { SearchScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
-                    composable<AlbumRoute> { AlbumScreen(onBack = nav::popBackStack, onArtist = { nav.navigate(ArtistRoute(it)) }) }
-                    composable<ArtistRoute> { ArtistScreen(onBack = nav::popBackStack, onAlbum = { nav.navigate(AlbumRoute(it)) }) }
+                    composable<SearchRoute> { SearchScreen(onBack = back) }
+                    composable<AlbumRoute> { AlbumScreen(onBack = back) }
+                    composable<ArtistRoute> { ArtistScreen(onBack = back) }
                 }
                 }
                 // Not twice, beside the Queue tab of Music.
-                val queueTabShown = entry?.destination?.hasRoute(MusicRoute::class) == true && musicTab == QUEUE_TAB
+                val queueTabShown = entry?.destination?.hasRoute(MusicRoute::class) == true && musicTab == MusicTab.QUEUE
                 if (queueBeside && !queueTabShown) {
                     VerticalDivider()
                     Box(Modifier.width(SIDE_QUEUE).fillMaxHeight()) { QueueScreen() }
@@ -565,18 +620,12 @@ fun MainScaffold(onPairAgain: () -> Unit, open: AppScreen? = null, onOpened: () 
     addTo?.let { src -> AddToPlaylistDialog(src) { addTo = null } }
 
     takeOver?.let { ev ->
-        AlertDialog(
-            onDismissRequest = { takeOver = null },
-            title = { Text(stringResource(R.string.takeover_title)) },
-            text = { Text(stringResource(R.string.takeover_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    takeOver = null
-                    scope.launch { ev.retry() }
-                }) { Text(stringResource(R.string.takeover_confirm)) }
-            },
-            dismissButton = { TextButton(onClick = { takeOver = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        ConfirmDialog(
+            stringResource(R.string.takeover_title),
+            stringResource(R.string.takeover_text),
+            stringResource(R.string.takeover_confirm),
+            onDismiss = { takeOver = null },
+        ) { scope.launch { ev.retry() } }
     }
 }
 
@@ -637,17 +686,31 @@ private fun navigationLayout(tabs: Int): NavigationSuiteType {
     return if (RAIL_ITEM * tabs + RAIL_PADDING * 2 <= height) preferred else NavigationSuiteType.NavigationBar
 }
 
+/** Between the items of a navigation bar. */
+private val BAR_GAP = 8.dp
+
+/** The usual width of the mark behind the chosen tab's icon. */
+private val BAR_MARK = 56.dp
+
+/** A tab without its label: the icon, on a [mark] of this width when it is [chosen]. */
+@Composable
+private fun BarIcon(icon: ImageVector, name: String, chosen: Boolean, mark: Dp) {
+    val fill = if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    Box(Modifier.size(mark, 32.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, name) }
+}
+
 /**
- * Whether every tab of a navigation bar shows its label: not where the
- * window is too narrow for all of them (a phone with many tabs), which
- * then label only the selected one, as Material recommends, rather than
- * cutting every label short.
+ * Whether a navigation bar shows the [names] of its tabs: not where the
+ * window is too narrow for one of them (a phone with many tabs, large text),
+ * which would cut it short. The screen's own title says where one is.
  */
 @Composable
-private fun allLabelsFit(layout: NavigationSuiteType, tabs: Int): Boolean {
-    if (layout != NavigationSuiteType.NavigationBar || tabs == 0) return true
-    val width = with(LocalDensity.current) { currentWindowSize().width.toDp() }
-    return width / tabs >= 64.dp
+private fun allLabelsFit(layout: NavigationSuiteType, names: Collection<String>): Boolean {
+    if (layout != NavigationSuiteType.NavigationBar || names.isEmpty()) return true
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    val each = currentWindowSize().width / names.size - with(LocalDensity.current) { BAR_GAP.roundToPx() }
+    return names.all { measurer.measure(it, style, maxLines = 1).size.width <= each }
 }
 
 /**

@@ -1,21 +1,17 @@
 package io.github.hofheinz.prmp.ui.settings
 
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.has
+import io.github.hofheinz.prmp.ui.components.ChoiceSetting
+import io.github.hofheinz.prmp.ui.components.SettingRow
 
 private val REPLAYGAIN = listOf("auto", "album", "track", "off")
 
@@ -32,39 +28,11 @@ fun SoundSettings(onSurround: () -> Unit, onLights: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
-    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    val surround = st.layout == "5.1"
-
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_surround)) },
-        supportingContent = { Text(stringResource(if (surround) R.string.settings_surround_on else R.string.settings_surround_off)) },
-        trailingContent = {
-            Switch(checked = surround, onCheckedChange = { on -> repo.command { setOptions(layout = if (on) "5.1" else "stereo") } })
-        },
-        modifier = Modifier.clickable { repo.command { setOptions(layout = if (surround) "stereo" else "5.1") } },
+    SettingRow(
+        stringResource(R.string.surround_title),
+        if (st.surround) stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix)) else stringResource(R.string.settings_surround_off),
+        onClick = onSurround,
     )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.surround_title)) },
-        supportingContent = { Text(stringResource(presetLabel(st.upmix)) + " – " + stringResource(presetText(st.upmix))) },
-        modifier = Modifier.clickable(onClick = onSurround),
-    )
-    if (st.has(Part.LIGHTS)) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.lights_title)) },
-            supportingContent = { Text(stringResource(R.string.lights_summary)) },
-            modifier = Modifier.clickable(onClick = onLights),
-        )
-    }
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_replaygain)) },
-        supportingContent = { Text(stringResource(replaygainLabel(st.replaygain))) },
-        modifier = Modifier.clickable { dialog = "replaygain" },
-    )
-
-    val close = { dialog = null }
-    when (dialog) {
-        "replaygain" -> Choice(R.string.settings_replaygain, REPLAYGAIN, st.replaygain, { stringResource(replaygainLabel(it)) }, close) { v ->
-            repo.command { setOptions(replaygain = v) }
-        }
-    }
+    if (st.has(Part.LIGHTS)) SettingRow(stringResource(R.string.lights_title), stringResource(R.string.lights_summary), onClick = onLights)
+    ChoiceSetting(R.string.settings_replaygain, REPLAYGAIN, st.replaygain, ::replaygainLabel) { v -> repo.command { setOptions(replaygain = v) } }
 }

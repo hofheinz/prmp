@@ -1,21 +1,16 @@
 package io.github.hofheinz.prmp.ui.settings
 
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.has
+import io.github.hofheinz.prmp.ui.components.ChoiceSetting
+import io.github.hofheinz.prmp.ui.components.SwitchSetting
 
 private val TV_STANDBY = listOf("pause", "stop", "rewake")
 private val TV_ON = listOf("live_tv", "resume", "blank")
@@ -49,47 +44,19 @@ fun TvSettings(onRemoteKeys: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val snap by repo.status.collectAsStateWithLifecycle()
     val st = snap?.status ?: return
-    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     if (st.has(Part.KEYS)) RemoteKeysSetting(onRemoteKeys)
     if (st.volume.adjustable) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_volume_on_tv)) },
-            supportingContent = { Text(stringResource(R.string.settings_volume_on_tv_text)) },
-            trailingContent = { Switch(checked = st.volumeOnTv, onCheckedChange = { v -> repo.command { setOptions(volumeOnTv = v) } }) },
-            modifier = Modifier.clickable { repo.command { setOptions(volumeOnTv = !st.volumeOnTv) } },
-        )
+        SwitchSetting(R.string.settings_volume_on_tv, st.volumeOnTv, R.string.settings_volume_on_tv_text) { v ->
+            repo.command { setOptions(volumeOnTv = v) }
+        }
     }
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_tv_standby)) },
-        supportingContent = { Text(stringResource(tvStandbyLabel(st.tvStandby))) },
-        modifier = Modifier.clickable { dialog = "tv" },
-    )
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_tv_on)) },
-        supportingContent = { Text(stringResource(tvOnLabel(st.tvOn))) },
-        modifier = Modifier.clickable { dialog = "tv_on" },
-    )
+    ChoiceSetting(R.string.settings_tv_standby, TV_STANDBY, st.tvStandby, ::tvStandbyLabel) { v -> repo.command { setOptions(tvStandby = v) } }
+    ChoiceSetting(R.string.settings_tv_on, TV_ON, st.tvOn, ::tvOnLabel) { v -> repo.command { setOptions(tvOn = v) } }
     // Only what this player has (live TV, radio), besides what is set.
-    val idleChoices = TV_ON_IDLE.filter {
+    val idle = TV_ON_IDLE.filter {
         it == st.tvOnIdle || it == "blank" || (it == "live_tv" && st.has(Part.TV)) || (it == "radio" && st.has(Part.RADIO))
     }
-    if (idleChoices.size > 1) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_tv_on_idle)) },
-            supportingContent = { Text(stringResource(tvOnIdleLabel(st.tvOnIdle))) },
-            modifier = Modifier.clickable { dialog = "tv_on_idle" },
-        )
-    }
-    val close = { dialog = null }
-    when (dialog) {
-        "tv" -> Choice(R.string.settings_tv_standby, TV_STANDBY, st.tvStandby, { stringResource(tvStandbyLabel(it)) }, close) { v ->
-            repo.command { setOptions(tvStandby = v) }
-        }
-        "tv_on" -> Choice(R.string.settings_tv_on, TV_ON, st.tvOn, { stringResource(tvOnLabel(it)) }, close) { v ->
-            repo.command { setOptions(tvOn = v) }
-        }
-        "tv_on_idle" -> Choice(R.string.settings_tv_on_idle, idleChoices, st.tvOnIdle, { stringResource(tvOnIdleLabel(it)) }, close) { v ->
-            repo.command { setOptions(tvOnIdle = v) }
-        }
+    if (idle.size > 1) {
+        ChoiceSetting(R.string.settings_tv_on_idle, idle, st.tvOnIdle, ::tvOnIdleLabel) { v -> repo.command { setOptions(tvOnIdle = v) } }
     }
 }

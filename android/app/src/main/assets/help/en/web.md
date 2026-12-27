@@ -8,24 +8,25 @@ The Web tab. The player opens web pages on the TV, in its own browser (Chromium)
 - Tap a page in the list. It opens on the TV, and the **Touchpad** opens here.
 - Sign in and find the video: move the pointer on the TV, click, scroll and type with this device (see below). Videos that the page plays by itself, such as previews, are left alone.
 - Start the video you want, or click it, then tap **Watch on the TV**. You can also press **▶** on the TV remote.
-- The player takes over. It plays the chosen video full screen or, if **Hand the stream to mpv** is set, plays its stream in mpv.
+- The player takes over. It plays the chosen video full screen or, if **Play outside the browser** is set for the page, plays it like a TV channel.
 
-The broadcasters' Mediatheken (ARD, ZDF and others) work as pages too. Searching them is quicker in [Online videos](online) → **Mediatheken**, which plays their programmes in mpv straight away.
+The broadcasters' Mediatheken (ARD, ZDF and others) work as pages too. Searching them is quicker in [Online videos](online) → **Mediatheken**, which plays their programmes straight away.
 
 The chosen video is the one you started or clicked last. If there is none, it is the largest one on the page. Leaving full screen takes you back to choosing, so you can choose another video.
 
 ## Pages
 Your pages are stored on the player, so every paired device sees the same list.
 - Tap a page to open it on the TV.
-- Drag the handle to change the order. A page's menu has **Edit**, **Move to the top** and **Delete**.
-- **+** adds a page. The link button opens an address once, without keeping it.
+- Drag the handle to change the order. A page's menu has **Edit**, **Move to the top**, **Move to the end** and **Delete**.
+- **+** adds a page. The link button (**Open an address**) opens an address once, without keeping it.
+- The magnifier at the top filters the list by name and address. While the list is filtered, the order cannot be changed.
 
 For each page you choose:
 - **Full screen**: what happens when you start watching. *Automatic* presses the site's own full-screen button (found by its name), or else shows the video (or the frame it plays in) full screen. *Video* always shows the video itself full screen, without the site's controls. *Key* presses a key (some sites go full screen with **f**). *Button* clicks the element with the CSS selector you give, for sites where automatic detection finds nothing. *Off* leaves the page as it is.
-- **Hand the stream to mpv**: the browser only finds the stream (HLS or DASH) of the chosen video and passes it to mpv. mpv plays it like a TV channel: more smoothly, and with the video settings for films (display mode, HDR, surround). Use this only where the site permits it. The page closes once mpv plays.
+- **Play outside the browser**: the browser only finds the stream (HLS or DASH) of the chosen video, and the player plays it like a TV channel: more smoothly, and with the video settings for films (display mode, HDR, surround). Use this only where the site permits it. The page closes once the stream plays.
 - **Start by itself**: the player takes over as soon as any video plays, without **Watch on the TV**. This suits pages that show only the video you want, with no previews.
 
-When the stream is handed to mpv, the player takes the best of the stream's qualities that it can play smoothly: any size for HEVC, which the Pi decodes in hardware, and up to 1080p for other formats, such as H.264. The player's configuration can set another limit (**[web] stream_limit**). With **Display mode** set to *Auto* ([Settings](settings) → TV & video), the TV then switches to that quality's resolution and frame rate. For example, a 1080p stream at 60 frames per second plays in 1080p at 60 Hz, and the TV scales it up instead of the player.
+When it plays a video outside the browser, the player takes the best of the stream's qualities that it can play smoothly: any size for HEVC, which the Pi decodes in hardware, and up to 1080p for other formats, such as H.264. The player's configuration can set another limit (**[web] stream_limit**). With **Display mode** set to *Auto* ([Settings](settings) → TV & video), the TV then switches to that quality's resolution and frame rate. For example, a 1080p stream at 60 frames per second plays in 1080p at 60 Hz, and the TV scales it up instead of the player.
 
 ## The touchpad
 The page is shown only on the TV, with a mouse pointer. **Touchpad** (in Now playing, or the mouse button at the top of the tab) turns this device into a touchpad for it:

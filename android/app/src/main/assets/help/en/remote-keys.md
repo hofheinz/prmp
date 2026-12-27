@@ -6,17 +6,18 @@
 - **Press a key** waits half a minute for a key on the remote and then shows what it can do. This works for every key that reaches the player, also for one that has no name in the list.
 - **Choose a key** lists the keys the player knows by name.
 - Then choose a function. **As usual** gives the key its own function back, and *Nothing* switches it off.
-- Functions with an arrow have one more choice: *Go to a channel* asks for the channel, *Jump back* for the number of seconds, *Open a web page* for the page.
+- Functions with “…” at the end have one more choice: *Go to a channel…* asks for the channel, *Jump back…* for the number of seconds, *Play a playlist…* for the playlist. Long lists have a search.
 
-The list at the top shows the keys that were given a function. Tap one to change it.
+The list below the two buttons shows the keys that were given a function. Tap one to change it.
 
 ## What a key can do
-- **Playback and sound**: jump by any number of seconds, shuffle and repeat, the next audio track or subtitles, a fixed volume, 5.1 surround on or off.
+- **Playback**: play and pause, the next chapter or track, jump by any number of seconds, shuffle and repeat.
+- **Sound**: louder and quieter, a fixed volume, the next audio track, 5.1 surround on or off.
 - **Live TV and radio**: a certain channel or station, the TV guide (as a list or illustrated), a page of [teletext](teletext), back to the last channel, start or stop a recording. The **guide** key shows the TV guide as a list over the channel you are watching, and illustrated when no channel is on.
-- **Music and web**: the queue, a playlist, the last [web page](web) or a bookmarked one, each of your [information pages](info-pages).
+- **Music, web and information pages**: the queue, a playlist, the last [web page](web) or a saved one, each of your [information pages](info-pages).
+- **Picture and display**: what is on, the picture off while the sound plays on, the next subtitles, the zoom.
 - **Lights**: a room or group on and off, brighter and dimmer, a scene, an atmosphere, a routine.
-- **TV**: on, off, or the picture off while the sound plays on.
-- **Act as another key**: for example, an app key that works as *Volume up*, for a remote without that key.
+- **TV and keys**: the TV on or off, or *Act as another key*: for example, an app key that works as *Volume up*, for a remote without that key.
 
 Only what the player has is offered: without lights, no functions for them. If a function cannot be carried out at the moment, such as the next subtitles without a film, the TV says so.
 

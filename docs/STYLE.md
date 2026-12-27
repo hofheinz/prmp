@@ -79,18 +79,58 @@ stands under a heading:
   **Ansichten** (the Now playing layout, tiles or lists, the queue beside other
   screens), **Behaviour** / **Bedienung** (taps, long presses, swipes, volume
   keys), **About**.
-- **Music & sound** / **Musik & Klang**: **Sound** (5.1 surround, **Music
-  lights**, loudness normalisation; stored on the player), **Smart shuffle**,
-  **Lyrics and MusicBrainz** (both for this device).
+- **Music & sound** / **Musik & Klang**: **Sound** (**Surround sound** with a
+  screen of its own, **Music lights**, loudness normalisation; stored on the
+  player), **Smart shuffle**, **Lyrics and MusicBrainz** (both for this device).
 - **TV & video** / **TV & Video** (stored on the player; left out if the player
   has none of it): **Video** (subtitles, **Display mode**, black bars, autoplay
   of online playlists), **TV and remote control** (**Remote control keys** /
   **Tasten der Fernbedienung** with a screen of their own, the volume on the
   TV, **When the TV switches off …**, **When the TV comes back on**),
-  **Information pages**, **TV guide**.
+  **Information pages** (their setup; the pages themselves on a control device),
+  **Live TV** / **Fernsehen** (the channel editor, administrators only), **TV
+  guide**.
 - **Player** / **Player**: **Players**, **Library** (counts and **Rescan**, fetch
   all missing details, export metadata files), **Paired devices**.
 Help and docs name settings by their tab, without the heading ("Settings → TV &
 video → **TV guide**"). Where the settings live is said once: at the top of a tab
 if it is the same for all of it, else in a note under the heading ("Stored on the
 player, for all devices", "For this device only"). Item texts do not repeat this.
+
+## How the app is operated
+The same thing is done the same way on every screen; `ui/components` has a part
+for each of these.
+1. **Top bar** (`AppBar`): Back, title in one line, then Help, search, what is
+   special to the screen, layout, sort, **+**, ⋮.
+2. **Adding**: **+** in the top bar adds an entry of the list shown. A button in
+   the content only on the empty list (`EmptyText`), never both.
+3. **Rows**: a tap does the main thing, ⋮ holds the rest, a long press opens the
+   same menu. At the end of a row: the switch, heart or play button, ⋮, the handle.
+4. **Menus** (`MoreMenu`, `MenuItem`): with icons, in this order: play or open,
+   add to …, favourite, edit or rename, move, and removing last.
+5. **Order** (`rememberReordering`): the handle drags; the menu has "Move to the
+   top" and "Move to the end", so it works without dragging too.
+6. **Removing**: something made by hand or shared (a playlist, a scene, a room, a
+   channel, a recording, a whole history) is asked about first (`ConfirmDialog`:
+   the question, what is lost, and the word of the question on the button). A
+   single entry of a list goes at once, with a message and "Undo".
+   "Delete" / "Löschen" is for things that are gone then, "Remove" / "Entfernen"
+   for taking something out of a list.
+7. **Settings**: a row with a switch reacts as a whole (`SwitchSetting`); one of
+   several is chosen from a list (`ChoiceSetting`). They act at once. A form that
+   is saved has "Save" in the top bar and asks before it is left with changes
+   (`rememberLeaving`): "Save", "Discard" or "Cancel".
+8. **Loading** (`LoadBox`): a circle until something is there; a failure says why
+   and has "Try again"; an empty list says what it is for and how something gets
+   there. What is shown already stays when a later request fails.
+9. **State** is never told by colour or bold type alone: a tick, a word or an
+   icon goes with it, and TalkBack gets it too. A chosen chip has a tick
+   (`ChoiceChip`, `ChoiceChips`), so has a chosen entry of a menu (`ChoiceItem`).
+   What can be tapped is at least 48 dp high and has a name.
+10. **Tabs** (`TabPages`): what is kept first (favourites, then playlists), then
+   the search, then the history.
+
+Names of buttons: "Stop" / "Stopp" for playback, "End" / "Beenden" for other
+things that run; "From the start" / "Von vorn"; "Look up" / "Nachschlagen";
+"Resume" / "Fortsetzen"; "History" / "Verlauf", "Clear history" / "Verlauf
+löschen"; "Edit" / "Bearbeiten"; "Rename" / "Umbenennen".

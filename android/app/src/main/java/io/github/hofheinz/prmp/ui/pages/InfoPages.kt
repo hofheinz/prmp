@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
@@ -39,11 +37,7 @@ import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,14 +64,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -94,10 +87,18 @@ import io.github.hofheinz.prmp.api.InfoViews
 import io.github.hofheinz.prmp.api.Overlay
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.detailsLanguage
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ChoiceChips
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.KeptBox
+import io.github.hofheinz.prmp.ui.components.LoadError
+import io.github.hofheinz.prmp.ui.components.Menu
+import io.github.hofheinz.prmp.ui.components.MenuItem
 import io.github.hofheinz.prmp.ui.components.TransportSizes
-import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.components.rememberMenu
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -107,7 +108,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /** What kinds of items there are, in the order they are offered. */
 internal val INFO_KINDS = listOf("weather", "football", "fuel", "traffic")
@@ -127,9 +127,6 @@ internal fun infoLabel(kind: String): Int = when (kind) {
     "traffic" -> R.string.pages_traffic
     else -> R.string.pages_title
 }
-
-/** The language the pages are asked for in (the player has German and English). */
-internal fun infoLanguage(): String = if (Locale.getDefault().language == "de") "de" else "en"
 
 /** A page's name, or its number if it has none. */
 @Composable
@@ -174,7 +171,7 @@ internal class InfoPagesViewModel(application: Application) : AndroidViewModel(a
             _state.update { it.copy(loading = true) }
             try {
                 val api = repo.api ?: return@launch
-                val lang = infoLanguage()
+                val lang = detailsLanguage()
                 val views = api.infoViews(at.page, at.item, lang)
                 val view = if (at.item == null) null else at.view.coerceIn(0, (views.views.size - 1).coerceAtLeast(0))
                 val png = api.infoImage(at.page, at.item, view, at.step, lang, 1920)
@@ -183,7 +180,7 @@ internal class InfoPagesViewModel(application: Application) : AndroidViewModel(a
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: e.toString()) }
+                _state.update { it.copy(error = repo.why(e)) }
             } finally {
                 if (_state.value.at == at) _state.update { it.copy(loading = false) }
             }
@@ -219,7 +216,6 @@ internal class InfoPagesViewModel(application: Application) : AndroidViewModel(a
 }
 
 /** The information pages in the app, starting with [page]; [onEdit] opens their setup. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
     val vm: InfoPagesViewModel = viewModel()
@@ -234,7 +230,6 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
     val item = at.item?.let { pages.getOrNull(at.page)?.items?.getOrNull(it) }
     val start = { n: Int -> opened(n, pages.getOrNull(n)?.items.orEmpty()) }
 
-    LaunchedEffect(Unit) { vm.repo.refreshInfo() }
     // Where it begins: with the page asked for, unless the TV shows one.
     LaunchedEffect(settings != null) {
         if (settings != null && st.picture == null && shown == null) vm.go(start(page), onTv = false)
@@ -259,87 +254,79 @@ fun InfoPagesScreen(page: Int, onBack: () -> Unit, onEdit: () -> Unit) {
     BackHandler(enabled = inFull) { overview() }
 
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(item?.let { stringResource(infoLabel(it.kind)) } ?: stringResource(R.string.pages_title)) },
-            navigationIcon = {
-                IconButton(onClick = { if (inFull) overview() else onBack() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
-                }
-            },
-            actions = {
-                HelpAction("info-pages")
-                if (admin && settings != null) {
-                    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.pages_edit)) }
-                }
-                if (pages.isNotEmpty()) {
-                    // Highlighted while a page is on the TV; a tap takes it off.
-                    FilledIconToggleButton(checked = shown != null, onCheckedChange = { vm.toggleTv(shown != null) }) {
-                        Icon(Icons.Filled.Tv, stringResource(if (shown != null) R.string.pages_hide_from_tv else R.string.pages_show_on_tv))
-                    }
-                }
-            },
-        )
-        if (st.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp)) else Spacer(Modifier.height(2.dp))
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (settings != null && pages.all { it.items.isEmpty() }) {
-                Spacer(Modifier.height(48.dp))
-                Icon(Icons.Filled.Dashboard, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(R.string.pages_none), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Text(
-                    stringResource(if (admin) R.string.pages_none_text else R.string.pages_none_admin),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 480.dp),
-                )
-                if (admin) Button(onClick = onEdit, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.pages_set_up)) }
-                return@Column
+        AppBar(item?.let { stringResource(infoLabel(it.kind)) } ?: stringResource(R.string.pages_title), { if (inFull) overview() else onBack() }, help = "info-pages") {
+            if (admin && pages.isNotEmpty()) {
+                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.pages_edit)) }
             }
-            if (pages.size > 1) {
-                Chips(pages.indices.toList(), at.page, { infoPageName(settings, it) }) { vm.go(start(it), shown != null) }
-            }
-            val views = st.views
-            if (at.item != null && views != null && views.views.size > 1) {
-                Chips(views.views.indices.toList(), views.view.takeIf { at.view !in views.views.indices } ?: at.view, { views.views[it] }) {
-                    vm.go(at.copy(view = it, step = 0), shown != null)
+            if (pages.isNotEmpty()) {
+                // Highlighted while a page is on the TV; a tap takes it off.
+                FilledIconToggleButton(checked = shown != null, onCheckedChange = { vm.toggleTv(shown != null) }) {
+                    Icon(Icons.Filled.Tv, stringResource(if (shown != null) R.string.pages_hide_from_tv else R.string.pages_show_on_tv))
                 }
             }
-            if (pages.getOrNull(at.page)?.items?.isEmpty() == true) {
-                Text(stringResource(R.string.pages_page_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(32.dp))
-            } else {
-                val items = pages.getOrNull(at.page)?.items.orEmpty()
-                PagePicture(st, items) { i -> vm.go(InfoPlace(at.page, i, firstView(items[i])), shown != null) }
-            }
-            val steps = views?.steps?.getOrNull(at.view) ?: 1
-            if (at.item != null && steps > 1) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(enabled = at.step > 0, onClick = { vm.go(at.copy(step = at.step - 1), shown != null) }) {
-                        Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.pages_step_back))
-                    }
-                    Text(stringResource(R.string.pages_step, at.step + 1, steps), style = MaterialTheme.typography.labelLarge)
-                    IconButton(enabled = at.step < steps - 1, onClick = { vm.go(at.copy(step = at.step + 1), shown != null) }) {
-                        Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.pages_step_forward))
-                    }
-                }
-            }
-            st.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Text(
-                stringResource(
-                    when {
-                        shown != null -> R.string.pages_hint_tv
-                        at.item == null -> R.string.pages_hint
-                        else -> R.string.pages_hint_zoom
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(16.dp))
         }
+        Box(Modifier.fillMaxWidth().height(2.dp)) { if (st.loading) LinearProgressIndicator(Modifier.fillMaxSize()) }
+        KeptBox(settings, vm.repo::refreshInfo) { s ->
+            if (s.pages.all { it.items.isEmpty() }) {
+                EmptyText(stringResource(if (admin) R.string.pages_none_text else R.string.pages_none_admin)) {
+                    if (admin) Button(onClick = onEdit) { Text(stringResource(R.string.pages_edit)) }
+                }
+            } else {
+                PageView(vm, st, s, shown != null)
+            }
+        }
+    }
+}
+
+/** The page shown ([InfoUi.at]) with what leads to the others; the TV follows if a page is [onTv]. */
+@Composable
+private fun PageView(vm: InfoPagesViewModel, st: InfoUi, s: InfoSettings, onTv: Boolean) {
+    val pages = s.pages
+    val at = st.at
+    val items = pages.getOrNull(at.page)?.items.orEmpty()
+    fun go(to: InfoPlace) = vm.go(to, onTv)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (pages.size > 1) {
+            ChoiceChips(pages.indices.toList(), at.page, { infoPageName(s, it) }) { go(opened(it, pages[it].items)) }
+        }
+        val views = st.views
+        if (at.item != null && views != null && views.views.size > 1) {
+            ChoiceChips(views.views.indices.toList(), views.view.takeIf { at.view !in views.views.indices } ?: at.view, { views.views[it] }) {
+                go(at.copy(view = it, step = 0))
+            }
+        }
+        if (items.isEmpty()) {
+            EmptyText(stringResource(R.string.pages_page_empty))
+            return@Column
+        }
+        PagePicture(st, items) { i -> go(InfoPlace(at.page, i, firstView(items[i]))) }
+        val steps = views?.steps?.getOrNull(at.view) ?: 1
+        if (at.item != null && steps > 1) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(enabled = at.step > 0, onClick = { go(at.copy(step = at.step - 1)) }) {
+                    Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.pages_step_back))
+                }
+                Text(stringResource(R.string.pages_step, at.step + 1, steps), style = MaterialTheme.typography.labelLarge)
+                IconButton(enabled = at.step < steps - 1, onClick = { go(at.copy(step = at.step + 1)) }) {
+                    Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.pages_step_forward))
+                }
+            }
+        }
+        st.error?.let { LoadError(it, vm::refresh) }
+        Hint(
+            stringResource(
+                when {
+                    onTv -> R.string.pages_hint_tv
+                    at.item == null -> R.string.pages_hint
+                    else -> R.string.pages_hint_zoom
+                },
+            ),
+        )
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -350,14 +337,6 @@ internal fun firstView(i: InfoItem): Int = if (i.kind == "fuel") FUELS.indexOf(i
 internal fun opened(page: Int, items: List<InfoItem>): InfoPlace = when (items.size) {
     1 -> InfoPlace(page, 0, firstView(items[0]))
     else -> InfoPlace(page)
-}
-
-/** One of several, in a row that scrolls if need be. */
-@Composable
-private fun Chips(options: List<Int>, selected: Int, label: @Composable (Int) -> String, onPick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (o in options) FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) })
-    }
 }
 
 /** The page's picture: two fingers enlarge it, a tap on an item opens it ([onItem], on the overview). */
@@ -452,7 +431,7 @@ fun infoPageWidth(info: InfoSettings?, z: TransportSizes): Dp? = z.other.takeIf 
 fun InfoPageButton(s: PlayerStatus, info: InfoSettings?, z: TransportSizes) {
     val repo = LocalContext.current.app.repository
     val nav = LocalNavigator.current
-    var menu by remember { mutableStateOf(false) }
+    val menu = rememberMenu()
     val pages = info?.pages.orEmpty().withIndex().filter { it.value.items.isNotEmpty() }
     val on = s.infoPage != null
     fun show(page: Int) = repo.startCommand { force -> showInfoPage(page, force = force) }
@@ -467,7 +446,7 @@ fun InfoPageButton(s: PlayerStatus, info: InfoSettings?, z: TransportSizes) {
                     when {
                         on -> repo.command { closeOverlay() }
                         pages.size == 1 -> show(pages[0].index)
-                        else -> menu = true
+                        else -> menu.show()
                     }
                 },
             ),
@@ -479,20 +458,10 @@ fun InfoPageButton(s: PlayerStatus, info: InfoSettings?, z: TransportSizes) {
                 tint = if (on) MaterialTheme.colorScheme.primary else LocalContentColor.current,
             )
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            for ((i, _) in pages) {
-                DropdownMenuItem(
-                    text = { Text(infoPageName(info, i)) },
-                    leadingIcon = { Icon(Icons.Filled.Tv, null) },
-                    onClick = { menu = false; show(i) },
-                )
-            }
+        Menu(menu) {
+            for ((i, _) in pages) MenuItem(infoPageName(info, i), Icons.Filled.Tv) { show(i) }
             HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.pages_view_here)) },
-                leadingIcon = { Icon(Icons.Filled.Dashboard, null) },
-                onClick = { menu = false; nav.infoPages(0) },
-            )
+            MenuItem(R.string.pages_view_here, Icons.Filled.Dashboard) { nav.infoPages(0) }
         }
     }
 }

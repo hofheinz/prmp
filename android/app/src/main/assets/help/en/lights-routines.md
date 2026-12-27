@@ -10,7 +10,7 @@ A routine changes the lights of one or more rooms at a set time, on the days you
 - **Switch off**: switches the rooms off.
 
 ## Making one
-The Lights tab's menu leads to **Routines**. **New routine** asks for the kind and fills in sensible values, which you can change:
+The Lights tab's menu leads to **Routines**. **+** asks for the kind and fills in sensible values, which you can change. **Save** at the top keeps the routine. If you leave with changes that are not saved, the app asks.
 - **Name** and **rooms** (a scene belongs to one room).
 - For a wake-up light: how long the fade takes (up to 2 hours), the brightness and white at the end, and the brightness at the start. Most lights are very dim at 1. If yours are still dark at the start, or jump when they come on, raise the start brightness a little.
 - **When**: on weekdays (tick the days), **once** on a date, or **only by hand**.
@@ -18,14 +18,16 @@ The Lights tab's menu leads to **Routines**. **New routine** asks for the kind a
 - **Switch off afterwards**: the rooms go off a while after the routine ends (5 minutes to 4 hours), unless you change the lights before. Handy for a wake-up light on a day you are away.
 
 ## Starting by hand
-Every routine can be started at any time: **Start now** in the editor or in the routine's menu, or a button on the [widget](lights) (a tap starts it, another stops it; amber while it runs). A routine **only by hand** runs only this way. Started by hand, a fade begins now and takes its full length, and the routine runs even if the lights are on.
+Every routine can be started at any time: **Start now** in the editor or in the routine's menu, or a button on the [widget](lights) (a tap starts it, another ends it). A routine **only by hand** runs only this way. Started by hand, a fade begins now and takes its full length, and the routine runs even if the lights are on.
 
 **Try it** shows the routine in a short form: a fade takes 30 seconds, a scene, atmosphere or switching off lasts 10 seconds. Afterwards the lights go back to how they were.
 
-## While a routine runs
-The room's page and the list of routines show it, with how far it has come and **Stop**. Stopping leaves the lights as they are (a try puts them back).
+In the editor, both save your changes first; the buttons then say **Save and try** and **Save and start now**.
 
-You are always in charge: changing the lights of its rooms stops a routine. This covers the app, the widget, a scene, an atmosphere and a [remote](lights-remotes). During a wake-up light, the remote's **On** button brings the lights to the end at once; **Off** switches them off and stops the routine. Starting a wake-up light or going to sleep ends an atmosphere in its rooms. While a room's lights follow the music, the routine waits for them.
+## While a routine runs
+The room's page and the list of routines show it, with how far it has come and **End**. Ending it leaves the lights as they are (a try puts them back).
+
+You are always in charge: changing the lights of its rooms ends a routine. This covers the app, the widget, a scene, an atmosphere and a [remote](lights-remotes). During a wake-up light, the remote's **On** button brings the lights to the end at once; **Off** switches them off and ends the routine. Starting a wake-up light or going to sleep ends an atmosphere in its rooms. While a room's lights follow the music, the routine waits for them.
 
 ## Skipping and switching off
 - **Skip next run** in a routine's menu leaves out the next run only (for a holiday). The list shows the skipped run and the one after it. **Run next time after all** undoes it.

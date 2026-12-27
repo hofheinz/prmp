@@ -14,9 +14,9 @@ Choose an **Effect**:
 **Intensity** sets how strong the effect is.
 
 ## Which lights
-Choose a [room](lights-rooms): all its lights then follow the music. Or choose single lights with **Choose lights**.
+Choose a [room](lights-rooms): all its lights then follow the music. Or choose **Lights chosen one by one** and tick them; the lamp button next to a light makes it blink.
 
-Changes that follow the music go to each light on its own, never to a group. A group command is a broadcast through the whole Zigbee network, and the network can only take about one broadcast a second. More broadcasts fill it up within seconds and then delay everything. Each light also gets its changes no faster than it takes them: if it is still busy with one, the next ones are spaced out more.
+Changes that follow the music go to each light on its own, never to a group. With a **Zigbee group**, only the rare changes that are the same for all its lights go out as one message. A group command is a broadcast through the whole Zigbee network, and the network can only take about one broadcast a second. More broadcasts fill it up within seconds and then delay everything. Each light also gets its changes no faster than it takes them: if it is still busy with one, the next ones are spaced out more.
 
 ## Timing
 Lights react 100–200 ms after a command, and the soundbar delays the sound too. If the pulses come late, increase **Send early**; if they come early, decrease it.

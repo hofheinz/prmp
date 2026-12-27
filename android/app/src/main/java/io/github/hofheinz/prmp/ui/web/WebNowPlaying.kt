@@ -2,7 +2,6 @@ package io.github.hofheinz.prmp.ui.web
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,12 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.PlayerStatus
@@ -45,13 +40,13 @@ import io.github.hofheinz.prmp.api.WebNow
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.NowButton
 import io.github.hofheinz.prmp.ui.components.NowButtonRows
+import io.github.hofheinz.prmp.ui.components.PlayPauseButton
+import io.github.hofheinz.prmp.ui.components.PlayingHeader
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TvPowerButton
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
-import io.github.hofheinz.prmp.ui.help.HelpAction
-import io.github.hofheinz.prmp.ui.nowplaying.CustomizeButton
 
 /** What the page does, for the status line. */
 @Composable
@@ -72,47 +67,19 @@ fun webStateText(w: WebNow): String = stringResource(
  * of its video, stop and the volume.
  */
 @Composable
-fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>, onCustomize: () -> Unit) {
+fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>) {
     val repo = LocalContext.current.app.repository
     var remote by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            CustomizeButton(onCustomize)
-            HelpAction("web")
-        }
-        Icon(Icons.Filled.Language, null, Modifier.size(120.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(16.dp))
-        Text(
+        PlayingHeader(
             w.name.ifBlank { w.url },
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        w.title.takeIf { it.isNotBlank() && it != w.name }?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                it,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
+            w.title.takeIf { it != w.name },
             listOf(webStateText(w), w.page.ifBlank { w.url }).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        ) { Icon(Icons.Filled.Language, null, Modifier.size(120.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(16.dp))
         if (!w.watching) {
             // First choose (sign in, pick the match) on this device, then
@@ -169,13 +136,7 @@ fun WebNowPlaying(s: PlayerStatus, w: WebNow, rows: List<List<NowButton>>, onCus
             Modifier.widthIn(max = 640.dp),
         ) { b, z ->
             when (b) {
-                NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, enabled = w.media, modifier = Modifier.size(z.play)) {
-                    if (w.playing) {
-                        Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
-                    } else {
-                        Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
-                    }
-                }
+                NowButton.PLAY_PAUSE -> PlayPauseButton(w.playing, enabled = w.media, filled = true, size = z.play, iconSize = z.playIcon)
                 NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } })
                 NowButton.VOLUME -> VolumeButtons(vol, z)
                 NowButton.TV_OFF -> TvPowerButton(s, z)

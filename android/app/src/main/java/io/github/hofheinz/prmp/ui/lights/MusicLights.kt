@@ -1,218 +1,141 @@
 package io.github.hofheinz.prmp.ui.lights
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.LightGroup
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.api.LightsSettings
-import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.ui.components.AppBar
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.launch
+import io.github.hofheinz.prmp.ui.components.CheckRow
+import io.github.hofheinz.prmp.ui.components.ChoiceSetting
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.components.SettingRow
+import io.github.hofheinz.prmp.ui.components.SwitchSetting
 import kotlin.math.roundToInt
 
-private val EFFECTS = listOf("scene", "mood", "ambient", "pulse")
-
-private fun effectLabel(e: String) = when (e) {
-    "mood" -> R.string.lights_effect_mood
-    "ambient" -> R.string.lights_effect_ambient
-    "pulse" -> R.string.lights_effect_pulse
-    else -> R.string.lights_effect_scene
+/** What the lights do with the music, as the player calls it. */
+private enum class Effect(val key: String, @StringRes val label: Int, @StringRes val text: Int) {
+    SCENE("scene", R.string.lights_effect_scene, R.string.lights_effect_scene_text),
+    MOOD("mood", R.string.lights_effect_mood, R.string.lights_effect_mood_text),
+    AMBIENT("ambient", R.string.lights_effect_ambient, R.string.lights_effect_ambient_text),
+    PULSE("pulse", R.string.lights_effect_pulse, R.string.lights_effect_pulse_text),
 }
 
-private fun effectText(e: String) = when (e) {
-    "mood" -> R.string.lights_effect_mood_text
-    "ambient" -> R.string.lights_effect_ambient_text
-    "pulse" -> R.string.lights_effect_pulse_text
-    else -> R.string.lights_effect_scene_text
+/** Changes how the lights follow the music: shown at once, and as it was if the player does not take it. */
+private fun LightsModel.follow(i: LightsInfo, enabled: Boolean = i.enabled, room: Long? = i.room, settings: LightsSettings = i.settings) {
+    info.change { it.copy(enabled = enabled, room = room, settings = settings) }
+    run(failed = { info.load() }) { putLights(enabled, room, settings) }
 }
 
 /** Lights that follow the music: which lights, effect, intensity, timing. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit = {}) {
-    val repo = LocalContext.current.app.repository
-    var info by remember { mutableStateOf<LightsInfo?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        repo.lightsChanged.conflate().collect { info = runCatching { repo.api?.lights() }.getOrNull() ?: info }
-    }
-    // Status (connection, tempo) changes without events: poll while open.
-    WhileShown(3000) { runCatching { repo.api?.lights() }.getOrNull()?.let { info = it } }
-    fun save(enabled: Boolean, s: LightsSettings, room: Long? = info?.room) {
-        info = info?.copy(enabled = enabled, settings = s, room = room)
-        scope.launch { runCatching { repo.api?.putLights(enabled, room, s) }.getOrNull()?.let { info = it } }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.lights_title)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { io.github.hofheinz.prmp.ui.help.HelpAction("lights-music") },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            val i = info
-            if (i == null) {
-                CircularProgressIndicator()
-                return@Box
+fun MusicLightsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
+    val vm: LightsModel = viewModel()
+    // The tempo changes without events.
+    LightsPage(vm, stringResource(R.string.lights_title), "lights-music", onBack, askMs = 3000) { i ->
+        val s = i.settings
+        unreachable(i)
+        item { Hint(stringResource(R.string.lights_intro)) }
+        item {
+            val st = i.status
+            val bpm = st.bpm
+            val now = when {
+                !st.connected -> null
+                st.suspended -> stringResource(R.string.lights_suspended)
+                st.active && bpm != null -> stringResource(R.string.lights_active_bpm, bpm.roundToInt())
+                st.active -> stringResource(R.string.lights_active)
+                i.enabled -> stringResource(R.string.lights_idle)
+                else -> null
             }
-            val s = i.settings
-            LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                    val st = i.status
-                    val line = when {
-                        !st.connected -> stringResource(R.string.lights_zigbee_unreachable)
-                        st.suspended -> stringResource(R.string.lights_suspended)
-                        st.active && st.bpm != null -> stringResource(R.string.lights_active_bpm, st.bpm.roundToInt())
-                        st.active -> stringResource(R.string.lights_active)
-                        else -> stringResource(R.string.lights_idle)
-                    }
-                    LightsHint(stringResource(R.string.lights_intro) + "\n\n" + line)
+            SwitchSetting(
+                stringResource(R.string.lights_enabled),
+                i.enabled,
+                stringResource(R.string.lights_enabled_text),
+                more = now?.let { { Text(it, color = MaterialTheme.colorScheme.primary) } },
+            ) { vm.follow(i, enabled = it) }
+        }
+        item {
+            val effect = Effect.entries.firstOrNull { it.key == s.effect } ?: Effect.SCENE
+            ChoiceSetting(R.string.lights_effect, Effect.entries, effect, Effect::label, effect.text) { vm.follow(i, settings = s.copy(effect = it.key)) }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                WholeSlider((s.intensity * 100).roundToInt(), 0..100, label = { stringResource(R.string.lights_intensity, it) }) {
+                    vm.follow(i, settings = s.copy(intensity = it / 100f))
                 }
-                item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.lights_enabled)) },
-                        supportingContent = { Text(stringResource(R.string.lights_enabled_text)) },
-                        trailingContent = { Switch(checked = i.enabled, onCheckedChange = { save(it, s) }) },
-                    )
-                }
-
-                item { LightsHeader(R.string.lights_effect) }
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        EFFECTS.forEach { e ->
-                            FilterChip(selected = s.effect == e, onClick = { save(i.enabled, s.copy(effect = e)) }, label = { Text(stringResource(effectLabel(e))) })
-                        }
-                    }
-                }
-                item { Text(stringResource(effectText(s.effect)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                item {
-                    var v by remember(s.intensity) { mutableFloatStateOf(s.intensity) }
-                    Text(stringResource(R.string.lights_intensity, (v * 100).roundToInt()), style = MaterialTheme.typography.bodyMedium)
-                    Slider(value = v, onValueChange = { v = it }, onValueChangeFinished = { save(i.enabled, s.copy(intensity = v)) })
-                }
-
-                item { LightsHeader(R.string.lights_bulbs) }
-                if (i.rooms.isNotEmpty()) {
-                    item { Text(stringResource(R.string.lights_music_room_text), style = MaterialTheme.typography.bodySmall) }
-                    item {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = i.room == null, onClick = { save(i.enabled, s, null) }, label = { Text(stringResource(R.string.lights_music_choose)) })
-                            i.rooms.forEach { r ->
-                                FilterChip(selected = i.room == r.id, onClick = { save(i.enabled, s, r.id) }, label = { Text(r.name) })
-                            }
-                        }
-                    }
-                }
-                val bulbs = i.devices.filter { it.isLight }
-                if (bulbs.isEmpty()) item { LightsHint(stringResource(R.string.lights_none)) }
-                if (i.room == null) {
-                    items(bulbs, key = { it.ieee }) { d ->
-                        val on = d.name in s.lights
-                        ListItem(
-                            leadingContent = {
-                                Checkbox(checked = on, onCheckedChange = { c ->
-                                    save(i.enabled, s.copy(lights = if (c) s.lights + d.name else s.lights - d.name))
-                                })
-                            },
-                            headlineContent = { Text(d.name) },
-                            supportingContent = { Text(listOfNotNull(d.vendor, d.description ?: d.model).joinToString(" · ")) },
-                            trailingContent = {
-                                IconButton(onClick = { repo.command { identifyLights(listOf(d.name)) } }) {
-                                    Icon(Icons.Filled.Lightbulb, stringResource(R.string.lights_identify))
-                                }
-                            },
-                        )
-                    }
-                    val groups = i.groups.filter { it.members.isNotEmpty() }
-                    if (groups.isNotEmpty()) {
-                        item { Text(stringResource(R.string.lights_group_text), style = MaterialTheme.typography.bodySmall) }
-                        item {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = s.group == null, onClick = { save(i.enabled, s.copy(group = null)) }, label = { Text(stringResource(R.string.lights_group_none)) })
-                                groups.forEach { g ->
-                                    FilterChip(
-                                        selected = s.group == g.name,
-                                        onClick = { save(i.enabled, s.copy(group = g.name, lights = g.members)) },
-                                        label = { Text(g.name) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val room = i.group(i.room)
-                    item { LightsHint(stringResource(R.string.lights_music_room_lights, room?.members?.joinToString(", ").orEmpty())) }
-                }
-
-                item { LightsHeader(R.string.lights_timing) }
-                item {
-                    var v by remember(s.leadMs) { mutableFloatStateOf(s.leadMs.toFloat()) }
-                    Text(stringResource(R.string.lights_lead, v.roundToInt()), style = MaterialTheme.typography.bodyMedium)
-                    Slider(
-                        value = v,
-                        onValueChange = { v = (it / 10f).roundToInt() * 10f },
-                        valueRange = -300f..500f,
-                        onValueChangeFinished = { save(i.enabled, s.copy(leadMs = v.roundToInt())) },
-                    )
-                    Text(stringResource(R.string.lights_lead_text), style = MaterialTheme.typography.bodySmall)
-                }
-                item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.lights_diag_title)) },
-                        supportingContent = { Text(stringResource(R.string.lights_diag_open_text)) },
-                        trailingContent = { OutlinedButton(onClick = onDiagnostics) { Text(stringResource(R.string.lights_diag_open)) } },
-                    )
-                }
-
-                item { LightsHint(stringResource(R.string.lights_music_add_hint)) }
             }
         }
+
+        item { SectionTitle(stringResource(R.string.lights_bulbs)) }
+        val bulbs = i.devices.filter { it.isLight }
+        if (bulbs.isEmpty()) item { Hint(stringResource(R.string.lights_none)) }
+        if (i.rooms.isNotEmpty()) {
+            item {
+                ChoiceSetting(
+                    stringResource(R.string.light_room),
+                    options = listOf<Long?>(null) + i.rooms.map { it.id },
+                    selected = i.room,
+                    label = { id -> id?.let(i::group)?.name ?: stringResource(R.string.lights_music_single) },
+                    text = i.room?.let(i::group)?.let { stringResource(R.string.lights_music_room_lights, it.members.joinToString(", ")) },
+                ) { vm.follow(i, room = it) }
+            }
+        }
+        if (i.room == null) {
+            items(bulbs, key = { it.ieee }) { d ->
+                Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CheckRow(d.name, d.name in s.lights, Modifier.weight(1f), detail = d.about) { on ->
+                        vm.follow(i, settings = s.copy(lights = if (on) s.lights + d.name else s.lights - d.name))
+                    }
+                    IconButton(onClick = { vm.run { identifyLights(listOf(d.name)) } }) {
+                        Icon(Icons.Filled.Lightbulb, stringResource(R.string.lights_identify_name, d.name))
+                    }
+                }
+            }
+            val groups = i.groups.filter { it.members.isNotEmpty() }
+            if (groups.isNotEmpty()) {
+                item {
+                    ChoiceSetting(
+                        stringResource(R.string.lights_group),
+                        options = listOf<LightGroup?>(null) + groups,
+                        selected = groups.firstOrNull { it.name == s.group },
+                        label = { it?.name ?: stringResource(R.string.lights_group_none) },
+                        text = stringResource(R.string.lights_group_text),
+                    ) { g -> vm.follow(i, settings = s.copy(group = g?.name, lights = g?.members ?: s.lights)) }
+                }
+            }
+        }
+
+        item { SectionTitle(stringResource(R.string.lights_timing)) }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                LeadSlider(vm, i)
+                Hint(stringResource(R.string.lights_lead_text), inset = false)
+            }
+        }
+        item { SettingRow(stringResource(R.string.lights_diag_title), stringResource(R.string.lights_diag_open_text), onClick = onDiagnostics) }
     }
 }
 
+/** How much earlier than the sound the lights get their commands. */
 @Composable
-private fun LightsHeader(title: Int) {
-    Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-}
-
-@Composable
-private fun LightsHint(text: String) {
-    Column { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+fun LeadSlider(vm: LightsModel, i: LightsInfo) {
+    WholeSlider(i.settings.leadMs, -300..500, step = 10, label = { stringResource(R.string.lights_lead, it) }) {
+        vm.follow(i, settings = i.settings.copy(leadMs = it))
+    }
 }

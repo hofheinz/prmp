@@ -8,4 +8,4 @@ Lyrics come from these sources, in this order:
 
 Time-stamped lyrics scroll along with the music. For the playing track, tap a line to jump there.
 
-The app on this device fetches lyrics from LRCLIB, not the player. It sends the artist, title, album and length of the track. Lyrics found there are stored on the player, so other devices see them too. **Forget fetched lyrics** in Settings → Music & sound removes them.
+The app on this device fetches lyrics from LRCLIB, not the player. It sends the artist, title, album and length of the track. Lyrics found there are stored on the player, so other devices see them too. **Delete fetched lyrics** in Settings → Music & sound deletes them, after asking.

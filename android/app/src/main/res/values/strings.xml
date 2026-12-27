@@ -44,9 +44,8 @@
     <string name="action_sort">Sort</string>
     <string name="action_back">Back</string>
     <string name="action_more">More options</string>
-    <string name="action_clear">Clear</string>
     <string name="action_cancel">Cancel</string>
-    <string name="action_retry">Retry</string>
+    <string name="action_retry">Try again</string>
     <string name="action_rescan">Rescan</string>
     <string name="action_pair_again">Pair with a player</string>
     <string name="action_play_now">Play now</string>
@@ -81,7 +80,7 @@
     <string name="pair_device_name">Name of this device</string>
     <string name="pair_scan">Scan QR code</string>
     <string name="pair_manual">Enter the code manually</string>
-    <string name="pair_manual_intro">Enter the address, port and code shown by prmpctl.</string>
+    <string name="pair_manual_intro">Enter the address, port and code that the command shows.</string>
     <string name="pair_host">Address</string>
     <string name="pair_port">Port</string>
     <string name="pair_code">Pairing code</string>
@@ -89,24 +88,24 @@
     <string name="pair_busy">Connecting…</string>
     <string name="pair_scan_not_prmp">This is not a prmp pairing code.</string>
     <string name="pair_error_fields">Enter the address and the 10-character code.</string>
-    <string name="pair_error_unreachable">Cannot reach %1$s:%2$d. Is this device on the same network as the player, and is prmpd running?</string>
-    <string name="pair_error_certificate">The player\'s certificate does not match the QR code. Run prmpctl pair again.</string>
+    <string name="pair_error_unreachable">Cannot reach %1$s:%2$d. Is this device on the same network as the player, and is the player switched on?</string>
+    <string name="pair_error_certificate">The player\'s certificate does not match the QR code. Run the command on the player again.</string>
     <string name="pair_error_wrong_code">Wrong pairing code.</string>
-    <string name="pair_error_no_pairing">The player is not waiting for a device. Run prmpctl pair on the player.</string>
-    <string name="pair_error_locked">Too many wrong codes. Run prmpctl pair again.</string>
+    <string name="pair_error_no_pairing">The player is not waiting for a device. Run the command above on the player.</string>
+    <string name="pair_error_locked">Too many wrong codes. Run the command on the player again.</string>
     <string name="pair_error_rate_limited">Too many failed attempts from this device. Wait a few minutes.</string>
     <string name="pair_error_unexpected">Pairing failed: %1$s</string>
     <string name="pair_link_title">Pair with this player?</string>
-    <string name="pair_link_text">Pair with the player at %1$s? Continue only if this link comes from the QR code that prmpctl pair shows on your player.</string>
+    <string name="pair_link_text">Pair with the player at %1$s? Continue only if this link comes from the QR code that doas prmpctl pair shows on your player.</string>
     <string name="pair_link_fingerprint">Fingerprint: %1$s</string>
     <string name="pair_link_replaces">This replaces the earlier pairing with %1$s.</string>
     <string name="pair_link_adds">The player is added to your paired players, and the app operates it from then on.</string>
     <string name="pair_fp_title">Check the fingerprint</string>
-    <string name="pair_fp_text">Pair only if this matches the fingerprint that prmpctl shows on the player:</string>
+    <string name="pair_fp_text">Pair only if this matches the fingerprint that the command shows on the player:</string>
     <string name="pair_fp_match">It matches</string>
     <string name="pair_fp_no_match">It does not match</string>
 
-    <string name="scan_hint">Point the camera at the QR code shown by prmpctl pair.</string>
+    <string name="scan_hint">Point the camera at the QR code that the command shows.</string>
     <string name="scan_permission">The camera is needed to scan the pairing QR code.</string>
     <string name="scan_permission_denied">Camera access was refused. Allow it, or enter the code manually.</string>
     <string name="scan_allow_camera">Allow camera</string>
@@ -132,19 +131,10 @@
     <string name="sort_title">By title</string>
     <string name="sort_year">By year</string>
     <string name="sort_added">Recently added</string>
-    <string name="library_empty">The music library is empty.</string>
+    <string name="library_empty">The music library is empty. Once there is music in the player’s music folder, tap Rescan under Settings → Player.</string>
     <string name="disc_n">Disc %1$d</string>
     <string name="search_hint">Artists, albums, tracks</string>
-    <string name="search_nothing">Nothing found.</string>
     <string name="search_tracks">Tracks</string>
-    <plurals name="album_count">
-        <item quantity="one">%1$d album</item>
-        <item quantity="other">%1$d albums</item>
-    </plurals>
-    <plurals name="track_count">
-        <item quantity="one">%1$d track</item>
-        <item quantity="other">%1$d tracks</item>
-    </plurals>
 
     <!-- Pictures of artists -->
     <string name="artist_picture_lookup">Look up picture</string>
@@ -183,8 +173,7 @@
         <item quantity="other">%1$d episodes</item>
     </plurals>
     <string name="queue_count_shuffled">%1$s, shuffled</string>
-    <string name="queue_empty">The queue is empty.</string>
-    <string name="queue_current">Current track</string>
+    <string name="queue_empty">The queue is empty. Choose music under Albums, Artists or Playlists, or let smart shuffle fill it.</string>
     <string name="queue_missing_track">Missing track</string>
     <string name="queue_clear_title">Clear the queue?</string>
     <string name="queue_clear_text">This stops playback and removes all tracks from the queue.</string>
@@ -198,9 +187,7 @@
 
     <!-- Playlists and favourites -->
     <string name="playlist_new">New playlist</string>
-    <string name="playlist_name">Name</string>
-    <string name="playlist_import">Import M3U</string>
-    <string name="playlist_import_too_big">The file is too large for a playlist.</string>
+    <string name="playlist_import">Import M3U…</string>
     <string name="playlist_imported">Imported “%1$s”: %2$s, %3$s.</string>
     <plurals name="playlist_imported_entries">
         <item quantity="one">%1$d entry</item>
@@ -211,16 +198,14 @@
         <item quantity="other">%1$d not in the music library</item>
     </plurals>
     <string name="playlist_exported">Playlist exported.</string>
-    <string name="playlists_empty">No playlists yet. Create one, import an M3U file, or save the queue.</string>
+    <string name="playlists_empty">No playlists yet. Tap + to create one or to import an M3U file, or save the queue as one.</string>
     <string name="playlist_empty">This playlist is empty. Add tracks from the music library with “Add to playlist…”.</string>
-    <string name="playlist_missing">Not in the music library %1$s</string>
     <string name="playlist_delete_title">Delete playlist?</string>
     <string name="playlist_delete_text">“%1$s” will be deleted on the player, for all devices.</string>
     <string name="favorites_empty">No favourites yet. Use the heart on tracks and albums, or “Add to favourites” in their menus.</string>
     <string name="favorites_tracks">Tracks</string>
     <string name="favorites_albums">Albums</string>
     <string name="favorites_artists">Artists</string>
-    <string name="favorites_missing">Not in the music library %1$s</string>
 
     <!-- Track info -->
     <string name="info_title">Track info</string>
@@ -275,7 +260,7 @@
     <string name="mb_link_shop">Buy</string>
     <string name="mb_show_all">Show all %1$d</string>
     <string name="mb_not_found">MusicBrainz does not know this ID. It may have been merged.</string>
-    <string name="mb_error">Could not reach musicbrainz.org: %1$s</string>
+    <string name="mb_error">musicbrainz.org is not reachable.</string>
     <string name="mb_attribution">Data from MusicBrainz.org, available under CC0.</string>
 
     <string name="action_lyrics">Lyrics</string>
@@ -290,9 +275,9 @@
     <string name="lyrics_source_other">Lyrics from another device</string>
     <string name="settings_online_lyrics">Lyrics from LRCLIB</string>
     <string name="settings_online_lyrics_text">Look up lyrics that are not in the music library on lrclib.net when you open them. This device sends artist, title, album and length. The results are kept in the player\'s metadata folder, so each track is looked up only once.</string>
-    <string name="settings_clear_lyrics">Forget fetched lyrics</string>
-    <string name="settings_clear_lyrics_text">Remove lyrics looked up online from the player\'s metadata folder</string>
-    <string name="msg_lyrics_cleared">Fetched lyrics removed</string>
+    <string name="settings_clear_lyrics">Delete fetched lyrics</string>
+    <string name="settings_clear_lyrics_text">Those looked up online, kept in the player\'s metadata folder</string>
+    <string name="msg_lyrics_cleared">Fetched lyrics deleted</string>
 
     <!-- Now playing details -->
     <string name="now_album_artist">Album artist: %1$s</string>
@@ -410,7 +395,7 @@
     <string name="swipe_none">Nothing</string>
     <string name="now_details">Details</string>
     <string name="now_details_text">Track number, genre, queue position, next track</string>
-    <string name="now_buttons_hint">The buttons are shown row by row, as below. To change the order, drag a button by its handle, also into another row. Or tap a button to move it to a row. Untick a button to hide it. Tick one under “Not shown” to add it to the last row. Videos, live TV and radio use the same rows, with the buttons they have. On videos, the 10 s skips sit next to play/pause, and the picture switch next to the volume.</string>
+    <string name="now_buttons_hint">The buttons are shown row by row, as below. To change the order, drag a button by its handle, also into another row. Its menu (⋮) moves it to a row too. Untick a button to hide it. Tick one under “Not shown” to add it to the last row. Videos, live TV and radio use the same rows, with the buttons they have. On videos, the 10 s skips sit next to play/pause, and the picture switch next to the volume.</string>
     <string name="now_button_play_pause">Play/pause</string>
     <string name="now_button_volume">Volume (TV/soundbar)</string>
     <string name="now_button_last_channel">Last channel (live TV)</string>
@@ -419,13 +404,12 @@
     <string name="settings_license">MIT licence</string>
     <string name="settings_source">Source code</string>
     <string name="unpair_title">Unpair this device?</string>
-    <string name="unpair_text">%1$s forgets this device. To use it again, pair it again with prmpctl pair.</string>
-    <string name="devices_role_hint">Tap a device to change its role.</string>
+    <string name="unpair_text">%1$s forgets this device. To use it again, pair it again with doas prmpctl pair.</string>
     <string name="device_role_title">Role of “%1$s”</string>
     <string name="role_admin_text">Can also manage the paired devices and set up the lights and the information pages.</string>
-    <string name="role_control_text">Playback, queue, music, radio, films, live TV and lights.</string>
-    <string name="revoke_title">Remove device?</string>
-    <string name="revoke_text">“%1$s” will no longer be able to control the player.</string>
+    <string name="role_control_text">Playback, queue, music, radio, films, live TV, recordings, online videos, web pages and lights.</string>
+    <string name="revoke_title">Remove “%1$s”?</string>
+    <string name="revoke_text">The device will no longer be able to control the player.</string>
 
     <!-- Crash report -->
     <string name="crash_title">prmp crashed last time</string>
@@ -433,16 +417,14 @@
     <string name="hang_title">prmp stopped responding</string>
     <string name="hang_text">The app did not respond for several seconds. This report shows what it was doing. It stays on this device unless you share it. Sending it to the developers helps to fix the problem.</string>
     <string name="crash_share">Share report</string>
-    <string name="crash_close">Close</string>
     <!-- Smart shuffle -->
     <string name="smart_title">Smart shuffle</string>
     <string name="smart_tab_shuffle">Shuffle</string>
     <string name="smart_tab_preferences">Preferences</string>
-    <string name="smart_tab_history">History</string>
     <string name="smart_intro">Fills the queue with tracks from your music library. They are drawn at random, but weighted by what you have listened to on this device. Tracks, albums, artists, genres and decades you finish are preferred, and ones you skip are avoided.</string>
     <string name="smart_no_history">No listening history yet. Picks are random, with favourites preferred. They get better as you listen.</string>
     <string name="smart_recording_off">The listening history is switched off (History tab), so picks do not learn from new plays.</string>
-    <string name="smart_count">Tracks</string>
+    <string name="smart_count">Number of tracks</string>
     <string name="smart_adventure">Adventurousness</string>
     <string name="smart_familiar">Familiar</string>
     <string name="smart_adventurous">Adventurous</string>
@@ -453,7 +435,6 @@
     <string name="smart_last_picks">Last picks</string>
     <string name="smart_score">Score %1$s</string>
     <string name="smart_no_reasons">Nothing special: a random pick.</string>
-    <string name="smart_needs_player">This version of the player is too old for smart shuffle. Update the player.</string>
     <string name="smart_counts">%1$s, %2$s, %3$s</string>
     <plurals name="smart_finished">
         <item quantity="one">%1$d finished</item>
@@ -507,11 +488,6 @@
     <string name="smart_export_json">Export (JSON)</string>
     <string name="smart_export_csv">Export (CSV)</string>
     <string name="smart_exported">History exported</string>
-    <string name="smart_delete">Delete the history</string>
-    <plurals name="smart_delete_confirm">
-        <item quantity="one">Delete the recorded play? Smart shuffle starts again from nothing.</item>
-        <item quantity="other">Delete all %1$d recorded plays? Smart shuffle starts again from nothing.</item>
-    </plurals>
     <string name="smart_recent_plays">Recent plays</string>
     <string name="outcome_finished">finished</string>
     <string name="outcome_partial">partly</string>
@@ -547,7 +523,6 @@
     <string name="surround_presets">Presets</string>
     <string name="surround_tuning">Fine-tuning</string>
     <string name="surround_tuning_text">Changes are heard right away and saved as “Custom”.</string>
-    <string name="surround_stereo_hint">Switch on 5.1 surround in Settings → Music &amp; sound to use the upmix.</string>
     <string name="surround_soundbar_hint">Tip: put the soundbar in its “Standard” sound mode. Its own “Surround” mode spreads stereo over all speakers too, which hides the difference. Compare with “Direct”.</string>
     <string name="surround_reset">Back to %1$s</string>
     <string name="section_centre">Centre</string>
@@ -584,7 +559,7 @@
     <string name="speaker_lfe">Subwoofer</string>
     <string name="nav_video">Films</string>
     <string name="nav_tv">Live TV</string>
-    <string name="videos_empty">No videos found. The player looks for disc images and video files in the folder set as [video] path.</string>
+    <string name="videos_empty">No films yet. The player shows the disc images and video files from its video folder. The folder is set in the player\'s configuration.</string>
     <string name="video_on_tv">On the TV</string>
     <string name="video_watched">Watched</string>
     <string name="video_kind_bluray">Blu-ray</string>
@@ -595,13 +570,9 @@
     <string name="video_lookup_again">Look up details again</string>
     <string name="video_forget_details">Remove looked-up details</string>
     <string name="video_reset">Mark as not watched</string>
-    <string name="video_not_found">This film is not in Wikidata.</string>
-    <string name="video_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it cannot fetch details.</string>
+    <string name="video_not_found">Wikidata does not have this film or series.</string>
     <string name="video_minutes">%1$d min</string>
     <string name="playing_starting">Starting…</string>
-    <string name="playing_pause_at">Pause · %1$s</string>
-    <string name="playing_continue_at">Continue · %1$s</string>
-    <string name="playing_continue">Continue</string>
     <string name="playing_note">Playing now · %1$s</string>
     <string name="playing_paused_note">Paused · %1$s</string>
     <string name="starting_preparing">Getting ready…</string>
@@ -659,9 +630,9 @@
     <string name="keys_long_text">If holding the key down has a function, pressing it takes effect when you let go. Not every TV tells the player how long a key is held.</string>
     <string name="keys_times">Waiting times</string>
     <string name="keys_number_wait">Channel numbers</string>
-    <string name="keys_number_wait_text">Another digit can follow within %1$s</string>
+    <string name="keys_number_wait_text">How long the player waits for another digit</string>
     <string name="keys_long_press">Long press</string>
-    <string name="keys_long_press_text">A key held down for %1$s</string>
+    <string name="keys_long_press_text">How long a key has to be held down</string>
     <string name="keys_seconds">%1$s s</string>
     <string name="keys_nothing_there">There is nothing to choose from yet.</string>
     <string name="keys_number_range">%1$d to %2$d %3$s</string>
@@ -672,7 +643,7 @@
     <string name="video_deinterlace_no">off</string>
     <string name="video_deinterlace_auto">auto</string>
     <string name="video_deinterlace_yes">on</string>
-    <string name="video_aspect">Aspect: %1$s</string>
+    <string name="video_aspect">Aspect ratio: %1$s</string>
     <string name="video_aspect_auto">original</string>
     <string name="video_zoom_normal">Whole picture</string>
     <string name="video_zoom_bars">Black bars removed</string>
@@ -683,11 +654,8 @@
     <string name="video_quality_high">high</string>
     <string name="video_audio_delay">Audio %1$s ms</string>
     <string name="video_info">Statistics on the TV</string>
-    <string name="video_title_rename">Rename…</string>
     <string name="video_title_rename_title">Name of %1$s</string>
-    <string name="video_title_rename_text">For example, for a double-length episode that the episode guide lists as two parts. The name is kept in the metadata file.</string>
-    <string name="video_title_name">Name</string>
-    <string name="video_title_name_guide">Name from the episode guide</string>
+    <string name="video_title_rename_text">For example, for a double-length episode that the episode guide lists as two parts. Leave it empty for the name from the episode guide.</string>
     <string name="video_title_episode_count">Episodes in this title</string>
     <string name="video_output_mode">TV %1$s</string>
     <string name="video_output_profiles">profile %1$s</string>
@@ -720,7 +688,7 @@
     <string name="lights_bulbs">Lights</string>
     <string name="lights_none">No lights found. Add them on the Lights tab first.</string>
     <string name="lights_identify">Blink</string>
-    <string name="lights_group_text">With a Zigbee group, one message changes all its lights at once. This is smoother for the beat effect.</string>
+    <string name="lights_group_text">Changes that are the same for all its lights go out as one message. Changes in time with the music go to each light by itself.</string>
     <string name="lights_group_none">No group</string>
     <string name="lights_timing">Timing</string>
     <string name="lights_lead">Send early by %1$d ms</string>
@@ -743,7 +711,6 @@
     <string name="light_add_search">Search</string>
     <string name="light_add_search_again">Search again</string>
     <string name="light_add_searching">Searching… %1$s left</string>
-    <string name="light_add_stop">Stop</string>
     <string name="light_add_waiting">Waiting for the device… Joining can take up to a minute. If nothing happens, reset the device again.</string>
     <string name="light_add_interviewing">Joined, getting to know it…</string>
     <string name="light_add_failed">Joining failed. Reset the device, keep it closer to the player and search again.</string>
@@ -760,7 +727,7 @@
     <string name="light_hue">Hue</string>
     <string name="light_saturation">Saturation</string>
     <string name="light_delete_group">Delete %1$s?</string>
-    <string name="light_delete_group_text">The group and its scenes are deleted. The lights themselves stay paired.</string>
+    <string name="light_delete_group_text">Its scenes are deleted too. The lights themselves stay paired.</string>
     <string name="light_device">Device</string>
     <string name="light_device_gone">This device is no longer in the network.</string>
     <plurals name="light_group_count">
@@ -769,7 +736,6 @@
     </plurals>
     <string name="light_group_empty">No lights yet.</string>
     <string name="light_group_gone">This group no longer exists.</string>
-    <string name="light_group_is_room">A room (each light is in only one room)</string>
     <string name="light_groups">Groups</string>
     <string name="light_groups_text">Groups switch several lights with one command, so they change together. Rooms are groups too. Other groups can span rooms, such as “All lamps” or “Reading lights”.</string>
     <string name="light_in_room">In %1$s</string>
@@ -783,13 +749,10 @@
     <string name="light_make_group">Make it a plain group</string>
     <string name="light_make_room">Make it a room</string>
     <string name="light_members">Choose lights</string>
-    <string name="light_members_room_hint">A light chosen here leaves any other room.</string>
-    <string name="light_name">Name</string>
     <string name="light_new_group">New group</string>
     <string name="light_new_room">New room</string>
-    <string name="light_no_devices">No devices yet. Tap “Add device” to pair lights and remotes.</string>
+    <string name="light_no_devices">No devices yet. Add lights and remotes to switch them here.</string>
     <string name="light_no_room">Not in a room</string>
-    <string name="light_no_room_short">None</string>
     <string name="light_no_rooms">Create rooms to switch their lights together and save scenes.</string>
     <string name="light_remote_last">Last button: %1$s</string>
     <string name="light_remote_press">Press a button on the remote: it shows up here.</string>
@@ -798,7 +761,6 @@
     <string name="light_remotes">Remotes</string>
     <string name="light_remotes_none">No remote controls this room.</string>
     <string name="light_remotes_unassigned">Remotes without a room</string>
-    <string name="light_remove">Remove</string>
     <string name="light_remove_force">Remove anyway</string>
     <string name="light_remove_force_text">The device did not answer. Remove it from the list anyway? If it still works, reset it before pairing it again.</string>
     <string name="light_remove_text">The device leaves the Zigbee network and its rooms and scenes. To use it again, reset it and add it again.</string>
@@ -811,10 +773,7 @@
     <string name="light_scenes">Scenes</string>
     <string name="light_scenes_none">Set the lights as you like them, then save them as a scene to recall them with one tap.</string>
     <string name="light_unsupported">This model is not fully known. It may only partly work.</string>
-    <string name="lights_music_add_hint">Add lights and create rooms on the Lights tab.</string>
-    <string name="lights_music_choose">Choose lights</string>
     <string name="lights_music_room_lights">Lights: %1$s</string>
-    <string name="lights_music_room_text">Follow the music with a room’s lights, or choose lights one by one.</string>
     <plurals name="video_count">
         <item quantity="one">%1$d video</item>
         <item quantity="other">%1$d videos</item>
@@ -832,27 +791,22 @@
     <string name="video_episode_n">Episode %1$d</string>
     <string name="video_episodes_range">Episodes %1$d–%2$d</string>
     <string name="video_season_episode">Season %1$d, episode %2$d</string>
-    <string name="video_continue_episode">Continue: episode %1$d</string>
-    <string name="video_continue_episode_at">Continue: episode %1$d at %2$s</string>
+    <string name="video_continue_episode">Resume: episode %1$d</string>
+    <string name="video_continue_episode_at">Resume: episode %1$d at %2$s</string>
     <string name="video_first_episode">From the first episode</string>
     <string name="video_play_all">All episodes in one</string>
     <string name="video_extra">Extra</string>
     <string name="video_playlist_n">Playlist %1$05d</string>
-    <string name="video_make_episode">Episode…</string>
     <string name="video_episode_number">Episode number…</string>
     <string name="video_episode_number_title">Episode number of %1$s</string>
     <string name="video_episode_number_text">The other episodes on the disc are numbered from this one. “No episode” moves the title to the other titles.</string>
     <string name="video_no_episode">No episode</string>
-    <string name="video_numbering_guessed">The numbers assume that the earlier discs of this season hold as many episodes. Tap to correct them.</string>
     <string name="video_set_first_episode">Number the episodes…</string>
     <string name="video_first_episode_title">First episode on this disc</string>
     <!-- A season number, not a count. -->
     <string name="video_first_episode_text" tools:ignore="PluralsCandidate">Which episode of season %1$d comes first on this disc?</string>
     <string name="video_count_again">Count automatically</string>
     <string name="video_titles_unknown">The titles of this disc are not known yet. They are read when it plays.</string>
-    <string name="video_titles_loading">Reading the disc…</string>
-    <string name="video_episode_reset">Mark as not watched</string>
-    <string name="video_episode_from_start">Play from the start</string>
     <string name="video_episodes_source">Episodes: TVmaze (CC BY-SA)</string>
     <string name="video_lookup_series">Look up details and episodes</string>
     <string name="video_lookup_series_hint">Uses the IMDb ID to fetch cast and a poster from Wikidata and Wikipedia, and the titles and summaries of the episodes from TVmaze (in English). The player makes the requests and stores the results for all discs of the series.</string>
@@ -864,7 +818,6 @@
     <string name="tv_title">Live TV</string>
     <string name="tv_manage">Edit channels</string>
     <string name="tv_all">All</string>
-    <string name="tv_on_now">On the TV</string>
     <string name="tv_live">Live TV on the TV</string>
     <string name="tv_tuning">Tuning in…</string>
     <string name="tv_channel_up">Next channel</string>
@@ -876,10 +829,10 @@
     <string name="tv_empty_admin">No channels yet. Import your provider\'s channel list (an M3U playlist).</string>
     <string name="tv_import">Import channel list</string>
     <string name="tv_import_text">Channels come as M3U playlists: your TV provider\'s, a FRITZ!Box Cable\'s (http://192.168.178.1/dvb/m3u/tvhd.m3u) or one with the broadcasters\' own streams. The player downloads the playlist from its address. You can also choose a file saved on this device.</string>
-    <string name="tv_import_http_off">Downloads are switched off on the player ([downloads] enabled = false), and this device downloads only from https addresses. Save the playlist as a file, then choose From file…</string>
+    <string name="tv_import_http_off">Downloads are switched off on the player ([downloads] enabled = false), and this device downloads only from https addresses. Save the playlist as a file, then choose “From file…”.</string>
     <string name="tv_import_add">Add to the list</string>
     <string name="tv_import_replace">Replace the list</string>
-    <string name="tv_import_add_text">Adding keeps the list and puts the playlist\'s new channels at its end. Replacing makes the playlist the new list. Channels in both keep their settings.</string>
+    <string name="tv_import_add_text">Keeps the list and puts the playlist\'s new channels at its end.</string>
     <string name="tv_added">%1$s in the playlist: %2$s, %3$s, %4$s.</string>
     <plurals name="tv_added_n">
         <item quantity="one">%1$d added</item>
@@ -905,7 +858,6 @@
         <item quantity="one">%1$d removed</item>
         <item quantity="other">%1$d removed</item>
     </plurals>
-    <string name="tv_shown">Channel list</string>
     <string name="tv_list_text">Drag a channel by its handle to move it. The switch shows or hides it. Hidden channels are left out of the list, of channel up/down and of the numbering.</string>
     <string name="tv_add_channel">Add a channel</string>
     <string name="tv_edit_channel">Edit channel</string>
@@ -927,17 +879,16 @@
     <string name="video_find_query">Title (and year)</string>
     <string name="video_find_none">Nothing found. Try the original title, or leave out the year.</string>
     <string name="video_find_privacy">The player sends the search to Wikidata.</string>
-    <string name="video_titles_show">Disc titles</string>
-    <string name="video_titles">Titles on the disc</string>
+    <string name="video_titles">Disc titles</string>
     <string name="video_titles_unreadable">The player could not read the titles of this disc.</string>
     <string name="video_main_set">You chose the main title: Play starts it.</string>
     <string name="video_main_guessed">The main title is guessed from the lengths. If Play starts the wrong one, make the right title the main title.</string>
     <string name="video_main_ambiguous">Several titles are about as long as the film (often decoy titles against copying). If Play starts the wrong one, try the others and make the right one the main title.</string>
     <string name="video_main_title">main title</string>
-    <string name="video_make_main">Main title</string>
+    <string name="video_make_main">Make it the main title</string>
     <string name="video_main_reset">Let the player choose again</string>
     <string name="tv_guide">TV guide</string>
-    <string name="tv_guide_none">No programme information for this channel. The TV guide is set up in Settings → TV &amp; video.</string>
+    <string name="tv_guide_none">The TV guide has no programmes for this channel. An administrator device can choose the matching channel of the TV guide: ⋮ → Edit channels → the channel → TV guide ID.</string>
     <string name="tv_guide_watch">Watch</string>
     <string name="tv_guide_next">%1$s %2$s</string>
     <string name="tv_guide_until">until %1$s</string>
@@ -952,7 +903,7 @@
     <string name="guide_all_channels">All channels</string>
     <string name="guide_now">Now</string>
     <string name="guide_on_now">on now</string>
-    <string name="guide_missing">No TV guide yet. It is set up in Settings → TV &amp; video.</string>
+    <string name="guide_missing">No TV guide yet. An administrator device sets it up in Settings → TV &amp; video → TV guide.</string>
     <string name="guide_empty">The TV guide has no programmes for this day.</string>
     <string name="guide_channel_all">all programmes</string>
     <string name="guide_all_on">Everything on %1$s</string>
@@ -986,7 +937,7 @@
     <string name="settings_tv_guide_updating">Updating the guide…</string>
     <string name="settings_tv_guide_signal">The guide is there. The player is still reading details from the cable signal, which can take several minutes.</string>
     <string name="settings_tv_guide_failed">Failed %1$s: %2$s</string>
-    <string name="settings_tv_guide_clear">Remove the guide from the player</string>
+    <string name="settings_tv_guide_clear">Delete the TV guide</string>
     <string name="settings_tv_guide_url_none">None: the player fetches no guide</string>
     <string name="settings_tv_guide_suggested">Suggestion</string>
     <string name="settings_tv_guide_auto">Update automatically</string>
@@ -1004,12 +955,12 @@
     <string name="settings_tv_guide_fetched">Guide from %1$s</string>
     <string name="settings_tv_guide_next">Next update around %1$s</string>
     <string name="settings_tv_guide_downloads_off">Downloads are switched off on the player ([downloads] enabled = false), so it fetches no guide.</string>
-    <string name="settings_tv_guide_ard">Details from the ARD guide</string>
-    <string name="settings_tv_guide_ard_text">For Das Erste, the regional ARD channels, ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, the player also fetches the ARD programme guide: long descriptions with cast and crew, pictures, subtitles and audio description, and programmes that have been on can be watched in the ARD Mediathek.</string>
-    <string name="settings_tv_guide_ard_ok">ARD guide: details for %1$s</string>
-    <string name="settings_tv_guide_ard_failed">The ARD guide failed (the other guide is kept): %1$s</string>
+    <string name="settings_tv_guide_ard">Details from the ARD TV guide</string>
+    <string name="settings_tv_guide_ard_text">For Das Erste, the regional ARD channels, ONE, ARD alpha, tagesschau24, phoenix, arte, 3sat, KiKA, ZDFinfo and ZDFneo, the player also fetches the ARD TV guide: long descriptions with cast and crew, pictures, subtitles and audio description, and programmes that have been on can be watched in the ARD Mediathek.</string>
+    <string name="settings_tv_guide_ard_ok">ARD TV guide: details for %1$s</string>
+    <string name="settings_tv_guide_ard_failed">The ARD TV guide failed (the other guide is kept): %1$s</string>
     <string name="settings_tv_guide_dvb">Details from the cable signal</string>
-    <string name="settings_tv_guide_dvb_text">For channels from a FRITZ!Box Cable, the player also reads the guide the broadcasters send along with their channels (ZDF, for example): it tunes each frequency for up to a minute and a quarter. While you watch a channel from the box, or a recording runs, it waits.</string>
+    <string name="settings_tv_guide_dvb_text">For channels from a FRITZ!Box Cable, the player also reads the TV guide the broadcasters send along with their channels (ZDF, for example): it tunes each frequency for up to a minute and a quarter. While you watch a channel from the box, or a recording runs, it waits.</string>
     <string name="settings_tv_guide_dvb_ok">Cable signal: details for %1$s</string>
     <string name="settings_tv_guide_dvb_failed">Cable signal: %1$s</string>
     <string name="settings_tv_guide_dvb_waiting">Cable signal: %1$s to go, once live TV is off and no recording runs</string>
@@ -1053,11 +1004,9 @@
     <string name="rec_record_rest">Record the rest</string>
     <string name="rec_space">%1$s used of %2$s · %3$s free on the disk</string>
     <string name="rec_empty">No recordings yet. Open a channel\'s TV guide and tap the red record button next to a programme.</string>
-    <string name="rec_delete">Delete</string>
-    <string name="rec_delete_text">Delete the recording “%1$s” and its file on the player?</string>
-    <string name="rec_from_start">From the start</string>
+    <string name="rec_delete_text">“%1$s” and its file on the player are gone then.</string>
     <string name="rec_cancel">Cancel the recording</string>
-    <string name="rec_stop">Stop recording</string>
+    <string name="rec_stop">End the recording</string>
     <string name="screen_shortcut_name">prmp screen</string>
     <string name="screen_shortcut_title">Shortcut to a screen</string>
     <string name="screen_shortcut_text">Choose the screen the icon on the home screen opens.</string>
@@ -1066,30 +1015,20 @@
     <string name="widget_lights_name">prmp lights</string>
     <string name="widget_lights_description">Switch lights, rooms and groups, recall scenes and start atmospheres with one tap</string>
     <string name="widget_lights_title">Lights widget</string>
-    <string name="widget_lights_text">Choose what the widget offers: lights, rooms and groups to switch, scenes to recall and atmospheres to start. Each gets a button.</string>
+    <string name="widget_lights_text">Choose what the widget offers: lights, rooms and groups to switch, scenes to recall, atmospheres and routines to start. Each gets a button.</string>
     <string name="widget_lights_empty">Tap to choose lights</string>
     <string name="widget_lights_unpaired">Pair this device with the player in the prmp app first.</string>
     <string name="widget_lights_player">Player: %1$s</string>
-    <string name="widget_lights_unreachable">The player cannot be reached: %1$s</string>
     <string name="widget_lights_none">No lights on the player yet.</string>
-    <string name="widget_lights_room">Room</string>
     <string name="widget_lights_group">Group</string>
-    <string name="widget_lights_light">Light</string>
     <string name="widget_lights_order">Buttons</string>
-    <string name="widget_lights_choose">Choose</string>
-    <string name="widget_lights_up">Move up</string>
-    <string name="widget_lights_down">Move down</string>
-    <string name="widget_lights_remove">Remove</string>
-    <string name="widget_lights_done">Done</string>
     <string name="widget_lights_on">%1$s, on</string>
     <string name="widget_lights_off">%1$s, off</string>
     <string name="widget_preview_1">Living room</string>
     <string name="widget_preview_2">Reading lamp</string>
     <!-- Lights: tests and diagnostics -->
     <string name="lights_diag_title">Test and diagnostics</string>
-    <string name="lights_diag_open">Open</string>
     <string name="lights_diag_open_text">Tune the timing with clicks, check whether the lights keep up, see Zigbee problems.</string>
-    <string name="lights_diag_unavailable">The player does not answer.</string>
     <string name="lights_diag_intro">The tests play clicks through the speakers and change the lights chosen for the music with them. Playback pauses during the tests.</string>
     <string name="lights_diag_debug">Report Zigbee problems</string>
     <string name="lights_diag_debug_text">Shows every failed or slow delivery as a message as it happens (for 30 minutes at most).</string>
@@ -1103,14 +1042,13 @@
     <string name="lights_diag_rate">Keeping up (rate test)</string>
     <string name="lights_diag_rate_text">1, 2, 4 and 8 changes per second, each with a click. The light confirms each change, and after each step the player asks it for its brightness. The light flickers quickly. Do not run this test if flashing light bothers anyone in the room.</string>
     <string name="lights_diag_start">Start</string>
-    <string name="lights_diag_stop">Stop</string>
     <plurals name="lights_diag_progress">
         <item quantity="one">%1$d of %2$d change</item>
         <item quantity="other">%1$d of %2$d changes</item>
     </plurals>
     <string name="lights_diag_state_running">Running…</string>
     <string name="lights_diag_state_done">Finished.</string>
-    <string name="lights_diag_state_stopped">Stopped.</string>
+    <string name="lights_diag_state_stopped">Ended early.</string>
     <string name="lights_diag_state_interrupted">Interrupted (music, a video or other lights).</string>
     <string name="lights_diag_state_no_sound">No sound reached the player\'s output.</string>
     <string name="lights_diag_state_no_lights">Choose the lights for the music first.</string>
@@ -1248,7 +1186,7 @@
     <string name="video_basis_item_set">%1$s: up to %2$s (set)</string>
     <string name="video_basis_item_guessed">%1$s: %2$s–%3$s?</string>
     <string name="video_basis_counted">Counted on from the earlier discs: %1$s.</string>
-    <string name="video_basis_guessed">Estimated: an earlier disc is missing from the library or could not be read (%1$s). Tap to correct the numbers.</string>
+    <string name="video_basis_guessed">Estimated: an earlier disc is missing from the library or could not be read (%1$s).</string>
     <string name="video_pick_episode">Choose the episode:</string>
     <string name="video_pick_season">Season</string>
     <string name="video_pick_number">Episode</string>
@@ -1276,34 +1214,25 @@
     <string name="settings_online_autoplay">Autoplay online playlists</string>
     <string name="settings_online_autoplay_text">A playlist of online videos goes on to its next video by itself. Search results, favourites and history stop after each video.</string>
     <string name="online_title">Online videos</string>
-    <string name="online_tab_search">Search</string>
-    <string name="online_tab_favorites">Favourites</string>
-    <string name="online_tab_playlists">Playlists</string>
-    <string name="online_tab_history">History</string>
     <string name="online_search_hint">Search YouTube</string>
     <string name="online_search_playlists_hint">Search YouTube playlists</string>
     <string name="online_search_videos">Videos</string>
-    <string name="online_search_playlists">Playlists</string>
     <string name="online_search_intro">Search for videos, or play an address (link button above). They play on the TV, like your own films.</string>
     <string name="online_search_playlists_intro">Search for playlists that channels publish on YouTube. Tap one to play it, or keep it with “Save as playlist” in its menu.</string>
     <string name="online_search_mediathek">Mediatheken</string>
     <string name="online_search_mediathek_hint">Search the Mediatheken, e.g. tatort !ard</string>
     <string name="online_search_mediathek_intro">Search the programmes of ARD, ZDF, arte, 3sat, the regional channels, ORF, SRF and more, newest first. Words are looked for in titles and topics. !zdf limits the search to one channel, #tatort to a topic, >60 to programmes longer than 60 minutes (&lt;30: shorter than 30).</string>
     <string name="online_about">About this programme</string>
-    <string name="online_search_none">Nothing found.</string>
     <string name="online_search_list">Search: %1$s</string>
-    <string name="online_error_hint">If this keeps happening, yt-dlp on the player may need an update.</string>
-    <string name="online_favorites_empty">No favourites yet. Add videos with the menu next to them.</string>
-    <string name="online_playlists_empty">No playlists yet.</string>
-    <string name="online_playlist_empty">This playlist is empty. Add videos from the search, favourites or history.</string>
-    <string name="online_history_empty">Nothing played yet.</string>
-    <string name="online_history_clear">Clear history</string>
-    <string name="online_history_remove">Remove from history</string>
+    <string name="online_error_hint">Video sites change now and then. If this keeps happening, see “Troubleshooting” in the help.</string>
+    <string name="online_favorites_empty">No favourites yet. “Add to favourites” in the menu (⋮) of a video or playlist keeps it here.</string>
+    <string name="online_playlists_empty">No playlists yet. Create one with +, or keep one from YouTube with “Save as playlist” in its menu.</string>
+    <string name="online_playlist_empty">This playlist is empty. Add videos from the search, the favourites or the history with “Add to playlist…” in their menu.</string>
+    <string name="online_history_empty">Nothing played yet. The videos you play are listed here.</string>
     <string name="online_live">Live</string>
     <string name="online_playlist">Playlist</string>
     <string name="online_resume_short">left at %1$s</string>
     <string name="online_play_address">Play address</string>
-    <string name="online_address">Address (https://…)</string>
     <string name="online_look_up">Look up</string>
     <string name="online_play_all">Play all</string>
     <string name="online_save_playlist">Save as playlist</string>
@@ -1319,10 +1248,6 @@
     <string name="online_n_of_m">%1$d of %2$d</string>
     <string name="online_next">Next video</string>
     <string name="online_previous">Previous video</string>
-    <plurals name="online_video_count">
-        <item quantity="one">%d video</item>
-        <item quantity="other">%d videos</item>
-    </plurals>
     <string name="palette_jungle">Jungle</string>
     <string name="palette_desert">Desert</string>
     <string name="palette_ocean">Ocean</string>
@@ -1337,9 +1262,9 @@
     <string name="light_depth">Breathing (how far the lights dim in between)</string>
     <string name="light_atmosphere">Atmosphere</string>
     <string name="light_atmosphere_hint">Without music, the room’s lights drift slowly through the colours of a palette, each at its own pace. Choose one to start.</string>
-    <string name="light_atmosphere_running">%1$s is running. Switching the room off or recalling a scene stops it.</string>
+    <string name="light_atmosphere_running">%1$s is running. Switching the room off or recalling a scene ends it.</string>
     <string name="light_atmosphere_paused">%1$s is paused while the lights follow the music. It continues afterwards.</string>
-    <string name="light_atmosphere_stop">Stop atmosphere</string>
+    <string name="light_atmosphere_stop">End atmosphere</string>
     <string name="light_palettes">Palettes</string>
     <string name="light_atmospheres">Atmospheres</string>
     <string name="light_atmospheres_hint">Palettes for atmospheres. You can change, rename and delete each one. The menu brings back the ones prmp comes with. Start an atmosphere on a room’s page, on the Lights tab or with the widget.</string>
@@ -1350,7 +1275,7 @@
     <string name="light_palette_builtin">Built in</string>
     <string name="light_palette_running_in">running in %1$s</string>
     <string name="light_palette_delete">Delete the palette %1$s?</string>
-    <string name="light_palette_delete_text">Atmospheres running with it stop.</string>
+    <string name="light_palette_delete_text">Atmospheres running with it end.</string>
     <string name="light_palette_colours">Colours (%1$d to %2$d), tap one to change it</string>
     <string name="light_palette_add_colour">Add colour</string>
     <string name="light_palette_remove_colour">Remove colour</string>
@@ -1360,20 +1285,16 @@
     <string name="widget_lights_scenes_of">Scenes: %1$s</string>
     <string name="widget_lights_atmospheres_of">Atmospheres: %1$s</string>
     <string name="widget_lights_scene">Scene: recall it</string>
-    <string name="widget_lights_atmosphere">Atmosphere: start or stop</string>
+    <string name="widget_lights_atmosphere">Atmosphere: start or end</string>
     <string name="widget_lights_next_scene">Next scene</string>
     <string name="widget_lights_next_hint">Steps through the scenes, like a remote’s arrows</string>
     <string name="widget_lights_next_label">%1$s: next scene</string>
-    <string name="widget_lights_atmosphere_on">%1$s, running</string>
-    <string name="widget_lights_atmosphere_off">%1$s, stopped</string>
-    <string name="widget_lights_routines">Routines: start or stop</string>
-    <string name="widget_lights_routine_on">%1$s, running</string>
-    <string name="widget_lights_routine_off">%1$s, not running</string>
+    <string name="widget_lights_routines">Routines: start or end</string>
     <string name="light_room_routine">Routine: %1$s</string>
     <string name="routines">Routines</string>
     <string name="routines_none">No routines yet. A routine changes the lights at a set time, for example as a wake-up light in the morning, or when you start it.</string>
     <string name="routine_new">New routine</string>
-    <string name="routine_edit">Edit routine</string>
+    <string name="routine_edit">Routine</string>
     <string name="routine_delete">Delete the routine %1$s?</string>
     <string name="routine_gone">This routine no longer exists.</string>
     <string name="routine_kind_wake_up">Wake-up light</string>
@@ -1390,7 +1311,6 @@
     <string name="routine_what_atmosphere">Atmosphere %1$s</string>
     <string name="routine_what">What</string>
     <string name="routine_rooms">Rooms</string>
-    <string name="routine_room">Room</string>
     <string name="routine_when">When</string>
     <string name="routine_when_days">On weekdays</string>
     <string name="routine_when_once">Once</string>
@@ -1413,9 +1333,8 @@
     <string name="routine_off_after_hint">The rooms go off a while after the routine, unless you change the lights before.</string>
     <string name="routine_enabled">Routine on</string>
     <string name="routine_try">Try it</string>
-    <string name="routine_try_hint">“Try it” shows the routine in a short form (a fade in 30 seconds) and then puts the lights back as they were. “Start now” runs it fully.</string>
+    <string name="routine_try_hint">A try shows the routine in a short form (a fade in 30 seconds) and then puts the lights back as they were. Started now, it runs fully.</string>
     <string name="routine_start">Start now</string>
-    <string name="routine_stop">Stop</string>
     <string name="routine_skip">Skip next run</string>
     <string name="routine_unskip">Run next time after all</string>
     <string name="routine_running">%1$s is running</string>
@@ -1447,19 +1366,18 @@
     <string name="rec_cancelled">Recording cancelled: %1$s</string>
     <string name="rec_stopped">Recording ended: %1$s</string>
     <string name="rec_is_planned">Recording planned – cancel</string>
-    <string name="rec_is_recording">Recording now – stop</string>
+    <string name="rec_is_recording">Recording now – end</string>
     <string name="rec_label_planned">Recording planned</string>
     <string name="rec_label_recording">Recording now</string>
-    <string name="rec_stop_text">End the recording of “%1$s” now? What was recorded so far is kept.</string>
+    <string name="rec_stop_text">What was recorded of “%1$s” so far is kept.</string>
     <string name="rec_record_now">Record now</string>
     <string name="light_palette_builtin_changed">Built in, changed</string>
     <string name="light_palette_restore">Restore default</string>
     <string name="light_palettes_restore">Restore default palettes</string>
     <string name="light_palettes_restore_text">The palettes prmp comes with return as they were: deleted ones come back, changed ones are reset. Your own palettes stay.</string>
-    <string name="light_palette_delete_builtin_text">Atmospheres running with it stop. It comes with prmp: “Restore default palettes” in the Atmospheres menu brings it back.</string>
+    <string name="light_palette_delete_builtin_text">Atmospheres running with it end. It comes with prmp: “Restore default palettes” in the Atmospheres menu brings it back.</string>
     <string name="light_shortcuts">On the Lights tab</string>
     <string name="light_shortcuts_title">Atmospheres on the Lights tab</string>
-    <string name="light_shortcuts_hint">Choose the atmospheres this room offers next to its scenes on the Lights tab. A tap there starts one, and a tap on the running one stops it.</string>
     <string name="video_other_titles_n">Other titles (%1$d)</string>
     <plurals name="video_extras_n">
         <item quantity="one">%d extra</item>
@@ -1489,21 +1407,15 @@
     <string name="settings_volume_keys_outside_text">The volume keys also work with the screen locked or another app in front, while it plays</string>
     <string name="volume_keys_player_level">Player volume %1$d</string>
     <string name="volume_keys_level">Volume %1$d</string>
-    <string name="volume_keys_up">Volume up</string>
-    <string name="volume_keys_down">Volume down</string>
-    <string name="volume_keys_mute">Mute</string>
     <string name="volume_keys_tv_up">TV: louder</string>
     <string name="volume_keys_tv_down">TV: quieter</string>
     <string name="volume_keys_tv_mute">TV: mute</string>
     <!-- Internet radio -->
     <string name="nav_radio">Radio</string>
     <string name="radio_title">Internet radio</string>
-    <string name="radio_tab_favorites">Favourites</string>
-    <string name="radio_tab_search">Search</string>
-    <string name="radio_tab_recent">Recent</string>
     <string name="radio_search_hint">Station name</string>
-    <string name="radio_search_intro">Search the radio-browser.info directory, with tens of thousands of stations worldwide. The chips narrow the search down to your country or a genre. Tap a station to play it, or its star to keep it as a favourite.</string>
-    <string name="radio_search_none">No stations found.</string>
+    <string name="radio_search_intro">Search the radio-browser.info directory, with tens of thousands of stations worldwide. The chips narrow the search down to your country or a genre. Tap a station to play it, or its heart to keep it as a favourite.</string>
+    <string name="radio_search_none">No stations found. Try part of the name, or another chip.</string>
     <string name="radio_only_country">Only %1$s</string>
     <string name="radio_genre_pop">Pop</string>
     <string name="radio_genre_rock">Rock</string>
@@ -1513,17 +1425,13 @@
     <string name="radio_genre_electronic">Electronic</string>
     <string name="radio_genre_oldies">Oldies</string>
     <string name="radio_genre_talk">Talk</string>
-    <string name="radio_favorites_empty">No favourite stations yet. Search for a station and tap its star, or add one by its stream address (+ at the top).</string>
-    <string name="radio_recent_empty">No stations played yet.</string>
-    <string name="radio_recent_clear">Clear the list</string>
-    <string name="radio_recent_remove">Remove from the list</string>
+    <string name="radio_favorites_empty">No favourite stations yet. Search for a station and tap its heart, or add one by its stream address (+ at the top).</string>
+    <string name="radio_recent_empty">No stations played yet. The last 20 are listed here.</string>
     <string name="radio_add_station">Station by address</string>
-    <string name="radio_station_name">Name</string>
     <string name="radio_stream_address">Stream address (http or https)</string>
     <string name="radio_stream_address_hint">The address of the stream itself or of a playlist (.m3u, .pls), as stations give it on their web pages.</string>
     <!-- A unit, not a count. -->
     <string name="radio_kbps" tools:ignore="PluralsCandidate">%1$d kbit/s</string>
-    <string name="radio_live">Internet radio</string>
     <string name="radio_state_loading">Tuning in…</string>
     <string name="radio_state_buffering">Buffering…</string>
     <string name="radio_state_reconnecting">Connection lost. Trying again…</string>
@@ -1541,13 +1449,10 @@
     <string name="web_pad_hint">One finger moves the pointer on the TV. Tap to click, and use two fingers to scroll. Press and hold to keep the button pressed, for dragging.</string>
     <string name="web_open_address">Open an address</string>
     <string name="web_add">Add a page</string>
-    <string name="web_edit">Change the page</string>
     <string name="web_empty">No pages yet. Add one with + (for example, the site of your football streams).</string>
     <string name="web_open">Open</string>
-    <string name="web_delete_title">Remove “%1$s”?</string>
-    <string name="web_play_mpv_short">stream in mpv</string>
-    <string name="web_name">Name</string>
-    <string name="web_address">Address (https://…)</string>
+    <string name="web_delete_title">Delete web page?</string>
+    <string name="web_play_mpv_short">outside the browser</string>
     <string name="web_fullscreen_mode">Full screen</string>
     <string name="web_fs_auto">Automatic</string>
     <string name="web_fs_video">Video</string>
@@ -1561,8 +1466,8 @@
     <string name="web_fs_key_hint">When you start watching, the player presses this key. Some sites go full screen with a key such as f.</string>
     <string name="web_fs_click_hint">When you start watching, the player clicks the element with this CSS selector (for sites where automatic detection finds no button).</string>
     <string name="web_fs_off_hint">The page stays as it is.</string>
-    <string name="web_play_mpv">Hand the stream to mpv</string>
-    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video, and mpv plays it. This is smoother and uses the settings under Settings → TV &amp; video. Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
+    <string name="web_play_mpv">Play outside the browser</string>
+    <string name="web_play_mpv_hint">The browser only finds the stream of the chosen video, and the player plays it like a TV channel. This is smoother and uses the settings under Settings → TV &amp; video. Use this only where the site permits it. DRM-protected streams cannot be played this way.</string>
     <string name="web_type_hint">Text for the page (click a field first)</string>
     <string name="web_type_send">Send the text</string>
     <string name="web_back">Back</string>
@@ -1596,7 +1501,7 @@
     <string name="web_type_password_hint">Password</string>
     <string name="web_state_choosing">Choosing a video</string>
     <string name="web_choose_hint">Sign in and choose the video with the touchpad, then tap Watch on the TV. Until then, videos on the page (such as previews) are left alone.</string>
-    <string name="web_choose_hint_mpv">Sign in and start the video with the touchpad, then tap Watch on the TV. The player then hands its stream to mpv.</string>
+    <string name="web_choose_hint_mpv">Sign in and start the video with the touchpad, then tap Watch on the TV. The player then plays it outside the browser.</string>
     <string name="ttx_title">Teletext</string>
     <string name="ttx_reveal">Reveal hidden text</string>
     <string name="ttx_conceal">Hide revealed text</string>
@@ -1624,7 +1529,6 @@
     <!-- Information pages (0.8.40) -->
     <string name="pages_title">Information pages</string>
     <string name="pages_page">Information page</string>
-    <string name="pages_settings">Weather, football, fuel prices, motorways</string>
     <string name="pages_settings_text">Pages for the TV, shown at the press of a button. None is set up yet.</string>
     <string name="pages_page_number">Page %1$d</string>
     <string name="pages_page_home">At home</string>
@@ -1639,10 +1543,8 @@
     <string name="pages_show_on_tv">Show on the TV</string>
     <string name="pages_hide_from_tv">Take the page off the TV</string>
     <string name="pages_view_here">View in the app</string>
-    <string name="pages_none">No information page yet</string>
     <string name="pages_none_text">Put a page together from the weather, football results, fuel prices and motorway closures. A button on the remote or in Now playing shows it on the TV.</string>
     <string name="pages_none_admin">Only administrator devices can set one up.</string>
-    <string name="pages_set_up">Set up a page</string>
     <string name="pages_hint">Tap a part to see it in full. Two fingers enlarge the picture.</string>
     <string name="pages_hint_zoom">Two fingers enlarge the picture.</string>
     <string name="pages_hint_tv">The TV shows what you see here.</string>
@@ -1663,11 +1565,8 @@
     <string name="pages_key_none">None</string>
     <string name="pages_add_page">Add a page</string>
     <string name="pages_add_item">Add a part</string>
-    <string name="pages_add">Add</string>
-    <string name="pages_move_up">Move up</string>
-    <string name="pages_move_down">Move down</string>
-    <string name="pages_delete_page">Remove “%1$s”?</string>
-    <string name="pages_delete_page_text">The page and its parts are removed from the player.</string>
+    <string name="pages_delete_page">Delete “%1$s”?</string>
+    <string name="pages_delete_page_text">The page and its parts are deleted from the player, for all devices.</string>
     <string name="pages_close_after">Close by itself</string>
     <string name="pages_close_never">Never</string>
     <string name="pages_fuel_key">Key for fuel prices</string>
@@ -1700,7 +1599,7 @@
     <string name="pages_around">Within %1$d km</string>
     <string name="pages_fuel_kind">Fuel</string>
     <string name="pages_fuel_note">The chosen fuel comes first; all three are shown.</string>
-    <string name="pages_fuel_needs_key">This needs a free key from Tankerkönig. Enter it under “Key for fuel prices” at the end of the list.</string>
+    <string name="pages_fuel_needs_key">This needs a free key from Tankerkönig. Enter it under “Key for fuel prices” below the pages.</string>
     <string name="pages_show_works">Roadworks</string>
     <string name="pages_show_reports">Traffic jams and other reports</string>
     <string name="pages_traffic_note">Closures are always shown. The reports are those of the Autobahn GmbH, for motorways in Germany.</string>
@@ -1720,4 +1619,108 @@
         <item quantity="one">%d minute after the last key press</item>
         <item quantity="other">%d minutes after the last key press</item>
     </plurals>
+    <string name="error_unauthorized">The player does not know this device any more.</string>
+    <string name="error_forbidden">Only administrator devices can do this.</string>
+    <string name="error_not_found">This is no longer on the player.</string>
+    <string name="error_no_picture">No picture was found.</string>
+    <string name="error_last_admin">One device has to stay an administrator.</string>
+    <string name="error_busy">The player is busy with this already, or needs live TV for a recording. Try again later.</string>
+    <string name="error_empty_queue">There is nothing in the queue to play.</string>
+    <string name="error_versions">The app and the player do not match. Update the older of the two.</string>
+    <string name="error_changed">This has just been changed elsewhere. It has been loaded again.</string>
+    <string name="error_too_large">This is too large for the player.</string>
+    <string name="error_rate_limited">Too many failed attempts. Wait a minute, then try again.</string>
+    <string name="error_downloads_off">Downloads are switched off on the player.</string>
+    <string name="error_zigbee_unreachable">The Zigbee network cannot be reached.</string>
+    <string name="error_zigbee_timeout">The light or the Zigbee network did not answer in time.</string>
+    <string name="error_online_timeout">The site did not answer in time.</string>
+    <string name="error_part_off">This part of the player is switched off.</string>
+    <string name="error_unreachable">The player cannot be reached.</string>
+    <string name="error_timeout">The player did not answer in time.</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
+    <string name="name_label">Name</string>
+    <string name="address_label">Address (https://…)</string>
+    <string name="action_undo">Undo</string>
+    <string name="history_clear">Clear history</string>
+    <string name="history_clear_title">Clear the history?</string>
+    <string name="radio_recent_clear_text">The list of the stations played becomes empty.</string>
+    <string name="video_audio_mono">mono</string>
+    <string name="video_audio_channels">%1$d channels</string>
+    <string name="video_sub_forced">forced</string>
+    <string name="action_repeat_all">Repeat the queue</string>
+    <string name="action_repeat_one">Repeat this track</string>
+    <string name="msg_removed">“%1$s” removed</string>
+    <string name="row_playing">Playing now</string>
+    <string name="file_unreadable">The file could not be read.</string>
+    <string name="file_unwritable">The file could not be written.</string>
+    <string name="file_too_large">The file is too large for a playlist.</string>
+    <string name="not_in_library">Not in the music library %1$s</string>
+    <string name="playlist_replace_text">All tracks of “%1$s” are replaced with those of the queue.</string>
+    <string name="action_replace">Replace</string>
+    <string name="action_add">Add</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_history">History</string>
+    <string name="history_remove">Remove from history</string>
+    <string name="online_history_clear_text">The list of the videos played becomes empty. Videos you stopped part way still continue where you left them.</string>
+    <string name="web_filter_hint">Name or address</string>
+    <string name="web_delete_text">“%1$s” will be deleted on the player, for all devices.</string>
+    <string name="artist_picture_license">Licence</string>
+    <string name="video_started">started</string>
+    <string name="video_watched_of">%1$d of %2$d watched</string>
+    <string name="video_forget_position">Forget the position</string>
+    <string name="video_forget_title">Remove looked-up details?</string>
+    <string name="video_forget_text">What was looked up (cast, summary, poster, names of episodes) is removed for all devices. It can be looked up again.</string>
+    <string name="mb_tags">Tags</string>
+    <string name="online_search_none">Nothing found. Try other words, or fewer.</string>
+    <string name="rec_stop_title">End the recording?</string>
+    <string name="rec_delete_title">Delete the recording?</string>
+    <string name="tv_import_failed">The playlist could not be downloaded: %1$s</string>
+    <string name="tv_import_no_channels">There are no TV channels in it. A playlist with channels (M3U) is needed.</string>
+    <string name="tv_import_replace_text">Makes the playlist the new list. Channels that are not in it are removed, those in both keep their settings.</string>
+    <string name="tv_remove_channel_text">To get it back, you have to add or import it again.</string>
+    <string name="tv_channel_show">Show %1$s</string>
+    <string name="tv_channel_search_hint">Name, group or number</string>
+    <string name="guide_missing_admin">No TV guide yet. The player fetches it from an address that you choose in the settings.</string>
+    <string name="guide_set_up">Set up the TV guide</string>
+    <string name="smart_decade">The %1$s</string>
+    <string name="smart_clear_text">All recorded plays are deleted from this device, and with them the preferences. This cannot be undone.</string>
+    <string name="smart_nothing">There is nothing left to add: every track that would fit is in the queue already.</string>
+    <string name="action_end">End</string>
+    <string name="unsaved_title">Save the changes?</string>
+    <string name="unsaved_text">You have changes that are not saved yet.</string>
+    <string name="unsaved_discard">Discard</string>
+    <string name="lights_zigbee_help">What helps</string>
+    <string name="light_colour_of">Colour of %1$s</string>
+    <string name="light_brightness_of">Brightness of %1$s</string>
+    <string name="colour_red">Red</string>
+    <string name="colour_yellow">Yellow</string>
+    <string name="colour_turquoise">Turquoise</string>
+    <string name="colour_pink">Pink</string>
+    <string name="light_moves_here">In %1$s. Moves here if chosen.</string>
+    <string name="light_scene_delete">Delete the scene %1$s?</string>
+    <string name="light_scene_delete_text">Routines, keys and widget buttons that recall it do nothing then.</string>
+    <string name="light_palettes_restore_title">Restore the default palettes?</string>
+    <string name="light_palettes_restore_do">Restore</string>
+    <string name="lights_identify_name">Blink %1$s</string>
+    <string name="lights_group">Zigbee group</string>
+    <string name="lights_music_single">Lights chosen one by one</string>
+    <string name="routine_delete_text">It no longer runs. Keys and widget buttons that start it do nothing then.</string>
+    <string name="routine_save_try">Save and try</string>
+    <string name="routine_save_start">Save and start now</string>
+    <string name="widget_lights_unknown">%1$s, state unknown</string>
+    <string name="widget_lights_running">%1$s, running</string>
+    <string name="widget_lights_not_running">%1$s, not running</string>
+    <string name="widget_lights_recalled">%1$s, last recalled</string>
+    <string name="now_reset_title">Reset the layout?</string>
+    <string name="now_reset_text">The rows and buttons are then as they were when the app was new.</string>
+    <string name="device_role">Role</string>
+    <string name="settings_channels_text">Add, sort, rename or hide channels, or read a channel list</string>
+    <string name="settings_clear_lyrics_title">Delete the fetched lyrics?</string>
+    <string name="settings_clear_lyrics_ask">The player deletes all lyrics that were looked up online. Lyrics in the music files stay.</string>
+    <string name="settings_tv_guide_clear_title">Delete the TV guide?</string>
+    <string name="settings_tv_guide_clear_text">The player deletes all programmes and their pictures. They come back with the next update.</string>
+    <string name="pages_all">All pages</string>
+    <string name="pages_fuel_key_delete_title">Delete the key?</string>
+    <string name="pages_fuel_key_delete_text">Fuel prices are not shown until a key is entered again.</string>
 </resources>

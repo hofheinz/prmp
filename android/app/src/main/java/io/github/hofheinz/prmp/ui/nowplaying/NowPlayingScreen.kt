@@ -12,153 +12,181 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lyrics
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayState
+import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.Queue
+import io.github.hofheinz.prmp.api.RepeatMode
 import io.github.hofheinz.prmp.api.Track
+import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.Connection
 import io.github.hofheinz.prmp.data.NowButton
+import io.github.hofheinz.prmp.data.NowLayout
+import io.github.hofheinz.prmp.data.has
 import io.github.hofheinz.prmp.ui.LocalNavigator
 import io.github.hofheinz.prmp.ui.PlaylistSource
-import io.github.hofheinz.prmp.api.PlayerStatus
-import io.github.hofheinz.prmp.api.RepeatMode
-import io.github.hofheinz.prmp.data.Connection
-import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.components.HeartTransport
 import io.github.hofheinz.prmp.ui.components.NowButtonRows
+import io.github.hofheinz.prmp.ui.components.PlayPauseButton
+import io.github.hofheinz.prmp.ui.components.SeekBar
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.components.TvPowerButton
-import io.github.hofheinz.prmp.ui.pages.InfoPageButton
-import io.github.hofheinz.prmp.ui.pages.infoPageWidth
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
 import io.github.hofheinz.prmp.ui.components.rememberPosition
+import io.github.hofheinz.prmp.ui.components.rememberSeek
 import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
-import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.holds
+import io.github.hofheinz.prmp.ui.pages.InfoPageButton
+import io.github.hofheinz.prmp.ui.pages.infoPageWidth
+import io.github.hofheinz.prmp.ui.radio.RadioNowPlaying
+import io.github.hofheinz.prmp.ui.toggleFavorite
+import io.github.hofheinz.prmp.ui.tv.details
+import io.github.hofheinz.prmp.ui.videos.StartingView
+import io.github.hofheinz.prmp.ui.videos.VideoNowPlaying
+import io.github.hofheinz.prmp.ui.web.WebNowPlaying
 
-/** The Now playing tab: what is starting, a video, the radio or a web page in their own views, else the music (cover, track, position, controls as arranged in the settings). */
+/**
+ * The Now playing tab: what is starting, a video, the radio or a web page
+ * in their own views, else the music (cover, track, position). The controls
+ * are the same rows for all of them, as arranged in the settings.
+ */
 @Composable
 fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQueue: () -> Unit) {
     val ctx = LocalContext.current
     val repo = ctx.app.repository
     val prefs by ctx.app.settings.state.collectAsStateWithLifecycle()
-    val queue by repo.queue.collectAsStateWithLifecycle()
-    val nav = LocalNavigator.current
     val snap by repo.status.collectAsStateWithLifecycle()
     val position = rememberPosition(snap)
     val s = snap?.status
-    val track = s?.current?.track
-    // Customizing the buttons is there whatever plays (the same rows for
-    // music, videos and radio).
-    s?.starting?.let {
-        WithCustomize(onCustomize) { io.github.hofheinz.prmp.ui.videos.StartingView(it) }
-        return
-    }
-    s?.video?.let { v ->
-        WithCustomize(onCustomize) { io.github.hofheinz.prmp.ui.videos.VideoNowPlaying(s, v, position, prefs.now.rows) }
-        return
-    }
-    s?.radio?.let { r ->
-        io.github.hofheinz.prmp.ui.radio.RadioNowPlaying(s, r, prefs.now.rows, onCustomize)
-        return
-    }
-    s?.web?.let { w ->
-        io.github.hofheinz.prmp.ui.web.WebNowPlaying(s, w, prefs.now.rows, onCustomize)
-        return
-    }
-
-    // Nothing known of the player yet (not connected since the app started).
-    if (s == null) {
-        val connection by repo.connection.collectAsStateWithLifecycle()
-        Box(Modifier.fillMaxSize().padding(24.dp)) {
-            Text(
-                stringResource(if (connection == Connection.CONNECTING) R.string.now_connecting else R.string.now_not_connected),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center),
-            )
+    val rows = prefs.now.rows
+    val starting = s?.starting
+    val video = s?.video
+    val radio = s?.radio
+    val web = s?.web
+    when {
+        // Nothing known of the player yet (not connected since the app started).
+        s == null -> NowFrame("now-playing", onCustomize) {
+            val connection by repo.connection.collectAsStateWithLifecycle()
+            NothingPlays(if (connection == Connection.CONNECTING) R.string.now_connecting else R.string.now_not_connected)
         }
-        return
-    }
-
-    BoxWithConstraints(Modifier.fillMaxSize().padding(24.dp)) {
-        // The queue is a tab of Music; this opens it from here.
-        IconButton(onClick = onQueue, modifier = Modifier.align(Alignment.TopStart).zIndex(1f)) {
-            Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.nav_queue), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        starting != null -> NowFrame("now-playing", onCustomize) { StartingView(starting) }
+        video != null -> NowFrame("now-playing", onCustomize) { VideoNowPlaying(s, video, position, rows) }
+        radio != null -> NowFrame("radio", onCustomize) { RadioNowPlaying(s, radio, rows) }
+        web != null -> NowFrame("web", onCustomize) { WebNowPlaying(s, web, rows) }
+        // The queue is a tab of Music; the button opens it from here.
+        else -> NowFrame("now-playing", onCustomize, onQueue.takeIf { s.has(Part.MUSIC) }) {
+            val track = s.current?.track
+            if (track == null) NothingPlays(R.string.now_nothing) { TvButtons(s, rows) } else MusicNowPlaying(s, track, position, prefs.now, onOpenAlbum)
         }
-        CustomizeButton(onCustomize, Modifier.align(Alignment.TopEnd).zIndex(1f))
+    }
+}
+
+/**
+ * [content] below what is there whatever plays: the queue ([onQueue], for
+ * music), the [help] and the layout of this screen (its buttons, the
+ * details).
+ */
+@Composable
+private fun NowFrame(help: String, onCustomize: () -> Unit, onQueue: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (onQueue != null) IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.nav_queue), tint = tint) }
+            Spacer(Modifier.weight(1f))
+            HelpAction(help)
+            IconButton(onClick = onCustomize) { Icon(Icons.Filled.Tune, stringResource(R.string.settings_now_layout), tint = tint) }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+    }
+}
+
+/** In place of what plays: [text], and [below] it what can be done all the same. */
+@Composable
+private fun NothingPlays(text: Int, below: @Composable () -> Unit = {}) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Text(stringResource(text), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        below()
+    }
+}
+
+/** With nothing playing, the TV may be on all the same, or is to come on; and an information page needs nothing to play. */
+@Composable
+private fun TvButtons(s: PlayerStatus, rows: List<List<NowButton>>) {
+    val info by LocalContext.current.app.repository.info.collectAsStateWithLifecycle()
+    val z = TransportSizes.Roomy
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (infoPageWidth(info, z) != null && rows.any { NowButton.INFO_PAGE in it }) InfoPageButton(s, info, z)
+        if (tvPowerWidth(s, z) != null && rows.any { NowButton.TV_OFF in it }) TvPowerButton(s, z)
+    }
+}
+
+/** The current track: its cover, names, position and controls. */
+@Composable
+private fun MusicNowPlaying(s: PlayerStatus, track: Track, position: LongState, now: NowLayout, onOpenAlbum: (String) -> Unit) {
+    val nav = LocalNavigator.current
+    val queue by LocalContext.current.app.repository.queue.collectAsStateWithLifecycle()
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
         // Landscape: cover and controls side by side, the controls scrolling
         // if need be (a phone on its side has too little height for both
         // one above the other).
         val wide = maxWidth > maxHeight * 1.2f
-        if (track == null) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.now_nothing), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                // The TV may be on all the same, or is to come on; an
-                // information page needs nothing to play.
-                val info by repo.info.collectAsStateWithLifecycle()
-                val z = TransportSizes.Roomy
-                val power = tvPowerWidth(s, z) != null && prefs.now.rows.any { NowButton.TV_OFF in it }
-                val page = infoPageWidth(info, z) != null && prefs.now.rows.any { NowButton.INFO_PAGE in it }
-                if (power || page) {
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (page) InfoPageButton(s, info, z)
-                        if (power) TvPowerButton(s, z)
-                    }
-                }
-            }
-            return@BoxWithConstraints
-        }
         val coverSize = if (wide) minOf(maxHeight, maxWidth / 2) else minOf(maxWidth, maxHeight * 0.5f)
         val info: @Composable () -> Unit = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 640.dp)) {
                 Text(track.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(track.artist, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.artist,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = track.albumartist.isNotEmpty(), role = Role.Button) { nav.artist(track.albumartist) }.padding(vertical = 6.dp),
+                )
                 Text(
                     listOfNotNull(track.album, track.date?.take(4)).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
@@ -166,11 +194,11 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = track.albumId.isNotEmpty()) { onOpenAlbum(track.albumId) },
+                    modifier = Modifier.clickable(enabled = track.albumId.isNotEmpty(), role = Role.Button) { onOpenAlbum(track.albumId) }.padding(vertical = 6.dp),
                 )
-                if (prefs.now.details) Details(track, s, queue)
-                Spacer(Modifier.height(16.dp))
-                Transport(s, position, prefs.now.rows, track, onInfo = { nav.trackInfo(track.id) })
+                if (now.details) Details(track, s, queue)
+                Spacer(Modifier.height(12.dp))
+                Transport(s, position, now.rows, track, onInfo = { nav.trackInfo(track.id) })
             }
         }
         if (wide) {
@@ -187,23 +215,6 @@ fun NowPlayingScreen(onOpenAlbum: (String) -> Unit, onCustomize: () -> Unit, onQ
                 info()
             }
         }
-    }
-}
-
-/** The button that opens the layout of this screen (its buttons, the details). */
-@Composable
-fun CustomizeButton(onCustomize: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onCustomize, modifier = modifier) {
-        Icon(Icons.Filled.Tune, stringResource(R.string.settings_now_layout), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** [content] with [CustomizeButton] in the top corner, where the music screen has it. */
-@Composable
-private fun WithCustomize(onCustomize: () -> Unit, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        content()
-        CustomizeButton(onCustomize, Modifier.align(Alignment.TopEnd).padding(24.dp).zIndex(1f))
     }
 }
 
@@ -236,29 +247,14 @@ private fun Details(track: Track, s: PlayerStatus, queue: Queue?) {
 }
 
 @Composable
-private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton>>, track: Track, onInfo: () -> Unit) {
+private fun Transport(s: PlayerStatus, position: LongState, rows: List<List<NowButton>>, track: Track, onInfo: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val nav = LocalNavigator.current
     val favs by repo.favorites.collectAsStateWithLifecycle()
     val duration = s.durationMs ?: s.current?.track?.durationMs ?: 0L
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val shown = dragging?.let { (it * duration).toLong() } ?: position
+    val seek = rememberSeek(s.current?.itemId, { position.longValue }, duration) { ms -> repo.command { seek(ms) } }
 
-    Slider(
-        value = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-        onValueChange = { dragging = it },
-        onValueChangeFinished = {
-            dragging?.let { f -> repo.command { seek((f * duration).toLong()) } }
-            dragging = null
-        },
-        enabled = duration > 0 && s.state != PlayState.STOPPED,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Row(Modifier.fillMaxWidth()) {
-        Text(formatDuration(shown), style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.weight(1f))
-        Text(formatDuration(duration.takeIf { it > 0 }), style = MaterialTheme.typography.labelMedium)
-    }
+    SeekBar(seek, enabled = s.state != PlayState.STOPPED)
     Spacer(Modifier.height(8.dp))
     val vol = s.volume
     val info by repo.info.collectAsStateWithLifecycle()
@@ -285,13 +281,7 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
             NowButton.PREVIOUS -> TransportButton(
                 Icons.Filled.SkipPrevious, stringResource(R.string.action_previous), z.skip, z.skipIcon, { repo.command { previous() } },
             )
-            NowButton.PLAY_PAUSE -> FilledIconButton(onClick = repo::togglePlay, modifier = Modifier.size(z.play)) {
-                if (s.state == PlayState.PLAYING) {
-                    Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
-                } else {
-                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
-                }
-            }
+            NowButton.PLAY_PAUSE -> PlayPauseButton(s.state == PlayState.PLAYING, filled = true, size = z.play, iconSize = z.playIcon)
             NowButton.NEXT -> TransportButton(
                 Icons.Filled.SkipNext, stringResource(R.string.action_next), z.skip, z.skipIcon, { repo.command { next() } },
             )
@@ -308,22 +298,21 @@ private fun Transport(s: PlayerStatus, position: Long, rows: List<List<NowButton
                 ) {
                     Icon(
                         if (s.repeat == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        stringResource(R.string.action_repeat),
+                        stringResource(
+                            when (s.repeat) {
+                                RepeatMode.OFF -> R.string.action_repeat
+                                RepeatMode.ALL -> R.string.action_repeat_all
+                                RepeatMode.ONE -> R.string.action_repeat_one
+                            },
+                        ),
                         Modifier.size(z.otherIcon),
                     )
                 }
             }
             NowButton.STOP -> StopButton(z, onClick = { repo.command { stop() } }, enabled = s.state != PlayState.STOPPED)
             NowButton.FAVORITE -> if (favs != null) {
-                val fav = favs?.keys?.contains("track:${track.favoriteKey}") == true
-                TransportButton(
-                    if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    stringResource(if (fav) R.string.action_unfavorite else R.string.action_favorite),
-                    z.other,
-                    z.otherIcon,
-                    { repo.setFavorite(FavKind.TRACK, track.id.toString(), track.favoriteKey, !fav) },
-                    tint = if (fav) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                )
+                val fav = favs.holds(FavKind.TRACK, track.favoriteKey)
+                HeartTransport(fav, z) { repo.toggleFavorite(track) }
             }
             NowButton.INFO -> TransportButton(Icons.Filled.Info, stringResource(R.string.action_info), z.other, z.otherIcon, onInfo)
             NowButton.LYRICS -> TransportButton(

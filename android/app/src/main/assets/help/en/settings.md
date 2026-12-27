@@ -12,7 +12,7 @@ How the app looks and works. These settings apply to this device only.
 - **Interface size**: *Automatic* chooses a size for this screen, or choose a fixed size in percent.
 
 **Screens**
-- **“Now playing” screen**: the buttons of the [Now playing](now-playing) screen, their rows and order, and the details.
+- **“Now playing” screen**: the buttons of the [Now playing](now-playing) screen, their rows and order, and the details. **Reset** brings back the first layout, after asking.
 - **Show albums as** and **Show films & series as**: *Tiles* with large pictures, or a *List* with one per row, so that more fit on the screen.
 - **Queue beside other screens**: on wide screens, such as a tablet in landscape, the [queue](queue) stays next to the other screens.
 
@@ -31,7 +31,7 @@ With several paired players, the icon opens the screen of the player the app ope
 
 ## Music & sound
 **Sound**: stored on the player, for all devices.
-- **5.1 surround**: the player upmixes stereo to 5.1 for the soundbar. **Surround sound** chooses a preset and fine-tunes it (see [Surround sound](surround)).
+- **Surround sound**: the player upmixes stereo to 5.1 for the soundbar. The row shows whether it does; tap it to switch **5.1 surround** on or off, choose a preset and fine-tune it (see [Surround sound](surround)).
 - **Music lights**: Zigbee lights that follow the music (see [Music lights](lights-music)).
 - **Loudness normalisation** (ReplayGain): *Automatic* uses album gain, and track gain while shuffling. The other choices are *Album gain*, *Track gain* and *Off*.
 
@@ -40,7 +40,7 @@ With several paired players, the icon opens the screen of the player the app ope
 
 **Lyrics and MusicBrainz**: for this device only. This device fetches them, not the player.
 - **Lyrics from LRCLIB**: looks up missing [lyrics](lyrics) on lrclib.net when you open them. This device asks, not the player.
-- **Forget fetched lyrics**: removes the lyrics looked up online from the player.
+- **Delete fetched lyrics**: deletes the lyrics looked up online from the player, for all devices. The app asks first.
 - **MusicBrainz in the app**: shows [MusicBrainz](musicbrainz) pages inside the app. This device fetches them.
 
 ## TV & video
@@ -59,15 +59,17 @@ These settings are stored on the player and apply to all devices.
 - **When the TV comes back on**: *Live TV on the last channel* (the default) starts live TV; a film keeps its position. *What was on* starts live TV, the radio or a [web page](web) afresh, and a film or music waits, paused, where it was. *A blank screen* starts nothing, and a paused film or music stops (it keeps its place).
 - **When the TV comes on and nothing was on before**: *Nothing* (the default) leaves the screen black. *Live TV on the last channel* starts live TV on the channel watched last, or on the first channel if none was watched yet. *Radio with the last station* starts the [radio](radio). If the TV showed another device before, it starts only once the TV shows the player. After a restart of the player with the TV already on, nothing starts by itself. Both settings also apply to **TV on** on [Now playing](now-playing).
 
-**Information pages** opens the [information pages](info-pages): weather, football, fuel prices and motorways for the TV. The pencil at the top opens their setup.
+**Information pages**: weather, football, fuel prices and motorways for the TV (see [Information pages](info-pages)). On administrator devices, **Set up pages** opens their setup; other devices see the pages.
 
-**TV guide**: the address the player fetches the TV guide from, how often, which details it adds, and whether it makes the pictures small ahead of time (see [Live TV](tv)). It fetches the guide only when asked or on this schedule.
+**Live TV**: **Edit channels** opens the list of the player's channels, to add, sort, rename or hide them (see [Live TV](tv)). Only administrator devices have it.
+
+**TV guide**: the address the player fetches the TV guide from, how often, which details it adds, and whether it makes the pictures small ahead of time (see [Live TV](tv)). It fetches the guide only when asked or on this schedule. **Delete the TV guide** deletes what it has, after asking. Only administrator devices can change these settings.
 
 ## Player
 **Players**
 - Every player this device is paired with, by name (its host name, or the name you gave it) and address. The app operates one at a time; the dot marks it, with its version (prmpd …) and whether this device is connected to it.
 - Tap another player to switch to it. The app then shows that player's Now playing, library, lights and settings (see [Several players](pairing)).
-- A player's menu (⋮): **Rename** gives it a name on this device only. **Unpair this device**: that player forgets this device. To use it again, pair it again with **prmpctl pair**. If other players are paired, the app then operates the first of them.
+- A player's menu (⋮): **Rename** gives it a name on this device only. **Unpair this device**: that player forgets this device. To use it again, pair it again with **doas prmpctl pair**. If other players are paired, the app then operates the first of them.
 - **Pair with another player** opens the pairing screen. Pairing a player again (for example after it was set up again) replaces its pairing.
 - **Certificate fingerprint**: the fingerprint of the operated player's certificate, which this device checked when it was paired.
 - **Role of this device**: on the operated player, **Administrator** or **Control** (see [Pairing devices and roles](pairing)).
@@ -77,6 +79,6 @@ These settings are stored on the player and apply to all devices.
 - **Fetch all missing details now**: fetches what is missing, once for the whole library. The player downloads the details and posters of [films](videos) and series with an IMDb ID, and pictures of artists that have none. With **Lyrics from LRCLIB** switched on, this device also fetches the lyrics of all tracks. Everything is kept on the player for all devices.
 - **Export metadata files**: writes one file per video with its details and episodes into the player's metadata folder (see [Series on disc](videos-series)).
 
-**Paired devices**: shown on administrator devices. It lists all devices that may use the player, with their [roles](pairing) and when they were last seen. Tap a device to change its role. The bin removes a device.
+**Paired devices**: shown on administrator devices. It lists all devices that may use the player, with their [roles](pairing) and when they were last seen. Tap a device to change its role. Its menu (⋮) has **Role** for that too, and **Remove** ends its pairing, after asking. This device itself is removed with **Unpair this device**, above.
 
 See also: [Troubleshooting](troubleshooting).

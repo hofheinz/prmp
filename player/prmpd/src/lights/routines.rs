@@ -189,7 +189,7 @@ impl LightsCtl {
     pub fn add_routine(&self, req: RoutineReq) -> Res<u32> {
         let id = self.change_setup(|s| s.add_routine(req.routine(0)).map_err(LightsError::Bad))?;
         tracing::info!("lights: routine {id} added");
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(id)
     }
 
@@ -203,7 +203,7 @@ impl LightsCtl {
             r.skip = old.skip;
         }
         self.change_setup(|s| s.update_routine(r).map_err(LightsError::Bad))?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -214,7 +214,7 @@ impl LightsCtl {
             return Err(LightsError::NotFound("routine"));
         }
         self.apply_fades();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -232,7 +232,7 @@ impl LightsCtl {
             }
             Ok(())
         })?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -265,7 +265,7 @@ impl LightsCtl {
         if let Some(before) = &a.restore {
             self.put_back(before);
         }
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         true
     }
 
@@ -310,7 +310,7 @@ impl LightsCtl {
         }
         self.save_runs();
         self.apply_fades();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -490,7 +490,7 @@ impl LightsCtl {
         tracing::info!("lights: routines {stopped:?} stopped: their lights were changed");
         self.save_runs();
         self.apply_fades();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
     }
 
     /// The rooms a light (or group, by name) belongs to.
@@ -533,7 +533,7 @@ impl LightsCtl {
             tracing::info!("lights: remote: routine {} brought to its end", a.routine);
             self.save_runs();
             self.apply_fades();
-            self.emit(json!({"type": "lights"}));
+            self.changed();
             return true;
         }
         self.stop_runs_in(&[room], None);
@@ -623,7 +623,7 @@ impl LightsCtl {
         if changed {
             self.save_runs();
             self.apply_fades();
-            self.emit(json!({"type": "lights"}));
+            self.changed();
         }
     }
 

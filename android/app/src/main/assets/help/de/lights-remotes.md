@@ -12,6 +12,6 @@ Eine Fernbedienung in einem [Raum](lights-rooms) steuert dessen Lampen über den
 - Die **Pfeiltasten** schalten vorwärts und rückwärts durch die Szenen des Raums.
 - Während eines [Lichtweckers](lights-routines) bringt **Ein** die Lampen sofort dahin, wo die Routine endet. Jede andere Taste beendet die Routine und tut, was sie immer tut.
 
-Alles läuft über den Player. Er muss dafür also laufen. IKEA-Fernbedienungen kennen nur eine Bindung. Vor Version 0.6.10 hat der Player sie an die Gruppe des Raums gebunden, was oft fehlschlug. Fernbedienungen, die so eingerichtet sind, stellt der Player beim nächsten Tastendruck auf sich um.
+Alles läuft über den Player. Er muss dafür also laufen.
 
 Fernbedienungen anderer Hersteller funktionieren genauso, wenn sie die üblichen Befehle zum Schalten und Dimmen senden.

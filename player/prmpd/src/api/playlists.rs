@@ -324,8 +324,9 @@ async fn fav_list(State(app): State<AppState>) -> ApiResult {
                     albums.push(v);
                 }
                 FavKind::Artist => {
-                    let n = lib.albums(Some(&f.title), None, AlbumSort::Artist, 0, 1).map(|p| p.total).unwrap_or(0);
-                    v["album_count"] = json!(n);
+                    let mut artist = lib.artist(&f.title).ok();
+                    artist.iter_mut().for_each(|r| super::music::with_download(&a.artist_images, r));
+                    v["artist"] = json!(artist);
                     artists.push(v);
                 }
             }

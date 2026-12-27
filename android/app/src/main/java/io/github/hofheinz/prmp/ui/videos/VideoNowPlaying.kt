@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,14 +22,12 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AvTimer
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -38,21 +35,14 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TvOff
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,36 +54,50 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.PlayerStatus
 import io.github.hofheinz.prmp.api.VideoDecoder
 import io.github.hofheinz.prmp.api.VideoNow
+import io.github.hofheinz.prmp.api.VideoOutput
 import io.github.hofheinz.prmp.api.VideoTrack
 import io.github.hofheinz.prmp.api.VideoView
+import io.github.hofheinz.prmp.api.displayModeLabel
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.NowButton
+import io.github.hofheinz.prmp.data.has
+import io.github.hofheinz.prmp.ui.LocalNavigator
+import io.github.hofheinz.prmp.ui.components.ChoiceItem
+import io.github.hofheinz.prmp.ui.components.Menu
 import io.github.hofheinz.prmp.ui.components.NowButtonRows
+import io.github.hofheinz.prmp.ui.components.PlayPauseButton
 import io.github.hofheinz.prmp.ui.components.Poster
+import io.github.hofheinz.prmp.ui.components.SeekBar
 import io.github.hofheinz.prmp.ui.components.StopButton
 import io.github.hofheinz.prmp.ui.components.TransportButton
 import io.github.hofheinz.prmp.ui.components.TransportSizes
 import io.github.hofheinz.prmp.ui.components.TvPowerButton
-import io.github.hofheinz.prmp.ui.pages.InfoPageButton
-import io.github.hofheinz.prmp.ui.pages.infoPageWidth
 import io.github.hofheinz.prmp.ui.components.VolumeButtons
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.components.rememberSeek
 import io.github.hofheinz.prmp.ui.components.tvPowerWidth
 import io.github.hofheinz.prmp.ui.components.volumeWidth
 import io.github.hofheinz.prmp.ui.formatDuration
-import java.util.Locale
+import io.github.hofheinz.prmp.ui.online.Thumbnail
+import io.github.hofheinz.prmp.ui.pages.InfoPageButton
+import io.github.hofheinz.prmp.ui.pages.infoPageWidth
 import io.github.hofheinz.prmp.ui.plural
+import io.github.hofheinz.prmp.ui.tv.ChannelLogo
+import io.github.hofheinz.prmp.ui.tv.OnAir
+import java.util.Locale
 
 /** Now playing while mpv shows a video on the TV: transport, tracks, chapters, titles. */
 @Composable
-fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<List<NowButton>>) {
+fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: LongState, rows: List<List<NowButton>>) {
     val repo = LocalContext.current.app.repository
-    val playBusy by repo.playBusy.collectAsStateWithLifecycle()
+    val seek = rememberSeek(listOf(v.id, v.title, v.discTitle), { position.longValue }, v.durationMs ?: 0L) { ms -> repo.command { seek(ms) } }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -102,9 +106,9 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         // In a list of online videos, next/previous change the video.
         val inList = online != null && online.count > 1
         if (channel != null) {
-            io.github.hofheinz.prmp.ui.tv.ChannelLogo(channel, 128)
+            ChannelLogo(channel, 128)
         } else if (online != null) {
-            io.github.hofheinz.prmp.ui.online.Thumbnail(online.thumbnail, 320)
+            Thumbnail(online.thumbnail, 320)
         } else {
             Poster(v.id, v.hasPoster, 512, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 330.dp), corner = 10.dp)
         }
@@ -121,7 +125,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                 online.list,
             ).joinToString(" · ")
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            // A playlist goes on by itself unless autoplay is off (0.8.18).
+            // A playlist goes on by itself unless autoplay is off.
             val autoplay = s.onlineAutoplay
             if (online.isPlaylist && inList && autoplay != null) {
                 FilterChip(
@@ -166,43 +170,21 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
             )
         }
         v.decoder?.let { DecoderLine(it, v.output) }
-        if (channel != null) io.github.hofheinz.prmp.ui.tv.OnAir(channel)
+        if (channel != null) OnAir(channel)
         if (channel != null && s.has(Part.TELETEXT)) {
-            val nav = io.github.hofheinz.prmp.ui.LocalNavigator.current
-            androidx.compose.material3.TextButton(onClick = { nav.teletext(channel.id) }) {
-                Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.padding(end = 8.dp))
-                Text(stringResource(R.string.ttx_title))
-            }
+            val nav = LocalNavigator.current
+            TextButton(onClick = { nav.teletext(channel.id) }) { IconText(Icons.AutoMirrored.Filled.Article, stringResource(R.string.ttx_title)) }
         }
         Spacer(Modifier.height(16.dp))
         // Live (a channel, a live stream): no position to show or set.
-        if (channel == null && online?.live != true) Column(Modifier.widthIn(max = 640.dp)) {
-            val duration = v.durationMs ?: 0L
-            var dragging by remember { mutableStateOf<Float?>(null) }
-            val shown = dragging?.let { (it * duration).toLong() } ?: position
-            Slider(
-                value = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                onValueChange = { dragging = it },
-                onValueChangeFinished = {
-                    dragging?.let { f -> repo.command { seek((f * duration).toLong()) } }
-                    dragging = null
-                },
-                enabled = duration > 0,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(formatDuration(shown), style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.weight(1f))
-                Text(formatDuration(duration.takeIf { it > 0 }), style = MaterialTheme.typography.labelMedium)
-            }
-        }
+        if (channel == null && online?.live != true) SeekBar(seek, enabled = true, Modifier.widthIn(max = 640.dp))
         Spacer(Modifier.height(8.dp))
         // The buttons as arranged for "Now playing" (its settings), those a
         // video has: previous/next (chapter, channel, video in a list),
         // play/pause with the 10 s skips around it (not live TV), stop, back
         // to the last channel (live TV only), TV off, the volume with the
-        // picture switch. Without the volume, the switch
-        // gets a row of its own.
+        // picture switch. Without the volume, the switch gets a row of its
+        // own.
         val vol = s.volume
         // Picture off, sound on: next to mute, highlighted while off.
         val pictureButton: @Composable (TransportSizes) -> Unit = { z ->
@@ -245,22 +227,14 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
                     if (channel == null) {
                         TransportButton(
                             Icons.Filled.Replay10, stringResource(R.string.video_back_10), z.skip, z.skipIcon,
-                            { repo.command { seek((position - 10_000).coerceAtLeast(0)) } },
+                            { seek.by(-10_000) },
                         )
                     }
-                    // Until the player has answered, a second press waits (it
-                    // would only repeat the first, the button not yet changed).
-                    FilledIconButton(onClick = repo::togglePlay, enabled = !playBusy, modifier = Modifier.size(z.play)) {
-                        when (v.state) {
-                            "loading", "buffering" -> CircularProgressIndicator(Modifier.size(32.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
-                            "playing" -> Icon(Icons.Filled.Pause, stringResource(R.string.action_pause), Modifier.size(z.playIcon))
-                            else -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.action_play), Modifier.size(z.playIcon))
-                        }
-                    }
+                    PlayPauseButton(v.running, v.waiting, filled = true, size = z.play, iconSize = z.playIcon)
                     if (channel == null) {
                         TransportButton(
                             Icons.Filled.Forward10, stringResource(R.string.video_forward_10), z.skip, z.skipIcon,
-                            { repo.command { seek(position + 10_000) } },
+                            { seek.by(10_000) },
                         )
                     }
                 }
@@ -295,21 +269,19 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.widthIn(max = 640.dp)) {
             val audio = v.tracks.filter { it.type == "audio" }
             val subs = v.tracks.filter { it.type == "sub" }
-            val accessible = stringResource(R.string.video_audio_accessible)
-            val label = { t: VideoTrack -> trackLabel(t, accessible) }
             if (audio.size > 1) {
                 Picker(
                     Icons.Filled.Audiotrack,
-                    audio.firstOrNull { it.selected }?.let { label(it) } ?: stringResource(R.string.video_audio),
-                    audio.map { label(it) to it.selected },
+                    audio.firstOrNull { it.selected }?.let { trackLabel(it) } ?: stringResource(R.string.video_audio),
+                    audio.map { trackLabel(it) to it.selected },
                 ) { i -> repo.command { changeVideo(audio = audio[i].id.toString()) } }
             }
             if (subs.isNotEmpty()) {
                 val off = stringResource(R.string.video_subtitles_off)
                 Picker(
                     Icons.Filled.Subtitles,
-                    subs.firstOrNull { it.selected }?.let { label(it) } ?: off,
-                    listOf(off to subs.none { it.selected }) + subs.map { label(it) to it.selected },
+                    subs.firstOrNull { it.selected }?.let { trackLabel(it) } ?: off,
+                    listOf(off to subs.none { it.selected }) + subs.map { trackLabel(it) to it.selected },
                 ) { i -> repo.command { changeVideo(sub = if (i == 0) "off" else subs[i - 1].id.toString()) } }
             }
             if (v.chapters.size > 1) {
@@ -345,7 +317,7 @@ fun VideoNowPlaying(s: PlayerStatus, v: VideoNow, position: Long, rows: List<Lis
  * below "TV 3840×2160 · 23.98 Hz · profile hevc+hdr".
  */
 @Composable
-private fun DecoderLine(d: VideoDecoder, out: io.github.hofheinz.prmp.api.VideoOutput?) {
+private fun DecoderLine(d: VideoDecoder, out: VideoOutput?) {
     val dropped = d.dropped + d.decoderDropped
     var line = listOfNotNull(
         d.picture.takeIf { it.isNotEmpty() },
@@ -353,7 +325,7 @@ private fun DecoderLine(d: VideoDecoder, out: io.github.hofheinz.prmp.api.VideoO
         if (dropped > 0) pluralStringResource(R.plurals.video_frames_dropped, dropped.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), dropped) else null,
     ).joinToString(" · ")
     if (out != null) {
-        val mode = out.mode?.let { stringResource(R.string.video_output_mode, io.github.hofheinz.prmp.api.displayModeLabel(it)) }
+        val mode = out.mode?.let { stringResource(R.string.video_output_mode, displayModeLabel(it)) }
         val profiles = out.profiles.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.video_output_profiles, it.joinToString("+")) }
         listOfNotNull(mode, profiles).takeIf { it.isNotEmpty() }?.let { line += "\n" + it.joinToString(" · ") }
     }
@@ -365,18 +337,19 @@ private fun DecoderLine(d: VideoDecoder, out: io.github.hofheinz.prmp.api.VideoO
     )
 }
 
-/** "Deutsch · AC3 5.1 · Commentary"; [accessible] names an audio description. */
-private fun trackLabel(t: VideoTrack, accessible: String): String {
+/** "Deutsch · AC3 5.1 · Commentary"; what the player says of a track, in words. */
+@Composable
+private fun trackLabel(t: VideoTrack): String {
     // The codes German broadcasters give their audio description and clear
     // speech are no languages: the label says what they are.
     val lang = t.lang?.takeUnless { t.accessible && it.lowercase() in setOf("qad", "qks", "mis") }?.let { code -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).takeIf { it.isNotBlank() && it != code } ?: code }
     val channels = when (t.channels) {
         null -> null
-        1 -> "mono"
+        1 -> stringResource(R.string.video_audio_mono)
         2 -> "2.0"
         6 -> "5.1"
         8 -> "7.1"
-        else -> "${t.channels} ch"
+        else -> stringResource(R.string.video_audio_channels, t.channels)
     }
     val codec = t.codec?.uppercase()?.replace("TRUEHD", "TrueHD")
     // mpv names flagged tracks "visual impaired" itself: in the app's language instead.
@@ -385,15 +358,15 @@ private fun trackLabel(t: VideoTrack, accessible: String): String {
         lang,
         listOfNotNull(codec, channels).joinToString(" ").takeIf { it.isNotEmpty() },
         title,
-        if (t.accessible && title == null) accessible else null,
-        if (t.forced) "forced" else null,
+        if (t.accessible && title == null) stringResource(R.string.video_audio_accessible) else null,
+        if (t.forced) stringResource(R.string.video_sub_forced) else null,
     )
     return parts.joinToString(" · ").ifEmpty { "#${t.id}" }
 }
 
 /** Deinterlacing, aspect, zoom (black bars), quality, audio delay and mpv's statistics on the TV. */
 @Composable
-private fun PictureControls(view: VideoView, send: (suspend io.github.hofheinz.prmp.api.ApiClient.() -> Unit) -> Unit) {
+private fun PictureControls(view: VideoView, send: (suspend ApiClient.() -> Unit) -> Unit) {
     val deinterlace = mapOf(
         "off" to stringResource(R.string.video_deinterlace_no),
         "auto" to stringResource(R.string.video_deinterlace_auto),
@@ -449,19 +422,9 @@ private fun PictureControls(view: VideoView, send: (suspend io.github.hofheinz.p
 
 @Composable
 private fun Picker(icon: ImageVector, label: String, options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    val menu = rememberMenu()
     Box {
-        AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEachIndexed { i, (text, selected) ->
-                DropdownMenuItem(
-                    text = { Text(text, color = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current) },
-                    onClick = {
-                        open = false
-                        onPick(i)
-                    },
-                )
-            }
-        }
+        AssistChip(onClick = menu::show, label = { Text(label, maxLines = 1) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
+        Menu(menu) { options.forEachIndexed { i, (text, selected) -> ChoiceItem(text, selected) { onPick(i) } } }
     }
 }

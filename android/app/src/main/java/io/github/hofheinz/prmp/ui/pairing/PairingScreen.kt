@@ -1,18 +1,23 @@
 package io.github.hofheinz.prmp.ui.pairing
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,13 +51,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.app
 import io.github.hofheinz.prmp.data.LocalNetwork
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.remember
-import io.github.hofheinz.prmp.api.PinnedTrustManager
 import io.github.hofheinz.prmp.data.PairingInfo
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.help.HelpAction
+import io.github.hofheinz.prmp.ui.help.HelpScreen
 
 /**
  * Pairing by QR code or by hand. A [link] (from a prmp://pair address,
@@ -71,6 +77,9 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
     // A link may come from any app or web page: pair only once confirmed
     // (a code scanned in the app is the user's own choice).
     var offered by rememberSaveable(stateSaver = PairingInfoSaver) { mutableStateOf<PairingInfo?>(null) }
+    // The help topics opened from here, the last one shown: the app's other
+    // screens, with their own way to the help, are not there yet.
+    var help by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // Back (gesture or key) returns to the current pairing, rather than closing the app.
     BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
     LaunchedEffect(link) {
@@ -140,12 +149,20 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
         )
     }
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
+    val topic = help.lastOrNull()
+    if (topic != null) {
+        val back = { help = help.dropLast(1) }
+        BackHandler(onBack = back)
+        Box(Modifier.windowInsetsPadding(BESIDE_BAR)) { HelpScreen(topic, onBack = back) { help = help + it } }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        AppBar(stringResource(R.string.pair_title), onBack = onCancel) { HelpAction("pairing") { help = help + it } }
+        Column(
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 608.dp).fillMaxSize()
+                .windowInsetsPadding(BESIDE_BAR).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             Text(stringResource(R.string.pair_intro), style = MaterialTheme.typography.bodyLarge)
             Text(
                 "doas prmpctl pair",
@@ -211,12 +228,6 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
             (state.error ?: scanError)?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
-            if (onCancel != null) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
         }
     }
 
@@ -235,6 +246,10 @@ fun PairingScreen(link: PairingInfo?, onLinkConsumed: () -> Unit, onCancel: (() 
         )
     }
 }
+
+/** The parts of the window a screen keeps clear of below its top bar. */
+private val BESIDE_BAR: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
 
 /** Keeps an offered pairing link across rotation (nothing saved if none). */
 private val PairingInfoSaver = Saver<PairingInfo?, List<Any>>(

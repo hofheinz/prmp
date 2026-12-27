@@ -20,7 +20,7 @@ import io.github.hofheinz.prmp.app
 
 /**
  * The picture of [p], cropped to [modifier]'s size: the small one the player
- * made (0.8.52), or the one at the guide's address if there is none or the
+ * made, or the one at the guide's address if there is none or the
  * player cannot get it. [large]: the full picture, with the small one in its
  * place until it is there.
  */

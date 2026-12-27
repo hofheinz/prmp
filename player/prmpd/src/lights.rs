@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -101,6 +102,8 @@ pub struct LightsCtl {
     clock: Mutex<Option<bool>>,
     /// Presses of remotes, per room: the lights are asked after the last.
     presses: Mutex<HashMap<u32, u64>>,
+    /// The clients are about to be told of a change.
+    telling: AtomicBool,
 }
 
 /// Debug mode ends by itself after this long.
@@ -162,6 +165,7 @@ impl LightsCtl {
             applied_fades: Mutex::new(None),
             clock: Mutex::new(routines::clock_synced()),
             presses: Mutex::default(),
+            telling: AtomicBool::new(false),
         })))
     }
 
@@ -205,7 +209,7 @@ impl LightsCtl {
                         me.apply_music();
                         me.apply_atmospheres();
                         me.apply_fades();
-                        me.emit(json!({"type": "lights"}));
+                        me.changed();
                         continue;
                     }
                     ZEvent::Action { ieee, action, group, .. } => {
@@ -231,6 +235,25 @@ impl LightsCtl {
         if let Some(e) = self.events.get() {
             let _ = e.send(v);
         }
+    }
+
+    /// Tell the clients that something about the lights is different.
+    pub fn changed(&self) {
+        self.emit(json!({"type": "lights"}));
+    }
+
+    /// The same half a second from now, once for all that happens until
+    /// then: a slider sends one value after the other.
+    fn changed_soon(self: &Arc<Self>) {
+        if self.telling.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            me.telling.store(false, Ordering::Release);
+            me.changed();
+        });
     }
 
     /// Give the effects the music settings, with the room's lights.
@@ -388,7 +411,7 @@ impl LightsCtl {
             let st = self.stored();
             if st.enabled && st.room == Some(group) {
                 let _ = self.update(Stored { enabled: false, ..st });
-                self.emit(json!({"type": "lights"}));
+                self.changed();
                 tracing::info!("lights: {by} switched room {group} off; music lights off");
             }
         }
@@ -412,7 +435,7 @@ impl LightsCtl {
     /// still bound to the group switches them without prmp). Presses in
     /// quick succession are asked about once, after the last.
     fn after_remote(self: &Arc<Self>, ieee: &str) {
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         let group = self.setup.lock().unwrap().remote_group(ieee);
         if let Some(group) = group {
             self.ask_soon(group);
@@ -435,7 +458,7 @@ impl LightsCtl {
             let Some(g) = me.lights.z2m().group(group) else { return };
             me.lights.z2m().request_state(&g.members);
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            me.emit(json!({"type": "lights"}));
+            me.changed();
         });
     }
 
@@ -447,7 +470,7 @@ impl LightsCtl {
             return Err(RequestError::NotConnected.into());
         }
         self.room_button(group, button, false, "a remote control");
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         self.ask_soon(group);
         Ok(())
     }
@@ -688,7 +711,7 @@ impl LightsCtl {
     }
 
     /// Switch, dim or colour a light or group (by name, as in Zigbee2MQTT).
-    pub fn control(&self, target: &str, req: &Value) -> Res<()> {
+    pub fn control(self: &Arc<Self>, target: &str, req: &Value) -> Res<()> {
         let z = self.lights.z2m();
         let known = z.devices().iter().any(|d| d.name == target) || z.groups().iter().any(|g| g.name == target);
         if !known {
@@ -699,6 +722,7 @@ impl LightsCtl {
         if !z.set(target, &payload) {
             return Err(RequestError::NotConnected.into());
         }
+        self.changed_soon();
         Ok(())
     }
 
@@ -829,7 +853,7 @@ impl LightsCtl {
             s.meta_mut(id).room = room;
             Ok(())
         })?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(id)
     }
 
@@ -888,7 +912,7 @@ impl LightsCtl {
             }
         }
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -912,7 +936,7 @@ impl LightsCtl {
             let _ = self.update(st);
         }
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -945,7 +969,7 @@ impl LightsCtl {
             return bad("no light of this group has reported its state yet");
         }
         let id = self.change_setup(|s| s.add_scene(group, name, states).map_err(|e| LightsError::Bad(e.into())))?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(id)
     }
 
@@ -967,14 +991,14 @@ impl LightsCtl {
             }
             Ok(())
         })?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
     pub async fn delete_scene(&self, group: u32, id: u32) -> Res<()> {
         let _op = self.ops.lock().await;
         self.change_setup(|s| if s.remove_scene(group, id) { Ok(()) } else { Err(LightsError::NotFound("scene")) })?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -1017,7 +1041,7 @@ impl LightsCtl {
             send();
         }
         self.current_scene.lock().unwrap().insert(group, id);
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -1067,7 +1091,7 @@ impl LightsCtl {
         })?;
         self.current_scene.lock().unwrap().remove(&group);
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -1085,7 +1109,7 @@ impl LightsCtl {
         }
         tracing::info!("lights: atmosphere in room {group} stopped");
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         true
     }
 
@@ -1104,7 +1128,7 @@ impl LightsCtl {
             tracing::warn!("lights: {e}");
         }
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
     }
 
     /// The remote's brightness buttons: the atmosphere's brightness, by `step`.
@@ -1123,7 +1147,7 @@ impl LightsCtl {
             depth: 0.5,
         })?;
         let id = self.change_setup(|s| s.add_palette(p).map_err(LightsError::Bad))?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(id)
     }
 
@@ -1133,7 +1157,7 @@ impl LightsCtl {
         let p = req.apply(old)?;
         self.change_setup(|s| s.update_palette(p).map_err(LightsError::Bad))?;
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -1144,7 +1168,7 @@ impl LightsCtl {
             return Err(LightsError::NotFound("palette"));
         }
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -1156,7 +1180,7 @@ impl LightsCtl {
         }
         tracing::info!("lights: built-in palettes restored ({})", id.unwrap_or("all"));
         self.apply_atmospheres();
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 
@@ -1164,7 +1188,7 @@ impl LightsCtl {
     pub fn set_shortcuts(&self, group: u32, palettes: &[String]) -> Res<()> {
         self.group(group)?;
         self.change_setup(|s| s.set_shortcuts(group, palettes).map_err(LightsError::Bad))?;
-        self.emit(json!({"type": "lights"}));
+        self.changed();
         Ok(())
     }
 

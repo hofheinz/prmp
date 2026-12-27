@@ -1,33 +1,27 @@
 package io.github.hofheinz.prmp.ui.queue
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.VerticalAlignBottom
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,24 +36,35 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hofheinz.prmp.R
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
-import io.github.hofheinz.prmp.api.FavKind
+import io.github.hofheinz.prmp.api.AddMode
 import io.github.hofheinz.prmp.api.QueueEntry
+import io.github.hofheinz.prmp.api.text
 import io.github.hofheinz.prmp.app
+import io.github.hofheinz.prmp.data.PlayerRepository
 import io.github.hofheinz.prmp.data.QueueLongPress
 import io.github.hofheinz.prmp.data.SwipeAction
 import io.github.hofheinz.prmp.data.TapAction
 import io.github.hofheinz.prmp.ui.LocalNavigator
-import io.github.hofheinz.prmp.ui.MenuItem
 import io.github.hofheinz.prmp.ui.PlaylistSource
 import io.github.hofheinz.prmp.ui.TrackRow
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
 import io.github.hofheinz.prmp.ui.components.Cover
+import io.github.hofheinz.prmp.ui.components.DragHandle
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoveItems
+import io.github.hofheinz.prmp.ui.components.PlayingMark
+import io.github.hofheinz.prmp.ui.components.ScrollList
 import io.github.hofheinz.prmp.ui.components.SwipeRow
-import io.github.hofheinz.prmp.ui.components.rememberReorderState
-import io.github.hofheinz.prmp.ui.components.dragHandle
+import io.github.hofheinz.prmp.ui.components.rememberReordering
 import io.github.hofheinz.prmp.ui.components.reorderableItem
+import io.github.hofheinz.prmp.ui.components.rowColors
+import io.github.hofheinz.prmp.ui.formatDuration
+import io.github.hofheinz.prmp.ui.line
 import io.github.hofheinz.prmp.ui.plural
+import io.github.hofheinz.prmp.ui.toggleFavorite
 
 /**
  * The queue: a tab of Music ([inMusic]: its actions in a bar of its own
@@ -80,61 +85,40 @@ fun QueueScreen(inMusic: Boolean = false) {
     val list = rememberLazyListState()
     val longDrag = prefs.queueLongPress == QueueLongPress.REORDER
 
-    // Local copy in play order, reordered while dragging.
-    var entries by remember { mutableStateOf(emptyList<QueueEntry>()) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(queue) { if (!dragging) entries = queue?.inPlayOrder().orEmpty() }
-    val reorder = rememberReorderState(
-        list,
-        onSwap = { a, b ->
-            dragging = true
-            val from = entries.indexOfFirst { it.id == a }
-            val to = entries.indexOfFirst { it.id == b }
-            if (from >= 0 && to >= 0) entries = entries.toMutableList().apply { add(to, removeAt(from)) }
-        },
-        onDrop = { key ->
-            dragging = false
-            val id = key as Long
-            val to = entries.indexOfFirst { it.id == id }
-            val from = queue?.inPlayOrder()?.indexOfFirst { it.id == id } ?: -1
-            if (to >= 0 && to != from) repo.command { queueMove(id, to) } else entries = queue?.inPlayOrder().orEmpty()
-        },
-    )
+    val inOrder = remember(queue) { queue?.inPlayOrder().orEmpty() }
+    val order = rememberReordering(inOrder, QueueEntry::id, list) { e, to -> repo.exec { queueMove(e.id, to) } }
 
-    fun move(e: QueueEntry, to: Int) = repo.command { queueMove(e.id, to.coerceAtLeast(0)) }
     fun playNext(e: QueueEntry) {
-        val order = queue?.inPlayOrder().orEmpty()
-        val ci = order.indexOfFirst { it.id == current }
-        val from = order.indexOfFirst { it.id == e.id }
-        // to_index counts positions after removing the item.
-        move(e, if (from in 0..ci) ci else ci + 1)
+        val ci = order.items.indexOfFirst { it.id == current }
+        val from = order.items.indexOfFirst { it.id == e.id }
+        // The place counts after taking the entry out.
+        order.move(e, if (from in 0..ci) ci else ci + 1)
     }
     fun play(e: QueueEntry) = repo.startCommand { force -> play(itemId = e.id, force = force) }
-    fun remove(e: QueueEntry) = repo.command { queueRemove(e.id) }
-    fun moveToEnd(e: QueueEntry) = move(e, entries.size)
+    fun moveToEnd(e: QueueEntry) = order.move(e, order.items.lastIndex)
 
     fun swipe(e: QueueEntry, a: SwipeAction) {
         val t = e.track
         when (a) {
             SwipeAction.NONE -> {}
-            SwipeAction.REMOVE -> remove(e)
+            SwipeAction.REMOVE -> repo.unqueue(e, order.items.indexOfFirst { it.id == e.id })
             SwipeAction.PLAY_NOW -> play(e)
             SwipeAction.PLAY_NEXT -> playNext(e)
             SwipeAction.MOVE_TO_END -> moveToEnd(e)
-            SwipeAction.FAVORITE -> if (t != null) {
-                repo.setFavorite(FavKind.TRACK, t.id.toString(), t.favoriteKey, !repo.isFavorite(FavKind.TRACK, t.favoriteKey))
-            }
+            SwipeAction.FAVORITE -> if (t != null) repo.toggleFavorite(t)
             SwipeAction.SHOW_INFO -> if (t != null) nav.trackInfo(t.id)
         }
     }
 
     // Show the current track when the screen opens.
     LaunchedEffect(queue?.version != null) {
-        val i = queue?.inPlayOrder().orEmpty().indexOfFirst { it.id == current }
+        val i = inOrder.indexOfFirst { it.id == current }
         if (i > 0) list.scrollToItem(i - 1)
     }
 
-    val tracks = plural(R.plurals.count_tracks, entries.size)
+    val entries = order.items
+    val length = remember(entries) { entries.sumOf { it.track?.durationMs ?: 0L } }
+    val tracks = plural(R.plurals.count_tracks, entries.size) + (if (length > 0) " · " + formatDuration(length) else "")
     val count = if (shuffled) stringResource(R.string.queue_count_shuffled, tracks) else tracks
     val actions: @Composable () -> Unit = {
         IconButton(onClick = nav::smartShuffle) {
@@ -155,40 +139,22 @@ fun QueueScreen(inMusic: Boolean = false) {
                 actions()
             }
         } else {
-            AppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.nav_queue))
-                        Text(count, style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                actions = {
-                    HelpAction("queue")
-                    actions()
-                },
-            )
+            AppBar(stringResource(R.string.nav_queue), help = "queue", subtitle = count) { actions() }
         }
-        if (entries.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.queue_empty))
-                    androidx.compose.material3.TextButton(onClick = nav::smartShuffle) { Text(stringResource(R.string.smart_title)) }
-                }
+        when {
+            queue == null -> Loading()
+            entries.isEmpty() -> EmptyText(stringResource(R.string.queue_empty)) {
+                OutlinedButton(onClick = nav::smartShuffle) { Text(stringResource(R.string.smart_title)) }
             }
-        } else {
-            LazyColumn(Modifier.fillMaxSize(), state = list) {
-                items(entries, key = { it.id }, contentType = { "entry" }) { e ->
+            else -> ScrollList(list, handles = !longDrag) {
+                items(entries, key = order.key, contentType = { "entry" }) { e ->
                     val isCurrent = e.id == current
-                    val colors = if (isCurrent) {
-                        ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                    } else {
-                        ListItemDefaults.colors()
-                    }
+                    val colors = rowColors(isCurrent)
                     SwipeRow(
                         prefs.swipeStartToEnd,
                         prefs.swipeEndToStart,
                         onAction = { swipe(e, it) },
-                        modifier = reorderableItem(reorder, e.id, longPress = longDrag),
+                        modifier = reorderableItem(order.state, e.id, longPress = longDrag),
                     ) {
                         val t = e.track
                         if (t == null) {
@@ -196,7 +162,7 @@ fun QueueScreen(inMusic: Boolean = false) {
                                 leadingContent = { Cover(null, 128, Modifier.size(44.dp)) },
                                 headlineContent = { Text(stringResource(R.string.queue_missing_track)) },
                                 trailingContent = {
-                                    IconButton(onClick = { remove(e) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
+                                    IconButton(onClick = { swipe(e, SwipeAction.REMOVE) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_remove)) }
                                 },
                                 colors = colors,
                             )
@@ -204,33 +170,21 @@ fun QueueScreen(inMusic: Boolean = false) {
                             TrackRow(
                                 t,
                                 onPlayFromHere = { play(e) },
-                                supporting = listOf(t.artist, t.album).filter { it.isNotEmpty() }.joinToString(" · "),
+                                supporting = t.line,
                                 tap = TapAction.PLAY_FROM_HERE,
                                 queueActions = false,
                                 colors = colors,
                                 longPress = TapAction.SHOW_MENU,
                                 longPressEnabled = !longDrag,
                                 onLongClick = prefs.queueLongPress.asSwipe()?.let { a -> { swipe(e, a) } },
-                                trailing = {
-                                    if (isCurrent) {
-                                        Icon(Icons.Filled.GraphicEq, stringResource(R.string.queue_current), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
-                                    }
-                                    if (!longDrag) {
-                                        Icon(
-                                            Icons.Filled.DragHandle,
-                                            stringResource(R.string.action_drag),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.dragHandle(reorder, e.id).padding(horizontal = 8.dp, vertical = 12.dp),
-                                        )
-                                    }
-                                },
-                                menuExtra = { dismiss ->
-                                    MenuItem(R.string.action_play_this, Icons.Filled.PlayArrow) { dismiss(); play(e) }
-                                    if (!isCurrent) MenuItem(R.string.action_play_next, Icons.Filled.PlayArrow) { dismiss(); playNext(e) }
-                                    MenuItem(R.string.action_move_to_end, Icons.Filled.VerticalAlignBottom) { dismiss(); moveToEnd(e) }
-                                    MenuItem(R.string.action_remove, Icons.Filled.Delete) { dismiss(); remove(e) }
-                                },
-                            )
+                                mark = if (isCurrent) ({ PlayingMark() }) else null,
+                                handle = if (longDrag) null else ({ DragHandle(order, e) }),
+                            ) {
+                                MenuItem(R.string.action_play_this, Icons.Filled.PlayArrow) { play(e) }
+                                if (!isCurrent) MenuItem(R.string.action_play_next, Icons.AutoMirrored.Filled.PlaylistPlay) { playNext(e) }
+                                MoveItems(order, e)
+                                MenuItem(R.string.action_remove, Icons.Filled.Delete) { swipe(e, SwipeAction.REMOVE) }
+                            }
                         }
                     }
                 }
@@ -239,17 +193,20 @@ fun QueueScreen(inMusic: Boolean = false) {
     }
 
     if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.queue_clear_title)) },
-            text = { Text(stringResource(R.string.queue_clear_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClear = false
-                    repo.command { queueClear() }
-                }) { Text(stringResource(R.string.action_clear_queue)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        ConfirmDialog(
+            stringResource(R.string.queue_clear_title),
+            stringResource(R.string.queue_clear_text),
+            stringResource(R.string.action_clear_queue),
+            onDismiss = { confirmClear = false },
+        ) { repo.command { queueClear() } }
+    }
+}
+
+/** Take [e], which is number [at], out of the queue; can be undone. */
+private fun PlayerRepository.unqueue(e: QueueEntry, at: Int) = command {
+    queueRemove(e.id)
+    val t = e.track ?: return@command null
+    removed(text(R.string.msg_removed, t.title)) {
+        queueMove(queueAdd(tracks = listOf(t.id), mode = AddMode.END).firstItem, at.coerceAtLeast(0))
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.data.SwipeAction
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The string resource naming this action (settings, the background shown while swiping). */
@@ -49,6 +50,9 @@ private fun SwipeAction.icon(): ImageVector? = when (this) {
     SwipeAction.FAVORITE -> Icons.Filled.Favorite
     SwipeAction.SHOW_INFO -> Icons.Filled.Info
 }
+
+/** How long a row swiped away stays so while the player has not removed it. */
+private const val REMOVED_MS = 3_000L
 
 /**
  * A row that can be swiped to either side to trigger [startToEnd] or
@@ -75,7 +79,11 @@ fun SwipeRow(
         onDismiss = { value ->
             val action = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
             onAction(action)
-            if (action != SwipeAction.REMOVE) scope.launch { state.reset() }
+            scope.launch {
+                // Still here after a while: the player did not remove it.
+                if (action == SwipeAction.REMOVE) delay(REMOVED_MS)
+                state.reset()
+            }
         },
         backgroundContent = {
             val dir = state.dismissDirection

@@ -1,21 +1,25 @@
 package io.github.hofheinz.prmp.ui.components
 
-import io.github.hofheinz.prmp.ui.theme.motion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +41,30 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import io.github.hofheinz.prmp.ui.theme.motion
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/**
+ * A list with a [FastScrollbar] over it. In a list with a drag handle at the
+ * end of its rows ([handles]) the bar keeps clear of them. [totalItems] and
+ * [label] as there.
+ */
+@Composable
+fun ScrollList(
+    state: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    handles: Boolean = false,
+    totalItems: Int? = null,
+    label: ((Int) -> String?)? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = contentPadding, content = content)
+        FastScrollbar(state, Modifier.align(Alignment.TopEnd).padding(end = if (handles) 48.dp else 0.dp), totalItems, label)
+    }
+}
 
 /** Where a lazy list or grid is: positions in items (fractional), counts in items. */
 private class ScrollPosition(val first: Float, val visible: Int, val loaded: Int)
@@ -102,7 +128,7 @@ fun FastScrollbar(
     )
 }
 
-// Since 0.6.16 wider and easier to hit: a visible 8 dp handle (12 dp while
+// Wide enough to hit: a visible 8 dp handle (12 dp while
 // dragged) in a 48 dp touch target, at least 56 dp tall.
 private val TouchWidth = 48.dp
 private val ThumbWidth = 8.dp

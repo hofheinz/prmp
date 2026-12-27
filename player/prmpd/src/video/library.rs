@@ -471,6 +471,9 @@ pub struct Video {
     /// Disc title the resume position belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_title: Option<i64>,
+    /// How long what it belongs to is, where the player saw it (0.8.60).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_length_ms: Option<i64>,
     pub watched: bool,
     pub has_poster: bool,
     pub has_details: bool,
@@ -513,6 +516,7 @@ impl Video {
             added: 0,
             resume_ms: None,
             resume_title: None,
+            resume_length_ms: None,
             watched: false,
             has_poster: false,
             has_details: false,
@@ -525,6 +529,16 @@ impl Video {
             state_key: String::new(),
         }
     }
+}
+
+/// Where playback of a video stopped.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StoppedAt {
+    pub ms: i64,
+    /// The disc title it is in.
+    pub title: Option<i64>,
+    /// The length of the title or file, if known.
+    pub length_ms: Option<i64>,
 }
 
 pub struct VideoLibrary {
@@ -586,6 +600,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("title_episode", "count", "INTEGER"),
     // A disc with episodes of several seasons (0.7.12): the last.
     ("videos", "last_season", "INTEGER"),
+    // How much of a film is left (0.8.60).
+    ("video_state", "resume_length_ms", "INTEGER"),
 ];
 
 const NFO_READER: i64 = 5;
@@ -1512,7 +1528,7 @@ impl VideoLibrary {
             s.resume_ms, s.resume_title, coalesce(s.watched, 0), v.local_poster,
             NULL,
             v.series, v.season, v.disc, v.nfo, v.nfo_problem, coalesce(v.skey, v.imdb, 'path:' || v.path),
-            v.last_season
+            v.last_season, s.resume_length_ms
          FROM videos v LEFT JOIN video_state s ON s.key = coalesce(v.skey, v.imdb, 'path:' || v.path)";
 
     fn row(&self, r: &rusqlite::Row) -> rusqlite::Result<Video> {
@@ -1544,6 +1560,7 @@ impl VideoLibrary {
             nfo_problem: r.get(19)?,
             state_key: r.get(20)?,
             last_season: r.get(21)?,
+            resume_length_ms: r.get(22)?,
             path,
         })
     }
@@ -1589,16 +1606,20 @@ impl VideoLibrary {
     }
 
     /// Remember where playback stopped; `None` marks the video as watched.
-    pub fn set_resume(&self, v: &Video, at: Option<(i64, Option<i64>)>) -> anyhow::Result<()> {
-        let conn = self.db.conn();
-        let (ms, title, watched) = match at {
-            Some((ms, t)) => (Some(ms), t, 0),
-            None => (None, None, 1),
-        };
-        conn.execute(
-            "INSERT INTO video_state(key, resume_ms, resume_title, watched, updated) VALUES(?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(key) DO UPDATE SET resume_ms=?2, resume_title=?3, watched=max(watched, ?4), updated=?5",
-            params![Self::skey(v), ms, title, watched, now()],
+    pub fn set_resume(&self, v: &Video, at: Option<StoppedAt>) -> anyhow::Result<()> {
+        self.db.conn().execute(
+            "INSERT INTO video_state(key, resume_ms, resume_title, resume_length_ms, watched, updated)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(key) DO UPDATE SET resume_ms=?2, resume_title=?3, resume_length_ms=?4,
+               watched=max(watched, ?5), updated=?6",
+            params![
+                Self::skey(v),
+                at.map(|a| a.ms),
+                at.and_then(|a| a.title),
+                at.and_then(|a| a.length_ms),
+                at.is_none() as i64,
+                now()
+            ],
         )?;
         Ok(())
     }
@@ -1606,7 +1627,8 @@ impl VideoLibrary {
     /// Forget where the disc stopped (an episode ended), keeping the rest.
     pub fn clear_resume(&self, v: &Video) -> anyhow::Result<()> {
         self.db.conn().execute(
-            "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, updated = ?2 WHERE key = ?1",
+            "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, resume_length_ms = NULL, updated = ?2
+             WHERE key = ?1",
             params![Self::skey(v), now()],
         )?;
         Ok(())
@@ -1636,7 +1658,8 @@ impl VideoLibrary {
                 conn.execute("DELETE FROM title_state WHERE key = ?1", [&key])?;
                 // Keep a first episode set in the app.
                 conn.execute(
-                    "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, watched = 0 WHERE key = ?1",
+                    "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, resume_length_ms = NULL, watched = 0
+                     WHERE key = ?1",
                     [&key],
                 )?;
                 conn.execute(
@@ -1834,7 +1857,8 @@ impl VideoLibrary {
             let main = main.and_then(|t| map.get(&t).copied());
             match resume {
                 Some(None) => tx.execute(
-                    "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, main_title = ?2 WHERE key = ?1",
+                    "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, resume_length_ms = NULL, main_title = ?2
+                     WHERE key = ?1",
                     params![key, main],
                 )?,
                 Some(Some(t)) => tx.execute(
@@ -2931,7 +2955,7 @@ https://www.imdb.com/title/tt0082096/
         lib.scan().unwrap();
         let v = lib.list(VideoSort::Title).unwrap().remove(0);
         assert_eq!(v.imdb, None);
-        lib.set_resume(&v, Some((60_000, None))).unwrap();
+        lib.set_resume(&v, Some(StoppedAt { ms: 60_000, ..Default::default() })).unwrap();
         lib.set_title_episode(&v, 2, Some(5), None).unwrap();
         lib.set_title_name(&v, 3, Some("Making of")).unwrap();
         lib.set_details(&v, &serde_json::json!({"label": "Alien"})).unwrap();
@@ -2971,7 +2995,7 @@ https://www.imdb.com/title/tt0082096/
         let (a, b) = (by_path("Alien.mkv"), by_path("Alien (Director's Cut).mkv"));
         assert_eq!(a.imdb, b.imdb);
         assert_ne!(a.state_key, b.state_key);
-        lib.set_resume(&a, Some((60_000, None))).unwrap();
+        lib.set_resume(&a, Some(StoppedAt { ms: 60_000, ..Default::default() })).unwrap();
         lib.set_resume(&by_path("Alien DVD.mkv"), None).unwrap();
         assert_eq!(by_path("Alien.mkv").resume_ms, Some(60_000));
         assert_eq!(by_path("Alien (Director's Cut).mkv").resume_ms, None);
@@ -3121,19 +3145,19 @@ https://www.imdb.com/title/tt0082096/
         let boot = lib.get(boot.id).unwrap().unwrap();
         assert_eq!(boot.title, "Das Boot (Director's Cut)");
 
-        lib.set_resume(&boot, Some((61_000, Some(2)))).unwrap();
+        lib.set_resume(&boot, Some(StoppedAt { ms: 61_000, title: Some(2), length_ms: Some(90_000) })).unwrap();
         lib.set_details(&boot, &serde_json::json!({"directors": ["Wolfgang Petersen"]})).unwrap();
         lib.set_poster(&boot, &[0xff, 0xd8, 0xff, 0xe0]).unwrap();
         assert!(lib.set_poster(&boot, b"GIF89a").is_err());
         let boot = lib.get(boot.id).unwrap().unwrap();
         assert_eq!(
-            (boot.resume_ms, boot.resume_title, boot.has_details, boot.has_poster),
-            (Some(61_000), Some(2), true, true)
+            (boot.resume_ms, boot.resume_title, boot.resume_length_ms, boot.has_details, boot.has_poster),
+            (Some(61_000), Some(2), Some(90_000), true, true)
         );
         assert_eq!(lib.details(&boot).unwrap().unwrap()["directors"][0], "Wolfgang Petersen");
         lib.set_resume(&boot, None).unwrap();
         let boot = lib.get(boot.id).unwrap().unwrap();
-        assert!(boot.watched && boot.resume_ms.is_none());
+        assert!(boot.watched && boot.resume_ms.is_none() && boot.resume_length_ms.is_none());
         lib.clear_details(&boot).unwrap();
         assert!(!lib.get(boot.id).unwrap().unwrap().has_poster);
 
@@ -3192,7 +3216,7 @@ https://www.imdb.com/title/tt0082096/
         // State per title and per disc; the discs do not share it.
         lib.set_title_resume(d3, 1, None).unwrap();
         lib.set_title_resume(d3, 2, Some(90_000)).unwrap();
-        lib.set_resume(d3, Some((90_000, Some(2)))).unwrap();
+        lib.set_resume(d3, Some(StoppedAt { ms: 90_000, title: Some(2), length_ms: None })).unwrap();
         let t = lib.titles(d3).unwrap();
         assert!(t.titles[1].watched && !t.titles[2].watched);
         assert_eq!(t.titles[2].resume_ms, Some(90_000));
@@ -3257,7 +3281,7 @@ https://www.imdb.com/title/tt0082096/
         }
         lib.set_title_resume(&v, 2, None).unwrap();
         lib.set_title_resume(&v, 5, None).unwrap();
-        lib.set_resume(&v, Some((60_000, Some(3)))).unwrap();
+        lib.set_resume(&v, Some(StoppedAt { ms: 60_000, title: Some(3), length_ms: None })).unwrap();
         let t = lib.titles(&v).unwrap();
         assert!(t.known && t.playlists);
         let got: Vec<_> = t.titles.iter().map(|t| (t.id, t.role, t.episode, t.watched)).collect();

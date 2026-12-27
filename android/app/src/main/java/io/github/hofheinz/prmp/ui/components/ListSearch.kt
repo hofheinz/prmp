@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.hofheinz.prmp.R
 import java.text.Normalizer
@@ -98,6 +99,37 @@ fun SearchAction(search: ListSearch) {
     }
 }
 
+/**
+ * A field for a search, in one line: [hint] says what is searched, the
+ * keyboard's search key does [onSearch]. The cross at its end empties it;
+ * with [onClear] it is always there and does that instead. [inset] is
+ * false in a top bar.
+ */
+@Composable
+fun QueryField(
+    value: String,
+    onChange: (String) -> Unit,
+    hint: String,
+    modifier: Modifier = Modifier,
+    onClear: (() -> Unit)? = null,
+    inset: Boolean = true,
+    onSearch: () -> Unit,
+) = OutlinedTextField(
+    value = value,
+    onValueChange = { onChange(it.take(200)) },
+    placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    leadingIcon = { Icon(Icons.Filled.Search, null) },
+    trailingIcon = {
+        if (onClear != null || value.isNotEmpty()) {
+            IconButton(onClick = onClear ?: { onChange("") }) { Icon(Icons.Filled.Close, stringResource(R.string.search_clear)) }
+        }
+    },
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+    modifier = modifier.fillMaxWidth().padding(horizontal = if (inset) 16.dp else 0.dp, vertical = 4.dp),
+)
+
 /** The field of [search] when it is open, focused at once; [hint] says what it searches. */
 @Composable
 fun SearchField(search: ListSearch, hint: String, modifier: Modifier = Modifier) {
@@ -105,21 +137,13 @@ fun SearchField(search: ListSearch, hint: String, modifier: Modifier = Modifier)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (search.query.isEmpty()) focus.requestFocus() }
-    OutlinedTextField(
-        value = search.query,
-        onValueChange = { search.query = it },
-        placeholder = { Text(hint) },
-        leadingIcon = { Icon(Icons.Filled.Search, null) },
-        trailingIcon = {
-            IconButton(onClick = { if (search.query.isEmpty()) search.toggle() else search.query = "" }) {
-                Icon(Icons.Filled.Close, stringResource(R.string.search_clear))
-            }
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
-    )
+    QueryField(
+        search.query,
+        { search.query = it },
+        hint,
+        modifier.focusRequester(focus),
+        onClear = { if (search.query.isEmpty()) search.toggle() else search.query = "" },
+    ) { keyboard?.hide() }
 }
 
 /** Shown instead of a list when the search left nothing. */

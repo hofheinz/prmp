@@ -13,9 +13,9 @@ Du öffnest diese Ansicht über das Menü des Reiters [Licht](lights) oder unter
 **Intensität** bestimmt, wie stark der Effekt ist.
 
 ## Welche Lampen
-Wähle einen [Raum](lights-rooms). Dann folgen alle seine Lampen der Musik. Du kannst auch einzelne Lampen wählen.
+Wähle einen [Raum](lights-rooms). Dann folgen alle seine Lampen der Musik. Oder wähle **Einzeln gewählte Lampen** und hake sie an. Die Schaltfläche mit der Lampe lässt eine Lampe blinken.
 
-Änderungen zur Musik gehen an jede Lampe einzeln, nie an eine Gruppe. Ein Gruppenbefehl ist ein Rundruf durch das ganze Zigbee-Netz, und das Netz verkraftet nur etwa einen Rundruf pro Sekunde. Mehr Rundrufe füllen es binnen Sekunden und verzögern dann alles. Außerdem bekommt jede Lampe ihre Änderungen nicht schneller, als sie sie annimmt. Ist sie noch mit einer Änderung beschäftigt, kommen die nächsten in größerem Abstand.
+Änderungen zur Musik gehen an jede Lampe einzeln, nie an eine Gruppe. Mit einer **Zigbee-Gruppe** gehen nur die seltenen Änderungen, die für alle ihre Lampen gleich sind, als eine einzige Nachricht hinaus. Ein Gruppenbefehl ist ein Rundruf durch das ganze Zigbee-Netz, und das Netz verkraftet nur etwa einen Rundruf pro Sekunde. Mehr Rundrufe füllen es binnen Sekunden und verzögern dann alles. Außerdem bekommt jede Lampe ihre Änderungen nicht schneller, als sie sie annimmt. Ist sie noch mit einer Änderung beschäftigt, kommen die nächsten in größerem Abstand.
 
 ## Zeitabgleich
 Lampen reagieren 100–200 ms nach einem Befehl, und die Soundbar verzögert den Ton ebenfalls. Kommen die Impulse zu spät, erhöhe den Wert **… ms früher senden**. Kommen sie zu früh, verringere ihn.

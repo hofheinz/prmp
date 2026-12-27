@@ -1,6 +1,8 @@
 package io.github.hofheinz.prmp.data
 
 import io.github.hofheinz.prmp.api.ApiException
+import io.github.hofheinz.prmp.api.Part
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -8,19 +10,16 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
-import io.github.hofheinz.prmp.api.Part
 
 /** A free guide for Swiss channels (XMLTV, updated nightly; github.com/mathewmeconry/TV7_EPG_Data), suggested in the settings. */
 const val DEFAULT_GUIDE_URL = "https://raw.githubusercontent.com/mathewmeconry/TV7_EPG_Data/master/tv7_epg.xml.gz"
 
 /**
- * Since 0.6.14 the player fetches the TV guide itself (settings format 3).
- * An app that fetched it before hands its address over once: on the first
- * connection to a player that takes guide addresses and has none yet, if
- * this device is admin, the player gets the address with automatic updates
- * on. The local setting is dropped either way, unless the player could not
- * be asked (no answer, or a player before 0.6.14).
+ * The player fetches the TV guide itself. An app before 0.6.14 did
+ * (settings format 2), and hands its address over once: on the first
+ * connection to a player that has none yet, if this device is admin, the
+ * player gets the address with automatic updates on. The local setting is
+ * dropped either way, unless the player could not be asked.
  */
 class GuideHandover(
     private val repository: PlayerRepository,

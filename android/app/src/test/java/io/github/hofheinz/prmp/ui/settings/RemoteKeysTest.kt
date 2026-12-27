@@ -88,6 +88,8 @@ class RemoteKeysTest {
         assertEquals(all, found(all, " "))
         assertEquals(listOf("b"), found(all, "kultur beisp").map { it.value })
         assertEquals(listOf("b"), found(all, "12").map { it.value })
+        // Without its accents, too.
+        assertEquals(listOf("c"), found(all + KeyChoice("c", "3  Müster"), "muster").map { it.value })
         assertTrue(found(all, "zwei").isEmpty())
     }
 }

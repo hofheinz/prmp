@@ -232,6 +232,17 @@ pub struct MbidMatches {
     pub artist: Option<String>,
 }
 
+/// What a search of the library found ([`Library::search`]).
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct Found {
+    /// The album artists whose name matches.
+    pub artists: Vec<Artist>,
+    /// The albums with matching tracks.
+    pub albums: Vec<Album>,
+    /// The matching tracks, best first.
+    pub tracks: Vec<Track>,
+}
+
 /// One page of a list result.
 #[derive(Debug, Clone, Serialize)]
 pub struct Page<T> {
@@ -600,10 +611,27 @@ impl Library {
         Ok(rows)
     }
 
-    /// Full-text search over title/artist/album. Returns matching tracks and
-    /// the albums they belong to.
-    pub fn search(&self, q: &str, limit: i64) -> Result<(Vec<Album>, Vec<Track>)> {
-        let Some(fts) = fts_query(q) else { return Ok((vec![], vec![])) };
+    /// Full-text search over title/artist/album: the matching tracks, the
+    /// albums they belong to, and the album artists whose name matches; at
+    /// most `limit` of each.
+    pub fn search(&self, q: &str, limit: i64) -> Result<Found> {
+        let Some(fts) = fts_query(q) else { return Ok(Found::default()) };
+        let mut artists: Vec<Artist> = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare_cached(
+                "SELECT albumartist, max(albumartist_sort), max(albumartist_mbid), count(*) FROM albums
+                 WHERE albumartist IN (
+                    SELECT a.albumartist FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_key
+                    WHERE tracks_fts MATCH ?1
+                 ) GROUP BY albumartist ORDER BY max(albumartist_sort) COLLATE NOCASE, albumartist LIMIT ?2",
+            )?;
+            stmt.query_map(params![format!("albumartist : ({fts})"), limit], artist_from_row)?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        if !artists.is_empty() {
+            let art = self.artist_art()?;
+            artists.iter_mut().for_each(|a| art.fill(a));
+        }
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT {TRACK_COLS} FROM tracks_fts f JOIN tracks t ON t.id = f.rowid WHERE tracks_fts MATCH ?1
@@ -618,7 +646,7 @@ impl Library {
              ) ORDER BY albumartist_sort COLLATE NOCASE, title COLLATE NOCASE LIMIT ?2"
         ))?;
         let albums = stmt.query_map(params![fts, limit], album_from_row)?.collect::<rusqlite::Result<_>>()?;
-        Ok((albums, tracks))
+        Ok(Found { artists, albums, tracks })
     }
 
     /// Find a track by MusicBrainz IDs, preferring the release track, then the

@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,36 +15,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,15 +50,16 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Artist
 import io.github.hofheinz.prmp.api.ArtistCandidate
 import io.github.hofheinz.prmp.app
-import io.github.hofheinz.prmp.data.LibraryLayout
-import io.github.hofheinz.prmp.data.MbKind
+import io.github.hofheinz.prmp.ui.ArtistItems
 import io.github.hofheinz.prmp.ui.components.AppBar
 import io.github.hofheinz.prmp.ui.components.Cover
-import io.github.hofheinz.prmp.ui.components.FastScrollbar
 import io.github.hofheinz.prmp.ui.components.LayoutToggle
-import io.github.hofheinz.prmp.ui.components.indexLetter
-import io.github.hofheinz.prmp.ui.help.HelpAction
-import io.github.hofheinz.prmp.ui.rememberMusicBrainzOpener
+import io.github.hofheinz.prmp.ui.components.LinkText
+import io.github.hofheinz.prmp.ui.components.Loading
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
+import io.github.hofheinz.prmp.ui.openUrl
+import io.github.hofheinz.prmp.ui.plural
 
 /**
  * A picture from the player (an artist's, or a picture to choose from),
@@ -123,69 +108,6 @@ fun ArtistAvatar(a: Artist, size: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** The Artists tab: rows or tiles (as the albums), more pages near the end. */
-@Composable
-fun ArtistsList(artists: Paged<Artist>, loadMore: () -> Unit, retry: () -> Unit, onArtist: (String) -> Unit) {
-    val prefs by LocalContext.current.app.settings.state.collectAsStateWithLifecycle()
-    val label: (Int) -> String? = { i -> artists.items.getOrNull(i)?.let { indexLetter(it.sortName.ifBlank { it.name }) } }
-    val total = artists.total.takeIf { it >= 0 }
-    Box(Modifier.fillMaxSize()) {
-        when (prefs.albumLayout) {
-            LibraryLayout.LIST -> {
-                val listState = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    itemsIndexed(artists.items, key = { i, a -> "$i/${a.name}" }) { i, a ->
-                        if (i >= artists.items.size - 40) loadMore()
-                        ListItem(
-                            headlineContent = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text(pluralStringResource(R.plurals.album_count, a.albumCount, a.albumCount)) },
-                            leadingContent = { ArtistAvatar(a, 128, Modifier.size(48.dp)) },
-                            modifier = Modifier.clickable { onArtist(a.name) },
-                        )
-                    }
-                    item { PagerFooter(artists, retry) }
-                }
-                FastScrollbar(listState, Modifier.align(Alignment.TopEnd), totalItems = total, label = label)
-            }
-            LibraryLayout.TILES -> {
-                val gridState = rememberLazyGridState()
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(120.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    state = gridState,
-                ) {
-                    gridItemsIndexed(artists.items, key = { i, a -> "$i/${a.name}" }) { i, a ->
-                        if (i >= artists.items.size - 40) loadMore()
-                        Column(
-                            Modifier.clip(RoundedCornerShape(8.dp)).clickable { onArtist(a.name) }.padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            ArtistAvatar(a, 256, Modifier.fillMaxWidth())
-                            Text(
-                                a.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                            Text(
-                                pluralStringResource(R.plurals.album_count, a.albumCount, a.albumCount),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }) { PagerFooter(artists, retry) }
-                }
-                FastScrollbar(gridState, Modifier.align(Alignment.TopEnd), totalItems = total, label = label)
-            }
-        }
-    }
-}
-
 /** Up to four album covers in a square: 2×2 with four, else the first. */
 @Composable
 private fun CoverCollage(covers: List<String>, modifier: Modifier, shape: Shape) {
@@ -210,11 +132,11 @@ private fun CoverCollage(covers: List<String>, modifier: Modifier, shape: Shape)
  */
 @Composable
 private fun ArtistHeader(vm: ArtistViewModel) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    val api = LocalContext.current.app.repository.api
-    val uri = LocalUriHandler.current
-    // Nothing until the player answered (and nothing from older players).
-    val info = ui.info ?: return
+    val loaded by vm.info.collectAsStateWithLifecycle()
+    val picture by vm.picture.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val api = ctx.app.repository.api
+    val info = loaded.value ?: return
     val a = info.artist
     Column(Modifier.fillMaxWidth()) {
         if (a.hasFanart && api != null) {
@@ -231,52 +153,36 @@ private fun ArtistHeader(vm: ArtistViewModel) {
                     a.covers.isNotEmpty() -> CoverCollage(a.covers, Modifier.fillMaxSize(), RoundedCornerShape(8.dp))
                     else -> PersonPlaceholder(Modifier.fillMaxSize().clip(CircleShape))
                 }
-                if (ui.looking) CircularProgressIndicator()
+                if (picture.looking) CircularProgressIndicator()
             }
             Spacer(Modifier.width(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val n = a.albumCount
-                Text(pluralStringResource(R.plurals.album_count, n, n), style = MaterialTheme.typography.titleSmall)
+                Text(plural(R.plurals.count_albums, a.albumCount), style = MaterialTheme.typography.titleSmall)
                 val d = info.download
                 when {
                     info.source == "download" && d != null -> {
                         val by = listOfNotNull(d.author, d.license).joinToString(" · ")
-                        Text(
-                            stringResource(R.string.artist_picture_credit, by.ifEmpty { "?" }),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        d.page?.let { page ->
-                            Text(
-                                stringResource(R.string.artist_picture_source),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable { runCatching { uri.openUri(page) } },
-                            )
-                        }
+                        Note(stringResource(R.string.artist_picture_credit, by.ifEmpty { "?" }))
+                        val small = MaterialTheme.typography.bodySmall
+                        d.page?.let { LinkText(stringResource(R.string.artist_picture_source), small) { openUrl(ctx, it) } }
+                        d.licenseUrl?.let { LinkText(stringResource(R.string.artist_picture_license), small) { openUrl(ctx, it) } }
                     }
-                    info.source == "folder" -> Text(
-                        stringResource(R.string.artist_picture_from_folder),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    d?.state == "none" -> Text(
-                        stringResource(R.string.artist_picture_none),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    info.source == "folder" -> Note(stringResource(R.string.artist_picture_from_folder))
+                    d?.state == "none" -> Note(stringResource(R.string.artist_picture_none))
                 }
             }
         }
     }
 }
 
+@Composable
+private fun Note(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+
 /** Pictures to choose from (found by the player, which keeps small copies). */
 @Composable
 private fun ChooseArtistPicture(vm: ArtistViewModel) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
+    val ui by vm.picture.collectAsStateWithLifecycle()
     if (!ui.choosing) return
     val api = LocalContext.current.app.repository.api
     val list = ui.candidates
@@ -285,7 +191,7 @@ private fun ChooseArtistPicture(vm: ArtistViewModel) {
         title = { Text(stringResource(R.string.artist_picture_choose)) },
         text = {
             when {
-                list == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                list == null -> Loading()
                 list.isEmpty() -> Text(stringResource(R.string.artist_picture_none))
                 else -> LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     items(list, key = { "${it.mbid}/${it.file}" }) { c: ArtistCandidate ->
@@ -319,57 +225,28 @@ private fun ChooseArtistPicture(vm: ArtistViewModel) {
 }
 
 /** One album artist: picture and albums. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArtistScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
+fun ArtistScreen(onBack: () -> Unit) {
     val vm: ArtistViewModel = viewModel()
-    val albums by vm.albums.collectAsStateWithLifecycle()
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    val openMb = rememberMusicBrainzOpener()
+    val info by vm.info.collectAsStateWithLifecycle()
+    val picture by vm.picture.collectAsStateWithLifecycle()
     val settings = LocalContext.current.app.settings
     val prefs by settings.state.collectAsStateWithLifecycle()
-    val mbid = albums.items.firstNotNullOfOrNull { it.albumartistMbid?.takeIf { m -> !m.contains(';') } }
-    var menu by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(vm.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                HelpAction("music")
-                LayoutToggle(prefs.albumLayout) { l -> settings.update { it.copy(albumLayout = l) } }
-                if (mbid != null) {
-                    IconButton(onClick = { openMb(MbKind.ARTIST, mbid) }) { Icon(Icons.Filled.Info, stringResource(R.string.mb_open_artist)) }
+        AppBar(vm.name, onBack, help = "music") {
+            LayoutToggle(prefs.albumLayout) { l -> settings.update { it.copy(albumLayout = l) } }
+            info.value?.let { i ->
+                MoreMenu {
+                    ArtistItems(i.artist)
+                    HorizontalDivider()
+                    val downloaded = i.source == "download"
+                    if (!downloaded) MenuItem(R.string.artist_picture_lookup, Icons.Filled.ImageSearch, enabled = !picture.looking) { vm.lookup() }
+                    MenuItem(R.string.artist_picture_choose, Icons.Filled.PhotoLibrary, enabled = !picture.looking, onClick = vm::choose)
+                    if (downloaded) MenuItem(R.string.artist_picture_remove, Icons.Filled.Delete, onClick = vm::removePicture)
                 }
-                // Players that keep pictures of artists answered.
-                if (ui.info != null) {
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            val downloaded = ui.info?.source == "download"
-                            if (!downloaded) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.artist_picture_lookup)) },
-                                    enabled = !ui.looking,
-                                    onClick = { menu = false; vm.lookup() },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.artist_picture_choose)) },
-                                enabled = !ui.looking,
-                                onClick = { menu = false; vm.choose() },
-                            )
-                            if (downloaded) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.artist_picture_remove)) },
-                                    onClick = { menu = false; vm.removePicture() },
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-        )
-        AlbumGrid(albums, vm::more, vm::retry, onAlbum, showArtist = false, header = { ArtistHeader(vm) })
+            }
+        }
+        AlbumList(vm.albums, showArtist = false) { ArtistHeader(vm) }
     }
     ChooseArtistPicture(vm)
 }

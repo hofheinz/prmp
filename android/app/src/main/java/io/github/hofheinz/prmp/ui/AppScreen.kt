@@ -27,7 +27,7 @@ import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Part
 
 /**
- * The screens a shortcut on the home screen can open (0.8.51). [key] is
+ * The screens a shortcut on the home screen can open. [key] is
  * stored in the shortcuts people have placed: never change one. [needs]: the
  * part of the player that must be switched on for it.
  */

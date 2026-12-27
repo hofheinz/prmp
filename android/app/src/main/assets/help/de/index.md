@@ -1,6 +1,6 @@
 # Hilfe
 
-prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steuert Zigbee-Lampen. Dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
+prmp spielt Musik, Internetradio, Filme, Fernsehen, Online-Videos und Webseiten auf dem Player ab und steuert Zigbee-Lampen. Dieses Gerät ist die Fernbedienung. Die Schaltfläche **?** oben in einer Ansicht öffnet die Hilfe zu dieser Ansicht.
 
 ## Musik
 - [Läuft gerade](now-playing): der laufende Titel und die Schaltflächen für die Wiedergabe
@@ -19,9 +19,9 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Serien auf Disc](videos-series): Folgen, Nummerierung, Episodenführer
 - [Fernsehen](tv): die Sender deines Anbieters live auf dem Fernseher und das bebilderte TV-Programm
 - [Videotext](teletext): die Videotext-Seiten der Sender, in der App und auf dem Fernseher
-- [Online-Videos](online): YouTube und andere Seiten, mit Suche, Favoriten und Playlists
-- [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
 - [Aufnahmen](recordings): Sendungen aufnehmen
+- [Online-Videos](online): YouTube, die Mediatheken und andere Seiten, mit Suche, Favoriten und Playlists
+- [Webseiten](web): Seiten, die selbst streamen (z. B. Fußball), im Vollbild auf dem Fernseher
 
 ## Information
 - [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen auf dem Fernseher
@@ -38,7 +38,7 @@ prmp spielt Musik, Internetradio, Filme und Fernsehen auf dem Player ab und steu
 - [Gruppen](lights-groups)
 - [Fernbedienungen](lights-remotes)
 - [Geräte](lights-devices)
-- [Licht zur Musik](lights-music)
+- [Licht zur Musik](lights-music): Lampen, die der Musik folgen
 - [Licht: Test und Diagnose](lights-diagnostics) für das Licht zur Musik
 
 ## Einrichtung

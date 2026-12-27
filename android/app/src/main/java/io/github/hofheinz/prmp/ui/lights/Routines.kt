@@ -1,46 +1,42 @@
 package io.github.hofheinz.prmp.ui.lights
 
-import androidx.compose.foundation.clickable
+import androidx.annotation.StringRes
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -48,16 +44,16 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,20 +61,32 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
+import io.github.hofheinz.prmp.api.ApiClient
 import io.github.hofheinz.prmp.api.ApiJson
 import io.github.hofheinz.prmp.api.LightRoutine
 import io.github.hofheinz.prmp.api.LightsInfo
 import io.github.hofheinz.prmp.api.RoutineAction
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.help.HelpAction
-import io.github.hofheinz.prmp.ui.tv.clock
+import io.github.hofheinz.prmp.ui.clock
+import io.github.hofheinz.prmp.ui.components.AddMenu
+import io.github.hofheinz.prmp.ui.components.ChoiceChip
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.Menu
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
+import io.github.hofheinz.prmp.ui.components.SectionTitle
+import io.github.hofheinz.prmp.ui.components.SwitchSetting
+import io.github.hofheinz.prmp.ui.components.rememberLeaving
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.weekday
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.TextStyle
-import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Routines: what they do, the bounds the player checks (see the player's `routine.rs`). */
@@ -163,20 +171,13 @@ fun routineSummary(i: LightsInfo, r: LightRoutine): String {
 /** Weekdays (ISO, 1 = Monday) as the language shortens them, or "every day", "Mon–Fri". */
 @Composable
 private fun daysText(days: List<Int>): String {
-    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val locale = LocalLocale.current.platformLocale
     return when (days.sorted()) {
         Routines.ALL_DAYS -> stringResource(R.string.routine_days_every)
         (1..5).toList() -> stringResource(R.string.routine_days_workdays)
         listOf(6, 7) -> stringResource(R.string.routine_days_weekend)
         else -> days.sorted().joinToString(", ") { DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, locale) }
     }
-}
-
-/** "Mon 21 Dec" (as the language writes it) of [t] (Unix seconds), in this device's time zone. */
-@Composable
-private fun dayText(t: Long): String {
-    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
-    return java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale).format(Date(t * 1000))
 }
 
 /** "07:00" (or "7:00 AM") of "HH:MM". */
@@ -192,7 +193,7 @@ fun routineSchedule(r: LightRoutine): String {
     val time = r.time ?: return stringResource(R.string.routine_by_hand)
     val date = r.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     return if (date != null) {
-        stringResource(R.string.routine_once_at, dayText(date.atStartOfDay(ZoneId.systemDefault()).toEpochSecond()), timeText(time))
+        stringResource(R.string.routine_once_at, weekday(date.atStartOfDay(ZoneId.systemDefault()).toEpochSecond()), timeText(time))
     } else {
         "${daysText(r.days)} ${timeText(time)}"
     }
@@ -201,7 +202,7 @@ fun routineSchedule(r: LightRoutine): String {
 /** When a run is: "Mon 21 Dec, 06:40–07:00" for a fade, else its time. */
 @Composable
 private fun runText(r: LightRoutine, at: Long, start: Long): String =
-    if (r.fades && start != at) "${dayText(at)}, ${clock(start)}–${clock(at)}" else "${dayText(at)}, ${clock(at)}"
+    if (r.fades && start != at) "${weekday(at)}, ${clock(start)}–${clock(at)}" else "${weekday(at)}, ${clock(at)}"
 
 /** The next run, or the skipped one and the one after it; null without one. */
 @Composable
@@ -220,11 +221,15 @@ fun routineNext(r: LightRoutine): String? {
     }
 }
 
-/** A routine under way: what it is, how far, and Stop. */
+/** A routine under way: what it is, how far it is, and a button to end it. */
 @Composable
 fun RoutineRunningCard(vm: LightsModel, i: LightsInfo, r: LightRoutine) {
     val run = r.running ?: return
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+    val fading = r.fades && run.progress < 1.0
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -235,129 +240,116 @@ fun RoutineRunningCard(vm: LightsModel, i: LightsInfo, r: LightRoutine) {
                     val detail = listOfNotNull(
                         routineSummary(i, r),
                         run.offMs?.let { stringResource(R.string.routine_off_at, clock(it / 1000)) },
-                        if (r.fades && run.progress < 1.0) stringResource(R.string.routine_until, clock(run.endMs / 1000)) else null,
+                        if (fading) stringResource(R.string.routine_until, clock(run.endMs / 1000)) else null,
                     )
                     Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedButton(onClick = { vm.run { stopRoutine(r.id) } }) { Text(stringResource(R.string.routine_stop)) }
+                OutlinedButton(onClick = { vm.run { stopRoutine(r.id) } }) { Text(stringResource(R.string.action_end)) }
             }
-            if (r.fades && run.progress < 1.0) LinearProgressIndicator(progress = { run.progress.toFloat() }, modifier = Modifier.fillMaxWidth())
+            if (fading) LinearProgressIndicator(progress = { run.progress.toFloat() }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
-/** The player's clock is not set by the network: routines may run at the wrong time. */
-@Composable
-private fun ClockWarning(i: LightsInfo) {
-    if (i.clock?.synced == false) Hint(stringResource(R.string.routine_clock_unsynced))
+/** While the player's clock is not set by the network: routines may run at the wrong time. */
+private fun LazyListScope.clockWarning(i: LightsInfo) {
+    if (i.clock?.synced == false) item(key = "clock") { Hint(stringResource(R.string.routine_clock_unsynced)) }
 }
 
-/** All routines: switch them on and off, start, try, skip, edit; new ones from a template. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** How often the routines are asked for: those under way go on without events. */
+private const val ROUTINES_MS = 5_000L
+
+private fun kindIcon(kind: String): ImageVector = when (kind) {
+    RoutineAction.WAKE_UP -> Icons.Filled.WbSunny
+    RoutineAction.SLEEP -> Icons.Filled.Bedtime
+    RoutineAction.SCENE -> Icons.Filled.Lightbulb
+    RoutineAction.ATMOSPHERE -> Icons.Filled.Palette
+    else -> Icons.Filled.PowerSettingsNew
+}
+
+/** The kinds of routine, in a menu that adds one. */
+@Composable
+private fun KindItems(onKind: (String) -> Unit) {
+    for (k in Routines.KINDS) MenuItem(routineKindName(k), kindIcon(k)) { onKind(k) }
+}
+
+/** All routines: switch them on and off, start, try, skip, edit; new ones by their kind. */
 @Composable
 fun RoutinesScreen(onBack: () -> Unit, onEdit: (id: Long, kind: String) -> Unit) {
     val vm: LightsModel = viewModel()
-    val info by vm.info.collectAsStateWithLifecycle()
-    PollLights(vm, everyMs = 5000)
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    var menu by rememberSaveable { mutableStateOf<Long?>(null) }
+    val info by vm.info.state.collectAsStateWithLifecycle()
     var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
+    val add = { kind: String -> onEdit(0, kind) }
 
-    Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.routines)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                IconButton(onClick = { choosing = true }) { Icon(Icons.Filled.Add, stringResource(R.string.routine_new)) }
-                HelpAction("lights-routines")
-            },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            val i = info
-            if (i == null) {
-                CircularProgressIndicator(Modifier.padding(32.dp))
-                return@Box
-            }
-            LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                item { ClockWarning(i) }
-                items(i.routines.filter { it.running != null }, key = { "run${it.id}" }) { r -> RoutineRunningCard(vm, i, r) }
-                if (i.routines.isEmpty()) item { Hint(stringResource(R.string.routines_none)) }
-                items(i.routines, key = { "r${it.id}" }) { r ->
-                    ListItem(
-                        headlineContent = { Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Column {
-                                Text(routineSummary(i, r), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(routineSchedule(r))
-                                routineNext(r)?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                            }
-                        },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (r.time != null) {
-                                    Switch(checked = r.enabled, onCheckedChange = { on -> vm.run { updateRoutine(r.copy(enabled = on)) } })
-                                }
-                                Box {
-                                    IconButton(onClick = { menu = r.id }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                                    DropdownMenu(expanded = menu == r.id, onDismissRequest = { menu = null }) {
-                                        if (r.running != null) {
-                                            DropdownMenuItem(text = { Text(stringResource(R.string.routine_stop)) }, onClick = { menu = null; vm.run { stopRoutine(r.id) } })
-                                        } else {
-                                            DropdownMenuItem(text = { Text(stringResource(R.string.routine_start)) }, onClick = { menu = null; vm.run { startRoutine(r.id) } })
-                                            DropdownMenuItem(text = { Text(stringResource(R.string.routine_try)) }, onClick = { menu = null; vm.run { startRoutine(r.id, tryIt = true) } })
-                                        }
-                                        if (r.enabled && r.next != null) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(if (r.skipped) R.string.routine_unskip else R.string.routine_skip)) },
-                                                onClick = { menu = null; vm.run { skipRoutine(r.id, !r.skipped) } },
-                                            )
-                                        }
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.routine_edit)) }, onClick = { menu = null; onEdit(r.id, r.action.kind) })
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = null; deleting = r.id })
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.clickable { onEdit(r.id, r.action.kind) },
-                    )
-                }
-                item {
-                    OutlinedButton(onClick = { choosing = true }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.routine_new)) }
+    LightsPage(vm, stringResource(R.string.routines), "lights-routines", onBack, ROUTINES_MS, actions = { AddMenu { KindItems(add) } }) { i ->
+        clockWarning(i)
+        items(i.routines.filter { it.running != null }, key = { "run${it.id}" }) { r -> RoutineRunningCard(vm, i, r) }
+        if (i.routines.isEmpty()) {
+            item {
+                EmptyText(stringResource(R.string.routines_none)) {
+                    val menu = rememberMenu()
+                    Box {
+                        OutlinedButton(onClick = menu::show) { Text(stringResource(R.string.routine_new)) }
+                        Menu(menu) { KindItems(add) }
+                    }
                 }
             }
         }
+        items(i.routines, key = { "r${it.id}" }) { r ->
+            RoutineRow(vm, i, r, onEdit = { onEdit(r.id, r.action.kind) }, onDelete = { deleting = r.id })
+        }
     }
-    if (choosing) {
-        AlertDialog(
-            onDismissRequest = { choosing = false },
-            title = { Text(stringResource(R.string.routine_new)) },
-            text = {
-                Column {
-                    Routines.KINDS.forEach { k ->
-                        ListItem(
-                            headlineContent = { Text(routineKindName(k)) },
-                            supportingContent = { Text(stringResource(kindHint(k))) },
-                            modifier = Modifier.clickable { choosing = false; onEdit(0, k) },
-                        )
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
-    val d = deleting
-    val r = d?.let { info?.routineById(it) }
-    if (d != null && r != null) {
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.routine_delete, r.name)) },
-            confirmButton = { TextButton(onClick = { deleting = null; vm.run { deleteRoutine(d) } }) { Text(stringResource(R.string.action_delete)) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
+    deleting?.let { info.value?.routineById(it) }?.let { r -> DeleteRoutine(r, { deleting = null }) { vm.run { deleteRoutine(r.id) } } }
 }
 
+@Composable
+private fun RoutineRow(vm: LightsModel, i: LightsInfo, r: LightRoutine, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val menu = rememberMenu()
+    ListItem(
+        headlineContent = { Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Column {
+                Text(routineSummary(i, r), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(routineSchedule(r))
+                routineNext(r)?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (r.time != null) LightSwitch(r.name, r.enabled) { on -> vm.run { updateRoutine(r.copy(enabled = on)) } }
+                MoreMenu(menu) {
+                    if (r.running != null) {
+                        MenuItem(R.string.action_end, Icons.Filled.Stop) { vm.run { stopRoutine(r.id) } }
+                    } else {
+                        MenuItem(R.string.routine_start, Icons.Filled.PlayArrow) { vm.run { startRoutine(r.id) } }
+                        MenuItem(R.string.routine_try, Icons.Filled.Visibility) { vm.run { startRoutine(r.id, tryIt = true) } }
+                    }
+                    if (r.enabled && r.next != null) {
+                        if (r.skipped) {
+                            MenuItem(R.string.routine_unskip, Icons.Filled.EventAvailable) { vm.run { skipRoutine(r.id, false) } }
+                        } else {
+                            MenuItem(R.string.routine_skip, Icons.Filled.EventBusy) { vm.run { skipRoutine(r.id, true) } }
+                        }
+                    }
+                    MenuItem(R.string.action_edit, Icons.Filled.Edit, onClick = onEdit)
+                    MenuItem(R.string.action_delete, Icons.Filled.Delete, onClick = onDelete)
+                }
+            }
+        },
+        modifier = Modifier.combinedClickable(onLongClick = menu::show, onClick = onEdit),
+    )
+}
+
+@Composable
+private fun DeleteRoutine(r: LightRoutine, onDismiss: () -> Unit, onDelete: () -> Unit) = ConfirmDialog(
+    stringResource(R.string.routine_delete, r.name),
+    stringResource(R.string.routine_delete_text),
+    stringResource(R.string.action_delete),
+    onDismiss,
+    onDelete,
+)
+
+@StringRes
 private fun kindHint(kind: String): Int = when (kind) {
     RoutineAction.WAKE_UP -> R.string.routine_kind_wake_up_hint
     RoutineAction.SLEEP -> R.string.routine_kind_sleep_hint
@@ -366,331 +358,311 @@ private fun kindHint(kind: String): Int = when (kind) {
     else -> R.string.routine_kind_off_hint
 }
 
-/** When: on weekdays, once on a date, or only by hand. */
-private enum class When { DAYS, ONCE, HAND }
+/** Without what the player adds: when it runs next, whether it is running. */
+private fun LightRoutine.asSet() = copy(id = 0, next = null, skipped = false, after = null, running = null)
 
 /**
  * A routine to edit ([id]; 0: a new one of [kind]): what it does in which
- * rooms, when, and its options; try it, start it, save it.
+ * rooms, when, and its options. Trying and starting it save it first.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoutineEditor(id: Long, kind: String, onBack: () -> Unit) {
     val vm: LightsModel = viewModel()
-    val info by vm.info.collectAsStateWithLifecycle()
-    PollLights(vm, everyMs = 5000)
-    // Saved as: 0 until the player has it (try and start save first).
+    val info by vm.info.state.collectAsStateWithLifecycle()
+    // Its ID; 0 until the player has it.
     var saved by rememberSaveable { mutableLongStateOf(id) }
+    // As it was saved (a new one: as it begins), and as it is now.
+    var before by rememberSaveable(stateSaver = routineSaver) { mutableStateOf<LightRoutine?>(null) }
     var draft by rememberSaveable(stateSaver = routineSaver) { mutableStateOf<LightRoutine?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val newName = routineKindName(kind)
-    val i = info
-    if (i != null && draft == null) {
-        draft = if (id == 0L) Routines.template(kind, newName, i) else i.routineById(id)
+    val now = info.value
+    if (now != null && draft == null) {
+        before = if (id == 0L) Routines.template(kind, newName, now) else now.routineById(id)?.asSet()
+        draft = before
     }
-
-    Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(if (saved == 0L) R.string.routine_new else R.string.routine_edit)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = {
-                HelpAction("lights-routines")
-                if (saved != 0L) {
-                    var menu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = false; deleting = true })
-                    }
-                }
-            },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            val r = draft
-            if (i == null || r == null) {
-                if (i == null) CircularProgressIndicator(Modifier.padding(32.dp)) else Hint(stringResource(R.string.routine_gone), Modifier.padding(16.dp))
-                return@Box
-            }
-            val set = { n: LightRoutine -> draft = n }
-            val a = r.action
-            val problem = Routines.problem(r, i)
-            // Save (or create), then [then] with the routine's ID.
-            fun save(then: (suspend io.github.hofheinz.prmp.api.ApiClient.(Long) -> Any?)?) {
-                vm.run(after = { if (then == null) onBack() }) {
-                    val res = if (saved == 0L) createRoutine(r) else updateRoutine(r.copy(id = saved))
-                    if (saved == 0L) res.routine?.let { saved = it }
-                    if (then != null && saved != 0L) then.invoke(this, saved) else res
-                }
-            }
-            Column(
-                Modifier.widthIn(max = 840.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ClockWarning(i)
-                i.routineById(saved)?.takeIf { it.running != null }?.let { RoutineRunningCard(vm, i, it) }
-                OutlinedTextField(
-                    value = r.name,
-                    onValueChange = { set(r.copy(name = it.take(64))) },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.light_name)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                SectionTitle(stringResource(R.string.routine_what))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Routines.KINDS.forEach { k ->
-                        FilterChip(
-                            selected = a.kind == k,
-                            onClick = {
-                                if (a.kind != k) {
-                                    val rooms = if (k == RoutineAction.SCENE) r.rooms.take(1) else r.rooms
-                                    set(r.copy(action = Routines.action(k), rooms = rooms))
-                                }
-                            },
-                            label = { Text(routineKindName(k)) },
-                        )
-                    }
-                }
-                Text(stringResource(kindHint(a.kind)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                Text(stringResource(if (a.kind == RoutineAction.SCENE) R.string.routine_room else R.string.routine_rooms), style = MaterialTheme.typography.labelLarge)
-                if (i.rooms.isEmpty()) Hint(stringResource(R.string.light_no_rooms))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    i.rooms.forEach { g ->
-                        FilterChip(
-                            selected = g.id in r.rooms,
-                            onClick = {
-                                val rooms = when {
-                                    a.kind == RoutineAction.SCENE -> listOf(g.id)
-                                    g.id in r.rooms -> r.rooms - g.id
-                                    else -> r.rooms + g.id
-                                }
-                                // A scene belongs to its room.
-                                val action = if (a.kind == RoutineAction.SCENE && rooms != r.rooms) a.copy(scene = null) else a
-                                set(r.copy(rooms = rooms, action = action))
-                            },
-                            label = { Text(g.name) },
-                        )
-                    }
-                }
-
-                when (a.kind) {
-                    RoutineAction.SCENE -> {
-                        val g = r.rooms.firstOrNull()?.let(i::group)
-                        if (g != null) {
-                            Text(stringResource(R.string.light_scenes), style = MaterialTheme.typography.labelLarge)
-                            if (g.scenes.isEmpty()) Hint(stringResource(R.string.light_scenes_none))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                g.scenes.forEach { s ->
-                                    FilterChip(selected = a.scene == s.id, onClick = { set(r.copy(action = a.copy(scene = s.id))) }, label = { Text(s.name) })
-                                }
-                            }
-                        }
-                    }
-                    RoutineAction.ATMOSPHERE -> {
-                        Text(stringResource(R.string.light_atmosphere), style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            i.palettes.forEach { p ->
-                                FilterChip(
-                                    selected = a.palette == p.id,
-                                    onClick = { set(r.copy(action = a.copy(palette = p.id))) },
-                                    label = { Text(paletteName(p)) },
-                                    leadingIcon = { PaletteDots(p.colors, 12.dp) },
-                                )
-                            }
-                        }
-                    }
-                    RoutineAction.WAKE_UP, RoutineAction.SLEEP -> {
-                        val minutes = a.minutes ?: 20
-                        IntSlider({ pluralStringResource(R.plurals.routine_fade_minutes, it, it) }, minutes, 1..Routines.MAX_MINUTES) {
-                            set(r.copy(action = a.copy(minutes = it)))
-                        }
-                        if (a.kind == RoutineAction.WAKE_UP) {
-                            val end = a.brightness ?: 254
-                            val start = (a.startBrightness ?: 1).coerceAtMost(end)
-                            IntSlider({ stringResource(R.string.routine_end_brightness, percent(it)) }, end, 1..254) {
-                                set(r.copy(action = a.copy(brightness = it, startBrightness = start.coerceAtMost(it))))
-                            }
-                            // Slider from warm (left) to cold: mired falls.
-                            val mired = (a.colorTemp ?: 250).coerceIn(Routines.MIRED_COLD, Routines.MIRED_WARM)
-                            IntSlider(
-                                { stringResource(R.string.routine_end_white, Routines.kelvin(Routines.MIRED_WARM + Routines.MIRED_COLD - it)) },
-                                Routines.MIRED_WARM + Routines.MIRED_COLD - mired,
-                                Routines.MIRED_COLD..Routines.MIRED_WARM,
-                            ) { set(r.copy(action = a.copy(colorTemp = Routines.MIRED_WARM + Routines.MIRED_COLD - it))) }
-                            IntSlider({ stringResource(R.string.routine_start_brightness, it) }, start, 1..minOf(64, end)) {
-                                set(r.copy(action = a.copy(startBrightness = it)))
-                            }
-                            Text(stringResource(R.string.routine_start_brightness_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                SectionTitle(stringResource(R.string.routine_when))
-                val mode = when {
-                    r.time == null -> When.HAND
-                    r.date != null -> When.ONCE
-                    else -> When.DAYS
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == When.DAYS,
-                        onClick = { set(r.copy(time = r.time ?: "07:00", date = null, days = r.days.ifEmpty { Routines.ALL_DAYS })) },
-                        label = { Text(stringResource(R.string.routine_when_days)) },
-                    )
-                    FilterChip(
-                        selected = mode == When.ONCE,
-                        onClick = { set(r.copy(time = r.time ?: "07:00", date = r.date ?: LocalDate.now().plusDays(1).toString())) },
-                        label = { Text(stringResource(R.string.routine_when_once)) },
-                    )
-                    FilterChip(
-                        selected = mode == When.HAND,
-                        onClick = { set(r.copy(time = null, date = null)) },
-                        label = { Text(stringResource(R.string.routine_by_hand)) },
-                    )
-                }
-                if (mode == When.HAND) {
-                    Text(stringResource(R.string.routine_by_hand_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { picking = "time" }) { Text(timeText(r.time ?: "07:00")) }
-                        if (mode == When.ONCE) {
-                            val date = r.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
-                            OutlinedButton(onClick = { picking = "date" }) { Text(dayText(date.atStartOfDay(ZoneId.systemDefault()).toEpochSecond())) }
-                        }
-                    }
-                    if (mode == When.DAYS) {
-                        val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            (1..7).forEach { d ->
-                                FilterChip(
-                                    selected = d in r.days,
-                                    onClick = { set(r.copy(days = if (d in r.days) r.days - d else (r.days + d).sorted())) },
-                                    label = { Text(DayOfWeek.of(d).getDisplayName(TextStyle.SHORT, locale)) },
-                                )
-                            }
-                        }
-                    }
-                    if (r.fades) {
-                        val m = a.minutes ?: 20
-                        Text(
-                            if (a.kind == RoutineAction.WAKE_UP) pluralStringResource(R.plurals.routine_wake_up_when, m, m, timeText(r.time ?: "07:00"))
-                            else pluralStringResource(R.plurals.routine_sleep_when, m, timeText(r.time ?: "22:30"), m),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // The next run as the player has it, while the schedule is as saved.
-                    i.routineById(saved)
-                        ?.takeIf { s -> (s.time to s.days) == (r.time to r.days) && (s.date to s.enabled) == (r.date to r.enabled) && s.action == r.action }
-                        ?.let { routineNext(it) }
-                        ?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
-                    LabelledSwitch(stringResource(R.string.routine_only_if_off), stringResource(R.string.routine_only_if_off_hint), r.onlyIfOff) {
-                        set(r.copy(onlyIfOff = it))
-                    }
-                }
-                LabelledSwitch(stringResource(R.string.routine_off_after), stringResource(R.string.routine_off_after_hint), r.offAfter != null) {
-                    set(r.copy(offAfter = if (it) 60 else null))
-                }
-                r.offAfter?.let { off ->
-                    IntSlider({ pluralStringResource(R.plurals.routine_off_after_minutes, it, it) }, off, 5..Routines.MAX_OFF_AFTER, step = 5) {
-                        set(r.copy(offAfter = it))
-                    }
-                }
-                if (mode != When.HAND) {
-                    LabelledSwitch(stringResource(R.string.routine_enabled), null, r.enabled) { set(r.copy(enabled = it)) }
-                }
-
-                problem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(enabled = problem == null, onClick = { save { id -> startRoutine(id, tryIt = true) } }) { Text(stringResource(R.string.routine_try)) }
-                    OutlinedButton(enabled = problem == null, onClick = { save { id -> startRoutine(id) } }) { Text(stringResource(R.string.routine_start)) }
-                    Spacer(Modifier.weight(1f))
-                    Button(enabled = problem == null, onClick = { save(null) }) { Text(stringResource(R.string.action_save)) }
-                }
-                Text(stringResource(R.string.routine_try_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-
     val r = draft
+    val changed = r != before
+    val unsaved = changed || saved == 0L
+    val problem = if (now != null && r != null) Routines.problem(r, now) else null
+
+    // Saves what is not saved yet, then does [then] with its ID, or leaves.
+    fun save(then: (suspend ApiClient.(Long) -> Any)? = null) {
+        if (r == null) return
+        if (problem != null) return vm.repo.message(problem)
+        if (!unsaved && then == null) return onBack()
+        vm.run(after = { if (then == null) onBack() }) {
+            var answer: Any = Unit
+            if (unsaved) {
+                val i = if (saved == 0L) createRoutine(r) else updateRoutine(r.copy(id = saved))
+                if (saved == 0L) saved = i.routine ?: 0
+                before = r
+                answer = i
+            }
+            then?.invoke(this, saved) ?: answer
+        }
+    }
+    val leave = rememberLeaving(changed, onSave = ::save, onBack = onBack)
+
+    val actions: @Composable RowScope.() -> Unit = {
+        if (r != null) TextButton(onClick = { save() }) { Text(stringResource(R.string.action_save)) }
+        if (saved != 0L && r != null) MoreMenu { MenuItem(R.string.action_delete, Icons.Filled.Delete) { deleting = true } }
+    }
+    val title = stringResource(if (saved == 0L) R.string.routine_new else R.string.routine_edit)
+    LightsPage(vm, title, "lights-routines", leave, ROUTINES_MS, actions) { i ->
+        if (r == null) {
+            item { EmptyText(stringResource(R.string.routine_gone)) }
+            return@LightsPage
+        }
+        val set = { n: LightRoutine -> draft = n }
+        clockWarning(i)
+        i.routineById(saved)?.takeIf { it.running != null }?.let { item(key = "running") { RoutineRunningCard(vm, i, it) } }
+        item(key = "name") {
+            OutlinedTextField(
+                value = r.name,
+                onValueChange = { set(r.copy(name = it.take(64))) },
+                singleLine = true,
+                label = { Text(stringResource(R.string.name_label)) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+        }
+        item(key = "what") { What(i, r, set) }
+        item(key = "when") { When(r, set, next = if (changed) null else i.routineById(saved)) }
+        item(key = "after") { Afterwards(r, set) }
+        item(key = "start") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                problem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = problem == null, onClick = { save { startRoutine(it, tryIt = true) } }) {
+                        Text(stringResource(if (unsaved) R.string.routine_save_try else R.string.routine_try))
+                    }
+                    OutlinedButton(enabled = problem == null, onClick = { save { startRoutine(it) } }) {
+                        Text(stringResource(if (unsaved) R.string.routine_save_start else R.string.routine_start))
+                    }
+                }
+                Hint(stringResource(R.string.routine_try_hint), inset = false)
+            }
+        }
+    }
+    if (deleting && r != null) DeleteRoutine(r, { deleting = false }) { vm.run(after = { onBack() }) { deleteRoutine(saved) } }
+}
+
+/** Chips side by side, on as many lines as they need. */
+@Composable
+private fun Chips(content: @Composable () -> Unit) {
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
+
+@Composable
+private fun Label(@StringRes text: Int) {
+    Text(stringResource(text), Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+}
+
+/** What the routine does, and in which rooms. */
+@Composable
+private fun What(i: LightsInfo, r: LightRoutine, set: (LightRoutine) -> Unit) {
+    val a = r.action
+    val scene = a.kind == RoutineAction.SCENE
+    Column {
+        SectionTitle(stringResource(R.string.routine_what))
+        Chips {
+            for (k in Routines.KINDS) {
+                ChoiceChip(routineKindName(k), a.kind == k) {
+                    if (a.kind != k) set(r.copy(action = Routines.action(k), rooms = if (k == RoutineAction.SCENE) r.rooms.take(1) else r.rooms))
+                }
+            }
+        }
+        Hint(stringResource(kindHint(a.kind)))
+
+        Label(if (scene) R.string.light_room else R.string.routine_rooms)
+        if (i.rooms.isEmpty()) Hint(stringResource(R.string.light_no_rooms))
+        Chips {
+            for (g in i.rooms) {
+                val on = g.id in r.rooms
+                ChoiceChip(g.name, on) {
+                    when {
+                        // A scene belongs to its room.
+                        scene -> if (!on) set(r.copy(rooms = listOf(g.id), action = a.copy(scene = null)))
+                        on -> set(r.copy(rooms = r.rooms - g.id))
+                        else -> set(r.copy(rooms = r.rooms + g.id))
+                    }
+                }
+            }
+        }
+
+        when (a.kind) {
+            RoutineAction.SCENE -> r.rooms.firstOrNull()?.let(i::group)?.let { g ->
+                Label(R.string.light_scenes)
+                if (g.scenes.isEmpty()) Hint(stringResource(R.string.light_scenes_none))
+                Chips { for (s in g.scenes) ChoiceChip(s.name, a.scene == s.id) { set(r.copy(action = a.copy(scene = s.id))) } }
+            }
+            RoutineAction.ATMOSPHERE -> {
+                Label(R.string.light_atmosphere)
+                Chips { for (p in i.palettes) PaletteChip(p, a.palette == p.id) { set(r.copy(action = a.copy(palette = p.id))) } }
+            }
+            RoutineAction.WAKE_UP, RoutineAction.SLEEP -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                WholeSlider(a.minutes ?: 20, 1..Routines.MAX_MINUTES, label = { pluralStringResource(R.plurals.routine_fade_minutes, it, it) }) {
+                    set(r.copy(action = a.copy(minutes = it)))
+                }
+                if (a.kind == RoutineAction.WAKE_UP) WakeUpLight(a) { set(r.copy(action = it)) }
+            }
+        }
+    }
+}
+
+/** How a wake-up light begins and ends. */
+@Composable
+private fun WakeUpLight(a: RoutineAction, set: (RoutineAction) -> Unit) {
+    val end = a.brightness ?: 254
+    val start = (a.startBrightness ?: 1).coerceAtMost(end)
+    WholeSlider(end, 1..254, label = { stringResource(R.string.routine_end_brightness, percent(it)) }) {
+        set(a.copy(brightness = it, startBrightness = start.coerceAtMost(it)))
+    }
+    // From warm (left) to cold: mired falls.
+    val ends = Routines.MIRED_WARM + Routines.MIRED_COLD
+    val mired = (a.colorTemp ?: 250).coerceIn(Routines.MIRED_COLD, Routines.MIRED_WARM)
+    WholeSlider(
+        ends - mired,
+        Routines.MIRED_COLD..Routines.MIRED_WARM,
+        label = { stringResource(R.string.routine_end_white, Routines.kelvin(ends - it)) },
+    ) { set(a.copy(colorTemp = ends - it)) }
+    WholeSlider(start, 1..minOf(64, end), label = { stringResource(R.string.routine_start_brightness, it) }) { set(a.copy(startBrightness = it)) }
+    Hint(stringResource(R.string.routine_start_brightness_hint), inset = false)
+}
+
+/** What is asked for in a dialog. */
+private enum class Picking { TIME, DATE }
+
+/** When it runs: on weekdays, once on a date, or only by hand; [next]: the routine as the player has it, for its next run. */
+@Composable
+private fun When(r: LightRoutine, set: (LightRoutine) -> Unit, next: LightRoutine?) {
+    var picking by rememberSaveable { mutableStateOf<Picking?>(null) }
+    val time = r.time
+    val once = time != null && r.date != null
+    Column {
+        SectionTitle(stringResource(R.string.routine_when))
+        Chips {
+            ChoiceChip(stringResource(R.string.routine_when_days), time != null && !once) {
+                set(r.copy(time = time ?: DEFAULT_TIME, date = null, days = r.days.ifEmpty { Routines.ALL_DAYS }))
+            }
+            ChoiceChip(stringResource(R.string.routine_when_once), once) {
+                set(r.copy(time = time ?: DEFAULT_TIME, date = r.date ?: LocalDate.now().plusDays(1).toString()))
+            }
+            ChoiceChip(stringResource(R.string.routine_by_hand), time == null) { set(r.copy(time = null, date = null)) }
+        }
+        if (time == null) {
+            Hint(stringResource(R.string.routine_by_hand_hint))
+            return@Column
+        }
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picking = Picking.TIME }) { Text(timeText(time)) }
+            if (once) {
+                OutlinedButton(onClick = { picking = Picking.DATE }) {
+                    Text(weekday(dateOf(r).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()))
+                }
+            }
+        }
+        if (!once) {
+            val locale = LocalLocale.current.platformLocale
+            Chips {
+                for (d in Routines.ALL_DAYS) {
+                    ChoiceChip(DayOfWeek.of(d).getDisplayName(TextStyle.SHORT, locale), d in r.days) {
+                        set(r.copy(days = if (d in r.days) r.days - d else (r.days + d).sorted()))
+                    }
+                }
+            }
+        }
+        if (r.fades) {
+            val m = r.action.minutes ?: 20
+            Hint(
+                if (r.action.kind == RoutineAction.WAKE_UP) {
+                    pluralStringResource(R.plurals.routine_wake_up_when, m, m, timeText(time))
+                } else {
+                    pluralStringResource(R.plurals.routine_sleep_when, m, timeText(time), m)
+                },
+            )
+        }
+        next?.let { routineNext(it) }?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        }
+        SwitchSetting(stringResource(R.string.routine_only_if_off), r.onlyIfOff, stringResource(R.string.routine_only_if_off_hint)) {
+            set(r.copy(onlyIfOff = it))
+        }
+        SwitchSetting(stringResource(R.string.routine_enabled), r.enabled) { set(r.copy(enabled = it)) }
+    }
     when (picking) {
-        "time" -> if (r != null) {
-            val (h, m) = (r.time ?: "07:00").split(':').map { it.toIntOrNull() ?: 0 }
-            val state = rememberTimePickerState(initialHour = h, initialMinute = m, is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current))
-            AlertDialog(
-                onDismissRequest = { picking = null },
-                text = { TimePicker(state) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        picking = null
-                        draft = r.copy(time = "%02d:%02d".format(state.hour, state.minute))
-                    }) { Text(stringResource(R.string.action_ok)) }
-                },
-                dismissButton = { TextButton(onClick = { picking = null }) { Text(stringResource(R.string.action_cancel)) } },
-            )
+        Picking.TIME -> TimeDialog(time ?: DEFAULT_TIME, { picking = null }) { set(r.copy(time = it)) }
+        Picking.DATE -> DateDialog(dateOf(r), { picking = null }) { set(r.copy(date = it.toString())) }
+        null -> {}
+    }
+}
+
+/** Whether the rooms go off some time after it. */
+@Composable
+private fun Afterwards(r: LightRoutine, set: (LightRoutine) -> Unit) {
+    Column {
+        SwitchSetting(stringResource(R.string.routine_off_after), r.offAfter != null, stringResource(R.string.routine_off_after_hint)) {
+            set(r.copy(offAfter = if (it) 60 else null))
         }
-        "date" -> if (r != null) {
-            val today = LocalDate.now()
-            val initial = r.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
-            // The picker counts in UTC days.
-            val state = rememberDatePickerState(
-                initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-                selectableDates = object : SelectableDates {
-                    override fun isSelectableDate(utcTimeMillis: Long) =
-                        !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isBefore(today)
-                },
-            )
-            DatePickerDialog(
-                onDismissRequest = { picking = null },
-                confirmButton = {
-                    TextButton(onClick = {
-                        picking = null
-                        state.selectedDateMillis?.let { ms ->
-                            draft = r.copy(date = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString())
-                        }
-                    }) { Text(stringResource(R.string.action_ok)) }
-                },
-                dismissButton = { TextButton(onClick = { picking = null }) { Text(stringResource(R.string.action_cancel)) } },
-            ) { DatePicker(state) }
+        r.offAfter?.let { off ->
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                WholeSlider(off, 5..Routines.MAX_OFF_AFTER, step = 5, label = { pluralStringResource(R.plurals.routine_off_after_minutes, it, it) }) {
+                    set(r.copy(offAfter = it))
+                }
+            }
         }
     }
-    if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text(stringResource(R.string.routine_delete, r?.name.orEmpty())) },
-            confirmButton = {
-                TextButton(onClick = { deleting = false; vm.run(after = { onBack() }) { deleteRoutine(saved) } }) { Text(stringResource(R.string.action_delete)) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
+}
+
+/** The time a routine gets that had none. */
+private const val DEFAULT_TIME = "07:00"
+
+/** The day a routine that runs once does. */
+private fun dateOf(r: LightRoutine): LocalDate = r.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+
+/** Asks for a time, "HH:MM". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(time: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    val (h, m) = time.split(':').map { it.toIntOrNull() ?: 0 }
+    val state = rememberTimePickerState(initialHour = h, initialMinute = m, is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { TimePicker(state) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onOk("%02d:%02d".format(Locale.ROOT, state.hour, state.minute))
+            }) { Text(stringResource(R.string.action_ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** Asks for a date from today on. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateDialog(date: LocalDate, onDismiss: () -> Unit, onOk: (LocalDate) -> Unit) {
+    val today = LocalDate.now()
+    // The picker counts in UTC days.
+    fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = !day(utcTimeMillis).isBefore(today)
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                state.selectedDateMillis?.let { onOk(day(it)) }
+            }) { Text(stringResource(R.string.action_ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    ) { DatePicker(state) }
 }
 
 /** Brightness 1–254 as a percentage. */
 private fun percent(b: Int): Int = (b * 100f / 254f).roundToInt().coerceAtLeast(1)
-
-/** A whole-number slider with its label (showing the value while it moves), set when released. */
-@Composable
-private fun IntSlider(label: @Composable (Int) -> String, value: Int, range: IntRange, step: Int = 1, onSet: (Int) -> Unit) {
-    var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    Text(label(((v / step).roundToInt() * step).coerceIn(range.first, range.last)), style = MaterialTheme.typography.labelMedium)
-    Slider(
-        value = v,
-        onValueChange = { v = it },
-        onValueChangeFinished = { onSet(((v / step).roundToInt() * step).coerceIn(range.first, range.last)) },
-        valueRange = range.first.toFloat()..range.last.toFloat(),
-    )
-}
-
-/** A switch with a label and a line of explanation. */
-@Composable
-private fun LabelledSwitch(label: String, hint: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}

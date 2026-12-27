@@ -6072,6 +6072,77 @@ that the other needs an update.
 own test runs every command's definition. The app's client ran against a
 real player (`LiveServerTest`), as did prmpctl's commands.
 
+### 8.13zzzj Audit before 1.0.0, fourth part: one way to operate the app (0.8.60)
+
+*Observed* (reading every screen beside the others, then drawing all of
+them): each screen had been written when its part came, and had its own
+version of the same things.
+
+- Every screen loaded in its own way: some turned a failed request into
+  an empty list, some kept the circle for ever, few offered a second try.
+- Errors were the player's English sentence in some places, a text of the
+  app in others, an exception's name in a few.
+- "Add" was a round button, a button in the content, a row or a menu
+  entry. Removing asked in some lists, had "Undo" in others, neither in
+  the rest. What a long press did differed from the ⋮ beside it.
+- Seven lists that can be sorted by hand each kept their own copy of the
+  order. When the player refused a move, some went on showing it; quick
+  edits of an online playlist ended in a version conflict.
+- The chosen one of several chips was told by its colour alone.
+- On a phone with many tabs, the navigation bar cut the names of the tabs.
+
+*Decided*: ten rules in `docs/STYLE.md`, "How the app is
+operated", and one part in the code for each of them. A screen says what
+it shows, not how it loads, asks, sorts or reports.
+
+*Changed*:
+
+- **Data**: `Loader` and `Loaded` hold what is loaded, whether it is
+  loading and why it failed; `Lookup` the same for a search; `Pager` for
+  long lists; `EditableList` a list others change too: a change shows at
+  once, and is taken back when the player refuses it.
+  `PlayerRepository.why` turns every error into a text of the app, by the
+  error's code.
+- **Components**: `LoadBox` and `KeptBox`, `EmptyText`, `AddMenu`,
+  `MoreMenu` and `MenuItem`, `ConfirmDialog`, `NameDialog`,
+  `AddressDialog`, `SwitchSetting` and `ChoiceSetting`, `ChoiceChip`,
+  `LiveSlider`, `TabPages`, `rememberLeaving`, `Sending`. The lights'
+  ten screens share `LightsPage`.
+- **What one notices**: **+** and **⋮** are in the same places
+  everywhere; a long press opens the menu of the row; "Try again" after a
+  failure; removing a single entry can be undone, and what was made by
+  hand is asked about; the menu moves an entry to the top or the end.
+  Chosen chips have a tick. The tabs are in one order: favourites,
+  playlists, search, history.
+- **Recordings**: a tap plays, the menu has the rest, ending one asks with
+  the same words everywhere. The player lists what runs or is planned
+  first, in the order it comes.
+- **Channels**: the editor has search and **+**; importing a list is a
+  dialog of it.
+- **Films**: the picture shows the share seen. The player keeps a video's
+  length with the place in it (`video_state.resume_length_ms`, a new
+  column that is added by itself).
+- **Lights**: a routine asks before it is left with changes. The player
+  tells all devices when one of them switches a light (`lights::changed`,
+  at most twice a second), so that the others need not wait for their next
+  look.
+- **Navigation bar**: the names of the tabs are measured; where one does
+  not fit, all are left out, and the icons carry them for TalkBack. The
+  mark of the chosen tab is then no wider than a tab.
+- **Texts**: one word for one thing (`docs/STYLE.md`).
+
+*Found while drawing*: the lists of albums and artists opened at their
+end when the first page came while the empty list was on the screen (the
+row "loading" kept its place as the first one visible). It now has a name
+of its own.
+
+*Checked*: every screen was drawn on a phone and on a wide window with a
+real player behind it, and the app's client ran against that player
+(`LiveServerTest`).
+
+*Not done*: rooms and scenes cannot be sorted by hand; that needs an order
+kept by the player.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`

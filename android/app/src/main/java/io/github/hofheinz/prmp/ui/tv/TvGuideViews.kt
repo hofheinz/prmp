@@ -1,10 +1,6 @@
 package io.github.hofheinz.prmp.ui.tv
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.OndemandVideo
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,29 +16,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Surface
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,73 +59,26 @@ import io.github.hofheinz.prmp.api.Part
 import io.github.hofheinz.prmp.api.Programme
 import io.github.hofheinz.prmp.api.Recording
 import io.github.hofheinz.prmp.app
-import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Calendar
-import java.util.Date
+import io.github.hofheinz.prmp.data.Loader
 import io.github.hofheinz.prmp.data.has
-
-/** Unix seconds, renewed every [everyMs]. */
-@Composable
-fun rememberNow(everyMs: Long = 30_000): Long {
-    val now by produceState(System.currentTimeMillis() / 1000) {
-        while (true) {
-            delay(everyMs)
-            value = System.currentTimeMillis() / 1000
-        }
-    }
-    return now
-}
-
-/**
- * Whether times are shown with 24 hours, as set in Android (Settings →
- * Date & time), which the language's own format does not follow; set by
- * the app when it starts or comes back to the front.
- */
-@Volatile
-var clock24: Boolean? = null
-
-/** Time of day of [t] (Unix seconds), short, in this device's format (12 or 24 hours) and time zone. */
-fun clock(t: Long): String {
-    val key = Triple(java.util.Locale.getDefault(), java.util.TimeZone.getDefault(), clock24)
-    val (_, fmt) = clockFormat?.takeIf { it.first == key } ?: (key to newClockFormat(key.first, key.third)).also { clockFormat = it }
-    return synchronized(fmt) { fmt.format(Date(t * 1000)) }
-}
-
-/** The format of [clock] for its settings: making one takes long, and lists show many times. */
-@Volatile
-private var clockFormat: Pair<Triple<java.util.Locale, java.util.TimeZone, Boolean?>, DateFormat>? = null
-
-private fun newClockFormat(locale: java.util.Locale, hours24: Boolean?): DateFormat = when (hours24) {
-    null -> DateFormat.getTimeInstance(DateFormat.SHORT, locale)
-    else -> java.text.SimpleDateFormat(
-        android.text.format.DateFormat.getBestDateTimePattern(locale, if (hours24) "Hm" else "hm"),
-        locale,
-    )
-}
-
-internal fun dayStart(t: Long): Long = Calendar.getInstance().run {
-    timeInMillis = t * 1000
-    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    timeInMillis / 1000
-}
-
-/** Days from [today] to [day], both midnights; a change to or from summer time in between does not matter. */
-internal fun daysBetween(today: Long, day: Long): Long = Math.floorDiv(day - today + 7200, 86400L)
-
-@Composable
-internal fun dayLabel(day: Long, today: Long): String = when (daysBetween(today, day)) {
-    0L -> stringResource(R.string.tv_guide_today)
-    1L -> stringResource(R.string.tv_guide_tomorrow)
-    else -> androidx.compose.ui.platform.LocalLocale.current.platformLocale.let { locale ->
-        // "Mon 12 Jan", "Mo., 12. Jan.": as the language writes it.
-        java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale).format(Date(day * 1000))
-    }
-}
+import io.github.hofheinz.prmp.ui.clock
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.LoadBox
+import io.github.hofheinz.prmp.ui.dayLabel
+import io.github.hofheinz.prmp.ui.dayStart
+import io.github.hofheinz.prmp.ui.rememberNow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** How far the programme has run at [now] (Unix seconds): 0…1. */
 fun Programme.progress(now: Long): Float =
     if (stop > start) ((now - start).toFloat() / (stop - start)).coerceIn(0f, 1f) else 0f
+
+/** How far [p], which is on, has run at [now]. */
+@Composable
+internal fun RunBar(p: Programme, now: Long, modifier: Modifier = Modifier) {
+    LinearProgressIndicator(progress = { p.progress(now) }, modifier = modifier.fillMaxWidth(), drawStopIndicator = {})
+}
 
 /** Under a channel in the list: what runs now (with progress) and next. */
 @Composable
@@ -136,11 +88,7 @@ fun NowNext(list: List<Programme>, now: Long) {
     Column {
         if (current != null) {
             Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LinearProgressIndicator(
-                progress = { current.progress(now) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                drawStopIndicator = {},
-            )
+            RunBar(current, now, Modifier.padding(vertical = 3.dp))
         }
         if (next != null) {
             Text(
@@ -197,13 +145,7 @@ private fun ProgrammeRow(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (rec != null) RecordingNote(rec)
-                if (on) {
-                    LinearProgressIndicator(
-                        progress = { p.progress(now) },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        drawStopIndicator = {},
-                    )
-                }
+                if (on) RunBar(p, now, Modifier.padding(vertical = 4.dp))
                 if (expanded && p.image != null) {
                     GuidePicture(
                         p,
@@ -252,29 +194,24 @@ internal fun MediathekButton(p: Programme) {
 /**
  * A channel's programmes: one continuous list over all days (a heading per
  * day, kept at the top while its day scrolls by); the day chips follow the
- * list, and a chip scrolls to its day (0.6.16; before, one day at a time).
+ * list, and a chip scrolls to its day.
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Unit, canRecord: Boolean = false) {
+fun ChannelGuideSheet(channel: Channel, canRecord: Boolean, onWatch: () -> Unit, onDismiss: () -> Unit) {
     val repo = LocalContext.current.app.repository
     val now = rememberNow()
     val recordings = rememberActiveRecordings(canRecord)
     val snap by repo.status.collectAsStateWithLifecycle()
     val mediathek = snap.has(Part.MEDIATHEK)
-    val guide by produceState<List<Programme>?>(null, channel.id) {
-        value = try {
-            repo.api?.guide(channel.id)?.programmes.orEmpty()
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            emptyList()
-        }
-    }
-    val today = dayStart(now)
     val scope = rememberCoroutineScope()
+    val loader = remember(channel.id) { Loader(repo, scope) { guide(channel.id).programmes } }
+    LaunchedEffect(loader) { loader.load() }
+    val guide by loader.state.collectAsStateWithLifecycle()
+    val today = dayStart(now)
     var open by rememberSaveable(channel.id) { mutableStateOf<Long?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 760.dp)) {
+        Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 ChannelLogo(channel)
                 Spacer(Modifier.width(12.dp))
@@ -285,16 +222,10 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                 Button(onClick = { onWatch(); onDismiss() }) { Text(stringResource(R.string.tv_guide_watch)) }
             }
             Spacer(Modifier.height(8.dp))
-            val list = guide
-            when {
-                list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                list.none { it.stop > now } -> Text(
-                    stringResource(R.string.tv_guide_none),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(32.dp),
-                )
-                else -> {
+            LoadBox(guide, loader::retry) { list ->
+                if (list.none { it.stop > now }) {
+                    EmptyText(stringResource(R.string.tv_guide_none))
+                } else {
                     val byDay = list.filter { it.stop > now }.groupBy { dayStart(it.start) }.toSortedMap()
                     val days = byDay.keys.toList()
                     // Where each day's heading is in the list: heading, then its programmes.
@@ -314,6 +245,7 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
                     LaunchedEffect(shownDay) { chips.animateScrollToItem(days.indexOf(shownDay).coerceAtLeast(0)) }
                     LazyRow(state = chips, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(days) { d ->
+                            // Where the list is: no choice, so no tick.
                             FilterChip(
                                 selected = d == shownDay,
                                 onClick = { scope.launch { state.animateScrollToItem(headingAt.getValue(d)) } },
@@ -353,13 +285,14 @@ fun ChannelGuideSheet(channel: Channel, onDismiss: () -> Unit, onWatch: () -> Un
 @Composable
 private fun rememberProgrammes(channel: Channel, now: Long): List<Programme> = key(channel.id) {
     val repo = LocalContext.current.app.repository
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { repo.tvChanged.collect { refresh++ } }
     val list by produceState<List<Programme>>(emptyList(), refresh) {
         value = try {
             repo.api?.guide(channel.id, now - 3600, now + 12 * 3600)?.programmes.orEmpty()
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             emptyList()
         }
     }
@@ -413,11 +346,7 @@ fun OnAir(channel: Channel) {
             listOfNotNull(current.subtitle, current.details()).forEach {
                 Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LinearProgressIndicator(
-                progress = { current.progress(now) },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-                drawStopIndicator = {},
-            )
+            RunBar(current, now, Modifier.padding(top = 8.dp, bottom = 2.dp))
             Row(Modifier.fillMaxWidth()) {
                 Text(clock(current.start), style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))

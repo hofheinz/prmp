@@ -25,7 +25,7 @@ import kotlin.math.abs
 /**
  * Dragging a button of the "Now playing" layout by its handle, slowly, into
  * another row: it stays under the finger, and the rest of the list does not
- * jump (0.6.16: the list moved for a moment when a row emptied or filled).
+ * jump when a row empties or fills.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h2400dp")
@@ -41,7 +41,9 @@ class NowLayoutDragTest {
         rule.setContent { MaterialTheme { NowLayoutScreen(onBack = {}) } }
         rule.waitForIdle()
 
-        val volume = rule.onNodeWithText(app.getString(R.string.now_button_volume))
+        // The text itself: the row's merged node has the place of the row
+        // without the shift it is drawn with while dragged.
+        val volume = rule.onNodeWithText(app.getString(R.string.now_button_volume), useUnmergedTree = true)
         val anchor = rule.onNodeWithText(app.getString(R.string.now_buttons_hidden))
         // The handles themselves (a clickable row merges them into itself).
         val handles = rule.onAllNodesWithContentDescription(app.getString(R.string.action_drag), useUnmergedTree = true)

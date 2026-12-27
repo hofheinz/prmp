@@ -12,7 +12,7 @@ Wie die App aussieht und sich bedienen lässt. Diese Einstellungen gelten nur f�
 - **Größe der Oberfläche**: *Automatisch* wählt eine Größe passend zu diesem Bildschirm. Du kannst auch eine feste Größe in Prozent wählen.
 
 **Ansichten**
-- **Ansicht „Läuft gerade“**: die Schaltflächen der Ansicht [Läuft gerade](now-playing), ihre Reihen und Reihenfolge sowie die Details.
+- **Ansicht „Läuft gerade“**: die Schaltflächen der Ansicht [Läuft gerade](now-playing), ihre Reihen und Reihenfolge sowie die Details. **Zurücksetzen** stellt nach einer Rückfrage das anfängliche Layout wieder her.
 - **Alben anzeigen als** und **Filme & Serien anzeigen als**: *Kacheln* mit großen Bildern oder eine *Liste* mit einem Eintrag je Zeile, sodass mehr auf den Bildschirm passt.
 - **Warteschlange neben anderen Ansichten**: Auf breiten Bildschirmen, etwa einem Tablet im Querformat, bleibt die [Warteschlange](queue) neben den anderen Ansichten stehen.
 
@@ -31,7 +31,7 @@ Bedienst du mehrere Player, öffnet das Symbol die Ansicht beim Player, den die 
 
 ## Musik & Klang
 **Klang**: auf dem Player gespeichert, für alle Geräte.
-- **5.1-Surround**: Der Player rechnet Stereo für die Soundbar auf 5.1 hoch. **Raumklang** wählt eine Voreinstellung und passt sie fein an (siehe [Raumklang](surround)).
+- **Raumklang**: Der Player rechnet Stereo für die Soundbar auf 5.1 hoch. Der Eintrag zeigt, ob er das tut. Tippe darauf, um **5.1-Surround** ein- oder auszuschalten, eine Voreinstellung zu wählen und sie fein anzupassen (siehe [Raumklang](surround)).
 - **Licht zur Musik**: Zigbee-Lampen, die der Musik folgen (siehe [Licht zur Musik](lights-music)).
 - **Lautstärkeangleichung** (ReplayGain): *Automatisch* gleicht pro Album an, bei Zufallswiedergabe pro Titel. Weitere Möglichkeiten sind *Album*, *Titel* und *Aus*.
 
@@ -40,7 +40,7 @@ Bedienst du mehrere Player, öffnet das Symbol die Ansicht beim Player, den die 
 
 **Liedtexte und MusicBrainz**: nur für dieses Gerät. Dieses Gerät holt sie, nicht der Player.
 - **Liedtexte von LRCLIB**: sucht fehlende [Liedtexte](lyrics) auf lrclib.net, wenn du sie öffnest. Die Anfrage stellt dieses Gerät, nicht der Player.
-- **Geholte Liedtexte vergessen**: entfernt die online gesuchten Liedtexte vom Player.
+- **Geholte Liedtexte löschen**: löscht nach einer Rückfrage die online gesuchten Liedtexte vom Player, für alle Geräte.
 - **MusicBrainz in der App**: zeigt Seiten von [MusicBrainz](musicbrainz) in der App. Dieses Gerät holt sie.
 
 ## TV & Video
@@ -59,15 +59,17 @@ Diese Einstellungen liegen auf dem Player und gelten für alle Geräte.
 - **Wenn der Fernseher wieder angeht**: *Fernsehen auf dem letzten Sender* (die Voreinstellung) startet das Fernsehen. Ein Film behält dabei seine Position. *Was lief* startet Fernsehen, Radio oder eine [Webseite](web) neu, und ein Film oder Musik wartet pausiert an der bisherigen Stelle. *Ein leerer Bildschirm* startet nichts, und ein pausierter Film oder pausierte Musik stoppt. Die Stelle bleibt dabei erhalten.
 - **Wenn der Fernseher angeht und vorher nichts lief**: *Nichts* (die Voreinstellung) lässt den Bildschirm schwarz. *Fernsehen auf dem letzten Sender* startet das Fernsehen mit dem zuletzt gesehenen Sender oder, wenn noch keiner gesehen wurde, mit dem ersten. *Radio mit dem letzten Sender* startet das [Radio](radio). Zeigte der Fernseher vorher ein anderes Gerät, startet es erst, wenn er den Player zeigt. Startet der Player neu, während der Fernseher schon an ist, beginnt nichts von selbst. Beide Einstellungen gelten auch für **Fernseher an** auf [Läuft gerade](now-playing).
 
-**Infoseiten** öffnet die [Infoseiten](info-pages): Wetter, Fußball, Spritpreise und Autobahnen für den Fernseher. Der Stift oben öffnet ihre Einrichtung.
+**Infoseiten**: Wetter, Fußball, Spritpreise und Autobahnen für den Fernseher (siehe [Infoseiten](info-pages)). Auf Administrator-Geräten öffnet **Seiten einrichten** ihre Einrichtung, andere Geräte sehen die Seiten.
 
-**TV-Programm**: die Adresse, von der der Player das TV-Programm holt, wie oft, welche Details er ergänzt und ob er die Bilder vorab verkleinert (siehe [Fernsehen](tv)). Er holt es nur auf Anfrage oder nach diesem Zeitplan.
+**Fernsehen**: **Sender bearbeiten** öffnet die Liste der Sender des Players. Dort kannst du Sender hinzufügen, ordnen, umbenennen und ausblenden (siehe [Fernsehen](tv)). Das gibt es nur auf Administrator-Geräten.
+
+**TV-Programm**: die Adresse, von der der Player das TV-Programm holt, wie oft, welche Details er ergänzt und ob er die Bilder vorab verkleinert (siehe [Fernsehen](tv)). Er holt es nur auf Anfrage oder nach diesem Zeitplan. **TV-Programm löschen** löscht nach einer Rückfrage, was er davon hat. Ändern können diese Einstellungen nur Administrator-Geräte.
 
 ## Player
 **Player**
 - Alle Player, mit denen dieses Gerät gekoppelt ist, mit Namen (ihrem Hostnamen oder dem Namen, den du ihnen gegeben hast) und Adresse. Die App bedient jeweils einen. Der Punkt markiert ihn, mit seiner Version (prmpd …) und ob dieses Gerät mit ihm verbunden ist.
 - Tippe auf einen anderen Player, um zu ihm zu wechseln. Die App zeigt dann „Läuft gerade“, die Bibliothek, das Licht und die Einstellungen dieses Players (siehe [Mehrere Player](pairing)).
-- Das Menü (⋮) eines Players: **Umbenennen** gibt ihm einen Namen, nur auf diesem Gerät. **Dieses Gerät entkoppeln**: Dieser Player vergisst dieses Gerät. Um ihn wieder zu verwenden, kopple es erneut mit **prmpctl pair**. Sind weitere Player gekoppelt, bedient die App danach den ersten von ihnen.
+- Das Menü (⋮) eines Players: **Umbenennen** gibt ihm einen Namen, nur auf diesem Gerät. **Dieses Gerät entkoppeln**: Dieser Player vergisst dieses Gerät. Um ihn wieder zu verwenden, kopple es erneut mit **doas prmpctl pair**. Sind weitere Player gekoppelt, bedient die App danach den ersten von ihnen.
 - **Mit einem weiteren Player koppeln** öffnet das Koppeln. Koppelst du einen Player erneut (etwa nachdem er neu eingerichtet wurde), ersetzt das seine Kopplung.
 - **Fingerabdruck des Zertifikats**: der Fingerabdruck des Zertifikats des bedienten Players. Dieses Gerät hat ihn beim Koppeln geprüft.
 - **Rolle dieses Geräts**: auf dem bedienten Player, **Administrator** oder **Steuerung** (siehe [Geräte koppeln und Rollen](pairing)).
@@ -77,6 +79,6 @@ Diese Einstellungen liegen auf dem Player und gelten für alle Geräte.
 - **Alle fehlenden Details jetzt holen**: holt einmal für die ganze Bibliothek, was fehlt. Der Player lädt Details und Plakate von [Filmen](videos) und Serien mit IMDb-ID herunter, außerdem Bilder von Interpreten, die noch keins haben. Ist **Liedtexte von LRCLIB** eingeschaltet, holt dieses Gerät auch die Liedtexte aller Titel. Alles wird auf dem Player gespeichert und gilt für alle Geräte.
 - **Metadaten-Dateien exportieren**: schreibt für jedes Video eine Datei mit seinen Details und Folgen in den Metadaten-Ordner des Players (siehe [Serien auf Disc](videos-series)).
 
-**Gekoppelte Geräte**: Diesen Abschnitt sehen nur Administrator-Geräte. Er zeigt alle Geräte, die den Player verwenden dürfen, mit ihren [Rollen](pairing) und wann sie zuletzt gesehen wurden. Tippe auf ein Gerät, um seine Rolle zu ändern. Der Papierkorb entfernt ein Gerät.
+**Gekoppelte Geräte**: Diesen Abschnitt sehen nur Administrator-Geräte. Er zeigt alle Geräte, die den Player verwenden dürfen, mit ihren [Rollen](pairing) und wann sie zuletzt gesehen wurden. Tippe auf ein Gerät, um seine Rolle zu ändern. Sein Menü (⋮) hat dafür **Rolle**, und mit **Entfernen** endet nach einer Rückfrage seine Kopplung. Dieses Gerät selbst entfernst du oben mit **Dieses Gerät entkoppeln**.
 
 Siehe auch: [Fehlerbehebung](troubleshooting).

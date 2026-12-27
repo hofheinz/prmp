@@ -1,22 +1,15 @@
 package io.github.hofheinz.prmp.ui.tv
 
-import androidx.compose.ui.platform.LocalContext
-import io.github.hofheinz.prmp.ui.components.AppBar
-import io.github.hofheinz.prmp.ui.launchPicker
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,26 +17,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,199 +36,143 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hofheinz.prmp.R
 import io.github.hofheinz.prmp.api.Channel
 import io.github.hofheinz.prmp.api.ChannelEdit
 import io.github.hofheinz.prmp.api.GuideChannel
-import io.github.hofheinz.prmp.ui.MenuItem
-import io.github.hofheinz.prmp.ui.components.dragHandle
-import io.github.hofheinz.prmp.ui.components.matchesWords
-import io.github.hofheinz.prmp.ui.components.rememberReorderState
+import io.github.hofheinz.prmp.data.Loader
+import io.github.hofheinz.prmp.ui.components.AddMenu
+import io.github.hofheinz.prmp.ui.components.AppBar
+import io.github.hofheinz.prmp.ui.components.ConfirmDialog
+import io.github.hofheinz.prmp.ui.components.ContentColumn
+import io.github.hofheinz.prmp.ui.components.DragHandle
+import io.github.hofheinz.prmp.ui.components.EmptyText
+import io.github.hofheinz.prmp.ui.components.Hint
+import io.github.hofheinz.prmp.ui.components.LoadBox
+import io.github.hofheinz.prmp.ui.components.MenuItem
+import io.github.hofheinz.prmp.ui.components.MoreMenu
+import io.github.hofheinz.prmp.ui.components.MoveItems
+import io.github.hofheinz.prmp.ui.components.NoMatches
+import io.github.hofheinz.prmp.ui.components.QueryField
+import io.github.hofheinz.prmp.ui.components.ScrollList
+import io.github.hofheinz.prmp.ui.components.SearchAction
+import io.github.hofheinz.prmp.ui.components.SearchField
+import io.github.hofheinz.prmp.ui.components.matching
+import io.github.hofheinz.prmp.ui.components.rememberListSearch
+import io.github.hofheinz.prmp.ui.components.rememberMenu
+import io.github.hofheinz.prmp.ui.components.rememberReordering
 import io.github.hofheinz.prmp.ui.components.reorderableItem
 import io.github.hofheinz.prmp.ui.components.searchWords
-import io.github.hofheinz.prmp.ui.help.HelpAction
-import io.github.hofheinz.prmp.ui.plural
 
 /**
- * The channel list (admin devices): playlists imported into it (added to
- * it or replacing it), channels added by hand, edited, moved, hidden or
- * removed. One list for every kind of channel: a provider's, a FRITZ!Box
- * Cable's, the broadcasters' own streams.
+ * The channel list (admin devices): playlists imported into it, channels
+ * added by hand, edited, moved, hidden or removed. One list for every kind
+ * of channel: a provider's, a FRITZ!Box Cable's, the broadcasters' own
+ * streams.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvChannelsScreen(onBack: () -> Unit) {
     val vm: TvViewModel = viewModel()
-    val state by vm.state.collectAsStateWithLifecycle()
-    var url by rememberSaveable { mutableStateOf("") }
-    var add by rememberSaveable { mutableStateOf(true) }
-    val ctx = LocalContext.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importFromFile(it, add) } }
-    // The channel being edited (id 0: a new one).
-    var editing by remember { mutableStateOf<Channel?>(null) }
+    val state by vm.list.state.collectAsStateWithLifecycle()
+    val search = rememberListSearch()
+    // The channel being edited (0: a new one).
+    var editing by rememberSaveable { mutableStateOf<Long?>(null) }
     var removing by remember { mutableStateOf<Channel?>(null) }
-
-    // Local copy, reordered while dragging (keys: channel ids).
-    var entries by remember { mutableStateOf(emptyList<Channel>()) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(state.channels) { if (!dragging) entries = state.channels }
-    val list = rememberLazyListState()
-    val reorder = rememberReorderState(
-        list,
-        onSwap = { a, b ->
-            dragging = true
-            val from = entries.indexOfFirst { it.id == a }
-            val to = entries.indexOfFirst { it.id == b }
-            if (from >= 0 && to >= 0) entries = entries.toMutableList().apply { add(to, removeAt(from)) }
-        },
-        onDrop = { key ->
-            dragging = false
-            val to = entries.indexOfFirst { it.id == key }
-            val c = state.channels.firstOrNull { it.id == key }
-            if (c != null && to >= 0 && to != state.channels.indexOf(c)) vm.moveChannel(c, to) else entries = state.channels
-        },
-    )
-
+    var importing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.list.load() }
     Column(Modifier.fillMaxSize()) {
-        AppBar(
-            title = { Text(stringResource(R.string.tv_manage)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
-            actions = { HelpAction("tv") },
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = 760.dp).fillMaxSize(),
-                state = list,
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item { Text(stringResource(R.string.tv_import), style = MaterialTheme.typography.titleMedium) }
-                item { Text(stringResource(R.string.tv_import_text), style = MaterialTheme.typography.bodySmall) }
-                item {
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text(stringResource(R.string.tv_import_url)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+        AppBar(stringResource(R.string.tv_manage), onBack, help = "tv") {
+            SearchAction(search)
+            AddMenu {
+                MenuItem(R.string.tv_add_channel, Icons.Filled.Add) { editing = 0 }
+                MenuItem(R.string.tv_import, Icons.AutoMirrored.Filled.PlaylistAdd) { importing = true }
+            }
+        }
+        LoadBox(state, vm.list::retry) { all ->
+            if (all.channels.isEmpty()) {
+                EmptyText(stringResource(R.string.tv_empty_admin)) {
+                    Button(onClick = { importing = true }) { Text(stringResource(R.string.tv_import)) }
                 }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = add, onClick = { add = true }, label = { Text(stringResource(R.string.tv_import_add)) })
-                        FilterChip(selected = !add, onClick = { add = false }, label = { Text(stringResource(R.string.tv_import_replace)) })
-                    }
-                }
-                item { Text(stringResource(R.string.tv_import_add_text), style = MaterialTheme.typography.bodySmall) }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = { vm.importFromUrl(url, add) },
-                            enabled = !state.importing && (url.startsWith("https://") || url.startsWith("http://")),
-                        ) { Text(stringResource(R.string.tv_import_download)) }
-                        OutlinedButton(onClick = { pick.launchPicker(ctx, arrayOf("*/*")) }, enabled = !state.importing) {
-                            Text(stringResource(R.string.tv_import_file))
-                        }
-                        if (state.importing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                }
-                state.imported?.let { r ->
-                    item {
-                        Card(Modifier.fillMaxWidth()) {
-                            Text(
-                                if (state.importedAdd) {
-                                    stringResource(
-                                        R.string.tv_added,
-                                        plural(R.plurals.count_channels, r.channels),
-                                        plural(R.plurals.tv_added_n, r.added),
-                                        plural(R.plurals.tv_in_list, r.kept),
-                                        plural(R.plurals.tv_entries_skipped, r.skipped),
-                                    )
-                                } else {
-                                    stringResource(
-                                        R.string.tv_imported,
-                                        plural(R.plurals.count_channels, r.channels),
-                                        plural(R.plurals.tv_known_before, r.kept),
-                                        plural(R.plurals.tv_removed_n, r.removed),
-                                        plural(R.plurals.tv_entries_skipped, r.skipped),
-                                    )
-                                },
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-                }
-                state.importError?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error) } }
-                item {
-                    Text(stringResource(R.string.tv_shown), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                }
-                item {
-                    Text(stringResource(R.string.tv_list_text), style = MaterialTheme.typography.bodySmall)
-                }
-                item {
-                    OutlinedButton(onClick = { editing = Channel(id = 0, name = "") }) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.tv_add_channel), Modifier.padding(start = 8.dp))
-                    }
-                }
-                items(entries, key = { it.id }, contentType = { "channel" }) { c ->
-                    ChannelRow(
-                        c,
-                        first = entries.firstOrNull()?.id == c.id,
-                        onHidden = { vm.setHidden(c, it) },
-                        onEdit = { editing = c },
-                        onTop = { vm.moveChannel(c, 0) },
-                        onRemove = { removing = c },
-                        modifier = reorderableItem(reorder, c.id, longPress = false),
-                        handle = Modifier.dragHandle(reorder, c.id),
-                    )
+            } else {
+                ContentColumn {
+                    SearchField(search, stringResource(R.string.tv_channel_search_hint))
+                    Channels(vm, all.channels, search.words, onEdit = { editing = it.id }, onRemove = { removing = it })
                 }
             }
         }
     }
-    editing?.let { c ->
-        ChannelDialog(
-            vm,
-            c.takeIf { it.id != 0L },
-            onDismiss = { editing = null },
-            onSave = { e -> vm.saveChannel(c.id.takeIf { it != 0L }, e) { editing = null } },
-        )
+    val channels = state.value?.channels.orEmpty()
+    if (importing) ChannelImportDialog(channels.isNotEmpty()) { importing = false }
+    editing?.let { id ->
+        val c = channels.firstOrNull { it.id == id }
+        if (id == 0L || c != null) {
+            ChannelDialog(vm, c, onDismiss = { editing = null }) { e -> vm.saveChannel(c?.id, e) { editing = null } }
+        }
     }
     removing?.let { c ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            text = { Text(stringResource(R.string.tv_remove_channel_q, c.name)) },
-            confirmButton = { TextButton(onClick = { removing = null; vm.removeChannel(c) }) { Text(stringResource(R.string.action_remove)) } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        ConfirmDialog(
+            stringResource(R.string.tv_remove_channel_q, c.name),
+            stringResource(R.string.tv_remove_channel_text),
+            stringResource(R.string.action_remove),
+            onDismiss = { removing = null },
+        ) { vm.repo.command { removeChannel(c.id) } }
     }
 }
 
-/** One channel: shown or hidden, the menu and the handle. */
+/** All [channels] in their order, or those that have all [words]; then there is nothing to drag. */
+@Composable
+private fun Channels(vm: TvViewModel, channels: List<Channel>, words: List<String>, onEdit: (Channel) -> Unit, onRemove: (Channel) -> Unit) {
+    val list = rememberLazyListState()
+    val order = rememberReordering(channels, { it.id }, list) { c, to -> vm.repo.exec { moveChannel(c.id, to) } }
+    val filtered = words.isNotEmpty()
+    val shown = order.items.matching(words) { listOf(it.name, it.group, hostOf(it.url), it.number.toString()) }
+    ScrollList(list, handles = !filtered) {
+        if (!filtered) item(key = "about") { Hint(stringResource(R.string.tv_list_text)) }
+        if (shown.isEmpty()) item(key = "no matches") { NoMatches() }
+        items(shown, key = order.key, contentType = { "channel" }) { c ->
+            ChannelRow(
+                c,
+                onHidden = { vm.setHidden(c, it) },
+                onEdit = { onEdit(c) },
+                modifier = if (filtered) Modifier else reorderableItem(order.state, order.key(c), longPress = false),
+                handle = { if (!filtered) DragHandle(order, c) },
+            ) {
+                MenuItem(R.string.action_edit, Icons.Filled.Edit) { onEdit(c) }
+                if (!filtered) MoveItems(order, c)
+                MenuItem(R.string.action_remove, Icons.Filled.Delete) { onRemove(c) }
+            }
+        }
+    }
+}
+
+/** One channel: a tap edits it, the switch shows or hides it, ⋮ or a long press opens its [menu]. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChannelRow(
     c: Channel,
-    first: Boolean,
     onHidden: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onTop: () -> Unit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-    handle: Modifier = Modifier,
+    modifier: Modifier,
+    handle: @Composable () -> Unit,
+    menu: @Composable () -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val more = rememberMenu()
+    val show = stringResource(R.string.tv_channel_show, c.name)
     ListItem(
         leadingContent = { ChannelLogo(c, 32) },
         headlineContent = { Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -258,24 +185,12 @@ private fun ChannelRow(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = !c.hidden, onCheckedChange = { onHidden(!it) })
-                Box {
-                    IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more)) }
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                        MenuItem(R.string.action_edit, Icons.Filled.Edit) { open = false; onEdit() }
-                        if (!first) MenuItem(R.string.action_move_to_top, Icons.Filled.VerticalAlignTop) { open = false; onTop() }
-                        MenuItem(R.string.action_remove, Icons.Filled.Delete) { open = false; onRemove() }
-                    }
-                }
-                Icon(
-                    Icons.Filled.DragHandle,
-                    stringResource(R.string.action_drag),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = handle.padding(horizontal = 4.dp, vertical = 12.dp),
-                )
+                Switch(checked = !c.hidden, onCheckedChange = { onHidden(!it) }, modifier = Modifier.semantics { contentDescription = show })
+                MoreMenu(more, menu)
+                handle()
             }
         },
-        modifier = modifier.clickable(onClick = onEdit),
+        modifier = modifier.combinedClickable(onLongClick = more::show, onClick = onEdit),
     )
 }
 
@@ -285,6 +200,9 @@ private fun hostOf(url: String): String? {
     val host = if (authority.startsWith('[')) authority.substringBefore(']') + "]" else authority.substringBefore(':')
     return host.takeIf { it.isNotBlank() }
 }
+
+/** Where channels come from: what the player accepts. */
+private val STREAM = Regex("^(udp|rtp|rtsp|https?)://\\S+$", RegexOption.IGNORE_CASE)
 
 /** Add a channel ([channel] null) or change one. */
 @Composable
@@ -296,52 +214,24 @@ private fun ChannelDialog(vm: TvViewModel, channel: Channel?, onDismiss: () -> U
     var epgId by rememberSaveable { mutableStateOf(start.epgId) }
     var logo by rememberSaveable { mutableStateOf(start.logo) }
     var picking by rememberSaveable { mutableStateOf(false) }
-    val validUrl = Regex("^(udp|rtp|rtsp|https?)://\\S+$", RegexOption.IGNORE_CASE).matches(url.trim())
+    val validUrl = STREAM.matches(url.trim())
     AlertDialog(
         onDismissRequest = onDismiss,
+        // A tap beside it does not lose what was typed.
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(if (channel == null) R.string.tv_add_channel else R.string.tv_edit_channel)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(200) },
-                    label = { Text(stringResource(R.string.tv_channel_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it.take(2048) },
-                    label = { Text(stringResource(R.string.tv_channel_url)) },
-                    singleLine = true,
-                    isError = url.isNotBlank() && !validUrl,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = group,
-                    onValueChange = { group = it.take(200) },
-                    label = { Text(stringResource(R.string.tv_channel_group)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = epgId,
-                    onValueChange = { epgId = it.take(200) },
-                    label = { Text(stringResource(R.string.tv_channel_guide)) },
-                    singleLine = true,
-                    trailingIcon = { IconButton(onClick = { picking = true }) { Icon(Icons.Filled.Search, stringResource(R.string.tv_guide_choose)) } },
-                    supportingText = { Text(stringResource(R.string.tv_channel_guide_text)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = logo,
-                    onValueChange = { logo = it.take(2048) },
-                    label = { Text(stringResource(R.string.tv_channel_logo)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Field(R.string.tv_channel_name, name) { name = it }
+                Field(R.string.tv_channel_url, url, address = true, wrong = url.isNotBlank() && !validUrl) { url = it }
+                Field(R.string.tv_channel_group, group) { group = it }
+                Field(
+                    R.string.tv_channel_guide,
+                    epgId,
+                    note = stringResource(R.string.tv_channel_guide_text),
+                    button = { IconButton(onClick = { picking = true }) { Icon(Icons.Filled.Search, stringResource(R.string.tv_guide_choose)) } },
+                ) { epgId = it }
+                Field(R.string.tv_channel_logo, logo, address = true) { logo = it }
             }
         },
         confirmButton = {
@@ -360,52 +250,69 @@ private fun ChannelDialog(vm: TvViewModel, channel: Channel?, onDismiss: () -> U
     }
 }
 
+/** A line of the [ChannelDialog]: a short text, or an [address]. */
+@Composable
+private fun Field(
+    @StringRes label: Int,
+    value: String,
+    address: Boolean = false,
+    wrong: Boolean = false,
+    note: String? = null,
+    button: (@Composable () -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.take(if (address) 2048 else 200)) },
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        isError = wrong,
+        trailingIcon = button,
+        supportingText = note?.let { { Text(it) } },
+        keyboardOptions = if (address) KeyboardOptions(keyboardType = KeyboardType.Uri) else KeyboardOptions.Default,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 /**
  * The guide's channels (as read at its last update), searchable: choosing
  * one pairs the channel with it by its id. Each shows the channels it is
- * paired with now.
+ * paired with now, other than [self].
  */
 @Composable
 private fun GuideChannelPicker(vm: TvViewModel, self: Long?, onDismiss: () -> Unit, onPick: (GuideChannel) -> Unit) {
-    var all by remember { mutableStateOf<List<GuideChannel>?>(null) }
+    val scope = rememberCoroutineScope()
+    val loader = remember { Loader(vm.repo, scope) { guideChannels() } }
+    LaunchedEffect(loader) { loader.load() }
+    val state by loader.state.collectAsStateWithLifecycle()
+    val own by vm.list.state.collectAsStateWithLifecycle()
+    val names = own.value?.channels.orEmpty().associate { it.id to it.name }
     var query by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(Unit) { all = vm.guideChannels()?.channels.orEmpty() }
-    val names = vm.state.collectAsStateWithLifecycle().value.channels.associate { it.id to it.name }
-    val words = searchWords(query)
-    val shown = all.orEmpty().filter { g -> matchesWords(words, g.id, *g.names.toTypedArray()) }
+    val keyboard = LocalSoftwareKeyboardController.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tv_guide_pick)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it.take(100) },
-                    placeholder = { Text(stringResource(R.string.tv_guide_search_hint)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                when {
-                    all == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    all!!.isEmpty() -> Text(stringResource(R.string.tv_guide_pick_empty))
-                    else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(shown.take(300), key = { it.id }) { g ->
-                            val paired = g.paired.filter { it != self }.mapNotNull { names[it] }
-                            ListItem(
-                                headlineContent = { Text(g.names.firstOrNull() ?: g.id, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = {
-                                    Text(
-                                        listOfNotNull(
-                                            g.id,
-                                            paired.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tv_guide_paired, it.joinToString(", ")) },
-                                        ).joinToString(" · "),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                modifier = Modifier.clickable { onPick(g) },
-                            )
+            LoadBox(state, loader::retry) { all ->
+                val shown = remember(all, query) { all.channels.matching(searchWords(query)) { listOf(it.id) + it.names } }
+                if (all.channels.isEmpty()) {
+                    Text(stringResource(R.string.tv_guide_pick_empty))
+                } else {
+                    Column {
+                        QueryField(query, { query = it }, stringResource(R.string.tv_guide_search_hint), inset = false) { keyboard?.hide() }
+                        if (shown.isEmpty()) NoMatches()
+                        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                            items(shown, key = { it.id }) { g ->
+                                val paired = g.paired.filter { it != self }.mapNotNull { names[it] }
+                                ListItem(
+                                    headlineContent = { Text(g.names.firstOrNull() ?: g.id, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = {
+                                        val by = if (paired.isEmpty()) null else stringResource(R.string.tv_guide_paired, paired.joinToString(", "))
+                                        Text(listOfNotNull(g.id, by).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    modifier = Modifier.clickable { onPick(g) },
+                                )
+                            }
                         }
                     }
                 }
