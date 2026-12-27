@@ -8,16 +8,14 @@
 //! (or the teletext key a second time) closes it. Other keys close it and
 //! do what they always do.
 
+use super::layer_ctl::Kind;
 use super::*;
-use crate::screen_guide::Lang;
 use crate::teletext::draw::{self, Mode};
 use crate::teletext::{Session, State, View};
-use crate::video::mpv::Mpv;
+use crate::video::mpv::{Mpv, Overlay};
+use crate::words::Lang;
 use prmp_teletext::page::text_row;
 
-/// The id of mpv's on-screen overlay the page is drawn into (the guide
-/// has 47).
-const OVERLAY: u64 = 45;
 /// While shown, the page is drawn again when it changes; checked this often.
 const REFRESH: Duration = Duration::from_millis(1000);
 /// Digits typed are given up after so long without another.
@@ -25,7 +23,7 @@ const ENTRY_WAIT: Duration = Duration::from_secs(10);
 
 /// The page on the TV.
 pub struct Shown {
-    mpv: Arc<Mpv>,
+    pub(super) mpv: Arc<Mpv>,
     session: Arc<Session>,
     page: u16,
     /// The subpage chosen; `None`: as they come.
@@ -35,13 +33,9 @@ pub struct Shown {
     typed: Instant,
     mode: Mode,
     reveal: bool,
-    /// The page as drawn last, to draw only changes.
-    drawn: String,
     /// The subpages of the page shown, for left and right.
     subpages: Vec<u16>,
     links: [Option<u16>; 5],
-    /// Counts shows, so that the refresh of an earlier one stops.
-    id: u64,
 }
 
 /// What a key does while a page is shown.
@@ -103,22 +97,12 @@ pub fn typed(entry: &mut String, d: u8) -> Option<u16> {
 
 /// The words on the TV while a page is not there.
 fn waiting_words(lang: Lang, v: &View, state: State, message: Option<&str>) -> String {
-    let de = lang == Lang::De;
+    let w = lang.words();
     match state {
-        State::Starting => if de { "Videotext wird empfangen …" } else { "Receiving teletext …" }.to_string(),
-        State::NoTeletext => if de {
-            "Der Stream dieses Senders hat keinen Videotext."
-        } else {
-            "This channel's stream carries no teletext."
-        }
-        .to_string(),
-        State::Ended => format!("{} {}", if de { "Videotext:" } else { "Teletext:" }, message.unwrap_or("")),
-        State::Receiving => match v.next {
-            Some(n) if de => format!("Seite {} gibt es nicht, nächste: {n}", v.number),
-            Some(n) => format!("There is no page {}; next: {n}", v.number),
-            None if de => format!("Seite {} wird gesucht …", v.number),
-            None => format!("Looking for page {} …", v.number),
-        },
+        State::Starting => w.ttx_receiving.into(),
+        State::NoTeletext => w.ttx_none.into(),
+        State::Ended => format!("{} {}", w.ttx, message.unwrap_or("")),
+        State::Receiving => lang.ttx_missing(v.number, v.next),
     }
 }
 
@@ -196,36 +180,15 @@ impl Player {
 
     /// What the TV shows of teletext: `{channel, page, sub, mode}` or null.
     pub fn teletext_shown(&self) -> Value {
-        match self.teletext_screen.lock().unwrap().as_ref() {
-            Some(s) => json!({"channel": s.session.channel, "page": s.page, "sub": s.sub, "mode": s.mode}),
-            None => Value::Null,
-        }
+        self.layer_with(
+            |s: &mut Shown, _| json!({"channel": s.session.channel, "page": s.page, "sub": s.sub, "mode": s.mode}),
+        )
+        .unwrap_or_default()
     }
 
-    fn teletext_event(&self) {
+    pub(super) fn teletext_event(&self) {
         let shown = self.teletext_shown();
         self.emit(json!({"type": "teletext", "shown": shown}));
-    }
-
-    /// Whether a page is shown over the channel playing. One whose channel
-    /// ended or changed is forgotten here (its overlay removed).
-    pub fn teletext_open(&self) -> bool {
-        let target = self.guide_target();
-        let mut t = self.teletext_screen.lock().unwrap();
-        let live = match (t.as_ref(), &target) {
-            (Some(s), Some((id, mpv))) => Arc::ptr_eq(&s.mpv, mpv) && s.session.channel == *id,
-            _ => false,
-        };
-        if !live && let Some(s) = t.take() {
-            let mpv = s.mpv.clone();
-            tokio::spawn(async move {
-                let _ = mpv.command(json!({"name": "osd-overlay", "id": OVERLAY, "format": "none", "data": ""})).await;
-            });
-            self.guide_menu(false);
-            drop(t);
-            self.teletext_event();
-        }
-        live
     }
 
     /// Show a page on the TV over the channel playing (with none, the
@@ -237,66 +200,62 @@ impl Player {
         mode: Option<Mode>,
     ) -> Result<(), PlayerError> {
         self.channels()?;
-        if self.guide_target().is_none() {
-            self.tv_play(tv_ctl::Pick::Last, true).await?;
-        }
-        let (channel, mpv) = self.guide_target().ok_or_else(|| PlayerError::Video("no channel plays".into()))?;
+        let (channel, mpv) = self.layer_channel().await?;
         let session = self.teletext_session(Some(channel))?;
-        if self.screen_guide_open() {
-            self.screen_guide_close().await;
-        }
-        self.page_hide();
         let page = page.filter(|p| (100..=899).contains(p));
-        let (id, open) = {
-            let mut t = self.teletext_screen.lock().unwrap();
-            let same = t.as_ref().filter(|s| Arc::ptr_eq(&s.mpv, &mpv) && s.session.channel == channel);
-            let open = same.is_some();
-            let id = same
-                .map(|s| s.id)
-                .unwrap_or_else(|| self.teletext_shows.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
-            let (old_page, old_mode) = same.map(|s| (s.page, s.mode)).unzip();
-            let page = page.or(old_page).unwrap_or_else(|| session.initial_page());
-            *t = Some(Shown {
-                mpv,
-                session,
-                page,
-                sub,
-                entry: String::new(),
-                typed: Instant::now(),
-                mode: mode.or(old_mode).unwrap_or(Mode::Page),
-                reveal: false,
-                drawn: String::new(),
-                subpages: vec![],
-                links: [None; 5],
-                id,
-            });
-            (id, open)
-        };
-        if !open {
-            tracing::info!("teletext on the TV");
-        }
-        self.guide_menu(true);
-        self.teletext_draw().await;
-        self.teletext_event();
-        // Drawn again as pages come (subpages, the clock), until closed:
-        // by the task of the page shown first (0.8.57; before, one more for
-        // every page chosen in the app).
-        if open {
-            return Ok(());
-        }
-        let p = self.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(REFRESH).await;
-                let still = p.teletext_open() && p.teletext_screen.lock().unwrap().as_ref().is_some_and(|s| s.id == id);
-                if !still {
-                    break;
-                }
-                p.teletext_renew(channel);
-                p.teletext_draw().await;
-            }
+        let old = self.layer_with(|s: &mut Shown, _| {
+            (Arc::ptr_eq(&s.mpv, &mpv) && s.session.channel == channel).then_some((s.page, s.mode))
         });
+        let (old_page, old_mode) = old.flatten().unzip();
+        let shown = Shown {
+            page: page.or(old_page).unwrap_or_else(|| session.initial_page()),
+            mpv,
+            session,
+            sub,
+            entry: String::new(),
+            typed: Instant::now(),
+            mode: mode.or(old_mode).unwrap_or(Mode::Page),
+            reveal: false,
+            subpages: vec![],
+            links: [None; 5],
+        };
+        if let Some(id) = self.layer_open(shown) {
+            tokio::spawn(self.clone().teletext_run(id));
+        }
         Ok(())
+    }
+
+    /// Draw the page until it is closed: after a key, and as pages come
+    /// (subpages, the clock).
+    async fn teletext_run(self: Arc<Self>, id: u64) {
+        let _one = self.layers.running.lock().await;
+        let mut on: Option<(Arc<Mpv>, String)> = None;
+        while let Some(channel) = self.layer_of(id, |s: &mut Shown, _| s.session.channel) {
+            self.teletext_renew(channel);
+            // A key meanwhile: that page instead.
+            let page = tokio::select! {
+                biased;
+                _ = self.layers.poke.notified() => continue,
+                p = self.teletext_picture(id) => p,
+            };
+            let Some((mpv, ass)) = page else { continue };
+            if on.as_ref().is_none_or(|(_, drawn)| *drawn != ass) {
+                match mpv.draw(Overlay::Teletext, &ass, (draw::WIDTH, draw::HEIGHT)).await {
+                    Ok(()) => on = Some((mpv, ass)),
+                    // Tried again with the next look at the page.
+                    Err(e) => tracing::warn!("teletext on the TV: mpv: {e}"),
+                }
+            }
+            tokio::select! {
+                _ = self.layers.poke.notified() => {}
+                _ = tokio::time::sleep(REFRESH) => {}
+            }
+            // Its channel is gone: closed there.
+            self.layer();
+        }
+        if let Some((mpv, _)) = on {
+            mpv.wipe(Overlay::Teletext).await;
+        }
     }
 
     /// The page shown reads from a session that ended, or that made way
@@ -304,39 +263,27 @@ impl Player {
     /// start (0.8.57; before, the page stood still until it was opened
     /// again).
     fn teletext_renew(&self, channel: i64) {
-        let gone = self.teletext_screen.lock().unwrap().as_ref().is_some_and(|s| self.teletext.renew(&s.session));
-        if gone
-            && let Ok(new) = self.teletext_session(Some(channel))
-            && let Some(s) = self.teletext_screen.lock().unwrap().as_mut()
-        {
-            s.session = new;
+        let gone = self.layer_with(|s: &mut Shown, _| self.teletext.renew(&s.session)) == Some(true);
+        if gone && let Ok(new) = self.teletext_session(Some(channel)) {
+            self.layer_with(|s: &mut Shown, _| s.session = new);
         }
     }
 
-    /// Close the page on the TV (if shown).
-    pub async fn teletext_hide(&self) {
-        let Some(s) = self.teletext_screen.lock().unwrap().take() else { return };
-        let _ = s.mpv.command(json!({"name": "osd-overlay", "id": OVERLAY, "format": "none", "data": ""})).await;
-        self.guide_menu(false);
-        self.teletext_event();
-    }
-
-    /// Draw the page shown, if it changed.
-    async fn teletext_draw(&self) {
-        let Some((session, page, sub, entry, mode, reveal)) = self.teletext_screen.lock().unwrap().as_mut().map(|s| {
+    /// The page shown by opening `id` as it is to be drawn now; `None`: it
+    /// is closed, or another one by now.
+    async fn teletext_picture(&self, id: u64) -> Option<(Arc<Mpv>, String)> {
+        let (session, page, sub, entry, mode, reveal) = self.layer_of(id, |s: &mut Shown, _| {
             if s.typed.elapsed() > ENTRY_WAIT {
                 s.entry.clear();
             }
             (s.session.clone(), s.page, s.sub, s.entry.clone(), s.mode, s.reveal)
-        }) else {
-            return;
-        };
+        })?;
         let v = self.teletext.page(&session, page, sub).await;
         let mut rows = v.rows.clone();
         if !v.found {
             let (state, message) = session.state();
             for (i, line) in
-                wrapped(&waiting_words(self.guide_lang(), &v, state, message.as_deref())).iter().enumerate().take(4)
+                wrapped(&waiting_words(self.lang(), &v, state, message.as_deref())).iter().enumerate().take(4)
             {
                 rows[3 + i] = text_row(&format!(" {line}"), 7);
             }
@@ -351,45 +298,19 @@ impl Player {
             }
         }
         let ass = draw::render(&rows, mode, reveal);
-        let mpv = {
-            let mut t = self.teletext_screen.lock().unwrap();
-            let Some(s) = t.as_mut().filter(|s| Arc::ptr_eq(&s.session, &session)) else { return };
-            s.subpages = v.subpages.clone();
-            s.links = v.links;
-            if s.drawn == ass {
-                return;
-            }
-            s.drawn = ass.clone();
-            s.mpv.clone()
-        };
-        let r = mpv
-            .command(json!({
-                "name": "osd-overlay",
-                "id": OVERLAY,
-                "format": "ass-events",
-                "data": ass,
-                "res_x": draw::WIDTH,
-                "res_y": draw::HEIGHT,
-                "z": 11,
-            }))
-            .await;
-        if let Err(e) = r {
-            tracing::warn!("teletext on the TV: mpv: {e}");
-            // Tried again with the next look at the page.
-            if let Some(s) = self.teletext_screen.lock().unwrap().as_mut() {
-                s.drawn.clear();
-            }
-        }
+        self.layer_of(id, |s: &mut Shown, _| {
+            (Arc::ptr_eq(&s.session, &session) && s.page == page).then(|| {
+                s.subpages = v.subpages.clone();
+                s.links = v.links;
+                (s.mpv.clone(), ass)
+            })
+        })?
     }
 
     /// A key for the page shown.
     async fn teletext_key(&self, k: TtxKey) -> Result<(), PlayerError> {
-        let Some((session, page, sub, subpages, links, mode)) = self
-            .teletext_screen
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|s| (s.session.clone(), s.page, s.sub, s.subpages.clone(), s.links, s.mode))
+        let Some((session, page, sub, subpages, links, mode)) =
+            self.layer_with(|s: &mut Shown, _| (s.session.clone(), s.page, s.sub, s.subpages.clone(), s.links, s.mode))
         else {
             return Ok(());
         };
@@ -397,11 +318,12 @@ impl Player {
         let mut new_sub = sub;
         match k {
             TtxKey::Digit(d) => {
-                let mut t = self.teletext_screen.lock().unwrap();
-                if let Some(s) = t.as_mut() {
-                    goto = typed(&mut s.entry, d);
-                    s.typed = Instant::now();
-                }
+                goto = self
+                    .layer_with(|s: &mut Shown, _| {
+                        s.typed = Instant::now();
+                        typed(&mut s.entry, d)
+                    })
+                    .flatten();
             }
             TtxKey::Up | TtxKey::Down => {
                 let up = k == TtxKey::Up;
@@ -423,34 +345,30 @@ impl Player {
                 }
             }
             TtxKey::Mode => {
-                if let Some(s) = self.teletext_screen.lock().unwrap().as_mut() {
-                    s.mode = if mode == Mode::Page { Mode::Mix } else { Mode::Page };
-                }
+                let other = if mode == Mode::Page { Mode::Mix } else { Mode::Page };
+                self.layer_with(|s: &mut Shown, _| s.mode = other);
             }
             TtxKey::Text if mode == Mode::Page => {
-                if let Some(s) = self.teletext_screen.lock().unwrap().as_mut() {
-                    s.mode = Mode::Mix;
-                }
+                self.layer_with(|s: &mut Shown, _| s.mode = Mode::Mix);
             }
             TtxKey::Text | TtxKey::Back => {
-                let digit = k == TtxKey::Back
-                    && self.teletext_screen.lock().unwrap().as_mut().is_some_and(|s| s.entry.pop().is_some());
+                let digit =
+                    k == TtxKey::Back && self.layer_with(|s: &mut Shown, _| s.entry.pop().is_some()) == Some(true);
                 if !digit {
-                    self.teletext_hide().await;
+                    self.layer_close();
                     return Ok(());
                 }
             }
         }
-        if let Some(s) = self.teletext_screen.lock().unwrap().as_mut() {
+        self.layer_with(|s: &mut Shown, _| {
             if let Some(n) = goto.filter(|n| (100..=899).contains(n)) {
-                s.page = n;
-                s.sub = None;
+                (s.page, s.sub) = (n, None);
                 s.entry.clear();
             } else {
                 s.sub = new_sub;
             }
-        }
-        self.teletext_draw().await;
+        });
+        self.layer_poke();
         if goto.is_some() || new_sub != sub || matches!(k, TtxKey::Mode | TtxKey::Text) {
             self.teletext_event();
         }
@@ -468,18 +386,17 @@ impl Player {
 
     /// The number of the page on the TV.
     pub(super) fn teletext_page_shown(&self) -> Option<u16> {
-        self.teletext_open().then(|| self.teletext_screen.lock().unwrap().as_ref().map(|s| s.page)).flatten()
+        self.layer_with(|s: &mut Shown, _| s.page)
     }
 
     /// Open teletext on the TV, or close it if shown (the "teletext"
     /// action).
     pub async fn teletext_toggle(self: &Arc<Self>) -> Result<(), PlayerError> {
-        if self.teletext_open() {
-            self.teletext_hide().await;
-            Ok(())
-        } else {
-            self.teletext_show(None, None, None).await
+        if self.layer() == Some(Kind::Teletext) {
+            self.layer_close();
+            return Ok(());
         }
+        self.teletext_show(None, None, None).await
     }
 }
 

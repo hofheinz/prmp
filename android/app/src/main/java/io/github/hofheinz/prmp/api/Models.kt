@@ -895,8 +895,8 @@ data class DiscTitle(val id: Long, @SerialName("length_ms") val lengthMs: Long? 
 
 /**
  * What the player is starting (`status.starting`): [kind] video, channel,
- * recording or online; [id] the video's, channel's or recording's number,
- * or the online video's address; [phase] preparing, tv or opening.
+ * recording, online, web, music, radio, test or tv; [id] its number, or the
+ * online video's address; [phase] preparing, tv or opening.
  */
 @Serializable
 data class Starting(

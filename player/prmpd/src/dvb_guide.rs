@@ -63,7 +63,7 @@ pub fn busy(rec: Option<Arc<crate::recordings::Recorder>>, tv: impl Fn() -> bool
         {
             return b;
         }
-        let now = crate::tv_guide::now();
+        let now = crate::clock::now();
         let b = r.list().is_ok_and(|l| {
             l.iter().any(|x| {
                 x.state == "recording"
@@ -599,7 +599,7 @@ pub fn test(ch: &Channel, all: &[Channel], tuner: &Tuner) -> Result<Value, Strin
         })
         .collect();
     let own = t.services.iter().find(|(id, _)| *id == ch.id).map(|&(_, s)| s);
-    let now = crate::tv_guide::now();
+    let now = crate::clock::now();
     let sample = own.and_then(|sid| {
         let list = programmes(c, sid);
         list.into_iter().find(|p| p.stop > now)
@@ -775,7 +775,7 @@ mod tests {
     fn reads_the_guide_from_a_box() {
         use prmp_dvb::section::tests::packets;
         use prmp_dvb::tables::tests::*;
-        let at = crate::tv_guide::now() / 3600 * 3600;
+        let at = crate::clock::now() / 3600 * 3600;
         let mut cc = [0u8; 3];
         let mut ts = packets(0, &[pat_section(1079, &[(28006, 6100), (28011, 6200)])], &mut cc[0]);
         ts.extend(packets(

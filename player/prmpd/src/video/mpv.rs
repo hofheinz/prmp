@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -466,6 +466,14 @@ impl State {
         }
     }
 
+    /// It played to its end, or into its last 5 % (the credits). `known`:
+    /// its length if mpv did not say.
+    pub fn watched(&self, known_ms: Option<u64>) -> bool {
+        let length = self.duration_ms.or(known_ms).filter(|d| *d > 0);
+        let at = self.position_ms.unwrap_or(0) as f64;
+        self.end.as_deref() == Some("eof") || length.is_some_and(|d| at >= d as f64 * 0.95)
+    }
+
     /// The message for a run that did not play.
     pub fn not_played(&self) -> String {
         if let Some(e) = &self.ytdl_error {
@@ -544,6 +552,9 @@ pub struct Mpv {
     number_run: AtomicU64,
     /// An information page lies over the picture and takes the cards.
     cover: Mutex<Option<Cover>>,
+    /// The TV guide's list is over the picture's lower part: the cards go
+    /// above it.
+    guide_open: AtomicBool,
     /// What plays, for the cards (set by the player).
     label: Mutex<Label>,
     /// Itself, for timers that outlive a call.
@@ -556,17 +567,47 @@ struct Label {
     title: String,
     /// A live channel: no position, but how far behind live.
     live: bool,
-    lang: crate::screen_guide::Lang,
+    lang: crate::words::Lang,
 }
 
 /// Shows a card in mpv's place, for so many milliseconds; false: it does
 /// not cover the picture any more.
 pub type Cover = Arc<dyn Fn(&super::card::Card, u64) -> bool + Send + Sync>;
 
-/// The id of mpv's overlay the cards are drawn into (the guide's is 47).
-const CARD_OVERLAY: u64 = 48;
-/// A number being typed: beside a card, not in its place (0.8.48).
-const NUMBER_OVERLAY: u64 = 49;
+/// What prmp draws over mpv's picture, each in an overlay of its own, from
+/// the lowest up. (A page covering the picture is a bitmap:
+/// [`PICTURE_OVERLAY`].)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlay {
+    Guide,
+    Teletext,
+    Card,
+    /// A number being typed: beside a card, not in its place (0.8.48).
+    Number,
+}
+
+impl Overlay {
+    fn id(self) -> u64 {
+        match self {
+            Overlay::Teletext => 45,
+            Overlay::Guide => 47,
+            Overlay::Card => 48,
+            Overlay::Number => 49,
+        }
+    }
+
+    fn layer(self) -> i64 {
+        match self {
+            Overlay::Guide => 10,
+            Overlay::Teletext => 11,
+            Overlay::Card => 20,
+            Overlay::Number => 21,
+        }
+    }
+}
+
+/// The id of mpv's bitmap overlay for a page covering the picture.
+pub const PICTURE_OVERLAY: u64 = 46;
 
 /// How long after a jump or track change the audio device is reopened
 /// (long enough for mpv to have restarted playback, and to collect bursts).
@@ -925,6 +966,7 @@ impl Mpv {
             card_run: AtomicU64::new(0),
             number_run: AtomicU64::new(0),
             cover: Mutex::default(),
+            guide_open: AtomicBool::new(false),
             label: Mutex::new(Label::default()),
             writer: tokio::sync::Mutex::new(write),
             pending: Arc::default(),
@@ -1306,12 +1348,12 @@ impl Mpv {
 
     /// What plays, for the cards on the TV: its title, whether it is a
     /// live channel, and the language of their few words.
-    pub fn set_label(&self, title: String, live: bool, lang: crate::screen_guide::Lang) {
+    pub fn set_label(&self, title: String, live: bool, lang: crate::words::Lang) {
         *self.label.lock().unwrap() = Label { title, live, lang };
     }
 
     /// The language of the cards' words.
-    pub fn lang(&self) -> crate::screen_guide::Lang {
+    pub fn lang(&self) -> crate::words::Lang {
         self.label.lock().unwrap().lang
     }
 
@@ -1321,15 +1363,33 @@ impl Mpv {
         let covered = by.is_some();
         *self.cover.lock().unwrap() = by;
         if covered && self.osd {
-            for (id, run) in [(CARD_OVERLAY, &self.card_run), (NUMBER_OVERLAY, &self.number_run)] {
+            for (o, run) in [(Overlay::Card, &self.card_run), (Overlay::Number, &self.number_run)] {
                 run.fetch_add(1, Ordering::SeqCst);
-                let _ = self.no_overlay(id).await;
+                self.wipe(o).await;
             }
         }
     }
 
-    async fn no_overlay(&self, id: u64) -> Result<Value, MpvError> {
-        self.command(json!({"name": "osd-overlay", "id": id, "format": "none", "data": ""})).await
+    /// Draw ASS events over the picture, on a canvas of this size.
+    pub async fn draw(&self, o: Overlay, ass: &str, (width, height): (i32, i32)) -> Result<(), MpvError> {
+        // It says more than a card from before, which it would lie under.
+        if o == Overlay::Guide && !self.guide_open.swap(true, Ordering::SeqCst) {
+            self.card_run.fetch_add(1, Ordering::SeqCst);
+            Box::pin(self.wipe(Overlay::Card)).await;
+        }
+        let cmd = json!({
+            "name": "osd-overlay", "id": o.id(), "format": "ass-events", "data": ass,
+            "res_x": width, "res_y": height, "z": o.layer(),
+        });
+        self.command(cmd).await.map(|_| ())
+    }
+
+    /// Take it off the picture.
+    pub async fn wipe(&self, o: Overlay) {
+        if o == Overlay::Guide {
+            self.guide_open.store(false, Ordering::SeqCst);
+        }
+        let _ = self.command(json!({"name": "osd-overlay", "id": o.id(), "format": "none", "data": ""})).await;
     }
 
     /// A card on the TV for `ms` (0.7.22), replacing the one shown; not
@@ -1343,27 +1403,18 @@ impl Mpv {
             return true;
         }
         let number = card.number;
-        let (id, z) = if number { (NUMBER_OVERLAY, 21) } else { (CARD_OVERLAY, 20) };
+        let o = if number { Overlay::Number } else { Overlay::Card };
         let run = self.card_runs(number).fetch_add(1, Ordering::SeqCst) + 1;
-        let shown = self
-            .command(json!({
-                "name": "osd-overlay",
-                "id": id,
-                "format": "ass-events",
-                "data": super::card::render(card),
-                "res_x": crate::screen_guide::WIDTH,
-                "res_y": crate::screen_guide::HEIGHT,
-                "z": z,
-            }))
-            .await;
+        let ass = super::card::render(card, self.guide_open.load(Ordering::SeqCst));
+        let shown = self.draw(o, &ass, (crate::ass::WIDTH, crate::ass::HEIGHT)).await;
         if let Err(e) = &shown {
             tracing::debug!("not on the picture: {}: {e}", card.title);
         }
         let Some(me) = self.me.upgrade() else { return shown.is_ok() };
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
-            if me.card_runs(number).load(Ordering::SeqCst) == run && !me.has_exited() {
-                let _ = me.no_overlay(id).await;
+            if me.card_runs(number).load(Ordering::SeqCst) == run {
+                me.wipe(o).await;
             }
         });
         shown.is_ok()
@@ -1373,7 +1424,7 @@ impl Mpv {
     pub async fn hide_number(&self) {
         self.number_run.fetch_add(1, Ordering::SeqCst);
         if self.osd {
-            let _ = self.no_overlay(NUMBER_OVERLAY).await;
+            self.wipe(Overlay::Number).await;
         }
     }
 
@@ -1393,7 +1444,8 @@ impl Mpv {
     }
 
     fn progress_card(&self) -> super::card::Card {
-        use super::card::{Card, Icon, Progress, clock};
+        use super::card::{Card, Icon, Progress};
+        use crate::clock::length;
         let label = self.label.lock().unwrap().clone();
         let w = label.lang.words();
         let st = self.state();
@@ -1406,16 +1458,20 @@ impl Mpv {
         };
         if label.live {
             let behind = self.time_paused().as_secs_f64();
-            card.detail = Some(if behind >= 30.0 { label.lang.behind(behind) } else { w.live.to_string() });
+            card.detail = Some(if behind >= crate::player::tv_ctl::BEHIND_LIVE {
+                label.lang.behind(behind)
+            } else {
+                w.live.to_string()
+            });
             return card;
         }
         if let (Some(pos), Some(dur)) = (st.position_ms, st.duration_ms.filter(|d| *d > 0)) {
             card.progress = Some(Progress {
                 done: pos as f64 / dur as f64,
-                left: clock(pos),
-                right: format!("−{}", clock(dur.saturating_sub(pos))),
+                left: length(pos),
+                right: format!("−{}", length(dur.saturating_sub(pos))),
             });
-            card.more = Some(format!("{} / {}", clock(pos), clock(dur)));
+            card.more = Some(format!("{} / {}", length(pos), length(dur)));
         }
         if let Some(i) = st.chapter.filter(|_| st.chapters.len() > 1) {
             let name =

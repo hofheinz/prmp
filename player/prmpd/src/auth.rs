@@ -224,7 +224,7 @@ impl Auth {
             }
         }
         let dev = self.db.device_by_token_hash(&hash).ok().flatten()?;
-        let stale = dev.last_seen.is_none_or(|t| crate::state::now() - t > 300);
+        let stale = dev.last_seen.is_none_or(|t| crate::clock::now() - t > 300);
         if stale {
             let _ = self.db.touch_device(dev.id);
         }

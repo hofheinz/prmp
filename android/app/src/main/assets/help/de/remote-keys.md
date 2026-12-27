@@ -12,7 +12,7 @@ Die Liste oben zeigt die Tasten, denen eine Funktion gegeben wurde. Tippe auf ei
 
 ## Was eine Taste bewirken kann
 - **Wiedergabe und Ton**: um beliebig viele Sekunden springen, Zufall und Wiederholen, die nächste Tonspur oder die nächsten Untertitel, eine feste Lautstärke, 5.1-Surround an oder aus.
-- **Fernsehen und Radio**: ein bestimmter Sender, das TV-Programm (als Liste oder bebildert), eine Seite des [Videotexts](teletext), zurück zum letzten Sender, eine Aufnahme starten oder beenden.
+- **Fernsehen und Radio**: ein bestimmter Sender, das TV-Programm (als Liste oder bebildert), eine Seite des [Videotexts](teletext), zurück zum letzten Sender, eine Aufnahme starten oder beenden. Die **Programmtaste** zeigt das TV-Programm als Liste über dem laufenden Sender, und bebildert, wenn kein Sender läuft.
 - **Musik und Web**: die Warteschlange, eine Playlist, die letzte [Webseite](web) oder eine aus den Lesezeichen, jede deiner [Infoseiten](info-pages).
 - **Licht**: einen Raum oder eine Gruppe an- und ausschalten, heller und dunkler stellen, eine Szene, eine Atmosphäre, eine Routine.
 - **Fernseher**: ein, aus oder nur das Bild aus, während der Ton weiterläuft.
@@ -34,8 +34,9 @@ Auch eine Zifferntaste kann eine eigene Funktion haben, etwa *Zu einem Sender* m
 
 ## Was die Tasten sonst bewirken
 Tasten ohne eigene Funktion bewirken, was sie immer bewirken:
-- Die Pfeiltasten **Links** und **Rechts** springen in Filmen um 10 Sekunden, **Nach oben** und **Nach unten** schalten beim [Fernsehen](tv) und beim [Radio](radio) den Sender um. **OK** schaltet zwischen Abspielen und Pause um oder öffnet das Programm auf dem Fernseher, während ein Sender läuft. **Zurück** führt zum letzten Sender.
+- Die Pfeiltasten **Links** und **Rechts** springen in Filmen um 10 Sekunden, **Nach oben** und **Nach unten** schalten beim [Fernsehen](tv) und beim [Radio](radio) den Sender um. **OK** schaltet zwischen Abspielen und Pause um oder öffnet das TV-Programm auf dem Fernseher, während ein Sender läuft. **Zurück** führt zum letzten Sender.
 - Die **Farbtasten** zeigen den [Videotext](teletext), während ein Sender läuft.
+- Die **Infotaste** zeigt, was läuft: Sendung, Film, Sender oder Titel.
 - Die **Aufnahmetaste** nimmt die laufende Sendung auf. Um eine laufende Aufnahme zu beenden, drücke sie zweimal.
 - Eine Fernbedienung, die mit dem Player verbunden ist, schaltet außerdem mit ihrer Ein/Aus-Taste den Fernseher ein und aus und ändert die Lautstärke.
 

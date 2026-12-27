@@ -5,6 +5,7 @@
 
 use crate::tv::Channel;
 use crate::tv_guide::{GuideChannel, Programme};
+use crate::util::clip_text;
 use quick_xml::events::Event;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
@@ -217,11 +218,6 @@ pub fn episode_num(system: Option<&str>, v: &str) -> Option<String> {
     (!out.is_empty()).then(|| out.join(" "))
 }
 
-fn clip(s: &str) -> Option<String> {
-    let s: String = s.trim().chars().take(MAX_TEXT).collect();
-    (!s.is_empty()).then_some(s)
-}
-
 #[derive(Debug)]
 pub struct Found {
     /// Programmes per player channel id, sorted, with their stops filled in.
@@ -424,7 +420,7 @@ pub fn read(input: impl Read, matcher: &Matcher, from: i64, to: i64) -> anyhow::
                         if listed.len() < MAX_LISTED {
                             let names = names
                                 .iter()
-                                .filter_map(|n| clip(n))
+                                .filter_map(|n| clip_text(Some(n), MAX_TEXT))
                                 .map(|n| n.chars().take(200).collect())
                                 .take(3)
                                 .collect();
@@ -536,7 +532,7 @@ fn programme<R: BufRead>(
             b"category" => {
                 let t = p.text_content()?;
                 if categories.len() < MAX_CATEGORIES
-                    && let Some(c) = clip(&t)
+                    && let Some(c) = clip_text(Some(&t), MAX_TEXT)
                 {
                     categories.push(c);
                 }
@@ -566,9 +562,9 @@ fn programme<R: BufRead>(
             _ => p.skip()?,
         }
     }
-    let Some(title) = title.as_deref().and_then(clip) else { return Ok(None) };
+    let Some(title) = title.as_deref().and_then(|t| clip_text(Some(t), MAX_TEXT)) else { return Ok(None) };
     // Some sources repeat the title there.
-    let subtitle = subtitle.as_deref().and_then(clip).filter(|s| *s != title);
+    let subtitle = subtitle.as_deref().and_then(|t| clip_text(Some(t), MAX_TEXT)).filter(|s| *s != title);
     let kind = crate::guide_kind::of(&crate::guide_kind::Facts {
         title: &title,
         subtitle: subtitle.as_deref(),
@@ -584,7 +580,7 @@ fn programme<R: BufRead>(
         stop: stop.unwrap_or(0),
         title,
         subtitle,
-        desc: desc.as_deref().and_then(clip),
+        desc: desc.as_deref().and_then(|t| clip_text(Some(t), MAX_TEXT)),
         category: categories.into_iter().next(),
         episode,
         year,

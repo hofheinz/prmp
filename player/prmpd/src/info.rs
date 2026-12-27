@@ -16,8 +16,10 @@
 //!   the Deutscher Wetterdienst through Bright Sky; football: OpenLigaDB,
 //!   for two leagues the teletext of SWR and WDR; fuel: Tankerkönig; motorways: the Autobahn GmbH.
 
+use crate::clock::now;
+use crate::net::Ask;
 use crate::net::{Net, NetError, encode};
-use crate::state::{StateDb, now};
+use crate::state::StateDb;
 use prmp_info::football::{self, Known, League, Match, Round};
 use prmp_info::fuel::{self, Station};
 use prmp_info::page::{Data, Fetched, Item, Page, Place, Spot, Trouble};
@@ -501,8 +503,14 @@ impl Info {
     /// The lines of a teletext page and how many subpages there are.
     fn text_page(&self, s: &Source, page: u16, sub: u16) -> Result<(Vec<String>, u16), Trouble> {
         let site = Site::for_channel(s.channel).ok_or(Trouble::Unreachable)?;
-        let html = self.net.get(&site.url(page, sub), 512 * 1024).map_err(|e| trouble(&e))?;
-        let p = site.parse(&String::from_utf8_lossy(&html), page).ok_or(Trouble::Unreachable)?;
+        // Without following a redirect: where a page is missing, sites lead
+        // to another one.
+        let ask = Ask { max: 512 * 1024, follow: false, ..Ask::default() };
+        let html = self.net.ask(&site.url(page, sub), &ask).map_err(|e| trouble(&e))?;
+        if html.status != 200 {
+            return Err(Trouble::Unreachable);
+        }
+        let p = site.parse(&String::from_utf8_lossy(&html.body), page).ok_or(Trouble::Unreachable)?;
         Ok((p.rows.iter().map(|r| r.iter().map(|c| c.ch).collect()).collect(), p.subpages))
     }
 

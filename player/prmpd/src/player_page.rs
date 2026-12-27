@@ -6,27 +6,18 @@
 //! itself.
 
 use super::*;
-use crate::video::mpv::{Mpv, MpvError};
+use crate::video::mpv::{Mpv, MpvError, PICTURE_OVERLAY};
 use prmp_info::canvas::Canvas;
 use std::path::PathBuf;
 
-/// The id of mpv's bitmap overlay (the guide and the cards use another
-/// kind).
-const OVERLAY: u64 = 46;
 /// Without a picture to draw on for this long (a video that does not
 /// start, a TV that does not come on), the page is given up.
-pub(super) const PATIENCE: Duration = Duration::from_secs(45);
+const PATIENCE: Duration = Duration::from_secs(45);
 /// How often to look whether the picture is still the same.
 pub(super) const WATCH: Duration = Duration::from_secs(1);
 
-/// A changed volume, a jump or a pause, over the page's lower edge.
-#[derive(Clone, PartialEq)]
-pub(super) struct Message {
-    pub label: String,
-    pub text: String,
-    pub level: Option<u8>,
-    pub until: Instant,
-}
+/// Until the next look, if there is no picture or it does not take the page.
+const AGAIN: Duration = Duration::from_millis(250);
 
 /// What the page is drawn on.
 #[derive(Clone)]
@@ -74,26 +65,119 @@ pub(super) fn black_size(w: u32, h: u32) -> Size {
     Size { draw: (w / k, h / k), show: (w, h) }
 }
 
+/// Where a page's task draws: it follows the picture from one video to the
+/// next, and leaves nothing behind.
+pub(super) struct Output {
+    /// For the log.
+    name: &'static str,
+    /// Where the page is now.
+    on: Option<Surface>,
+    /// This mpv cannot scale: draw as large as its picture.
+    exact: bool,
+    /// Nowhere to draw since.
+    lost: Option<Instant>,
+}
+
+/// Where to draw now.
+pub(super) enum Place {
+    At(Surface, Size),
+    /// Nowhere for the moment: look again.
+    Wait,
+    /// Not for long: the page is to close.
+    Never,
+}
+
+/// Whether the page is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Put {
+    Done,
+    /// Not this time: look again where.
+    Again,
+    /// Not for long: the page is to close.
+    Never,
+}
+
+impl Output {
+    pub fn new(name: &'static str) -> Output {
+        Output { name, on: None, exact: false, lost: None }
+    }
+
+    /// Whether the page is on the TV; it is not after its picture changed.
+    pub fn is_on(&self) -> bool {
+        self.on.is_some()
+    }
+
+    fn patience(&mut self) -> bool {
+        self.lost.get_or_insert_with(Instant::now).elapsed() <= PATIENCE
+    }
+
+    /// Where to draw. The page is taken off the picture it was on before.
+    pub async fn place(&mut self, p: &Player) -> Place {
+        let Some((surface, size)) = p.page_surface(self.exact).await else {
+            // A video that is over took the page with it.
+            if matches!(&self.on, Some(Surface::Video(m)) if m.has_exited()) {
+                self.on = None;
+            }
+            if !self.patience() {
+                tracing::info!("{}: there is no picture to show it on", self.name);
+                return Place::Never;
+            }
+            tokio::time::sleep(AGAIN).await;
+            return Place::Wait;
+        };
+        if self.on.as_ref().is_some_and(|o| !o.is(&surface) || !p.page_there(o))
+            && let Some(o) = self.on.take()
+        {
+            p.page_wipe(o).await;
+        }
+        Place::At(surface, size)
+    }
+
+    /// Bring the page to where [`Output::place`] said.
+    pub async fn put(
+        &mut self,
+        p: &Arc<Player>,
+        surface: &Surface,
+        size: Size,
+        picture: impl FnOnce() -> Canvas + Send + 'static,
+    ) -> Put {
+        match p.page_put(surface, size, picture).await {
+            Ok(()) => {
+                if self.on.is_none() {
+                    p.page_cover(surface).await;
+                }
+                (self.on, self.lost) = (Some(surface.clone()), None);
+                Put::Done
+            }
+            // An mpv that does not know the enlarged size.
+            Err(MpvError::Command(e))
+                if !self.exact && size.draw != size.show && matches!(surface, Surface::Video(_)) =>
+            {
+                tracing::info!("{}: {e}; drawn in the video's size", self.name);
+                self.exact = true;
+                Put::Again
+            }
+            Err(e) => {
+                tracing::debug!("{}: {e}", self.name);
+                if !self.patience() {
+                    tracing::warn!("{}: {e}", self.name);
+                    return Put::Never;
+                }
+                tokio::time::sleep(AGAIN).await;
+                Put::Again
+            }
+        }
+    }
+
+    /// Take the page off the picture.
+    pub async fn finish(self, p: &Player) {
+        if let Some(o) = self.on {
+            p.page_wipe(o).await;
+        }
+    }
+}
+
 impl Player {
-    /// Whether one of the pages is on the TV.
-    pub(super) fn page_open(&self) -> bool {
-        self.info_open() || self.guide_page_open()
-    }
-
-    /// Close whichever page is shown.
-    pub fn page_hide(&self) {
-        self.info_hide();
-        self.guide_page_hide();
-    }
-
-    /// A changed volume and the like while a page is shown: on the page,
-    /// which covers mpv's own cards. False: no page is shown.
-    pub(super) fn page_message(&self, label: &str, text: &str, level: Option<u8>, ms: u64) -> bool {
-        let until = Instant::now() + Duration::from_millis(ms);
-        let m = Message { label: label.into(), text: text.into(), level, until };
-        self.info_message(&m) || self.guide_page_message(&m)
-    }
-
     /// Whether a page can be shown now: a web page has the display to
     /// itself, and without a video there has to be the black screen.
     pub(super) fn page_possible(&self) -> Result<(), PlayerError> {
@@ -108,9 +192,23 @@ impl Player {
         Ok(())
     }
 
+    /// Before a page opens: it can be shown, the TV is on and shows the
+    /// player, and the black screen is there if it was switched off as
+    /// idle. `force`: also if the TV shows another source.
+    pub(super) async fn page_ready(&self, force: bool) -> Result<(), PlayerError> {
+        self.page_possible()?;
+        if !self.on_screen() {
+            let _op = self.op.lock().await;
+            self.prepare_tv(force).await?;
+        }
+        let power = self.power.clone();
+        let _ = tokio::task::spawn_blocking(move || power.playback_started()).await;
+        Ok(())
+    }
+
     /// Where to draw now, and how large; `None`: nowhere at the moment (a
     /// video is starting, the TV is coming on).
-    pub(super) async fn page_surface(&self, exact: bool) -> Option<(Surface, Size)> {
+    async fn page_surface(&self, exact: bool) -> Option<(Surface, Size)> {
         if let Some(a) = self.active_video() {
             if a.mpv.has_exited() {
                 return None;
@@ -150,7 +248,7 @@ impl Player {
     }
 
     /// Bring one picture of a page to the TV; `picture` draws it.
-    pub(super) async fn page_put(
+    async fn page_put(
         &self,
         surface: &Surface,
         size: Size,
@@ -176,7 +274,7 @@ impl Player {
         }
         let Surface::Video(mpv) = surface else { return Ok(()) };
         let mut cmd = json!({
-            "name": "overlay-add", "id": OVERLAY, "x": 0, "y": 0, "file": self.page_file(), "offset": 0,
+            "name": "overlay-add", "id": PICTURE_OVERLAY, "x": 0, "y": 0, "file": self.page_file(), "offset": 0,
             "fmt": "bgra", "w": w, "h": h, "stride": w * 4,
         });
         if size.draw != size.show {
@@ -187,7 +285,7 @@ impl Player {
 
     /// mpv draws its cards (a jump, a pause, another track) below the
     /// page: the page shows them.
-    pub(super) async fn page_cover(self: &Arc<Self>, s: &Surface) {
+    async fn page_cover(self: &Arc<Self>, s: &Surface) {
         let Surface::Video(mpv) = s else { return };
         let me = Arc::downgrade(self);
         let by = move |card: &crate::video::card::Card, ms: u64| {
@@ -198,12 +296,12 @@ impl Player {
     }
 
     /// Take the page off the picture.
-    pub(super) async fn page_wipe(&self, s: Surface) {
+    async fn page_wipe(&self, s: Surface) {
         match s {
             Surface::Video(mpv) => {
                 if !mpv.has_exited() {
                     mpv.cover(None).await;
-                    let _ = mpv.command(json!(["overlay-remove", OVERLAY])).await;
+                    let _ = mpv.command(json!(["overlay-remove", PICTURE_OVERLAY])).await;
                 }
                 let _ = std::fs::remove_file(self.page_file());
             }

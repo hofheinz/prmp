@@ -92,8 +92,8 @@ pub enum RadioPick {
 }
 
 impl Player {
-    pub fn radio(&self) -> Option<&Arc<Radio>> {
-        self.radio.as_ref()
+    pub fn radio(&self) -> Result<Arc<Radio>, Off> {
+        self.radio.clone().ok_or(Off(Part::Radio))
     }
 
     pub fn radio_session(&self) -> Option<Arc<RadioSession>> {
@@ -106,12 +106,8 @@ impl Player {
             .is_some_and(|s| matches!(s.inner.lock().unwrap().state, RState::Running | RState::Reconnecting))
     }
 
-    fn radio_store(&self) -> Result<&Arc<Radio>, PlayerError> {
-        self.radio.as_ref().ok_or_else(|| PlayerError::BadRequest("internet radio is not enabled".into()))
-    }
-
     fn radio_pick(&self, pick: RadioPick) -> Result<Station, PlayerError> {
-        let r = self.radio_store()?;
+        let r = self.radio()?;
         let db = |e: rusqlite::Error| PlayerError::Radio(e.to_string());
         let current = self.radio_session().and_then(|s| s.station().fav_id);
         let found = match pick {
@@ -146,7 +142,7 @@ impl Player {
 
     pub(super) async fn radio_play_locked(self: &Arc<Self>, pick: RadioPick, force: bool) -> Result<(), PlayerError> {
         let station = self.radio_pick(pick)?;
-        let radio = self.radio_store()?.clone();
+        let radio = self.radio()?.clone();
         // The same station again: nothing to do (or resume it).
         if let Some(s) = self.radio_session() {
             let same = s.station().url == station.url;
@@ -154,32 +150,9 @@ impl Player {
                 return Ok(());
             }
         }
-        if !self.on_screen() {
-            self.prepare_tv(force).await?;
-        }
-        // A video ends; the display shows black again (radio is sound only).
-        if let Some(v) = self.videos.clone()
-            && self.video_end(&v).await
-        {
-            self.display.acquire();
-            self.after_video();
-        }
-        // A web page ends.
-        if self.web_end().await {
-            self.display.acquire();
-            self.after_video();
-        }
-        // Another station: end it (without stopping the engine, which the
-        // new one takes over).
-        self.radio_end(false).await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-        }
-        // The lights follow the radio like music.
-        if let Some(l) = &self.lights {
-            l.suspend(false);
-        }
+        let starting = self.starting_sound("radio", json!(station.fav_id), &station.name);
+        self.take_over(&starting, force).await?;
+        drop(starting);
         let session = RadioSession::new(station.clone(), RState::Running);
         let (tx, source) = prmp_audio::live_channel(48_000);
         // Streams carry no loudness tags: treated like untagged files.
@@ -274,23 +247,7 @@ impl Player {
     pub(super) async fn radio_resume_locked(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
         let Some(s) = self.radio_session() else { return Ok(()) };
         let station = s.station();
-        self.radio_now.lock().unwrap().take();
         self.radio_play_locked(RadioPick::Station(Box::new(station)), force).await
-    }
-
-    /// The radio's transport commands (`op` held): `Some` if the radio
-    /// handled it.
-    pub(super) async fn radio_next_locked(self: &Arc<Self>, step: i32) -> Option<Result<(), PlayerError>> {
-        self.radio_session()?;
-        Some(self.radio_play_locked(RadioPick::Step(step), true).await)
-    }
-
-    /// Something else is about to play (music, a video): the radio ends
-    /// (the caller takes the engine or stops it). Called with `op` held.
-    pub(super) async fn radio_yield(&self) {
-        if self.radio_session().is_some() {
-            self.radio_end(true).await;
-        }
     }
 
     /// At shutdown: end mpv.
@@ -487,31 +444,10 @@ impl Player {
             }
             i.mpv = Some(mpv.clone());
         }
-        // Status events for what mpv reports (titles, buffering), at most
-        // ten a second.
-        let fwd = {
-            let (p, mut ch) = (self.clone(), mpv.changes());
-            tokio::spawn(async move {
-                while ch.changed().await.is_ok() {
-                    p.emit_status();
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-            })
-        };
         // Nothing heard for a while: this attempt failed.
-        let stall = {
-            let m = mpv.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(START_TIMEOUT).await;
-                if !sends.load(Ordering::SeqCst) && !m.has_exited() {
-                    m.give_up("no sound from the stream").await;
-                }
-            })
-        };
         let started = Instant::now();
-        let fin = mpv.wait().await;
-        stall.abort();
-        fwd.abort();
+        let silent = move || !sends.load(Ordering::SeqCst);
+        let fin = self.attend(&mpv, START_TIMEOUT, silent, "no sound from the stream").await;
         let played = if fin.started { started.elapsed() } else { Duration::ZERO };
         let _ = finish(pump).await;
         s.inner.lock().unwrap().mpv = None;

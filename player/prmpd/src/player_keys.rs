@@ -7,11 +7,12 @@
 //!    page or a web page on the TV: the keys they use are theirs.
 //! 2. What it is assigned to: in an app or with `prmpctl` (stored with the
 //!    player's settings), else in the configuration (`[input] keys`).
-//! 3. What it always does ([`Player::key_usual`]).
+//! 3. What it always does (the table in `usual`).
 //!
 //! Also the typing of channel and station numbers, with what is typed on
 //! the TV, and the short messages other keys show there.
 
+use super::layer_ctl::Kind;
 use super::*;
 use crate::actions::Do;
 use crate::keys::{self, Event, Holds, Key, Phase, Press, Role, Slot};
@@ -65,7 +66,7 @@ struct Typed {
 }
 
 /// Where a message on the TV is.
-enum Place {
+pub(super) enum Place {
     /// Over an information page.
     Page,
     Video(Arc<crate::video::mpv::Mpv>),
@@ -97,29 +98,90 @@ pub struct Meaning {
     pub act: Option<Do>,
 }
 
+/// What is on, for the keys that are assigned to nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum On {
+    Channel,
+    /// A film, a recording or an online video.
+    Video,
+    Radio,
+    /// Music, a web page, or nothing.
+    Other,
+}
+
+/// What a key that is assigned to nothing goes by.
+#[derive(Debug, Clone, Copy)]
+pub struct Now {
+    pub on: On,
+    /// Live TV and teletext are switched on.
+    pub tv: bool,
+    pub teletext: bool,
+    /// The key comes from a remote control of the player's own; a TV keeps
+    /// the keys for its power to itself.
+    pub own: bool,
+}
+
+/// The action of the key with this CEC code, unless it is assigned to
+/// another (0.8.58; before, these had a way of their own beside the
+/// assigned ones, and said nothing when they did not work).
+pub fn usual(code: u8, now: Now) -> Option<&'static str> {
+    let Now { on, tv, teletext, own } = now;
+    let picture = matches!(on, On::Channel | On::Video);
+    Some(match code {
+        key::VOLUME_UP => "volume_up",
+        key::VOLUME_DOWN => "volume_down",
+        key::MUTE => "mute",
+        // With a channel on, OK shows the guide, Back goes to the channel
+        // before, and the colour keys open teletext.
+        key::SELECT if on == On::Channel => "guide",
+        key::EXIT if on == On::Channel => "channel_previous",
+        keys::RECORD if on == On::Channel => "record",
+        c if on == On::Channel && teletext && ttx_ctl::opens_teletext(c) => "teletext",
+        key::PLAY => "play",
+        key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => "play_pause",
+        key::STOP => "stop",
+        key::FORWARD | key::FAST_FORWARD => "next",
+        key::BACKWARD | key::REWIND => "previous",
+        key::LEFT if on == On::Video => "seek_back",
+        key::RIGHT if on == On::Video => "seek_forward",
+        // Channels, or the radio's favourites; up and down, too, as not
+        // every TV passes the channel keys on.
+        key::CHANNEL_UP if tv || on == On::Radio => "channel_up",
+        key::CHANNEL_DOWN if tv || on == On::Radio => "channel_down",
+        key::UP if matches!(on, On::Channel | On::Radio) => "channel_up",
+        key::DOWN if matches!(on, On::Channel | On::Radio) => "channel_down",
+        key::PREVIOUS_CHANNEL if tv && on != On::Radio => "channel_previous",
+        key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if tv => "guide",
+        key::DISPLAY_INFORMATION => "whats_on",
+        keys::SUBTITLES if picture => "subtitles",
+        keys::POWER_TOGGLE if own => "tv_power",
+        key::POWER_ON_FUNCTION if own => "tv_on",
+        key::POWER_OFF_FUNCTION if own => "tv_off",
+        _ => return None,
+    })
+}
+
+/// A digit.
+fn digit(code: u8) -> Option<u8> {
+    (key::NUMBER_0..=key::NUMBER_9).contains(&code).then(|| code - key::NUMBER_0)
+}
+
 impl Meaning {
-    /// Whether its work goes on beside what is open on the TV: a guide,
-    /// teletext or a page stays there (0.8.57: the same keys for all of
-    /// them, assigned or not).
-    pub fn beside(&self) -> bool {
-        match (&self.act, &self.key) {
-            (Some(d), _) => d.action.beside,
-            (None, Key::Cec(c)) => matches!(
-                *c,
-                key::PLAY
-                    | key::PAUSE
-                    | key::PAUSE_PLAY_FUNCTION
-                    | key::FORWARD
-                    | key::FAST_FORWARD
-                    | key::BACKWARD
-                    | key::REWIND
-                    | key::POWER_OFF_FUNCTION
-                    | key::POWER_ON_FUNCTION
-                    | keys::POWER_TOGGLE
-                    | keys::RECORD
-            ),
-            _ => false,
-        }
+    /// What it does: assigned to it, or as usual. A digit is no action.
+    pub fn does(&self, now: Now) -> Option<Do> {
+        let usual = || self.key.code().map_or_else(|| self.key.usual(), |c| usual(c, now));
+        self.act.clone().or_else(|| usual().and_then(|a| Do::parse(a).ok()))
+    }
+
+    /// The digit it types.
+    fn digit(&self) -> Option<u8> {
+        self.key.code().filter(|_| self.act.is_none()).and_then(digit)
+    }
+
+    /// Whether it is assigned to opening `l`: then it closes it again,
+    /// whichever key it is.
+    fn opens(&self, l: Kind) -> bool {
+        self.act.as_ref().is_some_and(|d| l.actions().contains(&d.action.name))
     }
 }
 
@@ -156,18 +218,16 @@ fn could_go_on(digits: &str, numbers: &[u32]) -> bool {
 /// what is on. Sound, lights and stop need not, nor do steps while a
 /// `channel` starts: they go on from it.
 pub fn waits_for_start(m: &Meaning, channel: bool) -> bool {
-    match (&m.act, &m.key) {
-        (Some(d), _) => match d.action.name {
-            "volume_up" | "volume_down" | "mute" | "volume" | "stop" | "none" => false,
-            "channel_up" | "channel_down" => !channel,
-            _ => d.action.group != "lights",
-        },
-        (None, Key::Cec(key::VOLUME_UP | key::VOLUME_DOWN | key::MUTE | key::STOP)) => false,
-        (None, Key::Cec(key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN)) => !channel,
+    if m.digit().is_some() {
         // A number is shown while it is typed.
-        (None, Key::Cec(key::NUMBER_0..=key::NUMBER_9)) => !channel,
-        _ => true,
+        return !channel;
     }
+    let on = if channel { On::Channel } else { On::Other };
+    m.does(Now { on, tv: true, teletext: true, own: true }).is_none_or(|d| match d.action.name {
+        "volume_up" | "volume_down" | "mute" | "volume" | "stop" | "none" => false,
+        "channel_up" | "channel_down" => !channel,
+        _ => d.action.group != "lights",
+    })
 }
 
 /// Log a key that does nothing here, at info the first time each, so the
@@ -423,19 +483,12 @@ impl Player {
     /// The code under which what is open on the TV takes key `k` (which
     /// stands for `m`), if it does.
     fn key_taken(&self, k: &Key, m: &Meaning) -> Option<u8> {
-        // The key that opened something closes it, whichever it is.
-        let opens = |names: &[&str]| m.act.as_ref().is_some_and(|d: &Do| names.contains(&d.action.name));
+        let layer = self.layer();
         let takes = |c: u8| {
             if self.number_open() && matches!(c, key::SELECT | key::EXIT) {
                 true
-            } else if self.screen_guide_open() {
-                !opens(&["guide", "guide_page"]) && guide_ctl::guide_key(c, self.records()).is_some()
-            } else if self.guide_page_open() {
-                !opens(&["guide", "guide_page"]) && self.guide_page_takes(c)
-            } else if self.teletext_open() {
-                !opens(&["teletext"]) && ttx_ctl::ttx_key(c).is_some()
-            } else if self.info_open() {
-                !opens(&["info_page"]) && self.info_takes(c)
+            } else if let Some(l) = layer {
+                !m.opens(l) && self.layer_takes(l, c)
             } else {
                 self.web_session().is_some() && web_ctl::web_takes(c)
             }
@@ -448,14 +501,8 @@ impl Player {
     async fn key_to_open(self: &Arc<Self>, code: u8) {
         if self.number_open() && matches!(code, key::SELECT | key::EXIT) {
             if code == key::SELECT { self.number_go() } else { self.number_back() }
-        } else if self.screen_guide_open() {
-            self.screen_guide_remote(code).await;
-        } else if self.guide_page_open() {
-            self.guide_page_remote(code).await;
-        } else if self.teletext_open() {
-            self.teletext_remote(code).await;
-        } else if self.info_open() {
-            self.info_remote(code);
+        } else if let Some(l) = self.layer() {
+            self.layer_remote(l, code).await;
         } else if let Some(s) = self.web_session() {
             self.web_remote(&s, code).await;
         }
@@ -480,137 +527,39 @@ impl Player {
             self.key_to_open(code).await;
             return;
         }
-        // Volume (unless assigned otherwise) whatever the TV shows: it
-        // would close the guide or teletext.
-        let volume = match (&m.act, &m.key) {
-            (None, Key::Cec(key::VOLUME_UP)) => Some("up"),
-            (None, Key::Cec(key::VOLUME_DOWN)) => Some("down"),
-            (None, Key::Cec(key::MUTE)) => Some("mute"),
-            _ => None,
-        };
-        if let Some(cmd) = volume {
-            if let Err(e) = self.volume(cmd, None).await {
-                tracing::debug!("key {}: {e}", p.slot.name());
-            }
+        let now = self.keys_now(from.is_some());
+        if let Some(d) = m.digit().filter(|_| now.tv || now.on == On::Radio) {
+            self.layer_close();
+            self.number_digit(d);
             return;
         }
-        // Another key closes what is open, unless it works beside it.
-        let digit = match (&m.act, &m.key) {
-            (None, Key::Cec(c @ key::NUMBER_0..=key::NUMBER_9)) => Some(c - key::NUMBER_0),
-            _ => None,
+        let Some(d) = m.does(now) else {
+            unused_key(&m.key, from);
+            return;
         };
-        if digit.is_none() {
+        if d.action.group != "sound" {
             self.number_forget();
         }
-        let does = |name: &str| m.act.as_ref().is_some_and(|d| d.action.name == name);
-        let beside = m.beside();
-        if !beside && !does("guide") && self.screen_guide_open() {
-            self.screen_guide_close().await;
+        // It works beside what is open on the TV, or closes that.
+        if self.layer().is_some_and(|l| !d.action.beside && !m.opens(l)) {
+            self.layer_close();
         }
-        if !beside && !does("teletext") && self.teletext_open() {
-            self.teletext_hide().await;
-        }
-        if !beside && !does("info_page") {
-            self.info_hide();
-        }
-        if !beside && !does("guide_page") {
-            self.guide_page_hide();
-        }
-        let act = m.act.clone().or_else(|| m.key.usual().and_then(|a| Do::parse(a).ok()));
-        match act {
-            Some(d) => {
-                if let Err(e) = self.remote_do(&d).await {
-                    tracing::info!("key {}: {}: {e}", p.slot.name(), d.name());
-                    self.show_trouble(&d, &e);
-                }
-            }
-            None => {
-                if let Err(e) = self.key_usual(&m.key, from).await {
-                    tracing::debug!("key {}: {e}", p.slot.name());
-                }
-            }
+        if let Err(e) = self.remote_do(&d).await {
+            tracing::info!("key {}: {}: {e}", p.slot.name(), d.name());
+            self.show_trouble(&d, &e);
         }
     }
 
-    /// What a key does that is assigned to nothing.
-    async fn key_usual(self: &Arc<Self>, k: &Key, from: Option<&str>) -> Result<(), PlayerError> {
-        let Some(code) = k.code() else {
-            unused_key(k, from);
-            return Ok(());
+    /// What the keys that are assigned to nothing go by now.
+    fn keys_now(&self, own: bool) -> Now {
+        let on = match self.on_now() {
+            OnNow::Video(a) if a.channel.is_some() => On::Channel,
+            OnNow::Video(_) => On::Video,
+            _ if self.tv_starting() => On::Channel,
+            OnNow::Radio(_) => On::Radio,
+            _ => On::Other,
         };
-        let video = self.active_video();
-        // The radio plays (or is paused): channel and number keys choose stations.
-        let radio = video.is_none() && self.radio_session().is_some();
-        let tv_on = video.as_ref().is_some_and(|a| a.channel.is_some());
-        match code {
-            // Live TV: OK, the guide key or the channel list key
-            // (Samsung) show the guide on the TV; the guide key
-            // also starts TV.
-            key::SELECT if tv_on => self.screen_guide_show(None).await,
-            // The teletext key and the colour keys open teletext.
-            k if tv_on && ttx_ctl::opens_teletext(k) && self.teletext.enabled() => {
-                self.teletext_show(None, None, None).await
-            }
-            key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
-                self.screen_guide_show(None).await
-            }
-            key::DISPLAY_INFORMATION if tv_on => {
-                self.tv_banner_again().await;
-                Ok(())
-            }
-            key::PLAY => self.play(None, true).await,
-            key::PAUSE | key::PAUSE_PLAY_FUNCTION | key::SELECT => self.toggle(true).await,
-            key::STOP => {
-                self.stop("the Stop key").await;
-                Ok(())
-            }
-            key::FORWARD | key::FAST_FORWARD => self.next().await,
-            key::BACKWARD | key::REWIND => self.previous().await,
-            // Radio: channel keys and up/down step through the
-            // favourites, number keys choose one.
-            key::CHANNEL_UP | key::CHANNEL_DOWN | key::UP | key::DOWN if radio => {
-                let step = if code == key::CHANNEL_UP || code == key::UP { 1 } else { -1 };
-                self.radio_play(radio_ctl::RadioPick::Step(step), true).await
-            }
-            // Live TV: channel keys, and up/down (not every TV
-            // passes the channel keys on); they also switch TV on.
-            key::CHANNEL_UP | key::CHANNEL_DOWN if self.tv_enabled() => {
-                let step = if code == key::CHANNEL_UP { 1 } else { -1 };
-                self.tv_step(step).await
-            }
-            // Back during live TV, or a "last channel" key: the channel
-            // watched before (0.8.33).
-            key::EXIT if tv_on => self.tv_play(tv_ctl::Pick::Previous, true).await,
-            key::PREVIOUS_CHANNEL if self.tv_enabled() && !radio => self.tv_play(tv_ctl::Pick::Previous, true).await,
-            key::UP | key::DOWN if tv_on || self.tv_starting() => {
-                self.tv_step(if code == key::UP { 1 } else { -1 }).await
-            }
-            key::NUMBER_0..=key::NUMBER_9 if radio || self.tv_enabled() => {
-                self.number_digit(code - key::NUMBER_0);
-                Ok(())
-            }
-            key::LEFT | key::RIGHT if tv_on => Ok(()),
-            key::LEFT | key::RIGHT if video.is_some() => {
-                self.video_nudge(video.as_ref().unwrap(), code == key::RIGHT).await;
-                Ok(())
-            }
-            keys::RECORD if tv_on => self.record_toggle(),
-            // A remote control of the player's own (0.8.27): power and
-            // volume (a TV keeps its own keys for these), subtitles.
-            keys::POWER_TOGGLE | key::POWER_OFF_FUNCTION | key::POWER_ON_FUNCTION if from.is_some() => {
-                self.tv_power(match code {
-                    key::POWER_OFF_FUNCTION => Some(false),
-                    key::POWER_ON_FUNCTION => Some(true),
-                    _ => None,
-                })
-                .await
-            }
-            keys::SUBTITLES if video.is_some() => self.next_track("sub").await,
-            _ => {
-                unused_key(k, from);
-                Ok(())
-            }
-        }
+        Now { on, tv: self.tv_enabled(), teletext: self.teletext.enabled(), own }
     }
 
     // ---- typing a channel's or station's number ----
@@ -632,7 +581,7 @@ impl Player {
 
     /// The radio is on, so the numbers are stations'.
     fn number_radio(&self) -> bool {
-        self.active_video().is_none() && self.radio_session().is_some()
+        matches!(self.on_now(), OnNow::Radio(_))
     }
 
     /// What numbers there are, with their names.
@@ -676,7 +625,7 @@ impl Player {
 
     /// What the number being typed is one of.
     fn number_kind(&self) -> &'static str {
-        let w = self.guide_lang().words();
+        let w = self.lang().words();
         if self.number_radio() { w.station } else { w.channel }
     }
 
@@ -708,7 +657,7 @@ impl Player {
             std::mem::take(&mut t.digits)
         };
         let Ok(n) = digits.parse::<u32>() else { return };
-        let (radio, kind, w) = (self.number_radio(), self.number_kind(), self.guide_lang().words());
+        let (radio, kind, w) = (self.number_radio(), self.number_kind(), self.lang().words());
         let list = self.number_list();
         let Some((_, name)) = list.into_iter().find(|c| c.0 == n) else {
             tracing::info!("no {} number {n}", if radio { "station" } else { "channel" });
@@ -849,20 +798,33 @@ impl Player {
         }
     }
 
-    /// Put the message where something is shown now; `None`: nowhere.
-    async fn notice_put(&self, card: &Card, ms: u64) -> Option<Place> {
+    /// A card over what is on the TV; `None`: there is nothing, or it did
+    /// not take it.
+    pub(super) async fn card_put(&self, card: &Card, ms: u64) -> Option<Place> {
         let (heading, text, level) = card.brief();
         if self.page_message(&heading, &text, level, ms) {
             return Some(Place::Page);
         }
         if let Some(a) = self.active_video() {
-            let above_guide = self.screen_guide_open();
-            let shown = a.mpv.show_card(&Card { above_guide, ..card.clone() }, ms).await;
-            return shown.then_some(Place::Video(a.mpv));
+            return a.mpv.show_card(card, ms).await.then_some(Place::Video(a.mpv));
         }
-        if let Some(w) = self.web_session() {
-            w.browser.show_message(&heading, &text, level, ms).await;
-            return Some(Place::Web);
+        let w = self.web_session()?;
+        w.browser.show_message(&heading, &text, level, ms).await;
+        Some(Place::Web)
+    }
+
+    /// Whether there is a picture for a card: a video, a web page or an
+    /// information page.
+    pub(super) fn something_shown(&self) -> bool {
+        self.active_video().is_some() || self.web_session().is_some() || self.page_open()
+    }
+
+    /// Put the message where something is shown now, or on the black
+    /// screen; `None`: nowhere.
+    async fn notice_put(&self, card: &Card, ms: u64) -> Option<Place> {
+        let shown = self.card_put(card, ms).await;
+        if shown.is_some() || self.something_shown() {
+            return shown;
         }
         if !self.display.draws() {
             return None;
@@ -896,7 +858,7 @@ impl Player {
 
     /// An action did not work: say so on the TV.
     fn show_trouble(self: &Arc<Self>, d: &Do, e: &PlayerError) {
-        let lang = self.guide_lang();
+        let lang = self.lang();
         let w = lang.words();
         let why = if matches!(e, PlayerError::NoSuchItem) { w.not_found } else { w.not_now };
         self.show_notice(&Card::notice(&self.act_text(d, lang), why), NOTICE_MS);
@@ -957,6 +919,41 @@ mod tests {
         // Eight channels: at once.
         assert!(!could_go_on("5", &(1..=8).collect::<Vec<_>>()));
         assert!(!could_go_on("5", &[]));
+    }
+
+    /// Every key assigned to nothing, by what is on.
+    #[test]
+    fn what_keys_usually_do() {
+        let does = |c: u8, on: On| usual(c, Now { on, tv: true, teletext: true, own: true });
+        let all = |c: u8| [On::Channel, On::Video, On::Radio, On::Other].map(|on| does(c, on).unwrap_or("-"));
+        assert_eq!(all(key::SELECT), ["guide", "play_pause", "play_pause", "play_pause"]);
+        assert_eq!(all(key::EXIT), ["channel_previous", "-", "-", "-"]);
+        assert_eq!(all(key::UP), ["channel_up", "-", "channel_up", "-"]);
+        assert_eq!(all(key::CHANNEL_DOWN), ["channel_down"; 4]);
+        assert_eq!(all(key::RIGHT), ["-", "seek_forward", "-", "-"]);
+        assert_eq!(all(key::F2_RED), ["teletext", "-", "-", "-"]);
+        assert_eq!(all(key::DISPLAY_INFORMATION), ["whats_on"; 4]);
+        assert_eq!(all(key::PREVIOUS_CHANNEL), ["channel_previous", "channel_previous", "-", "channel_previous"]);
+        // Without live TV; from the TV.
+        let less = |c: u8, on: On| usual(c, Now { on, tv: false, teletext: false, own: false });
+        assert_eq!([less(key::CHANNEL_UP, On::Radio), less(key::CHANNEL_UP, On::Other)], [Some("channel_up"), None]);
+        assert_eq!([less(key::ELECTRONIC_PROGRAM_GUIDE, On::Other), less(keys::POWER_TOGGLE, On::Other)], [None; 2]);
+        assert_eq!(less(key::F2_RED, On::Channel), None);
+        // Each is an action there is; which of them leave a guide open.
+        let mut beside = vec![];
+        for c in 0..=255u8 {
+            for on in [On::Channel, On::Video, On::Radio, On::Other] {
+                if let Some(a) = does(c, on)
+                    && Do::parse(a).unwrap().action.beside
+                {
+                    beside.push(a);
+                }
+            }
+        }
+        beside.sort_unstable();
+        beside.dedup();
+        let stay = "mute next play play_pause previous record seek_back seek_forward tv_off tv_on tv_power volume_down volume_up whats_on";
+        assert_eq!(beside.join(" "), stay);
     }
 
     #[test]

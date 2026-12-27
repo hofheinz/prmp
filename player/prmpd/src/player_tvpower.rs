@@ -13,6 +13,7 @@
 //! device took the TV meanwhile.
 
 use super::radio_ctl::RadioPick;
+use super::start_ctl::OnNow;
 use super::tv_ctl::Pick;
 use super::web_ctl::WebPick;
 use super::{Player, PlayerError, Reaction, Status, TvWatch, standby_reaction};
@@ -203,22 +204,15 @@ impl Player {
     /// What is on now (a paused film counts; paused music does not: the
     /// screen shows nothing of it).
     pub(super) fn what_is_on(&self) -> Option<WasOn> {
-        if self.web_session().is_some() {
-            return Some(WasOn::Web);
+        match self.on_now() {
+            OnNow::Web(_) => Some(WasOn::Web),
+            OnNow::Video(a) if a.mpv.has_exited() => None,
+            OnNow::Video(a) if a.web.is_some() => Some(WasOn::Web),
+            OnNow::Video(a) if a.channel.is_some() => Some(WasOn::Live),
+            OnNow::Video(_) => Some(WasOn::Stored),
+            OnNow::Radio(_) => Some(WasOn::Radio),
+            OnNow::Music(s) => (s == Status::Playing).then_some(WasOn::Stored),
         }
-        if let Some(a) = self.active_video().filter(|a| !a.mpv.has_exited()) {
-            return Some(if a.web.is_some() {
-                WasOn::Web
-            } else if a.channel.is_some() {
-                WasOn::Live
-            } else {
-                WasOn::Stored
-            });
-        }
-        if self.radio_session().is_some() {
-            return Some(WasOn::Radio);
-        }
-        (self.state.lock().unwrap().status == Status::Playing).then_some(WasOn::Stored)
     }
 
     /// Whether the TV going off is to be noticed: something is on (a page
@@ -235,31 +229,33 @@ impl Player {
 
     /// What is on (paused or not), by its name, for the log.
     pub(super) fn now_named(&self) -> Option<String> {
-        if let Some(s) = self.web_session() {
-            return Some(s.bookmark.as_ref().map_or("the web page".into(), |b| format!("the web page \"{}\"", b.name)));
+        match self.on_now() {
+            OnNow::Web(s) => {
+                Some(s.bookmark.as_ref().map_or("the web page".into(), |b| format!("the web page \"{}\"", b.name)))
+            }
+            OnNow::Video(a) => {
+                let kind = if a.channel.is_some() { "the channel" } else { "the video" };
+                Some(format!("{kind} \"{}\"", a.label()))
+            }
+            OnNow::Radio(r) => Some(format!("the radio \"{}\"", r.station().name)),
+            OnNow::Music(s) => (s != Status::Stopped).then(|| "the music".into()),
         }
-        if let Some(a) = self.active_video() {
-            let kind = if a.channel.is_some() { "the channel" } else { "the video" };
-            return Some(format!("{kind} \"{}\"", a.label()));
-        }
-        if let Some(r) = self.radio_session() {
-            return Some(format!("the radio \"{}\"", r.station().name));
-        }
-        (self.state.lock().unwrap().status != Status::Stopped).then(|| "the music".into())
     }
 
     /// Something plays now (not paused): started by someone meanwhile.
     pub(super) fn something_plays(&self) -> bool {
-        self.radio_active()
-            || self.web_session().is_some()
-            || self.state.lock().unwrap().status == Status::Playing
-            || self.active_video().is_some_and(|a| a.mpv.state().started && !a.mpv.state().paused)
+        match self.on_now() {
+            OnNow::Web(_) => true,
+            OnNow::Video(a) => a.mpv.state().started && !a.mpv.state().paused,
+            OnNow::Radio(_) => self.radio_active(),
+            OnNow::Music(s) => s == Status::Playing,
+        }
     }
 
     /// The TV went off or shows something else: the same for what plays,
     /// and the same comeback when it shows us again.
     pub(super) async fn on_tv_off(self: &Arc<Self>, away: Away) {
-        self.page_hide();
+        self.layer_close();
         let was = self.what_is_on();
         let plays = self.something_plays();
         let standby = matches!(away, Away::Standby(_));

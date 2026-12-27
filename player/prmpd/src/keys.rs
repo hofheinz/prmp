@@ -9,7 +9,7 @@
 //! [`Holds`] tells a short press from a long one and thins out the repeats
 //! of a key that is held.
 
-use crate::screen_guide::Lang;
+use crate::words::Lang;
 use prmp_cec::key;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

@@ -2,12 +2,12 @@
 //! takes a while (some thousand letters), and on a copy of it the
 //! programme chosen, its details and the line that names the keys.
 
-use super::layout::{Cell, DayPart, Text, episode, print_time};
+use super::layout::{Cell, DayPart, Text, print_time};
 use super::look::{self, Dark};
 use super::{Details, Page};
-use crate::guide_common::recording;
-use crate::screen_guide::Words;
+use crate::guide_common::{About, episode, extras, facts, minutes, record_hint, recording};
 use crate::tv_guide::Programme;
+use crate::words::Words;
 use prmp_info::canvas::{Canvas, Color, Rect, Style, polyline};
 use prmp_info::theme::{medium, regular, semi};
 use std::collections::HashMap;
@@ -71,9 +71,9 @@ enum Sign {
     Word(&'static str),
 }
 
-const GREEN: u32 = 0x4caf50;
-const BLUE: u32 = 0x3f82e8;
-const RED: u32 = 0xe5484d;
+pub(super) const GREEN: u32 = 0x3cbe50;
+pub(super) const BLUE: u32 = 0x508cff;
+pub(super) const RED: u32 = 0xe5484d;
 
 fn faded(c: Color, ground: Color, over: bool) -> Color {
     if over { c.mix(ground, OVER) } else { c }
@@ -373,10 +373,11 @@ impl Page {
             let style = if bold { DETAIL.weight(prmp_info::font::Weight::SemiBold) } else { DETAIL };
             super::layout::wrap(s, &style, text.w - 24.0, 0.0, 1000)
         };
-        if let Some(s) = p.subtitle.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let about = About::of(p);
+        if let Some(s) = about.heading() {
             lines.extend(wrap(s, true).into_iter().map(|l| (l, true)));
         }
-        for para in p.desc.as_deref().unwrap_or_default().lines() {
+        for para in about.paragraphs() {
             let l = wrap(para, false);
             // An empty line between paragraphs, never two, and none on top.
             if l.is_empty() && lines.last().is_some_and(|l| !l.0.is_empty()) {
@@ -449,7 +450,6 @@ impl Page {
         } else {
             y += 8.0;
         }
-        let minutes = |s: i64| (s + 30) / 60;
         let mut line = |c: &mut Canvas, text: &str, s: &Style| {
             for l in s.wrap(text, width, 3) {
                 c.text_mid(x, y + 18.0, &l, s);
@@ -459,24 +459,19 @@ impl Page {
         let plain = regular(25.0).color(Color::hex(0xc4c7cc));
         let on = p.start <= now && p.stop > now;
         let far = match () {
-            _ if on => format!("  ·  {} {}", minutes(p.stop - now).max(1), w.left),
+            _ if on => format!("  ·  {} {}", minutes(p.stop - now), w.left),
             _ if p.stop <= now => format!("  ·  {}", w.over),
             _ => String::new(),
         };
         line(c, &format!("{} min{far}", minutes(p.stop - p.start)), &plain);
-        // What it is; the guide's own word is more exact.
-        let kind = p.category.clone().or_else(|| p.kind.map(|k| look::kind_name(k, self.of.lang).to_string()));
-        let facts: Vec<String> = [kind, p.year.map(|y| y.to_string())].into_iter().flatten().collect();
-        for text in [facts.join("  ·  "), p.episode.as_deref().map(|e| episode(e, self.of.lang)).unwrap_or_default()] {
+        for text in [
+            facts(p, self.of.lang).join("  ·  "),
+            p.episode.as_deref().map(|e| episode(e, self.of.lang)).unwrap_or_default(),
+        ] {
             line(c, &text, &plain);
         }
-        let mediathek = p.mediathek.as_ref().is_some_and(|m| m.to.is_none_or(|t| t > now));
-        for (is, word) in
-            [(p.subtitles, w.with_subtitles), (p.audio_description, w.with_ad), (mediathek, w.in_mediathek)]
-        {
-            if is {
-                line(c, word, &plain);
-            }
+        for word in extras(p, now, self.of.lang) {
+            line(c, word, &plain);
         }
         if let Some(r) = self.recording() {
             dot(c, x + 9.0, y + 18.0, Color::hex(0x1b1c1f));
@@ -546,7 +541,9 @@ impl Page {
         let y0 = look::HEIGHT - look::FOOT;
         c.rect(Rect::new(0.0, y0, self.width + 2.0, look::FOOT + 2.0), Dark::BAR);
         let back = Sign::Word(w.key_back);
-        let record = self.of.planned.is_some();
+        let chosen = self.programme().filter(|_| self.of.planned.is_some());
+        let record = chosen.and_then(|p| record_hint(p, self.recording(), now, self.of.lang));
+        let red = record.map(|does| (vec![Sign::Dot(RED)], does));
         let mut hints: Vec<(Vec<Sign>, &str)> = Vec::new();
         if self.details.is_some() {
             if self.programme().is_some_and(|p| self.detail(p).last() > 0) {
@@ -554,28 +551,24 @@ impl Page {
             }
             hints.push((vec![Sign::Left, Sign::Right], w.does_buttons));
             hints.push((vec![Sign::Word("OK")], w.does_press));
+            hints.extend(red);
             hints.push((vec![back], w.does_page));
         } else if self.chosen.is_some() {
             hints.push((vec![Sign::Left, Sign::Right, Sign::Up, Sign::Down], w.does_programmes));
             hints.push((vec![Sign::Word("OK")], w.does_details));
-            if record && self.programme().is_some_and(|p| p.stop > now) {
-                let does = if self.recording().is_some() { w.does_not_record } else { w.does_record };
-                hints.push((vec![Sign::Dot(RED)], does));
-            }
+            hints.extend(red);
             hints.push((vec![back], w.does_leaf));
         } else {
             hints.push((vec![Sign::Left, Sign::Right], w.does_channels));
             hints.push((vec![Sign::Up, Sign::Down], w.does_time));
             hints.push((vec![Sign::Back2, Sign::Forward2], w.does_day));
             hints.push((vec![Sign::Word("OK")], w.does_choose));
-            hints.push((
-                vec![Sign::Dot(GREEN)],
-                if self.of.lang == crate::screen_guide::Lang::De { "20.15" } else { "20:15" },
-            ));
+            let evening = if self.of.lang == crate::words::Lang::De { "20.15" } else { "20:15" };
+            hints.push((vec![Sign::Dot(GREEN)], evening));
             let here = super::When::at(now, self.clock) == self.layout.when;
             hints.push((vec![back], if here { w.does_close } else { w.does_now }));
         }
-        if self.of.playing.is_some() && self.details.is_none() {
+        if self.of.playing.is_some() {
             hints.push((vec![Sign::Dot(BLUE)], w.does_list));
         }
         let style = regular(23.0).color(Dark::GREY);

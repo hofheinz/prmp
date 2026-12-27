@@ -9,9 +9,11 @@
 //! rebuilt from the folder (after a reinstall). At start-up, recordings
 //! cut off by a restart are finished with what was written.
 
+use crate::clock::now;
 use crate::config::RecordingsConfig;
+use crate::db::Db;
 use crate::net::short_url;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -97,7 +99,7 @@ struct Running {
 pub struct Recorder {
     cfg: RecordingsConfig,
     dir: PathBuf,
-    conn: Mutex<Connection>,
+    db: Db,
     channels: Arc<crate::tv::Channels>,
     mpv: PathBuf,
     /// ffmpeg, if installed: preferred for streams that are not multicast.
@@ -106,10 +108,6 @@ pub struct Recorder {
     /// Those that waited for others to end (`max_parallel`).
     waited: Mutex<HashSet<i64>>,
     notify: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
-}
-
-fn now() -> i64 {
-    crate::tv_guide::now()
 }
 
 /// Free bytes on the file system holding `dir`.
@@ -201,12 +199,10 @@ impl Recorder {
     ) -> anyhow::Result<Option<Arc<Self>>> {
         let Some(dir) = cfg.dir().cloned() else { return Ok(None) };
         std::fs::create_dir_all(&dir).map_err(|e| anyhow::anyhow!("recordings folder {}: {e}", dir.display()))?;
-        let conn = Connection::open(state_dir.join("recordings.db"))?;
-        conn.execute_batch(SCHEMA)?;
         let r = Recorder {
             cfg: cfg.clone(),
             dir,
-            conn: Mutex::new(conn),
+            db: Db::open(&state_dir.join("recordings.db"), &[SCHEMA])?,
             channels,
             mpv,
             ffmpeg: find_program("ffmpeg"),
@@ -236,7 +232,7 @@ impl Recorder {
 
     /// Recordings interrupted by a restart: what was written is kept.
     fn finish_interrupted(&self) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let rows: Vec<(i64, Option<String>)> = conn
             .prepare("SELECT id, file FROM recordings WHERE state = 'recording'")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -265,7 +261,7 @@ impl Recorder {
     /// stored only the playlist of HLS channels, about 1 kB): their files
     /// are removed and they are listed as failed.
     fn drop_empty(&self) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let rows: Vec<(i64, String)> = conn
             .prepare("SELECT id, file FROM recordings WHERE state = 'done' AND file IS NOT NULL")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -289,7 +285,7 @@ impl Recorder {
     /// Recordings in the folder that the database does not know (after a
     /// reinstall): listed again from their `.json` notes.
     fn adopt_files(&self) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let Ok(rd) = std::fs::read_dir(&self.dir) else { return Ok(()) };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
@@ -307,11 +303,7 @@ impl Recorder {
             let md = e.metadata()?;
             let s = |k: &str| note[k].as_str().map(str::to_string);
             let i = |k: &str| note[k].as_i64();
-            let mtime = md
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64);
+            let mtime = Some(crate::util::mtime(&md)).filter(|t| *t > 0);
             conn.execute(
                 "INSERT INTO recordings(channel_id, channel, title, descr, start, stop, state, file, bytes, began, ended)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, 'done', ?7, ?8, ?5, ?6)",
@@ -353,7 +345,7 @@ impl Recorder {
         "id, channel_id, channel, title, descr, start, stop, state, file, bytes, began, ended, error, resume_ms";
 
     pub fn list(&self) -> anyhow::Result<Vec<Recording>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let mut q = conn.prepare(&format!("SELECT {} FROM recordings ORDER BY start DESC, id DESC", Self::COLS))?;
         let mut list = q.query_map([], Self::row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         self.count(&mut list);
@@ -361,7 +353,7 @@ impl Recorder {
     }
 
     pub fn get(&self, id: i64) -> anyhow::Result<Option<Recording>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let mut r = conn
             .query_row(&format!("SELECT {} FROM recordings WHERE id = ?1", Self::COLS), [id], Self::row)
             .optional()?;
@@ -431,7 +423,7 @@ impl Recorder {
         let title = title.unwrap_or_else(|| channel.name.clone());
         let desc = desc.map(|d| d.chars().take(4000).collect::<String>());
         let id = {
-            let conn = self.conn.lock().unwrap();
+            let conn = self.db.conn();
             // The same programme twice: keep the first. One that is on
             // starts "now", so its end tells (0.8.57).
             let dup: Option<i64> = conn
@@ -463,7 +455,7 @@ impl Recorder {
             let _ = run.stop.send(true);
             return Ok(());
         }
-        self.conn.lock().unwrap().execute("DELETE FROM recordings WHERE id = ?1 AND state = 'scheduled'", [id])?;
+        self.db.conn().execute("DELETE FROM recordings WHERE id = ?1 AND state = 'scheduled'", [id])?;
         self.changed();
         Ok(())
     }
@@ -475,18 +467,17 @@ impl Recorder {
         if let Some(f) = &r.file {
             remove_files(&self.dir, f);
         }
-        self.conn.lock().unwrap().execute("DELETE FROM recordings WHERE id = ?1", [id])?;
+        self.db.conn().execute("DELETE FROM recordings WHERE id = ?1", [id])?;
         self.changed();
         Ok(true)
     }
 
     pub fn set_resume(&self, id: i64, ms: Option<i64>) {
-        let _ =
-            self.conn.lock().unwrap().execute("UPDATE recordings SET resume_ms = ?2 WHERE id = ?1", params![id, ms]);
+        let _ = self.db.conn().execute("UPDATE recordings SET resume_ms = ?2 WHERE id = ?1", params![id, ms]);
     }
 
     fn set_state(&self, id: i64, state: &str, error: Option<&str>) {
-        let _ = self.conn.lock().unwrap().execute(
+        let _ = self.db.conn().execute(
             "UPDATE recordings SET state = ?2, error = coalesce(?3, error) WHERE id = ?1",
             params![id, state, error],
         );
@@ -514,7 +505,7 @@ impl Recorder {
         let early = self.cfg.start_early_minutes as i64 * 60;
         let late = self.cfg.end_late_minutes as i64 * 60;
         let due: Vec<Recording> = {
-            let conn = self.conn.lock().unwrap();
+            let conn = self.db.conn();
             let mut q = conn.prepare(&format!(
                 "SELECT {} FROM recordings WHERE state = 'scheduled' AND start - ?1 <= ?2 ORDER BY start",
                 Self::COLS
@@ -575,7 +566,7 @@ impl Recorder {
         let note = serde_json::json!({"channel_id": r.channel_id, "channel": r.channel, "title": r.title,
                                       "desc": r.desc, "start": r.start, "stop": r.stop, "url": channel.url});
         let _ = crate::files::write_json(&self.dir.join(format!("{file}.json")), &note, crate::files::Keep::Settings);
-        self.conn.lock().unwrap().execute(
+        self.db.conn().execute(
             "UPDATE recordings SET state = 'recording', file = ?2, began = ?3, error = NULL WHERE id = ?1",
             params![r.id, file, now()],
         )?;
@@ -607,7 +598,7 @@ impl Recorder {
                 Some(e) => tracing::warn!("recording \"{}\": {state}, {} MB: {e}", r.title, n / 1_000_000),
                 None => tracing::info!("recording \"{}\": {state}, {} MB", r.title, n / 1_000_000),
             }
-            let _ = me.conn.lock().unwrap().execute(
+            let _ = me.db.conn().execute(
                 "UPDATE recordings SET state = ?2, bytes = ?3, ended = ?4, error = coalesce(?5, error),
                  file = CASE WHEN ?6 THEN file ELSE NULL END WHERE id = ?1",
                 params![r.id, state, if usable { n as i64 } else { 0 }, now(), error, usable],

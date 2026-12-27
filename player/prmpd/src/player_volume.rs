@@ -6,8 +6,8 @@
 
 use super::*;
 use crate::power::VolumeCmd;
-use crate::screen_guide::Lang;
 use crate::video::card::Card;
+use crate::words::Lang;
 
 /// The card stays this long after the last change.
 const SHOWN_MS: u64 = 2000;
@@ -63,18 +63,12 @@ impl Shown {
 impl Player {
     /// Whether volume changes are to be shown, and there is a picture.
     fn volume_shows(&self) -> bool {
-        self.state.lock().unwrap().volume_on_tv.unwrap_or(self.cfg.audio.volume_on_tv)
-            && (self.active_video().is_some() || self.web_session().is_some() || self.page_open())
+        self.state.lock().unwrap().volume_on_tv.unwrap_or(self.cfg.audio.volume_on_tv) && self.something_shown()
     }
 
     async fn show_volume(&self, s: Shown) {
-        let (kicker, text, level) = s.words(self.guide_lang());
-        if self.page_message(kicker, &text, level, SHOWN_MS) {
-        } else if let Some(a) = self.active_video() {
-            a.mpv.show_card(&Card::volume(kicker, &text, level), SHOWN_MS).await;
-        } else if let Some(w) = self.web_session() {
-            w.browser.show_message(kicker, &text, level, SHOWN_MS).await;
-        }
+        let (kicker, text, level) = s.words(self.lang());
+        self.card_put(&Card::volume(kicker, &text, level), SHOWN_MS).await;
     }
 
     /// The player's own volume, after it changed.

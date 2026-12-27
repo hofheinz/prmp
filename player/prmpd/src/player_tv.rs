@@ -3,10 +3,9 @@
 //! previous, CH+/CH−, the arrow keys and the number keys switch channels.
 
 use super::*;
-use crate::screen_guide::Lang;
 use crate::tv::Channel;
-use crate::video::{Active, Video};
-use std::pin::Pin;
+use crate::video::{Active, Video, Videos};
+use crate::words::Lang;
 use std::sync::atomic::Ordering;
 
 /// Which channel to play.
@@ -44,11 +43,12 @@ const WORKS: Duration = Duration::from_secs(60);
 pub const BEHIND_LIVE: f64 = 30.0;
 
 impl Player {
-    pub(super) fn channels(&self) -> Result<&Arc<crate::tv::Channels>, PlayerError> {
-        self.videos
-            .as_ref()
-            .and_then(|v| v.channels.as_ref())
-            .ok_or_else(|| PlayerError::BadRequest("live TV is not enabled".into()))
+    pub fn channels(&self) -> Result<Arc<crate::tv::Channels>, Off> {
+        self.videos.as_ref().and_then(|v| v.channels.clone()).ok_or(Off(Part::LiveTv))
+    }
+
+    pub fn recorder(&self) -> Result<Arc<crate::recordings::Recorder>, Off> {
+        self.videos.as_ref().and_then(|v| v.recorder.clone()).ok_or(Off(Part::Recordings))
     }
 
     pub fn tv_enabled(&self) -> bool {
@@ -155,134 +155,51 @@ impl Player {
         // The guide leaves the box, while the channel before ends.
         let tuner = videos.channels.as_ref().map(|c| c.tuner.clone()).unwrap_or_default();
         let _opening = tuner.opening(&channel.url);
-        if !self.on_screen() {
-            starting.phase("tv");
-            self.prepare_tv(force).await?;
-        }
-        // Another video or channel: end it, and show black until the next
-        // one has the display.
-        if self.video_end(&videos).await {
-            self.display_back().await;
-        }
-        // The radio ends (sound and picture come from mpv now).
-        self.web_yield().await;
-        self.radio_yield().await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-        }
-        starting.phase("opening");
+        self.take_over(&starting, force).await?;
         let target = crate::video::Target::Stream(channel.url.clone());
-        let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &target, &mut plan).await;
-        if let Some(l) = &self.lights {
-            l.suspend(true);
-        }
-        if tuner.wanted() {
-            tuner.left().await;
-        }
-        let mpv = match videos.start_with(plan, target.clone(), 0, self.mpv_volume()).await {
-            Ok(m) => m,
-            Err(e) => {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit_status();
-                return Err(PlayerError::Video(format!("{}: {e}", channel.name)));
-            }
-        };
+        let plan = videos.plan(&target).await;
+        let (mpv, target) = self.play_in_mpv(&videos, target, 0, plan, &channel.name).await?;
         if let Some(ch) = &videos.channels {
             ch.switched(channel.id, stepped);
         }
         tracing::info!("TV: channel {} \"{}\"", channel.number, channel.name);
         let previous = videos.channels.as_ref().and_then(|ch| ch.get(ch.previous()?).ok().flatten());
         let active = Active {
-            video: Video::for_stream(&channel.name, &channel.url),
-            mpv,
-            target,
-            next: Vec::new(),
-            episodes: Arc::default(),
-            stopping: Arc::default(),
-            channel: Some(channel),
             previous_channel: previous,
-            recording: None,
-            playlists: Arc::default(),
-            online: None,
-            web: None,
+            channel: Some(channel.clone()),
+            ..Active::new(Video::for_stream(&channel.name, &channel.url), mpv, target)
         };
-        active.label_mpv(self.guide_lang());
-        *videos.active.lock().unwrap() = Some(active.clone());
-        self.power.playback_started();
-        // On the TV: the channel and what runs on it.
-        tokio::spawn(self.clone().tv_banner_at_start(active.clone(), note, begun));
-        tokio::spawn(self.clone().tv_keep_going(active.clone()));
-        tokio::spawn(self.clone().video_watch(videos, active, 0, true));
-        self.emit_status();
+        self.now_in_mpv(videos, active.clone(), 0, true);
+        self.tv_opened(&active, note, begun);
         Ok(())
+    }
+
+    /// mpv opens the channel `a` since `begun`: on the TV, its name and what
+    /// runs on it; and see that it goes on.
+    fn tv_opened(self: &Arc<Self>, a: &Active, note: Option<&'static str>, begun: Instant) {
+        tokio::spawn(self.clone().tv_banner_at_start(a.clone(), note, begun));
+        tokio::spawn(self.clone().tv_keep_going(a.clone()));
     }
 
     /// Play recording `id`, from where it was left (`resume`) or from the
     /// start. One still being recorded plays as far as written.
     pub async fn recording_play(self: &Arc<Self>, id: i64, resume: bool, force: bool) -> Result<(), PlayerError> {
-        let videos = self.videos.clone().ok_or(PlayerError::NoSuchItem)?;
-        let rec = videos.recorder.clone().ok_or_else(|| PlayerError::BadRequest("recording is off".into()))?;
+        let rec = self.recorder()?;
+        let videos = self.videos.clone().ok_or(Off(Part::Recordings))?;
         let _op = self.op.lock().await;
         let r = rec.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
         let path = rec.path(&r).filter(|p| p.is_file()).ok_or(PlayerError::NoSuchItem)?;
         let start = if resume { r.resume_ms.unwrap_or(0).max(0) as u64 } else { 0 };
         let starting = self.starting("recording", json!(id), &r.title);
-        if !self.on_screen() {
-            starting.phase("tv");
-            self.prepare_tv(force).await?;
-        }
-        if self.video_end(&videos).await {
-            self.display_back().await;
-        }
-        // The radio ends (sound and picture come from mpv now).
-        self.web_yield().await;
-        self.radio_yield().await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-        }
-        starting.phase("opening");
-        let target = crate::video::Target::File(path.clone());
-        let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &target, &mut plan).await;
-        if let Some(l) = &self.lights {
-            l.suspend(true);
-        }
+        self.take_over(&starting, force).await?;
         let title = format!("{} – {}", r.channel, r.title);
-        let mpv = match videos.start_with(plan, target.clone(), start, self.mpv_volume()).await {
-            Ok(m) => m,
-            Err(e) => {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit_status();
-                return Err(PlayerError::Video(format!("{title}: {e}")));
-            }
-        };
+        let target = crate::video::Target::File(path.clone());
+        let plan = videos.plan(&target).await;
+        let (mpv, target) = self.play_in_mpv(&videos, target, start, plan, &title).await?;
         tracing::info!("playing the recording \"{title}\"");
-        let active = Active {
-            video: Video::for_stream(&title, &path.to_string_lossy()),
-            mpv,
-            target,
-            next: Vec::new(),
-            episodes: Arc::default(),
-            stopping: Arc::default(),
-            channel: None,
-            previous_channel: None,
-            recording: Some(id),
-            playlists: Arc::default(),
-            online: None,
-            web: None,
-        };
-        active.label_mpv(self.guide_lang());
-        *videos.active.lock().unwrap() = Some(active.clone());
-        self.power.playback_started();
-        tokio::spawn(self.clone().video_watch(videos, active, start, true));
-        self.emit_status();
+        let video = Video::for_stream(&title, &path.to_string_lossy());
+        let active = Active { recording: Some(id), ..Active::new(video, mpv, target) };
+        self.now_in_mpv(videos, active, start, true);
         Ok(())
     }
 
@@ -291,7 +208,7 @@ impl Player {
     async fn tv_banner_at_start(self: Arc<Self>, a: Active, note: Option<&'static str>, begun: Instant) {
         let Some(ch) = self.videos.as_ref().and_then(|v| v.channels.clone()) else { return };
         let Some(c) = a.channel.as_ref() else { return };
-        let lang = self.guide_lang();
+        let lang = self.lang();
         // Until the picture comes, or the channel is opened again.
         const LONG_MS: u64 = 60_000;
         let mut started = false;
@@ -308,11 +225,6 @@ impl Player {
             tracing::info!("TV: \"{}\" on screen after {:.1} s", c.name, begun.elapsed().as_secs_f64());
             tv_banner(&ch, &a.mpv, c, lang, note, BANNER_MS).await;
         }
-    }
-
-    /// Whether `a` is what plays (or is to play), and nobody ended it.
-    fn still_current(&self, a: &Active) -> bool {
-        !a.stopping.load(Ordering::SeqCst) && self.active_video().is_some_and(|x| Arc::ptr_eq(&x.mpv, &a.mpv))
     }
 
     /// Watch a channel while it plays: one that does not start (nothing
@@ -370,40 +282,75 @@ impl Player {
                 };
                 tracing::warn!("TV: \"{name}\" stands still for {} s: {why}{guide}{rec}{keys}", STILL.as_secs());
             }
-            self.tv_again(&a).await;
+            if self.tv_try_again(&a).await {
+                let _op = self.op.lock().await;
+                if self.still_current(&a) {
+                    // `video_watch` sees the end and opens it again.
+                    a.again.store(true, Ordering::SeqCst);
+                    a.mpv.quit().await;
+                }
+            }
             return;
         }
     }
 
-    /// Open the channel `a` again, after a wait that grows with each try.
-    /// False: not done (someone chose or stopped something meanwhile, the
-    /// TV is off, or it was tried often enough).
-    ///
-    /// Boxed: opening a channel starts what calls this.
-    pub(super) fn tv_again<'a>(self: &'a Arc<Self>, a: &'a Active) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(async move {
-            let Some(c) = a.channel.clone() else { return false };
-            let n = self.tv_tries.fetch_add(1, Ordering::SeqCst);
-            let Some(&wait) = AGAIN_S.get(n) else {
-                tracing::warn!("TV: \"{}\": opened again {} times, now left alone", c.name, AGAIN_S.len());
-                return false;
-            };
-            tokio::time::sleep(Duration::from_secs(wait)).await;
-            let _op = self.op.lock().await;
-            if !self.still_current(a) || self.power.tv_off() {
-                return false;
+    /// Whether to open the channel `a` again, after a wait that grows with
+    /// each try. False: someone chose or stopped something meanwhile, the TV
+    /// is off, or it was tried often enough.
+    async fn tv_try_again(&self, a: &Active) -> bool {
+        if !self.still_current(a) {
+            return false;
+        }
+        let name = &a.video.title;
+        let n = self.tv_tries.fetch_add(1, Ordering::SeqCst);
+        let Some(&wait) = AGAIN_S.get(n) else {
+            tracing::warn!("TV: \"{name}\": opened again {} times, now left alone", AGAIN_S.len());
+            return false;
+        };
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let go = self.still_current(a) && !self.power.tv_off();
+        if go {
+            tracing::info!("TV: opening \"{name}\" again ({} of {})", n + 1, AGAIN_S.len());
+        }
+        go
+    }
+
+    /// After mpv ended while the channel `a` was on: a channel has no end,
+    /// so its source went away, mpv failed, or it stood still
+    /// ([`Player::tv_keep_going`]). The same channel in a new mpv, if one of
+    /// the tries succeeds.
+    pub(super) async fn tv_next(
+        self: &Arc<Self>,
+        videos: &Videos,
+        a: &Active,
+        fin: &crate::video::mpv::State,
+    ) -> Option<Active> {
+        let c = a.channel.as_ref()?;
+        let mut waited = a.again.swap(false, Ordering::SeqCst);
+        if !waited {
+            if fin.gave_up || fin.end.as_deref() == Some("quit") {
+                return None;
             }
-            tracing::info!("TV: opening \"{}\" again ({} of {})", c.name, n + 1, AGAIN_S.len());
-            let note = a.mpv.state().started.then(|| self.guide_lang().words().after_standstill);
-            match self.tv_open_locked(c, false, note, false).await {
-                Ok(()) => true,
-                // Ended with the attempt, which said so.
-                Err(e) => {
-                    tracing::warn!("TV: {e}");
-                    true
-                }
+            let why = fin.failure().or(fin.end.clone()).unwrap_or_else(|| "no reason given".into());
+            tracing::warn!("TV: mpv ended by itself with \"{}\": {why}", c.name);
+            // Say so now, not after the last try.
+            if !fin.started && self.tv_tries.load(Ordering::SeqCst) == 0 {
+                self.video_error(&c.name, &fin.not_played());
             }
-        })
+        }
+        let note = fin.started.then(|| self.lang().words().after_standstill);
+        let starting = self.starting_next("channel", json!(c.id), &c.name);
+        starting.phase("opening");
+        while waited || self.tv_try_again(a).await {
+            waited = false;
+            let begun = Instant::now();
+            let _opening = videos.channels.as_ref().map(|ch| ch.tuner.opening(&c.url));
+            if let Some(Ok(next)) = self.follow_on(videos, a, &starting, a.target.clone(), 0, |n| n).await {
+                self.tv_opened(&next, note, begun);
+                return Some(next);
+            }
+        }
+        None
     }
 
     /// The channel playing and what runs on it, on the TV again (the
@@ -411,7 +358,7 @@ impl Player {
     pub(super) async fn tv_banner_again(&self) -> bool {
         let Some(a) = self.active_video() else { return false };
         let (Some(c), Ok(ch)) = (a.channel.as_ref(), self.channels()) else { return false };
-        tv_banner(ch, &a.mpv, c, self.guide_lang(), None, BANNER_MS).await;
+        tv_banner(&ch, &a.mpv, c, self.lang(), None, BANNER_MS).await;
         true
     }
 }
@@ -426,9 +373,9 @@ async fn tv_banner(
     note: Option<&str>,
     ms: u64,
 ) {
-    let at = crate::tv_guide::now();
+    let at = crate::clock::now();
     let upcoming = ch.guide.get().upcoming(c.id, at, 2);
-    let card = banner_card(c, &upcoming, at, lang, note, &crate::screen_guide::local_hm);
+    let card = banner_card(c, &upcoming, at, lang, note, &crate::clock::local_hm);
     mpv.show_card(&card, ms).await;
 }
 
@@ -479,8 +426,8 @@ fn banner_card(
         ..Default::default()
     };
     if let Some(p) = now {
-        let left = ((p.stop - at).max(0) + 59) / 60;
-        card.detail = Some(format!("{}  ·  {left} {}", p.title, lang.min_left()));
+        let left = crate::guide_common::minutes(p.stop - at);
+        card.detail = Some(format!("{}  ·  {left} {}", p.title, w.left));
         let len = (p.stop - p.start).max(1);
         card.progress =
             Some(Progress { done: (at - p.start) as f64 / len as f64, left: hm(p.start), right: hm(p.stop) });

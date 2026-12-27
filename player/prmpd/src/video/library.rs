@@ -6,6 +6,9 @@
 //! together with resume positions (per disc and per title), the titles of
 //! the discs and the details and posters the app fetched.
 
+use crate::clock::now;
+use crate::db::{Db, has_column};
+use crate::util::mtime;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -514,7 +517,7 @@ impl Video {
 
 pub struct VideoLibrary {
     root: PathBuf,
-    conn: Mutex<Connection>,
+    db: Db,
     /// Details and posters the apps fetched (the metadata folder).
     meta: std::sync::Arc<crate::metadata::MetaStore>,
     /// Blu-ray images whose playlists could not be read (by size and
@@ -578,9 +581,7 @@ const NFO_READER: i64 = 5;
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let mut reread = false;
     for (table, col, ty) in ADDED_COLUMNS {
-        let has: bool =
-            conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?.exists([col])?;
-        if !has {
+        if !has_column(conn, table, col)? {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ty}"))?;
             reread |= *table == "videos";
         }
@@ -617,10 +618,15 @@ fn move_to_metadata(conn: &Connection, posters: &Path, meta: &crate::metadata::M
     for (key, json) in &details {
         if let Ok(v) = serde_json::from_str::<Value>(json)
             && !meta.has_video_details(key)
-            && meta.set_video_details(key, &v).is_ok()
         {
+            // Not written (no space?): kept, and tried at the next start.
+            if let Err(e) = meta.set_video_details(key, &v) {
+                tracing::warn!("video library: details of {key} not moved: {e}");
+                continue;
+            }
             moved += 1;
         }
+        conn.execute("DELETE FROM video_details WHERE key = ?1", [key])?;
         keys.push(key.clone());
     }
     if posters.is_dir() {
@@ -635,19 +641,10 @@ fn move_to_metadata(conn: &Connection, posters: &Path, meta: &crate::metadata::M
         }
         let _ = std::fs::remove_dir(posters);
     }
-    conn.execute("DELETE FROM video_details", [])?;
     if moved > 0 {
         tracing::info!("video library: {moved} details and posters moved to {}", meta.root().display());
     }
     Ok(())
-}
-
-fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
-
-fn mtime(md: &std::fs::Metadata) -> i64 {
-    md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// Key for details and posters: the IMDb ID if known (survives renaming
@@ -1311,14 +1308,15 @@ impl VideoLibrary {
         state_dir: &Path,
         meta: std::sync::Arc<crate::metadata::MetaStore>,
     ) -> anyhow::Result<Self> {
-        let conn = Connection::open(state_dir.join("videos.db"))?;
-        conn.execute_batch("PRAGMA journal_mode=WAL;")?;
+        let db = Db::plain(&state_dir.join("videos.db"))?;
+        let conn = db.conn();
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
         move_to_metadata(&conn, &state_dir.join("posters"), &meta)?;
+        drop(conn);
         Ok(VideoLibrary {
             root: root.into(),
-            conn: Mutex::new(conn),
+            db,
             meta,
             unreadable: Default::default(),
             series_orders: Default::default(),
@@ -1334,14 +1332,14 @@ impl VideoLibrary {
     /// A missing folder is an error, as for music (0.8.32): a disk not
     /// mounted does not mean that every video is gone.
     pub fn scan(&self) -> anyhow::Result<ScanStats> {
-        let indexed = self.conn.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM videos)", [], |r| r.get(0))?;
+        let indexed = self.db.conn().query_row("SELECT EXISTS(SELECT 1 FROM videos)", [], |r| r.get(0))?;
         if let Some(e) = crate::watch::missing("video", &self.root, indexed) {
             anyhow::bail!(e);
         }
         let (mut found, mut unread) = (Vec::new(), Vec::new());
         walk(&self.root, &mut found, &mut unread);
         found.sort();
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let mut known: HashMap<String, (i64, i64, i64)> = HashMap::new();
         {
@@ -1546,7 +1544,7 @@ impl VideoLibrary {
             "year" => "v.year DESC, v.sort_title, v.season, v.disc",
             _ => "v.sort_title, v.year, v.season, v.disc",
         };
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let mut q = conn.prepare(&format!("{} ORDER BY {order}", Self::SELECT))?;
         let rows = q.query_map([], |r| self.row(r))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
@@ -1554,12 +1552,12 @@ impl VideoLibrary {
 
     /// Have the next scan read every `.nfo` again.
     pub fn reread_nfo(&self) -> anyhow::Result<()> {
-        self.conn.lock().unwrap().execute("UPDATE videos SET nfo_mtime = -1", [])?;
+        self.db.conn().execute("UPDATE videos SET nfo_mtime = -1", [])?;
         Ok(())
     }
 
     pub fn get(&self, id: i64) -> anyhow::Result<Option<Video>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         Ok(conn.query_row(&format!("{} WHERE v.id = ?1", Self::SELECT), [id], |r| self.row(r)).optional()?)
     }
 
@@ -1581,7 +1579,7 @@ impl VideoLibrary {
 
     /// Remember where playback stopped; `None` marks the video as watched.
     pub fn set_resume(&self, v: &Video, at: Option<(i64, Option<i64>)>) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let (ms, title, watched) = match at {
             Some((ms, t)) => (Some(ms), t, 0),
             None => (None, None, 1),
@@ -1596,7 +1594,7 @@ impl VideoLibrary {
 
     /// Forget where the disc stopped (an episode ended), keeping the rest.
     pub fn clear_resume(&self, v: &Video) -> anyhow::Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.db.conn().execute(
             "UPDATE video_state SET resume_ms = NULL, resume_title = NULL, updated = ?2 WHERE key = ?1",
             params![Self::skey(v), now()],
         )?;
@@ -1605,7 +1603,7 @@ impl VideoLibrary {
 
     /// Remember where playback of one title stopped; `None`: watched.
     pub fn set_title_resume(&self, v: &Video, title: i64, at: Option<i64>) -> anyhow::Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.db.conn().execute(
             "INSERT INTO title_state(key, title, resume_ms, watched, updated) VALUES(?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(key, title) DO UPDATE SET resume_ms=?3, watched=max(watched, ?4), updated=?5",
             params![Self::skey(v), title, at, at.is_none() as i64, now()],
@@ -1615,7 +1613,7 @@ impl VideoLibrary {
 
     /// Forget the resume positions and watched marks (of one title, or all).
     pub fn reset_state(&self, v: &Video, title: Option<i64>) -> anyhow::Result<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let conn = conn.transaction()?;
         let key = Self::skey(v);
         match title {
@@ -1643,7 +1641,7 @@ impl VideoLibrary {
     /// Set (or with `None` clear) the number of the first episode on a disc.
     pub fn set_first_episode(&self, v: &Video, first: Option<i32>) -> anyhow::Result<()> {
         anyhow::ensure!(first.is_none_or(|n| (0..10_000).contains(&n)), "episode number out of range");
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let conn = conn.transaction()?;
         conn.execute(
             "INSERT INTO video_state(key, first_episode, updated) VALUES(?1, ?2, ?3)
@@ -1660,7 +1658,7 @@ impl VideoLibrary {
     /// Set (or with `None` clear) the title played by default on a film disc.
     pub fn set_main_title(&self, v: &Video, title: Option<i64>) -> anyhow::Result<()> {
         anyhow::ensure!(title.is_none_or(|t| (0..100_000).contains(&t)), "title out of range");
-        self.conn.lock().unwrap().execute(
+        self.db.conn().execute(
             "INSERT INTO video_state(key, main_title, updated) VALUES(?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET main_title=?2, updated=?3",
             params![Self::skey(v), title, now()],
@@ -1726,9 +1724,8 @@ impl VideoLibrary {
     /// The cached titles of a disc, for its image as it is now.
     fn cached_titles(&self, v: &Video, size: i64, mt: i64) -> Option<Cached> {
         let j: String = self
-            .conn
-            .lock()
-            .unwrap()
+            .db
+            .conn()
             .query_row(
                 "SELECT json FROM disc_titles WHERE path = ?1 AND size = ?2 AND mtime = ?3",
                 params![v.path, size, mt],
@@ -1764,7 +1761,7 @@ impl VideoLibrary {
             titles: titles.iter().cloned().map(Into::into).collect(),
         };
         let Ok(text) = serde_json::to_string(&cache) else { return };
-        let _ = self.conn.lock().unwrap().execute(
+        let _ = self.db.conn().execute(
             "INSERT OR REPLACE INTO disc_titles(path, size, mtime, json) VALUES(?1, ?2, ?3, ?4)",
             params![v.path, md.len() as i64, mtime(&md), text],
         );
@@ -1795,7 +1792,7 @@ impl VideoLibrary {
             })
             .collect();
         let key = Self::skey(v);
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         for (table, cols) in TITLE_TABLES {
             let rows: Vec<(i64, Vec<rusqlite::types::Value>)> = {
@@ -1843,7 +1840,7 @@ impl VideoLibrary {
 
     /// Episode numbers set in the app, per title (0: not an episode).
     fn set_episodes(&self, v: &Video) -> anyhow::Result<SetEpisodes> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let mut q = conn.prepare("SELECT title, episode, season, count FROM title_episode WHERE key = ?1")?;
         let m = q
             .query_map([Self::skey(v)], |r| {
@@ -1862,7 +1859,7 @@ impl VideoLibrary {
 
     /// The first episode number set for the whole disc, and its main title.
     fn disc_settings(&self, v: &Video) -> anyhow::Result<(Option<i32>, Option<i64>)> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         Ok(conn
             .query_row("SELECT first_episode, main_title FROM video_state WHERE key = ?1", [Self::skey(v)], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -1899,7 +1896,7 @@ impl VideoLibrary {
         anyhow::ensure!((0..100_000).contains(&title), "title out of range");
         // The disc's own season is not stored: the title then follows the disc.
         let season = season.filter(|s| Some(*s) != v.season && episode.is_some_and(|e| e > 0));
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         match episode {
             Some(n) => conn.execute(
                 "INSERT OR REPLACE INTO title_episode(key, title, episode, season, count) VALUES(?1, ?2, ?3, ?4, ?5)",
@@ -1918,7 +1915,7 @@ impl VideoLibrary {
         anyhow::ensure!((0..100_000).contains(&title), "title out of range");
         let name = name.map(str::trim).filter(|n| !n.is_empty());
         anyhow::ensure!(name.is_none_or(|n| n.chars().count() <= 200), "name too long");
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         match name {
             Some(n) => conn.execute(
                 "INSERT OR REPLACE INTO title_name(key, title, name) VALUES(?1, ?2, ?3)",
@@ -1933,16 +1930,10 @@ impl VideoLibrary {
 
     /// Names given to titles.
     fn title_names(&self, v: &Video) -> anyhow::Result<HashMap<i64, String>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let mut q = conn.prepare("SELECT title, name FROM title_name WHERE key = ?1")?;
         let m = q.query_map([Self::skey(v)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         Ok(m)
-    }
-
-    /// Forget all episode numbers set per title.
-    pub fn clear_title_episodes(&self, v: &Video) -> anyhow::Result<()> {
-        self.conn.lock().unwrap().execute("DELETE FROM title_episode WHERE key = ?1", [Self::skey(v)])?;
-        Ok(())
     }
 
     /// Other discs of the same series and season (or seasons).
@@ -2270,7 +2261,7 @@ impl VideoLibrary {
             d.to_string().hash(&mut h);
             h.finish() as i64
         };
-        let changes: i64 = self.conn.lock().unwrap().query_row("SELECT total_changes()", [], |r| r.get(0))?;
+        let changes: i64 = self.db.conn().query_row("SELECT total_changes()", [], |r| r.get(0))?;
         let key = Self::key(v);
         if let Some((c, f, o)) = self.series_orders.lock().unwrap().get(&key)
             && (*c, *f) == (changes, fetched)
@@ -2362,7 +2353,7 @@ impl VideoLibrary {
         let mut roles = classify_titles(&raw, v.series, !playlists, episode_length);
         let key = Self::skey(v);
         let state: HashMap<i64, TitleState> = {
-            let conn = self.conn.lock().unwrap();
+            let conn = self.db.conn();
             let mut q = conn.prepare("SELECT title, resume_ms, watched FROM title_state WHERE key = ?1")?;
             q.query_map([&key], |r| Ok((r.get(0)?, (r.get(1)?, r.get::<_, i64>(2)? != 0))))?
                 .collect::<rusqlite::Result<_>>()?
@@ -2493,9 +2484,8 @@ impl VideoLibrary {
     /// The poster: an image next to the video, else one looked up.
     pub fn poster(&self, v: &Video) -> Option<(Vec<u8>, std::time::SystemTime)> {
         let local: Option<String> = self
-            .conn
-            .lock()
-            .unwrap()
+            .db
+            .conn()
             .query_row("SELECT local_poster FROM videos WHERE id = ?1", [v.id], |r| r.get(0))
             .ok()
             .flatten();
@@ -2595,12 +2585,8 @@ impl VideoLibrary {
     /// on the player, details where none were looked up (or where they came
     /// from such files too, which then add their episodes).
     fn import_file(&self, rel: &str, f: &MetaFile) -> anyhow::Result<()> {
-        let id: Option<i64> = self
-            .conn
-            .lock()
-            .unwrap()
-            .query_row("SELECT id FROM videos WHERE path = ?1", [rel], |r| r.get(0))
-            .optional()?;
+        let id: Option<i64> =
+            self.db.conn().query_row("SELECT id FROM videos WHERE path = ?1", [rel], |r| r.get(0)).optional()?;
         let Some(v) = id.map(|id| self.get(id)).transpose()?.flatten() else { return Ok(()) };
         if v.kind != Kind::File && !f.titles.is_empty() {
             let t = self.titles(&v)?;
@@ -2946,7 +2932,7 @@ https://www.imdb.com/title/tt0082096/
         assert_eq!(v.imdb.as_deref(), Some("tt0078748"));
         assert_eq!(v.resume_ms, Some(60_000));
         assert_eq!(lib.title_names(&v).unwrap()[&3], "Making of");
-        let c = lib.conn.lock().unwrap();
+        let c = lib.db.conn();
         let n: i64 = c
             .query_row("SELECT episode FROM title_episode WHERE key = ?1", [VideoLibrary::skey(&v)], |r| r.get(0))
             .unwrap();
@@ -2991,7 +2977,7 @@ https://www.imdb.com/title/tt0082096/
 
         // A library from before 0.7.9: all three shared the IMDb ID's state.
         {
-            let conn = lib.conn.lock().unwrap();
+            let conn = lib.db.conn();
             conn.execute("UPDATE videos SET skey = 'tt0078748'", []).unwrap();
             conn.execute("DELETE FROM video_state", []).unwrap();
             conn.execute(
@@ -3248,7 +3234,7 @@ https://www.imdb.com/title/tt0082096/
         );
         {
             let md = std::fs::metadata(r.join("Trek-S1D3.iso")).unwrap();
-            let c = lib.conn.lock().unwrap();
+            let c = lib.db.conn();
             c.execute(
                 "INSERT INTO disc_titles(path, size, mtime, json) VALUES(?1, ?2, ?3, ?4)",
                 params![v.path, md.len() as i64, mtime(&md), old],
@@ -3773,9 +3759,8 @@ https://www.imdb.com/title/tt0082096/
         let md = std::fs::metadata(r.join("Trek - S1D3.iso")).unwrap();
         let old: Vec<Value> = raw.iter().map(|t| serde_json::json!({"id": t.id, "length_ms": t.length_ms})).collect();
         let old = serde_json::json!({"v": 2, "source": "playlists", "reader": 1, "titles": old}).to_string();
-        lib.conn
-            .lock()
-            .unwrap()
+        lib.db
+            .conn()
             .execute(
                 "UPDATE disc_titles SET json = ?2 WHERE path = ?1 AND size = ?3 AND mtime = ?4",
                 params![d3.path, old, md.len() as i64, mtime(&md)],

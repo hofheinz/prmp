@@ -7,7 +7,7 @@
 //! `play_pause`, `seek_back:60`, `channel:12`, `channel:Arte`.
 
 use crate::keys::Key;
-use crate::screen_guide::Lang;
+use crate::words::Lang;
 use std::collections::BTreeMap;
 
 /// The groups actions are listed under: name, English, German.
@@ -209,7 +209,7 @@ pub const ACTIONS: &[Action] = &[
         .name(Choice::InfoPage, false, "Information page {}", "Infoseite {}")
         .listed("Show an information page", "Eine Infoseite zeigen"),
     // ---- picture and display ----
-    action("whats_on", "picture", "Show what is on", "Zeigen, was läuft"),
+    action("whats_on", "picture", "Show what is on", "Zeigen, was läuft").beside(),
     action("picture", "picture", "Picture off/on", "Bild aus/an").beside(),
     action("subtitles", "picture", "Next subtitles", "Nächste Untertitel"),
     action("zoom", "picture", "Zoom (black bars, fill)", "Zoom (schwarze Balken, füllen)"),

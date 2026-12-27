@@ -17,14 +17,13 @@ pub mod look;
 
 pub use draw::{Pictures, Wanted};
 
-use crate::guide_common::{Button, Planned, beside, buttons, first_button, recording};
-use crate::screen_guide::{Clock, Key, Lang, Row};
+use crate::clock::Clock;
+use crate::guide_common::{Button, Planned, SOON, beside, buttons, first_button, recording};
+use crate::screen_guide::{Key, Row};
 use crate::tv_guide::{Guide, Programme};
+use crate::words::Lang;
 use layout::{Cell, DayPart, Layout, Setter, When};
 use std::sync::Arc;
-
-/// A programme that ends this soon gives way to the one after it.
-const SOON: i64 = 600;
 
 /// What a key leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -506,7 +505,14 @@ impl Page {
                 self.close_details();
                 return Outcome::Redraw;
             }
-            Key::Evening | Key::DayBack | Key::DayForward | Key::Channel => return Outcome::Nothing,
+            // As in the other guide: the details of what is on then.
+            Key::Evening | Key::DayBack | Key::DayForward => {
+                self.close_details();
+                let moved = self.chosen.is_some() && self.chosen_key(k, now) == Outcome::Redraw;
+                self.open(None, now);
+                return if moved { Outcome::Redraw } else { Outcome::Nothing };
+            }
+            Key::Channel => return Outcome::Nothing,
         };
         if to == d.line {
             return Outcome::Nothing;

@@ -9,7 +9,9 @@
 //! lives in the metadata folder ([`crate::tv_guide`]), where it comes from
 //! in `state_dir/tv-guide-source.json` ([`crate::tv_guide_update`]).
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use crate::db::{Db, has_column};
+use crate::util::clip_opt;
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
@@ -85,12 +87,6 @@ fn extinf(line: &str) -> (Vec<(String, String)>, String) {
     (attrs, title.trim().to_string())
 }
 
-fn clean(s: &str, max: usize) -> Option<String> {
-    let s: String = s.chars().filter(|c| !c.is_control()).take(max).collect();
-    let s = s.trim().to_string();
-    (!s.is_empty()).then_some(s)
-}
-
 /// The channels of an M3U/M3U8 playlist, and how many entries were left
 /// out (not a stream URL we play, or over the limit).
 pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
@@ -104,13 +100,13 @@ pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
         }
         if line.starts_with("#EXTINF:") {
             let (attrs, title) = extinf(line);
-            let attr = |k: &str| attrs.iter().find(|(a, _)| a == k).and_then(|(_, v)| clean(v, 2048));
-            name = clean(&title, 200).or_else(|| attr("tvg-name"));
+            let attr = |k: &str| attrs.iter().find(|(a, _)| a == k).and_then(|(_, v)| clip_opt(Some(v), 2048));
+            name = clip_opt(Some(&title), 200).or_else(|| attr("tvg-name"));
             logo = attr("tvg-logo").filter(|l| l.starts_with("https://") || l.starts_with("http://"));
             group = attr("group-title");
-            epg_id = attr("tvg-id").and_then(|i| clean(&i, 200));
+            epg_id = attr("tvg-id").and_then(|i| clip_opt(Some(&i), 200));
         } else if let Some(g) = line.strip_prefix("#EXTGRP:") {
-            grp_line = clean(g, 200);
+            grp_line = clip_opt(Some(g), 200);
         } else if line.starts_with('#') {
             // #EXTM3U, #EXTVLCOPT and the like.
         } else {
@@ -120,7 +116,7 @@ pub fn parse_m3u(text: &str) -> (Vec<Entry>, usize) {
                     name: name.take().unwrap_or_else(|| format!("Channel {n}")),
                     url: line.to_string(),
                     logo: logo.take(),
-                    group: group.take().or_else(|| grp_line.take()).and_then(|g| clean(&g, 200)),
+                    group: group.take().or_else(|| grp_line.take()).and_then(|g| clip_opt(Some(&g), 200)),
                     epg_id: epg_id.take(),
                 });
             } else {
@@ -194,7 +190,7 @@ pub fn entry(
     group: Option<&str>,
     epg_id: Option<&str>,
 ) -> Result<Entry, ListError> {
-    let Some(name) = clean(name, 200) else { return bad("a channel needs a name") };
+    let Some(name) = clip_opt(Some(name), 200) else { return bad("a channel needs a name") };
     let url = url.trim();
     if !allowed_url(url) {
         return bad("not a stream address (udp://, rtp://, rtsp://, http:// or https://)");
@@ -208,8 +204,8 @@ pub fn entry(
         name,
         url: url.to_string(),
         logo,
-        group: group.and_then(|g| clean(g, 200)),
-        epg_id: epg_id.and_then(|e| clean(e, 200)),
+        group: group.and_then(|g| clip_opt(Some(g), 200)),
+        epg_id: epg_id.and_then(|e| clip_opt(Some(e), 200)),
     })
 }
 
@@ -255,7 +251,7 @@ fn insert(tx: &Transaction, position: i64, e: &Entry) -> rusqlite::Result<i64> {
 
 /// Note that names or guide ids changed (the guide is matched again).
 fn touch(tx: &Transaction) -> rusqlite::Result<()> {
-    tx.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('changed', ?1)", [crate::tv_guide::now().to_string()])?;
+    tx.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('changed', ?1)", [crate::clock::now().to_string()])?;
     Ok(())
 }
 
@@ -265,7 +261,7 @@ fn touch(tx: &Transaction) -> rusqlite::Result<()> {
 const PASSING: Duration = Duration::from_secs(10);
 
 pub struct Channels {
-    conn: Mutex<Connection>,
+    db: Db,
     /// When the channel playing was switched to, and whether by channel up
     /// or down (see [`PASSING`]).
     arrived: Mutex<Option<(Instant, bool)>>,
@@ -278,19 +274,19 @@ pub struct Channels {
 
 impl Channels {
     pub fn open(state_dir: &Path, guide_dir: &Path) -> anyhow::Result<Self> {
-        let conn = Connection::open(state_dir.join("tv.db"))?;
-        conn.execute_batch("PRAGMA journal_mode=WAL;")?;
-        conn.execute_batch(SCHEMA)?;
-        let has: bool = conn.prepare("SELECT 1 FROM pragma_table_info('channels') WHERE name = 'epg_id'")?.exists([])?;
-        if !has {
+        let db = Db::open(&state_dir.join("tv.db"), &[SCHEMA])?;
+        let conn = db.conn();
+        // A list from before the guide (0.7.0).
+        if !has_column(&conn, "channels", "epg_id")? {
             conn.execute_batch("ALTER TABLE channels ADD COLUMN epg_id TEXT")?;
         }
         conn.execute(
             "INSERT OR IGNORE INTO kv(key, value) SELECT 'next_id', COALESCE(MAX(id), 0) + 1 FROM channels",
             [],
         )?;
+        drop(conn);
         Ok(Channels {
-            conn: Mutex::new(conn),
+            db,
             arrived: Mutex::new(None),
             guide: crate::tv_guide::GuideStore::open(guide_dir, state_dir),
             source: crate::tv_guide_update::SourceStore::open(state_dir),
@@ -300,7 +296,7 @@ impl Channels {
 
     /// All channels in list order, with their numbers.
     pub fn list(&self) -> anyhow::Result<Vec<Channel>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         let mut q = conn.prepare("SELECT id, name, url, logo, grp, hidden, epg_id FROM channels ORDER BY position")?;
         let mut n = 0;
         let rows = q.query_map([], |r| {
@@ -356,7 +352,7 @@ impl Channels {
         if mode == ImportMode::Add {
             return self.add_all(entries, skipped);
         }
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let old = order(&tx)?;
         let mut stats = ImportStats { channels: entries.len(), skipped, ..Default::default() };
@@ -395,7 +391,7 @@ impl Channels {
     /// Add a playlist's channels that are not in the list yet (by URL) at
     /// its end, up to [`MAX_CHANNELS`] in all.
     fn add_all(&self, entries: &[Entry], skipped: usize) -> anyhow::Result<ImportStats> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let mut urls: Vec<String> = order(&tx)?.into_iter().map(|(_, u)| u).collect();
         let mut stats = ImportStats { channels: entries.len(), skipped, ..Default::default() };
@@ -420,7 +416,7 @@ impl Channels {
 
     /// Add one channel, at list place `at` (from 0; none: at the end).
     pub fn add(&self, e: &Entry, at: Option<usize>) -> Result<i64, ListError> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let old = order(&tx)?;
         if let Some(n) = old.iter().position(|(_, u)| *u == e.url) {
@@ -441,7 +437,7 @@ impl Channels {
 
     /// Change one channel.
     pub fn edit(&self, id: i64, e: Edit) -> Result<(), ListError> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let old = order(&tx)?;
         let Some((_, url)) = old.iter().find(|(i, _)| *i == id) else { return Err(ListError::NotFound) };
@@ -481,7 +477,7 @@ impl Channels {
     /// Take a channel out of the list, and its programmes out of the
     /// guide; returns false if there is none.
     pub fn remove(&self, id: i64) -> anyhow::Result<bool> {
-        if self.conn.lock().unwrap().execute("DELETE FROM channels WHERE id = ?1", [id])? == 0 {
+        if self.db.conn().execute("DELETE FROM channels WHERE id = ?1", [id])? == 0 {
             return Ok(false);
         }
         self.guide.keep_only(&self.ids()?)?;
@@ -496,7 +492,7 @@ impl Channels {
     /// Move a channel to list place `to` (from 0, counted without it; past
     /// the end: last), as the radio favourites.
     pub fn move_to(&self, id: i64, to: usize) -> Result<(), ListError> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let mut ids: Vec<i64> = order(&tx)?.into_iter().map(|(id, _)| id).collect();
         let Some(from) = ids.iter().position(|i| *i == id) else { return Err(ListError::NotFound) };
@@ -510,7 +506,7 @@ impl Channels {
     /// When channel names or guide ids last changed (unix seconds; 0: not
     /// since 0.7.17).
     pub fn changed(&self) -> i64 {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         conn.query_row("SELECT value FROM kv WHERE key = 'changed'", [], |r| r.get::<_, String>(0))
             .optional()
             .ok()
@@ -530,7 +526,7 @@ impl Channels {
     }
 
     fn kept(&self, key: &str) -> Option<i64> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         conn.query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get::<_, String>(0))
             .optional()
             .ok()
@@ -554,7 +550,7 @@ impl Channels {
         let passed = stepped && arrived.is_some_and(|(at, s)| s && now.duration_since(at) < PASSING);
         // Never the channel playing itself: stepping there and back again.
         let previous = last.filter(|_| !passed || self.previous() == Some(id));
-        let conn = self.conn.lock().unwrap();
+        let conn = self.db.conn();
         for (key, value) in [("previous", previous), ("last", Some(id))] {
             if let Some(v) = value {
                 let _ =
@@ -580,6 +576,26 @@ file:///etc/passwd
 #EXTINF:-1 tvg-logo=\"javascript:x\",News 24
 http://192.168.1.5:8001/1:0:19:1
 ";
+
+    /// Until 0.8.57 the file had no version; its first one is the same
+    /// tables.
+    #[test]
+    fn a_file_without_a_version() {
+        let d = tempfile::tempdir().unwrap();
+        let open = || Channels::open(d.path(), d.path()).unwrap();
+        let (e, _) = parse_m3u(PLAYLIST);
+        open().import(&e, 0, ImportMode::Replace).unwrap();
+        let version = |to: Option<i64>| {
+            let c = rusqlite::Connection::open(d.path().join("tv.db")).unwrap();
+            if let Some(v) = to {
+                c.pragma_update(None, "user_version", v).unwrap();
+            }
+            c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(version(Some(0)), 0);
+        assert_eq!(open().list().unwrap().len(), 3);
+        assert_eq!(version(None), 1);
+    }
 
     #[test]
     fn m3u() {

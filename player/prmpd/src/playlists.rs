@@ -11,7 +11,8 @@
 //! albums by release-group MBID (`album:<album id>`), artists by artist MBID
 //! (`name:<name>`).
 
-use crate::state::{StateDb, now};
+use crate::clock::now;
+use crate::state::StateDb;
 use prmp_library::{Album, AlbumSort, Library, Track};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -370,11 +371,7 @@ fn one_line(s: &str) -> String {
 
 fn mbid(v: &str) -> Option<String> {
     let v = v.trim().to_ascii_lowercase();
-    let ok = v.len() == 36
-        && v.chars()
-            .enumerate()
-            .all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() });
-    ok.then_some(v)
+    crate::util::is_mbid(&v).then_some(v)
 }
 
 /// Parsed M3U/M3U8: playlist name (from `#PLAYLIST`) and entries, not yet

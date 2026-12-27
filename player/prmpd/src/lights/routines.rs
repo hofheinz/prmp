@@ -7,6 +7,7 @@
 //! atmosphere).
 
 use super::{LightsCtl, LightsError, Res, bad};
+use crate::clock::now_ms;
 use prmp_lights::RoutineRun;
 use prmp_lights::atmosphere::Atmosphere;
 use prmp_lights::routine::{self, Action, Date, FadeKind, FadeLight, FadeRun, Routine, Zone};
@@ -87,11 +88,6 @@ impl Zone for LocalZone {
             Date { y: tm.tm_year + 1900, m: (tm.tm_mon + 1) as u32, d: tm.tm_mday as u32 }
         }
     }
-}
-
-/// Unix milliseconds now.
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 /// Whether the kernel's clock is synchronised (NTP and the like tell it

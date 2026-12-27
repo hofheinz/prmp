@@ -9,9 +9,10 @@
 //! picture goes by an id made from its address, so an app can only ask for
 //! pictures that are in the guide.
 
+use crate::clock::now;
 use crate::net::Net;
 use crate::tv::Channels;
-use crate::tv_guide::{Guide, now};
+use crate::tv_guide::Guide;
 use crate::tv_guide_update::Emit;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};

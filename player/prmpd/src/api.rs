@@ -40,6 +40,8 @@
 
 use crate::auth::{Auth, PairError};
 use crate::netfilter::NetFilter;
+use crate::parts::{Off, Part};
+use crate::player::layer_ctl::Kind;
 use crate::player::{AddMode, Player, PlayerError, Repeat};
 use crate::playlists::{self, Entry, FavKind, PlError};
 use crate::power::PowerError;
@@ -127,10 +129,17 @@ impl From<PlayerError> for ApiError {
             PlayerError::Power(PowerError::TvInUse) => Self::new(StatusCode::CONFLICT, "tv_in_use", e.to_string()),
             PlayerError::Power(p) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "cec_error", p.to_string()),
             PlayerError::BadRequest(m) => Self::bad(m),
+            PlayerError::Off(o) => o.into(),
             PlayerError::Video(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "video_error", m),
             PlayerError::Radio(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "radio_error", m),
             PlayerError::Web(m) => Self::new(StatusCode::SERVICE_UNAVAILABLE, "web_error", m),
         }
+    }
+}
+
+impl From<Off> for ApiError {
+    fn from(o: Off) -> Self {
+        Self::new(StatusCode::NOT_FOUND, o.code(), o.to_string())
     }
 }
 
@@ -778,7 +787,7 @@ fn server_info(app: &AppState) -> Value {
     if app.player.videos().is_some_and(|v| v.recorder.is_some()) {
         v["capabilities"].as_array_mut().unwrap().push("recordings".into());
     }
-    if let Some(o) = app.player.online() {
+    if let Ok(o) = app.player.online() {
         v["capabilities"].as_array_mut().unwrap().push("online_video".into());
         // Search in the Mediatheken (0.8.25).
         if o.mediathek.is_some() {
@@ -794,15 +803,15 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("keys".into());
     }
     // Internet radio, played by the music engine (0.6.17).
-    if app.player.radio().is_some() {
+    if app.player.radio().is_ok() {
         v["capabilities"].as_array_mut().unwrap().push("radio".into());
     }
     // Pages with the weather, football and the like (0.8.40).
-    if app.player.info().is_some() {
+    if app.player.info().is_ok() {
         v["capabilities"].as_array_mut().unwrap().extend(["info_pages".into(), "info_teams".into()]);
     }
     // Web pages on the TV (0.8.0).
-    if app.player.web().is_some() {
+    if app.player.web().is_ok() {
         v["capabilities"].as_array_mut().unwrap().push("web".into());
     }
     // Picture off, sound on, while a video plays (`POST /video/select {picture}`).
@@ -1616,11 +1625,8 @@ async fn lib_search(State(app): State<AppState>, Query(q): Query<SearchQ>) -> Ap
 
 // ---- videos ----
 
-fn videos(app: &AppState) -> Result<Arc<crate::video::Videos>, ApiError> {
-    app.player
-        .videos()
-        .cloned()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_videos", "videos are switched off on this player"))
+fn videos(app: &AppState) -> Result<Arc<crate::video::Videos>, Off> {
+    app.player.videos().cloned().ok_or(Off(Part::Videos))
 }
 
 fn video_of(v: &crate::video::Videos, id: i64) -> Result<crate::video::Video, ApiError> {
@@ -2144,22 +2150,15 @@ async fn video_modes(State(app): State<AppState>) -> ApiResult {
 
 // ---- live TV ----
 
-fn channels(app: &AppState) -> Result<Arc<crate::tv::Channels>, ApiError> {
-    app.player
-        .videos()
-        .and_then(|v| v.channels.clone())
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_tv", "live TV is not enabled"))
-}
-
 /// The channels, each with what runs now and next (from the guide).
 async fn tv_channels(State(app): State<AppState>) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let list = blocking(move || ch.list().map_err(internal)).await?;
     let current = app.player.videos().and_then(|v| v.active()).and_then(|a| a.channel.map(|c| c.id));
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let last = ch.last();
     let guide = ch.guide.get();
-    let at = crate::tv_guide::now();
+    let at = crate::clock::now();
     let list: Vec<Value> = list
         .into_iter()
         .map(|c| {
@@ -2188,9 +2187,9 @@ struct GuideQ {
 }
 
 async fn tv_guide_get(State(app): State<AppState>, Query(q): Query<GuideQ>) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let guide = ch.guide.get();
-    let at = crate::tv_guide::now();
+    let at = crate::clock::now();
     let list = guide.programmes(q.channel, q.from.unwrap_or(at - 3 * 3600), q.to.unwrap_or(at + 8 * 86400));
     let small = app.guide_images.on(&ch);
     let list: Vec<Value> = list.iter().map(|p| programme(p, small)).collect();
@@ -2214,7 +2213,7 @@ async fn guide_image(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     use crate::guide_images::ImageError;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     if !app.guide_images.on(&ch) {
         return Err(ApiError::not_found());
     }
@@ -2244,8 +2243,8 @@ struct GuideDayQ {
 /// printed one (0.8.51). Descriptions are cut short; [`tv_guide_get`] has
 /// them whole.
 async fn tv_guide_day(State(app): State<AppState>, Query(q): Query<GuideDayQ>) -> ApiResult {
-    let ch = channels(&app)?;
-    let from = q.from.unwrap_or_else(crate::tv_guide::now);
+    let ch = app.player.channels()?;
+    let from = q.from.unwrap_or_else(crate::clock::now);
     let to = q.to.unwrap_or(from + 86400).clamp(from, from.saturating_add(MAX_DAY_S));
     let small = app.guide_images.on(&ch);
     blocking(move || {
@@ -2291,12 +2290,12 @@ struct GuideSearchQ {
 /// Programmes still to come (or on) by their words, on all visible channels
 /// (0.8.51; descriptions since 0.8.52).
 async fn tv_guide_search(State(app): State<AppState>, Query(q): Query<GuideSearchQ>) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let small = app.guide_images.on(&ch);
     blocking(move || {
         let guide = ch.guide.get();
         let max = q.limit.unwrap_or(100).clamp(1, 500);
-        let found = guide.search(&visible(&ch)?, &q.q, crate::tv_guide::now(), max);
+        let found = guide.search(&visible(&ch)?, &q.q, crate::clock::now(), max);
         let list: Vec<Value> = found
             .into_iter()
             .map(|h| {
@@ -2316,11 +2315,11 @@ async fn tv_guide_search(State(app): State<AppState>, Query(q): Query<GuideSearc
 /// A guide prepared by an app, as until 0.6.14 (any paired device: it only
 /// describes the channels).
 async fn tv_guide_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let up: crate::tv_guide::Upload = serde_json::from_slice(&b).map_err(|e| ApiError::bad(format!("guide: {e}")))?;
     let stats = blocking(move || {
         let known: Vec<i64> = ch.list().map_err(internal)?.iter().map(|c| c.id).collect();
-        let g = crate::tv_guide::clean(up, &known, crate::tv_guide::now()).map_err(|e| ApiError::bad(e.to_string()))?;
+        let g = crate::tv_guide::clean(up, &known, crate::clock::now()).map_err(|e| ApiError::bad(e.to_string()))?;
         ch.guide.put(g).map_err(internal)
     })
     .await?;
@@ -2331,7 +2330,7 @@ async fn tv_guide_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
 
 async fn tv_guide_delete(State(app): State<AppState>, Extension(dev): Extension<Device>) -> ApiResult {
     admin_only(&dev, "only admin devices may remove the guide")?;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     blocking(move || ch.guide.clear().map_err(internal)).await?;
     app.player.emit(json!({"type": "tv"}));
     ok()
@@ -2347,13 +2346,7 @@ struct GuideMediathekQ {
 /// online video, to play like a Mediathek search result (0.8.29).
 async fn guide_mediathek(State(app): State<AppState>, Query(q): Query<GuideMediathekQ>) -> ApiResult {
     use crate::net::NetError;
-    if app.player.online().is_none() {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            "no_online_video",
-            "online videos are switched off on the player ([online_video] enabled = false)",
-        ));
-    }
+    app.player.online()?;
     if !crate::ard_guide::valid_id(&q.id) {
         return Err(ApiError::bad("not a Mediathek programme"));
     }
@@ -2379,7 +2372,7 @@ fn guide_status(app: &AppState, ch: &crate::tv::Channels) -> Value {
 }
 
 async fn guide_source_get(State(app): State<AppState>) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     Ok(Json(guide_status(&app, &ch)))
 }
 
@@ -2392,7 +2385,7 @@ async fn guide_source_put_api(State(app): State<AppState>, Extension(dev): Exten
 /// "ard", "dvb", "small_images", "small_images_channels"}`, each optional).
 async fn guide_source_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let c: crate::tv_guide_update::Change = body_req(&b)?;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let old = ch.source.get().0;
     let src = old.changed(c).map_err(ApiError::bad)?;
     let small = src.small_images != old.small_images;
@@ -2419,7 +2412,7 @@ async fn guide_update_api(State(app): State<AppState>, Extension(dev): Extension
 /// (`prmpctl live-tv guide dvb CHANNEL`; up to about a minute and a
 /// quarter): to see whether the box passes it on.
 async fn guide_dvb_test(State(app): State<AppState>, Query(q): Query<DvbTestQ>) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let id = q.channel;
     let rec = app.player.videos().and_then(|v| v.recorder.clone());
     blocking(move || {
@@ -2452,7 +2445,7 @@ struct DvbTestQ {
 /// `running` and `last`, and the `tv_guide` events).
 async fn guide_update(State(app): State<AppState>) -> ApiResult {
     use crate::tv_guide_update::StartError;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let p = app.player.clone();
     let emit: crate::tv_guide_update::Emit = Arc::new(move |v| p.emit(v));
     let busy = app.player.guide_busy();
@@ -2490,11 +2483,10 @@ struct ImportQuery {
 /// playlist is the body, or with `url=` downloaded by the player (503
 /// `downloads_off`, 502 `download_failed`).
 async fn tv_import(State(app): State<AppState>, _: ListAdmin, Query(q): Query<ImportQuery>, b: Bytes) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let text = match q.url {
         Some(url) => {
-            let lower = url.to_ascii_lowercase();
-            if !lower.starts_with("http://") && !lower.starts_with("https://") {
+            if !crate::util::web_url(&url) {
                 return Err(ApiError::bad("the playlist's address must start with http:// or https://"));
             }
             if !app.net.enabled() {
@@ -2549,7 +2541,7 @@ struct ChannelAdd {
 /// Add one channel (a stream address given by hand).
 async fn tv_channel_add(State(app): State<AppState>, _: ListAdmin, b: Bytes) -> ApiResult {
     let r: ChannelAdd = body_req(&b)?;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let c = blocking(move || {
         let e = crate::tv::entry(&r.name, &r.url, r.logo.as_deref(), r.group.as_deref(), r.epg_id.as_deref())?;
         let id = ch.add(&e, r.index)?;
@@ -2563,14 +2555,14 @@ async fn tv_channel_add(State(app): State<AppState>, _: ListAdmin, b: Bytes) -> 
 /// Change a channel: name, stream address, logo, group, guide id, hidden.
 async fn tv_channel_put(State(app): State<AppState>, _: ListAdmin, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let r: crate::tv::Edit = body_req(&b)?;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     blocking(move || Ok(ch.edit(id, r)?)).await?;
     app.player.emit(json!({"type": "tv"}));
     ok()
 }
 
 async fn tv_channel_delete(State(app): State<AppState>, _: ListAdmin, Path(id): Path<i64>) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     if !blocking(move || ch.remove(id).map_err(internal)).await? {
         return Err(ApiError::not_found());
     }
@@ -2587,7 +2579,7 @@ struct ChannelMove {
 
 async fn tv_channel_move(State(app): State<AppState>, _: ListAdmin, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let r: ChannelMove = body_req(&b)?;
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     blocking(move || Ok(ch.move_to(id, r.to)?)).await?;
     app.player.emit(json!({"type": "tv"}));
     ok()
@@ -2597,7 +2589,7 @@ async fn tv_channel_move(State(app): State<AppState>, _: ListAdmin, Path(id): Pa
 /// with the player's channels it is paired with now: by their guide id,
 /// else by name. To choose a guide channel for a channel.
 async fn tv_guide_channels(State(app): State<AppState>, _: ListAdmin) -> ApiResult {
-    let ch = channels(&app)?;
+    let ch = app.player.channels()?;
     let list = {
         let ch = ch.clone();
         blocking(move || ch.list().map_err(internal)).await?
@@ -2628,7 +2620,7 @@ struct TvPlayReq {
 async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use crate::player::tv_ctl::Pick;
     let r: TvPlayReq = body(&b)?;
-    channels(&app)?;
+    app.player.channels()?;
     let pick = match (r.channel, r.number, r.step, r.previous) {
         (Some(id), None, None, false) => Pick::Id(id),
         (None, Some(n), None, false) => Pick::Number(n),
@@ -2667,15 +2659,17 @@ enum GuideView {
 /// press one of its keys. Answers whether it is open now.
 async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: ScreenGuideReq = body(&b)?;
-    channels(&app)?;
+    app.player.channels()?;
     let p = &app.player;
+    let guide = || p.layer().filter(|l| matches!(l, Kind::List | Kind::Illustrated));
     match (r.key.as_str(), r.view) {
         ("open", GuideView::List) => p.screen_guide_show(None).await?,
-        ("open", GuideView::Illustrated) if p.guide_page_open() => {}
+        ("open", GuideView::Illustrated) if p.layer() == Some(Kind::Illustrated) => {}
         ("open", GuideView::Illustrated) => p.guide_page_show(None, None, true).await?,
         ("close", _) => {
-            p.screen_guide_close().await;
-            p.guide_page_hide();
+            if guide().is_some() {
+                p.layer_close();
+            }
         }
         ("toggle" | "", GuideView::List) => p.screen_guide_toggle().await?,
         ("toggle" | "", GuideView::Illustrated) => p.guide_page_toggle().await?,
@@ -2686,28 +2680,14 @@ async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
                 )
             })?;
             // With both closed this does nothing, as the remote's key.
-            if p.guide_page_open() {
-                p.guide_page_key(key).await?;
-            } else {
-                p.screen_guide_key(key).await?;
-            }
+            p.guide_press(key).await?;
         }
     }
-    let view = match () {
-        _ if p.guide_page_open() => Some("illustrated"),
-        _ if p.screen_guide_open() => Some("list"),
-        _ => None,
-    };
+    let view = guide().map(Kind::name);
     Ok(Json(json!({"open": view.is_some(), "view": view})))
 }
 
 // ---- information pages ----
-
-fn info_of(app: &AppState) -> Result<&Arc<crate::info::Info>, ApiError> {
-    app.player.info().ok_or_else(|| {
-        ApiError::new(StatusCode::NOT_FOUND, "no_info_pages", "information pages are switched off on the player")
-    })
-}
 
 fn info_settings(app: &AppState, info: &crate::info::Info) -> Value {
     let s = info.settings();
@@ -2724,7 +2704,7 @@ fn info_settings(app: &AppState, info: &crate::info::Info) -> Value {
 /// The pages as they are set up; of the key for the fuel prices only
 /// whether there is one.
 async fn info_get(State(app): State<AppState>) -> ApiResult {
-    Ok(Json(info_settings(&app, info_of(&app)?)))
+    Ok(Json(info_settings(&app, &*app.player.info()?)))
 }
 
 #[derive(Deserialize)]
@@ -2738,7 +2718,7 @@ struct InfoReq {
 
 /// Change the pages (admin devices only); what is left out stays.
 async fn info_put(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
-    let info = info_of(&app)?.clone();
+    let info = app.player.info()?.clone();
     if !admin {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -2776,15 +2756,17 @@ struct InfoShowReq {
 
 /// Show a page on the TV.
 async fn info_show(State(app): State<AppState>, b: Bytes) -> ApiResult {
-    info_of(&app)?;
+    app.player.info()?;
     let r: InfoShowReq = body(&b)?;
     app.player.info_show(r.page, r.item.map(|i| (i, r.view, r.step)), r.force).await?;
     Ok(Json(app.player.status()))
 }
 
 async fn info_hide(State(app): State<AppState>) -> ApiResult {
-    info_of(&app)?;
-    app.player.info_hide();
+    app.player.info()?;
+    if app.player.layer() == Some(Kind::Info) {
+        app.player.layer_close();
+    }
     Ok(Json(app.player.status()))
 }
 
@@ -2797,7 +2779,7 @@ struct InfoKeyReq {
 /// A key of a remote control for the page on the TV.
 async fn info_key(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use prmp_info::page::Key;
-    info_of(&app)?;
+    app.player.info()?;
     let r: InfoKeyReq = body_req(&b)?;
     let key = match r.key.as_str() {
         "up" => Key::Up,
@@ -2837,7 +2819,7 @@ type InfoWhat = (Arc<crate::info::Settings>, prmp_info::page::Page, prmp_info::p
 
 fn info_what(app: &AppState, q: &InfoQ) -> Result<InfoWhat, ApiError> {
     use prmp_info::page::{Spot, first_view};
-    let s = info_of(app)?.settings();
+    let s = app.player.info()?.settings();
     let page = s.pages.get(q.page).ok_or_else(ApiError::not_found)?.clone();
     let mut spot = Spot::page(q.page, &s.pages);
     if let Some(i) = q.item {
@@ -2851,7 +2833,7 @@ fn info_what(app: &AppState, q: &InfoQ) -> Result<InfoWhat, ApiError> {
     let lang = match q.lang.as_deref() {
         Some("de") => prmp_info::Lang::De,
         Some(_) => prmp_info::Lang::En,
-        None => app.player.info_language(),
+        None => app.player.info_lang(),
     };
     Ok((s, page, spot, lang))
 }
@@ -2865,7 +2847,7 @@ async fn info_views(State(app): State<AppState>, Query(q): Query<InfoQ>) -> ApiR
     use prmp_info::page::{steps, views};
     let (_, page, spot, lang) = info_what(&app, &q)?;
     let wait = Duration::from_millis(q.wait.unwrap_or(INFO_WAIT).min(15_000));
-    let data = info_of(&app)?.data_soon(&page, &spot, wait).await;
+    let data = app.player.info()?.data_soon(&page, &spot, wait).await;
     let tiles: Vec<_> = prmp_info::view::places(page.items.len())
         .iter()
         .map(|r| [r.x / 1920.0, r.y / 1080.0, r.w / 1920.0, r.h / 1080.0].map(|f| (f as f64 * 1e4).round() / 1e4))
@@ -2880,7 +2862,7 @@ async fn info_views(State(app): State<AppState>, Query(q): Query<InfoQ>) -> ApiR
 async fn info_image(State(app): State<AppState>, Query(q): Query<InfoQ>) -> Result<Response, ApiError> {
     let (settings, page, mut spot, lang) = info_what(&app, &q)?;
     let wait = Duration::from_millis(q.wait.unwrap_or(INFO_WAIT).min(15_000));
-    let data = info_of(&app)?.data_soon(&page, &spot, wait).await;
+    let data = app.player.info()?.data_soon(&page, &spot, wait).await;
     let width = q.width.unwrap_or(1920).clamp(320, 3840);
     let png = tokio::task::spawn_blocking(move || {
         spot.settle(&settings.pages, &data, lang);
@@ -2904,7 +2886,7 @@ fn info_download(e: crate::net::NetError) -> ApiError {
 
 /// Places by name or postal code, for the pages' settings.
 async fn info_places(State(app): State<AppState>, Query(q): Query<InfoPlacesQ>) -> ApiResult {
-    let info = info_of(&app)?.clone();
+    let info = app.player.info()?.clone();
     let lang = if q.lang.as_deref() == Some("de") { "de" } else { "en" };
     let places = blocking(move || info.places(&q.q, lang).map_err(info_download)).await?;
     Ok(Json(json!({"places": places})))
@@ -2912,14 +2894,14 @@ async fn info_places(State(app): State<AppState>, Query(q): Query<InfoPlacesQ>) 
 
 /// The football leagues there are.
 async fn info_leagues(State(app): State<AppState>) -> ApiResult {
-    let info = info_of(&app)?.clone();
+    let info = app.player.info()?.clone();
     let leagues = blocking(move || info.known_leagues().map_err(info_download)).await?;
     Ok(Json(json!({"leagues": *leagues})))
 }
 
 /// The teams of a football league, by name.
 async fn info_teams(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult {
-    let info = info_of(&app)?.clone();
+    let info = app.player.info()?.clone();
     let teams = blocking(move || info.teams(&key).map_err(info_download)).await?;
     Ok(Json(json!({"teams": teams.ok_or_else(ApiError::not_found)?})))
 }
@@ -2937,7 +2919,7 @@ struct TtxQ {
 /// A channel's teletext (started if need be): its source, state, the pages
 /// there are and what the TV shows.
 async fn tv_teletext(State(app): State<AppState>, Query(q): Query<TtxQ>) -> ApiResult {
-    channels(&app)?;
+    app.player.channels()?;
     let s = app.player.teletext_session(q.channel)?;
     let mut v = s.json();
     v["shown"] = app.player.teletext_shown();
@@ -2948,7 +2930,7 @@ async fn tv_teletext(State(app): State<AppState>, Query(q): Query<TtxQ>) -> ApiR
 /// `fg`, `bg` and `flags`), its subpages and links; `found: false` while
 /// it is looked for (the header row still comes).
 async fn tv_teletext_page(State(app): State<AppState>, Path(n): Path<u16>, Query(q): Query<TtxQ>) -> ApiResult {
-    channels(&app)?;
+    app.player.channels()?;
     let (s, view) = app.player.teletext_page(q.channel, n, q.sub).await?;
     let (state, message) = s.state();
     let mut v = view.json();
@@ -2970,7 +2952,7 @@ struct TtxStepQ {
 
 /// The page after or before `from` that there is (`page`: null if none).
 async fn tv_teletext_step(State(app): State<AppState>, Query(q): Query<TtxStepQ>) -> ApiResult {
-    channels(&app)?;
+    app.player.channels()?;
     let up = match q.dir.as_str() {
         "up" => true,
         "down" => false,
@@ -2991,30 +2973,25 @@ struct TtxShowReq {
 /// Show a page on the TV over the channel playing.
 async fn tv_teletext_show(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: TtxShowReq = body(&b)?;
-    channels(&app)?;
+    app.player.channels()?;
     app.player.teletext_show(r.page, r.sub, r.mode).await?;
     Ok(Json(json!({"shown": app.player.teletext_shown()})))
 }
 
 /// Close the page on the TV.
 async fn tv_teletext_hide(State(app): State<AppState>) -> ApiResult {
-    channels(&app)?;
-    app.player.teletext_hide().await;
+    app.player.channels()?;
+    if app.player.layer() == Some(Kind::Teletext) {
+        app.player.layer_close();
+    }
     Ok(Json(json!({"shown": null})))
 }
 
 // ---- recordings ----
 
-fn recorder(app: &AppState) -> Result<Arc<crate::recordings::Recorder>, ApiError> {
-    app.player
-        .videos()
-        .and_then(|v| v.recorder.clone())
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_recordings", "recording is not enabled"))
-}
-
 /// The recordings, newest first, and the space they take.
 async fn rec_list(State(app): State<AppState>) -> ApiResult {
-    let rec = recorder(&app)?;
+    let rec = app.player.recorder()?;
     let playing = app.player.videos().and_then(|v| v.active()).and_then(|a| a.recording);
     blocking(move || {
         let list = rec.list().map_err(internal)?;
@@ -3039,7 +3016,7 @@ struct RecAddReq {
 /// Plan a recording (or start one now: a start in the past).
 async fn rec_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: RecAddReq = body_req(&b)?;
-    let rec = recorder(&app)?;
+    let rec = app.player.recorder()?;
     let added = blocking(move || {
         rec.add(r.channel, r.start, r.stop, r.title, r.desc).map_err(|e| ApiError::bad(e.to_string()))
     })
@@ -3049,7 +3026,7 @@ async fn rec_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
 
 /// End a running recording (it is kept), or cancel a planned one.
 async fn rec_stop(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let rec = recorder(&app)?;
+    let rec = app.player.recorder()?;
     blocking(move || {
         rec.get(id).map_err(internal)?.ok_or_else(ApiError::not_found)?;
         rec.stop(id).map_err(internal)
@@ -3060,7 +3037,7 @@ async fn rec_stop(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult
 
 /// Delete a recording and its file.
 async fn rec_delete(State(app): State<AppState>, By(by): By, Path(id): Path<i64>) -> ApiResult {
-    let rec = recorder(&app)?;
+    let rec = app.player.recorder()?;
     let r = rec.clone();
     let found = blocking(move || r.get(id).map_err(internal)).await?.ok_or_else(ApiError::not_found)?;
     if found.state == "recording" {
@@ -3085,18 +3062,12 @@ struct RecPlayReq {
 
 async fn rec_play(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let r: RecPlayReq = body(&b)?;
-    recorder(&app)?;
+    app.player.recorder()?;
     app.player.recording_play(id, r.resume.unwrap_or(true), r.force).await?;
     Ok(Json(app.player.status()))
 }
 
 // ---- online videos ----
-
-fn online(app: &AppState) -> Result<Arc<crate::online::Online>, ApiError> {
-    app.player
-        .online()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_online_video", "online videos are not enabled"))
-}
 
 impl From<crate::online::OnlineError> for ApiError {
     fn from(e: crate::online::OnlineError) -> Self {
@@ -3148,20 +3119,14 @@ impl From<crate::mediathek::MediathekError> for ApiError {
     }
 }
 
-fn mediathek(o: &crate::online::Online) -> Result<Arc<crate::mediathek::Mediathek>, ApiError> {
-    o.mediathek.clone().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::NOT_FOUND,
-            "no_mediathek",
-            "the Mediathek search is switched off on the player ([online_video] mediathek = false)",
-        )
-    })
+fn mediathek(o: &crate::online::Online) -> Result<Arc<crate::mediathek::Mediathek>, Off> {
+    o.mediathek.clone().ok_or(Off(Part::Mediathek))
 }
 
 /// Search videos or playlists (YouTube, through yt-dlp), or the
 /// Mediatheken (`source=mediathek`, through MediathekViewWeb).
 async fn online_search(State(app): State<AppState>, Query(q): Query<OnlineSearchQ>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let n = q.limit.unwrap_or(o.cfg.search_results).clamp(1, 50);
     match q.source.as_deref().unwrap_or("youtube") {
         "youtube" => {
@@ -3190,10 +3155,10 @@ struct OnlinePictureQ {
 
 /// The picture of a Mediathek programme, found on its page (0.8.25).
 async fn online_picture(State(app): State<AppState>, Query(q): Query<OnlinePictureQ>) -> Response {
-    let found = online(&app).and_then(|o| mediathek(&o));
+    let found = app.player.online().and_then(|o| mediathek(&o));
     let m = match found {
         Ok(m) => m,
-        Err(e) => return e.into_response(),
+        Err(e) => return ApiError::from(e).into_response(),
     };
     match blocking(move || Ok(m.picture(&q.page)?)).await {
         Ok(Some(p)) => {
@@ -3217,7 +3182,7 @@ struct OnlineUrlQ {
 
 /// What an address is: a video, or a playlist with its videos.
 async fn online_resolve(State(app): State<AppState>, Query(q): Query<OnlineUrlQ>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let mut r = o.ytdlp.resolve(q.url.trim()).await?;
     let r = blocking(move || {
         r.entries = o.store.with_resume(std::mem::take(&mut r.entries));
@@ -3256,7 +3221,7 @@ async fn online_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use crate::online::{Item, Kind};
     use crate::player::online_ctl::OnlineNow;
     let r: OnlinePlayReq = body_req(&b)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let list = |items: Vec<Item>, index: usize, name: Option<String>, playlist: Option<i64>, is_playlist: bool| {
         let items: Vec<Item> = items.into_iter().filter_map(Item::clean).take(crate::online::MAX_ENTRIES).collect();
         if items.is_empty() {
@@ -3297,21 +3262,21 @@ async fn online_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
 }
 
 async fn online_favorites(State(app): State<AppState>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     blocking(move || Ok(Json(json!({"favorites": o.store.favorites().map_err(internal)?})))).await
 }
 
 /// Add a favourite (a video or an online playlist); one already there is updated.
 async fn online_favorite_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let item: crate::online::Item = body_req(&b)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let f = blocking(move || Ok(o.store.add_favorite(item)?)).await?;
     online_changed(&app, "favorites", None);
     Ok(Json(json!(f)))
 }
 
 async fn online_favorite_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     if !blocking(move || o.store.remove_favorite(id).map_err(internal)).await? {
         return Err(ApiError::not_found());
     }
@@ -3320,7 +3285,7 @@ async fn online_favorite_delete(State(app): State<AppState>, Path(id): Path<i64>
 }
 
 async fn online_playlists(State(app): State<AppState>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     blocking(move || Ok(Json(json!({"playlists": o.store.playlists().map_err(internal)?})))).await
 }
 
@@ -3342,7 +3307,7 @@ struct OnlinePlaylistReq {
 /// playlist (`source`).
 async fn online_playlist_create(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: OnlinePlaylistReq = body_req(&b)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let (name, entries, source) = match r.source {
         Some(url) => {
             if !r.entries.is_empty() {
@@ -3362,7 +3327,7 @@ async fn online_playlist_create(State(app): State<AppState>, b: Bytes) -> ApiRes
 /// Fetch a playlist taken from an online one anew: its entries become the
 /// online playlist's videos as they are now (the name stays).
 async fn online_playlist_update(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let store = o.clone();
     let source = blocking(move || Ok(store.store.source(id)?))
         .await?
@@ -3374,7 +3339,7 @@ async fn online_playlist_update(State(app): State<AppState>, Path(id): Path<i64>
 }
 
 async fn online_playlist(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let (p, entries) =
         blocking(move || o.store.playlist(id).map_err(internal)?.ok_or_else(ApiError::not_found)).await?;
     Ok(Json(json!({"playlist": p, "entries": entries})))
@@ -3388,14 +3353,14 @@ struct OnlineRenameReq {
 
 async fn online_playlist_rename(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let r: OnlineRenameReq = body_req(&b)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let p = blocking(move || Ok(o.store.rename_playlist(id, &r.name)?)).await?;
     online_changed(&app, "playlists", Some(id));
     Ok(Json(json!(p)))
 }
 
 async fn online_playlist_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     if !blocking(move || o.store.delete_playlist(id).map_err(internal)).await? {
         return Err(ApiError::not_found());
     }
@@ -3416,7 +3381,7 @@ struct OnlineEntriesReq {
 async fn online_playlist_add(State(app): State<AppState>, Path(id): Path<i64>, h: HeaderMap, b: Bytes) -> ApiResult {
     let r: OnlineEntriesReq = body_req(&b)?;
     let v = if_match(&h)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let p = blocking(move || Ok(o.store.add_entries(id, r.entries, r.index, v)?)).await?;
     online_changed(&app, "playlists", Some(id));
     Ok(Json(json!(p)))
@@ -3428,7 +3393,7 @@ async fn online_playlist_remove(
     h: HeaderMap,
 ) -> ApiResult {
     let v = if_match(&h)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let p = blocking(move || Ok(o.store.remove_entry(id, index, v)?)).await?;
     online_changed(&app, "playlists", Some(id));
     Ok(Json(json!(p)))
@@ -3437,14 +3402,14 @@ async fn online_playlist_remove(
 async fn online_playlist_move(State(app): State<AppState>, Path(id): Path<i64>, h: HeaderMap, b: Bytes) -> ApiResult {
     let r: PlMove = body_req(&b)?;
     let v = if_match(&h)?;
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let p = blocking(move || Ok(o.store.move_entry(id, r.from, r.to, v)?)).await?;
     online_changed(&app, "playlists", Some(id));
     Ok(Json(json!(p)))
 }
 
 async fn online_history(State(app): State<AppState>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     blocking(move || Ok(Json(json!({"history": o.store.history().map_err(internal)?})))).await
 }
 
@@ -3455,20 +3420,13 @@ struct OnlineHistoryQ {
 }
 
 async fn online_history_clear(State(app): State<AppState>, Query(q): Query<OnlineHistoryQ>) -> ApiResult {
-    let o = online(&app)?;
+    let o = app.player.online()?;
     let n = blocking(move || o.store.clear_history(q.url.as_deref()).map_err(internal)).await?;
     online_changed(&app, "history", None);
     Ok(Json(json!({"removed": n})))
 }
 
 // ---- web pages ----
-
-fn web(app: &AppState) -> Result<Arc<crate::web::Web>, ApiError> {
-    app.player
-        .web()
-        .cloned()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "web_off", "web pages are not enabled ([web])"))
-}
 
 impl From<crate::web::WebError> for ApiError {
     fn from(e: crate::web::WebError) -> Self {
@@ -3486,14 +3444,14 @@ fn web_changed(app: &AppState) {
 }
 
 async fn web_bookmarks(State(app): State<AppState>) -> ApiResult {
-    let w = web(&app)?;
+    let w = app.player.web()?;
     Ok(Json(json!({"bookmarks": w.store.list()})))
 }
 
 async fn web_bookmark_add(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
     let edit: crate::web::BookmarkEdit = body_req(&b)?;
     local_page(admin, edit.url.as_deref())?;
-    let w = web(&app)?;
+    let w = app.player.web()?;
     let added = blocking(move || Ok(w.store.add(edit)?)).await?;
     web_changed(&app);
     Ok(Json(json!(added)))
@@ -3507,14 +3465,14 @@ async fn web_bookmark_put(
 ) -> ApiResult {
     let edit: crate::web::BookmarkEdit = body_req(&b)?;
     local_page(admin, edit.url.as_deref())?;
-    let w = web(&app)?;
+    let w = app.player.web()?;
     let changed = blocking(move || w.store.update(id, edit)?.ok_or_else(ApiError::not_found)).await?;
     web_changed(&app);
     Ok(Json(json!(changed)))
 }
 
 async fn web_bookmark_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let w = web(&app)?;
+    let w = app.player.web()?;
     if !blocking(move || Ok(w.store.delete(id)?)).await? {
         return Err(ApiError::not_found());
     }
@@ -3529,7 +3487,7 @@ struct WebMoveReq {
 
 async fn web_bookmark_move(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let r: WebMoveReq = body_req(&b)?;
-    let w = web(&app)?;
+    let w = app.player.web()?;
     if !blocking(move || Ok(w.store.move_to(id, r.to)?)).await? {
         return Err(ApiError::not_found());
     }
@@ -3552,7 +3510,7 @@ async fn web_play(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes
     use crate::player::web_ctl::WebPick;
     let r: WebPlayReq = body(&b)?;
     local_page(admin, r.url.as_deref())?;
-    web(&app)?;
+    app.player.web()?;
     let pick = match (r.bookmark, r.url) {
         (Some(id), None) => WebPick::Bookmark(id),
         (None, Some(url)) => WebPick::Url(url),
@@ -3598,7 +3556,7 @@ struct WebInputReq {
 async fn web_input(State(app): State<AppState>, IsAdmin(admin): IsAdmin, b: Bytes) -> ApiResult {
     let r: WebInputReq = body_req(&b)?;
     local_page(admin, r.navigate.as_deref())?;
-    web(&app)?;
+    app.player.web()?;
     let (field, zoom) = app.player.web_input(web_input_of(r)?).await?;
     let mut answer = json!({"field": field});
     if let Some(z) = zoom {
@@ -3671,7 +3629,7 @@ async fn web_pad(
     Extension(dev): Extension<Device>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    web(&app)?;
+    app.player.web()?;
     let admin = dev.role == Role::Admin;
     Ok(ws.max_message_size(16 * 1024).on_upgrade(move |socket| web_pad_loop(app, socket, dev.id, admin)))
 }
@@ -3769,7 +3727,7 @@ async fn web_pad_loop(app: AppState, socket: WebSocket, device: i64, admin: bool
 /// Watch the video chosen on the page: prmpd takes the page over (full
 /// screen, or its stream to mpv).
 async fn web_watch(State(app): State<AppState>) -> ApiResult {
-    web(&app)?;
+    app.player.web()?;
     app.player.web_take_over().await?;
     Ok(Json(app.player.status()))
 }
@@ -3781,19 +3739,12 @@ struct WebFullscreenReq {
 
 async fn web_fullscreen(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: WebFullscreenReq = body_req(&b)?;
-    web(&app)?;
+    app.player.web()?;
     let done = app.player.web_fullscreen(r.on).await?;
     Ok(Json(json!({"done": done})))
 }
 
 // ---- internet radio ----
-
-fn radio(app: &AppState) -> Result<Arc<crate::radio::Radio>, ApiError> {
-    app.player
-        .radio()
-        .cloned()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "radio_off", "internet radio is not enabled ([radio])"))
-}
 
 impl From<crate::radio::EditError> for ApiError {
     fn from(e: crate::radio::EditError) -> Self {
@@ -3814,7 +3765,7 @@ fn radio_changed(app: &AppState, what: &str) {
 /// Search the radio-browser.info directory (the player asks it now).
 async fn radio_search(State(app): State<AppState>, Query(q): Query<crate::radio::Search>) -> ApiResult {
     use crate::net::NetError;
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     let r2 = r.clone();
     let q2 = q.clone();
     let found = blocking(move || {
@@ -3829,7 +3780,7 @@ async fn radio_search(State(app): State<AppState>, Query(q): Query<crate::radio:
 }
 
 async fn radio_stations(State(app): State<AppState>) -> ApiResult {
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     blocking(move || Ok(Json(json!({"stations": r.store.favorites().map_err(internal)?})))).await
 }
 
@@ -3846,7 +3797,7 @@ struct RadioAddReq {
 /// already there is updated. The player fetches its logo (once).
 async fn radio_station_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let req: RadioAddReq = body_req(&b)?;
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     let r2 = r.clone();
     let fav = blocking(move || Ok(r2.store.add_favorite(req.station, req.index)?)).await?;
     radio_changed(&app, "favorites");
@@ -3861,7 +3812,7 @@ async fn radio_station_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
             Err(e) => tracing::info!("radio: logo of \"{}\": {e}", fav.name),
         });
     }
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     let id = fav.fav_id.unwrap_or_default();
     blocking(move || Ok(Json(json!(r.store.favorite(id).map_err(internal)?.ok_or_else(ApiError::not_found)?)))).await
 }
@@ -3869,14 +3820,14 @@ async fn radio_station_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
 /// Rename a favourite or change its stream address (`{"name", "url"}`).
 async fn radio_station_put(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let c: crate::radio::Change = body_req(&b)?;
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     let s = blocking(move || Ok(r.store.change(id, c)?)).await?;
     radio_changed(&app, "favorites");
     Ok(Json(json!(s)))
 }
 
 async fn radio_station_delete(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult {
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     if !blocking(move || r.store.remove_favorite(id).map_err(internal)).await? {
         return Err(ApiError::not_found());
     }
@@ -3893,14 +3844,14 @@ struct RadioMove {
 
 async fn radio_station_move(State(app): State<AppState>, Path(id): Path<i64>, b: Bytes) -> ApiResult {
     let m: RadioMove = body_req(&b)?;
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     let list = blocking(move || Ok(r.store.move_favorite(id, m.to)?)).await?;
     radio_changed(&app, "favorites");
     Ok(Json(json!({"stations": list})))
 }
 
 async fn radio_logo(State(app): State<AppState>, Path(id): Path<i64>, headers: HeaderMap) -> Response {
-    let Ok(r) = radio(&app) else { return ApiError::not_found().into_response() };
+    let Ok(r) = app.player.radio() else { return ApiError::not_found().into_response() };
     let Ok(Ok(Some((data, fetched)))) = tokio::task::spawn_blocking(move || r.store.logo(id)).await else {
         return ApiError::not_found().into_response();
     };
@@ -3921,7 +3872,7 @@ async fn radio_logo(State(app): State<AppState>, Path(id): Path<i64>, headers: H
 }
 
 async fn radio_recent(State(app): State<AppState>) -> ApiResult {
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     blocking(move || Ok(Json(json!({"recent": r.store.recent().map_err(internal)?})))).await
 }
 
@@ -3932,7 +3883,7 @@ struct RadioRecentQ {
 }
 
 async fn radio_recent_clear(State(app): State<AppState>, Query(q): Query<RadioRecentQ>) -> ApiResult {
-    let r = radio(&app)?;
+    let r = app.player.radio()?;
     let n = blocking(move || r.store.clear_recent(q.url.as_deref()).map_err(internal)).await?;
     radio_changed(&app, "recent");
     Ok(Json(json!({"removed": n})))
@@ -3962,7 +3913,7 @@ struct RadioPlayReq {
 async fn radio_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
     use crate::player::radio_ctl::RadioPick;
     let r: RadioPlayReq = body(&b)?;
-    radio(&app)?;
+    app.player.radio()?;
     if let Some(uuid) = r.uuid {
         if r.station.is_some() || r.item.is_some() || r.url.is_some() || r.step.is_some() || r.number.is_some() {
             return Err(ApiError::bad("give one of station, item, url, uuid, step or number"));
@@ -3992,7 +3943,7 @@ async fn radio_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
 /// from the directory.
 async fn radio_by_uuid(app: &AppState, uuid: String) -> Result<crate::radio::Station, ApiError> {
     use crate::net::NetError;
-    let r = radio(app)?;
+    let r = app.player.radio()?;
     if !crate::radio::valid_uuid(&uuid) {
         return Err(ApiError::bad("not a station id"));
     }
@@ -4015,23 +3966,19 @@ async fn radio_by_uuid(app: &AppState, uuid: String) -> Result<crate::radio::Sta
 }
 
 async fn radio_stop(State(app): State<AppState>, By(by): By) -> ApiResult {
-    radio(&app)?;
+    app.player.radio()?;
     app.player.radio_stop(&by).await;
     Ok(Json(app.player.status()))
 }
 
 // ---- lights ----
 
-fn lights(app: &AppState) -> Result<&Arc<crate::lights::LightsCtl>, ApiError> {
-    app.player.lights.as_ref().ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no_lights", "no lights configured"))
-}
-
 async fn lights_get(State(app): State<AppState>) -> ApiResult {
-    Ok(Json(lights(&app)?.json()))
+    Ok(Json(app.player.lights_or()?.json()))
 }
 
 async fn lights_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let s: crate::lights::Stored = body_req(&b)?;
     l.update(s).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
     app.player.emit(json!({"type": "lights"}));
@@ -4048,7 +3995,7 @@ async fn lights_identify(State(app): State<AppState>, b: Bytes) -> ApiResult {
     if r.lights.is_empty() || r.lights.len() > 32 {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "name 1 to 32 lights"));
     }
-    lights(&app)?.lights.identify(r.lights);
+    app.player.lights_or()?.lights.identify(r.lights);
     ok()
 }
 
@@ -4069,17 +4016,17 @@ async fn lights_test(State(app): State<AppState>, b: Bytes) -> ApiResult {
         "stop" => None,
         _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "kind must be sync, rate or stop")),
     };
-    let l = lights(&app)?.clone();
+    let l = app.player.lights_or()?.clone();
     app.player.lights_test(kind, r.force).await?;
     Ok(Json(l.diagnostics()))
 }
 
 async fn lights_diagnostics(State(app): State<AppState>) -> ApiResult {
-    Ok(Json(lights(&app)?.diagnostics()))
+    Ok(Json(app.player.lights_or()?.diagnostics()))
 }
 
 async fn lights_diagnostics_reset(State(app): State<AppState>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.reset_diagnostics();
     Ok(Json(l.diagnostics()))
 }
@@ -4092,7 +4039,7 @@ struct DebugReq {
 
 async fn lights_debug(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: DebugReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.set_debug(r.on);
     Ok(Json(l.diagnostics()))
 }
@@ -4133,14 +4080,14 @@ fn admin_only(dev: &Device, msg: &'static str) -> Result<(), ApiError> {
 }
 
 fn lights_ok(app: &AppState) -> ApiResult {
-    Ok(Json(lights(app)?.json()))
+    Ok(Json(app.player.lights_or()?.json()))
 }
 
 /// Let new devices join the Zigbee network (admin devices only).
 async fn lights_permit_join(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
     require_admin(&dev)?;
     let r: PermitJoinReq = body_req(&b)?;
-    lights(&app)?.permit_join(r.seconds).await?;
+    app.player.lights_or()?.permit_join(r.seconds).await?;
     lights_ok(&app)
 }
 
@@ -4154,7 +4101,7 @@ struct ControlReq {
 /// Switch, dim or colour a light or a group.
 async fn lights_control(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: ControlReq = body_req(&b)?;
-    lights(&app)?.control(&r.target, &Value::Object(r.state))?;
+    app.player.lights_or()?.control(&r.target, &Value::Object(r.state))?;
     ok()
 }
 
@@ -4167,7 +4114,7 @@ async fn lights_device_put(
 ) -> ApiResult {
     require_admin(&dev)?;
     let r: Value = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     if let Some(n) = r.get("name") {
         l.rename_device(&ieee, n.as_str().ok_or_else(|| ApiError::bad("name: a string"))?).await?;
     }
@@ -4197,7 +4144,7 @@ async fn lights_device_delete(
     Query(q): Query<ForceQ>,
 ) -> ApiResult {
     require_admin(&dev)?;
-    lights(&app)?.remove_device(&ieee, q.force).await?;
+    app.player.lights_or()?.remove_device(&ieee, q.force).await?;
     lights_ok(&app)
 }
 
@@ -4207,7 +4154,7 @@ async fn lights_device_bind(
     Path(ieee): Path<String>,
 ) -> ApiResult {
     require_admin(&dev)?;
-    lights(&app)?.bind_remote(&ieee).await?;
+    app.player.lights_or()?.bind_remote(&ieee).await?;
     ok()
 }
 
@@ -4221,7 +4168,7 @@ struct GroupReq {
 async fn lights_group_add(State(app): State<AppState>, Extension(dev): Extension<Device>, b: Bytes) -> ApiResult {
     require_admin(&dev)?;
     let r: GroupReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let id = l.create_group(r.name.as_deref().unwrap_or(""), r.room.unwrap_or(false)).await?;
     if let Some(m) = &r.members {
         l.update_group(id, None, Some(m), None).await?;
@@ -4239,7 +4186,7 @@ async fn lights_group_put(
 ) -> ApiResult {
     require_admin(&dev)?;
     let r: GroupReq = body_req(&b)?;
-    lights(&app)?.update_group(id, r.name.as_deref(), r.members.as_deref(), r.room).await?;
+    app.player.lights_or()?.update_group(id, r.name.as_deref(), r.members.as_deref(), r.room).await?;
     lights_ok(&app)
 }
 
@@ -4249,7 +4196,7 @@ async fn lights_group_delete(
     Path(id): Path<u32>,
 ) -> ApiResult {
     require_admin(&dev)?;
-    lights(&app)?.delete_group(id).await?;
+    app.player.lights_or()?.delete_group(id).await?;
     lights_ok(&app)
 }
 
@@ -4270,7 +4217,7 @@ struct SceneReq {
 
 async fn lights_scene_add(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: SceneAddReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let sid = l.save_scene(id, r.name.as_deref().unwrap_or("")).await?;
     let mut v = l.json();
     v["scene"] = sid.into();
@@ -4279,17 +4226,17 @@ async fn lights_scene_add(State(app): State<AppState>, Path(id): Path<u32>, b: B
 
 async fn lights_scene_put(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>, b: Bytes) -> ApiResult {
     let r: SceneReq = body_req(&b)?;
-    lights(&app)?.update_scene(id, sid, r.name.as_deref(), r.capture).await?;
+    app.player.lights_or()?.update_scene(id, sid, r.name.as_deref(), r.capture).await?;
     lights_ok(&app)
 }
 
 async fn lights_scene_delete(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>) -> ApiResult {
-    lights(&app)?.delete_scene(id, sid).await?;
+    app.player.lights_or()?.delete_scene(id, sid).await?;
     lights_ok(&app)
 }
 
 async fn lights_scene_recall(State(app): State<AppState>, Path((id, sid)): Path<(u32, u32)>) -> ApiResult {
-    lights(&app)?.recall_scene(id, sid)?;
+    app.player.lights_or()?.recall_scene(id, sid)?;
     ok()
 }
 
@@ -4304,7 +4251,7 @@ struct SceneStepReq {
 async fn lights_scene_step(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: SceneStepReq = if b.is_empty() { SceneStepReq::default() } else { body_req(&b)? };
     let step = if r.step.unwrap_or(1) < 0 { -1 } else { 1 };
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let sid = l.step_scene(id, step)?;
     let mut v = l.json();
     v["scene"] = sid.into();
@@ -4312,7 +4259,7 @@ async fn lights_scene_step(State(app): State<AppState>, Path(id): Path<u32>, b: 
 }
 
 async fn lights_atmospheres(State(app): State<AppState>) -> ApiResult {
-    Ok(Json(lights(&app)?.atmospheres_json()))
+    Ok(Json(app.player.lights_or()?.atmospheres_json()))
 }
 
 #[derive(Deserialize)]
@@ -4327,20 +4274,20 @@ struct AtmosphereReq {
 /// Start (or change) a room's atmosphere.
 async fn lights_atmosphere_start(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: AtmosphereReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.start_atmosphere(id, &r.palette, r.speed, r.brightness, r.depth)?;
     Ok(Json(l.json()))
 }
 
 async fn lights_atmosphere_stop(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.stop_atmosphere(id);
     Ok(Json(l.json()))
 }
 
 /// The routines alone (prmpctl), with the rooms and scenes to name them.
 async fn lights_routines(State(app): State<AppState>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let v = l.json();
     Ok(Json(json!({
         "routines": v["routines"],
@@ -4352,7 +4299,7 @@ async fn lights_routines(State(app): State<AppState>) -> ApiResult {
 
 async fn lights_routine_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: crate::lights::RoutineReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let id = l.add_routine(r)?;
     let mut v = l.json();
     v["routine"] = id.into();
@@ -4361,13 +4308,13 @@ async fn lights_routine_add(State(app): State<AppState>, b: Bytes) -> ApiResult 
 
 async fn lights_routine_put(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: crate::lights::RoutineReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.update_routine(id, r)?;
     Ok(Json(l.json()))
 }
 
 async fn lights_routine_delete(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.delete_routine(id)?;
     Ok(Json(l.json()))
 }
@@ -4382,13 +4329,13 @@ struct RoutineStartReq {
 
 async fn lights_routine_start(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: RoutineStartReq = if b.is_empty() { RoutineStartReq::default() } else { body_req(&b)? };
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.start_routine(id, r.try_it)?;
     Ok(Json(l.json()))
 }
 
 async fn lights_routine_stop(State(app): State<AppState>, Path(id): Path<u32>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.stop_routine(id);
     Ok(Json(l.json()))
 }
@@ -4402,14 +4349,14 @@ struct RoutineSkipReq {
 
 async fn lights_routine_skip(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: RoutineSkipReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.skip_routine(id, r.skip)?;
     Ok(Json(l.json()))
 }
 
 async fn lights_palette_add(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: crate::lights::PaletteReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     let id = l.add_palette(&r)?;
     let mut v = l.json();
     v["palette"] = id.into();
@@ -4418,27 +4365,27 @@ async fn lights_palette_add(State(app): State<AppState>, b: Bytes) -> ApiResult 
 
 async fn lights_palette_put(State(app): State<AppState>, Path(id): Path<String>, b: Bytes) -> ApiResult {
     let r: crate::lights::PaletteReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.update_palette(&id, &r)?;
     Ok(Json(l.json()))
 }
 
 async fn lights_palette_delete(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.delete_palette(&id)?;
     Ok(Json(l.json()))
 }
 
 /// Bring back all built-in palettes: deleted ones return, changed ones are reset.
 async fn lights_palettes_restore(State(app): State<AppState>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.restore_palettes(None)?;
     Ok(Json(l.json()))
 }
 
 /// Reset one built-in palette (or bring it back).
 async fn lights_palette_restore(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.restore_palettes(Some(&id))?;
     Ok(Json(l.json()))
 }
@@ -4453,14 +4400,14 @@ struct ShortcutsReq {
 /// The palettes a room shows as shortcuts on the rooms overview.
 async fn lights_shortcuts_put(State(app): State<AppState>, Path(id): Path<u32>, b: Bytes) -> ApiResult {
     let r: ShortcutsReq = body_req(&b)?;
-    let l = lights(&app)?;
+    let l = app.player.lights_or()?;
     l.set_shortcuts(id, &r.palettes)?;
     Ok(Json(l.json()))
 }
 
 async fn lib_rescan(State(app): State<AppState>) -> ApiResult {
     if !app.player.music_enabled() {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no_music", "the music library is off ([music] enabled)"));
+        return Err(Off(Part::Music).into());
     }
     if app.scan.start(app.player.clone()) {
         ok()

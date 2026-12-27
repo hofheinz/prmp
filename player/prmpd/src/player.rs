@@ -32,6 +32,7 @@
 
 use crate::config::{Config, OnTvStandby, TvOn, TvOnIdle};
 use crate::keys::Phase;
+use crate::parts::{Off, Part};
 use crate::power::{Power, PowerError};
 use crate::state::StateDb;
 use prmp_audio::{Engine, Event as EngineEvent, Layout, Provider, TrackSpec, UpmixParams};
@@ -39,6 +40,7 @@ use prmp_cec::{BusEvent, LA_TV, PowerStatus, key};
 use prmp_library::{Library, Track};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use start_ctl::OnNow;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -421,6 +423,9 @@ pub enum PlayerError {
     /// Not possible now or not valid (400 `bad_request`).
     #[error("{0}")]
     BadRequest(String),
+    /// That part of the player is switched off (404 with its own code).
+    #[error(transparent)]
+    Off(#[from] Off),
     /// mpv could not start or play (503 `video_error`).
     #[error("{0}")]
     Video(String),
@@ -492,62 +497,27 @@ pub struct Player {
     chapter_steps: Mutex<(i64, i64, u64)>,
     /// Counts statuses (`seq`).
     status_seq: std::sync::atomic::AtomicU64,
-    /// A video being started (see [`Starting`]), shown until it plays.
+    /// A video being started (see `Starting` in player_start.rs), shown until it plays.
     starting: Mutex<Option<Value>>,
     /// Internet radio (when `[radio] enabled` and mpv is there).
     radio: Option<Arc<crate::radio::Radio>>,
     /// The station playing, paused or failed.
     radio_now: Mutex<Option<Arc<radio_ctl::RadioSession>>>,
-    /// The programme guide on the TV screen, when open.
-    screen_guide: Mutex<Option<guide_ctl::Open>>,
+    /// The guide, teletext or information page over the picture.
+    layers: layer_ctl::Layers,
     /// Web pages (when `[web] enabled`), and the one open on the TV.
     web: Option<Arc<crate::web::Web>>,
     web_now: Mutex<Option<Arc<web_ctl::WebSession>>>,
-    /// Teletext of the channel playing (0.8.16), and the page on the TV.
+    /// Teletext of the channel playing (0.8.16).
     pub teletext: Arc<crate::teletext::Teletext>,
-    teletext_screen: Mutex<Option<ttx_ctl::Shown>>,
-    teletext_shows: std::sync::atomic::AtomicU64,
-    /// Information pages (0.8.40, when `[info_pages] enabled`), the one on
-    /// the TV, how many were shown, the task drawing it, and what wakes
-    /// that task.
+    /// Information pages (0.8.40, when `[info_pages] enabled`).
     info: Option<Arc<crate::info::Info>>,
-    info_screen: Mutex<Option<info_ctl::Shown>>,
-    info_poke: tokio::sync::Notify,
-    /// The same for the illustrated TV guide (0.8.53), its small pictures,
-    /// and a recording to be stopped if the key is pressed again.
-    guide_page: Mutex<Option<guide_page_ctl::Open>>,
-    guide_page_poke: tokio::sync::Notify,
-    /// Those of the page last shown, for opening it again.
-    guide_page_pictures: Mutex<crate::guide_page::Pictures>,
+    /// The illustrated TV guide's small pictures (0.8.53), and those of the
+    /// page last shown, for opening it again.
     guide_images: std::sync::OnceLock<Arc<crate::guide_images::GuideImages>>,
+    guide_page_pictures: Mutex<crate::guide_page::Pictures>,
+    /// A recording to be stopped if the key is pressed again.
     record_asked: Mutex<Option<(i64, Instant)>>,
-    /// Counts the pages opened; one task draws at a time.
-    page_shows: std::sync::atomic::AtomicU64,
-    page_running: tokio::sync::Mutex<()>,
-}
-
-/// While a video, channel or recording is being started (waking the TV,
-/// reading a disc, opening the stream), the status says so in `starting`:
-/// `{kind, id, name, phase}`; dropped (success or failure), it is gone.
-pub(crate) struct Starting<'a> {
-    player: &'a Player,
-}
-
-impl Starting<'_> {
-    /// The step under way: `preparing`, `tv` (switching the TV on) or `opening`.
-    pub fn phase(&self, phase: &str) {
-        if let Some(v) = self.player.starting.lock().unwrap().as_mut() {
-            v["phase"] = json!(phase);
-        }
-        self.player.emit_status();
-    }
-}
-
-impl Drop for Starting<'_> {
-    fn drop(&mut self) {
-        self.player.starting.lock().unwrap().take();
-        self.player.emit_status();
-    }
 }
 
 #[path = "player_guide.rs"]
@@ -558,6 +528,8 @@ pub mod guide_page_ctl;
 pub mod info_ctl;
 #[path = "player_keys.rs"]
 pub mod keys_ctl;
+#[path = "player_layer.rs"]
+pub mod layer_ctl;
 #[path = "player_online.rs"]
 pub mod online_ctl;
 #[path = "player_page.rs"]
@@ -566,6 +538,8 @@ mod page_ctl;
 pub mod radio_ctl;
 #[path = "player_remote.rs"]
 pub mod remote_ctl;
+#[path = "player_start.rs"]
+mod start_ctl;
 #[path = "player_teletext.rs"]
 pub mod ttx_ctl;
 #[path = "player_tv.rs"]
@@ -753,6 +727,7 @@ impl Player {
             Err(e) => tracing::warn!("{e}; Audible files will not play"),
         }
         let (events, _) = broadcast::channel(256);
+        let net = crate::net::Net::new(&cfg.downloads);
         let p = Arc::new(Player {
             lib,
             power,
@@ -761,17 +736,11 @@ impl Player {
             provider,
             state,
             op: tokio::sync::Mutex::new(()),
-            info: (cfg.info_pages.enabled && cfg.downloads.enabled)
-                .then(|| Arc::new(crate::info::Info::open(db.clone(), crate::net::Net::new(&cfg.downloads)))),
-            info_screen: Mutex::new(None),
-            info_poke: Default::default(),
-            guide_page: Mutex::new(None),
-            guide_page_poke: Default::default(),
+            info: (cfg.info_pages.enabled && net.enabled())
+                .then(|| Arc::new(crate::info::Info::open(db.clone(), net.clone()))),
             guide_page_pictures: Default::default(),
             guide_images: Default::default(),
             record_asked: Mutex::new(None),
-            page_shows: Default::default(),
-            page_running: tokio::sync::Mutex::new(()),
             db,
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
@@ -792,7 +761,7 @@ impl Player {
             starting: Mutex::new(None),
             radio,
             radio_now: Mutex::new(None),
-            screen_guide: Mutex::new(None),
+            layers: Default::default(),
             web: cfg.web.enabled.then(|| crate::web::Web::open(cfg)).and_then(|r| match r {
                 Ok(w) => Some(Arc::new(w)),
                 Err(e) => {
@@ -803,12 +772,10 @@ impl Player {
             web_now: Mutex::new(None),
             teletext: Arc::new(crate::teletext::Teletext::new(
                 cfg.live_tv.enabled && cfg.live_tv.teletext,
-                cfg.downloads.enabled,
+                net,
                 crate::recordings::find_program("ffmpeg"),
                 crate::recordings::find_program("ffprobe"),
             )),
-            teletext_screen: Mutex::new(None),
-            teletext_shows: Default::default(),
         });
         (p, erx)
     }
@@ -839,59 +806,6 @@ impl Player {
 
     fn emit_status(&self) {
         let _ = self.events.send(self.status());
-    }
-
-    /// Mark a video as being started; see [`Starting`].
-    /// Whoever chose it wants to see it: a page over the picture closes.
-    pub(crate) fn starting(&self, kind: &str, id: Value, name: &str) -> Starting<'_> {
-        self.page_hide();
-        *self.starting.lock().unwrap() = Some(json!({"kind": kind, "id": id, "name": name, "phase": "preparing"}));
-        self.emit_status();
-        Starting { player: self }
-    }
-
-    /// After a video ended for the next: black until the next has the
-    /// display, waiting until it is free (see
-    /// [`crate::display::Display::acquire_settled`]); otherwise the next
-    /// mpv may fail to start its video output.
-    pub(super) async fn display_back(&self) {
-        let d = self.display.clone();
-        let _ = tokio::task::spawn_blocking(move || d.acquire_settled(DISPLAY_SETTLE)).await;
-    }
-
-    /// Before something starts: the TV on and showing the player
-    /// ([`crate::power::Power::prepare_blocking`]). Called before what
-    /// plays is ended, so a refusal ("the TV shows another source")
-    /// changes nothing; skipped while a video or the radio plays, as the TV
-    /// shows the player then.
-    ///
-    /// Someone chose what to play: what the TV coming on (woken here) would
-    /// start by itself is forgotten (0.8.32; before, the channel watched
-    /// before the TV went off could follow and replace it).
-    pub(super) async fn prepare_tv(&self, force: bool) -> Result<(), PlayerError> {
-        let was = self.tv_back.lock().unwrap().take();
-        let power = self.power.clone();
-        let r = tokio::task::spawn_blocking(move || power.prepare_blocking(force))
-            .await
-            .map_err(|e| PlayerError::BadRequest(e.to_string()))
-            .and_then(|r| r.map_err(PlayerError::from));
-        if r.is_err() {
-            // Refused (the TV shows another source): as before.
-            self.tv_back.lock().unwrap().restore(was);
-        }
-        r
-    }
-
-    /// Whether a video or the radio plays (or is paused) and the TV is not
-    /// known to be off: the TV shows the player. Until 0.7.16 a video
-    /// paused because the TV was switched off with its remote still
-    /// counted, so choosing another channel (or video) in the app did not
-    /// wake the TV; until 0.8.57 one paused because the TV went to another
-    /// input did, so the next one played unseen.
-    pub(super) fn on_screen(&self) -> bool {
-        (self.active_video().is_some() || self.radio_session().is_some() || self.web_session().is_some())
-            && !self.power.tv_off()
-            && !(self.cfg.cec.pause_on_source_change && self.power.tv_elsewhere())
     }
 
     fn emit_queue(&self) {
@@ -966,7 +880,7 @@ impl Player {
             "radio": radio,
             "web": web,
             "info": self.info_shown(),
-            "guide_page": self.guide_page_open(),
+            "guide_page": self.layer_with(|_: &mut guide_page_ctl::Open, _| ()).is_some(),
         })
     }
 
@@ -1136,7 +1050,7 @@ impl Player {
     /// Go on with the music, whatever else is on (0.8.47).
     pub async fn play_music(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
         if !self.music_enabled() {
-            return Err(PlayerError::BadRequest("music is switched off".into()));
+            return Err(Off(Part::Music).into());
         }
         if self.state.lock().unwrap().first().is_none() {
             return Err(PlayerError::EmptyQueue);
@@ -1148,25 +1062,17 @@ impl Player {
     /// otherwise it ends for the music.
     async fn play_or(self: &Arc<Self>, item: Option<u64>, any: bool, force: bool) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
-        let on_screen = self.on_screen();
-        if let Some(s) = self.web_session() {
-            if any {
-                self.web_media(&s, "play").await;
-                return Ok(());
+        if any {
+            match self.on_now() {
+                OnNow::Web(s) => {
+                    self.web_media(&s, "play").await;
+                    return Ok(());
+                }
+                OnNow::Video(a) => return self.video_resume(&a, force).await,
+                OnNow::Radio(_) if self.radio_active() => return Ok(()),
+                OnNow::Radio(_) => return self.radio_resume_locked(force).await,
+                OnNow::Music(_) => {}
             }
-            self.web_stop_locked().await;
-        }
-        if let Some(a) = self.active_video() {
-            if any {
-                return self.video_resume(&a, force).await;
-            }
-            self.video_stop_locked().await;
-        }
-        if self.radio_session().is_some() {
-            if any {
-                return if self.radio_active() { Ok(()) } else { self.radio_resume_locked(force).await };
-            }
-            self.radio_yield().await;
         }
         let (target, start_ms) = {
             let st = self.state.lock().unwrap();
@@ -1180,13 +1086,16 @@ impl Player {
                 },
             }
         };
-        if !on_screen {
-            self.prepare_tv(force).await?;
+        let starting = self.starting_sound("music", json!(target), "");
+        self.make_room(&starting, force).await?;
+        drop(starting);
+        let r = self.start(target, start_ms);
+        if r.is_err() {
+            self.idle_from_now();
         }
-        self.start(target, start_ms)?;
         self.save();
         self.emit_status();
-        Ok(())
+        r
     }
 
     /// Current upmix name, the settings in effect, and the stored custom values.
@@ -1203,8 +1112,6 @@ impl Player {
         if self.video_active() {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
-        self.web_yield().await;
-        self.radio_yield().await;
         let surround = layout_of(self.state.lock().unwrap().layout()) == Layout::Surround51;
         // HDMI (CEA-861) order: FL FR LFE FC RL RR.
         let seq = match (channel, surround) {
@@ -1222,21 +1129,16 @@ impl Player {
                 ));
             }
         };
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-            self.emit_status();
-        }
-        self.prepare_tv(force).await?;
+        self.take_over(&self.starting_sound("test", Value::Null, ""), force).await?;
+        self.idle_from_now();
+        self.emit_status();
         blocking(|| self.engine.speaker_test(seq));
         Ok(())
     }
 
     /// Test the lights against clicks (`None`: stop the test).
     pub async fn lights_test(&self, kind: Option<prmp_lights::TestKind>, force: bool) -> Result<(), PlayerError> {
-        let Some(l) = self.lights.clone() else {
-            return Err(PlayerError::BadRequest("no lights configured".into()));
-        };
+        let l = self.lights_or()?;
         let _op = self.op.lock().await;
         let Some(kind) = kind else {
             l.lights.stop_test();
@@ -1252,14 +1154,9 @@ impl Player {
             return Err(PlayerError::BadRequest("a video is playing".into()));
         }
         l.test_ready().map_err(|e| PlayerError::BadRequest(e.to_string()))?;
-        self.web_yield().await;
-        self.radio_yield().await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-            self.emit_status();
-        }
-        self.prepare_tv(force).await?;
+        self.take_over(&self.starting_sound("test", Value::Null, ""), force).await?;
+        self.idle_from_now();
+        self.emit_status();
         let plan = l.lights.test(kind);
         let frames = plan.frames();
         let lights = l.lights.clone();
@@ -1275,51 +1172,42 @@ impl Player {
 
     pub async fn pause(&self) {
         let _op = self.op.lock().await;
-        if let Some(s) = self.web_session() {
-            self.web_media(&s, "pause").await;
-            return;
-        }
-        if let Some(a) = self.active_video() {
-            let _ = self.video_pause(&a, true).await;
-            return;
-        }
-        if self.radio_session().is_some() {
-            self.radio_pause_locked().await;
-            return;
-        }
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-            self.emit_status();
+        match self.on_now() {
+            OnNow::Web(s) => self.web_media(&s, "pause").await,
+            OnNow::Video(a) => {
+                let _ = self.video_pause(&a, true).await;
+            }
+            OnNow::Radio(_) => self.radio_pause_locked().await,
+            OnNow::Music(Status::Playing) => {
+                self.halt(Status::Paused);
+                self.save();
+                self.emit_status();
+            }
+            OnNow::Music(_) => {}
         }
     }
 
     pub async fn toggle(self: &Arc<Self>, force: bool) -> Result<(), PlayerError> {
-        if let Some(s) = self.web_session() {
-            let _op = self.op.lock().await;
-            self.web_media(&s, "toggle").await;
-            return Ok(());
-        }
-        if self.radio_session().is_some() && self.active_video().is_none() {
-            if self.radio_active() {
-                self.pause().await;
+        let playing = match self.on_now() {
+            OnNow::Web(s) => {
+                let _op = self.op.lock().await;
+                self.web_media(&s, "toggle").await;
                 return Ok(());
             }
+            OnNow::Video(a) => {
+                let _op = self.op.lock().await;
+                // mpv's own state now: the reported one may lag a command behind.
+                let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
+                return if paused { self.video_resume(&a, force).await } else { self.video_pause(&a, true).await };
+            }
+            OnNow::Radio(_) => self.radio_active(),
+            OnNow::Music(s) => s == Status::Playing,
+        };
+        if !playing {
             return self.play(None, force).await;
         }
-        if let Some(a) = self.active_video() {
-            let _op = self.op.lock().await;
-            // mpv's own state now: the reported one may lag a command behind.
-            let paused = a.mpv.paused_now().await.map_err(|e| PlayerError::Video(e.to_string()))?;
-            return if paused { self.video_resume(&a, force).await } else { self.video_pause(&a, true).await };
-        }
-        let playing = self.state.lock().unwrap().status == Status::Playing;
-        if playing {
-            self.pause().await;
-            Ok(())
-        } else {
-            self.play(None, force).await
-        }
+        self.pause().await;
+        Ok(())
     }
 
     /// Stop what plays. `by`: who or what asked, for the log ("why did the
@@ -1329,21 +1217,16 @@ impl Player {
         if let Some(what) = self.now_named() {
             tracing::info!("stopped by {by}: {what}");
         }
-        if self.web_session().is_some() {
-            self.web_stop_locked().await;
-            return;
+        match self.on_now() {
+            OnNow::Web(_) => self.web_stop_locked().await,
+            OnNow::Video(_) => self.video_stop_locked().await,
+            OnNow::Radio(_) => self.radio_stop_locked().await,
+            OnNow::Music(_) => {
+                self.halt(Status::Stopped);
+                self.save();
+                self.emit_status();
+            }
         }
-        if self.video_active() {
-            self.video_stop_locked().await;
-            return;
-        }
-        if self.radio_session().is_some() {
-            self.radio_stop_locked().await;
-            return;
-        }
-        self.halt(Status::Stopped);
-        self.save();
-        self.emit_status();
     }
 
     /// The next of whatever plays: the next channel on live TV, the next
@@ -1352,22 +1235,8 @@ impl Player {
     /// unless the queue repeats). Nothing on a web page.
     pub async fn next(self: &Arc<Self>) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
-        if let Some(a) = self.active_video() {
-            if a.channel.is_some() {
-                return self.tv_play_locked(tv_ctl::Pick::Step(1), true).await;
-            }
-            if a.online.as_ref().is_some_and(|o| o.items.len() > 1) {
-                return self.online_step_locked(&a, true).await;
-            }
-            return self.video_step(&a, true).await;
-        }
-        if let Some(r) = self.radio_next_locked(1).await {
+        if let Some(r) = self.step_other(true).await {
             return r;
-        }
-        // A web page has nothing to step through (and the music queue,
-        // not playing, stays as it is).
-        if self.web_session().is_some() {
-            return Ok(());
         }
         let (status, next) = {
             let st = self.state.lock().unwrap();
@@ -1392,22 +1261,8 @@ impl Player {
     /// again instead.
     pub async fn previous(self: &Arc<Self>) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
-        if let Some(a) = self.active_video() {
-            if a.channel.is_some() {
-                return self.tv_play_locked(tv_ctl::Pick::Step(-1), true).await;
-            }
-            if a.online.as_ref().is_some_and(|o| o.items.len() > 1) {
-                return self.online_step_locked(&a, false).await;
-            }
-            return self.video_step(&a, false).await;
-        }
-        if let Some(r) = self.radio_next_locked(-1).await {
+        if let Some(r) = self.step_other(false).await {
             return r;
-        }
-        // A web page has nothing to step through (and the music queue,
-        // not playing, stays as it is).
-        if self.web_session().is_some() {
-            return Ok(());
         }
         let (status, cur, pos) = {
             let st = self.state.lock().unwrap();
@@ -1430,19 +1285,32 @@ impl Player {
         Ok(())
     }
 
+    /// The next or previous of what is on other than music (`None`: that
+    /// is what is on).
+    async fn step_other(self: &Arc<Self>, next: bool) -> Option<Result<(), PlayerError>> {
+        let by = if next { 1 } else { -1 };
+        Some(match self.on_now() {
+            // Nothing to step through.
+            OnNow::Web(_) => Ok(()),
+            OnNow::Video(a) if a.channel.is_some() => self.tv_play_locked(tv_ctl::Pick::Step(by), true).await,
+            OnNow::Video(a) if a.online.as_ref().is_some_and(|o| o.items.len() > 1) => {
+                self.online_step_locked(&a, next).await
+            }
+            OnNow::Video(a) => self.video_step(&a, next).await,
+            OnNow::Radio(_) => self.radio_play_locked(radio_ctl::RadioPick::Step(by), true).await,
+            OnNow::Music(_) => return None,
+        })
+    }
+
     pub async fn seek(&self, position_ms: u64) -> Result<(), PlayerError> {
         let _op = self.op.lock().await;
-        if let Some(a) = self.active_video() {
-            if a.channel.is_some() {
-                return Err(PlayerError::BadRequest("live TV cannot seek".into()));
-            }
-            return self.video_seek(&a, position_ms).await;
-        }
-        if self.radio_session().is_some() {
-            return Err(PlayerError::BadRequest("internet radio cannot seek".into()));
-        }
-        if self.web_session().is_some() {
-            return Err(PlayerError::BadRequest("a web page cannot seek".into()));
+        let not = |what: &str| Err(PlayerError::BadRequest(format!("{what} cannot seek")));
+        match self.on_now() {
+            OnNow::Web(_) => return not("a web page"),
+            OnNow::Video(a) if a.channel.is_some() => return not("live TV"),
+            OnNow::Video(a) => return self.video_seek(&a, position_ms).await,
+            OnNow::Radio(_) => return not("internet radio"),
+            OnNow::Music(_) => {}
         }
         let (status, cur) = {
             let st = self.state.lock().unwrap();

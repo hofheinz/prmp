@@ -66,7 +66,7 @@ pub fn pick<'a>(values: &[&'a str], current: &str, value: &str) -> Option<&'a st
 }
 
 /// The value of a picture setting as the TV shows it, in the app's words.
-pub fn value_name<'a>(what: &str, value: &'a str, lang: crate::screen_guide::Lang) -> &'a str {
+pub fn value_name<'a>(what: &str, value: &'a str, lang: crate::words::Lang) -> &'a str {
     let w = lang.words();
     match (what, value) {
         ("aspect", "auto") => "original",
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn values_have_words() {
-        use crate::screen_guide::Lang;
+        use crate::words::Lang;
         for (what, values) in
             [("deinterlace", DEINTERLACE), ("aspect", ASPECTS), ("zoom", ZOOMS), ("quality", QUALITIES)]
         {

@@ -11,6 +11,7 @@
 //! of two versions shows what changed), comments allowed, multi-line text
 //! without escapes; prmpd already reads TOML for its configuration.
 
+use crate::clock::length;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -153,7 +154,7 @@ impl MetaFile {
             out.push_str("\n[[titles]]\n");
             opt_num(&mut out, "id", t.id);
             if let Some(ms) = t.length_ms {
-                out.push_str(&format!("length_ms = {ms}  # {}\n", clock(ms)));
+                out.push_str(&format!("length_ms = {ms}  # {}\n", length(ms)));
             }
             opt_str(&mut out, "role", &t.role);
             opt_num(&mut out, "episode", t.episode);
@@ -165,16 +166,6 @@ impl MetaFile {
             opt_str(&mut out, "summary", &t.summary);
         }
         out
-    }
-}
-
-/// `1:02:03` or `44:10`.
-fn clock(ms: u64) -> String {
-    let s = ms / 1000;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
     }
 }
 

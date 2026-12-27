@@ -359,7 +359,9 @@ also say why. A map:
 | Guide in the cable signal | `dvb_guide.rs`, `crates/prmp-dvb` (DVB EIT over SAT>IP, 0.8.30) |
 | Illustrated TV guide on the TV | `guide_page/` (page, keys, drawing), `player_guide_page.rs` (on the TV, recordings), `guide_common.rs` (what both guides on the TV share), `player_page.rs` (full pages on the TV, shared with the information pages; 0.8.53) |
 | Information pages | `info.rs` (settings, sources, cache), `player_info.rs` (on the TV), `crates/prmp-info` (reading the sources, drawing; 0.8.40) |
-| Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
+| Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` (every request to the internet) |
+| What plays, what is on the TV | `player_start.rs` (starting, following on and ending, for everything), `player_layer.rs` (which view lies over the picture), `player_page.rs` (full pages; 0.8.58) |
+| Shared by all | `parts.rs` (which parts are switched on, and the message if not), `db.rs` (databases and their versions), `files.rs` (writing files), `job.rs`, `clock.rs` (times and lengths), `words.rs` (the player's words in both languages), `ass.rs` (drawing with mpv's subtitles), `util.rs` |
 | Persistent state | `state.rs` (`state.db`) |
 
 ### 3.1 Key dependencies and licences
@@ -479,12 +481,11 @@ migrated. Where things are (system service; as a user, the XDG folders,
 
 | What | Where | Format version and migration |
 |---|---|---|
-| Configuration | `/etc/prmp/prmp.toml` | `version` key, `CONFIG_VERSION` in `config.rs` (20); migrated in memory when read, rewritten by `prmpd --migrate-config` (§8.14) |
-| Devices, queue, settings, playlists, favourites | `state_dir/state.db` | SQLite `user_version` = number of steps of `MIGRATIONS` in `state.rs` applied; JSON values in `kv` take new fields with serde defaults |
+| Configuration | `/etc/prmp/prmp.toml` | `version` key, `CONFIG_VERSION` in `config.rs`; migrated in memory when read, rewritten by `prmpd --migrate-config` (§8.14) |
+| Devices, queue, settings, playlists, favourites | `state_dir/state.db` | SQLite `user_version` = number of steps of `MIGRATIONS` in `state.rs` applied (`Db` in `db.rs` opens every database and applies its steps); JSON values in `kv` take new fields with serde defaults |
 | Music index | `cache_dir/library.db` | `SCHEMA_VERSION` in `prmp-library` (a cache: rebuilt by a rescan when the schema changes) |
 | Videos | `state_dir/videos.db` | columns added when missing; `user_version` = the `.nfo` reader's version (`NFO_READER`), a newer one re-reads all `.nfo` files |
-| Channels | `state_dir/tv.db` | tables created if missing, columns added when missing |
-| Recordings | `state_dir/recordings.db` | tables created if missing (no change of schema yet) |
+| Channels, recordings | `state_dir/tv.db`, `recordings.db` | `user_version` steps (`SCHEMA` in `tv.rs` and `recordings.rs` is the first; until 0.8.57 without a number) |
 | Radio favourites, online videos | `state_dir/radio.db`, `online.db` | `user_version` steps (`MIGRATIONS` in `radio.rs`, `online.rs`) |
 | TV guide | `tv/guide.json` in the metadata folder (before 0.6.0 `state_dir/tv-guide.json`, moved when found) | a downloaded copy, fetched again |
 | Where the guide comes from | `state_dir/tv-guide-source.json` | `FILE_VERSION` in `tv_guide_update.rs` (1) |
@@ -5928,6 +5929,76 @@ the details in the illustrated guide got the shortened description.
 
 *Tests* for all of this, 594 in the player. The radio by hand: a station that
 breaks off every 8 seconds, and one whose server goes away for half a minute.
+
+### 8.13zzzh Audit before 1.0.0, second part: one way instead of several (0.8.58)
+
+The player's code had few copies, but the same kind of thing was often done in
+a different way for each source: films came first (0.2), then channels,
+recordings, online videos, radio and web pages. This version gives each of
+these things one place. Most of it is not visible; what is, is marked with *.
+
+*What plays*
+
+- *Starting* (`player_start.rs`). `Starting` holds what the app shows while
+  something is on its way. `take_over` ends what played before, switches
+  the TV on and hands over the screen or the loudspeakers; six functions had
+  their own order of these steps. `follow_on` starts the next of a list or the
+  same channel again.
+  * The next video of a list shows "opening", and one that cannot be
+    played is skipped with a message. A channel that cannot be reached is tried
+    again until something else is chosen.
+- *What is on* is one question with one answer, `OnNow` (web, video, radio or
+  music). Eleven places asked the four sources one after the other, not all in
+  the same order.
+  * *Info* on the remote shows what is on for films, radio and music too.
+- *Following an mpv run* (`attend`) and "watched to the end" (`State::watched`)
+  are shared by the radio and all kinds of videos.
+
+*On the TV*
+
+- *One view at a time* (`Layer` in `player_layer.rs`): the guide as a list,
+  the illustrated guide, teletext or an information page. Each used to close
+  the others by hand, and each forgot one.
+  * Cards (volume, channel, recording) appear above the guide list rather
+    than behind it.
+  * The guide key without a channel opens the illustrated guide. It started
+    live TV to show the list over it.
+- *Both guides* use the same functions for what they say about a programme
+  (`guide_common.rs`), the same words and the same colours for the keys.
+  * The red key's word follows the state: "record", "do not record", "stop
+    recording". The details of the illustrated guide follow 20:15 and
+    the day keys, as the list's do.
+- Keys that a view does not use are looked up in one table; keys that cannot
+  do their work say so on the TV.
+
+*Below*
+
+- *Parts that are switched off* (`parts.rs`): one list, one message, one error
+  code each. `radio_off` and `web_off` are now `no_radio` and `no_web`, like the
+  others.
+- *Databases* (`db.rs`): opened, set up and brought up to date in one place.
+  tv.db and recordings.db now carry a version; earlier ones had none and get it
+  at the first start.
+- *The internet* (`net.rs`): one client with prmp's name, time limits, a
+  largest size and rules for redirects. The Mediathek search and teletext from
+  the web had their own.
+  * Teletext pages for the football results are no longer read after a
+    redirect: some stations send a missing page to their start page, whose
+    numbers could be taken for results.
+- Times, lengths, shortening of texts and checking of addresses: one function
+  each (`clock.rs`, `util.rs`) in place of two to nine.
+- Code that nothing used any more is gone.
+
+*Decided against* for now: one way to match the names of channels between the
+list, the guides and teletext (each source spells them differently, and each
+of the three rules was made for faults seen in practice), and drawing the
+guide list with the same means as the illustrated one (mpv's subtitles
+cost the Pi less while a video plays).
+
+*Tests*: 605 in the player. By hand, with real sound and pictures: all pairs of
+music, film, channel, radio and online list; stopping between two videos; a
+broken one in a list; mpv killed while a channel plays; every view with every
+other.
 
 ### 8.14 Versions
 

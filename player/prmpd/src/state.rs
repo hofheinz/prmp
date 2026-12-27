@@ -23,10 +23,12 @@
 //! `spawn_blocking`; the player's own small writes (saving the queue) run
 //! where they are.
 
+use crate::clock::now;
+use crate::db::Db;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::MutexGuard;
 
 const MIGRATIONS: &[&str] = &[
     // v1
@@ -125,31 +127,17 @@ pub struct Device {
     pub last_seen: Option<i64>,
 }
 
-/// The time now in Unix seconds.
-pub fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
-
 pub struct StateDb {
-    conn: Mutex<Connection>,
+    db: Db,
 }
 
 impl StateDb {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        conn.pragma_update(None, "temp_store", "MEMORY")?;
-        let version = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
-        anyhow::ensure!(version <= MIGRATIONS.len(), "state.db is from a newer prmp version");
-        for (i, m) in MIGRATIONS.iter().enumerate().skip(version) {
-            conn.execute_batch(&format!("BEGIN; {m}; PRAGMA user_version = {}; COMMIT;", i + 1))?;
-        }
-        Ok(StateDb { conn: Mutex::new(conn) })
+        Ok(StateDb { db: Db::open(path, MIGRATIONS)? })
     }
 
-    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.db.conn()
     }
 
     pub fn add_device(&self, name: &str, role: Role, token_hash: &str) -> anyhow::Result<Device> {

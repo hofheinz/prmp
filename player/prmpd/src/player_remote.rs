@@ -4,11 +4,12 @@
 //! action can be given by name ([`Player::choices`]), switching the TV on
 //! and off, and the picture settings of the video playing.
 
+use super::layer_ctl::Kind;
 use super::*;
 use crate::actions::{Action, Choice, Do};
-use crate::screen_guide::Lang;
 use crate::tv_guide::Programme;
 use crate::video::card::{Card, Icon};
+use crate::words::Lang;
 
 /// What the 5.1 upmix's presets are called: name, English, German.
 const PRESET_NAMES: &[(&str, &str, &str)] = &[
@@ -87,12 +88,8 @@ fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
-fn no_video() -> PlayerError {
+pub(super) fn no_video() -> PlayerError {
     PlayerError::BadRequest("no video is playing".into())
-}
-
-fn off(what: &str) -> PlayerError {
-    PlayerError::BadRequest(format!("{what} switched off"))
 }
 
 fn light_error(e: crate::lights::LightsError) -> PlayerError {
@@ -119,11 +116,6 @@ impl Player {
         self.takes_tv_keys() || self.cfg.input.enabled
     }
 
-    /// The language of what is shown on the TV.
-    pub fn words_lang(&self) -> Lang {
-        self.guide_lang()
-    }
-
     /// The music library is on (`[music] enabled`).
     pub fn music_enabled(&self) -> bool {
         self.cfg.music.enabled
@@ -133,8 +125,7 @@ impl Player {
     /// (the radio and web pages have nowhere to jump).
     async fn remote_seek(self: &Arc<Self>, video: Option<&crate::video::Active>, ms: i64) -> Result<(), PlayerError> {
         if let Some(a) = video {
-            self.video_skip(a, ms).await;
-            return Ok(());
+            return self.video_skip(a, ms).await;
         }
         let st = self.state.lock().unwrap().clone();
         if st.current.is_none() || self.radio_session().is_some() || self.web_session().is_some() {
@@ -150,7 +141,7 @@ impl Player {
     /// Do an action, as a key assigned to it does.
     pub async fn remote_do(self: &Arc<Self>, d: &Do) -> Result<(), PlayerError> {
         let video = self.active_video();
-        let w = self.guide_lang().words();
+        let w = self.lang().words();
         let value = d.value.as_deref();
         let number = d.number().unwrap_or_default();
         match d.action.name {
@@ -214,7 +205,7 @@ impl Player {
                 let i = PRESET_NAMES.iter().position(|p| p.0 == now).map_or(0, |i| (i + 1) % PRESET_NAMES.len());
                 let (name, en, de) = PRESET_NAMES[i];
                 self.set_options(Options { upmix: Some(name.into()), ..Default::default() }).await?;
-                self.said(w.surround_preset, if self.guide_lang() == Lang::De { de } else { en }).await
+                self.said(w.surround_preset, if self.lang() == Lang::De { de } else { en }).await
             }
             // ---- live TV and radio ----
             "live_tv" => self.tv_play(tv_ctl::Pick::Last, true).await,
@@ -236,16 +227,13 @@ impl Player {
                 None => Err(PlayerError::BadRequest("no channel is on".into())),
             },
             // In a guide on the TV: the programme highlighted there.
-            "record" if self.guide_page_open() => self.guide_page_key(crate::screen_guide::Key::Record).await,
-            "record" if self.screen_guide_open() => {
-                self.screen_guide_key(crate::screen_guide::Key::Record).await.map(|_| ())
+            "record" if matches!(self.layer(), Some(Kind::List | Kind::Illustrated)) => {
+                self.guide_press(crate::screen_guide::Key::Record).await
             }
             "record" => self.record_toggle(),
-            // The list needs a channel, which would end what plays.
-            "guide" if self.guide_page_open() && self.guide_target().is_none() => {
-                self.guide_page_hide();
-                Ok(())
-            }
+            // The list is drawn over a channel, for which what plays would
+            // have to end: without one, the illustrated guide.
+            "guide" if self.guide_target().is_none() && self.page_possible().is_ok() => self.guide_page_toggle().await,
             "guide" => self.screen_guide_toggle().await,
             "guide_page" => self.guide_page_toggle().await,
             "teletext" => match value.and_then(|v| v.parse().ok()) {
@@ -273,7 +261,7 @@ impl Player {
             }
             "online_playlist" => {
                 let id = self.online_names()?.find(value.unwrap_or_default())?;
-                let online = self.online().ok_or_else(|| off("online videos are"))?;
+                let online = self.online()?;
                 let found = online.store.playlist(id).map_err(|e| PlayerError::Video(e.to_string()))?;
                 let (info, items) = found.ok_or(PlayerError::NoSuchItem)?;
                 let items: Vec<_> = items.into_iter().filter_map(crate::online::Item::clean).collect();
@@ -329,7 +317,7 @@ impl Player {
             }
             "scene" => {
                 let l = self.lights_or()?;
-                let names = Names::plain(scenes(l));
+                let names = Names::plain(scenes(&l));
                 let v = value.unwrap_or_default();
                 // The scene's name alone, if only one room has it.
                 let of = names.all.iter().filter(|n| n.value.split_once('/').is_some_and(|(_, s)| same(s, v)));
@@ -347,7 +335,7 @@ impl Player {
             }
             "atmosphere" => {
                 let l = self.lights_or()?;
-                let (room, palette) = Names::plain(atmospheres(l)).find(value.unwrap_or_default())?;
+                let (room, palette) = Names::plain(atmospheres(&l)).find(value.unwrap_or_default())?;
                 let runs = l.setup().meta(room).atmosphere.is_some_and(|a| a.palette == palette);
                 if runs {
                     l.stop_atmosphere(room);
@@ -365,7 +353,7 @@ impl Player {
             }
             "routine" => {
                 let l = self.lights_or()?;
-                let id = Names::plain(routines(l)).find(value.unwrap_or_default())?;
+                let id = Names::plain(routines(&l)).find(value.unwrap_or_default())?;
                 if l.stop_routine(id) { Ok(()) } else { l.start_routine(id, false).map_err(light_error) }
             }
             // ---- the TV ----
@@ -415,10 +403,10 @@ impl Player {
             card.title = t;
             card.detail = some(&st["current"]["track"]["artist"]);
             if st["state"] == "paused" {
-                (card.icon, card.kicker) = (Icon::Pause, Some(self.guide_lang().words().paused.into()));
+                (card.icon, card.kicker) = (Icon::Pause, Some(self.lang().words().paused.into()));
             }
         } else {
-            (card.icon, card.title) = (Icon::None, self.guide_lang().words().nothing_on.into());
+            (card.icon, card.title) = (Icon::None, self.lang().words().nothing_on.into());
         }
         self.show_notice(&card, 4000);
         Ok(())
@@ -427,10 +415,10 @@ impl Player {
     /// Record what is on, to the programme's end (an hour without a
     /// guide), or end the recording of it: as in the guides on the TV.
     pub(super) fn record_toggle(self: &Arc<Self>) -> Result<(), PlayerError> {
-        let planned = self.guide_planned().ok_or_else(|| off("recording is"))?;
+        let planned = self.guide_planned().ok_or(Off(Part::Recordings))?;
         let c = self.active_video().and_then(|a| a.channel);
         let c = c.ok_or_else(|| PlayerError::BadRequest("no channel is on".into()))?;
-        let now = crate::tv_guide::now();
+        let now = crate::clock::now();
         let on = self.channels()?.guide.get().upcoming(c.id, now, 1).into_iter().find(|p| p.start <= now);
         let on = on.unwrap_or_else(|| Programme { start: now, stop: now + RECORD_S, ..Default::default() });
         // Whatever it was planned as: without a guide its end is another
@@ -447,34 +435,34 @@ impl Player {
     }
 
     fn station_names(&self) -> Result<Names<i64>, PlayerError> {
-        let r = self.radio.as_ref().ok_or_else(|| off("radio is"))?;
+        let r = self.radio()?;
         let all = r.store.favorites().map_err(|e| PlayerError::Radio(e.to_string()))?;
         Ok(Names::numbered((1..).zip(all).filter_map(|(i, s)| Some((s.fav_id?, i, s.name)))))
     }
 
     fn playlist_names(&self) -> Result<Names<i64>, PlayerError> {
         if !self.music_enabled() {
-            return Err(off("music is"));
+            return Err(Off(Part::Music).into());
         }
         let all = self.db.playlists().map_err(|e| PlayerError::BadRequest(e.to_string()))?;
         Ok(Names::plain(all.into_iter().map(|p| (p.id, p.name))))
     }
 
     fn online_names(&self) -> Result<Names<i64>, PlayerError> {
-        let o = self.online().ok_or_else(|| off("online videos are"))?;
+        let o = self.online()?;
         let all = o.store.playlists().map_err(|e| PlayerError::Video(e.to_string()))?;
         Ok(Names::plain(all.into_iter().map(|p| (p.id, p.name))))
     }
 
     fn page_names(&self) -> Result<Names<i64>, PlayerError> {
-        let w = self.web.as_ref().ok_or_else(|| off("web pages are"))?;
+        let w = self.web()?;
         Ok(Names::plain(w.store.list().into_iter().map(|b| (b.id, b.name))))
     }
 
     /// The information pages, always written as their numbers (which the
     /// app's page editor assigns).
     fn info_names(&self) -> Result<Names<usize>, PlayerError> {
-        let i = self.info.as_ref().ok_or_else(|| off("information pages are"))?;
+        let i = self.info()?;
         let mut n = Names::numbered((0..).zip(&i.settings().pages).map(|(i, p)| (i, i as u32 + 1, p.name.clone())));
         for (p, i) in n.all.iter_mut().zip(&n.numbers) {
             p.value = i.to_string();
@@ -482,8 +470,8 @@ impl Player {
         Ok(n)
     }
 
-    fn lights_or(&self) -> Result<&Arc<crate::lights::LightsCtl>, PlayerError> {
-        self.lights.as_ref().ok_or_else(|| off("the lights are"))
+    pub fn lights_or(&self) -> Result<Arc<crate::lights::LightsCtl>, Off> {
+        self.lights.clone().ok_or(Off(Part::Lights))
     }
 
     /// The room named, or without a name that of the music lights, else
@@ -568,7 +556,7 @@ impl Player {
             _ if a.group == "tv" => self.tv_enabled(),
             "music" | "playlist" | "shuffle" | "repeat" => self.music_enabled(),
             "surround" | "surround_next" => self.music_enabled() || radio,
-            "online_playlist" => self.online().is_some(),
+            "online_playlist" => self.online().is_ok(),
             "web" => self.web.is_some(),
             "info_page" => self.info.is_some(),
             "tv_power" | "tv_on" | "tv_off" => self.power.cec().is_some(),
@@ -633,7 +621,7 @@ impl Player {
     /// Change a picture setting of the video playing (see
     /// [`crate::video::view`]).
     pub async fn video_view(&self, what: &str, value: &str) -> Result<(), PlayerError> {
-        let a = self.active_video().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        let a = self.active_video().ok_or_else(no_video)?;
         let r = a.mpv.set_view(what, value).await;
         self.emit_status();
         let v = r.map_err(|e| match e {
@@ -646,7 +634,7 @@ impl Player {
 
     /// Sound later (positive) or earlier than the picture, in ms.
     pub async fn video_audio_delay(&self, ms: i64) -> Result<(), PlayerError> {
-        let a = self.active_video().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        let a = self.active_video().ok_or_else(no_video)?;
         let r = a.mpv.set_audio_delay(ms).await;
         self.emit_status();
         r.map_err(|e| PlayerError::Video(e.to_string()))
@@ -654,7 +642,7 @@ impl Player {
 
     /// mpv's statistics on the TV, on or off.
     pub async fn video_info(&self, on: bool) -> Result<(), PlayerError> {
-        let a = self.active_video().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        let a = self.active_video().ok_or_else(no_video)?;
         if a.mpv.view().info != on {
             a.mpv.toggle_info().await.map_err(|e| PlayerError::Video(e.to_string()))?;
         }

@@ -3,7 +3,7 @@
 //! light up the room). All measures are those of a picture 1080 high.
 
 use crate::guide_kind::Kind;
-use crate::screen_guide::Lang;
+use crate::words::Lang;
 use prmp_info::canvas::{Color, Style};
 use prmp_info::font::Weight;
 
@@ -75,21 +75,6 @@ pub fn kind_color(k: Option<Kind>) -> Color {
         Some(Kind::Music) => Color::hex(0x72d0d4),
         Some(Kind::News | Kind::Magazine) | None => Dark::INK,
     }
-}
-
-pub fn kind_name(k: Kind, lang: Lang) -> &'static str {
-    let (en, de) = match k {
-        Kind::Film => ("Film", "Film"),
-        Kind::Series => ("Series", "Serie"),
-        Kind::Documentary => ("Documentary", "Doku"),
-        Kind::Sport => ("Sport", "Sport"),
-        Kind::Show => ("Show", "Show"),
-        Kind::Children => ("Children", "Kinder"),
-        Kind::Music => ("Music", "Musik"),
-        Kind::News => ("News", "Nachrichten"),
-        Kind::Magazine => ("Magazine", "Magazin"),
-    };
-    if lang == Lang::De { de } else { en }
 }
 
 /// "until 21:45".

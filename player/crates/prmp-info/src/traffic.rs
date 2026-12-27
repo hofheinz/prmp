@@ -48,10 +48,8 @@ pub struct Entry {
     pub lorries: bool,
 }
 
-/// The parts of the service this page uses.
-pub const SERVICES: [&str; 3] = ["closure", "warning", "roadworks"];
-
-/// The address of one [`SERVICES`] entry for a motorway ("A7").
+/// The address of a part of the service ("closure", "warning" or
+/// "roadworks") for a motorway ("A7").
 pub fn service_url(road: &str, service: &str) -> String {
     format!("https://verkehr.autobahn.de/o/autobahn/{road}/services/{service}")
 }

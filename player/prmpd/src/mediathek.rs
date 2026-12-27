@@ -12,10 +12,11 @@
 //!
 //! Plain blocking HTTPS (ureq); callers run it with `spawn_blocking`.
 
-use crate::online::{Item, Kind, MAX_QUERY, valid_url};
+use crate::net::{Answer, Ask, Net};
+use crate::online::{Item, Kind, MAX_QUERY};
+use crate::util::web_url;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -148,8 +149,7 @@ pub fn parse_results(v: &Value, q: &Query, n: usize) -> Result<Vec<Item>, Mediat
     let mut out = Vec::new();
     for r in results {
         let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-        let Some(url) =
-            ["url_video_hd", "url_video", "url_video_low"].iter().find_map(|k| s(k).filter(|u| valid_url(u)))
+        let Some(url) = ["url_video_hd", "url_video", "url_video_low"].iter().find_map(|k| s(k).filter(|u| web_url(u)))
         else {
             continue;
         };
@@ -249,7 +249,7 @@ pub fn og_image(html: &str) -> Option<String> {
         }
         let v = &v[1..];
         let url = v[..v.find(q)?].replace("&amp;", "&");
-        if !valid_url(&url) || !url.starts_with("https://") {
+        if !web_url(&url) || !url.starts_with("https://") {
             return None;
         }
         return Some(match url.split_once("layout=") {
@@ -269,7 +269,7 @@ pub fn fetchable(page: &str) -> bool {
     let Some(rest) = page.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase();
     let host = host.rsplit_once('@').map(|(_, h)| h.to_string()).unwrap_or(host);
-    valid_url(page)
+    web_url(page)
         && host.contains('.')
         && !host.contains(':')
         && !host.ends_with(".local")
@@ -294,7 +294,7 @@ struct Kept {
 }
 
 pub struct Mediathek {
-    agent: ureq::Agent,
+    net: Net,
     api: String,
     kept: Mutex<Kept>,
 }
@@ -305,31 +305,18 @@ impl Mediathek {
     }
 
     pub fn with_api(api: &str) -> Mediathek {
-        let agent = ureq::Agent::config_builder()
-            .user_agent(crate::net::user_agent())
-            .timeout_global(Some(Duration::from_secs(20)))
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        Mediathek { agent, api: api.to_string(), kept: Mutex::default() }
+        // Switched on with the online videos, not with the downloads.
+        let net = Net::new(&crate::config::DownloadsConfig::default());
+        Mediathek { net, api: api.to_string(), kept: Mutex::default() }
     }
 
-    fn read(&self, resp: ureq::http::Response<ureq::Body>, what: &str, max: u64) -> Result<Vec<u8>, MediathekError> {
-        let status = resp.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(MediathekError::Failed(format!("{what}: HTTP {status}")));
+    fn ask(&self, url: &str, what: &str, ask: Ask) -> Result<Answer, MediathekError> {
+        let ask = Ask { timeout: Duration::from_secs(20), ..ask };
+        let a = self.net.ask(url, &ask).map_err(|e| MediathekError::Failed(format!("{what}: {e}")))?;
+        if !(200..300).contains(&a.status) {
+            return Err(MediathekError::Failed(format!("{what}: HTTP {}", a.status)));
         }
-        let mut body = Vec::new();
-        resp.into_body()
-            .into_reader()
-            .take(max + 1)
-            .read_to_end(&mut body)
-            .map_err(|e| MediathekError::Failed(format!("{what}: {e}")))?;
-        if body.len() as u64 > max {
-            return Err(MediathekError::Failed(format!("{what}: too large")));
-        }
-        Ok(body)
+        Ok(a)
     }
 
     /// Up to `n` videos for `text`, newest first.
@@ -338,13 +325,9 @@ impl Mediathek {
         // More than asked: some are other versions or the same video.
         let size = (n * 2).clamp(10, 100) as u32;
         // MediathekViewWeb takes the JSON as text/plain.
-        let resp = self
-            .agent
-            .post(&self.api)
-            .header("Content-Type", "text/plain")
-            .send(q.body(0, size).to_string())
-            .map_err(|e| MediathekError::Failed(format!("the Mediathek search did not answer: {e}")))?;
-        let body = self.read(resp, "the Mediathek search", MAX_ANSWER)?;
+        let body = q.body(0, size).to_string();
+        let ask = Ask { max: MAX_ANSWER, post: Some(("text/plain", &body)), ..Ask::default() };
+        let body = self.ask(&self.api, "the Mediathek search", ask)?.body;
         let v: Value = serde_json::from_slice(&body)
             .map_err(|e| MediathekError::Failed(format!("the Mediathek search answered no JSON: {e}")))?;
         parse_results(&v, &q, n).map_err(|e| match e {
@@ -394,19 +377,15 @@ impl Mediathek {
     }
 
     fn fetch_picture(&self, page: &str) -> Result<Option<Picture>, MediathekError> {
-        let get = |url: &str, max: u64| -> Result<(Option<String>, Vec<u8>), MediathekError> {
-            let resp = self.agent.get(url).call().map_err(|e| MediathekError::Failed(e.to_string()))?;
-            let mime = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).map(str::to_string);
-            Ok((mime, self.read(resp, "picture", max)?))
-        };
+        let get = |url: &str, max: u64| self.ask(url, "picture", Ask { max, ..Ask::default() });
         let url = match picture_source(page) {
-            Some(PictureSource::ArdItem(api)) => ard_picture(&String::from_utf8_lossy(&get(&api, MAX_PAGE)?.1)),
-            Some(PictureSource::Page(p)) => og_image(&String::from_utf8_lossy(&get(&p, MAX_PAGE)?.1)),
+            Some(PictureSource::ArdItem(api)) => ard_picture(&String::from_utf8_lossy(&get(&api, MAX_PAGE)?.body)),
+            Some(PictureSource::Page(p)) => og_image(&String::from_utf8_lossy(&get(&p, MAX_PAGE)?.body)),
             None => None,
         };
         let Some(url) = url.filter(|u| fetchable(u)) else { return Ok(None) };
-        let (mime, bytes) = get(&url, MAX_PICTURE)?;
-        let mime = mime.unwrap_or_default().split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let Answer { mime, body: bytes, .. } = get(&url, MAX_PICTURE)?;
+        let mime = mime.unwrap_or_default();
         if !matches!(mime.as_str(), "image/jpeg" | "image/png" | "image/webp") {
             return Ok(None);
         }

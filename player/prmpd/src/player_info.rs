@@ -15,10 +15,10 @@
 //! picture is (a video ends, the next begins), draws it anew when
 //! something changed, and moves the radar.
 
-use super::page_ctl::{Message, PATIENCE, Surface, WATCH, black_size};
+use super::layer_ctl::Message;
+use super::page_ctl::{Output, Place, Put, Surface, WATCH, black_size};
 use super::*;
 use crate::info::Info;
-use crate::video::mpv::MpvError;
 use prmp_info::page::{Data, Key, Moved, Page, Spot};
 use prmp_info::view::{self, Look, Scene, Target};
 
@@ -29,11 +29,6 @@ const MOVING: Duration = Duration::from_millis(100);
 /// The page on the TV.
 pub struct Shown {
     spot: Spot,
-    /// Counts openings: a drawing task from an earlier one ends.
-    id: u64,
-    /// The last key.
-    touched: Instant,
-    message: Option<Message>,
 }
 
 /// A key of the remote (by CEC code) for the page shown, if it has a
@@ -89,45 +84,37 @@ fn local_offset(t: i64) -> i32 {
 }
 
 /// The language of the pages.
-pub fn info_lang(l: crate::screen_guide::Lang) -> prmp_info::Lang {
+pub fn info_lang(l: crate::words::Lang) -> prmp_info::Lang {
     match l {
-        crate::screen_guide::Lang::De => prmp_info::Lang::De,
-        crate::screen_guide::Lang::En => prmp_info::Lang::En,
+        crate::words::Lang::De => prmp_info::Lang::De,
+        crate::words::Lang::En => prmp_info::Lang::En,
     }
 }
 
 /// Draw a page as it is now. Takes a while: not on the runtime's threads.
 pub fn draw(pages: &[Page], spot: &Spot, data: &[Data], lang: prmp_info::Lang, to: Target) -> Scene {
-    let look = Look { lang, now: crate::state::now(), offset: &local_offset };
+    let look = Look { lang, now: crate::clock::now(), offset: &local_offset };
     view::page(pages, spot, data, &look, to)
 }
 
 impl Player {
     /// The information pages, if they are switched on.
-    pub fn info(&self) -> Option<&Arc<Info>> {
-        self.info.as_ref()
-    }
-
-    fn info_or(&self) -> Result<&Arc<Info>, PlayerError> {
-        self.info.as_ref().ok_or_else(|| PlayerError::BadRequest("information pages are switched off".into()))
+    pub fn info(&self) -> Result<Arc<Info>, Off> {
+        self.info.clone().ok_or(Off(Part::Info))
     }
 
     /// The words on the pages: German if the preferred languages say so.
-    pub fn info_language(&self) -> prmp_info::Lang {
-        info_lang(self.guide_lang())
+    pub fn info_lang(&self) -> prmp_info::Lang {
+        info_lang(self.lang())
     }
 
     /// The page on the TV (`{page, item, view, step}`, from 0; `item` null:
     /// all of them) or null.
     pub fn info_shown(&self) -> Value {
-        match self.info_screen.lock().unwrap().as_ref() {
-            Some(s) => json!({"page": s.spot.page, "item": s.spot.open, "view": s.spot.view, "step": s.spot.step}),
-            None => Value::Null,
-        }
-    }
-
-    pub fn info_open(&self) -> bool {
-        self.info_screen.lock().unwrap().is_some()
+        self.layer_with(|s: &mut Shown, _| {
+            json!({"page": s.spot.page, "item": s.spot.open, "view": s.spot.view, "step": s.spot.step})
+        })
+        .unwrap_or_default()
     }
 
     /// Show a page (from 0), or one item of it in full (with one of its
@@ -140,7 +127,7 @@ impl Player {
         item: Option<(usize, Option<usize>, usize)>,
         force: bool,
     ) -> Result<(), PlayerError> {
-        let info = self.info_or()?.clone();
+        let info = self.info()?.clone();
         let pages = info.settings().pages.clone();
         if pages.is_empty() {
             return Err(PlayerError::BadRequest("no information page is set up (in the app's settings)".into()));
@@ -153,56 +140,17 @@ impl Player {
             spot.view = view.unwrap_or_else(|| prmp_info::page::first_view(it));
             spot.step = step;
         }
-        self.page_possible()?;
-        if !self.on_screen() {
-            let _op = self.op.lock().await;
-            self.prepare_tv(force).await?;
-        }
-        if self.screen_guide_open() {
-            self.screen_guide_close().await;
-        }
-        if self.teletext_open() {
-            self.teletext_hide().await;
-        }
-        self.guide_page_hide();
-        // The black screen stays on, and is there if it was switched off.
-        let power = self.power.clone();
-        let _ = tokio::task::spawn_blocking(move || power.playback_started()).await;
-        let id = {
-            let mut g = self.info_screen.lock().unwrap();
-            let id = self.page_shows.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-            // One open already: its task draws the new page.
-            let (new, id) = g.as_ref().map_or((true, id), |s| (false, s.id));
-            *g = Some(Shown { spot, id, touched: Instant::now(), message: None });
-            new.then_some(id)
-        };
-        tracing::info!("information page {} on the TV", page + 1);
-        self.guide_menu(true);
-        self.emit_status();
-        match id {
-            Some(id) => drop(tokio::spawn(self.clone().info_run(id, info))),
-            None => self.info_poke.notify_one(),
+        self.page_ready(force).await?;
+        if let Some(id) = self.layer_open(Shown { spot }) {
+            tokio::spawn(self.clone().info_run(id, info));
         }
         Ok(())
     }
 
-    /// Close the page (if shown); the drawing task takes it off the
-    /// picture.
-    pub fn info_hide(&self) {
-        if self.info_screen.lock().unwrap().take().is_none() {
-            return;
-        }
-        self.info_poke.notify_one();
-        self.guide_menu(false);
-        self.idle_from_now();
-        self.emit_status();
-    }
-
     /// Show a page, or close it if it is the one shown.
     pub async fn info_toggle(self: &Arc<Self>, page: usize) -> Result<(), PlayerError> {
-        let shown = self.info_screen.lock().unwrap().as_ref().map(|s| s.spot.page);
-        if shown == Some(page) {
-            self.info_hide();
+        if self.layer_with(|s: &mut Shown, _| s.spot.page) == Some(page) {
+            self.layer_close();
             return Ok(());
         }
         self.info_show(page, None, true).await
@@ -211,22 +159,20 @@ impl Player {
     /// A key for the page shown.
     pub fn info_key(&self, k: Key) {
         let Some(info) = &self.info else { return };
-        let Some(spot) = self.info_screen.lock().unwrap().as_ref().map(|s| s.spot) else { return };
+        let Some(spot) = self.layer_with(|s: &mut Shown, _| s.spot) else { return };
         let pages = info.settings().pages.clone();
         let data = pages.get(spot.page).map(|p| info.data(p, &spot)).unwrap_or_default();
-        let moved = {
-            let mut g = self.info_screen.lock().unwrap();
-            let Some(s) = g.as_mut() else { return };
-            s.touched = Instant::now();
-            s.spot.key(k, &pages, &data, self.info_language())
-        };
+        let moved = self.layer_with(|s: &mut Shown, c| {
+            c.touched = Instant::now();
+            s.spot.key(k, &pages, &data, self.info_lang())
+        });
         match moved {
-            Moved::Yes => {
-                self.info_poke.notify_one();
+            Some(Moved::Yes) => {
+                self.layer_poke();
                 self.emit_status();
             }
-            Moved::No => {}
-            Moved::Close => self.info_hide(),
+            Some(Moved::No) | None => {}
+            Some(Moved::Close) => self.layer_close(),
         }
     }
 
@@ -242,72 +188,42 @@ impl Player {
         }
     }
 
-    /// A message for the page. False: no page is shown.
-    pub(super) fn info_message(&self, m: &Message) -> bool {
-        let mut g = self.info_screen.lock().unwrap();
-        let Some(s) = g.as_mut() else { return false };
-        s.message = Some(m.clone());
-        drop(g);
-        self.info_poke.notify_one();
-        true
-    }
-
-    /// Where the page of opening `id` is, and its message; `None`: closed.
-    fn info_now(&self, id: u64) -> Option<(Spot, Instant, Option<Message>)> {
-        let mut g = self.info_screen.lock().unwrap();
-        let s = g.as_mut().filter(|s| s.id == id)?;
-        if s.message.as_ref().is_some_and(|m| m.until <= Instant::now()) {
-            s.message = None;
-        }
-        Some((s.spot, s.touched, s.message.clone()))
+    /// Where the page of opening `id` is, the time since the last key, and
+    /// its message; `None`: closed.
+    fn info_now(&self, id: u64) -> Option<(Spot, Duration, Option<Message>)> {
+        self.layer_of(id, |s: &mut Shown, c| (s.spot, c.touched.elapsed(), c.message()))
     }
 
     /// Draw the page until it is closed.
     async fn info_run(self: Arc<Self>, id: u64, info: Arc<Info>) {
         // The task of a page closed just before cleans up first.
-        let _one = self.page_running.lock().await;
-        let mut on: Option<Surface> = None;
-        let mut exact = false;
-        let mut lost: Option<Instant> = None;
+        let _one = self.layers.running.lock().await;
+        let mut out = Output::new("information page");
         let began = Instant::now();
         let mut changes = info.changes();
-        while let Some((mut spot, touched, _)) = self.info_now(id) {
+        while let Some((mut spot, quiet, _)) = self.info_now(id) {
             changes.borrow_and_update();
             let settings = info.settings();
-            let old = settings.close_after > 0 && touched.elapsed().as_secs() >= settings.close_after as u64 * 60;
+            let old = settings.close_after > 0 && quiet.as_secs() >= settings.close_after as u64 * 60;
             if old || settings.pages.is_empty() || self.web_session().is_some() {
-                self.info_hide();
                 break;
             }
-            // Where: the picture may have moved on to another video.
-            let Some((surface, size)) = self.page_surface(exact).await else {
-                on = None;
-                if lost.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
-                    tracing::info!("information page: there is no picture to show it on");
-                    self.info_hide();
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(250)).await;
-                continue;
+            let (surface, size) = match out.place(&self).await {
+                Place::At(s, z) => (s, z),
+                Place::Wait => continue,
+                Place::Never => break,
             };
-            if on.as_ref().is_some_and(|o| !o.is(&surface))
-                && let Some(o) = on.take()
-            {
-                self.page_wipe(o).await;
-            }
             // What: the settings may have changed under it.
-            let lang = self.info_language();
+            let lang = self.info_lang();
             let page = settings.pages.get(spot.page).cloned().unwrap_or_default();
             let mut data = info.data(&page, &spot);
             let before = spot;
             spot.settle(&settings.pages, &data, lang);
             if spot != before {
-                let mut g = self.info_screen.lock().unwrap();
-                match g.as_mut().filter(|s| s.id == id && s.spot == before) {
-                    Some(s) => s.spot = spot,
-                    None => continue,
+                let still = self.layer_of(id, |s: &mut Shown, _| (s.spot == before).then(|| s.spot = spot).is_some());
+                if still != Some(true) {
+                    continue;
                 }
-                drop(g);
                 self.emit_status();
                 data = settings.pages.get(spot.page).map(|p| info.data(p, &spot)).unwrap_or_default();
             }
@@ -321,13 +237,13 @@ impl Player {
             let drawn = tokio::task::spawn_blocking(move || Arc::new(draw(&s.pages, &spot, &data, lang, to))).await;
             let Ok(scene) = drawn else {
                 tracing::warn!("information page: could not be drawn");
-                self.info_hide();
                 break;
             };
-            let time = crate::state::now();
+            let time = crate::clock::now();
             let mut last: Option<(usize, Option<Message>)> = None;
             let mut tick = Instant::now();
             // Its frames, until there is something else to draw.
+            let mut over = false;
             while let Some((now_at, _, message)) = self.info_now(id) {
                 if now_at != spot {
                     break;
@@ -343,26 +259,11 @@ impl Player {
                         }
                         c
                     };
-                    match self.page_put(&surface, size, picture).await {
-                        Ok(()) => {
-                            if on.is_none() {
-                                self.page_cover(&surface).await;
-                            }
-                            (on, lost) = (Some(surface.clone()), None);
-                        }
-                        // An mpv that does not know the enlarged size.
-                        Err(MpvError::Command(e)) if !exact && size.draw != size.show && to.over => {
-                            tracing::info!("information page: {e}; drawn in the video's size");
-                            exact = true;
-                            break;
-                        }
-                        Err(e) => {
-                            tracing::debug!("information page: {e}");
-                            if lost.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
-                                tracing::warn!("information page: {e}");
-                                self.info_hide();
-                            }
-                            tokio::time::sleep(Duration::from_millis(250)).await;
+                    match out.put(&self, &surface, size, picture).await {
+                        Put::Done => {}
+                        Put::Again => break,
+                        Put::Never => {
+                            over = true;
                             break;
                         }
                     }
@@ -373,11 +274,11 @@ impl Player {
                     wait = wait.min(m.until.saturating_duration_since(Instant::now()));
                 }
                 tokio::select! {
-                    _ = self.info_poke.notified() => continue,
+                    _ = self.layers.poke.notified() => continue,
                     _ = changes.changed() => break,
                     _ = tokio::time::sleep(wait) => {}
                 }
-                let now = crate::state::now();
+                let now = crate::clock::now();
                 if now / 60 != time / 60 || scene.turns.is_some_and(|n| now / n != time / n) {
                     break;
                 }
@@ -392,10 +293,12 @@ impl Player {
                     self.power.keep_awake();
                 }
             }
+            if over {
+                break;
+            }
         }
-        if let Some(o) = on {
-            self.page_wipe(o).await;
-        }
+        self.layer_end(id);
+        out.finish(&self).await;
     }
 }
 
@@ -408,15 +311,5 @@ mod tests {
         assert_eq!(info_key(key::SELECT, 1), Some(Key::Ok));
         assert_eq!((info_key(key::CHANNEL_UP, 1), info_key(key::CHANNEL_UP, 2)), (None, Some(Key::Next)));
         assert_eq!(info_key(key::PLAY, 2), None);
-        let m = |c: u8, a: Option<&str>| keys_ctl::Meaning {
-            key: crate::keys::Key::Cec(c),
-            act: a.map(|a| crate::actions::Do::parse(a).unwrap()),
-        };
-        assert!(m(key::PAUSE, None).beside() && !m(key::PAUSE, Some("guide")).beside());
-        assert!(!m(key::STOP, None).beside() && !m(key::F2_RED, None).beside());
-        // Assigned: as the list of actions says.
-        for (a, stays) in [("seek_back", true), ("lights:Kitchen", true), ("guide", false), ("stop", false)] {
-            assert_eq!(m(key::F2_RED, Some(a)).beside(), stays, "{a}");
-        }
     }
 }

@@ -2,8 +2,9 @@
 //! and mpv (display, audio device, power) and the routing of the transport
 //! commands while a video plays.
 
+use super::remote_ctl::no_video;
 use super::*;
-use crate::video::mpv::{MpvError, mpv_volume};
+use crate::video::mpv::mpv_volume;
 use crate::video::{Active, Videos};
 use std::sync::atomic::Ordering;
 
@@ -11,8 +12,6 @@ use std::sync::atomic::Ordering;
 pub(super) const MIN_RESUME_MS: u64 = 30_000;
 /// How long mpv may take to start playing before we give up.
 const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-/// Stopped in the last 5 % (credits): watched.
-pub(super) const WATCHED_FRACTION: f64 = 0.95;
 const SEEK_STEP_MS: i64 = 10_000;
 
 /// Chapter keys within this pause count as one jump.
@@ -22,56 +21,6 @@ const CHAPTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(350)
 const CHAPTER_BACK_MS: u64 = 5_000;
 
 impl Player {
-    /// Give the display to mpv. A display mode change is made on the
-    /// black screen first and the TV given time to follow (its HDMI link,
-    /// and with it the audio it announces, drop for a moment), so that mpv
-    /// starts in a settled mode (0.7.3).
-    ///
-    /// A file's disk is woken first (0.7.28): mpv takes the display only
-    /// once it has read the file, and a hard disk spinning up would leave
-    /// the console on the TV meanwhile; the black screen stays instead.
-    pub(super) async fn hand_over(
-        &self,
-        videos: &crate::video::Videos,
-        target: &crate::video::Target,
-        plan: &mut crate::video::picture::Plan,
-    ) {
-        if let Some(path) = target.local_path().map(|p| p.to_path_buf()) {
-            let _ = tokio::task::spawn_blocking(move || crate::video::wake::wake(&path)).await;
-        }
-        if let Some(mode) = plan.picture.mode.clone() {
-            let had_sink = videos.has_sink().await;
-            let d = self.display.clone();
-            if tokio::task::spawn_blocking(move || d.switch_mode(&mode)).await.unwrap_or(false) {
-                videos.settle(had_sink).await;
-                plan.switched = true;
-            }
-        }
-        // A number just typed stays while mpv starts.
-        if self.number_on_black().await {
-            self.display.release_drawn();
-        } else {
-            self.display.release();
-        }
-    }
-
-    /// The next mpv run right after one ended (the next video of a list,
-    /// the next episode, another try): black while it is planned, the
-    /// display mode set on black, then the display handed over. Until
-    /// 0.8.18 the display was given up before planning, and an online
-    /// video's lookup (yt-dlp, seconds) left the console on the TV.
-    pub(super) async fn start_following(
-        &self,
-        videos: &crate::video::Videos,
-        target: &crate::video::Target,
-        start_ms: u64,
-    ) -> Result<Arc<crate::video::mpv::Mpv>, crate::video::mpv::MpvError> {
-        self.display_back().await;
-        let mut plan = videos.plan(target).await;
-        self.hand_over(videos, target, &mut plan).await;
-        videos.start_with(plan, target.clone(), start_ms, self.mpv_volume()).await
-    }
-
     pub fn videos(&self) -> Option<&Arc<Videos>> {
         self.videos.as_ref()
     }
@@ -111,8 +60,7 @@ impl Player {
         title: Option<i64>,
         force: bool,
     ) -> Result<(), PlayerError> {
-        let videos =
-            self.videos.clone().ok_or_else(|| PlayerError::BadRequest("no video library configured".into()))?;
+        let videos = self.videos.clone().ok_or(Off(Part::Videos))?;
         let _op = self.op.lock().await;
         let video =
             videos.lib.get(id).map_err(|e| PlayerError::Video(e.to_string()))?.ok_or(PlayerError::NoSuchItem)?;
@@ -128,48 +76,10 @@ impl Player {
             None
         };
         let (start, title, next) = choose_start(&video, titles.as_ref(), resume, title);
-        if !self.on_screen() {
-            starting.phase("tv");
-            self.prepare_tv(force).await?;
-        }
-        // Another video: end it, and show black until the next one has the
-        // display (preparing the TV and opening a disc take a while).
-        if self.video_end(&videos).await {
-            self.display_back().await;
-        }
-        // The radio ends (sound and picture come from mpv now).
-        self.web_yield().await;
-        self.radio_yield().await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-        }
-        let mut target = videos.target(&video, title);
-        let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &target, &mut plan).await;
-        if let Some(l) = &self.lights {
-            l.suspend(true);
-        }
-        starting.phase("opening");
-        let mut switched = false;
-        let mut started = videos.start_with(plan, target.clone(), start, self.mpv_volume()).await;
-        // A disc image of the other kind than detected: try that.
-        if let (Err(MpvError::Exited(_)), Some(other)) = (&started, target.other_disc()) {
-            tracing::info!("{}: not playable as {target:?}; trying the other disc format", video.path);
-            started = videos.start(other.clone(), start, self.mpv_volume()).await;
-            target = other;
-            switched = true;
-        }
-        let mpv = match started {
-            Ok(m) => m,
-            Err(e) => {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit_status();
-                return Err(PlayerError::Video(format!("{}: {e}", video.title)));
-            }
-        };
+        self.take_over(&starting, force).await?;
+        let target = videos.target(&video, title);
+        let plan = videos.plan(&target).await;
+        let (mpv, played) = self.play_in_mpv(&videos, target.clone(), start, plan, &video.title).await?;
         let playlists = match &titles {
             Some(t) if t.playlists => {
                 t.titles.iter().map(|x| crate::video::mpv::DiscTitle { id: x.id, length_ms: x.length_ms }).collect()
@@ -179,25 +89,14 @@ impl Player {
         let episodes = titles
             .map(|t| t.titles.iter().filter_map(|x| Some((x.id, x.episode?, x.season))).collect())
             .unwrap_or_default();
+        let other_tried = played != target;
         let active = Active {
-            video,
-            mpv,
-            target,
             next,
             episodes: Arc::new(episodes),
-            stopping: Arc::default(),
-            channel: None,
-            previous_channel: None,
-            recording: None,
             playlists: Arc::new(playlists),
-            online: None,
-            web: None,
+            ..Active::new(video, mpv, played)
         };
-        active.label_mpv(self.guide_lang());
-        *videos.active.lock().unwrap() = Some(active.clone());
-        self.power.playback_started();
-        tokio::spawn(self.clone().video_watch(videos, active, start, switched));
-        self.emit_status();
+        self.now_in_mpv(videos, active, start, other_tried);
         Ok(())
     }
 
@@ -215,43 +114,35 @@ impl Player {
         // Started again after mpv quit at once (once per call).
         let mut retried = false;
         loop {
-            let fwd = {
-                let p = self.clone();
-                let mut ch = a.mpv.changes();
-                tokio::spawn(async move {
-                    while ch.changed().await.is_ok() {
-                        p.emit_status();
-                        // At most ten status events a second.
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                })
-            };
             // No picture or sound for a minute (no display, no sound
             // device, a stream that never comes): end it with an error
             // rather than loading for ever.
-            let stall = {
-                let mpv = a.mpv.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(START_TIMEOUT).await;
-                    if !mpv.state().started && !mpv.has_exited() {
-                        tracing::warn!(
-                            "mpv has not started playing after {} s; giving up (see the mpv: lines above; \
-                             running as a user, check the groups video, render and audio)",
-                            START_TIMEOUT.as_secs()
-                        );
-                        mpv.give_up("playback did not start (no picture or sound output?)").await;
-                    }
-                })
+            let mpv = a.mpv.clone();
+            let silent = move || {
+                let silent = !mpv.state().started;
+                if silent {
+                    tracing::warn!(
+                        "mpv has not started playing after {} s; giving up (see the mpv: lines above; \
+                         running as a user, check the groups video, render and audio)",
+                        START_TIMEOUT.as_secs()
+                    );
+                }
+                silent
             };
-            let fin = a.mpv.wait().await;
-            stall.abort();
-            fwd.abort();
-            let stopping = a.stopping.load(Ordering::SeqCst);
+            let fin = self
+                .attend(&a.mpv, START_TIMEOUT, silent, "playback did not start (no picture or sound output?)")
+                .await;
+            // Someone ended it, now or while what follows is prepared.
+            let stopped = |a: &Active| a.stopping.load(Ordering::SeqCst);
+            let named = |a: &Active| {
+                let (kind, id) = a.what();
+                self.starting_next(kind, id, &a.label())
+            };
             // mpv quit before it opened anything, without a reason of its
             // own: its video (or audio) output did not start, say because
             // the display was still busy after the one before. Once more.
             if !fin.started
-                && !stopping
+                && !stopped(&a)
                 && !fin.gave_up
                 && a.channel.is_none()
                 && !retried
@@ -264,20 +155,13 @@ impl Player {
                     a.video.path,
                     fin.failure().unwrap_or_else(|| "mpv quit at once".into())
                 );
-                if let Ok(m) = self.start_following(&videos, &a.target, start).await {
-                    let next = Active { mpv: m, ..a.clone() };
-                    let mut cur = videos.active.lock().unwrap();
-                    if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
-                        next.label_mpv(self.guide_lang());
-                        *cur = Some(next.clone());
-                        drop(cur);
-                        a = next;
-                        continue;
-                    }
+                if let Some(Ok(next)) = self.follow_on(&videos, &a, &named(&a), a.target.clone(), start, |n| n).await {
+                    a = next;
+                    continue;
                 }
             }
             // An online video ended (or could not be played): the next of its list.
-            if !stopping
+            if !stopped(&a)
                 && a.online.is_some()
                 && let Some(next) = self.online_next(&videos, &a, &fin, &mut skips).await
             {
@@ -285,27 +169,24 @@ impl Player {
                 continue;
             }
             // An episode ended: the next one on the disc.
-            if fin.started && !stopping && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
+            if fin.started && !stopped(&a) && fin.end.as_deref() == Some("eof") && !a.next.is_empty() {
                 self.video_record(&videos, &a, &fin);
-                let target = a.target.with_title(a.next[0]);
-                if let Ok(m) = self.start_following(&videos, &target, 0).await {
-                    let next = Active { mpv: m, target, next: a.next[1..].to_vec(), ..a.clone() };
-                    let mut cur = videos.active.lock().unwrap();
-                    if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
-                        next.label_mpv(self.guide_lang());
-                        *cur = Some(next.clone());
-                        drop(cur);
+                self.position_event(&a);
+                let (target, rest) = (a.target.with_title(a.next[0]), a.next[1..].to_vec());
+                let next = |n| Active { next: rest, ..n };
+                match self.follow_on(&videos, &a, &named(&a), target, 0, next).await {
+                    Some(Ok(next)) => {
                         a = next;
                         tried_other = true;
-                        self.position_event(&a);
-                        self.emit_status();
                         continue;
                     }
+                    Some(Err(e)) => self.video_error(&a.label(), &e.to_string()),
+                    None => {}
                 }
             }
             // An image of the other kind of disc than we guessed: try that.
             if !fin.started
-                && !stopping
+                && !stopped(&a)
                 && !fin.gave_up
                 && !tried_other
                 && fin.end.as_deref() != Some("quit")
@@ -313,36 +194,20 @@ impl Player {
             {
                 tried_other = true;
                 tracing::info!("{}: not playable as {:?}; trying the other disc format", a.video.path, a.target);
-                if let Ok(m) = self.start_following(&videos, &other, start).await {
-                    let next = Active { mpv: m, target: other, ..a.clone() };
-                    let mut cur = videos.active.lock().unwrap();
-                    if cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv)) {
-                        next.label_mpv(self.guide_lang());
-                        *cur = Some(next.clone());
-                        drop(cur);
-                        a = next;
-                        continue;
-                    }
+                if let Some(Ok(next)) = self.follow_on(&videos, &a, &named(&a), other, start, |n| n).await {
+                    a = next;
+                    continue;
                 }
             }
-            // A channel has no end: its source went away, or mpv failed.
-            if a.channel.is_some() && !stopping && !fin.gave_up && fin.end.as_deref() != Some("quit") {
-                tracing::warn!(
-                    "TV: mpv ended by itself with \"{}\": {}",
-                    a.video.title,
-                    fin.failure().or(fin.end.clone()).unwrap_or_else(|| "no reason given".into())
-                );
-                // Say so now, not after the last try.
-                if !fin.started && self.tv_tries.load(Ordering::SeqCst) == 0 {
-                    let message = format!("{}: {}", a.video.title, fin.not_played());
-                    self.emit(json!({"type": "error", "code": "video_error", "message": message}));
-                }
-                if self.tv_again(&a).await {
-                    break;
-                }
+            // A channel has no end: it is opened again.
+            if !stopped(&a)
+                && let Some(next) = self.tv_next(&videos, &a, &fin).await
+            {
+                a = next;
+                continue;
             }
             // Ended by someone: `video_end` does the rest.
-            if !stopping {
+            if !stopped(&a) {
                 self.video_finished(&videos, &a, &fin);
             }
             break;
@@ -363,9 +228,7 @@ impl Player {
         if let Some(id) = a.recording {
             if let (Some(rec), true) = (&videos.recorder, fin.started) {
                 let pos = fin.position_ms.unwrap_or(0);
-                let watched = fin.end.as_deref() == Some("eof")
-                    || fin.duration_ms.is_some_and(|d| d > 0 && pos as f64 >= d as f64 * WATCHED_FRACTION);
-                rec.set_resume(id, (!watched && pos >= MIN_RESUME_MS).then_some(pos as i64));
+                rec.set_resume(id, (!fin.watched(None) && pos >= MIN_RESUME_MS).then_some(pos as i64));
             }
             return;
         }
@@ -378,8 +241,7 @@ impl Player {
             return;
         }
         let pos = fin.position_ms.unwrap_or(0);
-        let watched = fin.end.as_deref() == Some("eof")
-            || fin.duration_ms.is_some_and(|d| d > 0 && pos as f64 >= d as f64 * WATCHED_FRACTION);
+        let watched = fin.watched(None);
         // mpv does not always report the title of a DVD; we chose it.
         let title = a.playing_title(fin).filter(|_| v.kind != crate::video::Kind::File);
         let r = (|| -> anyhow::Result<()> {
@@ -407,14 +269,21 @@ impl Player {
         }
     }
 
+    /// Tell the apps that `name` could not be played: nobody waits for an
+    /// answer that could say so.
+    pub(super) fn video_error(&self, name: &str, why: &str) {
+        self.emit(json!({"type": "error", "code": "video_error", "message": format!("{name}: {why}")}));
+    }
+
     fn video_finished(&self, videos: &Videos, a: &Active, fin: &crate::video::mpv::State) {
-        self.screen_guide_forget(&a.mpv);
+        // The guide or teletext drawn into it is gone, too.
+        self.layer();
         self.video_record(videos, a, fin);
         self.position_event(a);
         if !fin.started && !a.stopping.load(Ordering::SeqCst) {
             let msg = fin.not_played();
             tracing::warn!("{}: {msg}", a.video.path);
-            self.emit(json!({"type": "error", "code": "video_error", "message": format!("{}: {msg}", a.video.title)}));
+            self.video_error(&a.video.title, &msg);
         }
         // Still the current video (it ended by itself): back to music mode.
         let mut cur = videos.active.lock().unwrap();
@@ -422,10 +291,7 @@ impl Player {
             *cur = None;
             drop(cur);
             tracing::info!("\"{}\" is over ({})", a.label(), fin.how_it_ended());
-            self.display.acquire();
-            self.after_video();
-            self.power.playback_idle();
-            self.emit_status();
+            self.back_to_music();
         }
     }
 
@@ -459,10 +325,7 @@ impl Player {
         if let Some(v) = self.videos.clone()
             && self.video_end(&v).await
         {
-            self.display.acquire();
-            self.after_video();
-            self.power.playback_idle();
-            self.emit_status();
+            self.back_to_music();
         }
     }
 
@@ -517,7 +380,7 @@ impl Player {
                 }
                 None => {
                     tracing::info!("TV: \"{}\" paused longer than mpv keeps it ({paused:.0} s): from live", c.name);
-                    return self.tv_open_locked(c, force, Some(self.guide_lang().live_again()), false).await;
+                    return self.tv_open_locked(c, force, Some(self.lang().live_again()), false).await;
                 }
             }
         }
@@ -596,25 +459,15 @@ impl Player {
             return Ok(());
         }
         // No chapters: ±10 s.
-        a.mpv
-            .seek_shown(&[json!(if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS } as f64 / 1000.0), json!("relative")])
-            .await
-            .map_err(|e| PlayerError::Video(e.to_string()))?;
-        a.mpv.reopen_audio_soon();
-        Ok(())
-    }
-
-    /// Relative seek by remote keys (left/right).
-    pub(super) async fn video_nudge(&self, a: &Active, forward: bool) {
-        self.video_skip(a, if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS }).await;
+        self.video_skip(a, if forward { SEEK_STEP_MS } else { -SEEK_STEP_MS }).await
     }
 
     /// Jump `ms` forward (negative: back), shown on the TV.
-    pub(super) async fn video_skip(&self, a: &Active, ms: i64) {
-        let s = ms as f64 / 1000.0;
-        if a.mpv.seek_shown(&[json!(s), json!("relative")]).await.is_ok() {
-            a.mpv.reopen_audio_soon();
-        }
+    pub(super) async fn video_skip(&self, a: &Active, ms: i64) -> Result<(), PlayerError> {
+        let to = [json!(ms as f64 / 1000.0), json!("relative")];
+        a.mpv.seek_shown(&to).await.map_err(|e| PlayerError::Video(e.to_string()))?;
+        a.mpv.reopen_audio_soon();
+        Ok(())
     }
 
     /// Choose audio and subtitle tracks (`"no"` turns subtitles off, `"auto"`
@@ -626,7 +479,7 @@ impl Player {
         chapter: Option<i64>,
         title: Option<i64>,
     ) -> Result<(), PlayerError> {
-        let a = self.active_video().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        let a = self.active_video().ok_or_else(no_video)?;
         let track = |v: &Value| -> Result<Value, PlayerError> {
             match v {
                 Value::Number(n) if n.as_i64().is_some_and(|n| n > 0) => Ok(v.clone()),
@@ -678,8 +531,8 @@ impl Player {
     /// (next episode, next video of a list, another channel) until switched
     /// on or the video ends ([`Player::after_video`]).
     pub async fn video_picture(&self, on: bool) -> Result<(), PlayerError> {
-        let videos = self.videos.as_ref().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
-        let a = self.active_video().ok_or_else(|| PlayerError::BadRequest("no video is playing".into()))?;
+        let videos = self.videos.as_ref().ok_or_else(no_video)?;
+        let a = self.active_video().ok_or_else(no_video)?;
         if !on {
             // Without sound mpv would stand still with nothing to play.
             let st = a.mpv.state();
@@ -796,19 +649,6 @@ fn choose_start(
         None => Vec::new(),
     };
     (start, title, next)
-}
-
-impl Player {
-    /// Music (or nothing) again after a video: the lights may follow it,
-    /// and the next video starts with its picture.
-    pub(super) fn after_video(&self) {
-        if let Some(l) = &self.lights {
-            l.suspend(false);
-        }
-        if let Some(v) = &self.videos {
-            v.picture_off.store(false, Ordering::SeqCst);
-        }
-    }
 }
 
 #[cfg(test)]

@@ -270,11 +270,6 @@ impl Link {
         *self.state.borrow()
     }
 
-    /// Follows the device state byte (see [`state`]) as the stick reports it.
-    pub fn watch_state(&self) -> watch::Receiver<u8> {
-        self.state.subscribe()
-    }
-
     /// Read waiting indications and confirms until the flags are clear.
     async fn drain(&self, indications: mpsc::UnboundedSender<Indication>) {
         for _ in 0..64 {

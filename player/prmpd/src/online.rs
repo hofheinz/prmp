@@ -9,18 +9,18 @@
 //! one argument after `--`, so it cannot be taken for an option. Only
 //! http(s) URLs are accepted.
 
+use crate::clock::now;
 use crate::config::OnlineVideoConfig;
+use crate::db::Db;
 use crate::files::{self, Keep};
+use crate::util::{clip, clip_opt, is_false, web_url};
 use crate::video::picture::Source;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
-/// Longest URL accepted.
-pub const MAX_URL: usize = 2048;
 /// Longest search query.
 pub const MAX_QUERY: usize = 200;
 /// Entries taken from an online playlist, and kept in one of ours.
@@ -46,27 +46,7 @@ const PARALLEL: usize = 2;
 /// it without yt-dlp, which would only find the same (0.8.25).
 pub fn is_media(url: &str) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
-    valid_url(url)
-        && [".mp4", ".m4v", ".mkv", ".webm", ".mov", ".ts", ".m3u8", ".mpd"].iter().any(|e| path.ends_with(e))
-}
-
-/// An http(s) URL we let yt-dlp and mpv open.
-pub fn valid_url(url: &str) -> bool {
-    let Some((scheme, rest)) = url.split_once("://") else { return false };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-        && !host.is_empty()
-        && !host.starts_with('-')
-        && url.len() <= MAX_URL
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
-fn clip(s: &str, max: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
-}
-
-fn clip_opt(s: Option<&str>, max: usize) -> Option<String> {
-    s.map(|s| clip(s, max)).filter(|s| !s.is_empty())
+    web_url(url) && [".mp4", ".m4v", ".mkv", ".webm", ".mov", ".ts", ".m3u8", ".mpd"].iter().any(|e| path.ends_with(e))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,10 +56,6 @@ pub enum Kind {
     Video,
     /// A playlist or channel: played as the list of its videos.
     Playlist,
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
 }
 
 /// A video (or an online playlist) as lists show it.
@@ -124,7 +100,7 @@ impl Item {
     /// thumbnail only if it is an http(s) address.
     pub fn clean(mut self) -> Option<Item> {
         self.url = self.url.trim().to_string();
-        if !valid_url(&self.url) {
+        if !web_url(&self.url) {
             return None;
         }
         self.title = clip(&self.title, 300);
@@ -133,10 +109,10 @@ impl Item {
         }
         self.id = clip_opt(self.id.as_deref(), 100);
         self.channel = clip_opt(self.channel.as_deref(), 200);
-        self.thumbnail = self.thumbnail.filter(|t| valid_url(t));
+        self.thumbnail = self.thumbnail.filter(|t| web_url(t));
         self.resume_ms = None;
         self.description = clip_opt(self.description.as_deref(), 2000);
-        self.page = self.page.filter(|p| valid_url(p));
+        self.page = self.page.filter(|p| web_url(p));
         Some(self)
     }
 }
@@ -203,7 +179,7 @@ pub fn search_args(cache_dir: &Path, query: &str, n: u32, kind: Kind) -> Result<
 
 /// Arguments to list what `url` is: a video, or a playlist's videos.
 pub fn resolve_args(cache_dir: &Path, url: &str) -> Result<Vec<String>, OnlineError> {
-    if !valid_url(url) {
+    if !web_url(url) {
         return Err(OnlineError::Bad("an http(s) address".into()));
     }
     let mut a = base_args(cache_dir);
@@ -219,7 +195,7 @@ pub fn resolve_args(cache_dir: &Path, url: &str) -> Result<Vec<String>, OnlineEr
 /// from [`Online::mpv_args`]): the hook reads the answer in place of its
 /// own (`load-info-json`), and chooses the same from it.
 pub fn look_up_args(cache_dir: &Path, url: &str, format: &str) -> Result<Vec<String>, OnlineError> {
-    if !valid_url(url) {
+    if !web_url(url) {
         return Err(OnlineError::Bad("an http(s) address".into()));
     }
     let mut a: Vec<String> =
@@ -345,7 +321,7 @@ fn ms(v: &Value) -> Option<u64> {
 }
 
 fn http(v: &Value) -> Option<&str> {
-    v.as_str().filter(|u| valid_url(u))
+    v.as_str().filter(|u| web_url(u))
 }
 
 /// A picture of about 320–640 pixels wide (lists show it small).
@@ -711,10 +687,6 @@ pub enum EditError {
     Db(#[from] rusqlite::Error),
 }
 
-fn now() -> i64 {
-    crate::state::now()
-}
-
 fn to_json(i: &Item) -> String {
     serde_json::to_string(i).unwrap_or_default()
 }
@@ -729,24 +701,16 @@ fn clean_name(name: &str) -> Result<String, EditError> {
 }
 
 pub struct OnlineStore {
-    conn: Mutex<Connection>,
+    db: Db,
 }
 
 impl OnlineStore {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        let version = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
-        anyhow::ensure!(version <= MIGRATIONS.len(), "online.db is from a newer prmp version");
-        for (i, m) in MIGRATIONS.iter().enumerate().skip(version) {
-            conn.execute_batch(&format!("BEGIN; {m}; PRAGMA user_version = {}; COMMIT;", i + 1))?;
-        }
-        Ok(OnlineStore { conn: Mutex::new(conn) })
+        Ok(OnlineStore { db: Db::open(path, MIGRATIONS)? })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+        self.db.conn()
     }
 
     // -- favourites --
@@ -849,7 +813,7 @@ impl OnlineStore {
         source: Option<&str>,
     ) -> Result<PlaylistInfo, EditError> {
         let name = clean_name(name)?;
-        if source.is_some_and(|s| !valid_url(s)) {
+        if source.is_some_and(|s| !web_url(s)) {
             return Err(EditError::Bad("the source must be an http(s) address".into()));
         }
         let entries: Vec<Item> = entries.into_iter().filter_map(Item::clean).take(MAX_ENTRIES).collect();
@@ -1199,8 +1163,8 @@ mod tests {
 
     #[test]
     fn urls() {
-        assert!(valid_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ"));
-        assert!(valid_url("HTTP://vimeo.com/1"));
+        assert!(web_url("https://www.youtube.com/watch?v=aqz-KE-bpKQ"));
+        assert!(web_url("HTTP://vimeo.com/1"));
         for bad in [
             "file:///etc/passwd",
             "ftp://x/y",
@@ -1212,9 +1176,9 @@ mod tests {
             "--exec=sh",
             "youtube.com/watch",
         ] {
-            assert!(!valid_url(bad), "{bad}");
+            assert!(!web_url(bad), "{bad}");
         }
-        assert!(!valid_url(&format!("https://x/{}", "a".repeat(MAX_URL))));
+        assert!(!web_url(&format!("https://x/{}", "a".repeat(crate::util::MAX_URL))));
     }
 
     #[test]

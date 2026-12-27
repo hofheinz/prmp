@@ -4,6 +4,7 @@
 //! the guide (XMLTV) and sent it here, which is still accepted.
 
 use crate::guide_kind::Kind;
+use crate::util::clip_text;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -140,16 +141,6 @@ pub struct Stats {
     pub programmes: usize,
 }
 
-pub fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
-
-fn clip(s: Option<String>, max: usize) -> Option<String> {
-    let s: String = s?.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect();
-    let s = s.trim().to_string();
-    (!s.is_empty()).then_some(s)
-}
-
 /// Check and trim an upload: known channels only, sane times and lengths,
 /// sorted, without overlaps from duplicates.
 pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
@@ -166,13 +157,13 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
             .filter(|p| p.stop > at - KEEP_PAST_S && p.start < at + KEEP_AHEAD_S)
             .filter_map(|p| {
                 Some(Programme {
-                    title: clip(Some(p.title), 300)?,
-                    subtitle: clip(p.subtitle, 300),
-                    desc: clip(p.desc, 4000),
-                    category: clip(p.category, 100),
-                    episode: clip(p.episode, 50),
+                    title: clip_text(Some(&p.title), 300)?,
+                    subtitle: clip_text(p.subtitle.as_deref(), 300),
+                    desc: clip_text(p.desc.as_deref(), 4000),
+                    category: clip_text(p.category.as_deref(), 100),
+                    episode: clip_text(p.episode.as_deref(), 50),
                     year: p.year.filter(|y| (1880..=2200).contains(y)),
-                    image: clip(p.image, 1000)
+                    image: clip_text(p.image.as_deref(), 1000)
                         .filter(|u| u.starts_with("https://") && !u.contains(char::is_whitespace)),
                     mediathek: p.mediathek.filter(|m| crate::ard_guide::valid_id(&m.id)),
                     ..p
@@ -188,7 +179,13 @@ pub fn clean(up: Upload, known: &[i64], at: i64) -> anyhow::Result<Guide> {
             channels.insert(id, out);
         }
     }
-    Ok(Guide { format: GUIDE_FORMAT, fetched: at, source: clip(up.source, 500), channels, guide_channels: Vec::new() })
+    Ok(Guide {
+        format: GUIDE_FORMAT,
+        fetched: at,
+        source: clip_text(up.source.as_deref(), 500),
+        channels,
+        guide_channels: Vec::new(),
+    })
 }
 
 pub struct GuideStore {

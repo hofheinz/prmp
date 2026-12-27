@@ -53,6 +53,46 @@ impl NetError {
     }
 }
 
+/// What is asked for, besides the address ([`Net::ask`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Ask<'a> {
+    /// The largest body, in bytes.
+    pub max: u64,
+    pub timeout: Duration,
+    /// Go where a redirect leads; otherwise that is the answer.
+    pub follow: bool,
+    /// Sent as a POST: its type and text.
+    pub post: Option<(&'a str, &'a str)>,
+}
+
+impl Default for Ask<'_> {
+    fn default() -> Self {
+        Ask { max: 20_000_000, timeout: WAIT, follow: true, post: None }
+    }
+}
+
+/// An answer, whatever its status.
+#[derive(Debug, Clone, Default)]
+pub struct Answer {
+    pub status: u16,
+    /// The `Content-Type`, without its parameters, in lower case.
+    pub mime: Option<String>,
+    /// Where a redirect leads.
+    pub location: Option<String>,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    /// The body of a success.
+    fn good(self, url: &str) -> Result<Vec<u8>, NetError> {
+        match self.status {
+            200..300 => Ok(self.body),
+            404 => Err(NetError::NotFound),
+            s => Err(NetError::Status(short_url(url), s)),
+        }
+    }
+}
+
 /// An address as messages and the log show it: without the parts that may
 /// hold a key or a password (the query, but for the `v` that names a video,
 /// the fragment, the user).
@@ -90,39 +130,51 @@ impl Net {
 
     /// As [`Net::get`], but it has to be there within `timeout`.
     pub fn get_within(&self, url: &str, max: u64, timeout: Duration) -> Result<Vec<u8>, NetError> {
-        let short = short_url(url);
+        self.ask(url, &Ask { max, timeout, ..Ask::default() })?.good(url)
+    }
+
+    /// The answer to `ask` at `url`, whatever its status.
+    pub fn ask(&self, url: &str, ask: &Ask) -> Result<Answer, NetError> {
+        let failed = |e: String| NetError::Failed(format!("{}: {e}", short_url(url)));
+        let resp = self.send(url, ask)?;
+        let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let mime = header("content-type").map(|m| m.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
+        let (status, location) = (resp.status().as_u16(), header("location"));
         let mut body = Vec::new();
-        self.open_within(url, timeout)?
-            .take(max + 1)
-            .read_to_end(&mut body)
-            .map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
-        if body.len() as u64 > max {
-            return Err(NetError::Failed(format!("{short}: larger than {} MB", max / 1_000_000)));
+        resp.into_body().into_reader().take(ask.max + 1).read_to_end(&mut body).map_err(|e| failed(e.to_string()))?;
+        if body.len() as u64 > ask.max {
+            return Err(failed(format!("larger than {} kB", ask.max / 1000)));
         }
-        Ok(body)
+        Ok(Answer { status, mime, location, body })
+    }
+
+    fn send(&self, url: &str, ask: &Ask) -> Result<ureq::http::Response<ureq::Body>, NetError> {
+        if !self.enabled {
+            return Err(NetError::Disabled);
+        }
+        let failed = |e: ureq::Error| NetError::Failed(format!("{}: {e}", short_url(url)));
+        // As the agent's own, or none.
+        let redirects = if ask.follow { 10 } else { 0 };
+        match ask.post {
+            None => {
+                let r = self.agent.get(url).config().timeout_global(Some(ask.timeout));
+                r.max_redirects(redirects).build().call().map_err(failed)
+            }
+            Some((mime, text)) => {
+                let r = self.agent.post(url).header("Content-Type", mime).config().timeout_global(Some(ask.timeout));
+                r.max_redirects(redirects).build().send(text).map_err(failed)
+            }
+        }
     }
 
     /// The body of `url` to read as it arrives (a large TV guide); the
     /// caller limits how much it reads. 404 is [`NetError::NotFound`].
     pub fn open(&self, url: &str) -> Result<ureq::BodyReader<'static>, NetError> {
-        self.open_within(url, TIMEOUT)
-    }
-
-    fn open_within(&self, url: &str, timeout: Duration) -> Result<ureq::BodyReader<'static>, NetError> {
-        if !self.enabled {
-            return Err(NetError::Disabled);
+        let resp = self.send(url, &Ask { timeout: TIMEOUT, ..Ask::default() })?;
+        match resp.status().as_u16() {
+            200..300 => Ok(resp.into_body().into_reader()),
+            status => Err(Answer { status, ..Answer::default() }.good(url).unwrap_err()),
         }
-        let short = short_url(url);
-        let req = self.agent.get(url).config().timeout_global(Some(timeout)).build();
-        let resp = req.call().map_err(|e| NetError::Failed(format!("{short}: {e}")))?;
-        let status = resp.status().as_u16();
-        if status == 404 {
-            return Err(NetError::NotFound);
-        }
-        if !(200..300).contains(&status) {
-            return Err(NetError::Status(short.to_string(), status));
-        }
-        Ok(resp.into_body().into_reader())
     }
 
     /// `url` as JSON (at most 20 MB).

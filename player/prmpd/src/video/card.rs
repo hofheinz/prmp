@@ -5,9 +5,8 @@
 //! instead of mpv's plain outlined text. ASS events for mpv's
 //! `osd-overlay` on the guide's 1920×1080 canvas.
 
-use crate::screen_guide::{
-    ACCENT, Align, GREY, HEIGHT, LIGHT, PANEL, PANEL_Y0 as GUIDE_TOP, WHITE, WIDTH, cut, rect, text,
-};
+use crate::ass::{ACCENT, Align, GREY, HEIGHT, LIGHT, PANEL, WHITE, WIDTH, cut, rect, text};
+use crate::screen_guide::PANEL_Y0 as GUIDE_TOP;
 
 /// What the card says, from the top: a small heading (`kicker`), the
 /// title with an icon or a badge (a channel's number), a detail line, a
@@ -28,9 +27,6 @@ pub struct Card {
     /// corner, where nothing else is drawn, with the kicker above it and
     /// the title below.
     pub number: bool,
-    /// Above the TV guide's list, which leaves the upper fifth of the
-    /// screen free (0.8.53).
-    pub above_guide: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -108,8 +104,9 @@ const NUMBER_X: i32 = 72;
 const NUMBER_Y: i32 = 64;
 const DIGITS_H: i32 = 168;
 
-/// The card as ASS events.
-pub fn render(c: &Card) -> String {
+/// The card as ASS events. `above_guide`: above the TV guide's list, which
+/// leaves the upper fifth of the screen free (0.8.53).
+pub fn render(c: &Card, above_guide: bool) -> String {
     if c.number {
         return render_number(c);
     }
@@ -124,9 +121,9 @@ pub fn render(c: &Card) -> String {
         (c.more.is_some(), MORE_H),
         (c.note.is_some(), NOTE_H),
     ];
-    let pad = if c.above_guide { PAD / 2 } else { PAD };
+    let pad = if above_guide { PAD / 2 } else { PAD };
     let h = pad * 2 + rows.iter().filter(|(on, _)| *on).map(|(_, h)| h).sum::<i32>();
-    let y1 = if c.above_guide { GUIDE_TOP - pad } else { HEIGHT - BOTTOM };
+    let y1 = if above_guide { GUIDE_TOP - pad } else { HEIGHT - BOTTOM };
     let y0 = y1 - h;
     let mut out = vec![
         rounded(x0, y0, x1, y1, PANEL, CARD_ALPHA, 18),
@@ -284,16 +281,6 @@ fn speaker_icon(x: i32, cy: i32) -> String {
     )
 }
 
-/// "1:02:03" or "2:03".
-pub fn clock(ms: u64) -> String {
-    let s = ms / 1000;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
-}
-
 /// A track for the card: its title, else its language, else its number.
 pub fn track_name(title: Option<&str>, lang: Option<&str>, id: i64) -> String {
     let title = title.map(str::trim).filter(|t| !t.is_empty());
@@ -310,26 +297,30 @@ pub fn track_name(title: Option<&str>, lang: Option<&str>, id: i64) -> String {
 mod tests {
     use super::*;
 
+    fn shown(c: &Card) -> String {
+        render(c, false)
+    }
+
     /// Over the TV guide's list, a message leaves its text free.
     #[test]
     fn above_the_guide() {
         let c = Card { detail: Some("Recording planned  20:15–21:45".into()), ..Card::notice("Recording", "Film") };
-        let edges = |c: &Card| {
-            let ass = render(c);
+        let edges = |above: bool| {
+            let ass = render(&c, above);
             let panel = ass.lines().next().unwrap().split("}m ").nth(1).unwrap().to_string();
             let y: Vec<i32> = panel.split(' ').filter_map(|w| w.parse().ok()).skip(1).step_by(2).collect();
             (*y.iter().min().unwrap(), *y.iter().max().unwrap())
         };
-        assert_eq!(edges(&c).1, HEIGHT - BOTTOM);
-        let (top, bottom) = edges(&Card { above_guide: true, ..c });
+        assert_eq!(edges(false).1, HEIGHT - BOTTOM);
+        let (top, bottom) = edges(true);
         assert!(top >= 24 && bottom < GUIDE_TOP, "{top}–{bottom}");
     }
 
     #[test]
     fn layouts() {
-        let small = render(&Card::notice("Aspect ratio", "16:9"));
+        let small = shown(&Card::notice("Aspect ratio", "16:9"));
         assert!(small.contains("ASPECT RATIO") && small.contains("16:9"), "{small}");
-        let full = render(&Card {
+        let full = shown(&Card {
             icon: Icon::Pause,
             badge: Some("12".into()),
             kicker: Some("Paused".into()),
@@ -340,7 +331,6 @@ mod tests {
             more: Some("Next 20:15 News".into()),
             note: Some("Live (paused too long)".into()),
             number: false,
-            above_guide: false,
         });
         // Text from outside cannot become override codes; long text is cut.
         assert!(!full.contains("{very}") && full.contains("(very)"), "{full}");
@@ -371,12 +361,12 @@ mod tests {
         // The volume: a narrow card with its level as a bar.
         let vol = Card::volume("Volume", "40", Some(40));
         assert_eq!(width(&vol), CARD_W / 2);
-        let vol = render(&vol);
+        let vol = shown(&vol);
         assert_eq!(vol.matches(&format!("&H{ACCENT}&")).count(), 3, "stripe, heading, bar: {vol}");
-        let zero = render(&Card::volume("Volume", "0", Some(0)));
+        let zero = shown(&Card::volume("Volume", "0", Some(0)));
         assert_eq!(zero.matches(&format!("&H{ACCENT}&")).count(), 2, "{zero}");
         // Nothing done: no accent bar.
-        let none = render(&Card {
+        let none = shown(&Card {
             title: "t".into(),
             progress: Some(Progress { done: 0.0, left: String::new(), right: String::new() }),
             ..Default::default()
@@ -388,7 +378,7 @@ mod tests {
     #[test]
     fn numbers() {
         for (digits, title) in [("1", "Sender 1"), ("155", "…"), ("1234", &"x".repeat(60))] {
-            let s = render(&Card::number("Channel", digits, title));
+            let s = shown(&Card::number("Channel", digits, title));
             assert!(s.contains("CHANNEL") && s.contains(digits), "{s}");
             let panel = s.lines().next().unwrap();
             let at: Vec<i32> =
@@ -425,8 +415,6 @@ mod tests {
 
     #[test]
     fn words() {
-        assert_eq!(clock(3_723_000), "1:02:03");
-        assert_eq!(clock(123_400), "2:03");
         assert_eq!(track_name(Some("Director's comments"), Some("eng"), 2), "Director's comments (eng)");
         assert_eq!(track_name(Some("English"), Some("en"), 2), "English");
         assert_eq!(track_name(None, Some("deu"), 2), "deu");
@@ -483,7 +471,7 @@ mod look {
             ("muted", Card::volume("Volume", "Muted", None)),
         ];
         for (name, c) in cards {
-            std::fs::write(format!("{dir}/{name}.ass"), render(&c)).unwrap();
+            std::fs::write(format!("{dir}/{name}.ass"), render(&c, false)).unwrap();
         }
     }
 }

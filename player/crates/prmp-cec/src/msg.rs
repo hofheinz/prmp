@@ -359,9 +359,6 @@ pub struct BusState {
     pub last_route: Option<u16>,
     /// The TV's power state, as last reported or inferred from its messages.
     pub tv_power: Option<PowerStatus>,
-    /// Whether an audio system is on the bus. Not filled in at present (always
-    /// `None`).
-    pub audio_system_present: Option<bool>,
     /// We show a menu (prmpd's guide on the TV): told the TV with
     /// `<Menu Status>`, so that it passes the remote's keys on.
     pub menu_active: bool,

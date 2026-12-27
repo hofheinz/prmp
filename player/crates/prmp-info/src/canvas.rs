@@ -7,8 +7,7 @@
 use crate::font::{self, Weight};
 use tiny_skia::{
     BlendMode, Color as SkColor, FillRule, GradientStop, IntSize, LineCap, LineJoin, LinearGradient, Paint, Path,
-    PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient, Rect as SkRect, Shader, SpreadMode, Stroke, StrokeDash,
-    Transform,
+    PathBuilder, Pixmap, PixmapPaint, Point, Rect as SkRect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 /// A colour with transparency.
@@ -346,16 +345,6 @@ impl Canvas {
             SpreadMode::Pad,
             Transform::identity(),
         );
-        let t = self.at();
-        if let Some(s) = shader {
-            self.pm.fill_path(path, &paint(s), FillRule::Winding, t, None);
-        }
-    }
-
-    /// Fill a path with colours running outwards from `center`.
-    pub fn fill_radial(&mut self, path: &Path, center: (f32, f32), radius: f32, colors: &[(f32, Color)]) {
-        let c = Point::from_xy(center.0, center.1);
-        let shader = RadialGradient::new(c, 0.0, c, radius, stops(colors), SpreadMode::Pad, Transform::identity());
         let t = self.at();
         if let Some(s) = shader {
             self.pm.fill_path(path, &paint(s), FillRule::Winding, t, None);

@@ -16,7 +16,6 @@
 
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 pub const MAX_DETAILS: usize = 768 << 10;
 pub const MAX_POSTER: usize = 8 << 20;
@@ -56,12 +55,7 @@ fn relative(rel: &str) -> Option<PathBuf> {
 }
 
 fn mtime(p: &Path) -> i64 {
-    std::fs::metadata(p)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    std::fs::metadata(p).map_or(0, |m| crate::util::mtime(&m))
 }
 
 /// Write a file of the store (see [`crate::files`]).
@@ -139,7 +133,7 @@ impl MetaStore {
         anyhow::ensure!(details.is_object(), "details must be a JSON object");
         let mut d = details.clone();
         if let Some(o) = d.as_object_mut() {
-            o.insert("fetched".into(), crate::tv_guide::now().into());
+            o.insert("fetched".into(), crate::clock::now().into());
         }
         let text = serde_json::to_vec_pretty(&d)?;
         anyhow::ensure!(text.len() <= MAX_DETAILS, "details too large");

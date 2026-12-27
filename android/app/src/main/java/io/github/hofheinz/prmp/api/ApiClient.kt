@@ -87,7 +87,7 @@ fun baseUrl(host: String, port: Int): HttpUrl =
  * It throws [ApiException] for an error answer (401 `unauthorized`: the
  * token was revoked; 403 `forbidden`: the call needs the admin role; 404
  * for an unknown id, or a part not enabled on the player (`no_videos`,
- * `radio_off`, `web_off`, …); 409 `tv_in_use`: the TV shows another input,
+ * `no_radio`, `no_web`, …); 409 `tv_in_use`: the TV shows another input,
  * ask and call again with `force = true`; 412 `version_conflict`: the
  * `If-Match` version is out of date), an
  * [IOException] when there is no answer, and a `SerializationException`
@@ -135,7 +135,7 @@ class ApiClient(val server: ServerConfig) {
      * click, a release, a key or text (the kind of field the focus is in);
      * `{"zoom": percent}` after a zoom; `{"error": message}` for a bad or
      * refused input. Does not suspend: OkHttp connects in the background and
-     * calls [listener] on its own threads; 404 `web_off` arrives as
+     * calls [listener] on its own threads; 404 `no_web` arrives as
      * `onFailure`. The socket sends each small message at once (no Nagle's
      * algorithm). The caller closes it.
      */
@@ -1077,7 +1077,7 @@ class ApiClient(val server: ServerConfig) {
      * `navigate` (an address), `back`, `reload`, `zoom`, or the touchpad's
      * `move`, `click`, `button` and `scroll` (those go through [webPad]).
      * Answers the kind of text field the focus is in afterwards ("text",
-     * "password") or null, so the keyboard can open for it. 404 `web_off`
+     * "password") or null, so the keyboard can open for it. 404 `no_web`
      * without web pages, 404 `not_found` with no page open, 400 for a bad
      * input.
      */

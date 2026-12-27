@@ -115,8 +115,8 @@ pub fn web_takes(code: u8) -> bool {
 
 impl Player {
     /// Web pages, when `[web] enabled` (and the store could be opened).
-    pub fn web(&self) -> Option<&Arc<Web>> {
-        self.web.as_ref()
+    pub fn web(&self) -> Result<Arc<Web>, Off> {
+        self.web.clone().ok_or(Off(Part::Web))
     }
 
     /// The page open on the TV, if any.
@@ -124,12 +124,8 @@ impl Player {
         self.web_now.lock().unwrap().clone()
     }
 
-    fn web_store(&self) -> Result<&Arc<Web>, PlayerError> {
-        self.web.as_ref().ok_or_else(|| PlayerError::BadRequest("web pages are not enabled".into()))
-    }
-
     fn web_pick(&self, pick: WebPick) -> Result<(Option<Bookmark>, String), PlayerError> {
-        let web = self.web_store()?;
+        let web = self.web()?;
         match pick {
             WebPick::Bookmark(id) => {
                 let b = web.store.get(id).ok_or(PlayerError::NoSuchItem)?;
@@ -137,7 +133,7 @@ impl Player {
             }
             WebPick::Url(url) => {
                 let url = url.trim().to_string();
-                if !crate::web::valid_url(&url) {
+                if !crate::util::web_url(&url) {
                     return Err(PlayerError::BadRequest("an http(s) address is needed".into()));
                 }
                 Ok((web.store.list().into_iter().find(|b| b.url == url), url))
@@ -164,7 +160,7 @@ impl Player {
 
     pub(super) async fn web_play_locked(self: &Arc<Self>, pick: WebPick, force: bool) -> Result<(), PlayerError> {
         let (bookmark, url) = self.web_pick(pick)?;
-        let web = self.web_store()?.clone();
+        let web = self.web()?.clone();
         // The same page (of the same bookmark) again: nothing to do.
         if let Some(s) = self.web_session() {
             let same = s.bookmark.as_ref().map(|b| b.id) == bookmark.as_ref().map(|b| b.id);
@@ -178,25 +174,7 @@ impl Player {
         }
         let name = bookmark.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| crate::net::short_url(&url));
         let starting = self.starting("web", json!(bookmark.as_ref().map(|b| b.id)), &name);
-        if !self.on_screen() {
-            starting.phase("tv");
-            self.prepare_tv(force).await?;
-        }
-        // What plays ends: a video, another page, the radio; music pauses.
-        if let Some(v) = self.videos.clone()
-            && self.video_end(&v).await
-        {
-            self.display_back().await;
-        }
-        if self.web_end().await {
-            self.display_back().await;
-        }
-        self.radio_yield().await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-        }
-        starting.phase("opening");
+        self.take_over(&starting, force).await?;
         self.display.release();
         if let Some(l) = &self.lights {
             l.suspend(true);
@@ -204,10 +182,7 @@ impl Player {
         let browser = match web.launch(&url).await {
             Ok(b) => Arc::new(b),
             Err(e) => {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit_status();
+                self.back_to_music();
                 return Err(PlayerError::Web(format!("{name}: {e}")));
             }
         };
@@ -243,11 +218,8 @@ impl Player {
                 if current {
                     tracing::warn!("web: the browser ended by itself (see state_dir/web/browser.log)");
                     p.web_now.lock().unwrap().take();
-                    p.display.acquire();
-                    p.after_video();
-                    p.power.playback_idle();
                     p.emit(json!({"type": "error", "code": "web_ended", "message": format!("{}: the browser ended", s.name())}));
-                    p.emit_status();
+                    p.back_to_music();
                 }
             });
         }
@@ -342,6 +314,9 @@ impl Player {
         }
         let Some(videos) = self.videos.clone() else { return };
         tracing::info!("web: handing the stream to mpv: {}", crate::net::short_url(&stream.url));
+        let name = s.name();
+        let starting = self.starting("web", json!(s.bookmark.as_ref().map(|b| b.id)), &name);
+        starting.phase("opening");
         self.web_end().await;
         self.display_back().await;
         let target = Target::Stream(stream.url.clone());
@@ -389,50 +364,25 @@ impl Player {
             Some(Err(e)) => tracing::warn!("web: the stream's cookies could not be handed to mpv: {e}"),
             None => {}
         }
-        self.hand_over(&videos, &target, &mut plan).await;
-        if let Some(l) = &self.lights {
-            l.suspend(true);
-        }
-        let name = s.name();
-        let mpv = match videos.start_with(plan, target.clone(), 0, self.mpv_volume()).await {
+        let (mpv, target) = match self.play_in_mpv(&videos, target, 0, plan, &name).await {
             Ok(m) => m,
+            // Nobody waits for an answer.
             Err(e) => {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit(json!({"type": "error", "code": "video_error", "message": format!("{name}: {e}")}));
-                self.emit_status();
+                self.emit(json!({"type": "error", "code": "video_error", "message": e.to_string()}));
                 return;
             }
         };
-        let active = Active {
-            video: Video::for_stream(&name, &crate::net::short_url(&stream.url)),
-            mpv,
-            target,
-            next: Vec::new(),
-            episodes: Arc::default(),
-            stopping: Arc::default(),
-            channel: None,
-            previous_channel: None,
-            recording: None,
-            playlists: Arc::default(),
-            online: None,
-            web: s.bookmark.clone().or_else(|| {
-                Some(Bookmark {
-                    id: 0,
-                    name: name.clone(),
-                    url: s.url.clone(),
-                    fullscreen: "auto".into(),
-                    play: PlayIn::Mpv,
-                    start: Start::Confirm,
-                })
-            }),
-        };
-        active.label_mpv(self.guide_lang());
-        *videos.active.lock().unwrap() = Some(active.clone());
-        self.power.playback_started();
-        tokio::spawn(self.clone().video_watch(videos, active, 0, true));
-        self.emit_status();
+        let page = s.bookmark.clone().unwrap_or_else(|| Bookmark {
+            id: 0,
+            name: name.clone(),
+            url: s.url.clone(),
+            fullscreen: "auto".into(),
+            play: PlayIn::Mpv,
+            start: Start::Confirm,
+        });
+        let video = Video::for_stream(&name, &crate::net::short_url(&stream.url));
+        let active = Active { web: Some(page), ..Active::new(video, mpv, target) };
+        self.now_in_mpv(videos, active, 0, true);
     }
 
     /// End the page (if one is open) and close the browser. The display
@@ -445,22 +395,10 @@ impl Player {
         true
     }
 
-    /// Something else is about to play: the page ends, black until the
-    /// next has the display. Called with `op` held.
-    pub(super) async fn web_yield(&self) {
-        if self.web_end().await {
-            self.display_back().await;
-            self.after_video();
-        }
-    }
-
     /// Stop: the page ends, the display is black. Called with `op` held.
     pub(super) async fn web_stop_locked(&self) {
         if self.web_end().await {
-            self.display.acquire();
-            self.after_video();
-            self.power.playback_idle();
-            self.emit_status();
+            self.back_to_music();
         }
     }
 
@@ -653,7 +591,7 @@ impl Player {
                 Ok(())
             }
             WebInput::Navigate(url) => {
-                if !crate::web::valid_url(&url) {
+                if !crate::util::web_url(&url) {
                     return Err(PlayerError::BadRequest("an http(s) address is needed".into()));
                 }
                 b.navigate(&url).await

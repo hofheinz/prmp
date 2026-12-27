@@ -5,7 +5,7 @@
 use super::*;
 use crate::actions::{self, Do, Value as Given};
 use crate::keys::{KNOWN, Press, Slot};
-use crate::screen_guide::Lang;
+use crate::words::Lang;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ impl Asked {
         match self.lang.as_deref() {
             Some(l) if l.starts_with("de") => Lang::De,
             Some(_) => Lang::En,
-            None => app.player.words_lang(),
+            None => app.player.lang(),
         }
     }
 }

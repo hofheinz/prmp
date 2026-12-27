@@ -98,6 +98,8 @@ pub struct Active {
     pub episodes: Arc<Vec<(i64, i32, Option<i32>)>>,
     /// Ended by us (stop, another video, music); not a natural end.
     pub stopping: Arc<std::sync::atomic::AtomicBool>,
+    /// A channel we ended to open it again (it stood still).
+    pub again: Arc<std::sync::atomic::AtomicBool>,
     /// The TV channel, when live TV plays.
     pub channel: Option<crate::tv::Channel>,
     /// The channel watched before it (0.8.33).
@@ -114,6 +116,25 @@ pub struct Active {
 }
 
 impl Active {
+    /// `video` in `mpv`, with nothing else known of it.
+    pub fn new(video: Video, mpv: Arc<Mpv>, target: Target) -> Active {
+        Active {
+            video,
+            mpv,
+            target,
+            next: Vec::new(),
+            episodes: Arc::default(),
+            stopping: Arc::default(),
+            again: Arc::default(),
+            channel: None,
+            previous_channel: None,
+            recording: None,
+            online: None,
+            web: None,
+            playlists: Arc::default(),
+        }
+    }
+
     /// What plays, as the cards on the TV name it: a channel with its
     /// number, an online video by its title, else the video's title.
     pub fn label(&self) -> String {
@@ -126,8 +147,23 @@ impl Active {
         self.video.title.clone()
     }
 
+    /// What plays, as `starting` in the status names it: its kind and ID.
+    pub fn what(&self) -> (&'static str, serde_json::Value) {
+        if let Some(c) = &self.channel {
+            ("channel", serde_json::json!(c.id))
+        } else if let Some(o) = &self.online {
+            ("online", serde_json::json!(o.item().url))
+        } else if let Some(w) = &self.web {
+            ("web", serde_json::json!(w.id))
+        } else if let Some(id) = self.recording {
+            ("recording", serde_json::json!(id))
+        } else {
+            ("video", serde_json::json!(self.video.id))
+        }
+    }
+
     /// Tell mpv what plays, for its cards on the TV.
-    pub fn label_mpv(&self, lang: crate::screen_guide::Lang) {
+    pub fn label_mpv(&self, lang: crate::words::Lang) {
         let live = self.channel.is_some() || self.online.as_ref().is_some_and(|o| o.item().live);
         self.mpv.set_label(self.label(), live, lang);
     }
@@ -352,20 +388,8 @@ impl Videos {
         }
     }
 
-    /// Start mpv for `target`, in the display mode and with the profiles
-    /// that suit it.
-    pub async fn start(
-        &self,
-        target: Target,
-        start_ms: u64,
-        volume: Option<(f64, bool)>,
-    ) -> Result<Arc<Mpv>, mpv::MpvError> {
-        let plan = self.plan(&target).await;
-        self.start_with(plan, target, start_ms, volume).await
-    }
-
-    /// As [`Videos::start`], planned beforehand (while the black screen
-    /// still hides the console).
+    /// Start mpv for `target`, planned beforehand ([`Videos::plan`]) while
+    /// the black screen still hides the console.
     pub async fn start_with(
         &self,
         plan: picture::Plan,

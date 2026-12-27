@@ -12,7 +12,7 @@ The list at the top shows the keys that were given a function. Tap one to change
 
 ## What a key can do
 - **Playback and sound**: jump by any number of seconds, shuffle and repeat, the next audio track or subtitles, a fixed volume, 5.1 surround on or off.
-- **Live TV and radio**: a certain channel or station, the TV guide (as a list or illustrated), a page of [teletext](teletext), back to the last channel, start or stop a recording.
+- **Live TV and radio**: a certain channel or station, the TV guide (as a list or illustrated), a page of [teletext](teletext), back to the last channel, start or stop a recording. The **guide** key shows the TV guide as a list over the channel you are watching, and illustrated when no channel is on.
 - **Music and web**: the queue, a playlist, the last [web page](web) or a bookmarked one, each of your [information pages](info-pages).
 - **Lights**: a room or group on and off, brighter and dimmer, a scene, an atmosphere, a routine.
 - **TV**: on, off, or the picture off while the sound plays on.
@@ -36,6 +36,7 @@ A number key can also have a function of its own, such as *Go to a channel* with
 Keys without a function of their own do what they always do:
 - The **left** and **right** arrows jump 10 seconds in films, **up** and **down** switch channels in [live TV](tv) and stations on the [radio](radio). **OK** plays and pauses, or opens the TV guide on the TV while a channel plays. **Back** returns to the last channel.
 - The **colour keys** show [teletext](teletext) while a channel plays.
+- **Info** shows what is on: the programme, film, station or track.
 - **Record** records the programme on air. To end a recording that is running, press it twice.
 - A remote connected to the player also switches the TV on and off with its power key and changes the volume.
 

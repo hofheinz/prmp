@@ -81,7 +81,7 @@ or empty body.)
 | `forbidden` | 403 | Admin devices only |
 | `no_pairing`, `wrong_code`, `pairing_locked` | 403 | `POST /pair`: no pairing open, wrong code, 5 wrong codes (pairing closed) |
 | `not_found` | 404 | No such item (also: a queue item, page, bookmark or station that is not there) |
-| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `no_mediathek`, `radio_off`, `web_off`, `no_lights`, `no_info_pages` (since 0.8.40) | 404 | That part of the player is switched off or not configured |
+| `no_music`, `no_videos`, `no_tv`, `no_recordings`, `no_online_video`, `no_mediathek`, `no_radio`, `no_web`, `no_lights`, `no_info_pages` | 404 | That part of the player is switched off or not configured |
 | `not_in_wikidata`, `no_picture` | 404 | A download found nothing |
 | `empty_queue`, `tv_in_use`, `last_admin`, `busy`, `recording`, `ambiguous`, `no_source` | 409 | Conflicts: nothing to play; the TV shows another input; the last admin device; a scan or guide update already running, or a recording that needs the tuner; a recording still running; several artists of that name; no guide address |
 | `version_conflict` | 412 | `If-Match` names an older playlist version |
@@ -150,7 +150,7 @@ the same object. Keys:
 | `video` | While mpv plays (a video, channel, recording or online video): title, position, tracks, chapters, disc titles, `channel`, `previous_channel` (`{id, number, name}` of the channel watched before it, or null), `recording`, `online`, `decoder`, `output`, `view`, … ; else null. `online.live`: it is live now, as yt-dlp said before the start; `duration_ms` is then null (since 0.8.38) |
 | `radio` | While a station plays: `{station, state, title, stream_name, codec, bitrate, error}`; else null |
 | `web` | While a page is open: `{bookmark, name, url, title, page, address, back, forward, media, playing, paused, fullscreen, watching, handoff}`; else null. `url`: the address opened, without query and fragment; `page`: the page shown now, likewise; `address`: that page's full address; `back`, `forward`: whether those lead anywhere |
-| `starting` | While something starts: `{kind, id, name, phase}` (`kind` `tv` with an empty `name`: only the TV is switched on, since 0.8.34) with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
+| `starting` | While something starts, also the next one of a list: `{kind, id, name, phase}`, `kind` `video`, `channel`, `recording`, `online`, `web`, `music`, `radio`, `test` (the speaker test) or `tv` (only the TV is switched on), `name` empty where there is none, with `phase` `preparing`, `tv` (switching the TV on) or `opening`; else null |
 | `info` | While an [information page](#information-pages) is on the TV: `{page, item, view, step}`, each from 0 (`item` null: the whole page); else null (since 0.8.40) |
 | `guide_page` | Whether the illustrated TV guide is on the TV (since 0.8.53) |
 | `server` | Only in `GET /status` and the first event: `{name, version, api_version, capabilities}`; `name` is the machine's host name ("prmp" if it has none; always "prmp" before 0.8.9), which apps paired with several players show |
@@ -484,7 +484,7 @@ it is about, and its page. yt-dlp failures: 503 `online_unavailable`, 504
 
 ## Internet radio
 
-Need `[radio] enabled` (else 404 `radio_off`). A station is `{name, url,
+Need `[radio] enabled` (else 404 `no_radio`). A station is `{name, url,
 uuid?, homepage?, favicon?, country?, countrycode?, language?, tags?,
 codec?, bitrate?, hls?, fav_id?, has_logo?, played?}`.
 
@@ -504,7 +504,7 @@ codec?, bitrate?, hls?, fav_id?, has_logo?, played?}`.
 
 ## Web pages
 
-Need `[web] enabled` (else 404 `web_off`). A bookmark is `{id, name, url,
+Need `[web] enabled` (else 404 `no_web`). A bookmark is `{id, name, url,
 fullscreen, play: "browser" | "mpv", start: "confirm" | "auto"}`;
 `fullscreen` is `auto`, `off`, `video`, `key:K` or `click:SELECTOR`.
 Browser failures: 503 `web_error`.

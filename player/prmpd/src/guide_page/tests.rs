@@ -544,3 +544,30 @@ fn dump_guide_page() {
     s.resize(1440.0);
     save("7-narrow", &s, (960, 720));
 }
+
+/// The colour keys are the same colours in both guides.
+#[test]
+fn one_set_of_key_colours() {
+    let of = |ass: &str| ass.as_bytes().chunks(2).rev().map(|c| std::str::from_utf8(c).unwrap()).collect::<String>();
+    use super::draw::{BLUE, GREEN, RED};
+    for (ass, hex) in [(crate::ass::RED, RED), (crate::ass::GREEN, GREEN), (crate::ass::BLUE, BLUE)] {
+        assert_eq!(of(ass), format!("{hex:06X}"));
+    }
+}
+
+/// Another day or evening from the details: those of what is on then.
+#[test]
+fn far_keys_in_the_details() {
+    let now = t(0, 1630);
+    let mut p = page(now);
+    p.key(Key::Ok, now);
+    p.key(Key::Ok, now);
+    assert_eq!(title(&p), "Die Tierärzte: Retter mit Herz");
+    assert_eq!(p.key(Key::Evening, now), Outcome::Redraw);
+    assert_eq!((title(&p), p.details().is_some()), ("Tatort: Der Koffer", true));
+    // Nothing is known of the day before: it stays as it is.
+    let before = p.chosen();
+    p.key(Key::DayBack, now);
+    p.key(Key::DayBack, now);
+    assert!(p.details().is_some() && p.chosen() == before, "{:?}", p.chosen());
+}

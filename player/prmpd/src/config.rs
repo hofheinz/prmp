@@ -102,7 +102,7 @@ impl Default for InputConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct RadioConfig {
     /// Default true. Off: no Radio tab, and `/radio` routes answer 404
-    /// `radio_off`.
+    /// `no_radio`.
     pub enabled: bool,
     /// TCP ports mpv may connect to for streams (the sandbox blocks all
     /// others).
@@ -125,7 +125,7 @@ impl Default for RadioConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct WebConfig {
     /// Default false. Off: no Web tab, and `/web` routes answer 404
-    /// `web_off`.
+    /// `no_web`.
     pub enabled: bool,
     /// The browser (Chromium or a browser built on it; it must speak the
     /// DevTools protocol over `--remote-debugging-pipe`). Default

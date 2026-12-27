@@ -6,10 +6,12 @@
 //! 0.6.13 the apps fetched the guide and sent it (`PUT /tv/guide`, still
 //! accepted).
 
+use crate::clock::now;
 use crate::files::Keep;
 use crate::net::{Net, NetError, short_url};
 use crate::tv::Channels;
-use crate::tv_guide::{Stats, Upload, now};
+use crate::tv_guide::{Stats, Upload};
+use crate::util::web_url;
 use crate::xmltv::{self, Limited, Matcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,7 +47,6 @@ const SOON: Duration = Duration::from_secs(3);
 /// whether it is free; read once it was free [`FREE_LOOKS`] times in a row.
 const LOOK: Duration = Duration::from_secs(30);
 const FREE_LOOKS: u32 = 2;
-const MAX_URL: usize = 2048;
 
 /// Of so many channels the pictures are made ready ahead of time: a list of
 /// a hundred would take several times the traffic, for channels hardly
@@ -147,15 +148,6 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
     T::deserialize(d).map(Some)
 }
 
-/// Guide addresses the player fetches: http(s), without spaces.
-pub fn valid_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"));
-    rest.is_some_and(|r| !r.is_empty() && !r.starts_with('/'))
-        && url.len() <= MAX_URL
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
 impl Source {
     /// This source with `c` applied, or why it cannot be.
     pub fn changed(&self, c: Change) -> Result<Source, String> {
@@ -163,7 +155,7 @@ impl Source {
         if let Some(url) = c.url {
             let url = url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
             if let Some(u) = &url
-                && !valid_url(u)
+                && !web_url(u)
             {
                 return Err("the guide address must be an http or https address".into());
             }
@@ -893,7 +885,7 @@ mod tests {
         for none in [r#"{"url": null}"#, r#"{"url": ""}"#] {
             assert_eq!(s.changed(serde_json::from_str(none).unwrap()).unwrap().url, None);
         }
-        assert!(valid_url("HTTP://127.0.0.1:17880/epg/guide.xml.gz"));
+        assert!(web_url("HTTP://127.0.0.1:17880/epg/guide.xml.gz"));
     }
 
     #[test]

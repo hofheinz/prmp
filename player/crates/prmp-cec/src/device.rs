@@ -297,12 +297,6 @@ impl Cec {
         Ok(())
     }
 
-    /// Tell the TV we no longer have anything to show.
-    pub fn set_inactive_source(&self) -> Result<()> {
-        let (me, pa) = self.me()?;
-        self.transmit(&Message::new(me, LA_TV, op::INACTIVE_SOURCE, &pa_bytes(pa)))
-    }
-
     /// Ask whoever is the active source to announce itself; the answer
     /// arrives asynchronously and updates [`Cec::state`].
     pub fn request_active_source(&self) -> Result<()> {

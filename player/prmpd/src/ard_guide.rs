@@ -587,7 +587,7 @@ mod tests {
         let names = ["Das Erste HD", "WDR HD Köln", "SWR BW HD", "BR Süd HD", "3sat HD", "ZDF HD"];
         let channels: Vec<Channel> =
             names.iter().enumerate().map(|(i, n)| crate::xmltv::tests::channel(i as i64, n, None)).collect();
-        let at = crate::tv_guide::now();
+        let at = crate::clock::now();
         let d = fetch(&net, &channels, at).unwrap();
         println!("{} known, {} days, {} channels", d.known, d.days, d.channels.len());
         assert_eq!(d.known, 5);

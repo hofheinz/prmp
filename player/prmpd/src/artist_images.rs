@@ -24,6 +24,7 @@
 //! requests one after the other. Both get the player's User-Agent.
 
 use crate::net::{Net, NetError, encode};
+use crate::util::is_mbid;
 use crate::video::lookup::{plain_text, search_hits};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -68,14 +69,6 @@ impl Default for Sources {
             mb_gap: Duration::from_millis(1100),
         }
     }
-}
-
-/// A MusicBrainz ID: 36 characters, hex digits and dashes.
-pub fn is_mbid(s: &str) -> bool {
-    s.len() == 36
-        && s.chars()
-            .enumerate()
-            .all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
 /// The artist's own MBID from the library (not a list of several).
@@ -260,7 +253,7 @@ impl ArtistImages {
 
     fn store_in(&self, dir: &Path, name: &str, mut info: Info, data: Option<&[u8]>) -> anyhow::Result<()> {
         info.name = name.to_string();
-        info.fetched = crate::tv_guide::now();
+        info.fetched = crate::clock::now();
         if let Some(d) = data {
             anyhow::ensure!(d.len() as u64 <= MAX_IMAGE, "picture too large");
             let ext = image_kind(d).ok_or_else(|| anyhow::anyhow!("the picture is neither JPEG nor PNG"))?;

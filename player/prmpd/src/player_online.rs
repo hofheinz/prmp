@@ -77,8 +77,8 @@ impl Player {
         self.state.lock().unwrap().online_autoplay.unwrap_or(true)
     }
 
-    pub fn online(&self) -> Option<Arc<Online>> {
-        self.videos.as_ref().and_then(|v| v.online.clone())
+    pub fn online(&self) -> Result<Arc<Online>, Off> {
+        self.videos.as_ref().and_then(|v| v.online.clone()).ok_or(Off(Part::Online))
     }
 
     /// Play the video at `now.index` of a list, from where it was left
@@ -95,74 +95,28 @@ impl Player {
         resume: bool,
         force: bool,
     ) -> Result<(), PlayerError> {
-        let videos =
-            self.videos.clone().ok_or_else(|| PlayerError::BadRequest("online videos are not enabled".into()))?;
-        let online =
-            videos.online.clone().ok_or_else(|| PlayerError::BadRequest("online videos are not enabled".into()))?;
+        let online = self.online()?;
+        let videos = self.videos.clone().ok_or(Off(Part::Online))?;
         if now.index >= now.items.len() {
             return Err(PlayerError::NoSuchItem);
         }
         let item = now.item().clone();
         let start = if resume && !item.live { online.store.resume(&item.url).ok().flatten().unwrap_or(0) } else { 0 };
         let starting = self.starting("online", json!(item.url), &item.title);
-        if !self.on_screen() {
-            starting.phase("tv");
-            self.prepare_tv(force).await?;
-        }
-        // Another video: end it, and show black until this one has the display.
-        if self.video_end(&videos).await {
-            self.display_back().await;
-        }
-        // The radio ends (sound and picture come from mpv now).
-        self.web_yield().await;
-        self.radio_yield().await;
-        if self.state.lock().unwrap().status == Status::Playing {
-            self.halt(Status::Paused);
-            self.save();
-        }
-        starting.phase("opening");
+        self.take_over(&starting, force).await?;
         let target = Target::Online(item.url.clone());
         if item.live {
             videos.streams.forget(&item.url);
         }
-        let mut plan = videos.plan(&target).await;
-        self.hand_over(&videos, &target, &mut plan).await;
-        if let Some(l) = &self.lights {
-            l.suspend(true);
-        }
-        let mpv = match videos.start_with(plan, target.clone(), start, self.mpv_volume()).await {
-            Ok(m) => m,
-            Err(e) => {
-                self.display.acquire();
-                self.after_video();
-                self.power.playback_idle();
-                self.emit_status();
-                return Err(PlayerError::Video(format!("{}: {e}", item.title)));
-            }
-        };
+        let plan = videos.plan(&target).await;
+        let (mpv, target) = self.play_in_mpv(&videos, target, start, plan, &item.title).await?;
         tracing::info!("online: \"{}\" ({})", item.title, short_url(&item.url));
         let now = now.now_live(mpv.live());
         let item = now.item().clone();
-        let active = Active {
-            video: Video::for_stream(&item.title, &item.url),
-            mpv,
-            target,
-            next: Vec::new(),
-            episodes: Arc::default(),
-            stopping: Arc::default(),
-            channel: None,
-            previous_channel: None,
-            recording: None,
-            playlists: Arc::default(),
-            online: Some(now),
-            web: None,
-        };
-        active.label_mpv(self.guide_lang());
-        *videos.active.lock().unwrap() = Some(active.clone());
-        self.power.playback_started();
+        let active =
+            Active { online: Some(now), ..Active::new(Video::for_stream(&item.title, &item.url), mpv, target) };
+        self.now_in_mpv(videos, active, start, true);
         self.online_played(&online, &item);
-        tokio::spawn(self.clone().video_watch(videos, active, start, true));
-        self.emit_status();
         Ok(())
     }
 
@@ -195,10 +149,9 @@ impl Player {
         }
         let pos = fin.position_ms.unwrap_or(0);
         let duration = fin.duration_ms.or(item.duration_ms).unwrap_or(0);
-        let watched = fin.end.as_deref() == Some("eof")
-            || (duration > 0 && pos as f64 >= duration as f64 * super::video_ctl::WATCHED_FRACTION);
-        let keep =
-            !watched && duration >= crate::online::RESUME_MIN_DURATION_MS && pos >= super::video_ctl::MIN_RESUME_MS;
+        let keep = !fin.watched(item.duration_ms)
+            && duration >= crate::online::RESUME_MIN_DURATION_MS
+            && pos >= super::video_ctl::MIN_RESUME_MS;
         if let Err(e) = online.store.set_resume(&item.url, keep.then_some(pos)) {
             tracing::warn!("online: resume position: {e}");
         }
@@ -220,7 +173,7 @@ impl Player {
             return None;
         }
         let online = videos.online.clone()?;
-        let next = o.at(o.index + 1)?;
+        let mut next = o.at(o.index + 1)?;
         let ended = fin.started && fin.end.as_deref() == Some("eof");
         let failed = !fin.started && !fin.gave_up && fin.end.as_deref() != Some("quit");
         // YouTube's bot check fails every next video alike, and each try
@@ -233,45 +186,39 @@ impl Player {
             *skips += 1;
             let msg = fin.not_played();
             tracing::warn!("online: {}: {msg}; next video", short_url(&o.item().url));
-            self.emit(json!({"type": "error", "code": "video_error", "message": format!("{}: {msg}", a.video.title)}));
+            self.video_error(&a.video.title, &msg);
         } else {
             *skips = 0;
         }
         self.online_record(&online, o.item(), fin);
-        let item = next.item().clone();
-        let start = if item.live { 0 } else { online.store.resume(&item.url).ok().flatten().unwrap_or(0) };
-        let target = Target::Online(item.url.clone());
-        if item.live {
-            videos.streams.forget(&item.url);
-        }
-        let m = self.start_following(videos, &target, start).await.ok()?;
-        let next = next.now_live(m.live());
-        let item = next.item().clone();
-        let run = Active {
-            video: Video::for_stream(&item.title, &item.url),
-            mpv: m,
-            target,
-            online: Some(next),
-            ..a.clone()
-        };
-        let current = {
-            let mut cur = videos.active.lock().unwrap();
-            let current = cur.as_ref().is_some_and(|c| Arc::ptr_eq(&c.mpv, &a.mpv));
-            if current {
-                run.label_mpv(self.guide_lang());
-                *cur = Some(run.clone());
+        loop {
+            let item = next.item().clone();
+            let start = if item.live { 0 } else { online.store.resume(&item.url).ok().flatten().unwrap_or(0) };
+            if item.live {
+                videos.streams.forget(&item.url);
             }
-            current
-        };
-        if !current {
-            // Something else was started meanwhile.
-            run.mpv.quit().await;
-            return None;
+            let run = |a: Active| {
+                let now = next.clone().now_live(a.mpv.live());
+                let item = now.item();
+                Active { video: Video::for_stream(&item.title, &item.url), online: Some(now), ..a }
+            };
+            let starting = self.starting_next("online", json!(item.url), &item.title);
+            match self.follow_on(videos, a, &starting, Target::Online(item.url.clone()), start, run).await? {
+                Ok(run) => {
+                    tracing::info!("online: next \"{}\" ({})", item.title, short_url(&item.url));
+                    self.online_played(&online, run.online.as_ref().map_or(&item, |o| o.item()));
+                    return Some(run);
+                }
+                Err(e) => {
+                    self.video_error(&item.title, &e.to_string());
+                    *skips += 1;
+                    if *skips > MAX_SKIPS {
+                        return None;
+                    }
+                    next = next.at(next.index + 1)?;
+                }
+            }
         }
-        tracing::info!("online: next \"{}\" ({})", item.title, short_url(&item.url));
-        self.online_played(&online, &item);
-        self.emit_status();
-        Some(run)
     }
 
     /// The `online` part of the video status.

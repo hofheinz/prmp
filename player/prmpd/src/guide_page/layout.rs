@@ -6,9 +6,11 @@
 
 use super::Row;
 use super::look::{self, Dark};
+use crate::clock::Clock;
+use crate::guide_common::{About, episode, kind_name};
 use crate::guide_kind::Kind;
-use crate::screen_guide::{Clock, Lang};
 use crate::tv_guide::{Guide, Programme};
+use crate::words::Lang;
 use prmp_info::canvas::Style;
 use std::sync::Arc;
 
@@ -383,36 +385,16 @@ pub fn print_time(t: i64, clock: Clock, lang: Lang) -> String {
     format!("{}{}{:02}", tm.tm_hour, if lang == Lang::De { '.' } else { ':' }, tm.tm_min)
 }
 
-/// Whether a subtitle is only the day of the programme ("Sendung vom
-/// 24.12.2026", "2026-12-24").
-fn only_a_date(s: &str) -> bool {
-    let s = s.trim();
-    let Some(at) = s.find(|c: char| c.is_ascii_digit()) else { return false };
-    let (before, date) = s.split_at(at);
-    let word = before.chars().count() <= 21
-        && before.chars().all(|c| c.is_alphabetic() || c == ' ' || c == ':')
-        && (before.is_empty() || before.ends_with([' ', ':']));
-    let number = |t: &str, digits: &[usize]| digits.contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
-    let german = date.split('.').map(str::trim).collect::<Vec<_>>();
-    let iso = date.split('-').collect::<Vec<_>>();
-    word && (matches!(german[..], [d, m, y] if number(d, &[1, 2]) && number(m, &[1, 2]) && number(y, &[2, 4]))
-        || matches!(iso[..], [y, m, d] if number(y, &[4]) && number(m, &[2]) && number(d, &[2])))
-}
-
 /// What is printed under a programme's title: the second line's parts and
 /// the text. ARD's texts begin with "Spielfilm Deutschland 2022 +++": that
 /// is for the second line, unless it has something better. The year only
 /// where it says something: for a film, and for an episode or documentary
 /// that is older than this showing.
 pub fn printed(p: &Programme, clock: Clock, lang: Lang) -> (Vec<String>, Option<String>) {
-    let text = p.desc.as_deref().map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "));
-    let cut = text.as_deref().and_then(|t| Some((t, t.find("+++")?)));
-    let cut = cut.filter(|(t, at)| (1..=100).contains(&t[..*at].chars().count())).map(|c| c.1);
-    let (intro, text) = match (text, cut) {
-        (Some(t), Some(at)) => (Some(t[..at].trim().to_string()), Some(t[at + 3..].trim().to_string())),
-        (t, _) => (None, t),
-    };
-    let name = p.subtitle.clone().filter(|s| !only_a_date(s)).or(intro).filter(|s| !s.is_empty());
+    let of = About::of(p);
+    let line = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = of.subtitle.or(of.intro).map(str::to_string);
+    let text = of.text.map(line);
     let shown_in = clock.tm(p.start).tm_year + 1900;
     let year = p.year.filter(|y| {
         let said = p.title.contains(&y.to_string()) || name.as_deref().is_some_and(|n| n.contains(&y.to_string()));
@@ -428,15 +410,6 @@ pub fn printed(p: &Programme, clock: Clock, lang: Lang) -> (Vec<String>, Option<
     };
     let episode = p.episode.as_deref().filter(|e| !yearly(e)).map(|e| episode(e, lang));
     (name.into_iter().chain(episode).chain(year.map(|y| y.to_string())).collect(), text.filter(|t| !t.is_empty()))
-}
-
-/// An episode as shown: "S2 E5", or a bare number with the word for it.
-pub fn episode(e: &str, lang: Lang) -> String {
-    if !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit()) {
-        format!("{} {e}", if lang == Lang::De { "Folge" } else { "Episode" })
-    } else {
-        e.to_string()
-    }
 }
 
 /// Channel names for the heads of the columns: without "HD", where that
@@ -637,7 +610,7 @@ impl Setter<'_> {
             && let Some(k) = p.kind
         {
             let style = look::KIND.color(look::kind_color(Some(k)));
-            let text = look::kind_name(k, self.lang).to_uppercase();
+            let text = kind_name(k, self.lang).to_uppercase();
             texts.push(Text { x: 0.0, y: y + look::KIND_LINE / 2.0, text, style });
             y += look::KIND_LINE;
         }

@@ -6,15 +6,15 @@
 //! `player_radio.rs`: mpv receives and decodes the stream, the music
 //! engine plays it.
 
+use crate::db::Db;
 use crate::net::{Net, NetError, encode};
+use crate::util::{clip, clip_opt, is_false, web_url};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Mutex;
 
-/// Longest stream or web address accepted.
-pub const MAX_URL: usize = 2048;
 /// Favourites kept at most.
 pub const MAX_FAVORITES: usize = 500;
 /// Stations kept in the recently played list.
@@ -32,32 +32,9 @@ const FALLBACK_SERVERS: &[&str] =
 /// The name whose addresses are all the directory's servers.
 const ALL_SERVERS: &str = "all.api.radio-browser.info";
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
 /// A directory id (a UUID): hex digits and dashes.
 pub fn valid_uuid(uuid: &str) -> bool {
     (32..=36).contains(&uuid.len()) && uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-}
-
-/// An http(s) address.
-pub fn valid_url(url: &str) -> bool {
-    let Some((scheme, rest)) = url.split_once("://") else { return false };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-        && !host.is_empty()
-        && !host.starts_with('-')
-        && url.len() <= MAX_URL
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
-fn clip(s: &str, max: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
-}
-
-fn clip_opt(s: Option<&str>, max: usize) -> Option<String> {
-    s.map(|s| clip(s, max)).filter(|s| !s.is_empty())
 }
 
 /// A radio station as lists show it (search results, favourites, recent).
@@ -111,7 +88,7 @@ impl Station {
     /// cleared. The name defaults to the address.
     pub fn clean(mut self) -> Option<Station> {
         self.url = self.url.trim().to_string();
-        if !valid_url(&self.url) {
+        if !web_url(&self.url) {
             return None;
         }
         self.name = clip(&self.name, 200);
@@ -121,7 +98,7 @@ impl Station {
         self.uuid = clip_opt(self.uuid.as_deref(), 64)
             .filter(|u| u.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
             .map(|u| u.to_ascii_lowercase());
-        let web = |u: Option<String>| u.map(|u| u.trim().to_string()).filter(|u| valid_url(u));
+        let web = |u: Option<String>| u.map(|u| u.trim().to_string()).filter(|u| web_url(u));
         self.homepage = web(self.homepage);
         self.favicon = web(self.favicon);
         self.country = clip_opt(self.country.as_deref(), 100);
@@ -188,7 +165,7 @@ fn text(v: &Value, k: &str) -> Option<String> {
 
 /// A station as the directory describes it.
 pub fn parse_station(v: &Value) -> Option<Station> {
-    let url = text(v, "url_resolved").filter(|u| valid_url(u.trim())).or_else(|| text(v, "url"))?;
+    let url = text(v, "url_resolved").filter(|u| web_url(u.trim())).or_else(|| text(v, "url"))?;
     let tags = v["tags"].as_str().unwrap_or("").split(',').map(str::to_string).collect();
     let bitrate = v["bitrate"].as_u64().map(|b| b as u32);
     Station {
@@ -471,24 +448,16 @@ pub struct Change {
 }
 
 pub struct RadioStore {
-    conn: Mutex<Connection>,
+    db: Db,
 }
 
 impl RadioStore {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        let version = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
-        anyhow::ensure!(version <= MIGRATIONS.len(), "radio.db is from a newer prmp version");
-        for (i, m) in MIGRATIONS.iter().enumerate().skip(version) {
-            conn.execute_batch(&format!("BEGIN; {m}; PRAGMA user_version = {}; COMMIT;", i + 1))?;
-        }
-        Ok(RadioStore { conn: Mutex::new(conn) })
+        Ok(RadioStore { db: Db::open(path, MIGRATIONS)? })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+        self.db.conn()
     }
 
     fn row(r: &rusqlite::Row) -> rusqlite::Result<Option<Station>> {
@@ -543,7 +512,7 @@ impl RadioStore {
         }
         tx.execute(
             "INSERT INTO favorites(position, url, station, added) VALUES(?1, ?2, ?3, ?4)",
-            params![n, s.url, to_json(&s), crate::state::now()],
+            params![n, s.url, to_json(&s), crate::clock::now()],
         )?;
         let id = tx.last_insert_rowid();
         let mut ids: Vec<i64> = Self::order(&tx)?;
@@ -579,7 +548,7 @@ impl RadioStore {
         }
         if let Some(u) = c.url {
             let u = u.trim().to_string();
-            if !valid_url(&u) {
+            if !web_url(&u) {
                 return Err(EditError::Bad("an http(s) stream address is needed".into()));
             }
             if u != s.url && self.find(&u, None)?.is_some() {
@@ -646,7 +615,7 @@ impl RadioStore {
         conn.execute(
             "INSERT INTO logos(favorite, data, fetched) VALUES(?1, ?2, ?3)
              ON CONFLICT(favorite) DO UPDATE SET data = excluded.data, fetched = excluded.fetched",
-            params![id, data, crate::state::now()],
+            params![id, data, crate::clock::now()],
         )?;
         Ok(true)
     }
@@ -665,7 +634,7 @@ impl RadioStore {
         conn.execute(
             "INSERT INTO recent(url, station, played) VALUES(?1, ?2, ?3)
              ON CONFLICT(url) DO UPDATE SET station = excluded.station, played = excluded.played",
-            params![s.url, to_json(&s), crate::state::now()],
+            params![s.url, to_json(&s), crate::clock::now()],
         )?;
         conn.execute(
             "DELETE FROM recent WHERE url NOT IN (SELECT url FROM recent ORDER BY played DESC, rowid DESC LIMIT ?1)",

@@ -30,6 +30,7 @@
 
 use crate::config::{Config, WebConfig};
 use crate::files::Keep;
+use crate::util::web_url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -41,8 +42,6 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{broadcast, oneshot};
 
-/// Longest URL accepted (bytes).
-pub const MAX_URL: usize = 2048;
 /// Longest bookmark name kept (characters; longer ones are cut).
 pub const MAX_NAME: usize = 100;
 /// Most bookmarks kept.
@@ -166,7 +165,7 @@ pub struct Bookmark {
     /// Shown in the app; at most [`MAX_NAME`] characters, the URL's host
     /// when none is given.
     pub name: String,
-    /// An http(s) URL ([`valid_url`]).
+    /// An http(s) URL ([`crate::util::web_url`]).
     pub url: String,
     /// See [`Fullscreen`] (`auto`, `off`, `video`, `key:K`, `click:SEL`).
     #[serde(default = "auto")]
@@ -181,16 +180,6 @@ pub struct Bookmark {
 
 fn auto() -> String {
     "auto".into()
-}
-
-/// An http(s) URL the browser may open.
-pub fn valid_url(url: &str) -> bool {
-    let Some((scheme, rest)) = url.split_once("://") else { return false };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-        && !host.is_empty()
-        && url.len() <= MAX_URL
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 /// Whether `url` points at the player itself: `localhost` (and
@@ -343,7 +332,7 @@ impl Store {
     fn apply(b: &mut Bookmark, e: BookmarkEdit) -> Result<(), WebError> {
         if let Some(url) = e.url {
             let url = url.trim().to_string();
-            if !valid_url(&url) {
+            if !web_url(&url) {
                 return Err(WebError::Invalid("an http(s) address is needed".into()));
             }
             b.url = url;
