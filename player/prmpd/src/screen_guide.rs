@@ -12,6 +12,7 @@
 //! This module holds the list, what the keys do to it and the drawing;
 //! `player_guide.rs` connects it to the player, the remote and mpv.
 
+use crate::guide_common::{Button, Planned, beside, buttons, first_button, recording};
 use crate::tv_guide::{Guide, Programme};
 use std::sync::Arc;
 
@@ -68,8 +69,11 @@ pub enum Key {
     /// The same time a day earlier or later.
     DayBack,
     DayForward,
-    /// The highlighted channel's programmes, or all channels again.
+    /// The next view of the guide: the highlighted channel's programmes,
+    /// the illustrated guide ([`crate::guide_page`]), all channels again.
     Channel,
+    /// Record the highlighted programme, or no longer (0.8.53).
+    Record,
 }
 
 impl Key {
@@ -88,6 +92,7 @@ impl Key {
             "day_back" => Key::DayBack,
             "day_forward" => Key::DayForward,
             "channel" => Key::Channel,
+            "record" => Key::Record,
             _ => return None,
         })
     }
@@ -100,6 +105,11 @@ pub enum Outcome {
     /// Switch to this channel (and close the guide).
     Switch(i64),
     Close,
+    /// Record the highlighted programme, or no longer.
+    Record,
+    /// Go on in the illustrated guide, at this channel and time (none:
+    /// now).
+    Illustrated(i64, Option<i64>),
 }
 
 /// When the evening's programmes begin (hour, minute): the time German
@@ -120,7 +130,7 @@ pub enum Clock {
 }
 
 impl Clock {
-    fn tm(self, t: i64) -> libc::tm {
+    pub fn tm(self, t: i64) -> libc::tm {
         let tt = t as libc::time_t;
         // SAFETY: a tm of zeros is valid; both pointers are too, and the
         // functions are thread-safe.
@@ -136,7 +146,7 @@ impl Clock {
     }
 
     /// The time of a date; days past the month's end count on.
-    fn time(self, mut tm: libc::tm) -> i64 {
+    pub fn time(self, mut tm: libc::tm) -> i64 {
         tm.tm_isdst = -1;
         // SAFETY: tm is valid.
         unsafe {
@@ -167,29 +177,38 @@ impl Clock {
     }
 
     /// The same time of day `n` days later.
-    fn days_later(self, t: i64, n: i32) -> i64 {
+    pub fn days_later(self, t: i64, n: i32) -> i64 {
         let mut tm = self.tm(t);
         tm.tm_mday += n;
         self.time(tm)
     }
 
-    /// The day of `t`, seen from `now`: "Today", "Fri 25 Dec".
-    fn day(self, t: i64, now: i64, lang: Lang) -> String {
+    /// "Today", "Tomorrow" or "Yesterday", if `t` is then, seen from `now`.
+    pub fn near(self, t: i64, now: i64, lang: Lang) -> Option<&'static str> {
         let w = lang.words();
         let d = self.tm(t);
         let is = |n: i32| {
             let o = self.tm(self.days_later(now, n));
             (o.tm_year, o.tm_yday) == (d.tm_year, d.tm_yday)
         };
-        for (n, word) in [(0, w.today), (1, w.tomorrow), (-1, w.yesterday)] {
-            if is(n) {
-                return word.to_string();
-            }
+        [(0, w.today), (1, w.tomorrow), (-1, w.yesterday)].into_iter().find(|(n, _)| is(*n)).map(|(_, word)| word)
+    }
+
+    /// The day of `t`, seen from `now`: "Today", "Fri 25 Dec".
+    pub fn day(self, t: i64, now: i64, lang: Lang) -> String {
+        if let Some(word) = self.near(t, now, lang) {
+            return word.to_string();
         }
-        let weekday = w.weekdays[d.tm_wday.rem_euclid(7) as usize];
+        let weekday = lang.words().weekdays[self.tm(t).tm_wday.rem_euclid(7) as usize];
+        format!("{weekday} {}", self.date(t, lang))
+    }
+
+    /// The date of `t`: "25 Dec".
+    pub fn date(self, t: i64, lang: Lang) -> String {
+        let d = self.tm(t);
         match lang {
-            Lang::De => format!("{weekday} {}.{}.", d.tm_mday, d.tm_mon + 1),
-            Lang::En => format!("{weekday} {} {}", d.tm_mday, MONTHS[d.tm_mon.rem_euclid(12) as usize]),
+            Lang::De => format!("{}.{}.", d.tm_mday, d.tm_mon + 1),
+            Lang::En => format!("{} {}", d.tm_mday, MONTHS[d.tm_mon.rem_euclid(12) as usize]),
         }
     }
 }
@@ -290,13 +309,13 @@ pub(crate) struct Words {
     pub hint_programmes: &'static str,
     pub hint_info: &'static str,
     pub hint_one: &'static str,
-    pub hint_all: &'static str,
+    pub hint_pictures: &'static str,
     pub hint_watch: &'static str,
     pub hint_switch: &'static str,
     pub hint_close: &'static str,
     pub hint_now: &'static str,
     pub hint_all_back: &'static str,
-    // The details of a programme (0.8.32).
+    // The details of a programme (0.8.32), and their buttons (0.8.53).
     pub hint_details: &'static str,
     pub hint_list: &'static str,
     pub with_subtitles: &'static str,
@@ -345,9 +364,44 @@ pub(crate) struct Words {
     pub recording: &'static str,
     pub recording_until: &'static str,
     pub recording_ends: &'static str,
+    pub recording_failed: &'static str,
     pub surround: &'static str,
     pub surround_preset: &'static str,
     pub nothing_on: &'static str,
+    // Recording from the guides (0.8.53).
+    pub watch: &'static str,
+    pub to_channel: &'static str,
+    pub record: &'static str,
+    pub record_rest: &'static str,
+    pub record_cancel: &'static str,
+    pub record_stop: &'static str,
+    pub recording_planned: &'static str,
+    pub recording_now: &'static str,
+    pub recording_cancelled: &'static str,
+    pub record_stop_ask: &'static str,
+    // The illustrated guide (0.8.53, `guide_page`).
+    /// From Sunday on.
+    pub long_weekdays: [&'static str; 7],
+    pub channels: &'static str,
+    pub of: &'static str,
+    pub more: &'static str,
+    pub key_back: &'static str,
+    pub does_text: &'static str,
+    pub does_buttons: &'static str,
+    pub does_page: &'static str,
+    pub does_programmes: &'static str,
+    pub does_record: &'static str,
+    pub does_not_record: &'static str,
+    pub does_leaf: &'static str,
+    pub does_channels: &'static str,
+    pub does_time: &'static str,
+    pub does_day: &'static str,
+    pub does_choose: &'static str,
+    pub does_close: &'static str,
+    pub does_now: &'static str,
+    pub does_press: &'static str,
+    pub does_details: &'static str,
+    pub does_list: &'static str,
 }
 
 const EN: Words = Words {
@@ -369,13 +423,13 @@ const EN: Words = Words {
     hint_programmes: "▲▼ programme    ◀ ▶ channel    ◀◀ ▶▶ day",
     hint_info: "Details",
     hint_one: "This channel",
-    hint_all: "All channels",
+    hint_pictures: "With pictures",
     hint_watch: "OK watch",
     hint_switch: "OK go to channel",
     hint_close: "Back close",
     hint_now: "Back to now",
     hint_all_back: "Back to all",
-    hint_details: "▲▼ scroll    ◀ ▶ programme before, after",
+    hint_details: "▲▼ scroll    ◀ ▶ choose    OK press",
     hint_list: "Back to the list",
     with_subtitles: "Subtitles",
     with_ad: "Audio description",
@@ -418,11 +472,43 @@ const EN: Words = Words {
     repeat_all: "All tracks",
     repeat_one: "One track",
     recording: "Recording",
-    recording_until: "until",
-    recording_ends: "Ended",
+    recording_until: "Recording until",
+    recording_ends: "Recording stopped",
+    recording_failed: "Not recorded",
     surround: "5.1 surround",
     surround_preset: "Surround sound",
     nothing_on: "Nothing is playing",
+    watch: "Watch",
+    to_channel: "Go to channel",
+    record: "Record",
+    record_rest: "Record the rest",
+    record_cancel: "Cancel the recording",
+    record_stop: "Stop recording",
+    recording_planned: "Recording planned",
+    recording_now: "Recording now",
+    recording_cancelled: "Recording cancelled",
+    record_stop_ask: "Press again to stop",
+    long_weekdays: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+    channels: "Channels",
+    of: "of",
+    more: "more",
+    key_back: "Back",
+    does_text: "scroll",
+    does_buttons: "choose",
+    does_page: "to the page",
+    does_programmes: "programme",
+    does_record: "record",
+    does_not_record: "do not record",
+    does_leaf: "turn pages",
+    does_channels: "channels",
+    does_time: "time of day",
+    does_day: "day",
+    does_choose: "choose",
+    does_close: "close",
+    does_now: "to now",
+    does_press: "press",
+    does_details: "details",
+    does_list: "list",
 };
 
 const DE: Words = Words {
@@ -444,13 +530,13 @@ const DE: Words = Words {
     hint_programmes: "▲▼ Sendung    ◀ ▶ Sender    ◀◀ ▶▶ Tag",
     hint_info: "Details",
     hint_one: "Dieser Sender",
-    hint_all: "Alle Sender",
+    hint_pictures: "Mit Bildern",
     hint_watch: "OK ansehen",
     hint_switch: "OK zum Sender",
     hint_close: "Zurück schließen",
     hint_now: "Zurück zu jetzt",
     hint_all_back: "Zurück zu allen",
-    hint_details: "▲▼ blättern    ◀ ▶ Sendung davor, danach",
+    hint_details: "▲▼ blättern    ◀ ▶ wählen    OK drücken",
     hint_list: "Zurück zur Liste",
     with_subtitles: "Untertitel",
     with_ad: "Audiodeskription",
@@ -493,11 +579,43 @@ const DE: Words = Words {
     repeat_all: "Alle Titel",
     repeat_one: "Einen Titel",
     recording: "Aufnahme",
-    recording_until: "bis",
-    recording_ends: "Beendet",
+    recording_until: "Aufnahme bis",
+    recording_ends: "Aufnahme beendet",
+    recording_failed: "Nicht aufgenommen",
     surround: "5.1-Surround",
     surround_preset: "Raumklang",
     nothing_on: "Es läuft nichts",
+    watch: "Ansehen",
+    to_channel: "Zum Sender",
+    record: "Aufnehmen",
+    record_rest: "Den Rest aufnehmen",
+    record_cancel: "Aufnahme absagen",
+    record_stop: "Aufnahme beenden",
+    recording_planned: "Aufnahme geplant",
+    recording_now: "Wird gerade aufgenommen",
+    recording_cancelled: "Aufnahme abgesagt",
+    record_stop_ask: "Zum Beenden noch einmal drücken",
+    long_weekdays: ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"],
+    channels: "Sender",
+    of: "von",
+    more: "weitere",
+    key_back: "Zurück",
+    does_text: "blättern",
+    does_buttons: "wählen",
+    does_page: "zur Seite",
+    does_programmes: "Sendung",
+    does_record: "aufnehmen",
+    does_not_record: "nicht aufnehmen",
+    does_leaf: "blättern",
+    does_channels: "Sender",
+    does_time: "Tageszeit",
+    does_day: "Tag",
+    does_choose: "auswählen",
+    does_close: "schließen",
+    does_now: "zu jetzt",
+    does_press: "drücken",
+    does_details: "Details",
+    does_list: "Liste",
 };
 
 /// The guide on the screen: the channels, the one highlighted, the time
@@ -515,6 +633,11 @@ pub struct Screen {
     /// The details of the highlighted programme are shown instead of the
     /// list, from this line of the text on.
     pub details: Option<usize>,
+    /// The button below them that OK presses (0.8.53).
+    pub button: usize,
+    /// The recordings planned and running (0.8.53); `None`: the player does
+    /// not record.
+    pub planned: Option<Vec<Planned>>,
     clock: Clock,
     /// When it was last drawn or got a key.
     looked: i64,
@@ -532,9 +655,41 @@ impl Screen {
             view: View::Channels,
             playing,
             details: None,
+            button: 0,
+            planned: None,
             clock: Clock::Local,
             looked: now,
         }
+    }
+
+    /// From the other guide: show this channel, and that time if anything
+    /// is known of it.
+    pub fn go_to(&mut self, channel: i64, at: Option<i64>, now: i64) {
+        self.at = self.rows.iter().position(|r| r.id == channel).unwrap_or(self.at);
+        if let Some(t) = at {
+            self.jump(t, now);
+        }
+    }
+
+    /// The highlighted channel and its programme, to record it.
+    pub fn highlighted(&self, now: i64) -> Option<(i64, &Programme)> {
+        Some((self.rows.get(self.at)?.id, self.programme(now)?))
+    }
+
+    /// The recording of programme `p` of channel `id`.
+    fn recording(&self, id: i64, p: &Programme) -> Option<&Planned> {
+        recording(self.planned.as_deref()?, id, p, self.of(id))
+    }
+
+    /// Show the details of the highlighted programme, if anything is known
+    /// of it, with the button that fits it.
+    fn open_details(&mut self, now: i64) {
+        self.button = self.programme(now).map_or(0, |p| first_button(p, now, self.planned.is_some()));
+        self.details = self.programme(now).map(|_| 0);
+    }
+
+    fn buttons(&self, now: i64) -> &'static [Button] {
+        self.programme(now).map_or(&[Button::Watch], |p| buttons(p, now, self.planned.is_some()))
     }
 
     /// New contents (time went on, the list changed): the same channel
@@ -700,14 +855,20 @@ impl Screen {
         // A page overlaps the one before by a line.
         let page = DETAIL_LINES - 1;
         let when = self.when;
+        let buttons = self.buttons(now);
+        self.button = self.button.min(buttons.len() - 1);
         match k {
             Key::Up => self.details = Some(line.min(last).saturating_sub(1)),
             Key::Down => self.details = Some((line + 1).min(last)),
             Key::PageUp => self.details = Some(line.min(last).saturating_sub(page)),
             Key::PageDown => self.details = Some((line + page).min(last)),
-            Key::Left => self.walk(false, now),
-            Key::Right => self.walk(true, now),
+            Key::Left | Key::Right => match beside(self.button, buttons.len(), k == Key::Right) {
+                Some(b) => self.button = b,
+                None => self.walk(k == Key::Right, now),
+            },
+            Key::Ok if buttons[self.button] == Button::Record => return Outcome::Record,
             Key::Ok => return Outcome::Switch(self.rows[self.at].id),
+            Key::Record => return Outcome::Record,
             Key::Back | Key::Info => self.details = None,
             Key::Channel => (self.view, self.details) = (View::Programmes, None),
             Key::Evening | Key::DayBack | Key::DayForward => {
@@ -718,6 +879,15 @@ impl Screen {
             self.details = self.programme(now).map(|_| 0);
         }
         Outcome::Redraw
+    }
+
+    /// To the illustrated guide, with the channel and time highlighted.
+    fn illustrated(&self) -> Outcome {
+        let at = match self.when {
+            When::At(t) => Some(t),
+            When::Now | When::Next => None,
+        };
+        Outcome::Illustrated(self.rows[self.at].id, at)
     }
 
     /// A key while one channel's programmes are shown.
@@ -737,8 +907,10 @@ impl Screen {
             Key::Left => self.at = (self.at + n - 1) % n,
             Key::Right => self.at = (self.at + 1) % n,
             Key::Ok => return Outcome::Switch(self.rows[self.at].id),
-            Key::Back | Key::Channel => self.view = View::Channels,
-            Key::Info => self.details = self.programme(now).map(|_| 0),
+            Key::Back => self.view = View::Channels,
+            Key::Channel => return self.illustrated(),
+            Key::Record => return Outcome::Record,
+            Key::Info => self.open_details(now),
             Key::Evening | Key::DayBack | Key::DayForward => {
                 self.far(k, now);
             }
@@ -773,7 +945,8 @@ impl Screen {
             Key::Back if matches!(self.when, When::At(_)) => self.when = When::Now,
             Key::Back => return Outcome::Close,
             // Nothing known of the programme: nothing to show.
-            Key::Info => self.details = self.programme(now).map(|_| 0),
+            Key::Info => self.open_details(now),
+            Key::Record => return Outcome::Record,
             Key::Channel => self.view = View::Programmes,
             Key::Evening | Key::DayBack | Key::DayForward => {
                 self.far(k, now);
@@ -855,6 +1028,7 @@ impl Screen {
             let begins = matches!(self.when, When::At(t) if p.start > t - SOON);
             let c = if begins { WHITE } else { grey };
             out.push(text(COL_TIME, cy, Align::Left, 32, c, &self.clock.hm(p.start), None, false));
+            self.record_mark(out, COL_TITLE - 22, cy, r.id, p);
             let clip = Some((COL_TITLE, COL_RIGHT - 24));
             out.push(text(COL_TITLE, cy, Align::Left, 36, WHITE, &cut(&p.title, 44), clip, false));
             // How far it is at that time; how long it takes if it only begins.
@@ -867,6 +1041,13 @@ impl Screen {
                 }
             };
             out.push(text(x1 - 40, cy, Align::Right, 30, grey, &right, None, false));
+        }
+    }
+
+    /// A red dot at a programme that is or will be recorded.
+    fn record_mark(&self, out: &mut Vec<String>, x: i32, y: i32, id: i64, p: &Programme) {
+        if self.recording(id, p).is_some() {
+            out.push(text(x, y, Align::Center, 30, RED, "●", None, true));
         }
     }
 
@@ -902,6 +1083,7 @@ impl Screen {
             let grey = if i == at { LIGHT } else { GREY };
             let (c, bright) = (if live { ACCENT } else { grey }, if over { grey } else { WHITE });
             out.push(text(COL_START, cy, Align::Left, 32, c, &self.clock.hm(p.start), None, false));
+            self.record_mark(out, COL_START_TITLE - 18, cy, r.id, p);
             let subtitle = p.subtitle.as_deref().map(str::trim).filter(|s| !s.is_empty() && *s != p.title);
             let title = cut(&p.title, 64);
             let more = subtitle
@@ -976,10 +1158,12 @@ impl Screen {
         let (keys, blue, back) = match (self.view, self.when) {
             (View::Channels, When::At(_)) => (w.hint_channels, w.hint_one, w.hint_now),
             (View::Channels, _) => (w.hint_channels, w.hint_one, w.hint_close),
-            (View::Programmes, _) => (w.hint_programmes, w.hint_all, w.hint_all_back),
+            (View::Programmes, _) => (w.hint_programmes, w.hint_pictures, w.hint_all_back),
         };
         let mut parts = vec![(GREY, false, keys)];
-        for (c, s) in [(GREEN, evening.as_str()), (YELLOW, w.hint_info), (BLUE, blue)] {
+        let record = self.planned.is_some().then_some((RED, w.record));
+        let colours = [(GREEN, evening.as_str()), (YELLOW, w.hint_info), (BLUE, blue)];
+        for (c, s) in record.into_iter().chain(colours) {
             parts.extend([(GREY, false, "    "), (c, false, "● "), (GREY, false, s)]);
         }
         let ok = self.hint_ok(now, lang);
@@ -1006,6 +1190,7 @@ impl Screen {
             When::At(_) => self.clock.day(p.start, now, lang),
             _ => self.when_words(now, lang),
         };
+        let rec = self.recording(r.id, p);
         let number = if r.number > 0 { format!("{}  ", r.number) } else { String::new() };
         let head = format!("{number}{}  ·  {when}", cut(&r.name, 40));
         out.push(text(left, head_y, Align::Left, 40, WHITE, &head, None, true));
@@ -1037,7 +1222,11 @@ impl Screen {
         .into_iter()
         .flatten()
         .collect();
-        out.push(text(left, y + 96, Align::Left, 30, ACCENT, &cut(&facts.join("  ·  "), 100), clip, false));
+        out.push(text(left, y + 96, Align::Left, 30, ACCENT, &cut(&facts.join("  ·  "), 80), clip, false));
+        if let Some(rec) = rec {
+            let word = format!("● {}", if rec.running { w.recording_now } else { w.recording_planned });
+            out.push(text(right, y + 96, Align::Right, 30, RED, &word, None, true));
+        }
         out.push(rect(x0 + 24, DETAIL_Y - 12, x1 - 24, DETAIL_Y - 10, GREY, "80"));
         // The text, as much as fits.
         let lines = describe(p);
@@ -1057,9 +1246,56 @@ impl Screen {
             out.push(rect(SCROLL_X, top, SCROLL_X + 6, top + h, GREY, "B0"));
             out.push(rect(SCROLL_X, top + part(from), SCROLL_X + 6, top + part(from + DETAIL_LINES), WHITE, "10"));
         }
-        let hint = [w.hint_details, self.hint_ok(now, lang), w.hint_list].join("    ");
+        self.render_buttons(&mut out, p, rec, now, lang);
+        let hint = [w.hint_details, w.hint_list].join("    ");
         out.push(text((x0 + x1) / 2, PANEL_Y1 - 28, Align::Center, 26, GREY, &hint, None, false));
         out.join("\n")
+    }
+
+    /// The buttons under the details, and at their sides the channel's
+    /// programmes before and after.
+    fn render_buttons(&self, out: &mut Vec<String>, p: &Programme, rec: Option<&Planned>, now: i64, lang: Lang) {
+        let y = BUTTON_Y + BUTTON_H / 2;
+        let all: Vec<(String, i32)> = self
+            .buttons(now)
+            .iter()
+            .map(|b| {
+                let label = b.label(p, now, rec, lang);
+                // As in the app: a ring where nothing is planned yet.
+                let mark = if rec.is_some() { "●" } else { "○" };
+                let label = if *b == Button::Record { format!("{mark}  {label}") } else { label.to_string() };
+                let width = label.chars().map(char_width).sum::<u32>() * 32 / 1000 + 56;
+                (label, width as i32)
+            })
+            .collect();
+        let total = all.iter().map(|b| b.1).sum::<i32>() + 20 * (all.len() as i32 - 1);
+        let from = (PANEL_X0 + PANEL_X1 - total) / 2;
+        let mut x = from;
+        for (i, (label, width)) in all.iter().enumerate() {
+            let chosen = i == self.button.min(all.len() - 1);
+            let (ground, ink) = if chosen { (HIGHLIGHT, WHITE) } else { ("3A3430", LIGHT) };
+            out.push(rect(x, BUTTON_Y, x + width, BUTTON_Y + BUTTON_H, ground, "00"));
+            if chosen {
+                out.push(rect(x, BUTTON_Y + BUTTON_H - 4, x + width, BUTTON_Y + BUTTON_H, WHITE, "00"));
+            }
+            let label = match label.split_at_checked("●".len()) {
+                Some((mark @ ("●" | "○"), rest)) => vec![(RED, true, mark), (ink, chosen, rest)],
+                _ => vec![(ink, chosen, label.as_str())],
+            };
+            out.push(runs(x + width / 2, y, Align::Center, 32, &label, None));
+            x += width + 20;
+        }
+        let l = self.list();
+        let side = |p: &Programme| format!("{}  {}", self.clock.hm(p.start), p.title);
+        let (left, right) = (PANEL_X0 + 32, PANEL_X1 - 32);
+        if let Some(b) = before(l, p.start) {
+            let s = format!("◀  {}", cut(&side(b), 34));
+            out.push(text(left, y, Align::Left, 26, GREY, &s, Some((left, from - 24)), false));
+        }
+        if let Some(a) = after(l, p.start) {
+            let s = format!("{}  ▶", cut(&side(a), 34));
+            out.push(text(right, y, Align::Right, 26, GREY, &s, Some((x + 4, right)), false));
+        }
     }
 }
 
@@ -1142,7 +1378,7 @@ const ROW_H: i32 = 60;
 const DETAIL_H: i32 = 196;
 const FOOTER_H: i32 = 52;
 const PANEL_Y1: i32 = HEIGHT - 40;
-const PANEL_Y0: i32 = PANEL_Y1 - (HEADER_H + 8 + ROWS as i32 * ROW_H + 16 + DETAIL_H + FOOTER_H);
+pub const PANEL_Y0: i32 = PANEL_Y1 - (HEADER_H + 8 + ROWS as i32 * ROW_H + 16 + DETAIL_H + FOOTER_H);
 const COL_NUM: i32 = PANEL_X0 + 120;
 const COL_NAME: i32 = PANEL_X0 + 148;
 const COL_TIME: i32 = PANEL_X0 + 560;
@@ -1156,7 +1392,10 @@ const COL_START_TITLE: i32 = PANEL_X0 + 330;
 /// The details' text: where it starts, its lines, and the scroll bar.
 const DETAIL_Y: i32 = PANEL_Y0 + HEADER_H + 180;
 const DETAIL_LINE_H: i32 = 42;
-pub const DETAIL_LINES: usize = ((PANEL_Y1 - FOOTER_H - DETAIL_Y) / DETAIL_LINE_H) as usize;
+/// The buttons below it.
+const BUTTON_H: i32 = 54;
+const BUTTON_Y: i32 = PANEL_Y1 - FOOTER_H - BUTTON_H - 6;
+pub const DETAIL_LINES: usize = ((BUTTON_Y - 10 - DETAIL_Y) / DETAIL_LINE_H) as usize;
 const SCROLL_X: i32 = PANEL_X1 - 38;
 pub(crate) const WHITE: &str = "FFFFFF";
 pub(crate) const LIGHT: &str = "D8D8D8";
@@ -1169,6 +1408,7 @@ const HIGHLIGHT: &str = "8A5A28";
 const GREEN: &str = "50BE3C";
 const YELLOW: &str = "28C8F0";
 const BLUE: &str = "FF8C50";
+pub(crate) const RED: &str = "4D48E5";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Align {
@@ -1537,7 +1777,7 @@ mod tests {
         s.key(Key::Down, AT);
         assert_eq!(s.when, When::At(t(1, 1800)), "the next day");
         let ass = s.render(AT, Lang::De);
-        for part in ["1  One  ·  Morgen", "in 21 h 30 min", "}Heute", "}Morgen", "}Sport", "Alle Sender", "90 min"] {
+        for part in ["1  One  ·  Morgen", "in 21 h 30 min", "}Heute", "}Morgen", "}Sport", "Mit Bildern", "90 min"] {
             assert!(ass.contains(part), "{part}: {ass}");
         }
         s.key(Key::PageUp, AT);
@@ -1564,15 +1804,66 @@ mod tests {
         s.key(Key::Right, AT);
         assert_eq!((s.programme(AT).unwrap().title.as_str(), s.details), ("Report", Some(0)));
         let ass = s.render(AT, Lang::En);
-        assert!(ass.contains("1  One  ·  Tomorrow") && ass.contains("OK go to channel    Back to the list"), "{ass}");
+        for part in ["1  One  ·  Tomorrow", "}Go to channel", "OK press    Back to the list", "}◀  20:15"] {
+            assert!(ass.contains(part), "{part}: {ass}");
+        }
         s.key(Key::Back, AT);
         assert_eq!((s.view, s.details), (View::Programmes, None));
         assert_eq!(s.key(Key::Ok, AT), Outcome::Switch(1));
         s.key(Key::Info, AT);
         s.key(Key::Channel, AT);
         assert_eq!((s.view, s.details), (View::Programmes, None));
-        s.key(Key::Channel, AT);
+        // Then the illustrated guide, at the time shown; Back: all channels.
+        assert_eq!(s.key(Key::Channel, AT), Outcome::Illustrated(1, Some(t(1, 2145))));
+        s.when = When::Next;
+        assert_eq!(s.key(Key::Channel, AT), Outcome::Illustrated(1, None));
+        s.key(Key::Back, AT);
         assert_eq!(s.view, View::Channels);
+        // And from there, at another channel and time.
+        s.go_to(2, Some(t(1, 2015)), AT);
+        assert_eq!((s.at, s.when), (1, When::At(t(1, 2015))));
+        s.go_to(99, None, AT);
+        assert_eq!(s.at, 1);
+    }
+
+    /// Marks and buttons for recordings.
+    #[test]
+    fn recording_from_the_list() {
+        let mut s = evening();
+        assert_eq!(s.key(Key::Record, AT), Outcome::Record);
+        let (id, p) = s.highlighted(AT).map(|(id, p)| (id, p.clone())).unwrap();
+        assert!(!s.render(AT, Lang::De).contains("Aufnehmen"), "a player that does not record");
+        let planned =
+            |running| Planned { id: 5, channel: id, title: p.title.clone(), start: p.start, stop: p.stop, running };
+        s.planned = Some(vec![]);
+        let ass = s.render(AT, Lang::De);
+        // The colour keys' dots.
+        let dots = |ass: &str| ass.matches('●').count();
+        assert!(ass.contains("Aufnehmen"), "{ass}");
+        let keys = dots(&ass);
+        s.planned = Some(vec![planned(false)]);
+        assert_eq!(dots(&s.render(AT, Lang::De)), keys + 1);
+        s.planned = Some(vec![planned(true)]);
+        assert_eq!(dots(&s.render(AT, Lang::De)), keys + 1);
+        // The details: on now, so it can be watched; then the recording.
+        s.key(Key::Info, AT);
+        let ass = s.render(AT, Lang::De);
+        assert!(ass.contains("● Wird gerade aufgenommen") && ass.contains("Aufnahme beenden"), "{ass}");
+        assert_eq!((s.button, s.key(Key::Ok, AT)), (0, Outcome::Switch(id)));
+        s.key(Key::Right, AT);
+        assert_eq!((s.button, s.key(Key::Ok, AT)), (1, Outcome::Record));
+        // On to the next programme, with the same button.
+        s.key(Key::Right, AT);
+        assert_eq!((s.when, s.button, s.key(Key::Ok, AT)), (When::Next, 1, Outcome::Record));
+        let ass = s.render(AT, Lang::De);
+        assert!(
+            ass.contains("Zum Sender") && ass.contains("○") && ass.contains("Aufnehmen") && ass.contains("▶"),
+            "{ass}"
+        );
+        // Opened at one still to come: recording it is what OK offers.
+        s.key(Key::Back, AT);
+        s.key(Key::Info, AT);
+        assert_eq!(s.button, 1);
     }
 
     #[test]
@@ -1804,6 +2095,11 @@ mod tests {
             list.push((n, two_days(if n.len() % 2 == 0 { &two } else { &late })));
         }
         let mut s = screen(list, AT);
+        let planned = |id, channel, hhmm, end, running| {
+            let (start, stop) = (t(0, hhmm), t(0, end));
+            Planned { id, channel, title: String::new(), start, stop, running }
+        };
+        s.planned = Some(vec![planned(1, 1, 2015, 2145, true), planned(2, 1, 2215, 2245, false)]);
         let save =
             |name: &str, s: &Screen| std::fs::write(format!("{dir}/{name}.ass"), s.render(AT, Lang::De)).unwrap();
         save("1-now", &s);

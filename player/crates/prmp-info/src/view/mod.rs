@@ -443,12 +443,23 @@ pub(crate) fn age<T>(f: &Fetched<T>, look: &Look, after: i64) -> String {
 /// volume. `label` in small letters, `text` large, `level` (0 to 100) as a
 /// bar.
 pub fn toast(c: &mut Canvas, label: &str, text: &str, level: Option<u8>) {
-    let (w, h) = (c.size().0 as f32 / c.scale(), c.size().1 as f32 / c.scale());
+    let h = c.size().1 as f32 / c.scale();
+    toast_at(c, h - (h - HEIGHT) / 2.0 - 196.0, label, text, level);
+}
+
+/// How high the card of [`toast`] is.
+pub const TOAST: f32 = 118.0;
+
+/// As [`toast`], with the card's upper edge at `y`.
+pub fn toast_at(c: &mut Canvas, y: f32, label: &str, text: &str, level: Option<u8>) {
+    let w = c.size().0 as f32 / c.scale();
     let (small, large) = (theme::medium(24.0).color(SOFT), theme::semi(40.0).tabular());
     let bar = if level.is_some() { 420.0 } else { 0.0 };
+    let room = w - 288.0 - bar;
+    let (label, text) = (&small.fit(label, room), &large.fit(text, room));
     let words = small.width(label).max(large.width(text));
     let width = words + 88.0 + if bar > 0.0 { bar + 34.0 } else { 0.0 };
-    let r = Rect::new((w - width) / 2.0, h - (h - HEIGHT) / 2.0 - 196.0, width, 118.0);
+    let r = Rect::new((w - width) / 2.0, y, width, TOAST);
     c.rrect(r, 22.0, DEEP);
     c.frame(r, 22.0, 2.0, theme::LINE);
     c.text(r.x + 44.0, r.y + 44.0, label, &small);

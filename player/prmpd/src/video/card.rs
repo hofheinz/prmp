@@ -5,7 +5,9 @@
 //! instead of mpv's plain outlined text. ASS events for mpv's
 //! `osd-overlay` on the guide's 1920×1080 canvas.
 
-use crate::screen_guide::{ACCENT, Align, GREY, HEIGHT, LIGHT, PANEL, WHITE, WIDTH, cut, rect, text};
+use crate::screen_guide::{
+    ACCENT, Align, GREY, HEIGHT, LIGHT, PANEL, PANEL_Y0 as GUIDE_TOP, WHITE, WIDTH, cut, rect, text,
+};
 
 /// What the card says, from the top: a small heading (`kicker`), the
 /// title with an icon or a badge (a channel's number), a detail line, a
@@ -26,6 +28,9 @@ pub struct Card {
     /// corner, where nothing else is drawn, with the kicker above it and
     /// the title below.
     pub number: bool,
+    /// Above the TV guide's list, which leaves the upper fifth of the
+    /// screen free (0.8.53).
+    pub above_guide: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -119,8 +124,9 @@ pub fn render(c: &Card) -> String {
         (c.more.is_some(), MORE_H),
         (c.note.is_some(), NOTE_H),
     ];
-    let h = PAD * 2 + rows.iter().filter(|(on, _)| *on).map(|(_, h)| h).sum::<i32>();
-    let y1 = HEIGHT - BOTTOM;
+    let pad = if c.above_guide { PAD / 2 } else { PAD };
+    let h = pad * 2 + rows.iter().filter(|(on, _)| *on).map(|(_, h)| h).sum::<i32>();
+    let y1 = if c.above_guide { GUIDE_TOP - pad } else { HEIGHT - BOTTOM };
     let y0 = y1 - h;
     let mut out = vec![
         rounded(x0, y0, x1, y1, PANEL, CARD_ALPHA, 18),
@@ -129,7 +135,7 @@ pub fn render(c: &Card) -> String {
     ];
     let tx = x0 + STRIPE + PAD + 6;
     let right = x1 - PAD;
-    let mut y = y0 + PAD;
+    let mut y = y0 + pad;
     if let Some(k) = &c.kicker {
         out.push(text(tx, y + KICKER_H / 2, Align::Left, 28, ACCENT, &cut(&k.to_uppercase(), 60), None, true));
         y += KICKER_H;
@@ -304,6 +310,21 @@ pub fn track_name(title: Option<&str>, lang: Option<&str>, id: i64) -> String {
 mod tests {
     use super::*;
 
+    /// Over the TV guide's list, a message leaves its text free.
+    #[test]
+    fn above_the_guide() {
+        let c = Card { detail: Some("Recording planned  20:15–21:45".into()), ..Card::notice("Recording", "Film") };
+        let edges = |c: &Card| {
+            let ass = render(c);
+            let panel = ass.lines().next().unwrap().split("}m ").nth(1).unwrap().to_string();
+            let y: Vec<i32> = panel.split(' ').filter_map(|w| w.parse().ok()).skip(1).step_by(2).collect();
+            (*y.iter().min().unwrap(), *y.iter().max().unwrap())
+        };
+        assert_eq!(edges(&c).1, HEIGHT - BOTTOM);
+        let (top, bottom) = edges(&Card { above_guide: true, ..c });
+        assert!(top >= 24 && bottom < GUIDE_TOP, "{top}–{bottom}");
+    }
+
     #[test]
     fn layouts() {
         let small = render(&Card::notice("Aspect ratio", "16:9"));
@@ -319,6 +340,7 @@ mod tests {
             more: Some("Next 20:15 News".into()),
             note: Some("Live (paused too long)".into()),
             number: false,
+            above_guide: false,
         });
         // Text from outside cannot become override codes; long text is cut.
         assert!(!full.contains("{very}") && full.contains("(very)"), "{full}");

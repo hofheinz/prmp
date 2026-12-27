@@ -228,8 +228,14 @@ impl Player {
                 Some(c) => self.tv_play(tv_ctl::Pick::Id(c.id), true).await,
                 None => Err(PlayerError::BadRequest("no channel is on".into())),
             },
+            // In a guide on the TV: the programme highlighted there.
+            "record" if self.guide_page_open() => self.guide_page_key(crate::screen_guide::Key::Record).await,
+            "record" if self.screen_guide_open() => {
+                self.screen_guide_key(crate::screen_guide::Key::Record).await.map(|_| ())
+            }
             "record" => self.record_toggle().await,
             "guide" => self.screen_guide_toggle().await,
+            "guide_page" => self.guide_page_toggle().await,
             "teletext" => match value.and_then(|v| v.parse().ok()) {
                 Some(page) if self.teletext_page_shown() != Some(page) => {
                     self.teletext_show(Some(page), None, None).await
@@ -420,8 +426,8 @@ impl Player {
             rec.stop(r.id).map_err(err)?;
             let card = Card {
                 kicker: Some(w.recording.into()),
-                title: w.recording_ends.into(),
-                detail: Some(r.title),
+                title: r.title,
+                detail: Some(w.recording_ends.into()),
                 ..Default::default()
             };
             self.show_notice(&card, keys_ctl::NOTICE_MS);
@@ -434,6 +440,7 @@ impl Player {
             None => (now, now + RECORD_S, None, None),
         };
         let r = rec.add(c.id, start, stop, title, desc).map_err(err)?;
+        self.record_watch(&rec, r.id, r.title.clone());
         let until = format!("{} {}", w.recording_until, crate::screen_guide::local_hm(stop));
         let card = Card { kicker: Some(w.recording.into()), title: r.title, detail: Some(until), ..Default::default() };
         self.show_notice(&card, keys_ctl::NOTICE_MS);

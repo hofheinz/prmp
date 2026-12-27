@@ -357,6 +357,7 @@ also say why. A map:
 | Remote controls | `input.rs` (Bluetooth and USB input devices, 0.8.27), `keys.rs` (names of keys, short and long presses), `linux_keys.txt` (Linux's names), `actions.rs` (every action with its texts and values), `api_keys.rs` (0.8.47) |
 | ARD programme guide | `ard_guide.rs` (details and Mediathek videos for the ARD channels, 0.8.29) |
 | Guide in the cable signal | `dvb_guide.rs`, `crates/prmp-dvb` (DVB EIT over SAT>IP, 0.8.30) |
+| Illustrated TV guide on the TV | `guide_page/` (page, keys, drawing), `player_guide_page.rs` (on the TV, recordings), `guide_common.rs` (what both guides on the TV share), `player_page.rs` (full pages on the TV, shared with the information pages; 0.8.53) |
 | Information pages | `info.rs` (settings, sources, cache), `player_info.rs` (on the TV), `crates/prmp-info` (reading the sources, drawing; 0.8.40) |
 | Lights, metadata, downloads | `lights.rs`, `metadata.rs` (the metadata folder), `net.rs` |
 | Persistent state | `state.rs` (`state.db`) |
@@ -3270,8 +3271,9 @@ so that it can be dropped without touching `main`.
   `tv_screen_guide`); `prmpctl live-tv screen KEY`. The app offers the
   action "TV guide on the TV" for the remote keys.
 - *Not yet*: a guide over a black screen (nothing playing: TV starts
-  first), more than now and next (since 0.8.36, §8.13zzm), recording
-  from it, the radio's stations. A real TV's keys were not tried; the
+  first; since 0.8.53 the illustrated guide does that, §8.13zzzc), more than
+  now and next (since 0.8.36, §8.13zzm), recording from it (since 0.8.53),
+  the radio's stations. A real TV's keys were not tried; the
   drawing was checked with mpv on a virtual 1920×1080 screen.
 
 ### 8.13w Other TVs and soundbars; pausing live TV (0.7.19)
@@ -5689,6 +5691,74 @@ The page (`GuideLayout`, `GuidePrint`, `GuidePage`):
   word would bury the programme of that name. `prmpctl live-tv guide search
   WORDS` does the same.
 
+### 8.13zzzc The illustrated TV guide on the TV (0.8.53)
+
+*Asked for*: the illustrated guide of the app (§8.13zzza) on the TV as well,
+without its menus; the arrow keys leaf through it by whole pages, OK chooses
+single programmes, OK again tells about them; recordings planned from there
+and from the older guide; a function for a remote's key that opens it. And a
+limit for the small pictures of §8.13zzzb.
+
+- *A page*: one part of the day (from 5, 9, 13, 17, 20.05, 21.55 and 0:00)
+  for six channels, four on a 4:3 screen. The app scrolls through a day that
+  is as high as it needs to be; with a remote, one page per press is easier
+  to follow, and every page begins with a known time. The rules for what is
+  printed, the lines under a title and the main programme are those of the
+  app, ported (`GuideLayout.kt`, `GuidePrint.kt` → `guide_page/layout.rs`).
+  What does not fit is counted in "+ n more"; going on from programme to
+  programme in the details passes through these as well.
+- *Look*: that of the app in dark mode, in the same font. A light page of
+  this size would be too bright in a dark room. Prime time keeps its yellow.
+- *Keys*: left and right other channels (around), up and down the time, on
+  to the next day; fast forward and rewind a day, green 20.15, CH+/CH−
+  channels. OK chooses: the arrows then move a frame and turn the page at
+  its edge. Sideways the frame keeps to a time, not to a height on the
+  screen: from a film at 20.15 to the film at 20.15, even if a magazine
+  before it is longer. OK or yellow shows the details with two buttons.
+  Back undoes one step at a time.
+- *One set of keys for both guides*: blue goes round all channels → one
+  channel's programmes → illustrated → all channels; red records. The list
+  is drawn over a channel, so without one there is no way back to it.
+- *Drawing* (`guide_page/draw.rs`, `prmp-info`'s canvas): a page without
+  frame and details is the base, drawn once, its columns in parallel; a
+  press of an arrow key paints the frame on a copy. On a PC, a page takes
+  about 30 ms, the frame 10 ms, details 70 ms. It goes to mpv as a bitmap
+  overlay or to the black screen, as the information pages do; what they
+  share moved to `player_page.rs`. Only one of the two, the list guide or
+  teletext is open at a time.
+- *Pictures*: the page is shown at once with grey places, and pictures as
+  they arrive, four at a time: the player's small ones if it has them, else
+  from the guide's addresses. Scaled once to their place, the last 240 are
+  kept while the guide is open, and those of its last page for the next time.
+- *Recording*: earlier (§8.13zzm) left out, as recordings cannot be watched
+  from the TV alone. Planning them there is useful on its own. A press on a
+  planned one cancels it; one that runs stops at the second press within
+  8 seconds, as a remote has no room for a question. Which recording belongs
+  to a programme is decided as in the app: same channel, overlapping times,
+  and the same title if several overlap. Marks as in the app: a dot will be
+  recorded, a ring on the button is not. A recording begun from the TV that
+  fails within 15 seconds says why on the TV; found in a test with a full
+  disk, where the mark went out without a word.
+- *Notices*: over the illustrated guide at the top, over the channels' names,
+  and above the panel of the list guide. In their usual place they covered
+  the very programme or button they were about.
+- *Open and close*: action `guide_page` (*Illustrated TV guide on the TV*),
+  `POST /tv/screen-guide` with `view`, `prmpctl live-tv screen
+  --illustrated`. Without a channel it wakes the TV and draws on the black
+  screen; what plays goes on. It closes after 5 minutes without a key.
+- *Small pictures*: `small_images_channels` in `tv-guide-source.json`
+  (default 30, 0: all; files without it get the default): pictures are made
+  ready for the first so many visible channels. A cable list has a hundred
+  channels and more, and most of them nobody looks at. The rest is made when
+  asked for, as pictures further ahead are.
+- *Tests*: parts of the day, what is on a page and that nothing leaves its
+  column, leafing and choosing over the edges and at the guide's ends,
+  details, buttons, updates while open, empty guides; pictures that arrive
+  later give the same page. By hand: with mpv on a virtual 1920×1080 screen,
+  a real guide with 24 channels; recordings planned, cancelled, begun,
+  stopped and failed from both guides. Not tried here: the black screen and
+  the speed on a Pi.
+
 ### 8.14 Versions
 
 - Player and app share one version, `version` in `player/Cargo.toml`
@@ -5752,7 +5822,7 @@ app shows its tab only when the player lists its capability.
 |---|---|---|---|---|---|---|
 | Music | `[music]`, `[audio]`, `[audible]` | `player.rs`, `scan.rs`, `playlists.rs`; `prmp-media`, `prmp-library`, `prmp-audio` | `library`, `playlists`, `queue`, `nowplaying`, `info`, `lyrics`, `smart` | §2.4, §3.2–§3.3, §4.1, §8.1–§8.3 | `music`, `queue`, `playlists`, `lyrics`, `smart-shuffle`, `surround` | Music |
 | Films and series | `[video]`, `[mpv]`, `[display]` | `video/*`, `player_video.rs` | `videos` | §8.3, §8.10, §8.13d, §8.13h, §8.13za | `videos`, `videos-series` | Films and series, Video performance |
-| Live TV, guide, recordings | `[live_tv]`, `[recordings]`, `[downloads]` | `tv*.rs`, `xmltv.rs`, `recordings.rs`, `player_tv.rs`, `screen_guide.rs` | `tv` | §8.7, §8.13u, §8.13v, §8.13w | `tv`, `recordings` | Live TV |
+| Live TV, guide, recordings | `[live_tv]`, `[recordings]`, `[downloads]` | `tv*.rs`, `xmltv.rs`, `recordings.rs`, `player_tv.rs`, `screen_guide.rs`, `guide_page/` | `tv` | §8.7, §8.13u, §8.13v, §8.13w, §8.13zzza, §8.13zzzc | `tv`, `recordings` | Live TV |
 | Internet radio | `[radio]` | `radio.rs`, `player_radio.rs` | `radio` | §8.13f | `radio` | Internet radio |
 | Online videos | `[online_video]` | `online.rs`, `player_online.rs` | `online` | §8.13e, §8.13t | `online` | Online videos |
 | Web pages | `[web]` | `web.rs`, `player_web.rs` | `web` | §8.13zd–§8.13zi, §8.13zn | `web` | Web pages on the TV |

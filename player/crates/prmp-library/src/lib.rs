@@ -28,7 +28,7 @@ mod scan;
 
 pub use artists::{ArtMap, ArtistArt};
 pub use catalog::{Catalog, CatalogAlbum, CatalogTrack};
-pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES, thumbnail};
+pub use covers::{CoverError, CoverImage, Covers, SIZES as COVER_SIZES, filling, thumbnail};
 pub use db::{Album, AlbumSort, Artist, Library, MbidMatches, Page, Track, TrackGains, TrackSource};
 pub use lyrics::{Lyrics, is_lrc};
 pub use scan::{ScanProgress, ScanStats};

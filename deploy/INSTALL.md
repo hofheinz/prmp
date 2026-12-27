@@ -387,7 +387,9 @@ HD. With **Small pictures** in **Settings → TV & video → TV guide**
 (`prmpctl live-tv guide set --small-images on`) the player fetches those
 for the next two days ahead of time and gives the app small copies, which
 are there at once. For 25 channels it loads around 150 MB a day for this
-and keeps about 50 MB in its cache folder.
+and keeps about 50 MB in its cache folder. It does this for the first 30
+channels of the list; `--small-images-channels N` sets another number (0:
+all). The pictures of the others are fetched when someone scrolls to them.
 
 A guide you make yourself works the same way,
 for example with the grabbers of [iptv-org/epg](https://github.com/iptv-org/epg)
@@ -987,6 +989,7 @@ control keys**, then **Press a key**. The same on the player:
 doas prmpctl keys learn                       # press a key: what is it called?
 doas prmpctl keys learn channel:Arte          # … and give it a function at once
 doas prmpctl keys set red info_page           # the red key: the first information page
+doas prmpctl keys set app2 guide_page         # an app key: the illustrated TV guide
 doas prmpctl keys set red_long lights_off     # held down: all lights off
 doas prmpctl keys set app1 "station:My station"
 doas prmpctl keys                             # what is assigned

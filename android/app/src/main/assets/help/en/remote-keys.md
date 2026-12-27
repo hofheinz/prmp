@@ -12,7 +12,7 @@ The list at the top shows the keys that were given a function. Tap one to change
 
 ## What a key can do
 - **Playback and sound**: jump by any number of seconds, shuffle and repeat, the next audio track or subtitles, a fixed volume, 5.1 surround on or off.
-- **Live TV and radio**: a certain channel or station, the TV guide, a page of [teletext](teletext), back to the last channel, start or stop a recording.
+- **Live TV and radio**: a certain channel or station, the TV guide (as a list or illustrated), a page of [teletext](teletext), back to the last channel, start or stop a recording.
 - **Music and web**: the queue, a playlist, a bookmarked [web page](web), an [information page](info-pages).
 - **Lights**: a room or group on and off, brighter and dimmer, a scene, an atmosphere, a routine.
 - **TV**: on, off, or the picture off while the sound plays on.

@@ -539,6 +539,13 @@ impl Canvas {
         out
     }
 
+    /// An opaque picture from its colours (red, green and blue of each
+    /// pixel); `None` if they are not `width` × `height`.
+    pub fn from_rgb(rgb: &[u8], width: u32, height: u32) -> Option<Canvas> {
+        let data: Vec<u8> = rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        Canvas::from_pixels(data, width, height, 1.0)
+    }
+
     /// A picture from pixels as [`Canvas::pixels`] gives them.
     pub fn from_pixels(data: Vec<u8>, width: u32, height: u32, scale: f32) -> Option<Canvas> {
         Some(Canvas { pm: Pixmap::from_vec(data, IntSize::from_wh(width, height)?)?, scale })
@@ -583,5 +590,12 @@ mod tests {
         // The right half is empty.
         assert_eq!(&d[15 * 4..16 * 4], [0, 0, 0, 0]);
         assert!(c.png().starts_with(b"\x89PNG"));
+        // A photo with round corners.
+        let mut p = Canvas::from_rgb(&[10, 20, 30].repeat(8 * 4), 8, 4).unwrap();
+        p.round_corners(3.0);
+        // Its corner is nearly gone, the middle of the edge as it was.
+        assert!(p.data()[3] < 80, "{:?}", &p.data()[..4]);
+        assert_eq!(p.data()[4 * 4..5 * 4], [10, 20, 30, 255]);
+        assert!(Canvas::from_rgb(&[1, 2, 3], 2, 1).is_none());
     }
 }

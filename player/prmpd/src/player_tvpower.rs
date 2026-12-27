@@ -221,11 +221,11 @@ impl Player {
         (self.state.lock().unwrap().status == Status::Playing).then_some(WasOn::Stored)
     }
 
-    /// Whether the TV going off is to be noticed: something is on (an
-    /// information page counts), or
+    /// Whether the TV going off is to be noticed: something is on (a page
+    /// over the black screen counts), or
     /// something is to start when the TV comes on.
     pub(super) fn tv_off_matters(&self) -> bool {
-        self.what_is_on().is_some() || self.info_open() || self.tv_on_idle() != TvOnIdle::Blank
+        self.what_is_on().is_some() || self.page_open() || self.tv_on_idle() != TvOnIdle::Blank
     }
 
     /// `[cec] tv_on_idle`, or what the app set instead.
@@ -259,7 +259,7 @@ impl Player {
     /// The TV went off or shows something else: the same for what plays,
     /// and the same comeback when it shows us again.
     pub(super) async fn on_tv_off(self: &Arc<Self>, away: Away) {
-        self.info_hide();
+        self.page_hide();
         let was = self.what_is_on();
         let plays = self.something_plays();
         let standby = matches!(away, Away::Standby(_));

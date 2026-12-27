@@ -18,6 +18,8 @@ The button shows what is planned:
 - A filled red dot: the recording is planned. The dot pulses while it records. The guide also says **Recording planned** or **Recording now** under the programme.
 - Tap a planned recording to cancel it. Tap a running one to end it (after asking); what was recorded is kept.
 
+With the remote control, recordings can be planned on the TV as well. In both TV guides there (see [Live TV](tv)), the **red** key records the chosen programme, and the details of a programme have a button for it. The same key or button cancels a planned recording. To end a running one, press it twice. If a recording cannot start, the TV says why. Recordings are played from the app.
+
 ## Managing recordings
 The **Recordings** button at the top of the Live TV tab lists the planned, running and finished recordings with the space they take:
 - Tap a recording to play it on the TV. It continues where you stopped. The arrow plays it from the start. A running recording can be watched as far as it got.

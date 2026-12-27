@@ -151,22 +151,34 @@ impl Covers {
     }
 }
 
-/// Decode with strict limits and scale to fit `size`×`size`, as JPEG.
-/// Images larger than 10 000 pixels a side, or needing more than 256 MiB to
-/// decode, are refused; smaller images are not enlarged.
-pub fn thumbnail(src: &[u8], size: u32) -> Result<Vec<u8>, CoverError> {
+fn decode(src: &[u8]) -> Result<image::DynamicImage, CoverError> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(10_000);
     limits.max_image_height = Some(10_000);
     limits.max_alloc = Some(256 * 1024 * 1024);
     let mut reader = ImageReader::new(Cursor::new(src)).with_guessed_format()?;
     reader.limits(limits);
-    let img = reader.decode()?;
+    Ok(reader.decode()?)
+}
+
+/// Decode with strict limits and scale to fit `size`×`size`, as JPEG.
+/// Images larger than 10 000 pixels a side, or needing more than 256 MiB to
+/// decode, are refused; smaller images are not enlarged.
+pub fn thumbnail(src: &[u8], size: u32) -> Result<Vec<u8>, CoverError> {
+    let img = decode(src)?;
     let thumb = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
     let mut out = Vec::new();
     let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
     thumb.to_rgb8().write_with_encoder(enc)?;
     Ok(out)
+}
+
+/// A picture (decoded with the limits of [`thumbnail`]) that fills `width` ×
+/// `height` pixels, what stands out cut off on both sides: red, green and
+/// blue of each pixel.
+pub fn filling(src: &[u8], width: u32, height: u32) -> Result<Vec<u8>, CoverError> {
+    let img = decode(src)?;
+    Ok(img.resize_to_fill(width, height, image::imageops::FilterType::Triangle).into_rgb8().into_raw())
 }
 
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -212,5 +224,21 @@ mod tests {
         let back = image::load_from_memory(&t).unwrap();
         assert_eq!((back.width(), back.height()), (128, 64));
         assert!(thumbnail(b"not an image", 128).is_err());
+    }
+
+    /// What stands out is cut off on both sides alike.
+    #[test]
+    fn pictures_fill_a_place() {
+        let img = image::RgbImage::from_fn(600, 300, |x, _| {
+            image::Rgb(if (120..480).contains(&x) { [0, 200, 0] } else { [200, 0, 0] })
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let wide = filling(&png, 60, 30).unwrap();
+        assert_eq!((wide.len(), &wide[..3]), (60 * 30 * 3, &[200, 0, 0][..]));
+        let square = filling(&png, 28, 28).unwrap();
+        assert_eq!(square.len(), 28 * 28 * 3);
+        assert!(square.chunks(3).all(|p| p == [0, 200, 0]));
+        assert!(filling(b"not an image", 10, 10).is_err());
     }
 }

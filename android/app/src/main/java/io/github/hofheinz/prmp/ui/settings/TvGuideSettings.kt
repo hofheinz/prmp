@@ -43,6 +43,9 @@ import io.github.hofheinz.prmp.ui.plural
 /** Intervals offered for automatic updates (hours). */
 private val INTERVALS = listOf(3, 6, 12, 24, 48, 168)
 
+/** Of how many channels the pictures are made ready ahead of time (0: of all). */
+private val IMAGE_CHANNELS = listOf(10, 20, 30, 50, 75, 100, 0)
+
 private fun dateTime(unixSeconds: Long): String =
     DateFormat.getDateInstance(DateFormat.SHORT).format(Date(unixSeconds * 1000)) + " " + clock(unixSeconds)
 
@@ -150,6 +153,19 @@ internal fun TvGuideSettings() {
             },
             modifier = Modifier.clickable(enabled = admin) { change { setGuideSource(smallImages = !s.smallImages) } },
         )
+        val of = s.smallImagesChannels
+        if (s.smallImages && of != null) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_tv_guide_image_channels)) },
+                supportingContent = {
+                    Column {
+                        Text(imageChannels(of))
+                        if (of > 0) Text(stringResource(R.string.settings_tv_guide_image_channels_text))
+                    }
+                },
+                modifier = Modifier.clickable(enabled = admin) { dialog = "images" },
+            )
+        }
         val last = s.last
         ListItem(
             headlineContent = {
@@ -229,8 +245,22 @@ internal fun TvGuideSettings() {
             { plural(R.plurals.settings_tv_guide_every, it) },
             { dialog = null },
         ) { v -> change { setGuideSource(everyHours = v) } }
+        "images" -> {
+            val of = s.smallImagesChannels ?: 0
+            Choice(
+                R.string.settings_tv_guide_image_channels,
+                (IMAGE_CHANNELS + of).distinct().sortedBy { if (it == 0) Int.MAX_VALUE else it },
+                of,
+                { imageChannels(it) },
+                { dialog = null },
+            ) { v -> change { setGuideSource(smallImagesChannels = v) } }
+        }
     }
 }
+
+@Composable
+private fun imageChannels(n: Int): String =
+    if (n == 0) stringResource(R.string.settings_tv_guide_image_channels_all) else plural(R.plurals.settings_tv_guide_image_channels_first, n)
 
 /** The guide's address; empty removes it. */
 @Composable

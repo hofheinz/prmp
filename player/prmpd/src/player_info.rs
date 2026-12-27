@@ -15,21 +15,13 @@
 //! picture is (a video ends, the next begins), draws it anew when
 //! something changed, and moves the radar.
 
+use super::page_ctl::{Message, PATIENCE, Surface, WATCH, black_size};
 use super::*;
 use crate::info::Info;
-use crate::video::mpv::{Mpv, MpvError};
+use crate::video::mpv::MpvError;
 use prmp_info::page::{Data, Key, Moved, Page, Spot};
 use prmp_info::view::{self, Look, Scene, Target};
-use std::path::PathBuf;
 
-/// The id of mpv's bitmap overlay (the guide and the cards use another
-/// kind).
-const OVERLAY: u64 = 46;
-/// Without a picture to draw on for this long (a video that does not
-/// start, a TV that does not come on), the page is given up.
-const PATIENCE: Duration = Duration::from_secs(45);
-/// How often to look whether the picture is still the same.
-const WATCH: Duration = Duration::from_secs(1);
 /// While something moves on the page: a third of the time between two
 /// radar pictures.
 const MOVING: Duration = Duration::from_millis(100);
@@ -42,61 +34,6 @@ pub struct Shown {
     /// The last key.
     touched: Instant,
     message: Option<Message>,
-}
-
-/// A changed volume, a jump or a pause, over the page's lower edge.
-#[derive(Clone, PartialEq)]
-struct Message {
-    label: String,
-    text: String,
-    level: Option<u8>,
-    until: Instant,
-}
-
-/// What the page is drawn on.
-#[derive(Clone)]
-enum Surface {
-    Video(Arc<Mpv>),
-    Black,
-}
-
-impl Surface {
-    fn is(&self, other: &Surface) -> bool {
-        match (self, other) {
-            (Surface::Video(a), Surface::Video(b)) => Arc::ptr_eq(a, b),
-            (Surface::Black, Surface::Black) => true,
-            _ => false,
-        }
-    }
-}
-
-/// How large to draw, and how large to show it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Size {
-    draw: (u32, u32),
-    show: (u32, u32),
-}
-
-/// The size for a video's picture of `w` × `h` pixels, each `par` times as
-/// wide as high: at most 1080 lines (mpv enlarges the picture for a 4K TV;
-/// drawing it would take four times as long), at least 720 (it shrinks a
-/// page over a DVD), square pixels. `exact`: as large as the video's, for
-/// an mpv that cannot scale.
-fn video_size(w: u32, h: u32, par: f64, exact: bool) -> Size {
-    if exact {
-        return Size { draw: (w, h), show: (w, h) };
-    }
-    let lines = h.clamp(720, 1080);
-    let par = if (0.2..5.0).contains(&par) { par } else { 1.0 };
-    let width = (lines as f64 * w as f64 * par / h as f64).round().clamp(320.0, 4096.0) as u32;
-    Size { draw: (width, lines), show: (w, h) }
-}
-
-/// The size on the black screen: half that of a 4K mode, each pixel twice
-/// as large.
-fn black_size(w: u32, h: u32) -> Size {
-    let k = if h > 1440 { 2 } else { 1 };
-    Size { draw: (w / k, h / k), show: (w, h) }
 }
 
 /// A key of the remote (by CEC code) for the page shown, if it has a
@@ -236,14 +173,7 @@ impl Player {
             spot.view = view.unwrap_or_else(|| prmp_info::page::first_view(it));
             spot.step = step;
         }
-        if self.web_session().is_some() {
-            return Err(PlayerError::BadRequest("a web page is on the TV: close it first".into()));
-        }
-        if self.active_video().is_none() && !self.display.draws() {
-            return Err(PlayerError::BadRequest(
-                "without a video there is no picture to show it on ([display] black_screen = false)".into(),
-            ));
-        }
+        self.page_possible()?;
         if !self.on_screen() {
             let _op = self.op.lock().await;
             self.prepare_tv(force).await?;
@@ -254,12 +184,13 @@ impl Player {
         if self.teletext_open() {
             self.teletext_hide().await;
         }
+        self.guide_page_hide();
         // The black screen stays on, and is there if it was switched off.
         let power = self.power.clone();
         let _ = tokio::task::spawn_blocking(move || power.playback_started()).await;
         let id = {
             let mut g = self.info_screen.lock().unwrap();
-            let id = self.info_shows.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let id = self.page_shows.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             // One open already: its task draws the new page.
             let (new, id) = g.as_ref().map_or((true, id), |s| (false, s.id));
             *g = Some(Shown { spot, id, touched: Instant::now(), message: None });
@@ -334,17 +265,11 @@ impl Player {
         }
     }
 
-    /// A changed volume while a page is shown: on the page, which covers
-    /// mpv's own cards. False: no page is shown.
-    pub(super) fn info_message(&self, label: &str, text: &str, level: Option<u8>, ms: u64) -> bool {
+    /// A message for the page. False: no page is shown.
+    pub(super) fn info_message(&self, m: &Message) -> bool {
         let mut g = self.info_screen.lock().unwrap();
         let Some(s) = g.as_mut() else { return false };
-        s.message = Some(Message {
-            label: label.into(),
-            text: text.into(),
-            level,
-            until: Instant::now() + Duration::from_millis(ms),
-        });
+        s.message = Some(m.clone());
         drop(g);
         self.info_poke.notify_one();
         true
@@ -360,121 +285,10 @@ impl Player {
         Some((s.spot, s.touched, s.message.clone()))
     }
 
-    /// Where to draw now, and how large; `None`: nowhere at the moment (a
-    /// video is starting, the TV is coming on).
-    async fn info_surface(&self, exact: bool) -> Option<(Surface, Size)> {
-        if let Some(a) = self.active_video() {
-            if a.mpv.has_exited() {
-                return None;
-            }
-            let d = a.mpv.command(json!(["get_property", "osd-dimensions"])).await.ok()?;
-            let side = |k: &str| d[k].as_u64().filter(|n| (16..=8192).contains(n)).map(|n| n as u32);
-            let size = video_size(side("w")?, side("h")?, d["par"].as_f64().unwrap_or(1.0), exact);
-            return Some((Surface::Video(a.mpv), size));
-        }
-        let d = self.display.clone();
-        let size = tokio::task::spawn_blocking(move || {
-            d.size(true).or_else(|| {
-                // Not there yet: the TV has only just come on.
-                d.refresh();
-                d.size(true)
-            })
-        });
-        let (w, h) = size.await.ok()??;
-        Some((Surface::Black, black_size(w, h)))
-    }
-
-    /// Whether the page is still where it was drawn.
-    fn info_there(&self, s: &Surface) -> bool {
-        match (s, self.active_video()) {
-            (Surface::Video(m), Some(a)) => Arc::ptr_eq(m, &a.mpv) && !m.has_exited(),
-            (Surface::Black, None) => self.display.shows_picture(),
-            _ => false,
-        }
-    }
-
-    /// The file a page is handed to mpv in: next to the admin socket, in
-    /// memory (`/run`) and within the sandbox.
-    fn info_file(&self) -> PathBuf {
-        self.cfg.network.admin_socket.with_file_name("page.bgra")
-    }
-
-    /// Bring one picture of the page to the TV.
-    async fn info_put(
-        &self,
-        surface: &Surface,
-        size: Size,
-        scene: &Arc<Scene>,
-        ms: u64,
-        message: Option<Message>,
-    ) -> Result<(), MpvError> {
-        let scene = scene.clone();
-        let file = matches!(surface, Surface::Video(_)).then(|| self.info_file());
-        let display = self.display.clone();
-        let (w, h) = size.draw;
-        let done = tokio::task::spawn_blocking(move || -> std::io::Result<bool> {
-            let mut c = scene.frame(ms);
-            if let Some(m) = message {
-                view::toast(&mut c, &m.label, &m.text, m.level);
-            }
-            let pixels = c.bgra();
-            match file {
-                Some(f) => std::fs::write(f, pixels).map(|_| true),
-                None => {
-                    let scale = (size.show.0 / w).max(1);
-                    Ok(display.show(prmp_display::Picture { width: w, height: h, scale, pixels: Arc::new(pixels) }))
-                }
-            }
-        });
-        let gone = |e: String| MpvError::Command(e);
-        match done.await.map_err(|e| gone(e.to_string()))?.map_err(|e| gone(e.to_string()))? {
-            true => {}
-            false => return Err(gone("the display is not there".into())),
-        }
-        let Surface::Video(mpv) = surface else { return Ok(()) };
-        let mut cmd = json!({
-            "name": "overlay-add", "id": OVERLAY, "x": 0, "y": 0, "file": self.info_file(), "offset": 0,
-            "fmt": "bgra", "w": w, "h": h, "stride": w * 4,
-        });
-        if size.draw != size.show {
-            (cmd["dw"], cmd["dh"]) = (json!(size.show.0), json!(size.show.1));
-        }
-        mpv.command(cmd).await.map(|_| ())
-    }
-
-    /// mpv draws its cards (a jump, a pause, another track) below the
-    /// page: the page shows them.
-    async fn info_cover(self: &Arc<Self>, s: &Surface) {
-        let Surface::Video(mpv) = s else { return };
-        let me = Arc::downgrade(self);
-        let by = move |card: &crate::video::card::Card, ms: u64| {
-            let (heading, text, level) = card.brief();
-            me.upgrade().is_some_and(|me| me.info_message(&heading, &text, level, ms))
-        };
-        mpv.cover(Some(Arc::new(by))).await;
-    }
-
-    /// Take the page off the picture.
-    async fn info_wipe(&self, s: Surface) {
-        match s {
-            Surface::Video(mpv) => {
-                if !mpv.has_exited() {
-                    mpv.cover(None).await;
-                    let _ = mpv.command(json!(["overlay-remove", OVERLAY])).await;
-                }
-                let _ = std::fs::remove_file(self.info_file());
-            }
-            Surface::Black => {
-                let d = self.display.clone();
-                let _ = tokio::task::spawn_blocking(move || d.clear()).await;
-            }
-        }
-    }
-
     /// Draw the page until it is closed.
     async fn info_run(self: Arc<Self>, id: u64, info: Arc<Info>) {
         // The task of a page closed just before cleans up first.
-        let _one = self.info_running.lock().await;
+        let _one = self.page_running.lock().await;
         let mut on: Option<Surface> = None;
         let mut exact = false;
         let mut lost: Option<Instant> = None;
@@ -489,7 +303,7 @@ impl Player {
                 break;
             }
             // Where: the picture may have moved on to another video.
-            let Some((surface, size)) = self.info_surface(exact).await else {
+            let Some((surface, size)) = self.page_surface(exact).await else {
                 on = None;
                 if lost.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
                     tracing::info!("information page: there is no picture to show it on");
@@ -502,7 +316,7 @@ impl Player {
             if on.as_ref().is_some_and(|o| !o.is(&surface))
                 && let Some(o) = on.take()
             {
-                self.info_wipe(o).await;
+                self.page_wipe(o).await;
             }
             // What: the settings may have changed under it.
             let lang = self.info_language();
@@ -544,10 +358,18 @@ impl Player {
                 let ms = began.elapsed().as_millis() as u64;
                 let frame = (scene.step(ms), message.clone());
                 if last.as_ref() != Some(&frame) {
-                    match self.info_put(&surface, size, &scene, ms, message.clone()).await {
+                    let (of, m) = (scene.clone(), message.clone());
+                    let picture = move || {
+                        let mut c = of.frame(ms);
+                        if let Some(m) = m {
+                            view::toast(&mut c, &m.label, &m.text, m.level);
+                        }
+                        c
+                    };
+                    match self.page_put(&surface, size, picture).await {
                         Ok(()) => {
                             if on.is_none() {
-                                self.info_cover(&surface).await;
+                                self.page_cover(&surface).await;
                             }
                             (on, lost) = (Some(surface.clone()), None);
                         }
@@ -584,7 +406,7 @@ impl Player {
                 }
                 if tick.elapsed() >= WATCH {
                     tick = Instant::now();
-                    if !self.info_there(&surface) || self.web_session().is_some() {
+                    if !self.page_there(&surface) || self.web_session().is_some() {
                         break;
                     }
                     // Ask for what is due, and keep the TV from being
@@ -595,7 +417,7 @@ impl Player {
             }
         }
         if let Some(o) = on {
-            self.info_wipe(o).await;
+            self.page_wipe(o).await;
         }
     }
 }
@@ -603,19 +425,6 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sizes() {
-        let s = |w, h, par| video_size(w, h, par, false);
-        assert_eq!(s(1920, 1080, 1.0), Size { draw: (1920, 1080), show: (1920, 1080) });
-        assert_eq!(s(3840, 2160, 1.0), Size { draw: (1920, 1080), show: (3840, 2160) });
-        // A DVD's mode: pixels wider than high.
-        assert_eq!(s(720, 576, 64.0 / 45.0), Size { draw: (1280, 720), show: (720, 576) });
-        assert_eq!(video_size(720, 576, 1.4, true).draw, (720, 576));
-        assert_eq!(s(1920, 1080, f64::NAN).draw, (1920, 1080));
-        assert_eq!(black_size(3840, 2160), Size { draw: (1920, 1080), show: (3840, 2160) });
-        assert_eq!(black_size(1280, 720).draw, (1280, 720));
-    }
 
     #[test]
     fn keys() {

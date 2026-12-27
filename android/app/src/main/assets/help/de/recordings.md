@@ -18,6 +18,8 @@ Die Schaltfläche zeigt, was geplant ist:
 - Ein gefüllter roter Punkt bedeutet: Die Aufnahme ist geplant. Während der Aufnahme pulsiert der Punkt. Im TV-Programm steht unter der Sendung außerdem **Aufnahme geplant** oder **Wird gerade aufgenommen**.
 - Tippe auf eine geplante Aufnahme, um sie abzusagen. Tippe auf eine laufende Aufnahme, um sie zu beenden. Vorher fragt die App nach. Das bisher Aufgenommene bleibt erhalten.
 
+Auch auf dem Fernseher kannst du mit der Fernbedienung Aufnahmen planen. In beiden TV-Programmen dort (siehe [Fernsehen](tv)) nimmt die **rote** Taste die gewählte Sendung auf, und die Details einer Sendung haben eine Schaltfläche dafür. Dieselbe Taste oder Schaltfläche sagt eine geplante Aufnahme wieder ab. Um eine laufende zu beenden, drücke zweimal. Kann eine Aufnahme nicht beginnen, zeigt der Fernseher den Grund. Abspielen kannst du Aufnahmen in der App.
+
 ## Aufnahmen verwalten
 Die Schaltfläche **Aufnahmen** oben im Reiter Fernsehen zeigt die geplanten, laufenden und fertigen Aufnahmen und den Platz, den sie belegen:
 - Tippe auf eine Aufnahme, um sie auf dem Fernseher abzuspielen. Sie läuft dort weiter, wo du aufgehört hast. Der Pfeil spielt sie von Anfang an ab. Eine laufende Aufnahme kannst du ansehen, so weit sie schon aufgenommen ist.

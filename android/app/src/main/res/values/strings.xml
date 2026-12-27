@@ -1016,6 +1016,13 @@
     <string name="settings_tv_guide_dvb_waiting">Cable signal: %1$s to go, once live TV is off and no recording runs</string>
     <string name="settings_tv_guide_small_images">Small pictures</string>
     <string name="settings_tv_guide_small_images_text">The player fetches the pictures for the next two days ahead of time and makes them small, so that they are there at once when you leaf through the TV guide. For 25 channels it loads around 150 MB a day. The details of a programme still show the large picture.</string>
+    <string name="settings_tv_guide_image_channels">Small pictures ahead of time</string>
+    <string name="settings_tv_guide_image_channels_all">For all channels</string>
+    <plurals name="settings_tv_guide_image_channels_first">
+        <item quantity="one">For the first channel in the list</item>
+        <item quantity="other">For the first %1$d channels in the list</item>
+    </plurals>
+    <string name="settings_tv_guide_image_channels_text">The pictures of the other channels load when you scroll to them.</string>
     <plurals name="settings_tv_guide_images_left">
         <item quantity="one">%1$d picture to go</item>
         <item quantity="other">%1$d pictures to go</item>

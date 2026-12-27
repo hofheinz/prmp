@@ -1229,6 +1229,8 @@ data class GuideSource(
     /** The player makes the guide's pictures small, ahead of time; so many are still to be made ready (0.8.52). */
     @SerialName("small_images") val smallImages: Boolean = false,
     @SerialName("images_left") val imagesLeft: Int = 0,
+    /** Ahead of time only for the first so many channels of the list, 0: for all (0.8.53; null: an older player, for all). */
+    @SerialName("small_images_channels") val smallImagesChannels: Int? = null,
     /** False: `[downloads] enabled = false` on the player. */
     val downloads: Boolean = true,
     val running: Boolean = false,

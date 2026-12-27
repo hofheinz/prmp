@@ -34,8 +34,10 @@ mod config;
 mod devices;
 mod display;
 mod dvb_guide;
+mod guide_common;
 mod guide_images;
 mod guide_kind;
+mod guide_page;
 mod info;
 mod input;
 mod keys;
@@ -548,16 +550,18 @@ async fn run(args: Args, config_path: PathBuf, cfg: config::Config, zigbee: Opti
     // Recordings: start planned ones when due; tell the apps of changes.
     if let Some(rec) = player.videos().and_then(|v| v.recorder.clone()) {
         let p = player.clone();
-        rec.set_notify(move || p.emit(serde_json::json!({"type": "recordings"})));
+        rec.set_notify(move || p.recordings_changed());
         tokio::spawn(rec.run());
     }
+    let guide_images = Arc::new(guide_images::GuideImages::new(&cfg.state.cache_dir, net.clone()));
+    player.set_guide_images(guide_images.clone());
     let app = api::AppState {
         player: player.clone(),
         auth: auth.clone(),
         covers,
         scan: scan.clone(),
         meta: meta.clone(),
-        guide_images: Arc::new(guide_images::GuideImages::new(&cfg.state.cache_dir, net.clone())),
+        guide_images,
         net,
         artist_images,
     };

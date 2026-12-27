@@ -64,12 +64,12 @@ impl Player {
     /// Whether volume changes are to be shown, and there is a picture.
     fn volume_shows(&self) -> bool {
         self.state.lock().unwrap().volume_on_tv.unwrap_or(self.cfg.audio.volume_on_tv)
-            && (self.active_video().is_some() || self.web_session().is_some() || self.info_open())
+            && (self.active_video().is_some() || self.web_session().is_some() || self.page_open())
     }
 
     async fn show_volume(&self, s: Shown) {
         let (kicker, text, level) = s.words(self.guide_lang());
-        if self.info_message(kicker, &text, level, SHOWN_MS) {
+        if self.page_message(kicker, &text, level, SHOWN_MS) {
         } else if let Some(a) = self.active_video() {
             a.mpv.show_card(&Card::volume(kicker, &text, level), SHOWN_MS).await;
         } else if let Some(w) = self.web_session() {

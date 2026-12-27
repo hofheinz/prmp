@@ -162,6 +162,7 @@ pub const ACTIONS: &[Action] = &[
     action("live", "tv", "Back to live, after a pause", "Wieder live, nach einer Pause"),
     action("record", "tv", "Start or stop recording", "Aufnahme starten oder beenden").beside(),
     action("guide", "tv", "TV guide on the TV", "TV-Programm auf dem Fernseher"),
+    action("guide_page", "tv", "Illustrated TV guide on the TV", "Bebildertes TV-Programm auf dem Fernseher"),
     action("teletext", "tv", "Teletext on the TV", "Videotext auf dem Fernseher").number(
         None,
         (100, 899),

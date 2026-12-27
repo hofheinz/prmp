@@ -3,8 +3,10 @@
 //! guide's pictures are full HD, far larger than a column of the
 //! illustrated guide. The player then fetches those of the coming two days
 //! ahead of time, soonest first, makes them small and keeps them in the
-//! cache folder; the others follow when an app asks for them. A picture
-//! goes by an id made from its address, so an app can only ask for
+//! cache folder; the others follow when an app asks for them. So do those
+//! of the channels further down the list than
+//! [`crate::tv_guide_update::Source::small_images_channels`] (0.8.53). A
+//! picture goes by an id made from its address, so an app can only ask for
 //! pictures that are in the guide.
 
 use crate::net::{Net, NetError};
@@ -115,6 +117,13 @@ impl GuideImages {
         self.net.enabled() && ch.source.get().0.small_images
     }
 
+    /// Of so many channels they are made ready ahead of time; none: small
+    /// pictures are off.
+    fn channels(&self, ch: &Channels) -> Option<usize> {
+        let n = ch.source.get().0.small_images_channels;
+        self.on(ch).then_some(if n == 0 { usize::MAX } else { n as usize })
+    }
+
     /// So many pictures are still to be made ready.
     pub fn left(&self) -> usize {
         self.left.load(Ordering::Relaxed)
@@ -153,6 +162,30 @@ impl GuideImages {
         let url = self.addresses(guide).get(id).cloned().ok_or(ImageError::NotFound)?;
         self.make(id, &url)?;
         self.read(id).ok_or_else(|| ImageError::Failed("the cache folder cannot be read".into()))
+    }
+
+    /// Whether pictures may be fetched at all.
+    pub fn fetches(&self) -> bool {
+        self.net.enabled()
+    }
+
+    /// The picture at `url` for the guide on the TV: the small one if those
+    /// are switched on (`small`), else as it is, kept nowhere. Blocking.
+    pub fn data(&self, guide: &Arc<Guide>, url: &str, small: bool) -> Result<Vec<u8>, ImageError> {
+        let id = id(url).ok_or(ImageError::NotFound)?;
+        if small {
+            return self.get(guide, &id).map(|i| i.data);
+        }
+        if self.failed_lately(&id) {
+            return Err(ImageError::NotFound);
+        }
+        self.net.get_within(url, MAX_SOURCE, TIMEOUT).map_err(|e| match e {
+            NetError::NotFound => {
+                self.failed.lock().unwrap().insert(id, Instant::now());
+                ImageError::NotFound
+            }
+            e => ImageError::Failed(e.to_string()),
+        })
     }
 
     /// Fetch and shrink the picture, unless it is there by now.
@@ -197,10 +230,17 @@ impl GuideImages {
         self.failed.lock().unwrap().get(id).is_some_and(|t| t.elapsed() < FORGET)
     }
 
-    /// The pictures to make ready, soonest first: those of the visible
-    /// channels' programmes on now or in the next two days that are not
-    /// there yet. Pictures long out of the guide go. Blocking.
-    fn missing(&self, ch: &Channels, guide: &Arc<Guide>, at: i64) -> anyhow::Result<Vec<(String, String)>> {
+    /// The pictures to make ready, soonest first: those of the first
+    /// `channels` visible channels' programmes on now or in the next two
+    /// days that are not there yet. Pictures long out of the guide go.
+    /// Blocking.
+    fn missing(
+        &self,
+        ch: &Channels,
+        guide: &Arc<Guide>,
+        channels: usize,
+        at: i64,
+    ) -> anyhow::Result<Vec<(String, String)>> {
         self.failed.lock().unwrap().retain(|_, t| t.elapsed() < FORGET);
         let mut there = HashSet::new();
         let known = self.addresses(guide);
@@ -215,7 +255,7 @@ impl GuideImages {
             }
         }
         let mut list: Vec<(i64, usize, &str)> = Vec::new();
-        for (place, c) in ch.list()?.into_iter().filter(|c| !c.hidden).enumerate() {
+        for (place, c) in ch.list()?.into_iter().filter(|c| !c.hidden).take(channels).enumerate() {
             let l = guide.channels.get(&c.id).into_iter().flatten();
             let l = l.filter(|p| p.stop > at && p.start < at + AHEAD_S);
             list.extend(l.filter_map(|p| Some((p.start, place, p.image.as_deref()?))));
@@ -236,9 +276,9 @@ impl GuideImages {
         let _ = fs::remove_dir(&self.dir);
     }
 
-    /// Make the pictures `list` ready, until done, or the guide changes, or
-    /// it is switched off, or there is no connection: how many were made,
-    /// and what stopped it.
+    /// Make the pictures `list` ready, until done, or the guide or the
+    /// setting changes, or there is no connection: how many were made, and
+    /// what stopped it.
     async fn prepare(
         self: &Arc<Self>,
         ch: &Channels,
@@ -251,9 +291,10 @@ impl GuideImages {
             emit(json!({"type": "tv_guide", "running": ch.source.running()}));
         };
         let (total, mut made, mut failures, mut why) = (list.len(), 0, 0, None);
+        let channels = self.channels(ch);
         tell(total);
         for (i, (id, url)) in list.into_iter().enumerate() {
-            if !self.on(ch) || !same(guide, &ch.guide.get()) {
+            if channels.is_none() || self.channels(ch) != channels || !same(guide, &ch.guide.get()) {
                 break;
             }
             let begun = Instant::now();
@@ -288,19 +329,19 @@ impl GuideImages {
         }
         // Not in the middle of starting up.
         tokio::time::sleep(LOOK).await;
-        let mut looked: Option<(Weak<Guide>, Instant)> = None;
+        let mut looked: Option<(Weak<Guide>, usize, Instant)> = None;
         loop {
-            if !self.on(&ch) {
+            if let Some(n) = self.channels(&ch) {
+                let guide = ch.guide.get();
+                let fresh = looked.as_ref().is_some_and(|(g, c, t)| same(g, &guide) && *c == n && t.elapsed() < ROUND);
+                if !fresh && guide.fetched > 0 {
+                    looked = Some((Arc::downgrade(&guide), n, Instant::now()));
+                    self.round(&ch, guide, n, &emit).await;
+                }
+            } else {
                 looked = None;
                 let s = self.clone();
                 let _ = tokio::task::spawn_blocking(move || s.clear()).await;
-            } else {
-                let guide = ch.guide.get();
-                let fresh = looked.as_ref().is_some_and(|(g, t)| same(g, &guide) && t.elapsed() < ROUND);
-                if !fresh && guide.fetched > 0 {
-                    looked = Some((Arc::downgrade(&guide), Instant::now()));
-                    self.round(&ch, guide, &emit).await;
-                }
             }
             tokio::select! {
                 _ = tokio::time::sleep(LOOK) => {}
@@ -309,10 +350,10 @@ impl GuideImages {
         }
     }
 
-    async fn round(self: &Arc<Self>, ch: &Arc<Channels>, guide: Arc<Guide>, emit: &Emit) {
+    async fn round(self: &Arc<Self>, ch: &Arc<Channels>, guide: Arc<Guide>, channels: usize, emit: &Emit) {
         let of = Arc::downgrade(&guide);
         let (s, c) = (self.clone(), ch.clone());
-        let list = match tokio::task::spawn_blocking(move || s.missing(&c, &guide, now())).await {
+        let list = match tokio::task::spawn_blocking(move || s.missing(&c, &guide, channels, now())).await {
             Ok(Ok(l)) if !l.is_empty() => l,
             Ok(Err(e)) => return tracing::warn!("tv guide: pictures: {e:#}"),
             _ => return,
@@ -491,8 +532,11 @@ mod tests {
             .into(),
             ..Default::default()
         });
-        let missing = || im.missing(&ch, &guide, at).unwrap().into_iter().map(|(_, u)| u).collect::<Vec<_>>();
+        let of = |n| im.missing(&ch, &guide, n, at).unwrap().into_iter().map(|(_, u)| u).collect::<Vec<_>>();
+        let missing = || of(usize::MAX);
         assert_eq!(missing(), [url("on"), url("next"), url("later")]);
+        // Only for the first channel of the list.
+        assert_eq!(of(1), [url("on"), url("later")]);
         // What is there, and what could not be read, is left out.
         fs::create_dir_all(&im.dir).unwrap();
         fs::write(im.path(&id(&url("next")).unwrap()), "x").unwrap();
@@ -537,8 +581,15 @@ mod tests {
         // A new guide: nothing more from the old one.
         ch.guide.put(Guide { fetched: 5, ..Default::default() }).unwrap();
         assert_eq!(im.prepare(&ch, &guide, list(9), &emit).await.0, 0);
-        // Switched off, too.
+        // For all channels, for the first ones, switched off.
         let guide = Arc::downgrade(&ch.guide.get());
+        let set = |small_images, small_images_channels| {
+            ch.source
+                .set(crate::tv_guide_update::Source { small_images, small_images_channels, ..Default::default() })
+                .unwrap();
+            im.channels(&ch)
+        };
+        assert_eq!([set(true, 0), set(true, 7), set(false, 7)], [Some(usize::MAX), Some(7), None]);
         ch.source.set(Default::default()).unwrap();
         assert_eq!(im.prepare(&ch, &guide, list(9), &emit).await.0, 0);
     }

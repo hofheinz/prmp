@@ -438,9 +438,18 @@ pub struct Player {
     /// that task.
     info: Option<Arc<crate::info::Info>>,
     info_screen: Mutex<Option<info_ctl::Shown>>,
-    info_shows: std::sync::atomic::AtomicU64,
-    info_running: tokio::sync::Mutex<()>,
     info_poke: tokio::sync::Notify,
+    /// The same for the illustrated TV guide (0.8.53), its small pictures,
+    /// and a recording to be stopped if the key is pressed again.
+    guide_page: Mutex<Option<guide_page_ctl::Open>>,
+    guide_page_poke: tokio::sync::Notify,
+    /// Those of the page last shown, for opening it again.
+    guide_page_pictures: Mutex<crate::guide_page::Pictures>,
+    guide_images: std::sync::OnceLock<Arc<crate::guide_images::GuideImages>>,
+    record_asked: Mutex<Option<(i64, Instant)>>,
+    /// Counts the pages opened; one task draws at a time.
+    page_shows: std::sync::atomic::AtomicU64,
+    page_running: tokio::sync::Mutex<()>,
 }
 
 /// While a video, channel or recording is being started (waking the TV,
@@ -469,12 +478,16 @@ impl Drop for Starting<'_> {
 
 #[path = "player_guide.rs"]
 pub mod guide_ctl;
+#[path = "player_guide_page.rs"]
+pub mod guide_page_ctl;
 #[path = "player_info.rs"]
 pub mod info_ctl;
 #[path = "player_keys.rs"]
 pub mod keys_ctl;
 #[path = "player_online.rs"]
 pub mod online_ctl;
+#[path = "player_page.rs"]
+mod page_ctl;
 #[path = "player_radio.rs"]
 pub mod radio_ctl;
 #[path = "player_remote.rs"]
@@ -681,9 +694,14 @@ impl Player {
             info: (cfg.info_pages.enabled && cfg.downloads.enabled)
                 .then(|| Arc::new(crate::info::Info::open(db.clone(), crate::net::Net::new(&cfg.downloads)))),
             info_screen: Mutex::new(None),
-            info_shows: Default::default(),
-            info_running: tokio::sync::Mutex::new(()),
             info_poke: Default::default(),
+            guide_page: Mutex::new(None),
+            guide_page_poke: Default::default(),
+            guide_page_pictures: Default::default(),
+            guide_images: Default::default(),
+            record_asked: Mutex::new(None),
+            page_shows: Default::default(),
+            page_running: tokio::sync::Mutex::new(()),
             db,
             cfg: cfg.clone(),
             tv: Mutex::new(TvWatch::default()),
@@ -747,9 +765,9 @@ impl Player {
     }
 
     /// Mark a video as being started; see [`Starting`].
-    /// Whoever chose it wants to see it: an information page closes.
+    /// Whoever chose it wants to see it: a page over the picture closes.
     pub(crate) fn starting(&self, kind: &str, id: Value, name: &str) -> Starting<'_> {
-        self.info_hide();
+        self.page_hide();
         *self.starting.lock().unwrap() = Some(json!({"kind": kind, "id": id, "name": name, "phase": "preparing"}));
         self.emit_status();
         Starting { player: self }
@@ -869,6 +887,7 @@ impl Player {
             "radio": radio,
             "web": web,
             "info": self.info_shown(),
+            "guide_page": self.guide_page_open(),
         })
     }
 

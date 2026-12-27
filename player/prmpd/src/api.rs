@@ -766,6 +766,8 @@ fn server_info(app: &AppState) -> Value {
         v["capabilities"].as_array_mut().unwrap().push("tv_edit".into());
         // The guide on the TV screen, driven by the remote (0.7.18).
         v["capabilities"].as_array_mut().unwrap().push("tv_screen_guide".into());
+        // The illustrated one too (0.8.53).
+        v["capabilities"].as_array_mut().unwrap().push("tv_guide_page".into());
         // The programmes of all channels side by side, and a search in them (0.8.51).
         v["capabilities"].as_array_mut().unwrap().push("tv_guide_day".into());
         // Teletext of the channel playing, in the app and on the TV (0.8.16).
@@ -2475,17 +2477,20 @@ async fn guide_source_put_api(State(app): State<AppState>, Extension(dev): Exten
 }
 
 /// Set the guide's address and schedule (`{"url", "auto", "every_hours",
-/// "ard", "dvb", "small_images"}`, each optional).
+/// "ard", "dvb", "small_images", "small_images_channels"}`, each optional).
 async fn guide_source_put(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let c: crate::tv_guide_update::Change = body_req(&b)?;
     let ch = channels(&app)?;
     let old = ch.source.get().0;
     let src = old.changed(c).map_err(ApiError::bad)?;
     let small = src.small_images != old.small_images;
+    let ahead = small || src.small_images_channels != old.small_images_channels;
     let c2 = ch.clone();
     blocking(move || c2.source.set(src).map_err(internal)).await?;
-    if small {
+    if ahead {
         app.guide_images.wake.notify_one();
+    }
+    if small {
         // The programmes now name small pictures, or no longer do.
         app.player.emit(json!({"type": "tv"}));
     }
@@ -2729,8 +2734,21 @@ async fn tv_play(State(app): State<AppState>, b: Bytes) -> ApiResult {
 struct ScreenGuideReq {
     /// open, close, toggle (also without a body), or a key: up, down,
     /// page_up, page_down, left, right, ok, back, info, evening, day_back,
-    /// day_forward, channel.
+    /// day_forward, channel, record.
+    #[serde(default)]
     key: String,
+    /// Which guide open and toggle mean (0.8.53).
+    #[serde(default)]
+    view: GuideView,
+}
+
+/// The guides on the TV: the list, or the illustrated one.
+#[derive(Deserialize, Default, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum GuideView {
+    #[default]
+    List,
+    Illustrated,
 }
 
 /// The guide on the TV screen, as from the remote: open it, close it or
@@ -2739,21 +2757,36 @@ async fn tv_screen_guide(State(app): State<AppState>, b: Bytes) -> ApiResult {
     let r: ScreenGuideReq = body(&b)?;
     channels(&app)?;
     let p = &app.player;
-    match r.key.as_str() {
-        "open" => p.screen_guide_show().await?,
-        "close" => p.screen_guide_close().await,
-        "toggle" | "" => p.screen_guide_toggle().await?,
-        k => {
+    match (r.key.as_str(), r.view) {
+        ("open", GuideView::List) => p.screen_guide_show(None).await?,
+        ("open", GuideView::Illustrated) if p.guide_page_open() => {}
+        ("open", GuideView::Illustrated) => p.guide_page_show(None, None, true).await?,
+        ("close", _) => {
+            p.screen_guide_close().await;
+            p.guide_page_hide();
+        }
+        ("toggle" | "", GuideView::List) => p.screen_guide_toggle().await?,
+        ("toggle" | "", GuideView::Illustrated) => p.guide_page_toggle().await?,
+        (k, _) => {
             let key = crate::screen_guide::Key::parse(k).ok_or_else(|| {
                 ApiError::bad(
-                    "key must be open, close, toggle, up, down, page_up, page_down, left, right, ok, back, info, evening, day_back, day_forward or channel",
+                    "key must be open, close, toggle, up, down, page_up, page_down, left, right, ok, back, info, evening, day_back, day_forward, channel or record",
                 )
             })?;
-            // With the guide closed this does nothing, as the remote's key.
-            p.screen_guide_key(key).await?;
+            // With both closed this does nothing, as the remote's key.
+            if p.guide_page_open() {
+                p.guide_page_key(key).await?;
+            } else {
+                p.screen_guide_key(key).await?;
+            }
         }
     }
-    Ok(Json(json!({"open": p.screen_guide_open()})))
+    let view = match () {
+        _ if p.guide_page_open() => Some("illustrated"),
+        _ if p.screen_guide_open() => Some("list"),
+        _ => None,
+    };
+    Ok(Json(json!({"open": view.is_some(), "view": view})))
 }
 
 // ---- information pages ----

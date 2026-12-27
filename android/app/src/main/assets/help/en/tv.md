@@ -62,7 +62,7 @@ The magnifying glass at the bottom next to **Now** (and at the top next to the h
 
 **Narrow columns** in the **⋮** menu shows more channels side by side, in slightly smaller type.
 
-Whether there are pictures and texts depends on the TV guide's source (see below). The app loads the pictures from the internet, from the addresses the guide names. Many of them are large, so they can take a moment to appear. If you switch on **Small pictures** in Settings → TV & video → TV guide, the player fetches the pictures for the next two days ahead of time and makes them small; they are then there at once. Pictures further ahead, and all of them right after you switch it on, take a moment the first time. To open the TV guide straight from the home screen, add an [icon for this screen](settings) there.
+Whether there are pictures and texts depends on the TV guide's source (see below). The app loads the pictures from the internet, from the addresses the guide names. Many of them are large, so they can take a moment to appear. If you switch on **Small pictures** in Settings → TV & video → TV guide, the player fetches the pictures for the next two days ahead of time and makes them small; they are then there at once. It does this for the first 30 channels in your list, or for as many as **Small pictures ahead of time** says. The pictures of other channels and later days, and all of them right after you switch it on, take a moment the first time. To open the TV guide straight from the home screen, add an [icon for this screen](settings) there.
 
 ## Pausing live TV
 **Pause** holds the programme. The player keeps what is broadcast meanwhile in its memory, and **Play** continues where you paused, now that far behind live. The TV says so, for example "3 min behind live".
@@ -75,13 +75,24 @@ While a channel plays, **OK** on the TV remote shows the channels on the TV with
 - **Up** and **down** choose a channel; **CH+** and **CH−** move a page further.
 - **Right** shows what comes next, and then goes on along the chosen channel's programmes, one after the other. The other channels show what runs at that time: a bar for a programme that has been running by then, its length for one that begins. **Left** goes back, also to what is over.
 - The **green** key shows this evening from 20:15, and each evening after when pressed again. **Fast forward** and **rewind** go a day further or back.
-- The **blue** key lists the chosen channel's programmes one below the other. There, **up** and **down** choose a programme, **left** and **right** another channel. **Blue** or **Back** shows all channels again, at the time of the chosen programme.
+- The **blue** key lists the chosen channel's programmes one below the other. There, **up** and **down** choose a programme, **left** and **right** another channel. **Back** shows all channels again, at the time of the chosen programme. **Blue** once more shows the illustrated TV guide (see below).
+- The **red** key [records](recordings) the chosen programme. Pressed again, it cancels the recording. A red dot marks the programmes that will be recorded.
 - Below the list are the chosen programme's time, the start of its description, and what follows.
-- **Info** or the **yellow** key shows everything the TV guide has about the chosen programme: the whole description, the genre, the year, the people in it, and whether it has subtitles or an audio description. **Up** and **down** scroll, **left** and **right** show the channel's programme before or after. **Back** leads to the list again. How much there is, and for how many days, depends on the TV guide's source. What is over stays for about a day.
+- **Info** or the **yellow** key shows everything the TV guide has about the chosen programme: the whole description, the genre, the year, the people in it, and whether it has subtitles or an audio description. **Up** and **down** scroll. Below are the buttons **Watch** (or **Go to channel**) and **Record**: **left** and **right** choose one and go on to the channel's programme before or after, **OK** presses it. **Back** leads to the list again. How much there is, and for how many days, depends on the TV guide's source. What is over stays for about a day.
 - **OK** switches to the chosen channel, also from a later programme. **Back** (or **Exit**) leads from another time back to now, then closes the guide. Most other keys close it too. It also closes by itself: after half a minute, after a minute at another time or with one channel's programmes, and after 3 minutes with a description.
 - The remote's guide key opens it too, where the TV passes that key on (on Samsung TVs, the channel list key). It also starts live TV if nothing plays. In [Settings](settings) → TV & video → **Remote control keys**, any key can be set to *TV guide on the TV* as well.
 
 Its few words are in German if the preferred audio language in the player's configuration (**[mpv] audio_languages**) is German. Without a TV guide (see below) it shows only the channels.
+
+## The illustrated TV guide on the TV
+The TV can show the illustrated TV guide, too: six channels side by side, one part of the day at a time. The **blue** key in the TV guide on the TV leads to it. For a key that opens it directly, also when no channel plays, choose the function *Illustrated TV guide on the TV* in [Settings](settings) → TV & video → **Remote control keys**.
+- **Left** and **right** show other channels, **up** and **down** an earlier or later part of the day. **Fast forward** and **rewind** go a day further or back, and the **green** key shows the evening from 20:15.
+- **OK** lets you choose a programme. The arrow keys then go from one to the next, and at the edge on to the next page. The **red** key [records](recordings) the chosen programme. Pressed again, it cancels the recording.
+- **OK** once more shows everything about the programme, with the buttons **Watch** (or **Go to channel**) and **Record** below. **Left** and **right** choose one and go on to the programme before or after, **OK** presses it.
+- **Back** goes back one step at a time: from the details to the page, from choosing to turning pages, from another time to now. Then it closes the guide. Most other keys close it, too.
+- The **blue** key leads to the list of channels while a channel plays.
+
+What plays goes on behind the guide. After five minutes without a key, it closes by itself. The player fetches the pictures itself, so they show only if downloads are switched on there (**[downloads] enabled**).
 
 ## Setting up the TV guide
 The player fetches the TV guide itself, from an address set in [Settings](settings) → TV & video → **TV guide**. An administrator device sets it; other devices see the setting and the last result.
@@ -112,7 +123,7 @@ The broadcasters send a guide along with their channels in the cable signal, usu
 - **Details from the cable signal** in [Settings](settings) → TV & video → **TV guide** switches it off and on (on by default).
 
 ## Recording
-With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. See [Recordings](recordings).
+With recording set up on the player, the TV guide has a record button next to every programme, and Now playing has one for the programme on air. On the TV, the red key records the programme chosen in the guide. See [Recordings](recordings).
 
 ## No picture?
 If a channel shows "no signal", the stream does not reach the player.

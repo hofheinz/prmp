@@ -572,16 +572,19 @@ enum TvCmd {
         #[command(subcommand)]
         cmd: Option<GuideCmd>,
     },
-    /// The guide on the TV screen, as from the remote: open (starts the
-    /// channel watched last if none plays), close, toggle, or a key: up,
-    /// down, page-up, page-down, left and right (a programme earlier or
-    /// later), evening (20:15, then the evening after), day-back,
-    /// day-forward, channel (the programmes of the channel chosen, or all
-    /// channels), ok (watch the channel chosen), info (the details of the
-    /// programme chosen; up and down scroll them), back.
+    /// The guide on the TV screen, as from the remote: open, close, toggle,
+    /// or a key: up, down, page-up, page-down, left, right, evening (20:15,
+    /// then the evening after), day-back, day-forward, ok, info (the
+    /// details of the programme chosen), record (the programme chosen, or
+    /// no longer), channel (on to the next view: all channels, the channel
+    /// chosen, with pictures), back. The keys go to the guide that is open.
+    /// The list needs a channel on: opening it starts the one watched last.
     Screen {
         #[arg(value_enum, default_value = "toggle")]
         key: ScreenKey,
+        /// Open or toggle the illustrated guide instead of the list.
+        #[arg(long)]
+        illustrated: bool,
     },
     /// Teletext of the channel playing (or --channel): print a page (the
     /// broadcaster's first without one), or show it on the TV.
@@ -621,6 +624,7 @@ enum ScreenKey {
     DayBack,
     DayForward,
     Channel,
+    Record,
     Back,
 }
 
@@ -651,6 +655,11 @@ enum GuideCmd {
         /// them small, so that they show at once in the app.
         #[arg(long, value_enum)]
         small_images: Option<OnOff>,
+        /// So only for the first so many channels of the list (30 unless
+        /// set; 0: all). Pictures of the others follow when they are looked
+        /// at.
+        #[arg(long, value_name = "N")]
+        small_images_channels: Option<u32>,
     },
     /// What the cable signal of CHANNEL (a FRITZ!Box channel) carries of
     /// the broadcasters' guide: tunes its transponder for up to about a
@@ -1286,7 +1295,14 @@ fn print_guide(r: &Value) {
         Some(n) if n > 0 => format!(", {n} still to be fetched"),
         _ => String::new(),
     };
-    println!("Small pictures: {}{left}", if r["small_images"] == true { "on" } else { "off" });
+    let of = match r["small_images_channels"].as_u64() {
+        Some(0) | None => "all channels".to_string(),
+        Some(n) => format!("the first {n} channels"),
+    };
+    println!(
+        "Small pictures: {}",
+        if r["small_images"] == true { format!("on, for {of}{left}") } else { "off".into() }
+    );
     if r["downloads"] != true {
         println!("Downloads are switched off ([downloads] enabled = false): the player fetches no guide.");
     }
@@ -2238,10 +2254,11 @@ fn main() -> anyhow::Result<()> {
             )?;
             println!("{} {}.", if hide { "Hid" } else { "Showing" }, c["name"].as_str().unwrap_or("?"));
         }
-        Cmd::LiveTv(TvCmd::Screen { key }) => {
+        Cmd::LiveTv(TvCmd::Screen { key, illustrated }) => {
             let name =
                 clap::ValueEnum::to_possible_value(&key).map(|v| v.get_name().replace('-', "_")).unwrap_or_default();
-            let body = serde_json::json!({"key": name});
+            let view = if illustrated { "illustrated" } else { "list" };
+            let body = serde_json::json!({"key": name, "view": view});
             let r = request_with(&args.socket, "POST", "/admin/api/tv/screen-guide", body.to_string().as_bytes())?;
             let open = r["open"].as_bool().unwrap_or(false);
             println!("{}", if open { "The guide is on the TV." } else { "The guide is closed." });
@@ -2320,7 +2337,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::LiveTv(TvCmd::Guide { cmd }) => match cmd.unwrap_or(GuideCmd::Show) {
             GuideCmd::Show => print_guide(&request(&args.socket, "GET", "/admin/api/tv/guide/source")?),
-            GuideCmd::Set { url, auto, every, ard, dvb, small_images } => {
+            GuideCmd::Set { url, auto, every, ard, dvb, small_images, small_images_channels } => {
                 let mut body = serde_json::json!({});
                 if let Some(u) = url {
                     body["url"] = u.into();
@@ -2339,6 +2356,9 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Some(i) = small_images {
                     body["small_images"] = matches!(i, OnOff::On).into();
+                }
+                if let Some(n) = small_images_channels {
+                    body["small_images_channels"] = n.into();
                 }
                 let r = request_with(&args.socket, "PUT", "/admin/api/tv/guide/source", body.to_string().as_bytes())?;
                 print_guide(&r);

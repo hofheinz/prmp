@@ -846,6 +846,7 @@ class ApiClient(val server: ServerConfig) {
         ard: Boolean? = null,
         dvb: Boolean? = null,
         smallImages: Boolean? = null,
+        smallImagesChannels: Int? = null,
     ): GuideSource =
         send("PUT", "tv/guide/source", buildJsonObject {
             url?.let { put("url", it) }
@@ -854,6 +855,7 @@ class ApiClient(val server: ServerConfig) {
             ard?.let { put("ard", it) }
             dvb?.let { put("dvb", it) }
             smallImages?.let { put("small_images", it) }
+            smallImagesChannels?.let { put("small_images_channels", it) }
         })
     /** `GET /tv/guide/images/{id}`: a programme's small picture ([Programme.smallImage]). */
     fun guideImageUrl(id: String): String = url("tv/guide/images/$id").toString()

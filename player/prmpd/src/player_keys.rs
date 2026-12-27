@@ -397,17 +397,19 @@ impl Player {
     /// The code under which what is open on the TV takes key `k` (which
     /// stands for `m`), if it does.
     fn key_taken(&self, k: &Key, m: &Meaning) -> Option<u8> {
-        let page = |d: &Do| d.action.name == "info_page";
+        // The key that opened something closes it, whichever it is.
+        let opens = |names: &[&str]| m.act.as_ref().is_some_and(|d: &Do| names.contains(&d.action.name));
         let takes = |c: u8| {
             if self.number_open() && matches!(c, key::SELECT | key::EXIT) {
                 true
             } else if self.screen_guide_open() {
-                guide_ctl::guide_key(c).is_some()
+                !opens(&["guide", "guide_page"]) && guide_ctl::guide_key(c, self.records()).is_some()
+            } else if self.guide_page_open() {
+                !opens(&["guide", "guide_page"]) && self.guide_page_takes(c)
             } else if self.teletext_open() {
                 ttx_ctl::ttx_key(c).is_some()
             } else if self.info_open() {
-                // The key that opened the page closes it, whichever it is.
-                !m.act.as_ref().is_some_and(page) && self.info_takes(c)
+                !opens(&["info_page"]) && self.info_takes(c)
             } else {
                 self.web_session().is_some() && web_ctl::web_takes(c)
             }
@@ -422,6 +424,8 @@ impl Player {
             if code == key::SELECT { self.number_go() } else { self.number_back() }
         } else if self.screen_guide_open() {
             self.screen_guide_remote(code).await;
+        } else if self.guide_page_open() {
+            self.guide_page_remote(code).await;
         } else if self.teletext_open() {
             self.teletext_remote(code).await;
         } else if self.info_open() {
@@ -483,6 +487,9 @@ impl Player {
         if !beside && !does("info_page") && !info_ctl::beside_the_page(&m) {
             self.info_hide();
         }
+        if !beside && !does("guide_page") && !info_ctl::beside_the_page(&m) {
+            self.guide_page_hide();
+        }
         let act = m.act.clone().or_else(|| m.key.usual().and_then(|a| Do::parse(a).ok()));
         match act {
             Some(d) => {
@@ -513,13 +520,13 @@ impl Player {
             // Live TV: OK, the guide key or the channel list key
             // (Samsung) show the guide on the TV; the guide key
             // also starts TV.
-            key::SELECT if tv_on => self.screen_guide_show().await,
+            key::SELECT if tv_on => self.screen_guide_show(None).await,
             // The teletext key and the colour keys open teletext.
             k if tv_on && ttx_ctl::opens_teletext(k) && self.teletext.enabled() => {
                 self.teletext_show(None, None, None).await
             }
             key::ELECTRONIC_PROGRAM_GUIDE | key::AN_CHANNELS_LIST if self.tv_enabled() => {
-                self.screen_guide_show().await
+                self.screen_guide_show(None).await
             }
             key::DISPLAY_INFORMATION if tv_on => {
                 self.tv_banner_again().await;
@@ -778,7 +785,7 @@ impl Player {
     /// else has come.
     async fn notice_wipe(&self, run: u64) {
         let _one = self.keys.drawing.lock().await;
-        if self.keys.notices.load(Ordering::SeqCst) != run || self.info_open() || self.active_video().is_some() {
+        if self.keys.notices.load(Ordering::SeqCst) != run || self.page_open() || self.active_video().is_some() {
             return;
         }
         let d = self.display.clone();
@@ -806,8 +813,8 @@ impl Player {
     /// Whether the message is still where it was put.
     fn notice_there(&self, at: &Place) -> bool {
         match at {
-            Place::Page => self.info_open(),
-            _ if self.info_open() => false,
+            Place::Page => self.page_open(),
+            _ if self.page_open() => false,
             Place::Video(m) => self.active_video().is_some_and(|a| Arc::ptr_eq(&a.mpv, m)) && !m.has_exited(),
             Place::Web => self.web_session().is_some(),
             Place::Black => {
@@ -819,11 +826,13 @@ impl Player {
     /// Put the message where something is shown now; `None`: nowhere.
     async fn notice_put(&self, card: &Card, ms: u64) -> Option<Place> {
         let (heading, text, level) = card.brief();
-        if self.info_message(&heading, &text, level, ms) {
+        if self.page_message(&heading, &text, level, ms) {
             return Some(Place::Page);
         }
         if let Some(a) = self.active_video() {
-            return a.mpv.show_card(card, ms).await.then_some(Place::Video(a.mpv));
+            let above_guide = self.screen_guide_open();
+            let shown = a.mpv.show_card(&Card { above_guide, ..card.clone() }, ms).await;
+            return shown.then_some(Place::Video(a.mpv));
         }
         if let Some(w) = self.web_session() {
             w.browser.show_message(&heading, &text, level, ms).await;

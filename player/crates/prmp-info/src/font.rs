@@ -1,6 +1,7 @@
-//! The embedded font (Inter, SIL Open Font License, see
-//! `data/Inter-LICENSE.txt`; reduced to Latin): glyph outlines, widths,
-//! kerning and figures of equal width.
+//! The embedded fonts, both under the SIL Open Font License and reduced to
+//! Latin: Inter (see `data/Inter-LICENSE.txt`), and for the illustrated TV
+//! guide Roboto Condensed (`data/RobotoCondensed-LICENSE.txt`). Glyph
+//! outlines, widths, kerning and figures of equal width.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -20,6 +21,14 @@ pub enum Weight {
     SemiBold,
     /// The largest figures.
     Bold,
+    /// Narrow, for running text in columns (Roboto Condensed).
+    Narrow,
+    /// The same, for labels.
+    NarrowMedium,
+    /// The same, for titles.
+    NarrowBold,
+    /// The same, for headings.
+    NarrowHeavy,
 }
 
 /// A font face with what [`layout`] needs, looked up once.
@@ -76,12 +85,16 @@ fn load(data: &'static [u8]) -> Font {
 
 /// The face of a weight.
 pub fn font(weight: Weight) -> &'static Font {
-    static FONTS: [OnceLock<Font>; 4] = [const { OnceLock::new() }; 4];
+    static FONTS: [OnceLock<Font>; 8] = [const { OnceLock::new() }; 8];
     let (i, data): (usize, &'static [u8]) = match weight {
         Weight::Regular => (0, include_bytes!("../data/Inter-Regular.ttf")),
         Weight::Medium => (1, include_bytes!("../data/Inter-Medium.ttf")),
         Weight::SemiBold => (2, include_bytes!("../data/Inter-SemiBold.ttf")),
         Weight::Bold => (3, include_bytes!("../data/Inter-Bold.ttf")),
+        Weight::Narrow => (4, include_bytes!("../data/RobotoCondensed-Regular.ttf")),
+        Weight::NarrowMedium => (5, include_bytes!("../data/RobotoCondensed-Medium.ttf")),
+        Weight::NarrowBold => (6, include_bytes!("../data/RobotoCondensed-Bold.ttf")),
+        Weight::NarrowHeavy => (7, include_bytes!("../data/RobotoCondensed-ExtraBold.ttf")),
     };
     FONTS[i].get_or_init(|| load(data))
 }
@@ -149,6 +162,7 @@ fn plain(c: char) -> Option<char> {
         'ǎ' | 'ạ' | 'ả' | 'ấ' | 'ầ' => 'a',
         'ế' | 'ề' | 'ệ' | 'ẽ' => 'e',
         '‐' | '‑' | '‒' => '-',
+        'ẞ' => 'ß',
         'ʼ' | '′' | '´' | '`' => '\'',
         '→' => '>',
         _ => return None,
@@ -221,5 +235,14 @@ mod tests {
         }
         // Letters the font does not have disappear rather than showing boxes.
         assert_eq!(layout(f, "中文", false, 0.0).width, 0.0);
+        let n = font(Weight::Narrow);
+        for c in "äöüÄÖÜßẞéèêçñøåæœłžščřőűțș€°–—„“”‚‘’…·".chars() {
+            assert!(n.face.glyph_index(c).or_else(|| n.face.glyph_index(plain(c)?)).is_some(), "{c}");
+        }
+        let w = |f, t| layout(f, t, false, 0.0).width;
+        assert!(w(n, "Nachrichten") < 0.85 * w(font(Weight::Regular), "Nachrichten"));
+        // Its figures are equally wide as they are.
+        assert!((w(n, "1111") - w(n, "8888")).abs() < 1e-4);
+        assert!(w(n, "To") < w(n, "T") + w(n, "o") - 0.01);
     }
 }

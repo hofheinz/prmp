@@ -275,7 +275,7 @@ class ModelsTest {
         val hits = ApiJson.decodeFromString(GuideHits.serializer(), """{"fetched": 5, "programmes": [{"channel": 3, "start": 1, "stop": 2, "title": "X"}]}""")
         assertEquals(3L, hits.programmes.single().channel)
         val source = ApiJson.decodeFromString(GuideSource.serializer(), """{"url": null, "small_images": true, "images_left": 12}""")
-        assertEquals(true to 12, source.smallImages to source.imagesLeft)
+        assertEquals(Triple(true, 12, null), Triple(source.smallImages, source.imagesLeft, source.smallImagesChannels))
     }
 
     @Test

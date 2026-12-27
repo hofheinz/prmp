@@ -12,7 +12,7 @@ Die Liste oben zeigt die Tasten, denen eine Funktion gegeben wurde. Tippe auf ei
 
 ## Was eine Taste bewirken kann
 - **Wiedergabe und Ton**: um beliebig viele Sekunden springen, Zufall und Wiederholen, die nächste Tonspur oder die nächsten Untertitel, eine feste Lautstärke, 5.1-Surround an oder aus.
-- **Fernsehen und Radio**: ein bestimmter Sender, das TV-Programm, eine Seite des [Videotexts](teletext), zurück zum letzten Sender, eine Aufnahme starten oder beenden.
+- **Fernsehen und Radio**: ein bestimmter Sender, das TV-Programm (als Liste oder bebildert), eine Seite des [Videotexts](teletext), zurück zum letzten Sender, eine Aufnahme starten oder beenden.
 - **Musik und Web**: die Warteschlange, eine Playlist, eine [Webseite](web) aus den Lesezeichen, eine [Infoseite](info-pages).
 - **Licht**: einen Raum oder eine Gruppe an- und ausschalten, heller und dunkler stellen, eine Szene, eine Atmosphäre, eine Routine.
 - **Fernseher**: ein, aus oder nur das Bild aus, während der Ton weiterläuft.

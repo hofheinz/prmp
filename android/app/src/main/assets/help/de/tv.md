@@ -62,7 +62,7 @@ Die Lupe unten neben **Jetzt** (und oben neben der Hilfe) sucht im TV-Programm a
 
 **Schmale Spalten** im Menü **⋮** zeigt mehr Sender nebeneinander, mit etwas kleinerer Schrift.
 
-Ob es Bilder und Texte gibt, hängt von der Quelle des TV-Programms ab (siehe unten). Die App lädt die Bilder aus dem Internet, von den Adressen, die im TV-Programm stehen. Viele davon sind groß und brauchen deshalb einen Moment. Schaltest du unter Einstellungen → TV & Video → TV-Programm **Kleine Bilder** ein, lädt der Player die Bilder für die nächsten zwei Tage vorab und verkleinert sie. Dann sind sie sofort da. Bilder für spätere Tage, und kurz nach dem Einschalten alle, brauchen beim ersten Mal einen Moment. Willst du das TV-Programm direkt vom Startbildschirm öffnen, lege dort ein [Symbol für diese Ansicht](settings) an.
+Ob es Bilder und Texte gibt, hängt von der Quelle des TV-Programms ab (siehe unten). Die App lädt die Bilder aus dem Internet, von den Adressen, die im TV-Programm stehen. Viele davon sind groß und brauchen deshalb einen Moment. Schaltest du unter Einstellungen → TV & Video → TV-Programm **Kleine Bilder** ein, lädt der Player die Bilder für die nächsten zwei Tage vorab und verkleinert sie. Dann sind sie sofort da. Das tut er für die ersten 30 Sender deiner Liste oder für so viele, wie du unter **Kleine Bilder vorab** wählst. Die Bilder der übrigen Sender und späterer Tage, und kurz nach dem Einschalten alle, brauchen beim ersten Mal einen Moment. Willst du das TV-Programm direkt vom Startbildschirm öffnen, lege dort ein [Symbol für diese Ansicht](settings) an.
 
 ## Fernsehen pausieren
 **Pause** hält die Sendung an. Der Player behält, was inzwischen gesendet wird, in seinem Speicher. **Abspielen** macht dort weiter, wo du pausiert hast, und die Sendung läuft dann entsprechend zeitversetzt. Der Fernseher zeigt das an, z. B. „3 min zeitversetzt“.
@@ -75,13 +75,24 @@ Während ein Sender läuft, zeigt **OK** auf der TV-Fernbedienung die Sender und
 - **Nach oben** und **Nach unten** wählen einen Sender. **CH+** und **CH−** blättern eine Seite weiter.
 - **Rechts** zeigt, was danach kommt, und dann eine Sendung des gewählten Senders nach der anderen. Die anderen Sender zeigen, was zu dieser Zeit läuft: mit einem Balken, wenn die Sendung dann schon läuft, mit ihrer Länge, wenn sie beginnt. **Links** geht zurück, auch zu dem, was schon vorbei ist.
 - Die **grüne** Taste zeigt den Abend ab 20:15 Uhr und bei jedem weiteren Druck den nächsten Abend. **Vorspulen** und **Zurückspulen** gehen einen Tag weiter oder zurück.
-- Die **blaue** Taste zeigt die Sendungen des gewählten Senders untereinander. Dort wählen **Nach oben** und **Nach unten** eine Sendung, **Links** und **Rechts** einen anderen Sender. **Blau** oder **Zurück** zeigt wieder alle Sender, und zwar zur Zeit der gewählten Sendung.
+- Die **blaue** Taste zeigt die Sendungen des gewählten Senders untereinander. Dort wählen **Nach oben** und **Nach unten** eine Sendung, **Links** und **Rechts** einen anderen Sender. **Zurück** zeigt wieder alle Sender, und zwar zur Zeit der gewählten Sendung. Noch einmal **Blau** zeigt das bebilderte TV-Programm (siehe unten).
+- Die **rote** Taste [nimmt die gewählte Sendung auf](recordings). Noch einmal gedrückt, sagt sie die Aufnahme wieder ab. Ein roter Punkt steht bei den Sendungen, die aufgenommen werden.
 - Unter der Liste stehen die Zeit der gewählten Sendung, der Anfang ihrer Beschreibung und was danach kommt.
-- **Info** oder die **gelbe** Taste zeigt alles, was das TV-Programm über die gewählte Sendung enthält: die ganze Beschreibung, das Genre, das Jahr, die Mitwirkenden und ob es Untertitel oder eine Audiodeskription gibt. **Nach oben** und **Nach unten** blättern im Text, **Links** und **Rechts** zeigen die Sendung davor oder danach. **Zurück** führt wieder zur Liste. Wie viel dort steht und für wie viele Tage, hängt von der Quelle des TV-Programms ab. Was vorbei ist, bleibt etwa einen Tag lang erhalten.
+- **Info** oder die **gelbe** Taste zeigt alles, was das TV-Programm über die gewählte Sendung enthält: die ganze Beschreibung, das Genre, das Jahr, die Mitwirkenden und ob es Untertitel oder eine Audiodeskription gibt. **Nach oben** und **Nach unten** blättern im Text. Darunter stehen die Schaltflächen **Ansehen** (oder **Zum Sender**) und **Aufnehmen**: **Links** und **Rechts** wählen eine davon und führen weiter zur Sendung davor oder danach, **OK** drückt sie. **Zurück** führt wieder zur Liste. Wie viel dort steht und für wie viele Tage, hängt von der Quelle des TV-Programms ab. Was vorbei ist, bleibt etwa einen Tag lang erhalten.
 - **OK** schaltet auf den gewählten Sender, auch von einer späteren Sendung aus. **Zurück** oder **Exit** führt von einer anderen Zeit zurück zu jetzt und schließt dann das Programm. Die meisten anderen Tasten schließen es ebenfalls. Es schließt sich auch von selbst: nach einer halben Minute, bei einer anderen Zeit oder den Sendungen eines Senders nach einer Minute, bei einer Beschreibung nach 3 Minuten.
 - Die Programm-Taste der Fernbedienung öffnet es ebenfalls, wenn der Fernseher diese Taste weitergibt (bei Samsung die Senderlisten-Taste). Läuft nichts, startet sie das Fernsehen. Unter [Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung** kannst du außerdem jeder Taste *TV-Programm auf dem Fernseher* zuweisen.
 
 Die wenigen Wörter darin sind deutsch, wenn die bevorzugte Tonsprache in der Konfiguration des Players (**[mpv] audio_languages**) Deutsch ist. Ohne TV-Programm (siehe unten) zeigt es nur die Sender.
+
+## Das bebilderte TV-Programm auf dem Fernseher
+Auch das bebilderte TV-Programm gibt es auf dem Fernseher: sechs Sender nebeneinander und jeweils ein Abschnitt des Tages. Die **blaue** Taste im Programm auf dem Fernseher führt dorthin. Soll eine Taste es direkt öffnen, auch wenn kein Sender läuft, wähle für sie unter [Einstellungen](settings) → TV & Video → **Tasten der Fernbedienung** die Funktion *Bebildertes TV-Programm auf dem Fernseher*.
+- **Links** und **Rechts** zeigen andere Sender, **Nach oben** und **Nach unten** einen früheren oder späteren Abschnitt des Tages. **Vorspulen** und **Zurückspulen** gehen einen Tag weiter oder zurück, die **grüne** Taste zeigt den Abend ab 20:15 Uhr.
+- Mit **OK** kannst du eine Sendung auswählen. Die Pfeiltasten gehen dann von einer Sendung zur nächsten und am Rand weiter zur nächsten Seite. Die **rote** Taste [nimmt die gewählte Sendung auf](recordings). Noch einmal gedrückt, sagt sie die Aufnahme wieder ab.
+- Noch einmal **OK** zeigt alles über die Sendung und darunter die Schaltflächen **Ansehen** (oder **Zum Sender**) und **Aufnehmen**. **Links** und **Rechts** wählen eine davon und führen weiter zur Sendung davor oder danach, **OK** drückt sie.
+- **Zurück** geht immer einen Schritt zurück: von den Details zur Seite, vom Auswählen zum Blättern, von einer anderen Zeit zu jetzt. Danach schließt es das TV-Programm. Die meisten anderen Tasten schließen es ebenfalls.
+- Während ein Sender läuft, führt die **blaue** Taste zur Liste der Sender.
+
+Was gerade läuft, läuft dahinter weiter. Nach fünf Minuten ohne Tastendruck schließt sich das TV-Programm von selbst. Die Bilder lädt der Player selbst. Sie erscheinen also nur, wenn Downloads auf ihm eingeschaltet sind (**[downloads] enabled**).
 
 ## Das TV-Programm einrichten
 Der Player holt das TV-Programm selbst, von einer Adresse, die unter [Einstellungen](settings) → TV & Video → **TV-Programm** festgelegt ist. Ein Administrator-Gerät legt sie fest. Andere Geräte sehen die Einstellung und das letzte Ergebnis.
@@ -112,7 +123,7 @@ Die Sender schicken mit ihrem Signal im Kabel ein Programm mit, meist eine Woche
 - **Details aus dem Kabelsignal** in den [Einstellungen](settings) → TV & Video → **TV-Programm** schaltet es aus und ein (anfangs ein).
 
 ## Aufnehmen
-Ist das Aufnehmen auf dem Player eingerichtet, hat das TV-Programm neben jeder Sendung eine Aufnahme-Schaltfläche. Auch [Läuft gerade](now-playing) hat eine für die laufende Sendung. Siehe [Aufnahmen](recordings).
+Ist das Aufnehmen auf dem Player eingerichtet, hat das TV-Programm neben jeder Sendung eine Aufnahme-Schaltfläche. Auch [Läuft gerade](now-playing) hat eine für die laufende Sendung. Auf dem Fernseher nimmt die rote Taste die Sendung auf, die im Programm ausgewählt ist. Siehe [Aufnahmen](recordings).
 
 ## Kein Bild?
 Zeigt ein Sender „kein Signal“, erreicht der Stream den Player nicht.

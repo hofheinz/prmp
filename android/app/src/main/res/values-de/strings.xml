@@ -1013,6 +1013,13 @@
     <string name="settings_tv_guide_dvb_waiting">Kabelsignal: noch %1$s, sobald das Fernsehen aus ist und keine Aufnahme läuft</string>
     <string name="settings_tv_guide_small_images">Kleine Bilder</string>
     <string name="settings_tv_guide_small_images_text">Der Player lädt die Bilder für die nächsten zwei Tage vorab und verkleinert sie, damit sie beim Blättern im TV-Programm sofort da sind. Bei 25 Sendern lädt er dafür rund 150 MB am Tag. Die Details einer Sendung zeigen weiterhin das große Bild.</string>
+    <string name="settings_tv_guide_image_channels">Kleine Bilder vorab</string>
+    <string name="settings_tv_guide_image_channels_all">Für alle Sender</string>
+    <plurals name="settings_tv_guide_image_channels_first">
+        <item quantity="one">Für den ersten Sender der Liste</item>
+        <item quantity="other">Für die ersten %1$d Sender der Liste</item>
+    </plurals>
+    <string name="settings_tv_guide_image_channels_text">Die Bilder der übrigen Sender lädt der Player, wenn du zu ihnen blätterst.</string>
     <plurals name="settings_tv_guide_images_left">
         <item quantity="one">Noch %1$d Bild</item>
         <item quantity="other">Noch %1$d Bilder</item>
