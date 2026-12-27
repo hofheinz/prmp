@@ -1255,6 +1255,7 @@ of the volume. The settings: INSTALL.md, "Switching the TV off and on".
   pages. The device that took the key is asked for its level. Many refuse; the
   card then says only which way it went. Whether the TV shows a bar of its own
   cannot be found out, hence the setting `[audio] volume_on_tv`.
+  Over music and radio nothing is shown: there the screen stays black.
 - **Other TVs**: a Panasonic TV passes most keys on only to a device that gives
   Panasonic's vendor ID, and it acknowledges volume keys without acting on
   them, so these go to the soundbar first (HISTORY 0.8.20, 0.8.24). Other TVs
@@ -1605,6 +1606,8 @@ hears it:
 - Lights that follow the music (§8.18), and how smoothly the wake-up light
   rises on real lights at the lowest levels.
 - Smart shuffle's scoring (§8.3), with real listening histories.
+- Ending a recording takes a second press of the record key (§8.8): a safeguard,
+  or in the way after a press by mistake?
 - One HDMI signal across videos (§8.5): does the TV still sync anew when the
   channel changes? (HISTORY 0.8.23)
 - The ordinary sound before the audio description on every channel (§8.7).

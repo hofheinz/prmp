@@ -103,6 +103,7 @@ other document. A new version's record goes before the last chapter.
 - [0.8.59](#0859-audit-before-100-third-part-one-language-for-the-interfaces) Audit before 1.0.0, third part: one language for the interfaces
 - [0.8.60](#0860-audit-before-100-fourth-part-one-way-to-operate-the-app) Audit before 1.0.0, fourth part: one way to operate the app
 - [0.8.61](#0861-audit-before-100-fifth-part-the-documents-and-what-writing-them-found) Audit before 1.0.0, fifth part: the documents, and what writing them found
+- [1.0.0](#100-the-first-complete-release) The first complete release
 - [The configuration file's format, version by version](#the-configuration-files-format-version-by-version)
 
 ## Before 0.6: milestones
@@ -5648,6 +5649,25 @@ its section of the installation guide; the links between the documents and
 the section numbers in comments were checked by a script, and every `prmpctl`
 command that a document, a help page or a message names was looked up in
 `prmpctl` itself.
+
+## 1.0.0 The first complete release
+
+The five parts of the audit (0.8.57 to 0.8.61) are released together under
+this number. It adds no function.
+
+*Decided* on what the audit had left open:
+
+- The guide key opens the illustrated guide when no channel plays, instead of
+  starting live TV.
+- Ending a recording with the record key takes a second press, for now. If that
+  is in the way after a press by mistake, it may be taken back (DESIGN §11).
+- When the names of the tabs do not fit on a phone, the bar shows icons only.
+  There is no "More" tab.
+- Music and radio leave the screen completely black: the volume is not shown
+  there.
+
+*Added*: a note in the installation guide on TVs that cut off the picture's
+edge. That is a setting of the TV, so prmp has no margin of its own.
 
 ## The configuration file's format, version by version
 

@@ -1070,6 +1070,11 @@ collects what differs between them.
   have no 1080p (720p panels) and with 60 Hz-only TVs. If a TV or
   monitor scales a mode badly, set a fixed one
   (`prmpctl settings video_mode` lists them).
+- A narrow border of the picture is missing: the TV enlarges the picture and
+  cuts off its edges (overscan). Switch this off for the Pi's input. The
+  setting is usually among those for the picture format or the HDMI input;
+  its name differs, such as *Just Scan*, *Screen Fit*, *Full Pixel*,
+  *Unscaled* or a "pure" or "direct" HDMI mode.
 - Web pages: `[web] mode = "1920x1080@50"` suits European TVs. A TV
   without that mode gets the nearest one (the same size at another rate,
   else the largest smaller mode), and the log says which
